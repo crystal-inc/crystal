@@ -296,13 +296,32 @@ describe('WebViewCaptureHost', () => {
       const arg = JSON.parse(args.argJson as string) as unknown;
       onEvaluate(source, arg);
       const named = (name: string) => source.includes(`function ${name}(`);
+      // A grab opens with ONE call that reads the viewport, then isolates the region.
       if (source.includes('clientWidth')) {
         evaluated.push('viewport');
+        if (named('isolateVisualRegion'))
+          evaluated.push(`isolate ${JSON.stringify(arg)}`);
         return JSON.stringify({
           ...viewport,
           scrollX: page.x,
           scrollY: page.y,
         });
+      }
+      // …and closes with ONE call that restores the region's styles, then the scroll.
+      if (named('restoreVisualRegion') && named('restoreScroll')) {
+        const { savedKey, scroll } = arg as {
+          savedKey: string;
+          scroll: { x: number; y: number } | null;
+        };
+        evaluated.push(`restore ${JSON.stringify({ savedKey })}`);
+        if (scroll) evaluated.push(`restore scroll ${JSON.stringify(scroll)}`);
+        const fn = new Function(
+          'scrollX',
+          'scrollY',
+          'scrollTo',
+          `return (${source});`,
+        )(page.x, page.y, scrollTo) as (arg: unknown) => unknown;
+        return JSON.stringify(fn(arg) ?? null);
       }
       if (named('restoreScroll') || named('scrollPageTo')) {
         evaluated.push(
@@ -610,10 +629,12 @@ describe('WebViewCaptureHost', () => {
         region({ x: 0, y: 0, width: 5, height: 5 }),
       ),
     ).rejects.toThrow('Source element is unavailable');
-    expect(session.evaluated.slice(-2)).toEqual([
+    // Whatever isolation touched before it failed is restored. The viewport is read in the same
+    // call, so no scroll was read — and the grab moved none — to put back.
+    expect(session.evaluated.slice(-1)).toEqual([
       'restore {"savedKey":"__s_styles"}',
-      'restore scroll {"x":0,"y":0}',
     ]);
+    expect(session.scrollTo).not.toHaveBeenCalled();
     expect(session.snapshots()).toEqual([]);
   });
 

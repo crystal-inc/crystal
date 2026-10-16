@@ -46,8 +46,42 @@ const NATIVE_KIND: Readonly<Record<LoadedAssetKind, string>> = {
  * shim keeps it inside the serialized source (the server's `evaluateCaptureScript` does the same).
  */
 function closureSource(fn: (arg: never) => unknown): string {
-  return `((__name) => (${fn.toString()}))((target) => target)`;
+  return shimmed(fn.toString());
 }
+
+function shimmed(expression: string): string {
+  return `((__name) => (${expression}))((target) => target)`;
+}
+
+/**
+ * One region grab's opening call: the layout viewport and scroll the grab is framed in, read
+ * before the region is isolated (`isolateVisualRegion`) in the same evaluation — one round trip
+ * where reading and isolating would be two. Self-contained once composed: every function it
+ * calls is spliced in as source.
+ */
+const MEASURE_AND_ISOLATE = `(arg) => {
+  const viewport = {
+    width: document.documentElement.clientWidth,
+    height: document.documentElement.clientHeight,
+    scrollX,
+    scrollY,
+  };
+  (${isolateVisualRegion.toString()})(arg);
+  return viewport;
+}`;
+
+/**
+ * One region grab's closing call: the region's styles restored (`restoreVisualRegion`), then the
+ * scroll put back where the grab found it (`restoreScroll`) — each attempted even when the other
+ * fails, in one round trip where they were two.
+ */
+const RESTORE_REGION_AND_SCROLL = `({ savedKey, scroll }) => {
+  try {
+    (${restoreVisualRegion.toString()})({ savedKey });
+  } finally {
+    if (scroll) (${restoreScroll.toString()})(scroll);
+  }
+}`;
 
 /** Whether a fetched body's media type is one `kind` accepts (the native fetch's own rule). */
 function acceptsKind(dataUrl: string, kind: LoadedAssetKind): boolean {
@@ -176,15 +210,12 @@ export function createWebViewCaptureHost(
   let n = 0;
   const evaluateTimeoutMs = Math.min(limits.maxCaptureMs, NATIVE_EVALUATE_MS);
 
-  const evaluate = async <A, R>(
-    fn: (arg: A) => R,
-    arg: A,
-  ): Promise<Awaited<R>> => {
+  const evaluateSource = async <R>(source: string, arg: unknown): Promise<R> => {
     let json: unknown;
     try {
       json = await invoke('capture_session_evaluate', {
         sessionId,
-        source: closureSource(fn),
+        source,
         argJson: JSON.stringify(arg) ?? 'null',
         timeoutMs: evaluateTimeoutMs,
       });
@@ -198,8 +229,10 @@ export function createWebViewCaptureHost(
     }
     if (typeof json !== 'string')
       throw new Error('evaluate-failed:the result is not JSON');
-    return JSON.parse(json) as Awaited<R>;
+    return JSON.parse(json) as R;
   };
+  const evaluate = <A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>> =>
+    evaluateSource<Awaited<R>>(closureSource(fn as (arg: never) => unknown), arg);
 
   /**
    * The page's own fetch: a same-origin or CORS asset comes from WebKit's cache with the page's
@@ -320,34 +353,34 @@ export function createWebViewCaptureHost(
       const framed = visualRegionClip(documentRect);
       if (!framed) return null;
       const { clip, padLeft, padTop } = framed;
-      // Native snapshots only what is in the viewport, so a larger region is tiled — in the
-      // layout viewport, which a classic scrollbar would leave narrower than the window. The
-      // scroll is read in the same call: a grab leaves the page scrolled where it found it.
-      const viewport = await evaluate(
-        () => ({
-          width: document.documentElement.clientWidth,
-          height: document.documentElement.clientHeight,
-          scrollX,
-          scrollY,
-        }),
-        undefined,
-      );
-      const tileWidth = Math.floor(viewport.width);
-      const tileHeight = Math.floor(viewport.height);
-      if (!(tileWidth > 0 && tileHeight > 0)) return null;
       const budget = limits.maxSnapshotBytes;
       // Even at one device pixel per CSS px the region would not fit the pixel budget.
       if ((clip.width + padLeft) * (clip.height + padTop) * 4 > budget)
         return null;
       const savedKey = `${stateKey}_styles`;
+      // Native snapshots only what is in the viewport, so a larger region is tiled — in the
+      // layout viewport, which a classic scrollbar would leave narrower than the window. The
+      // scroll is read in the same call: a grab leaves the page scrolled where it found it.
+      let viewport:
+        | { width: number; height: number; scrollX: number; scrollY: number }
+        | undefined;
       try {
         // The session is never shown, so the page may be restyled to isolate the region.
-        await evaluate(isolateVisualRegion, {
+        viewport = await evaluateSource<{
+          width: number;
+          height: number;
+          scrollX: number;
+          scrollY: number;
+        }>(shimmed(MEASURE_AND_ISOLATE), {
           stateKey,
           savedKey,
           index,
           backgroundOnly,
         });
+        const view = viewport;
+        const tileWidth = Math.floor(view.width);
+        const tileHeight = Math.floor(view.height);
+        if (!(tileWidth > 0 && tileHeight > 0)) return null;
         const tiles: {
           dataUrl: string;
           x: number;
@@ -358,12 +391,12 @@ export function createWebViewCaptureHost(
         // tile out of view is brought under it by shifting the region element alone; a region
         // whose layout that shift would change is scrolled to instead (and the scroll put back).
         const inView = (rect: typeof clip) =>
-          rect.x - viewport.scrollX >= -SNAPSHOT_SLACK &&
-          rect.y - viewport.scrollY >= -SNAPSHOT_SLACK &&
-          rect.x + rect.width - viewport.scrollX <=
-            viewport.width + SNAPSHOT_SLACK &&
-          rect.y + rect.height - viewport.scrollY <=
-            viewport.height + SNAPSHOT_SLACK;
+          rect.x - view.scrollX >= -SNAPSHOT_SLACK &&
+          rect.y - view.scrollY >= -SNAPSHOT_SLACK &&
+          rect.x + rect.width - view.scrollX <=
+            view.width + SNAPSHOT_SLACK &&
+          rect.y + rect.height - view.scrollY <=
+            view.height + SNAPSHOT_SLACK;
         let placement: 'laid-out' | 'shifted' | 'scrolled' = 'laid-out';
         for (let y = clip.y; y < clip.y + clip.height; y += tileHeight)
           for (let x = clip.x; x < clip.x + clip.width; x += tileWidth) {
@@ -390,12 +423,12 @@ export function createWebViewCaptureHost(
                 stateKey,
                 index,
                 savedKey,
-                dx: viewport.scrollX - rect.x,
-                dy: viewport.scrollY - rect.y,
+                dx: view.scrollX - rect.x,
+                dy: view.scrollY - rect.y,
               }))
             ) {
               placement = 'shifted';
-              grab = { ...rect, x: viewport.scrollX, y: viewport.scrollY };
+              grab = { ...rect, x: view.scrollX, y: view.scrollY };
             } else {
               placement = 'scrolled';
               await evaluate(scrollPageTo, { x: rect.x, y: rect.y });
@@ -430,12 +463,13 @@ export function createWebViewCaptureHost(
           })),
         );
       } finally {
-        await evaluate(restoreVisualRegion, { savedKey }).catch(
-          () => undefined,
-        );
-        await evaluate(restoreScroll, {
-          x: viewport.scrollX,
-          y: viewport.scrollY,
+        // An isolation that failed part-way still restores what it touched; a scroll never read
+        // was never moved.
+        await evaluateSource(shimmed(RESTORE_REGION_AND_SCROLL), {
+          savedKey,
+          scroll: viewport
+            ? { x: viewport.scrollX, y: viewport.scrollY }
+            : null,
         }).catch(() => undefined);
       }
     },

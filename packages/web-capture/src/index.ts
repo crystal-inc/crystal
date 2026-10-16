@@ -21,11 +21,14 @@ export {
   type LoadedStyleSheet,
   type VisualRegionRequest,
 } from './capture-host';
-export { capturePage } from './capture-page';
+export { capturePage, preparePageCapture } from './capture-page';
 export type {
   CaptureMetrics,
   CapturePageOptions,
   CaptureResult,
+  CaptureRoot,
+  PreparedPageCapture,
+  PreparePageCaptureOptions,
 } from './capture-options';
 export { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from './capture-limits';
 export { assertCapturePixelBudget } from './pipeline/pixel-budget';
@@ -42,6 +45,7 @@ export {
   type ShiftVisualRegionArgs,
   type VisualRegionClip,
 } from './in-page/visual-region';
+export { MAX_CONCURRENT_FONT_JOBS } from './fonts/capture-source-fonts';
 export {
   createFontNormalizer,
   type FontWasmLoaders,

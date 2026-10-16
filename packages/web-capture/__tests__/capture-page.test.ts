@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
 import {
   capturePage,
+  preparePageCapture,
   CaptureRootNotFoundError,
   DEFAULT_CAPTURE_LIMITS,
   type CaptureHost,
@@ -340,5 +341,63 @@ describe('capturePage', () => {
     expect(
       r.warnings.some((w) => w.code === 'EXTRACTOR_PARTIAL' && w.path?.[0] === 'Satoshi'),
     ).toBe(true);
+  });
+});
+
+describe('preparePageCapture', () => {
+  const PILL = { path: 'nav > a', tag: 'a' };
+  const CARD = { path: 'section > article', tag: 'article' };
+  /** A capture's answer without its wall-clock time. */
+  const answer = ({ layerTree, warnings, metrics }: Awaited<ReturnType<typeof capturePage>>) => ({
+    layerTree,
+    warnings,
+    metrics: { ...metrics, elapsedMs: 0 },
+  });
+  const fresh = async (root: { path: string; tag: string }) =>
+    answer(await capturePage((await open('element-root.html')).host, { viewport: V, root }));
+
+  it('captures each root as a fresh element capture of the same page does, as often as asked', async () => {
+    const prepared = await preparePageCapture((await open('element-root.html')).host, {
+      viewport: V,
+    });
+    const pill = answer(await prepared.captureRoot(PILL));
+    const card = answer(await prepared.captureRoot(CARD));
+    const pillAgain = answer(await prepared.captureRoot(PILL));
+    expect(pill).toEqual(await fresh(PILL));
+    expect(card).toEqual(await fresh(CARD));
+    expect(pillAgain).toEqual(pill);
+  });
+
+  it('runs roots asked for at once one after another, each answering its own', async () => {
+    const prepared = await preparePageCapture((await open('element-root.html')).host, {
+      viewport: V,
+    });
+    const [pill, card] = await Promise.all([
+      prepared.captureRoot(PILL),
+      prepared.captureRoot(CARD),
+    ]);
+    expect(answer(pill)).toEqual(await fresh(PILL));
+    expect(answer(card)).toEqual(await fresh(CARD));
+  });
+
+  it('refuses a root the page does not have and keeps capturing the next one', async () => {
+    const prepared = await preparePageCapture((await open('element-root.html')).host, {
+      viewport: V,
+    });
+    await expect(prepared.captureRoot({ path: 'aside', tag: 'aside' })).rejects.toBeInstanceOf(
+      CaptureRootNotFoundError,
+    );
+    expect(answer(await prepared.captureRoot(PILL))).toEqual(await fresh(PILL));
+  });
+
+  it('ends one root with its own signal, leaving the prepared page usable', async () => {
+    const prepared = await preparePageCapture((await open('element-root.html')).host, {
+      viewport: V,
+    });
+    const controller = new AbortController();
+    const reason = new Error('the user moved on');
+    controller.abort(reason);
+    await expect(prepared.captureRoot(PILL, { signal: controller.signal })).rejects.toBe(reason);
+    expect(answer(await prepared.captureRoot(PILL))).toEqual(await fresh(PILL));
   });
 });

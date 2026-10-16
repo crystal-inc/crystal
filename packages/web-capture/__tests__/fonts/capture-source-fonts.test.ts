@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
-import { DEFAULT_CAPTURE_LIMITS, type CaptureHost } from '../../src';
-import { captureSourceFonts } from '../../src/fonts/capture-source-fonts';
+import {
+  createFontNormalizer,
+  DEFAULT_CAPTURE_LIMITS,
+  type CaptureHost,
+} from '../../src';
+import {
+  captureSourceFonts,
+  MAX_CONCURRENT_FONT_JOBS,
+} from '../../src/fonts/capture-source-fonts';
+import { createNodeFontWasmLoaders } from '../../src/fonts/node-font-loaders';
 import type { SourceFontFace } from '../../src/fonts/source-font-faces';
 import { fontFixture, VARIABLE_TTF_URL } from './_fontFixtures';
 
@@ -191,5 +199,121 @@ describe('captureSourceFonts: the synthesized-bold warning', () => {
       const result = await captureSourceFonts(host, tree({ weight: 600 }), DEFAULT_CAPTURE_LIMITS);
       expect(synthesisWarnings(result.warnings)).toHaveLength(1);
     });
+  });
+});
+
+describe('captureSourceFonts: one normalization per distinct instance', () => {
+  const normalizeInter = createFontNormalizer(createNodeFontWasmLoaders());
+
+  /** Optically sized text at `sizes`: Inter's `opsz` runs 14–32, so 12/14 and 48/64 clamp together. */
+  function opticalTree(sizes: number[], weight?: number): WebImportLayerTree {
+    return {
+      root: {
+        kind: 'frame',
+        name: 'page',
+        rect: { x: 0, y: 0, width: 100, height: 100 },
+        children: sizes.map(
+          (fontSize, index) =>
+            ({
+              kind: 'text',
+              name: `text ${index}`,
+              rect: { x: 0, y: 0, width: 10, height: 10 },
+              text: {
+                characters: 'Heading',
+                fontSize,
+                fontFamily: '"Inter", sans-serif',
+                color: { r: 0, g: 0, b: 0, a: 1 },
+                fontWeight: weight ?? (index % 2 ? 600 : 400),
+                fontOpticalSizing: true,
+              },
+            }) as unknown as WebImportLayerNode,
+        ),
+      } as unknown as WebImportLayerNode,
+      assets: [],
+    };
+  }
+
+  /**
+   * A host serving variable Inter at one URL, through the real normalizer. `oneAtATime` stands
+   * for the capture before instances were shared: every request normalized on its own, each
+   * waiting for the last, and nothing reported about the source's axes.
+   */
+  function interHost(oneAtATime: boolean) {
+    const calls: Record<string, number>[] = [];
+    let inFlight = 0;
+    let peak = 0;
+    let queue: Promise<unknown> = Promise.resolve();
+    const normalizeFont: CaptureHost['normalizeFont'] = (bytes, request) => {
+      const run = async () => {
+        calls.push({ ...request.variations });
+        peak = Math.max(peak, ++inFlight);
+        try {
+          const font = await normalizeInter(bytes, request);
+          if (!font || !oneAtATime) return font;
+          const { sourceAxes: _ignored, ...rest } = font;
+          return rest;
+        } finally {
+          inFlight--;
+        }
+      };
+      if (!oneAtATime) return run();
+      const next = queue.then(run);
+      queue = next.catch(() => undefined);
+      return next;
+    };
+    const { host } = fakeHost([face('100 900', 'inter.ttf', 'Inter')], {
+      host: {
+        readLoadedAsset: async () =>
+          `data:font/ttf;base64,${Buffer.from(VARIABLE).toString('base64')}`,
+        normalizeFont,
+      },
+    });
+    return { host, calls, peak: () => peak };
+  }
+
+  const SIZES = [12, 14, 20, 48, 64, 14];
+
+  it('publishes exactly what normalizing every request on its own did', async () => {
+    const shared = interHost(false);
+    const alone = interHost(true);
+    const sharedTree = opticalTree(SIZES);
+    const aloneTree = opticalTree(SIZES);
+    const a = await captureSourceFonts(shared.host, sharedTree, DEFAULT_CAPTURE_LIMITS);
+    const b = await captureSourceFonts(alone.host, aloneTree, DEFAULT_CAPTURE_LIMITS);
+    a.apply();
+    b.apply();
+    expect(a.fonts).toEqual(b.fonts);
+    expect(a.warnings).toEqual(b.warnings);
+    expect(sharedTree).toEqual(aloneTree);
+    // Five distinct requests (opsz 12, 14, 20, 48, 64) build three instances (14, 20, 32).
+    expect(alone.calls.map((call) => call.opsz).sort((x, y) => x! - y!)).toEqual([
+      12, 14, 20, 48, 64,
+    ]);
+    expect(shared.calls).toHaveLength(3);
+    expect(new Set(a.fonts.map((font) => font.family))).toEqual(
+      new Set(['Inter [opsz 14]', 'Inter [opsz 20]', 'Inter [opsz 32]']),
+    );
+  });
+
+  it('runs a source\'s requests concurrently once its first has reported its axes', async () => {
+    const shared = interHost(false);
+    await captureSourceFonts(shared.host, opticalTree(SIZES), DEFAULT_CAPTURE_LIMITS);
+    expect(shared.peak()).toBeGreaterThan(1);
+    expect(shared.peak()).toBeLessThanOrEqual(MAX_CONCURRENT_FONT_JOBS);
+  });
+
+  it('charges the decoded budget once per request, as one-at-a-time normalization did', async () => {
+    // Three requests decode ~1.87 MB, their two distinct instances ~1.25 MB, and the two
+    // embeds ~1.67 MB of data URL. 12 px and 14 px share an instance but remain two requests,
+    // so the decoded budget trips either way — and only because each request is charged.
+    const limits = { ...DEFAULT_CAPTURE_LIMITS, maxTotalAssetBytes: 1_750_000 };
+    for (const oneAtATime of [true, false])
+      await expect(
+        captureSourceFonts(
+          interHost(oneAtATime).host,
+          opticalTree([12, 14, 20], 400),
+          limits,
+        ),
+      ).rejects.toThrow('source fonts exceed the decoded resource budget');
   });
 });
