@@ -367,6 +367,23 @@ impl SessionDelegate {
             }
         });
     }
+    /// Puts back the root style a [`snapshot`] shifted, if any. Queued on the
+    /// page before the call's answer reaches its caller, and WebKit runs one
+    /// view's scripts in the order they were sent, so the caller's next call
+    /// already sees the page restored.
+    fn unshift(&self) {
+        let Some(view) = self.view() else {
+            return;
+        };
+        unsafe {
+            view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(&format!("{RESTORE_SHIFT}(); undefined")),
+                None,
+                &capture::world(self.mtm()),
+                None,
+            );
+        }
+    }
     /// Arms a deadline that answers `token` with `answer` if nothing has by then.
     fn expire(&self, token: u64, after: Duration, answer: Result<String, String>) {
         let Ok(deadline) = dispatch2::DispatchTime::try_from(after) else {
@@ -459,8 +476,7 @@ pub(super) fn open(
         );
     }
     let url = NSURL::URLWithString(&NSString::from_str(&request.url)).ok_or("invalid-url")?;
-    let assets =
-        AssetClient::new(config.assets.clone()).map_err(|_| "asset-client-unavailable")?;
+    let assets = AssetClient::new(config.assets.clone()).map_err(|_| "asset-client-unavailable")?;
     let id = NSUUID::UUID().UUIDString().to_string();
     let frame = CGRect::new(
         CGPoint::new(0., 0.),
@@ -483,6 +499,7 @@ pub(super) fn open(
     let view = unsafe { WKWebView::initWithFrame_configuration(mtm.alloc(), frame, &config_web) };
     unsafe { view.setPageZoom(1.) };
     override_device_scale(&view, request.pixel_ratio);
+    clear_view_background(&view);
     window.setContentView(Some(&view));
     let load_timeout = config.load_timeout;
     let delegate = mtm.alloc::<SessionDelegate>().set_ivars(SessionState {
@@ -569,15 +586,34 @@ pub(super) fn evaluate(
     })
 }
 
-/// A PNG `data:` URL of `rect` (document CSS px): the page is scrolled so the
-/// rect's origin is in view, then the rect is snapshotted from the viewport.
+/// A PNG `data:` URL of `rect` (document CSS px), snapshotted from the
+/// viewport WITHOUT scrolling the page. A rect already wholly in view is taken
+/// where it is; any other is brought under the viewport by translating the root
+/// element (`translate` on `<html>`, see [`shift_body`]) for the length of the
+/// call, and the page's own style is put back before the call answers —
+/// whatever answers it: the snapshot, its deadline, or the session closing.
 /// `done` answers `""` when the rect cannot be shown whole in the viewport, the
 /// snapshot fails or misses [`SessionConfig::call_timeout`], or
 /// `capture-session-closed`.
+///
+/// Scrolling would change what is photographed and what the capture reads
+/// next: the page's scroll listeners run (a scroll-driven product tour unmounts
+/// its hero), its sticky elements move, and the scroll is left behind for the
+/// rest of the pipeline. MEASURED with a Swift probe of this view: a
+/// `WKSnapshotConfiguration.rect` outside the viewport answers blank pixels, so
+/// an off-viewport rect has to be moved into view, and a transform moves the
+/// content without the document scrolling.
 pub(super) fn snapshot(id: &str, rect: DocumentRect, done: Done) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("Capture sessions require the main thread")?;
     with_session(id, |session| {
         let delegate = &session.delegate;
+        let restoring = Weak::from_retained(delegate);
+        let done: Done = Box::new(move |result| {
+            if let Some(delegate) = restoring.load() {
+                delegate.unshift();
+            }
+            done(result);
+        });
         let token = delegate.begin(done);
         if !rect.is_drawable() {
             delegate.finish(token, Ok(String::new()));
@@ -589,21 +625,21 @@ pub(super) fn snapshot(id: &str, rect: DocumentRect, done: Done) -> Result<(), S
             Ok(String::new()),
         );
         let weak = Weak::from_retained(delegate);
-        let scrolled = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+        let shifted = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
             let Some(delegate) = weak.load() else {
                 return;
             };
-            let scroll = evaluate_result(value, error)
+            let origin = evaluate_result(value, error)
                 .ok()
                 .and_then(|json| serde_json::from_str::<[f64; 2]>(&json).ok());
-            let (Some([scroll_x, scroll_y]), Some(view)) = (scroll, delegate.view()) else {
+            let (Some([origin_x, origin_y]), Some(view)) = (origin, delegate.view()) else {
                 return delegate.finish(token, Ok(String::new()));
             };
             let zoom = unsafe { view.pageZoom() };
             let bounds = view.bounds();
             let Some(visible) = viewport_rect(
                 rect,
-                (scroll_x, scroll_y),
+                (origin_x, origin_y),
                 zoom,
                 (bounds.size.width, bounds.size.height),
             ) else {
@@ -615,11 +651,11 @@ pub(super) fn snapshot(id: &str, rect: DocumentRect, done: Done) -> Result<(), S
             session
                 .view
                 .callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
-                    &NSString::from_str(&scroll_body(rect)),
+                    &NSString::from_str(&shift_body(rect)),
                     None,
                     None,
                     &capture::world(mtm),
-                    Some(&scrolled),
+                    Some(&shifted),
                 );
         }
         Ok(())
@@ -630,7 +666,7 @@ fn take_snapshot(delegate: &SessionDelegate, view: &WKWebView, rect: CGRect, tok
     let config = unsafe { WKSnapshotConfiguration::new(delegate.mtm()) };
     unsafe {
         config.setRect(rect);
-        // Wait for the scroll above to reach the screen before reading it.
+        // Wait for the shift above to reach the screen before reading it.
         config.setAfterScreenUpdates(true);
     }
     let weak = Weak::from_retained(&delegate.retain());
@@ -805,6 +841,28 @@ fn override_device_scale(view: &WKWebView, pixel_ratio: f64) {
     }
 }
 
+/// A snapshot of an isolated region must keep the page's own alpha, the way
+/// the server's `omitBackground` screenshot does: a rounded element's corners,
+/// a drop shadow's falloff and a transparent iframe document stay transparent.
+/// A `WKWebView` paints an opaque backdrop (white, or dark under a dark
+/// `color-scheme`) under every document, and its snapshots include it; only
+/// this view's background is switched off — the visible guest keeps its own.
+/// MEASURED with a Swift probe of this window and view setup: by default a
+/// rounded element's snapshot corner reads `1,1,1,1`; after
+/// `_setDrawsBackground:NO` it reads `0,0,0,0` (KVC `drawsBackground` resolves
+/// to the same selector), while a clear `underPageBackgroundColor` alone
+/// changes nothing. Set before the first load, so no frame is drawn opaque.
+fn clear_view_background(view: &WKWebView) {
+    let selector = sel!(_setDrawsBackground:);
+    if view.respondsToSelector(selector) {
+        let _: () = unsafe { msg_send![view, _setDrawsBackground: false] };
+    } else {
+        eprintln!(
+            "[crystal-native] capture session: this WebKit cannot switch off the view background; region snapshots keep an opaque backdrop"
+        );
+    }
+}
+
 fn validate_viewport(width: u32, height: u32, pixel_ratio: f64) -> Result<(), String> {
     let edge = 1..=MAX_VIEWPORT_EDGE;
     if edge.contains(&width)
@@ -839,12 +897,80 @@ fn evaluate_body(source: &str) -> String {
     format!("return JSON.stringify(await ({source})(JSON.parse(argJson))) ?? 'null';")
 }
 
-/// Scrolls the document so a rect's origin is at the viewport's top-left (as
-/// far as the page can scroll) and returns where it landed.
-fn scroll_body(rect: DocumentRect) -> String {
+/// Puts back the root element's own inline `translate` and `transition` that
+/// [`shift_body`] saved in the capture world, and its `style` attribute's
+/// absence. `translate` goes back first and is flushed before `transition`
+/// returns, so a page that transitions its root's `translate` does not animate
+/// back from the shifted position. Does nothing when no shift is in place.
+/// The `getAttribute` read before `removeAttribute` is load-bearing: WebKit
+/// writes the `style` attribute from the inline declarations lazily, and
+/// MEASURED with `browser_probe`, removing it without that read left an empty
+/// `style=""` on the root afterwards.
+const RESTORE_SHIFT: &str = r#"(() => {
+  const shift = globalThis.__crystalSnapshotShift;
+  if (!shift) return;
+  delete globalThis.__crystalSnapshotShift;
+  const html = document.documentElement;
+  const put = ([name, value, priority]) => value ? html.style.setProperty(name, value, priority) : html.style.removeProperty(name);
+  put(shift.translate);
+  getComputedStyle(html).translate;
+  put(shift.transition);
+  if (!shift.attribute && html.style.length === 0 && html.getAttribute('style') !== null) html.removeAttribute('style');
+})"#;
+
+/// The function body that brings `rect` under the viewport without scrolling,
+/// answering the document point now at the viewport's top-left (`[x, y]`), or
+/// `null` when the page could not be shifted without its scroll moving.
+///
+/// A rect already wholly in view (within [`SNAPSHOT_SLACK`]) is left alone,
+/// and the answer is the current scroll — so a `position: fixed` element,
+/// always in view at the scroll it was measured at, is photographed in place.
+/// Any other rect picks the same origin `scrollTo` would land on (clamped to
+/// the scroll range, so the rect still fits when it sits at the document's
+/// end) and translates the root element by `scroll − origin` instead of
+/// scrolling there. `translate` applies outside a root's own `transform` and
+/// is composed with any `translate` it already has, so the shift is a pure
+/// offset of the whole document. No scroll event fires and no scroll-driven
+/// state runs. Because the origin never passes the scroll range, the shifted
+/// content still covers the scroll position; should the scroll move anyway,
+/// the shift is undone, the scroll put back, and the answer is `null`.
+fn shift_body(rect: DocumentRect) -> String {
     format!(
-        "window.scrollTo({}, {}); return JSON.stringify([window.scrollX, window.scrollY]);",
-        rect.x, rect.y
+        r#"const html = document.documentElement;
+const scroller = document.scrollingElement || html;
+const x = window.scrollX, y = window.scrollY;
+const width = scroller.clientWidth, height = scroller.clientHeight;
+const rect = {{ x: {rx}, y: {ry}, width: {rw}, height: {rh} }};
+const slack = {slack};
+if (rect.x - x >= -slack && rect.y - y >= -slack && rect.x + rect.width - x <= width + slack && rect.y + rect.height - y <= height + slack) return JSON.stringify([x, y]);
+const ox = Math.min(Math.max(rect.x, 0), Math.max(0, scroller.scrollWidth - width));
+const oy = Math.min(Math.max(rect.y, 0), Math.max(0, scroller.scrollHeight - height));
+const saved = (name) => [name, html.style.getPropertyValue(name), html.style.getPropertyPriority(name)];
+globalThis.__crystalSnapshotShift = {{ attribute: html.hasAttribute('style'), translate: saved('translate'), transition: saved('transition') }};
+const parts = [];
+let depth = 0, part = '';
+for (const char of getComputedStyle(html).translate) {{
+  if (char === ' ' && depth === 0) {{ parts.push(part); part = ''; continue; }}
+  if (char === '(') depth++;
+  if (char === ')') depth--;
+  part += char;
+}}
+if (part && part !== 'none') parts.push(part);
+const [tx = '0px', ty = '0px', tz] = parts;
+html.style.setProperty('transition', 'none', 'important');
+html.style.setProperty('translate', `calc(${{tx}} + ${{x - ox}}px) calc(${{ty}} + ${{y - oy}}px)${{tz ? ' ' + tz : ''}}`, 'important');
+if (window.scrollX !== x || window.scrollY !== y) {{
+  {restore}();
+  window.scrollTo(x, y);
+  return 'null';
+}}
+return JSON.stringify([ox, oy]);"#,
+        rx = rect.x,
+        ry = rect.y,
+        rw = rect.width,
+        rh = rect.height,
+        slack = SNAPSHOT_SLACK,
+        restore = RESTORE_SHIFT,
     )
 }
 
@@ -1024,10 +1150,24 @@ mod tests {
     }
 
     #[test]
-    fn a_scroll_targets_the_rect_origin() {
-        assert_eq!(
-            scroll_body(rect(12.5, 3000., 10., 10.)),
-            "window.scrollTo(12.5, 3000); return JSON.stringify([window.scrollX, window.scrollY]);"
+    fn a_shift_targets_the_rect_without_scrolling() {
+        let body = shift_body(rect(12.5, 3000., 10., 10.));
+        assert!(
+            body.contains("const rect = { x: 12.5, y: 3000, width: 10, height: 10 };"),
+            "{body}"
+        );
+        assert!(body.contains("const slack = 0.5;"), "{body}");
+        // Bringing the rect under the viewport never scrolls the document: the
+        // one scroll it can issue puts back a scroll that moved anyway.
+        assert_eq!(body.matches("scrollTo(").count(), 1, "{body}");
+        assert!(body.contains("window.scrollTo(x, y);"), "{body}");
+        assert!(
+            !body.contains("scrollBy(") && !body.contains("scrollIntoView("),
+            "{body}"
+        );
+        assert!(
+            body.contains(RESTORE_SHIFT),
+            "the restore travels inside: {body}"
         );
     }
 }
