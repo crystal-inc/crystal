@@ -18,7 +18,10 @@ import {
 } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { drainNodeChanges } from '../_nodeChanges';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
   MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
@@ -1256,6 +1259,48 @@ describe('text intrinsic sizing — a large remote update settles across frames'
       ),
     ).toEqual([]);
   }, 20_000);
+
+  it('keeps the dependency graph across edits that change no dependency edge', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const { frame } = frameLoop(graph);
+    const stackId = addHuggingStack(graph);
+    const ids = addTextNodes(graph, 20, stackId);
+    settle(frame);
+    const trace = installDevTrace();
+    try {
+      const rebuilt = () =>
+        trace.entries
+          .filter((entry) => entry.event === 'scene-geometry.projected')
+          .map(
+            (entry) =>
+              (entry.details as { rebuiltDependencies: boolean })
+                .rebuiltDependencies,
+          );
+
+      // Typing in a text on a large page used to rebuild every edge of it.
+      writeContent(graph, ids[3]!, paragraphJSON('Edited text'));
+      graph.updateComponent(ids[4]!, 'appearance', { opacity: 0.5 });
+      settle(frame);
+      expect(rebuilt()).not.toHaveLength(0);
+      expect(rebuilt()).not.toContain(true);
+
+      // Participation is an edge: leaving the flow must rebuild.
+      trace.clear();
+      graph.updateComponent(ids[5]!, 'layoutChild', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        participation: 'absolute',
+      });
+      settle(frame);
+      expect(rebuilt()[0]).toBe(true);
+    } finally {
+      trace.dispose();
+    }
+  });
 
   it('reopens a bounded slice of a large owed tail per frame, not the whole tail', () => {
     const graph = createStandaloneSceneGraph();

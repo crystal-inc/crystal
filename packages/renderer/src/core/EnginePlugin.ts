@@ -11,7 +11,10 @@ import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
-import type { TextCreationProperties } from '@repo/engine/nodes';
+import type {
+  NodeComponents,
+  TextCreationProperties,
+} from '@repo/engine/nodes';
 import type { TextLayoutMetricsProvider } from '../text-metrics/types';
 
 export interface Disposable {
@@ -79,6 +82,11 @@ export interface SharedEngineContext {
      */
     markAll(source?: string): void;
     markNode(id: string): void;
+    /** Queue an exact component touch; a full update of the node still dominates. */
+    markNodeComponents?(
+      id: string,
+      components: readonly (keyof NodeComponents)[],
+    ): void;
   };
   getPlugin<T>(name: string): T | undefined;
   requestRender: () => void;

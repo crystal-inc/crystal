@@ -1,4 +1,8 @@
-import { hasComponent } from '@repo/engine/nodes';
+import {
+  hasComponent,
+  type BaseNode,
+  type NodeComponents,
+} from '@repo/engine/nodes';
 import type { GeometryReadView } from './types';
 
 export const GEOMETRY_QUANTITIES = [
@@ -150,6 +154,59 @@ function axisSizing(
   return 'fixed';
 }
 
+/**
+ * Components no dependency edge is built from. Edges follow topology, the
+ * container's `children` (Flex direction and sizing), a child's `layoutChild`
+ * participation and whether a flow child carries `text`; instances and value
+ * sources can change what those resolve to, so they are not listed.
+ */
+const EDGE_NEUTRAL_COMPONENTS: ReadonlySet<keyof NodeComponents> = new Set<
+  keyof NodeComponents
+>([
+  'transform',
+  'appearance',
+  'fills',
+  'strokes',
+  'effects',
+  'cornerRadius',
+  'cornerSmoothing',
+  'constraints',
+  'points',
+  'arrowheads',
+  'path',
+  'image',
+]);
+
+/**
+ * Whether `touched` components of `node` leave every edge of `index` exact,
+ * given unchanged topology. A text edit keeps its node's edges while the node
+ * still has text exactly when the index gave it text edges.
+ */
+export function touchesPreserveGeometryDependencies(
+  index: GeometryDependencyIndex,
+  node: BaseNode | undefined,
+  touched: ReadonlySet<keyof NodeComponents> | undefined,
+): boolean {
+  if (!node || !touched || touched.size === 0) return false;
+  for (const key of touched) {
+    if (EDGE_NEUTRAL_COMPONENTS.has(key)) continue;
+    if (key !== 'text') return false;
+    const fromInline = index.outgoing.get(
+      taskKey({ nodeId: node.id, quantity: 'allocated-inline' }),
+    );
+    const hadTextEdges =
+      fromInline?.some((edge) => edge.reason === 'text-inline-measurement') ??
+      false;
+    const flowChild =
+      index.outgoing
+        .get(taskKey({ nodeId: node.id, quantity: 'intrinsic-inline' }))
+        ?.some((edge) => edge.reason === 'reservation-finalization') ?? false;
+    if (hadTextEdges !== (flowChild && hasComponent(node, 'text')))
+      return false;
+  }
+  return true;
+}
+
 export function buildGeometryDependencyGraph(
   read: GeometryReadView,
   compareCodeUnits: (left: string, right: string) => number,
@@ -297,10 +354,12 @@ export function buildGeometryDependencyGraph(
       compareTasks(left.to, right.to, graphShape, compareCodeUnits) ||
       compareCodeUnits(left.reason, right.reason),
   );
-  const outgoing = new Map<string, readonly GeometryDependencyEdge[]>();
+  const outgoing = new Map<string, GeometryDependencyEdge[]>();
   for (const edge of edges) {
     const key = taskKey(edge.from);
-    outgoing.set(key, [...(outgoing.get(key) ?? []), edge]);
+    const list = outgoing.get(key);
+    if (list) list.push(edge);
+    else outgoing.set(key, [edge]);
   }
   return {
     tasks,

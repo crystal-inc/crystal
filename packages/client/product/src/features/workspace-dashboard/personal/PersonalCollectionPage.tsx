@@ -43,13 +43,13 @@ function WorkspacePersonalCollection({ kind }: { kind: PersonalCollection }) {
     <CollectionPage.Frame aria-label={`${title} file collection`}>
       <CollectionPage.Toolbar>
         <h1 className='text-title font-medium text-foreground'>{title}</h1>
+      </CollectionPage.Toolbar>
+      <CollectionPage.Content>
         {kind === 'drafts' ? (
           <DraftImportActions
             disabled={collection.retired || collection.isPending}
           />
         ) : null}
-      </CollectionPage.Toolbar>
-      <CollectionPage.Content>
         {collection.retired ? (
           <p role='status'>This collection is unavailable for this session.</p>
         ) : collection.isPending ? (
