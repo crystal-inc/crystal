@@ -1,4 +1,4 @@
-import { generateId, createCacheScope } from '@repo/shared';
+import { generateId, createCacheScope, devTrace } from '@repo/shared';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { createAuthoredLocalScenePublisher } from '../core/AuthoredLocalScenePublisher';
 import {
@@ -1162,6 +1162,7 @@ export class SceneGeometrySystem implements EngineSystem {
       return;
     }
 
+    const geometryDeferredBefore = this.geometryDeferred;
     const dirtyInvalidations =
       this.version < 0 || this.geometryDeferred
         ? undefined
@@ -1292,6 +1293,32 @@ export class SceneGeometrySystem implements EngineSystem {
       };
     }
     this.diagnostics = result.diagnostics;
+    devTrace('scene-geometry.projected', () => ({
+      scope: invalidations === undefined ? 'full' : 'incremental',
+      fullBecause:
+        invalidations !== undefined
+          ? null
+          : this.version < 0
+            ? 'first-projection'
+            : geometryDeferredBefore
+              ? 'resumed-after-deferral'
+              : !dirty
+                ? 'no-dirty-flags'
+                : dirty.nodes.has(ALL_SENTINEL)
+                  ? 'all-dirty'
+                  : dirty.nodes.size === 0
+                    ? 'empty-dirty'
+                    : 'dirty-node-missing-or-unclassified',
+      dirtyNodes: dirty ? dirty.nodes.size : null,
+      invalidations: invalidations?.length ?? null,
+      owedText: owedTextIds.length,
+      deferredText:
+        result.diagnostics.find(({ kind }) => kind === 'text-measurement-limit')
+          ?.deferredIds?.length ?? 0,
+      diagnostics: result.diagnostics.map(({ kind }) => kind),
+      patches: result.patches.size,
+      passes: result.passes,
+    }));
     this.settleDeferredText(
       result,
       owedTextIds,

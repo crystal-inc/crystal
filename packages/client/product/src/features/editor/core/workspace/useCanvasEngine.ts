@@ -80,6 +80,7 @@ interface LiveEngine {
   >;
   readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
   markDirty(source?: WakeSource): void;
+  markNodesDirty(nodeIds: readonly string[], source?: WakeSource): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
   beginReset(): Promise<void>;
@@ -250,7 +251,15 @@ export function useCanvasEngine(
       // renderer merges. Cleared on teardown below.
       const localScene = live.getLocalScene();
       const releaseLocalScene = publishCurrentLocalScene(localScene, presence);
-      const offLocalScene = localScene?.subscribe(() => live.markDirty());
+      // An overlay change names the nodes it touched. Invalidating only those
+      // keeps geometry reflow targeted: Scene Geometry writes its own derived
+      // boxes into this overlay, so a whole-scene resync here re-projected the
+      // entire page once per write.
+      const offLocalScene = localScene?.subscribe(({ affectedIds }) => {
+        if (affectedIds.length > 0)
+          live.markNodesDirty(affectedIds, 'local-scene');
+        else live.markDirty('local-scene');
+      });
 
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after

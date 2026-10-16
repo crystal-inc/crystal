@@ -99,6 +99,73 @@ describe('raw workspace update protection', () => {
     }
   });
 
+  it('scales the struct inspection bound with the byte budget the caller admits', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'struct-bound-scales-with-budget',
+    });
+    const source = new Y.Doc();
+    try {
+      // More structs than the default 8 MiB budget inspects, in far fewer bytes:
+      // a large imported design is many small structs, not a few large values.
+      const entries = source.getMap<number>('pluginData');
+      source.transact(() => {
+        for (let index = 0; index < 300_000; index += 1)
+          entries.set(`k${index}`, index);
+      });
+      const update = Y.encodeStateAsUpdate(source);
+      expect(update.byteLength).toBeLessThan(8 * 1024 * 1024);
+      expect(
+        inspectRawWorkspaceUpdateProtection(workspace, update),
+      ).toMatchObject({ ok: false, code: 'INVALID_WORKSPACE_UPDATE' });
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          update,
+          128 * 1024 * 1024,
+        ),
+      ).toEqual({ ok: true });
+    } finally {
+      source.destroy();
+      await workspace.destroy();
+    }
+  });
+
+  it('resolves every parent of a deep decoded forest without rescanning the update', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'struct-bound-deep-forest',
+    });
+    const source = new Y.Doc();
+    try {
+      // Each nested map's parent is an ID inside the same decoded update, and
+      // every deletion range lies past the start of its client's structs.
+      const root = source.getMap<Y.Map<unknown>>('pluginData');
+      source.transact(() => {
+        for (let index = 0; index < 60_000; index += 1) {
+          const node = new Y.Map<unknown>();
+          root.set(`n${index}`, node);
+          node.set('x', index);
+          node.set('gone', index);
+          node.delete('gone');
+        }
+      });
+      const update = Y.encodeStateAsUpdate(source);
+      const started = performance.now();
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          update,
+          128 * 1024 * 1024,
+        ),
+      ).toEqual({ ok: true });
+      // Linear inspection takes well under a second here; the quadratic lookup
+      // it replaces took minutes at this size.
+      expect(performance.now() - started).toBeLessThan(15_000);
+    } finally {
+      source.destroy();
+      await workspace.destroy();
+    }
+  }, 120_000);
+
   it('binds the sole additive server-write-only root on fresh and hydrated workspaces', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'design-agent-ledger-root',

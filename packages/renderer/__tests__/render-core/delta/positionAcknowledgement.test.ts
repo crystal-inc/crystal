@@ -77,6 +77,7 @@ function fixture() {
     isDestroyed: () => destroyed,
     isReloadRequired: () => reload,
     markDirty() {},
+    requestRender() {},
     markNodesDirty() {},
     resetPushMemory() {},
     resolveAssetBytes: () => null,
