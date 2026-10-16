@@ -1,3 +1,4 @@
+import type { SelectionBenchSelection } from '@repo/product/bench/selection';
 import { WorkspaceDoc, type WorkspacePage } from '@repo/workspace';
 import { withPinnedNonDeterminism } from '../env/withPinnedNonDeterminism';
 import { SCENE_CATALOG } from './sceneCatalog';
@@ -15,6 +16,7 @@ export interface GeneratedScene {
   readonly doc: WorkspaceDoc;
   readonly page: WorkspacePage;
   readonly nodeCount: number;
+  readonly selection?: SelectionBenchSelection;
   /** Raw `WorkspaceDoc.captureSnapshot()` bytes — the sha256 pre-image `sceneManifest.ts`
    *  pins per scene id. */
   readonly update: Uint8Array;
@@ -38,7 +40,7 @@ export async function generateScene(sceneId: string): Promise<GeneratedScene> {
     }),
   );
   const page = doc.getPages()[0]!;
-  await withPinnedNonDeterminism(() =>
+  const selection = await withPinnedNonDeterminism(() =>
     doc.atomic('Generate scene', () => spec.build(page.sceneGraph)),
   );
 
@@ -46,6 +48,7 @@ export async function generateScene(sceneId: string): Promise<GeneratedScene> {
     doc,
     page,
     nodeCount: page.sceneGraph.getAllNodes().size,
+    ...(selection ? { selection } : {}),
     update: doc.captureSnapshot().update,
   };
 }

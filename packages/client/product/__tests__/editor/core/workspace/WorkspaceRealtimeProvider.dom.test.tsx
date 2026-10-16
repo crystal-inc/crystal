@@ -24,7 +24,10 @@ import {
 import type { WorkspaceRealtimeClientOptions } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { WorkspaceProtocolRetiredError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
-import type { DocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
+import type {
+  DocumentSyncStatus,
+  DocumentSyncRuntime,
+} from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
 import {
   useWorkspaceDoc,
   useWorkspaceHeadSnapshot,
@@ -1013,3 +1016,64 @@ it.each(['account', 'session', 'link'] as const)(
     mounted.unmount();
   },
 );
+
+it('reports a rejected initial sync instead of waiting forever, and exposes retry before the editor mounts', async () => {
+  const doc = await createDoc('rejected-initial-sync');
+  const session = await authenticatedSession();
+  let syncStatus: DocumentSyncStatus = {
+    status: 'unsynced',
+    error: 'The document upload was rejected.',
+  };
+  const listeners = new Set<() => void>();
+  const retry = vi.fn(async () => {
+    syncStatus = { status: 'retrying', error: null };
+    for (const listener of listeners) listener();
+  });
+  const sync: DocumentSyncRuntime = {
+    ...connectedSync(),
+    ensureConnected: () => () => undefined,
+    getStatus: () => syncStatus,
+    subscribeStatus: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    retryWorkspace: retry,
+  };
+  const view = render(
+    <DocumentSyncProvider session={session} createDocumentSync={() => sync}>
+      <WorkspaceRealtimeProvider
+        documentId={doc.id}
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'proof']}
+        openDocument={async () => doc}
+        readAccess={async () => ({ kind: 'legacy-realtime' })}
+        createClient={() => ({
+          start: async () => {},
+          dispose: async () => {},
+          retryConnection: async () => {},
+        })}
+        fallback={<p>Opening file…</p>}
+        failed={(error, onRetry) => (
+          <>
+            <p role='alert'>{error.message}</p>
+            {onRetry && <button onClick={onRetry}>Retry opening</button>}
+          </>
+        )}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>
+    </DocumentSyncProvider>,
+  );
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'The document upload was rejected.',
+  );
+  expect(screen.queryByText('Opening file…')).toBeNull();
+  expect(screen.queryByTestId('doc')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Retry opening' }));
+  expect(retry).toHaveBeenCalledWith(doc.id);
+  expect(await screen.findByText('Opening file…')).toBeTruthy();
+  view.unmount();
+  expect(listeners.size).toBe(0);
+});

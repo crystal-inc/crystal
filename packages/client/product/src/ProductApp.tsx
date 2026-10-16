@@ -112,6 +112,7 @@ import { useSession } from '@/features/auth/core/hooks/useSession';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
+import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
 
 import { type BrowserAuthSession } from '@/features/auth/authSession';
 import {
@@ -221,7 +222,12 @@ function AppRoutes({
     case 'invitation':
       return (
         <RequireWorkspaceCatalog
-          pending={<p role='status'>Loading invitation…</p>}
+          pending={
+            <EditorLoadingScreen
+              message='Loading invitation…'
+              onBack={backToDashboard}
+            />
+          }
           failed={() => (
             <p role='alert'>Invitation could not load. Reload to try again.</p>
           )}
@@ -288,13 +294,7 @@ function AppRoutes({
                   action={{ label: 'Retry connection', onClick: retry }}
                 />
               )}
-              fallback={
-                <main className='min-h-screen bg-bg flex items-center justify-center'>
-                  <p className='text-title text-foreground-muted' role='status'>
-                    Opening file…
-                  </p>
-                </main>
-              }
+              fallback={<EditorLoadingScreen onBack={backToDashboard} />}
             >
               <EditorScreen
                 workspaceId={route.workspaceId}

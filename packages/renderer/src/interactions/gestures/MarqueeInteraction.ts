@@ -13,7 +13,6 @@
  */
 import {
   getIntersectionArea,
-  getNodeVisualBounds,
   getNodeWorldCorners,
   marqueeOverlapsOutline,
   type Bounds,
@@ -31,7 +30,7 @@ import type { CanvasInteraction } from '../CanvasInteraction';
 import { exceedsDragThreshold } from '../helpers/DragTracker';
 import { resolveGuardedBodyTarget } from '../helpers/parentEntryGuard';
 import { countedResolveSceneTarget } from '../helpers/countedResolveSceneTarget';
-import { instanceAwareNodeBounds } from '../../selection/projectSceneSelection';
+import { MarqueeSceneQuery } from '../helpers/MarqueeSceneQuery';
 
 export interface MarqueeState {
   startX: number;
@@ -44,10 +43,12 @@ export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
   /** Selection snapshot from before the marquee started (for shift-drag union). */
   private previousSelection: readonly SceneTarget[] = [];
+  private readonly sceneQuery: MarqueeSceneQuery;
 
   private readonly context: SharedEngineContext;
   constructor(context: SharedEngineContext) {
     this.context = context;
+    this.sceneQuery = new MarqueeSceneQuery(context);
   }
 
   getState(): MarqueeState | null {
@@ -61,6 +62,7 @@ export class MarqueeInteraction implements CanvasInteraction {
   ): boolean {
     const { activeTool } = this.context.state.getActiveTool();
     if (activeTool !== 'move') return false;
+    this.sceneQuery.begin();
 
     if (e.shiftKey) {
       this.previousSelection = [
@@ -105,9 +107,11 @@ export class MarqueeInteraction implements CanvasInteraction {
 
   destroy(): void {
     this.clear();
+    this.sceneQuery.destroy();
   }
 
   private clear(): void {
+    this.sceneQuery.clear();
     if (this.state === null) return;
     this.state = null;
     this.previousSelection = [];
@@ -128,19 +132,10 @@ export class MarqueeInteraction implements CanvasInteraction {
       return;
     }
 
-    const graph = this.context.state.getGraph();
-    const nodeBounds = instanceAwareNodeBounds(
-      {
-        pageId: this.context.state.getActivePageId(),
-        graph,
-        components: this.context.state.getComponentIndex(),
-      },
-      (id) => getNodeVisualBounds(graph, id),
-    );
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
-
+    const { graph, candidateIds, nodeBounds } =
+      this.sceneQuery.query(marqueeBounds);
     // The index is broad phase only; ancestor coverage requires a precise hit.
-    const candidateIds = this.context.spatialIndex.search(marqueeBounds);
     const input = {
       pageId: this.context.state.getActivePageId(),
       graph,

@@ -99,6 +99,45 @@ describe('raw workspace update protection', () => {
     }
   });
 
+  it('accepts dense documents within the byte budget regardless of struct count and still protects server-only roots', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'dense-seed',
+    });
+    const source = new Y.Doc();
+    try {
+      const root = source.getMap('pluginData');
+      source.transact(() => {
+        for (let i = 0; i < 250_001; i++) root.set(`key-${i}`, i);
+      });
+      const update = Y.encodeStateAsUpdate(source);
+      expect(update.byteLength).toBeLessThan(8 * 1024 * 1024);
+      expect(inspectRawWorkspaceUpdateProtection(workspace, update)).toEqual({
+        ok: true,
+      });
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          update,
+          128 * 1024 * 1024,
+        ),
+      ).toEqual({ ok: true });
+      source.getMap(DESIGN_AGENT_COMMITS).set('forbidden', 'write');
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          Y.encodeStateAsUpdate(source),
+        ),
+      ).toEqual({
+        ok: false,
+        code: 'PROTECTED_ROOT_MUTATION',
+        protectedRoots: [DESIGN_AGENT_COMMITS],
+      });
+    } finally {
+      source.destroy();
+      await workspace.destroy();
+    }
+  }, 30000);
+
   it('binds the sole additive server-write-only root on fresh and hydrated workspaces', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'design-agent-ledger-root',
