@@ -3,13 +3,8 @@ import type { ResourceOrigin } from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
-import {
-  ImportCrystalButton,
-  type CrystalImporter,
-} from '@/features/crystal-file';
-import { ImportFigButton } from '@/features/figma-import';
-import { ImportPenpotButton } from '@/features/penpot-import';
-import { ImportFromWebButton } from '@/features/web-import';
+import type { CrystalImporter } from '@/features/crystal-file';
+import { WorkspaceImportActions } from '../../workspace-collection/WorkspaceImportActions';
 
 interface ProjectWorkspaceActionsProps {
   location: WorkspaceLocation;
@@ -47,27 +42,13 @@ export function ProjectWorkspaceActions({
         creationAction
       )}
 
-      <ImportFigButton
-        onImported={onImported}
+      <WorkspaceImportActions
         location={location}
         origin={origin}
         disabled={disabled}
+        crystalImport={crystalImport}
+        onImported={onImported}
       />
-      <ImportPenpotButton
-        onImported={onImported}
-        location={location}
-        origin={origin}
-        disabled={disabled}
-      />
-      <ImportCrystalButton importer={crystalImport} disabled={disabled} />
-      <ImportFromWebButton
-        onImported={onImported}
-        location={location}
-        origin={origin}
-        disabled={disabled}
-      >
-        Import from web
-      </ImportFromWebButton>
     </>
   );
 }
