@@ -1013,6 +1013,32 @@ fn main() {
         capture_session::close(&instant);
         assert_eq!(capture_session::open_count(), 0);
         println!("PASS snapshot and fetch answer unavailable at the call deadline ({elapsed:?})");
+        // A session whose web content process ends after the open is closed,
+        // so every later call answers capture-session-closed rather than
+        // running against a reloaded, blank page. A call in flight fails too:
+        // WebKit answers it itself (an evaluate-failed) before it reports the
+        // process gone.
+        let crashed = open("/session-page", Duration::from_secs(60)).unwrap();
+        let answer: Answer = Default::default();
+        let output = answer.clone();
+        capture_session::evaluate(&crashed, "() => new Promise(() => {})", "null".into(), 10_000, Box::new(move |value| *output.borrow_mut() = Some(value))).unwrap();
+        let killed = capture_session::web_content_pid(&crashed).is_some_and(|pid| {
+            std::process::Command::new("/bin/kill")
+                .args(["-KILL", &pid.to_string()])
+                .status()
+                .is_ok_and(|status| status.success())
+        });
+        if killed {
+            pump(&|| capture_session::open_count() == 0);
+            pump(&|| answer.borrow().is_some());
+            let in_flight = answer.borrow_mut().take().unwrap().unwrap_err();
+            assert!(in_flight == "capture-session-closed" || in_flight.starts_with("evaluate-failed:"), "{in_flight}");
+            assert_eq!(evaluate(&crashed, "() => 1", "null", 2000).unwrap_err(), "capture-session-closed");
+            println!("PASS a session whose web process ends is closed; later calls answer capture-session-closed (the call in flight: {in_flight})");
+        } else {
+            capture_session::close(&crashed);
+            println!("SKIP this WebKit does not report its web content process");
+        }
         let idle = open("/session-page", Duration::from_millis(400)).unwrap();
         assert_eq!(evaluate(&idle, "() => 7", "null", 2000).unwrap(), "7");
         let started = Instant::now();
