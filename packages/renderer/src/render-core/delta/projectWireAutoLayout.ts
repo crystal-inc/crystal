@@ -1,8 +1,8 @@
-import type { BaseNode } from '@repo/engine/nodes';
+import type { SceneNodeSnapshot } from '@repo/engine/nodes';
 import {
   resolveInstanceTreeResult,
   type ResolveInstanceTreeResult,
-  type LocalScene,
+  LocalScene,
   type SceneGraph,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -16,8 +16,16 @@ import {
   projectInstanceLayoutNode,
   type InstanceTextLayoutProjection,
 } from './instanceTextLayoutProjection';
+import {
+  readSettledFixedRoot,
+  isSettledFixedRootNode,
+} from '../../systems/sceneGeometry/settledFixedRoot';
+const nativeEmptyBase = LocalScene.readNativeEmptyBase;
 
-function sameGeometry(left: BaseNode, right: BaseNode): boolean {
+function sameGeometry(
+  left: SceneNodeSnapshot,
+  right: SceneNodeSnapshot,
+): boolean {
   const a = left.components.transform;
   const b = right.components.transform;
   return (
@@ -30,7 +38,7 @@ function sameGeometry(left: BaseNode, right: BaseNode): boolean {
 export interface WireAutoLayoutProjection<
   Graph extends SceneGraphLike = SceneGraph,
 > {
-  readonly nodes: ReadonlyMap<string, BaseNode>;
+  readonly nodes: ReadonlyMap<string, SceneNodeSnapshot>;
   /** Results already resolved against this exact effective graph and text
    * projection. Encoding consumes them before this call-local batch ends. */
   readonly occurrences: ReadonlyMap<string, ResolveInstanceTreeResult>;
@@ -41,7 +49,7 @@ export interface WireAutoLayoutProjection<
 }
 
 export function projectWireAutoLayout<Graph extends SceneGraphLike>(
-  inputNodes: readonly BaseNode[],
+  inputNodes: readonly SceneNodeSnapshot[],
   graph: Graph,
   resolution: InstanceOverrideResolutionContext | undefined,
   effectiveScene?: Pick<
@@ -51,7 +59,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   textProjection?: InstanceTextLayoutProjection,
 ): WireAutoLayoutProjection<Graph> {
   const inputById = new Map(inputNodes.map((node) => [node.id, node]));
-  const effectiveNode = (id: string): BaseNode | undefined => {
+  const effectiveNode = (id: string): SceneNodeSnapshot | undefined => {
     const node =
       inputById.get(id) ??
       effectiveScene?.getEffectiveNode(id) ??
@@ -142,9 +150,9 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
             },
           }),
         };
-  const nodes = new Map<string, BaseNode>();
+  const nodes = new Map<string, SceneNodeSnapshot>();
   const occurrences = new Map<string, ResolveInstanceTreeResult>();
-  const effective = (source: BaseNode): BaseNode => {
+  const effective = (source: SceneNodeSnapshot): SceneNodeSnapshot => {
     const existing = nodes.get(source.id);
     if (existing !== undefined) return existing;
     let node = source;
@@ -193,12 +201,41 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   const containers = inputNodes.filter(
     (node) => node.components.children?.flexLayout !== undefined,
   );
+  // The full existing input/effective/getter phase has completed. Only these
+  // private maps are inspected: an unowned row's parent is never read here.
+  const settledRoot = readSettledFixedRoot(graph);
+  let settled =
+    settledRoot !== undefined &&
+    (effectiveScene === undefined || nativeEmptyBase(effectiveScene, graph)) &&
+    inputById.has(settledRoot) &&
+    nodes.size === inputById.size &&
+    nodes.size === graph.getChildIds(settledRoot).length + 1;
+  if (settled) {
+    for (const [id, node] of nodes) {
+      if (
+        inputById.get(id) !== node ||
+        !isSettledFixedRootNode(graph, id, node, settledRoot!)
+      ) {
+        settled = false;
+        break;
+      }
+    }
+  }
   for (let pass = 0; pass < 16; pass += 1) {
     const beforePass = new Map(nodes);
     for (const sourceContainer of [...containers].reverse()) {
       const container = effective(
         effectiveNode(sourceContainer.id) ?? sourceContainer,
       );
+      // Keep the source-container id/effective read and the pinned Proxy view.
+      // A getter may have written since admission, so recheck before skipping.
+      if (
+        settled &&
+        readSettledFixedRoot(graph) === settledRoot &&
+        container === nodes.get(settledRoot!) &&
+        (effectiveScene === undefined || nativeEmptyBase(effectiveScene, graph))
+      )
+        continue;
       const children = (
         effectiveScene
           ?.getEffectiveChildEntries(container.id)

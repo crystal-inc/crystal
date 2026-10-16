@@ -87,6 +87,34 @@ describe('component geometry dirtiness', () => {
     }
   });
 
+  it('keeps instance consumers when only source membership changed, including a consumer whose own box is otherwise unchanged', () => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      const source = componentSet();
+      const layer = createNode('frame');
+      const instance = createNode('rect');
+      graph.addNode(source);
+      graph.addNode(layer, source.id);
+      graph.addNode(instance);
+      const components = createTestComponentIndex(graph);
+      vi.spyOn(components, 'getInstances').mockReturnValue([
+        { pageId: 'page', nodeId: instance.id },
+      ]);
+      const sourceChanges = new Set([layer.id, instance.id]);
+      expect([
+        ...expandComponentGeometryDirtyIds(
+          graph,
+          'page',
+          components,
+          sourceChanges,
+          new Set(),
+        ),
+      ]).toEqual([instance.id]);
+    } finally {
+      graph.destroy();
+    }
+  });
+
   it('reads the new owner after reparenting and recovers after a dependency read throws', () => {
     const graph = createStandaloneSceneGraph();
     try {

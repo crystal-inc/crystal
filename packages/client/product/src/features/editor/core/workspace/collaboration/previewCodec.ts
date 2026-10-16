@@ -16,9 +16,10 @@ import type {
   GesturePresence,
   RemoteCollaborator,
 } from '@repo/renderer';
-import type {
-  CollaborationGesture,
-  CollaborationJson,
+import {
+  MAX_COLLABORATION_PREVIEW_ENTRIES,
+  type CollaborationGesture,
+  type CollaborationJson,
 } from '@repo/api-contracts';
 import * as Y from 'yjs';
 
@@ -138,7 +139,8 @@ export function encodeDocumentPreview(
       frame.hiddenNodeIds.length +
       frame.reparents.length +
       frame.reorders.length;
-    if (count > 4096) throw new Error('TOO_MANY_AUTHORED_PREVIEW_ENTRIES');
+    if (count > MAX_COLLABORATION_PREVIEW_ENTRIES)
+      throw new Error('TOO_MANY_AUTHORED_PREVIEW_ENTRIES');
     const {
       id: _id,
       seq: _seq,

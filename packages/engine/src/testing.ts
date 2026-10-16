@@ -28,6 +28,10 @@ import type { SceneGraphsByPage } from './scene/SceneGraphLike';
 import { hasComponent } from './nodes/guards';
 import { TokenStore } from './tokens/TokenStore';
 
+// Cross-package tests can supply a custom projector without importing engine
+// source files through a relative path outside their TypeScript project.
+export { withAncestorAffineScope } from './geometry/ancestorAffineReuse';
+
 type CreateTestNodeInit = Partial<
   Omit<NodeComponents, 'transform' | 'appearance'>
 > & {

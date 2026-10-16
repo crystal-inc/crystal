@@ -143,6 +143,26 @@ describe('DirtyTracker', () => {
     });
   });
 
+  it('wakes geometry continuation without inventing a scene change or erasing a queued node', () => {
+    const tracker = new DirtyTracker(mockProvider());
+    tracker.markGeometryPending();
+    expect(tracker.hasPending()).toBe(true);
+    const pending = tracker.flush();
+    expect(pending.isEmpty).toBe(false);
+    expect(pending.geometryPending).toBe(true);
+    expect(pending.nodes.size).toBe(0);
+    expect(pending.nodeTouches.size).toBe(0);
+    expect(tracker.hasPending()).toBe(false);
+    expect(tracker.flush().isEmpty).toBe(true);
+
+    tracker.markNode('real-change');
+    tracker.markGeometryPending();
+    const combined = tracker.flush();
+    expect([...combined.nodes]).toEqual(['real-change']);
+    expect(combined.nodeTouches.has('real-change')).toBe(false);
+    expect(combined.geometryPending).toBe(true);
+  });
+
   it('detects scene version change via poll', () => {
     let version = 0;
     const graph = createNodeChangesGraph(() => version);
@@ -541,13 +561,18 @@ describe('DirtyTracker drained snapshot ownership', () => {
       [...ids].map((id) => [id, new Set<keyof NodeComponents>(['transform'])]),
     );
     const positions = new Map([...ids].map((id) => [id, true]));
+    const hierarchyOnly = new Set<string>();
     vi.spyOn(graph, 'getVersion').mockImplementation(() => version);
     vi.spyOn(graph, 'createChangeReader').mockImplementation(() => ({
       read: () =>
         new Map(
           [...ids].map((id) => [
             id,
-            { touched: touched.get(id), positionOnly: positions.get(id) },
+            {
+              touched: touched.get(id),
+              positionOnly: positions.get(id),
+              ...(hierarchyOnly.has(id) ? { hierarchyOnly: true } : {}),
+            },
           ]),
         ),
       dispose: () => {},
@@ -559,6 +584,7 @@ describe('DirtyTracker drained snapshot ownership', () => {
       ids,
       touched,
       positions,
+      hierarchyOnly,
       poll() {
         version += 1;
         tracker.poll();
@@ -602,6 +628,32 @@ describe('DirtyTracker drained snapshot ownership', () => {
       ]);
       expect(snapshots[0]!.nodeTouches.get('node_0')?.size).toBe(0);
     } finally {
+      f.graph.destroy();
+    }
+  });
+
+  it('detaches hierarchy-only membership before a borrowed iterator reenters', () => {
+    const f = fixture(2);
+    f.hierarchyOnly.add('node_0');
+    const snapshots: DirtyFlags[] = [];
+    const keys = f.touched.get('node_0')!;
+    const iterator = keys[Symbol.iterator].bind(keys);
+    vi.spyOn(keys, Symbol.iterator).mockImplementationOnce(() => {
+      snapshots.push(f.tracker.flush());
+      f.tracker.markNode('node_0');
+      return iterator();
+    });
+    try {
+      f.poll();
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0]!.hierarchyOnly).toEqual(new Set(['node_0']));
+      expect(f.tracker.flush().hierarchyOnly?.has('node_0')).toBe(false);
+      f.poll();
+      const next = f.tracker.flush();
+      snapshots[0]!.hierarchyOnly?.clear();
+      expect(next.hierarchyOnly).toEqual(new Set(['node_0']));
+    } finally {
+      f.tracker.dispose();
       f.graph.destroy();
     }
   });
@@ -754,6 +806,67 @@ describe('DirtyTracker drained snapshot ownership', () => {
 });
 
 describe('DirtyTracker independent scene readers', () => {
+  it('keeps hierarchy-only invalidation until a real write or explicit mark promotes it', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame');
+    graph.addNode(parent);
+    let editingId: string | null = null;
+    const tracker = new DirtyTracker(
+      mockProvider({
+        getGraph: () => graph,
+        getEditingState: () => ({
+          nodeId: editingId,
+          cursorPos: 0,
+          selectionStart: null,
+          selectionEnd: null,
+        }),
+      }),
+    );
+    try {
+      graph.addNode(createTestNode('rect'), parent.id);
+      tracker.poll();
+      const hierarchy = tracker.flush();
+      expect(hierarchy.hierarchyOnly).toEqual(new Set([parent.id]));
+      expect(hierarchy.nodeTouches.get(parent.id)).toEqual(
+        new Set(['children']),
+      );
+
+      graph.addNode(createTestNode('rect'), parent.id);
+      tracker.poll();
+      graph.updateComponent(parent.id, 'transform', { width: 120 });
+      tracker.poll();
+      expect(tracker.flush().hierarchyOnly?.has(parent.id)).toBe(false);
+      expect(hierarchy.hierarchyOnly).toEqual(new Set([parent.id]));
+
+      graph.updateComponent(parent.id, 'appearance', { opacity: 0.5 });
+      tracker.poll();
+      graph.addNode(createTestNode('rect'), parent.id);
+      tracker.poll();
+      expect(tracker.flush().hierarchyOnly?.has(parent.id)).toBe(false);
+
+      graph.addNode(createTestNode('rect'), parent.id);
+      tracker.poll();
+      tracker.markNode(parent.id);
+      expect(tracker.flush().hierarchyOnly?.has(parent.id)).toBe(false);
+      graph.addNode(createTestNode('rect'), parent.id);
+      tracker.poll();
+      tracker.markAll();
+      expect(tracker.flush().hierarchyOnly?.size).toBe(0);
+
+      graph.addNode(createTestNode('rect'), parent.id);
+      editingId = parent.id;
+      tracker.poll();
+      expect(tracker.flush().hierarchyOnly?.has(parent.id)).toBe(false);
+      graph.addNode(createTestNode('rect'), parent.id);
+      editingId = null;
+      tracker.poll();
+      expect(tracker.flush().hierarchyOnly?.has(parent.id)).toBe(false);
+    } finally {
+      tracker.dispose();
+      graph.destroy();
+    }
+  });
+
   it('preserves slower view updates and keeps delivery active after the other view closes', () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect');

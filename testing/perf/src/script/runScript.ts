@@ -17,6 +17,7 @@ function dispatchPointer(
   y: number,
   buttons: number,
   shift: boolean,
+  alt = false,
 ): void {
   const Ctor =
     (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ??
@@ -27,6 +28,7 @@ function dispatchPointer(
     button: 0,
     buttons,
     shiftKey: shift,
+    altKey: alt,
     bubbles: true,
     cancelable: true,
   });
@@ -67,9 +69,18 @@ async function runPointer(
   const hover = step.hover ?? false;
   const heldButtons = hover ? 0 : (step.buttons ?? 1);
   const shift = step.shift ?? false;
+  const alt = step.alt ?? false;
 
   if (!hover) {
-    dispatchPointer(booted.canvas, 'pointerdown', fromX, fromY, heldButtons, shift);
+    dispatchPointer(
+      booted.canvas,
+      'pointerdown',
+      fromX,
+      fromY,
+      heldButtons,
+      shift,
+      alt,
+    );
     booted.flushFrames(1);
   }
 
@@ -80,13 +91,21 @@ async function runPointer(
     const t = moveCount === 0 ? 0 : i / moveCount;
     const x = fromX + (toX - fromX) * t;
     const y = fromY + (toY - fromY) * t;
-    dispatchPointer(booted.canvas, 'pointermove', x, y, heldButtons, shift);
+    dispatchPointer(
+      booted.canvas,
+      'pointermove',
+      x,
+      y,
+      heldButtons,
+      shift,
+      alt,
+    );
     booted.flushFrames(1);
   }
 
   if (!hover) {
     options.onPointerRelease?.(step);
-    dispatchPointer(booted.canvas, 'pointerup', toX, toY, 0, shift);
+    dispatchPointer(booted.canvas, 'pointerup', toX, toY, 0, shift, alt);
     await settleMicrotasks();
     booted.flushFrames(1);
   }
@@ -99,7 +118,10 @@ async function runPointer(
  * `engine.init`). Known gap: Cmd+D duplicate and arrow-key nudge are React hooks
  * (Cmd+D lives in `useToolShortcuts`) this interpreter cannot reach — see the package README.
  */
-async function runKey(booted: BootedEditor, step: Extract<Step, { kind: 'key' }>): Promise<StepOutcome> {
+async function runKey(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'key' }>,
+): Promise<StepOutcome> {
   const ctrl = step.ctrl ?? false;
   const shift = step.shift ?? false;
   const repeatCount = Math.max(1, step.repeat ?? 1);
@@ -137,7 +159,10 @@ async function runKey(booted: BootedEditor, step: Extract<Step, { kind: 'key' }>
  * Lands the camera at an EXACT `x`/`y`/`scale` via `BootedEditor.setViewport`, rather than
  * synthesizing the wheel deltas that would be needed to approximate a precise target.
  */
-function runCamera(booted: BootedEditor, step: Extract<Step, { kind: 'camera' }>): StepOutcome {
+function runCamera(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'camera' }>,
+): StepOutcome {
   booted.setViewport({ x: step.x, y: step.y, scale: step.scale });
   booted.flushFrames(step.frames);
   return { phase: step.phase, executed: true };
@@ -147,14 +172,20 @@ function runCamera(booted: BootedEditor, step: Extract<Step, { kind: 'camera' }>
  * Selects `tool` via `BootedEditor.setTool` — the same seam `useToolShortcuts` writes
  * through, one layer below the React effect `bootEditor` never mounts.
  */
-function runTool(booted: BootedEditor, step: Extract<Step, { kind: 'tool' }>): StepOutcome {
+function runTool(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'tool' }>,
+): StepOutcome {
   booted.setTool(step.tool, step.subTool);
   booted.flushFrames(1);
   return { phase: step.phase, executed: true };
 }
 
 /** `flushFrames(frames)` with no input — silence, on purpose. */
-function runIdle(booted: BootedEditor, step: Extract<Step, { kind: 'idle' }>): StepOutcome {
+function runIdle(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'idle' }>,
+): StepOutcome {
   booted.flushFrames(step.frames);
   return { phase: step.phase, executed: true };
 }
@@ -163,7 +194,10 @@ function runIdle(booted: BootedEditor, step: Extract<Step, { kind: 'idle' }>): S
  * Flushes frames until `pending()` hits zero or `maxFrames` is reached, and reports which —
  * a capped run still has queued work behind it and must not read as a fast quiesced one.
  */
-function runSettle(booted: BootedEditor, step: Extract<Step, { kind: 'settle' }>): StepOutcome {
+function runSettle(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'settle' }>,
+): StepOutcome {
   let framesRun = 0;
   while (booted.pending() > 0 && framesRun < step.maxFrames) {
     booted.flushFrames(1);
@@ -193,7 +227,11 @@ function runUnsupported(step: Step): StepOutcome {
   };
 }
 
-async function runStep(booted: BootedEditor, step: Step, options: RunScriptOptions): Promise<StepOutcome> {
+async function runStep(
+  booted: BootedEditor,
+  step: Step,
+  options: RunScriptOptions,
+): Promise<StepOutcome> {
   switch (step.kind) {
     case 'pointer':
       return runPointer(booted, step, options);

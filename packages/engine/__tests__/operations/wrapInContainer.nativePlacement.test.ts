@@ -1,3 +1,4 @@
+import * as Y from 'yjs';
 import { expect, it, vi } from 'vitest';
 import * as shared from '@repo/shared';
 import { createNode } from '../../src/nodes/factory';
@@ -142,9 +143,32 @@ it.each([false, true])(
         singularParentMutation(f)();
         if (cycle) f.nodes.get('a')!.set(SYS_PARENT_ID, 'a');
       }
-      const expected = cycle
-        ? /nodeWorldAffine\('a'\): cycle detected at node 'a'/
-        : /singular/;
+      if (cycle) {
+        // Independent fixtures have jittered fractional keys. Use identical CRDT
+        // input before comparing roots introduced by native cycle projection.
+        const update = Y.mergeUpdates([
+          Y.encodeStateAsUpdate(left.doc),
+          Y.encodeStateAsUpdate(right.doc),
+        ]);
+        Y.applyUpdate(left.doc, update);
+        Y.applyUpdate(right.doc, update);
+        expect(left.graph.getRootIds()).toEqual(right.graph.getRootIds());
+        // Main projects corrupt parent intent to a canonical forest.
+        const prepared = prepareWrapInContainer(
+          left.graph,
+          ['a', 'b'],
+          'frame',
+        );
+        if (!prepared) throw new Error('Expected projected native wrap');
+        prepared.materialize(prepared.container, new Map());
+        const legacyId = wrapInContainer(right.graph, ['a', 'b'], 'frame');
+        if (!legacyId) throw new Error('Expected projected ordinary wrap');
+        expect(wrapSnapshot(left.graph, prepared.container.id)).toEqual(
+          wrapSnapshot(right.graph, legacyId),
+        );
+        return;
+      }
+      const expected = /singular/;
       const before = {
         nodes: structuredClone([...left.graph.getAllNodes()]),
         roots: [...left.graph.getRootIds()],
@@ -168,12 +192,11 @@ it.each([false, true])(
   },
 );
 
-
-it('rechecks sibling facts when an ID callback mutates a borrowed parent without a revision', () => {
+it('blocks an ID callback from changing the published parent without an editor operation', () => {
   const f = nestedFixture();
   const version = f.graph.getVersion();
   const id = vi.spyOn(shared, 'generateId').mockImplementation(() => {
-    f.graph.getNode('a')!.parentId = 'other';
+    expect(Reflect.set(f.graph.getNode('a')!, 'parentId', 'other')).toBe(false);
     return 'borrowed-parent-wrapper';
   });
   try {
@@ -181,15 +204,14 @@ it('rechecks sibling facts when an ID callback mutates a borrowed parent without
     if (!prepared) throw new Error('Expected native placement');
     expect(f.graph.getVersion()).toBe(version);
     expect(SceneGraph.readNativeMutationRevision(f.graph)?.complete).toBe(true);
-    expect(prepared.container.parentId).toBe('root');
+    expect(prepared.container.parentId).toBe('parent');
   } finally {
     id.mockRestore();
     f.dispose();
   }
 });
 
-
-it('rechecks a shared ancestor getter before creating the wrapper and releases the failed calculation', () => {
+it('rejects replacement of a published ancestor scalar with an accessor before wrapper calculation', () => {
   const f = nestedFixture();
   const parent = f.graph.getNode('parent')!;
   const transform = parent.components.transform;
@@ -200,17 +222,17 @@ it('rechecks a shared ancestor getter before creating the wrapper and releases t
     .spyOn(shared, 'generateId')
     .mockReturnValue('after-failure-wrapper');
   try {
-    Object.defineProperty(transform, 'width', {
-      configurable: true,
-      get() {
-        reads += 1;
-        if (reads > 1) throw new RangeError('ancestor width changed');
-        return width;
-      },
-    });
-    expect(() => prepareWrapInContainer(f.graph, ['a', 'b'], 'frame')).toThrow(
-      'ancestor width changed',
-    );
+    expect(() =>
+      Object.defineProperty(transform, 'width', {
+        configurable: true,
+        get() {
+          reads += 1;
+          if (reads > 1) throw new RangeError('ancestor width changed');
+          return width;
+        },
+      }),
+    ).toThrow(TypeError);
+    expect(reads).toBe(0);
     expect(id).not.toHaveBeenCalled();
     if (original) Object.defineProperty(transform, 'width', original);
     const prepared = prepareWrapInContainer(f.graph, ['a', 'b'], 'frame');
@@ -225,7 +247,7 @@ it('rechecks a shared ancestor getter before creating the wrapper and releases t
   }
 });
 
-it('uses a borrowed ancestor changed by the wrapper ID callback without a published revision', () => {
+it('keeps ancestor geometry stable when an ID callback attempts an untracked rotation change', () => {
   const f = nestedFixture();
   const id = vi.spyOn(shared, 'generateId');
   try {
@@ -234,14 +256,19 @@ it('uses a borrowed ancestor changed by the wrapper ID callback without a publis
     const beforePosition = before.project().getNode('a')!.components.transform;
     const version = f.graph.getVersion();
     id.mockImplementation(() => {
-      f.graph.getNode('parent')!.components.transform.rotation = 90;
+      expect(
+        Reflect.set(
+          f.graph.getNode('parent')!.components.transform,
+          'rotation',
+          90,
+        ),
+      ).toBe(false);
       return 'borrowed-rotation-wrapper';
     });
     const after = prepareWrapInContainer(f.graph, ['a', 'b'], 'frame');
     if (!after) throw new Error('Expected later placement');
     expect(f.graph.getVersion()).toBe(version);
-    // Parent and child worlds must both use the changed ancestor. Their relative
-    // placement stays the same, allowing the original floating-point rounding.
+    // Neither world nor local placement can change through a read-only alias.
     expect(after.container.components.transform).toEqual(
       before.container.components.transform,
     );

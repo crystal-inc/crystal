@@ -6,7 +6,11 @@ import {
   resolveFlexLayout,
   type AuthoredFlexState,
 } from '../../../src/layout';
-import { mapAffinePoint, transformAffine } from '../../../src/geometry';
+import {
+  boundsFromPoints,
+  mapAffinePoint,
+  transformAffine,
+} from '../../../src/geometry';
 
 const finiteNumber = fc.double({ noNaN: true, noDefaultInfinity: true });
 const boundaryNumber = fc.oneof(
@@ -58,6 +62,16 @@ it.prop([
       { x: width, y: height },
       { x: 0, y: height },
     ].map((point) => mapAffinePoint(matrix, point));
+
+    if (rotation % 180 !== 0 || skew !== 0) {
+      const expected = boundsFromPoints(corners);
+      expect(reservation).toEqual({
+        x: Object.is(expected.x, -0) ? 0 : expected.x,
+        y: Object.is(expected.y, -0) ? 0 : expected.y,
+        width: Object.is(expected.width, -0) ? 0 : expected.width,
+        height: Object.is(expected.height, -0) ? 0 : expected.height,
+      });
+    }
 
     for (const corner of corners) {
       expect(corner.x).toBeGreaterThanOrEqual(reservation.x - 1e-9);

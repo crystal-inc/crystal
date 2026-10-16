@@ -34,6 +34,48 @@ describe('SceneGraph causal batches', () => {
     expect(changes.get(node.id)?.touched).toEqual(new Set(['transform']));
     expect(changes.has(node.id)).toBe(true);
   });
+  it('copies coalesced position actions without materializing old map values', () => {
+    const doc = new Y.Doc();
+    const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+    const graph = new SceneGraph(doc, nodes, {});
+    const ids = Array.from({ length: 128 }, () => createTestNode('rect'));
+    graph.batchUpdate(() => {
+      for (const node of ids) graph.addNode(node);
+    });
+    const listener = vi.fn();
+    graph.subscribeAll(listener, { causal: true });
+    const keys = vi.spyOn(Y.YEvent.prototype, 'keys', 'get');
+    try {
+      graph.batchUpdate(() => {
+        for (const node of ids) {
+          graph.updateComponent(node.id, 'transform', { x: 1, y: 2 });
+          graph.updateComponent(node.id, 'transform', { x: 3 });
+        }
+      });
+      expect(keys).not.toHaveBeenCalled();
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0]![1].facts).toEqual(
+        ids.map((node) => ({
+          kind: 'map',
+          nodeId: node.id,
+          path: [],
+          keys: [
+            { key: 'transform:x', action: 'update' },
+            { key: 'transform:y', action: 'update' },
+          ],
+        })),
+      );
+      for (const node of ids) {
+        expect(graph.getNode(node.id)?.components.transform.x).toBe(3);
+        expect(graph.getNode(node.id)?.components.transform.y).toBe(2);
+      }
+    } finally {
+      keys.mockRestore();
+      graph.destroy();
+      doc.destroy();
+    }
+  });
+
   it('reports received transactions with exact opaque origins and stable retained facts', () => {
     const a = new Y.Doc();
     const nodesA = a.getMap<Y.Map<unknown>>('nodes');

@@ -526,6 +526,76 @@ function selectionCorners(
   return { corners, fixedAnchor };
 }
 
+it('publishes one complete immutable preview per resize move', async () => {
+  const graph = createStandaloneSceneGraph();
+  const ids = new Set<string>();
+  for (let i = 0; i < 100; i++) {
+    const id = `batch-${i}`;
+    if (i === 99) {
+      graph.addNode({
+        ...createNode('line', {
+          transform: { x: i * 20, y: 0, width: 12, height: 12, rotation: 0 },
+          points: {
+            points: [
+              [0, 0],
+              [12, 12],
+            ],
+          },
+        }),
+        id,
+      });
+    } else {
+      addRect(graph, { id, x: i * 20, y: 0, width: 12, height: 12 });
+    }
+    ids.add(id);
+  }
+  const { ctx } = makeCtx(graph, ids);
+  const publish = vi.spyOn(ctx.presence, 'setLocalPresence');
+  const interaction = new TransformInteraction(ctx);
+  try {
+    const grab = handlePoint(graph, ctx, ids, 'se');
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    publish.mockClear();
+    const target = { x: grab.x + 100, y: grab.y + 100 };
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    expect(publish).toHaveBeenCalledOnce();
+    const first = ctx.presence.getLocalPresence();
+    if (!first) throw new Error('Resize preview was not published');
+    expect(new Set(first.nodeIds)).toEqual(ids);
+    expect(first.overrides.size).toBe(ids.size);
+    expect(first.overrides.get('batch-99')?.points).toBeDefined();
+    const retained = JSON.stringify([...first.overrides]);
+    const next = { x: target.x + 100, y: target.y + 100 };
+    interaction.onPointerMove(ptr('pointermove', next.x, next.y), next, RECT);
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify([...first.overrides])).toBe(retained);
+    interaction.onPointerMove(ptr('pointermove', grab.x, grab.y), grab, RECT);
+    const restored = ctx.presence.getLocalPresence();
+    expect(restored?.overrides.get('batch-99')?.points).toBeUndefined();
+    expect(restored?.overrides.get('batch-99')?.transform?.width).toBe(12);
+    expect(JSON.stringify([...first.overrides])).toBe(retained);
+    interaction.onPointerMove(ptr('pointermove', next.x, next.y), next, RECT);
+    const committed = vi.fn();
+    const unsubscribe = graph.subscribeAll(committed);
+    try {
+      await interaction.onPointerUp(ptr('pointerup', next.x, next.y));
+      expect(committed).toHaveBeenCalledOnce();
+    } finally {
+      unsubscribe();
+    }
+  } finally {
+    interaction.destroy();
+    publish.mockRestore();
+    graph.destroy();
+  }
+});
+
 describe('TransformInteraction resize — parent-owned fill axes', () => {
   it.each([
     [

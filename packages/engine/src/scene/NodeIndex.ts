@@ -11,20 +11,24 @@
 
 import * as Y from 'yjs';
 import { createCacheScope } from '@repo/shared';
-import type { BaseNode } from '../nodes/types';
+import type { SceneNodeSnapshot } from '../nodes/types';
 import { SYS_INDEX } from './keys';
 import { compareIndices } from '../crdt/FractionalIndex';
 import { getOrCreateSet } from '../utils/collection';
+import { ReadonlyMapView } from '../utils/ReadonlyMapView';
+
+// Input-independent result: retain no empty or departed parent IDs in a cache.
+const EMPTY_CHILD_IDS: readonly string[] = Object.freeze([]);
 
 export class NodeIndex {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
-  private readonly shadow: ReadonlyMap<string, BaseNode>;
+  private readonly shadow: ReadonlyMap<string, SceneNodeSnapshot>;
 
   private readonly byParent = new Map<string | null, Set<string>>();
   private readonly cacheScope = createCacheScope();
   private readonly allNodesCache = this.cacheScope.slot<ReadonlyMap<
     string,
-    BaseNode
+    SceneNodeSnapshot
   > | null>(null);
   private readonly sortedChildrenCache = this.cacheScope.map<
     string | null,
@@ -33,7 +37,7 @@ export class NodeIndex {
 
   constructor(
     yNodes: Y.Map<Y.Map<unknown>>,
-    shadow: ReadonlyMap<string, BaseNode>,
+    shadow: ReadonlyMap<string, SceneNodeSnapshot>,
   ) {
     this.yNodes = yNodes;
     this.shadow = shadow;
@@ -68,9 +72,9 @@ export class NodeIndex {
 
   // --- Reads ---
 
-  getAllNodes(): ReadonlyMap<string, BaseNode> {
+  getAllNodes(): ReadonlyMap<string, SceneNodeSnapshot> {
     if (!this.allNodesCache.current) {
-      this.allNodesCache.current = new Map(this.shadow);
+      this.allNodesCache.current = new ReadonlyMapView(new Map(this.shadow));
     }
     return this.allNodesCache.current;
   }
@@ -79,14 +83,7 @@ export class NodeIndex {
     const cached = this.sortedChildrenCache.get(parentId);
     if (cached) return cached.ids;
     const set = this.byParent.get(parentId);
-    if (!set || set.size === 0) {
-      const empty: readonly string[] = [];
-      this.sortedChildrenCache.set(parentId, {
-        ids: empty,
-        safeForAllocation: true,
-      });
-      return empty;
-    }
+    if (!set || set.size === 0) return EMPTY_CHILD_IDS;
     // Pre-extract `[id, sys:index]` tuples so the comparator doesn't
     // re-read from Y.Map on every pair — O(N) reads instead of O(N log N).
     const entries: Array<readonly [string, string | undefined]> = [];
@@ -104,7 +101,7 @@ export class NodeIndex {
       if (cmp !== 0) return cmp;
       return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
     });
-    const sorted = entries.map(([id]) => id);
+    const sorted = Object.freeze(entries.map(([id]) => id));
     this.sortedChildrenCache.set(parentId, { ids: sorted, safeForAllocation });
     return sorted;
   }
@@ -113,8 +110,11 @@ export class NodeIndex {
    * Non-string cells use coercive live-bucket ordering, and an empty node ID
    * is ambiguous to the scalar index-neighbour lookup. Both keep live buckets. */
   canReuseSiblingOrderForAllocation(parentId: string | null): boolean {
-    this.sortedChildIdsOf(parentId);
-    return this.sortedChildrenCache.get(parentId)!.safeForAllocation;
+    const ids = this.sortedChildIdsOf(parentId);
+    return (
+      ids.length === 0 ||
+      this.sortedChildrenCache.get(parentId)!.safeForAllocation
+    );
   }
 
   collectDescendants(id: string): string[] {

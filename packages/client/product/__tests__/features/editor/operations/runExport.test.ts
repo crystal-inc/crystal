@@ -198,9 +198,10 @@ describe('runExport', () => {
   });
 
   it('bounds long complete filenames and replaces reserved/empty stems', async () => {
-    const { graph } = await setup();
-    const node = graph.getNode('rect')!;
-    node.name = 'CON';
+    const { graph, doc } = await setup();
+    await doc.atomic('rename reserved stem', () =>
+      graph.updateNode('rect', { name: 'CON' }),
+    );
     const reserved = await runExport({
       nodeId: 'rect',
       setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
@@ -208,7 +209,9 @@ describe('runExport', () => {
     expect(reserved.ok).toBe(true);
     expect(reserved.data?.filename).toBe('export.svg');
 
-    node.name = '🙂'.repeat(400);
+    await doc.atomic('rename long stem', () =>
+      graph.updateNode('rect', { name: '🙂'.repeat(400) }),
+    );
     const long = await runExport({
       nodeId: 'rect',
       setting: {

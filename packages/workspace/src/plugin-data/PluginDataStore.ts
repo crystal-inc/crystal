@@ -118,7 +118,15 @@ export class PluginDataStore {
   }
 
   removeTarget(targetId: string): void {
-    this.ydoc.transact(() => this.targets.delete(targetId), this.origin);
+    this.removeTargets([targetId]);
+  }
+
+  removeTargets(targetIds: readonly string[]): void {
+    // Empty cleanup transactions still join Yjs's observer-time cleanup queue.
+    if (!targetIds.some((id) => this.targets.has(id))) return;
+    this.ydoc.transact(() => {
+      for (const id of targetIds) this.targets.delete(id);
+    }, this.origin);
   }
 
   subscribe(listener: () => void): () => void {

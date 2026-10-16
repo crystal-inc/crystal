@@ -1,9 +1,15 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { ComponentRegistry } from '../src/indexes/ComponentRegistry';
-import { SceneGraph } from '@repo/engine/scene';
+import {
+  SceneGraph,
+  SYS_ID,
+  SYS_PARENT_ID,
+  componentLayerId,
+  variantAxisId,
+} from '@repo/engine/scene';
+import { HookEnclosingComponentSets } from '../src/indexes/HookEnclosingComponentSets';
 import type { BaseNode } from '@repo/engine/nodes';
-import { componentLayerId, variantAxisId } from '@repo/engine/scene';
 import { resolveSetInstancePropertyIntent } from '../src/operations/resolveSetInstancePropertyIntent';
 
 const ORIGIN = Symbol('test-origin');
@@ -231,7 +237,13 @@ describe('ComponentRegistry', () => {
       hooks.onNodeAdded?.(source);
       const listener = vi.fn();
       registry.subscribeComponentIndex(listener);
-      const ancestor = graph.getNode('parent')!;
+      const readNode = graph.getNode.bind(graph);
+      const ancestor = { ...readNode('parent')! };
+      const getNode = vi
+        .spyOn(graph, 'getNode')
+        .mockImplementation((id) =>
+          id === 'parent' ? ancestor : readNode(id),
+        );
       const descriptor = Object.getOwnPropertyDescriptor(ancestor, 'id');
       if (!descriptor) throw new Error('Missing parent ID descriptor');
       let reads = 0;
@@ -259,6 +271,7 @@ describe('ComponentRegistry', () => {
         expect(changes[0].componentSetIds).not.toBe(changes[1].componentSetIds);
       } finally {
         Object.defineProperty(ancestor, 'id', descriptor);
+        getNode.mockRestore();
         graph.destroy();
         ydoc.destroy();
       }
@@ -406,6 +419,267 @@ describe('ComponentRegistry', () => {
   });
 
   describe('observer batch publication', () => {
+    it('declines a warmed tail when its scalar prefix aliases the family and releases every answer on disposal', () => {
+      const { graph, ydoc, yNodes } = freshGraph();
+      const ancestry = new HookEnclosingComponentSets();
+      graph.batchUpdate(() => {
+        graph.addNode(frameWithComponentSet('family', 'variant'));
+        for (const [id, parent] of [
+          ['tail', 'family'],
+          ['warm-2', 'tail'],
+          ['warm-1', 'warm-2'],
+          ['alias-2', 'tail'],
+          ['alias-1', 'alias-2'],
+        ]) {
+          const node = componentVariant(id!);
+          node.components.componentVariant = undefined;
+          graph.addNode(node, parent);
+        }
+      });
+      yNodes.get('alias-1')!.set(SYS_ID, 'family');
+      const warm: string[] = [];
+      const alias: string[] = [];
+      let warmAccepted: boolean | undefined;
+      let aliasAccepted: boolean | undefined;
+      let disposedError: unknown;
+      graph.setHooks({
+        onNodeAdded() {
+          const tail = graph.getNode('tail')!;
+          const prefix = [
+            ['warm-1', graph.getNode('warm-1')!],
+            ['warm-2', graph.getNode('warm-2')!],
+          ] as const;
+          warmAccepted = ancestry.appendTail(
+            graph,
+            'tail',
+            tail,
+            prefix,
+            new Set(['warm-1', 'warm-2']),
+            warm,
+          );
+          aliasAccepted = ancestry.appendTail(
+            graph,
+            'tail',
+            tail,
+            [
+              ['alias-1', graph.getNode('alias-1')!],
+              ['alias-2', graph.getNode('alias-2')!],
+            ],
+            new Set(['family', 'alias-2']),
+            alias,
+          );
+          ancestry.dispose();
+          try {
+            ancestry.appendTail(
+              graph,
+              'tail',
+              tail,
+              prefix,
+              new Set(['warm-1', 'warm-2']),
+              [],
+            );
+          } catch (error) {
+            disposedError = error;
+          }
+        },
+      });
+      try {
+        graph.addNode(plainRect('trigger'));
+        expect(warmAccepted).toBe(true);
+        expect(warm).toEqual(['family']);
+        expect(aliasAccepted).toBe(false);
+        expect(alias).toEqual([]);
+        expect(disposedError).toBeInstanceOf(Error);
+        expect(String(disposedError)).toContain('disposed scope');
+      } finally {
+        ancestry.dispose();
+        graph.destroy();
+        ydoc.destroy();
+      }
+    });
+
+    it('executes a late inherited family getter at a warmed tail before notifying its node', () => {
+      const { graph, ydoc } = freshGraph();
+      graph.batchUpdate(() => {
+        graph.addNode(frameWithComponentSet('family', 'variant'));
+        for (const [id, parent] of [
+          ['tail', 'family'],
+          ['middle', 'tail'],
+          ['inner', 'middle'],
+        ]) {
+          const node = componentVariant(id!);
+          node.components.componentVariant = undefined;
+          graph.addNode(node, parent);
+        }
+      });
+      const registry = new ComponentRegistry();
+      registry.rebuildPage('source', graph);
+      const hooks = registry.createHooksForPage('source', () => graph);
+      const added = hooks.onNodeAdded!;
+      const previous = Object.getOwnPropertyDescriptor(
+        Object.prototype,
+        'componentSet',
+      );
+      const tailComponents = graph.getNode('tail')!.components;
+      const failure = new Error('late family getter');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      hooks.onNodeAdded = (node) => {
+        added(node);
+        if (node.id === 'warm')
+          Object.defineProperty(Object.prototype, 'componentSet', {
+            configurable: true,
+            get() {
+              if (this === tailComponents) throw failure;
+              return undefined;
+            },
+          });
+      };
+      const restore = () => {
+        if (previous)
+          Object.defineProperty(Object.prototype, 'componentSet', previous);
+        else Reflect.deleteProperty(Object.prototype, 'componentSet');
+      };
+      graph.setHooks(hooks);
+      const listener = vi.fn();
+      registry.subscribeComponentIndex(listener);
+      try {
+        graph.batchUpdate(() => {
+          graph.addNode(plainRect('warm'), 'inner');
+          graph.addNode(plainRect('blocked'), 'inner');
+        });
+        expect(errors.mock.calls).toEqual([
+          ['[SceneGraph] onNodeAdded hook failed for blocked', failure],
+        ]);
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect([...listener.mock.calls[0]![0].nodeIds]).toEqual(['warm']);
+        restore();
+        graph.updateComponent('blocked', 'transform', { x: 12 });
+        expect([...listener.mock.calls[1]![0].nodeIds]).toEqual(['blocked']);
+        expect([...listener.mock.calls[1]![0].componentSetIds]).toEqual([
+          'family',
+        ]);
+      } finally {
+        restore();
+        errors.mockRestore();
+        graph.destroy();
+        ydoc.destroy();
+      }
+    });
+
+    it('keeps queued parent writes out of the current hook snapshot and uses the new family in the next publication', () => {
+      const { graph, ydoc, yNodes } = freshGraph();
+      graph.batchUpdate(() => {
+        graph.addNode(frameWithComponentSet('old-family', 'old-variant'));
+        graph.addNode(frameWithComponentSet('new-family', 'new-variant'));
+        for (const [id, parent] of [
+          ['outer', 'old-family'],
+          ['middle', 'outer'],
+          ['inner', 'middle'],
+        ]) {
+          const node = componentVariant(id!);
+          node.components.componentVariant = undefined;
+          graph.addNode(node, parent);
+        }
+      });
+      const registry = new ComponentRegistry();
+      registry.rebuildPage('source', graph);
+      const hooks = registry.createHooksForPage('source', () => graph);
+      const added = hooks.onNodeAdded!;
+      hooks.onNodeAdded = (node) => {
+        added(node);
+        if (node.id === 'first')
+          yNodes.get('outer')!.set(SYS_PARENT_ID, 'new-family');
+      };
+      graph.setHooks(hooks);
+      const listener = vi.fn();
+      registry.subscribeComponentIndex(listener);
+      try {
+        graph.batchUpdate(() => {
+          graph.addNode(plainRect('first'), 'inner');
+          graph.addNode(plainRect('second'), 'inner');
+        });
+        expect(listener).toHaveBeenCalledTimes(2);
+        expect([...listener.mock.calls[0]![0].nodeIds]).toEqual([
+          'first',
+          'second',
+        ]);
+        expect([...listener.mock.calls[0]![0].componentSetIds]).toEqual([
+          'old-family',
+        ]);
+        expect([...listener.mock.calls[1]![0].nodeIds]).toEqual(['outer']);
+        expect([...listener.mock.calls[1]![0].componentSetIds]).toEqual([
+          'new-family',
+          'old-family',
+        ]);
+        expect(graph.getNode('outer')!.parentId).toBe('new-family');
+      } finally {
+        graph.destroy();
+        ydoc.destroy();
+      }
+    });
+
+    it('shares enclosing-family ancestry inside one publication without changing its payload order', () => {
+      const { graph, ydoc } = freshGraph();
+      const registry = new ComponentRegistry();
+      graph.batchUpdate(() => {
+        graph.addNode(frameWithComponentSet('family', 'variant'));
+        let parentId = 'family';
+        for (let depth = 0; depth < 32; depth++) {
+          const node = componentVariant(`parent-${depth}`);
+          node.components.componentVariant = undefined;
+          graph.addNode(node, parentId);
+          parentId = node.id;
+        }
+      });
+      registry.rebuildPage('source', graph);
+      const hooks = registry.createHooksForPage('source', () => graph);
+      const publishBatch = hooks.withBatch!;
+      let insideHooks = false;
+      hooks.withBatch = (publish) => {
+        const previous = insideHooks;
+        insideHooks = true;
+        try {
+          publishBatch(publish);
+        } finally {
+          insideHooks = previous;
+        }
+      };
+      graph.setHooks(hooks);
+      const listener = vi.fn();
+      registry.subscribeComponentIndex(listener);
+      const transaction = Object.getOwnPropertyDescriptor(
+        ydoc,
+        '_transaction',
+      )!;
+      let currentTransaction = transaction.value;
+      let reads = 0;
+      Object.defineProperty(ydoc, '_transaction', {
+        configurable: true,
+        get() {
+          if (insideHooks) reads++;
+          return currentTransaction;
+        },
+        set(value) {
+          currentTransaction = value;
+        },
+      });
+      const ids = Array.from({ length: 200 }, (_, index) => `child-${index}`);
+      try {
+        graph.batchUpdate(() => {
+          for (const id of ids) graph.addNode(plainRect(id), 'parent-31');
+        });
+        expect(listener).toHaveBeenCalledTimes(1);
+        const change = listener.mock.calls[0]![0];
+        expect([...change.nodeIds]).toEqual(ids);
+        expect([...change.componentSetIds]).toEqual(['family']);
+        expect(reads).toBeLessThan(ids.length * 12);
+      } finally {
+        Object.defineProperty(ydoc, '_transaction', transaction);
+        graph.destroy();
+        ydoc.destroy();
+      }
+    });
+
     it('isolates a failing observer after publishing final indexes and releases the next batch', () => {
       const { graph, ydoc } = freshGraph();
       const registry = new ComponentRegistry();

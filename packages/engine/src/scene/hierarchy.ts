@@ -16,6 +16,7 @@ import {
 } from '../nodes/typeConfig';
 import { overlapsFrame } from '../geometry/bounds';
 import { getParentWorldOffset } from '../geometry/worldTransform';
+import { filterAncestorMinimal } from './filterAncestorMinimal';
 import {
   getStyleTargetPolicy,
   type StyleTargetProperty,
@@ -186,29 +187,12 @@ export function filterMappedSceneTargetsToTopLevel(
   graph: SceneGraphLike,
   selected: ReadonlyMap<SceneTargetKey, SceneTarget>,
 ): SceneTarget[] {
-  const covered = new Map<SceneTargetKey, boolean>();
-  return [...selected.values()].filter((target) => {
-    let parent = sceneTargetParent(graph, target);
-    const path = new Set<SceneTargetKey>();
-    let hasSelectedAncestor = false;
-    while (parent !== null) {
-      const key = sceneTargetKey(parent);
-      if (selected.has(key)) {
-        hasSelectedAncestor = true;
-        break;
-      }
-      const cached = covered.get(key);
-      if (cached !== undefined) {
-        hasSelectedAncestor = cached;
-        break;
-      }
-      if (path.has(key)) break;
-      path.add(key);
-      parent = sceneTargetParent(graph, parent);
-    }
-    for (const key of path) covered.set(key, hasSelectedAncestor);
-    return !hasSelectedAncestor;
-  });
+  return filterAncestorMinimal(
+    [...selected.values()],
+    selected,
+    sceneTargetKey,
+    (target) => sceneTargetParent(graph, target),
+  );
 }
 
 /** Shared ancestry for concrete nodes and exact paths within an instance. */

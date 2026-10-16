@@ -19,6 +19,7 @@ import {
   withGeometryPair,
 } from './invariants/_fixedFreeGeometryFixture';
 
+import { DEFAULT_GEOMETRY_STAGES } from '../../src/systems/sceneGeometry/defaultStages';
 import { geometryTestScene } from './_geometryTestScene';
 import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
 import {
@@ -39,7 +40,12 @@ function context(graph: Graph) {
   } as never;
 }
 
-function seed(type: NodeType, flex = false, rotated = true) {
+function seed(
+  type: NodeType,
+  flex = false,
+  rotated = true,
+  conservative = false,
+) {
   const graph = createStandaloneSceneGraph();
   const root = createNode(type, {
     transform: {
@@ -75,7 +81,14 @@ function seed(type: NodeType, flex = false, rotated = true) {
     textLayoutMetrics: null,
   }).project(graphGeometryRead(graph));
   graph.batchUpdate(() => writeGeometryPlan(graph, initial.patches));
-  const system = new SceneGeometrySystem();
+  const system = new SceneGeometrySystem(
+    conservative
+      ? new SceneGeometryProjection({
+          textLayoutMetrics: null,
+          stages: DEFAULT_GEOMETRY_STAGES.map((stage) => ({ ...stage })),
+        })
+      : undefined,
+  );
   system.init(context(graph));
   system.update();
   system.takeFrameStats();
@@ -97,6 +110,87 @@ function geometry(graph: Graph) {
 }
 
 describe('SceneGeometrySystem semantic invalidation', () => {
+  it('does not traverse an unrelated settled tree after adding a root', () => {
+    const { graph, system, close } = seed('frame', true, false);
+    const node = createNode('rect');
+    node.id = 'new-root';
+    graph.addNode(node);
+    const dirty = drain(graph);
+    const children = vi.spyOn(graph, 'getChildIds');
+    try {
+      system.update(dirty);
+      expect(system.getDiagnostics()).toEqual([]);
+      expect(children.mock.calls.some(([id]) => id === 'root')).toBe(false);
+      expect(graph.getNode('new-root')?.components.transform).toEqual(
+        node.components.transform,
+      );
+    } finally {
+      children.mockRestore();
+      close();
+    }
+  });
+
+  it('does not add a second descendant walk when insertion affects the only tree', () => {
+    const { graph, system, close } = seed('frame', false, false);
+    const node = createNode('rect');
+    node.id = 'new-child';
+    graph.addNode(node, 'nested');
+    const dirty = drain(graph);
+    const children = vi.spyOn(graph, 'getChildIds');
+    try {
+      system.update(dirty);
+      expect(system.getDiagnostics()).toEqual([]);
+      expect(
+        children.mock.calls.filter(([id]) => id === node.id).length,
+      ).toBeLessThanOrEqual(1);
+      expect(graph.getNode(node.id)?.parentId).toBe('nested');
+    } finally {
+      children.mockRestore();
+      close();
+    }
+  });
+
+  it('matches full dependency planning when edits leave a recently inserted tree', () => {
+    const candidate = seed('frame', true, false);
+    const reference = seed('frame', true, false, true);
+    const append = (graph: Graph) => {
+      const node = createNode('frame', {
+        transform: { x: 500, y: 100, width: 100, height: 100 },
+      });
+      node.id = 'new-root';
+      graph.addNode(node);
+    };
+    const edits: ((graph: Graph) => void)[] = [
+      append,
+      // Every-node input must not reuse the previous one-root index.
+      (graph) =>
+        graph.batchUpdate(() => {
+          for (const id of graph.getAllNodes().keys())
+            graph.updateComponent(id, 'transform', { width: 180, height: 150 });
+        }),
+      (graph) => graph.updateComponent('new-root', 'transform', { width: 220 }),
+      (graph) => graph.updateComponent('nested', 'transform', { width: 120 }),
+      (graph) => graph.moveNode('new-root', 'nested'),
+      (graph) => graph.updateComponent('root', 'transform', { width: 480 }),
+      (graph) => graph.removeNode('new-root'),
+    ];
+    try {
+      for (const edit of edits) {
+        edit(candidate.graph);
+        edit(reference.graph);
+        candidate.system.update(drain(candidate.graph));
+        reference.system.update(drain(reference.graph));
+        expect(geometry(candidate.graph)).toEqual(geometry(reference.graph));
+        expect(candidate.system.getDiagnostics()).toEqual(
+          reference.system.getDiagnostics(),
+        );
+      }
+    } finally {
+      candidate.close();
+      reference.close();
+    }
+  });
+
   it.each([
     'rect',
     'ellipse',

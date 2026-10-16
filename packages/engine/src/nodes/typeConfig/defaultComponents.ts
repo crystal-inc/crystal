@@ -1,4 +1,5 @@
 import { uniformValue } from '@repo/shared';
+import { createEmptyNodeStrokes } from '../ownedLayoutInputs';
 import * as Y from 'yjs';
 import { DEFAULT_STAR_INNER_RATIO } from '../../geometry/radialShape';
 import type { NodeComponents } from '../types';
@@ -88,9 +89,7 @@ function makeEmptyEffects() {
   return { effects: [] };
 }
 
-function makeEmptyStrokes() {
-  return { strokes: [] };
-}
+const makeEmptyStrokes = createEmptyNodeStrokes;
 
 function makeZeroCornerRadius() {
   return { cornerRadius: uniformValue(0) };

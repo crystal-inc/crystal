@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import fc from 'fast-check';
+import * as Y from 'yjs';
 import { createStandaloneSceneGraph } from '../../src/testing';
+import { SceneGraph } from '../../src/scene/SceneGraph';
+import { SYS_PARENT_ID } from '../../src/scene/keys';
 import {
   getWorldTransform,
   getWorldBoxOrigin,
@@ -50,7 +53,9 @@ function chain(specs: Partial<TransformComponent>[]): {
 describe('getWorldTransform', () => {
   it('returns local coords for root nodes', () => {
     const g = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 10, y: 20, rotation: 45 , width: 100, height: 100} });
+    const node = createNode('rect', {
+      transform: { x: 10, y: 20, rotation: 45, width: 100, height: 100 },
+    });
     g.addNode(node);
     const wt = getWorldTransform(g, node.id);
     expect(wt.x).toBe(10);
@@ -60,9 +65,13 @@ describe('getWorldTransform', () => {
 
   it('accumulates parent offsets', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 100, y: 200 , width: 100, height: 100, rotation: 0} });
+    const frame = createNode('frame', {
+      transform: { x: 100, y: 200, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(frame);
-    const rect = createNode('rect', { transform: { x: 10, y: 20 , width: 100, height: 100, rotation: 0} });
+    const rect = createNode('rect', {
+      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(rect, frame.id);
     const wt = getWorldTransform(g, rect.id);
     expect(wt.x).toBe(110);
@@ -143,7 +152,9 @@ describe('getWorldTransform — descendants orbit their ancestors', () => {
   });
 
   it('throws on a parent cycle rather than looping forever', () => {
-    const graph = createStandaloneSceneGraph();
+    const doc = new Y.Doc();
+    const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+    const graph = new SceneGraph(doc, nodes, Symbol('cycle-fixture'));
     const outer = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
@@ -152,10 +163,24 @@ describe('getWorldTransform — descendants orbit their ancestors', () => {
     });
     graph.addNode(outer);
     graph.addNode(inner, outer.id);
-    // Reach past the graph's own re-parenting guards to forge the cycle.
-    (graph.getNode(outer.id) as { parentId: string | null }).parentId = inner.id;
-
-    expect(() => getWorldTransform(graph, inner.id)).toThrow(/cycle/);
+    // Model corrupt persisted/remote parent links, bypassing the command guard.
+    try {
+      nodes.get(outer.id)!.set(SYS_PARENT_ID, inner.id);
+      // Native graphs project remote cycles to a forest. Foreign readers still
+      // need the geometry walk's cycle guard.
+      expect(() => getWorldTransform(graph, inner.id)).not.toThrow();
+      const read = graph.getNode.bind(graph);
+      graph.getNode = (id) => {
+        const node = read(id);
+        return node
+          ? { ...node, parentId: id === outer.id ? inner.id : outer.id }
+          : node;
+      };
+      expect(() => getWorldTransform(graph, inner.id)).toThrow(/cycle/);
+    } finally {
+      graph.destroy();
+      doc.destroy();
+    }
   });
 });
 
@@ -176,9 +201,7 @@ describe('getWorldTransform — mirroring', () => {
   });
 
   it('keeps a rotated mirrored node on its own rotation', () => {
-    const { graph, leafId } = chain([
-      { rotation: 30, flipHorizontal: true },
-    ]);
+    const { graph, leafId } = chain([{ rotation: 30, flipHorizontal: true }]);
     const world = getWorldTransform(graph, leafId);
 
     expect(world.rotation).toBeCloseTo(30, 9);
@@ -288,8 +311,12 @@ describe('getWorldTransform — round-trips through the canonical converter', ()
 describe('WorldTransformCache', () => {
   it('caches results for same version', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 100, y: 100, width: 500, height: 500, rotation: 0 } });
-    const child = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 100, y: 100, width: 500, height: 500, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(frame);
     graph.addNode(child, frame.id);
 
@@ -301,7 +328,9 @@ describe('WorldTransformCache', () => {
 
   it('invalidates on version change', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(node);
 
     const cache = new WorldTransformCache();
@@ -315,7 +344,9 @@ describe('WorldTransformCache', () => {
 
   it('clear resets cache', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(node);
 
     const cache = new WorldTransformCache();
@@ -335,7 +366,9 @@ describe('getParentWorldOffset', () => {
 
   it('returns parent world transform', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 50, y: 60 , width: 100, height: 100, rotation: 0} });
+    const frame = createNode('frame', {
+      transform: { x: 50, y: 60, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(frame);
     expect(getParentWorldOffset(g, frame.id)).toEqual({ x: 50, y: 60 });
   });
@@ -351,22 +384,37 @@ function legacyOrigin(graph: SceneGraphLike, id: string) {
   return { x: centre.x - width / 2, y: centre.y - height / 2 };
 }
 
-function legacyPosition(graph: SceneGraphLike, id: string, parentId: string | null) {
+function legacyPosition(
+  graph: SceneGraphLike,
+  id: string,
+  parentId: string | null,
+) {
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0 };
   const world = legacyOrigin(graph, id);
   if (!parentId) return { x: world.x, y: world.y };
   const { width, height } = node.components.transform;
-  const centre = mapAffinePoint(invertAffine(nodeWorldAffine(graph, parentId)), {
-    x: world.x + width / 2, y: world.y + height / 2,
-  });
+  const centre = mapAffinePoint(
+    invertAffine(nodeWorldAffine(graph, parentId)),
+    {
+      x: world.x + width / 2,
+      y: world.y + height / 2,
+    },
+  );
   return { x: centre.x - width / 2, y: centre.y - height / 2 };
 }
 
-function expectLegacyPlacement(actual: () => object, legacy: () => object, reset?: () => void) {
+function expectLegacyPlacement(
+  actual: () => object,
+  legacy: () => object,
+  reset?: () => void,
+) {
   function capture(read: () => object) {
-    try { return { value: read() }; }
-    catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+    try {
+      return { value: read() };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
   }
   reset?.();
   const expected = capture(legacy);
@@ -376,13 +424,25 @@ function expectLegacyPlacement(actual: () => object, legacy: () => object, reset
 
 describe('world placement reads', () => {
   it('preserves exact origin, bounds and reparent reads when dimensions change between reads', () => {
-    const { graph, leafId } = chain([{ rotation: 31, skew: 23 }, { x: 19, y: -7 }]);
+    const { graph, leafId } = chain([
+      { rotation: 31, skew: 23 },
+      { x: 19, y: -7 },
+    ]);
     try {
       const nodes = graph.getAllNodes();
       const leaf = nodes.get(leafId)!;
       const parentId = leaf.parentId!;
-      const different = { ...leaf, components: { ...leaf.components,
-        transform: { ...leaf.components.transform, width: 1e150, height: 1e150 } } };
+      const different = {
+        ...leaf,
+        components: {
+          ...leaf.components,
+          transform: {
+            ...leaf.components.transform,
+            width: 1e150,
+            height: 1e150,
+          },
+        },
+      };
       let reads = 0;
       const trace: string[] = [];
       graph.getNode = (id) => {
@@ -395,51 +455,122 @@ describe('world placement reads', () => {
         return nodes.get(id);
       };
       const reset = () => {
-        reads = 0; trace.length = 0;
-        different.components.transform.width = different.components.transform.height = 1e150;
+        reads = 0;
+        trace.length = 0;
+        different.components.transform.width =
+          different.components.transform.height = 1e150;
       };
       for (const [actual, legacy, expectedTrace] of [
-        [() => getWorldBoxOrigin(graph, leafId), () => legacyOrigin(graph, leafId), [leafId, leafId, parentId]],
-        [() => getParentWorldOffset(graph, parentId), () => legacyOrigin(graph, parentId), [parentId, parentId]],
-        [() => localPositionUnderParent(graph, leafId, null), () => legacyPosition(graph, leafId, null), [leafId, leafId, leafId, parentId]],
-        [() => localPositionUnderParent(graph, leafId, parentId), () => legacyPosition(graph, leafId, parentId), [leafId, leafId, leafId, parentId, parentId]],
-        [() => getNodeWorldBounds(graph, leafId), () => {
-          const node = graph.getNode(leafId)!;
-          const { x, y } = legacyOrigin(graph, leafId);
-          return { x, y, width: node.components.transform.width, height: node.components.transform.height };
-        }, [leafId, leafId, leafId, parentId]],
+        [
+          () => getWorldBoxOrigin(graph, leafId),
+          () => legacyOrigin(graph, leafId),
+          [leafId, leafId, parentId],
+        ],
+        [
+          () => getParentWorldOffset(graph, parentId),
+          () => legacyOrigin(graph, parentId),
+          [parentId, parentId],
+        ],
+        [
+          () => localPositionUnderParent(graph, leafId, null),
+          () => legacyPosition(graph, leafId, null),
+          [leafId, leafId, leafId, parentId],
+        ],
+        [
+          () => localPositionUnderParent(graph, leafId, parentId),
+          () => legacyPosition(graph, leafId, parentId),
+          [leafId, leafId, leafId, parentId, parentId],
+        ],
+        [
+          () => getNodeWorldBounds(graph, leafId),
+          () => {
+            const node = graph.getNode(leafId)!;
+            const { x, y } = legacyOrigin(graph, leafId);
+            return {
+              x,
+              y,
+              width: node.components.transform.width,
+              height: node.components.transform.height,
+            };
+          },
+          [leafId, leafId, leafId, parentId],
+        ],
       ] satisfies [() => object, () => object, string[]][]) {
         expectLegacyPlacement(actual, legacy, reset);
         expect(trace).toEqual(expectedTrace);
       }
-    } finally { graph.destroy(); }
+    } finally {
+      graph.destroy();
+    }
   });
 
-  it('preserves missing nodes, parent cycles, non-finite inputs and singular inverses', () => {
+  it('preserves foreign-reader missing nodes, parent cycles, non-finite inputs and singular inverses', () => {
     const { graph, leafId } = chain([{ rotation: 31 }, { x: 19, y: -7 }]);
     try {
-      const leaf = graph.getNode(leafId)!;
-      const parent = graph.getParent(leafId)!;
+      // These deliberately malformed values belong to a foreign read adapter.
+      // Current native scene snapshots are immutable and normal operations
+      // reject non-finite geometry, singular skew and cyclic parentage.
+      const sourceLeaf = graph.getNode(leafId)!;
+      const sourceParent = graph.getParent(leafId)!;
+      const leaf = {
+        ...sourceLeaf,
+        components: {
+          ...sourceLeaf.components,
+          transform: { ...sourceLeaf.components.transform },
+        },
+      };
+      const parent = {
+        ...sourceParent,
+        components: {
+          ...sourceParent.components,
+          transform: { ...sourceParent.components.transform },
+        },
+      };
+      const sourceGetNode = graph.getNode.bind(graph);
+      graph.getNode = (id) =>
+        id === leaf.id ? leaf : id === parent.id ? parent : sourceGetNode(id);
       const queries = (id: string) => {
-        expectLegacyPlacement(() => getWorldBoxOrigin(graph, id), () => legacyOrigin(graph, id));
+        expectLegacyPlacement(
+          () => getWorldBoxOrigin(graph, id),
+          () => legacyOrigin(graph, id),
+        );
         for (const parentId of [null, parent.id, 'missing-parent'])
-          expectLegacyPlacement(() => localPositionUnderParent(graph, id, parentId), () => legacyPosition(graph, id, parentId));
+          expectLegacyPlacement(
+            () => localPositionUnderParent(graph, id, parentId),
+            () => legacyPosition(graph, id, parentId),
+          );
       };
       queries('missing');
       expect(getParentWorldOffset(graph, null)).toEqual({ x: 0, y: 0 });
       expect(getParentWorldOffset(graph, 'missing')).toEqual({ x: 0, y: 0 });
-      expect(getNodeWorldBounds(graph, 'missing')).toEqual({ x: 0, y: 0, width: 0, height: 0 });
-      for (const value of [NaN, Infinity, -Infinity, -0, 1e-13, Number.MAX_VALUE]) {
+      expect(getNodeWorldBounds(graph, 'missing')).toEqual({
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+      });
+      for (const value of [
+        NaN,
+        Infinity,
+        -Infinity,
+        -0,
+        1e-13,
+        Number.MAX_VALUE,
+      ]) {
         leaf.components.transform.width = value;
         queries(leafId);
       }
       leaf.components.transform.width = 100;
       parent.components.transform.skew = 90;
       queries(leafId);
-      expect(() => localPositionUnderParent(graph, leafId, parent.id)).toThrow('matrix is singular');
+      expect(() => localPositionUnderParent(graph, leafId, parent.id)).toThrow(
+        'matrix is singular',
+      );
       parent.parentId = leafId;
       queries(leafId);
       expect(() => getWorldBoxOrigin(graph, leafId)).toThrow('cycle detected');
-    } finally { graph.destroy(); }
+    } finally {
+      graph.destroy();
+    }
   });
 });

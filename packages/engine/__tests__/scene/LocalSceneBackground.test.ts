@@ -137,9 +137,12 @@ describe('LocalScene background ownership', () => {
       parentB.id,
       'z',
     );
-    expect(scene.getNode(normalGhost.id)).toBe(normalGhost);
+    const publishedGhost = scene.getNode(normalGhost.id);
+    expect(publishedGhost).toEqual(normalGhost);
+    expect(publishedGhost).not.toBe(normalGhost);
+    expect(Object.isFrozen(publishedGhost?.components.transform)).toBe(true);
     expect(scene.getEffectiveNodeExcluding(normalGhost.id, 'absent')).toBe(
-      normalGhost,
+      publishedGhost,
     );
     expect(scene.getEffectiveParent(first.id)).toBe(parentA.id);
     expect(scene.getEffectiveParentExcluding(first.id, 'normal')).toBe(

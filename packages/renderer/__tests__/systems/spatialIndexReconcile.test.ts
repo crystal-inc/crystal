@@ -8,6 +8,8 @@ import {
 } from '@repo/engine/geometry';
 import { setIdGenerator } from '@repo/shared';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import * as Y from 'yjs';
+import { SceneGraph } from '@repo/engine/scene';
 
 let counter = 0;
 beforeEach(() => {
@@ -202,3 +204,114 @@ it.each(['full', 'incremental'])(
     expect(index.search(pointRect(205, 5))).toEqual([b.id]);
   },
 );
+
+it('projects a shared ancestor once while indexing all changed children', () => {
+  const graph = createStandaloneSceneGraph();
+  const parent = createNode('frame', {
+    transform: { x: 100, y: 200, width: 400, height: 400, rotation: 37 },
+  });
+  const ids: string[] = [];
+  graph.batchUpdate(() => {
+    graph.addNode(parent);
+    for (let i = 0; i < 100; i++) {
+      const child = createNode('rect');
+      graph.addNode(child, parent.id);
+      ids.push(child.id);
+    }
+  });
+  const cosine = vi.spyOn(Math, 'cos');
+  try {
+    const index = new SpatialIndex();
+    reconcileSpatialIndex(graph, index, new Set(ids));
+    expect(index.size).toBe(ids.length);
+    expect(
+      cosine.mock.calls.filter(([angle]) => angle === (37 * Math.PI) / 180),
+    ).toHaveLength(1);
+  } finally {
+    cosine.mockRestore();
+    graph.destroy();
+  }
+});
+
+it('reads ancestor edits between bounds callbacks and after reconciliation', () => {
+  const graph = createStandaloneSceneGraph();
+  const parent = createNode('frame');
+  const a = createNode('rect');
+  const b = createNode('rect', { transform: { x: 500 } });
+  graph.addNode(parent);
+  graph.addNode(a, parent.id);
+  graph.addNode(b, parent.id);
+  const index = new SpatialIndex();
+  try {
+    reconcileSpatialIndex(graph, index, new Set([a.id, b.id]), (id) => {
+      const bounds = getNodeRotatedVisualBounds(graph, id);
+      if (id === a.id)
+        graph.updateComponent(parent.id, 'transform', { x: 1000 });
+      return bounds;
+    });
+    expect(index.search(pointRect(5, 5))).toEqual([a.id]);
+    expect(index.search(pointRect(505, 5))).toEqual([]);
+    expect(index.search(pointRect(1505, 5))).toEqual([b.id]);
+    graph.updateComponent(parent.id, 'transform', { x: 2000 });
+    reconcileSpatialIndex(graph, index, new Set([a.id]));
+    expect(index.search(pointRect(5, 5))).toEqual([]);
+    expect(index.search(pointRect(2005, 5))).toEqual([a.id]);
+  } finally {
+    graph.destroy();
+  }
+});
+
+it('shares deep native ancestry instead of checking the Yjs read boundary for every parent of every child', () => {
+  const ydoc = new Y.Doc();
+  const graph = new SceneGraph(ydoc, ydoc.getMap<Y.Map<unknown>>('nodes'), {
+    kind: 'test',
+  });
+  const ids: string[] = [];
+  graph.batchUpdate(() => {
+    let parentId: string | null = null;
+    for (let level = 0; level < 32; level++) {
+      const parent = createNode('frame', {
+        transform: { x: 1, y: 2, rotation: 1 },
+      });
+      graph.addNode(parent, parentId);
+      parentId = parent.id;
+    }
+    for (let child = 0; child < 200; child++) {
+      const node = createNode('rect', { transform: { x: child * 200 } });
+      graph.addNode(node, parentId);
+      ids.push(node.id);
+    }
+  });
+  const before = Object.getOwnPropertyDescriptor(ydoc, '_transaction')!;
+  let boundaryReads = 0;
+  Object.defineProperty(ydoc, '_transaction', {
+    configurable: true,
+    get: () => {
+      boundaryReads++;
+      return before.value;
+    },
+  });
+  try {
+    const entries = ids.map<[string, Bounds]>((id) => [
+      id,
+      getNodeRotatedVisualBounds(graph, id),
+    ]);
+    const scalarReads = boundaryReads;
+    const expected = new SpatialIndex();
+    expected.bulkLoad(entries);
+    boundaryReads = 0;
+    const index = new SpatialIndex();
+    reconcileSpatialIndex(graph, index, new Set(ids));
+    expect(index.size).toBe(ids.length);
+    expect(scalarReads).toBeGreaterThan(ids.length * 32);
+    expect(boundaryReads).toBeLessThan(scalarReads / 2);
+    for (const [, bounds] of entries)
+      expect(new Set(index.search(bounds))).toEqual(
+        new Set(expected.search(bounds)),
+      );
+  } finally {
+    Object.defineProperty(ydoc, '_transaction', before);
+    graph.destroy();
+    ydoc.destroy();
+  }
+});

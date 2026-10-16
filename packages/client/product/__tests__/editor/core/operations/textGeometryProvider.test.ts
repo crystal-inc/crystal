@@ -293,14 +293,12 @@ describe('createTextGeometryProvider canonical positions', () => {
   it('uses the node fill color that render-core paints instead of the authored run color', () => {
     const { graph, nodeId, canonical } = fixture();
     const node = graph.getNode(nodeId)!;
-    node.components.fills = {
-      fills: [
-        {
-          ...solidFill({ r: 1, g: 0, b: 0, a: 1 }),
-          opacity: 0.5,
-        },
-      ],
-    };
+    graph.replaceCollectionItems(nodeId, 'fills', [
+      {
+        ...solidFill({ r: 1, g: 0, b: 0, a: 1 }),
+        opacity: 0.5,
+      },
+    ]);
     node.components.text!.doc = buildTextDocFragment([
       {
         runs: [
@@ -329,9 +327,8 @@ describe('createTextGeometryProvider canonical positions', () => {
       getLayoutSnapshot: () => positionedCanonical,
     });
 
-    const positioned = createTextGeometryProvider(graph).getPositionedText(
-      nodeId,
-    );
+    const positioned =
+      createTextGeometryProvider(graph).getPositionedText(nodeId);
 
     expect(positioned?.[0]?.runs[0]?.fill).toBe(
       'rgba(255, 0, 0, 0.5019607843137255)',

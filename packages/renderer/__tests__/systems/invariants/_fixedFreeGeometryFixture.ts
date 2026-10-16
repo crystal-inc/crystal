@@ -237,6 +237,9 @@ export function fixtureState(
       isEscapeLocked: () => false,
       isEnterLocked: () => false,
     }),
+    // Synthetic host ownership follows its existing local-publication permission.
+    getGeometryPublicationPermit: (source) =>
+      source.local && allowed() ? allowed : null,
     canCommitDerivedGeometry: allowed,
     canProjectDerivedGeometry: allowed,
     commitEphemeral: (fn) => graph.batchUpdate(fn),
@@ -332,6 +335,9 @@ export function fixture(seed: Uint8Array, stages?: readonly GeometryStage[]) {
       flush: unexpectedTestCall,
       markAll: unexpectedTestCall,
       markNode: unexpectedTestCall,
+      markGeometryPending: () => {
+        throw new Error('unexpected pending text geometry');
+      },
     },
     getPlugin: () => undefined,
     requestRender: () => {},

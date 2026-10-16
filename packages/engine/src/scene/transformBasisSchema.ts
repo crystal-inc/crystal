@@ -34,6 +34,8 @@ export function decodeCanonicalSkew(raw: unknown): number {
  * skew uses the same non-singular domain as transform geometry.
  */
 export function decodeCanonicalTransformBasis(raw: unknown): TransformBasis {
+  // A module-owned frozen scalar constant cannot acquire authored mutations.
+  if (raw === ZERO_BASIS) return ZERO_BASIS;
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     invalidTransform(['rotation', 'skew']);
   }

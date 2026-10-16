@@ -8,12 +8,84 @@ import type {
   GeometryTransformField,
 } from './types';
 
+interface InputAdmission {
+  readonly permit: (() => boolean) | null;
+  readonly permits: readonly (() => boolean)[];
+}
+const UNOWNED_INPUT: InputAdmission = { permit: null, permits: [] };
+
+/** One evaluation wrapper per incoming batch; authority is still checked live. */
+function inputAdmission(permit: (() => boolean) | null): InputAdmission {
+  return permit ? { permit: () => permit(), permits: [permit] } : UNOWNED_INPUT;
+}
+
+/** The closed quantity vocabulary fits one bit mask. Admission stays live;
+ * materialized revisions retain independent completion and revocation state. */
+interface InputGroup {
+  readonly key: string;
+  quantities: readonly GeometryQuantity[];
+  readonly order: number;
+  orders?: number[];
+  admission: InputAdmission;
+  overrides?: (InputAdmission | undefined)[];
+  active: number;
+  revisions?: (InputRevision | undefined)[];
+}
+function groupAdmission(group: InputGroup, index: number): InputAdmission {
+  return group.overrides?.[index] ?? group.admission;
+}
+function groupOrder(group: InputGroup, index: number): number {
+  return group.orders?.[index] ?? group.order + index;
+}
+/** Retire only this quantity, releasing its private source references. Rebase
+ * an unused common admission so another retained quantity cannot hold it alive. */
+function removeGroupQuantity(group: InputGroup, index: number): void {
+  group.active &= ~(1 << index);
+  if (group.revisions) group.revisions[index] = undefined;
+  if (group.overrides) group.overrides[index] = undefined;
+  if (!group.active) return;
+  if (group.overrides) {
+    let baseUsed = false;
+    let first: InputAdmission | undefined;
+    for (let i = 0; i < group.quantities.length; i++)
+      if (group.active & (1 << i)) {
+        first ??= groupAdmission(group, i);
+        if (group.overrides[i] === undefined) baseUsed = true;
+      }
+    if (!baseUsed && first) {
+      group.admission = first;
+      for (let i = 0; i < group.overrides.length; i++)
+        if (group.overrides[i] === first) group.overrides[i] = undefined;
+    }
+    if (group.overrides.every((value) => value === undefined))
+      group.overrides = undefined;
+  }
+  if (group.revisions?.every((value) => value === undefined))
+    group.revisions = undefined;
+}
+interface NodeInputs {
+  readonly groups: InputGroup[];
+  nextOrder: number;
+}
+
+function mergeAdmission(
+  previous: InputAdmission,
+  next: InputAdmission,
+): InputAdmission {
+  if (previous.permit === null || next.permit === null) return UNOWNED_INPUT;
+  if (previous.permits.includes(next.permits[0]!)) return previous;
+  const combined = [...previous.permits, ...next.permits];
+  return combined.length <= 16
+    ? { permit: () => combined.every((check) => check()), permits: combined }
+    : UNOWNED_INPUT;
+}
+
 interface InputRevision {
   readonly nodeId: string;
   readonly key: string;
   readonly quantity: GeometryQuantity;
   permit: (() => boolean) | null;
-  readonly completed: Map<string, object | undefined>;
+  completed?: Map<string, object | undefined>;
   readonly permits?: readonly (() => boolean)[];
 }
 
@@ -31,7 +103,7 @@ function hasFreshInput(
   key: string,
 ): boolean {
   for (const cause of causes)
-    if (cause !== UNATTRIBUTED && !cause.completed.has(key)) return true;
+    if (cause !== UNATTRIBUTED && !cause.completed?.has(key)) return true;
   return false;
 }
 
@@ -67,20 +139,31 @@ const TEXT_GEOMETRY_KEYS = new Set([
   'textAlign',
 ]);
 
+const MEMBERSHIP_INPUTS = [
+  'allocated-inline',
+  'allocated-block',
+  'position-inline',
+  'position-block',
+] as const;
+const BASELINE_INPUTS = ['baseline'] as const;
+const WIDTH_INPUTS = ['allocated-inline', 'reservation-inline'] as const;
+const HEIGHT_INPUTS = ['allocated-block', 'reservation-block'] as const;
+const X_INPUTS = ['position-inline'] as const;
+const Y_INPUTS = ['position-block'] as const;
+const BASIS_INPUTS = [
+  'reservation-inline',
+  'reservation-block',
+  'position-inline',
+  'position-block',
+] as const;
+const STROKE_INPUTS = ['reservation-inline', 'reservation-block'] as const;
+const NO_INPUTS = [] as const;
 function quantities(key: string): readonly GeometryQuantity[] {
-  if (key === 'transform:width')
-    return ['allocated-inline', 'reservation-inline'];
-  if (key === 'transform:height')
-    return ['allocated-block', 'reservation-block'];
-  if (key === 'transform:x') return ['position-inline'];
-  if (key === 'transform:y') return ['position-block'];
-  if (key === 'transform:basis')
-    return [
-      'reservation-inline',
-      'reservation-block',
-      'position-inline',
-      'position-block',
-    ];
+  if (key === 'transform:width') return WIDTH_INPUTS;
+  if (key === 'transform:height') return HEIGHT_INPUTS;
+  if (key === 'transform:x') return X_INPUTS;
+  if (key === 'transform:y') return Y_INPUTS;
+  if (key === 'transform:basis') return BASIS_INPUTS;
   if (
     (key.startsWith('text:mark:') &&
       TEXT_GEOMETRY_KEYS.has(key.slice('text:mark:'.length))) ||
@@ -111,9 +194,8 @@ function quantities(key: string): readonly GeometryQuantity[] {
     key === 'node'
   )
     return ALL;
-  if (key === 'stroke' || key === 'strokes')
-    return ['reservation-inline', 'reservation-block'];
-  return [];
+  if (key === 'stroke' || key === 'strokes') return STROKE_INPUTS;
+  return NO_INPUTS;
 }
 
 function normalizedKeys(fact: SceneGraphWriteFact): readonly string[] {
@@ -158,10 +240,10 @@ export function fieldQuantity(field: GeometryTransformField): GeometryQuantity {
  * or Yjs objects survive the synchronous observer. */
 export class GeometryInputLedger {
   private readonly cacheScope = createCacheScope();
-  private readonly nodes = this.cacheScope.map<
-    string,
-    Map<string, InputRevision>
-  >();
+  // One pending group per normalized key. Create quantity identities only when
+  // a consumer reads them; untouched geometry keeps no per-quantity objects.
+  // Groups and any materialized revisions share this binding's cleanup scope.
+  private readonly nodes = this.cacheScope.map<string, NodeInputs>();
   // Binding-owned current snapshots, at most one per live node. Bind seeds once;
   // causal changes refresh/prune only touched IDs; clear/dispose release all.
   // Never retain old Yjs content or transaction history.
@@ -198,49 +280,98 @@ export class GeometryInputLedger {
             'text:maxLines',
           ].includes(input.key)) &&
         input.permit?.() === true &&
-        input.completed.size === 0,
+        (input.completed?.size ?? 0) === 0,
     );
     if (pendingMeasurement) {
       // A fresh semantic request may consume the current resource, including
       // one that previously only rendered privately. Retire only its synthetic
       // resource cause; real received semantic contributors remain unowned.
-      this.nodes.get(nodeId)?.delete('baseline-resource\0baseline');
+      const inputs = this.nodes.get(nodeId);
+      const index =
+        inputs?.groups.findIndex(
+          (group) => group.key === 'baseline-resource',
+        ) ?? -1;
+      if (index >= 0) inputs!.groups.splice(index, 1);
       return;
     }
     if (previous === version) return;
-    this.add(nodeId, 'baseline-resource', ['baseline'], null, false);
+    this.add(
+      nodeId,
+      'baseline-resource',
+      BASELINE_INPUTS,
+      UNOWNED_INPUT,
+      false,
+    );
   }
   private add(
     nodeId: string,
     key: string,
     kinds: readonly GeometryQuantity[],
-    permit: (() => boolean) | null,
+    admission: InputAdmission,
     partial: boolean,
   ): void {
     let inputs = this.nodes.get(nodeId);
     if (!inputs) {
-      inputs = new Map();
+      inputs = { groups: [], nextOrder: 0 };
       this.nodes.set(nodeId, inputs);
     }
-    for (const quantity of kinds) {
-      const inputKey = `${key}\0${quantity}`;
-      const previous = inputs.get(inputKey);
-      const permits = [
-        ...new Set([
-          ...(partial && previous ? (previous.permits ?? []) : []),
-          ...(permit ? [permit] : []),
-        ]),
-      ];
-      const mixed = partial && previous?.permit === null;
-      const admitted = permit !== null && !mixed && permits.length <= 16;
-      inputs.set(inputKey, {
-        nodeId,
+    if (kinds.length === 0) return;
+    let group = inputs.groups.find((input) => input.key === key);
+    if (!group) {
+      group = {
         key,
-        quantity,
-        permit: admitted ? () => permits.every((check) => check()) : null,
-        permits: admitted ? permits : [],
-        completed: new Map(),
-      });
+        quantities: kinds,
+        order: inputs.nextOrder,
+        admission,
+        active: (1 << kinds.length) - 1,
+      };
+      inputs.nextOrder += kinds.length;
+      inputs.groups.push(group);
+      return;
+    }
+    // Pending groups may change in place. Previously returned revisions never
+    // do: replacing their slots preserves stale-collector identity checks.
+    if (
+      kinds === group.quantities &&
+      group.active === (1 << kinds.length) - 1
+    ) {
+      if (!partial) {
+        group.admission = admission;
+        group.overrides = undefined;
+        group.revisions = undefined;
+        return;
+      }
+      if (!group.revisions && !group.overrides) {
+        group.admission = mergeAdmission(group.admission, admission);
+        return;
+      }
+    }
+    for (const quantity of kinds) {
+      let index = group.quantities.indexOf(quantity);
+      if (index < 0) {
+        index = group.quantities.length;
+        group.quantities = [...group.quantities, quantity];
+      }
+      const bit = 1 << index;
+      let next = admission;
+      if (partial && group.active & bit) {
+        const previous = group.revisions?.[index];
+        const old = previous
+          ? { permit: previous.permit, permits: previous.permits ?? [] }
+          : groupAdmission(group, index);
+        next = mergeAdmission(old, admission);
+      }
+      if (next !== group.admission) (group.overrides ??= [])[index] = next;
+      else if (group.overrides) group.overrides[index] = undefined;
+      if (!(group.active & bit)) {
+        const firstOrder = group.order;
+        const orders = (group.orders ??= group.quantities.map(
+          (_, i) => firstOrder + i,
+        ));
+        orders[index] = inputs.nextOrder++;
+      }
+      group.active |= bit;
+      if (group.revisions) group.revisions[index] = undefined;
     }
   }
   record(
@@ -248,6 +379,7 @@ export class GeometryInputLedger {
     facts: readonly SceneGraphWriteFact[],
     permit: (() => boolean) | null,
   ): void {
+    const admission = inputAdmission(permit);
     const changed = new Set<string>();
     for (const fact of facts) {
       const node = graph.getNode(fact.nodeId);
@@ -271,13 +403,8 @@ export class GeometryInputLedger {
             this.add(
               parentId,
               'membership',
-              [
-                'allocated-inline',
-                'allocated-block',
-                'position-inline',
-                'position-block',
-              ],
-              permit,
+              MEMBERSHIP_INPUTS,
+              admission,
               true,
             );
         }
@@ -300,7 +427,7 @@ export class GeometryInputLedger {
           fact.nodeId,
           key === 'strokes' ? 'stroke' : key,
           quantities(key),
-          permit,
+          admission,
           fact.kind === 'sequence' ||
             (fact.kind === 'map' && fact.path.length > 0),
         );
@@ -322,9 +449,36 @@ export class GeometryInputLedger {
   }
 
   causes(ref: GeometryQuantityRef): readonly InputRevision[] {
-    return [...(this.nodes.get(ref.nodeId)?.values() ?? [])].filter(
-      (input) => input.quantity === ref.quantity,
-    );
+    const pending = this.nodes.get(ref.nodeId);
+    if (!pending) return [];
+    const inputs: InputRevision[] = [];
+    let lastOrder = -1;
+    let ordered = true;
+    for (const group of pending.groups) {
+      const index = group.quantities.indexOf(ref.quantity);
+      if (index < 0 || !(group.active & (1 << index))) continue;
+      const revisions = (group.revisions ??= []);
+      const admission = groupAdmission(group, index);
+      const input = (revisions[index] ??= {
+        nodeId: ref.nodeId,
+        key: group.key,
+        quantity: ref.quantity,
+        permit: admission.permit,
+        permits: admission.permits,
+      });
+      const order = groupOrder(group, index);
+      if (order < lastOrder) ordered = false;
+      lastOrder = order;
+      inputs.push(input);
+    }
+    if (!ordered) {
+      const orderOf = (input: InputRevision) => {
+        const group = pending.groups.find((group) => group.key === input.key)!;
+        return groupOrder(group, group.quantities.indexOf(input.quantity));
+      };
+      inputs.sort((a, b) => orderOf(a) - orderOf(b));
+    }
+    return inputs;
   }
   settle(
     causes: ReadonlySet<InputRevision>,
@@ -333,19 +487,40 @@ export class GeometryInputLedger {
     for (const input of causes) {
       if (retained.has(input)) continue;
       const inputs = this.nodes.get(input.nodeId);
-      const key = `${input.key}\0${input.quantity}`;
-      if (inputs?.get(key) === input) inputs.delete(key);
-      if (inputs?.size === 0) this.nodes.delete(input.nodeId);
+      const groupIndex =
+        inputs?.groups.findIndex((group) => group.key === input.key) ?? -1;
+      if (groupIndex < 0) continue;
+      const group = inputs!.groups[groupIndex]!;
+      const index = group.quantities.indexOf(input.quantity);
+      if (index < 0 || group.revisions?.[index] !== input) continue;
+      removeGroupQuantity(group, index);
+      if (group.active === 0) inputs!.groups.splice(groupIndex, 1);
+      if (inputs!.groups.length === 0) this.nodes.delete(input.nodeId);
     }
   }
   acknowledge(nodeId: string, field: GeometryTransformField): void {
     const inputs = this.nodes.get(nodeId);
     if (!inputs) return;
     const relevant = quantities(`transform:${field}`);
-    for (const [key, input] of inputs)
-      if (input.permit === null && relevant.includes(input.quantity))
-        inputs.delete(key);
-    if (inputs.size === 0) this.nodes.delete(nodeId);
+    for (
+      let groupIndex = inputs.groups.length - 1;
+      groupIndex >= 0;
+      groupIndex--
+    ) {
+      const group = inputs.groups[groupIndex]!;
+      for (const quantity of relevant) {
+        const index = group.quantities.indexOf(quantity);
+        if (index < 0 || !(group.active & (1 << index))) continue;
+        const revision = group.revisions?.[index];
+        const permit = revision
+          ? revision.permit
+          : groupAdmission(group, index).permit;
+        if (permit !== null) continue;
+        removeGroupQuantity(group, index);
+      }
+      if (group.active === 0) inputs.groups.splice(groupIndex, 1);
+    }
+    if (inputs.groups.length === 0) this.nodes.delete(nodeId);
   }
   clear(): void {
     this.cacheScope.clear();
@@ -421,7 +596,7 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
       scope.resourceVersion !== undefined &&
       [...causes].some(
         (cause) =>
-          cause.completed.has(key) &&
+          cause.completed?.has(key) &&
           cause.completed.get(key) !== scope.resourceVersion,
       );
     if (
@@ -491,14 +666,14 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
           // Keep the generation consumed by this semantic revision. Repeated
           // zero-diff evaluation must not absorb a newer unowned resource and
           // let a retained parent acquire it on the following frame.
-          if (cause.completed.has(key)) continue;
+          const completed = (cause.completed ??= new Map());
+          if (completed.has(key)) continue;
           // Fan-out completion is bounded per pending input. Overflow revokes
           // publication while private effective projection remains available.
-          if (cause.completed.size < 16)
-            cause.completed.set(key, this.resources.get(key));
+          if (completed.size < 16) completed.set(key, this.resources.get(key));
           else {
             cause.permit = null;
-            cause.completed.clear();
+            completed.clear();
           }
         }
       }

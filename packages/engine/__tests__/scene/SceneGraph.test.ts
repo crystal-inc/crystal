@@ -1483,7 +1483,7 @@ describe('SceneGraph.replaceCollectionItems', () => {
 });
 
 describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () => {
-  it('seeds sibling groups once when a batch adds children under many new parents', () => {
+  it('bounds sibling-group seeding when a batch adds children under many new parents', () => {
     const { graph, yNodes } = freshGraph();
     const scans = vi.spyOn(yNodes, Symbol.iterator);
     let scansDuringInsert = 0;
@@ -1501,7 +1501,7 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
       'parent-39-a',
       'parent-39-b',
     ]);
-    expect(scansDuringInsert).toBe(1);
+    expect(scansDuringInsert).toBeLessThanOrEqual(1);
   });
 
   it('does not rescan the scene for each reordered parent in one batch', () => {

@@ -336,13 +336,28 @@ export function textBoxFromMetrics(
  * intended.
  */
 export function measureTextIntrinsic(
+  ...args: Parameters<typeof tryMeasureTextIntrinsic>
+): TextLayoutMetrics {
+  const metrics = tryMeasureTextIntrinsic(...args);
+  if (metrics === undefined)
+    throw new TextLayoutMetricsError(
+      `the measurement pass is exhausted; node ${args[1]} is deferred`,
+      'measurement-limit-exceeded',
+    );
+  return metrics;
+}
+
+/** Expected aggregate-budget deferral has no error/stack to construct for every
+ * remaining node. Provider errors and per-request refusals retain their typed
+ * failure contract; callers must leave an unavailable node's box untouched. */
+export function tryMeasureTextIntrinsic(
   provider: TextLayoutMetricsProvider,
   nodeId: string,
   text: TextComponent,
   transform: Pick<TransformComponent, 'width' | 'height'>,
   emptyParagraphStyle?: FlatTextEmptyParagraphStyle,
   admission?: TextMeasurementAdmission,
-): TextLayoutMetrics {
+): TextLayoutMetrics | undefined {
   const cache = cacheFor(provider);
   const previous = cache.get(nodeId);
   const constraintWidth = layoutConstraintWidth(
@@ -426,10 +441,7 @@ export function measureTextIntrinsic(
   // the caller learns exactly which boxes a later pass still owes.
   if (admission?.exhausted) {
     admission.defer(nodeId);
-    throw new TextLayoutMetricsError(
-      `the measurement pass is exhausted; node ${nodeId} is deferred`,
-      'measurement-limit-exceeded',
-    );
+    return undefined;
   }
 
   // Flatten and encode FIRST, then compare: the document is what actually

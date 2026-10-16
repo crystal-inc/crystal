@@ -247,8 +247,10 @@ function writeResponsiveTree(
     if (getAutoLayoutConfig(node).hosts && !hasAutoLayout(node)) hosts.push(id);
     for (const childId of graph.getChildIds(id)) pending.push(childId);
   }
-  for (const id of hosts.reverse())
-    writeResponsiveLayout(graph, id, id === rootId ? overrides : undefined);
+  graph.batchUpdate(() => {
+    for (const id of hosts.reverse())
+      writeResponsiveLayout(graph, id, id === rootId ? overrides : undefined);
+  });
 }
 
 /** Infer only in the host's local axes, then install the validated proposal. */
@@ -269,7 +271,8 @@ function writeResponsiveLayout(
   );
   if (!proposal)
     throw new Error('This layout cannot preserve the current geometry');
-  graph.reorderChildren(frameId, proposal.childOrder);
+  if (proposal.childOrder.some((id, index) => id !== children[index]?.id))
+    graph.reorderChildren(frameId, proposal.childOrder);
   for (const [id, item] of proposal.items)
     graph.updateComponent(id, 'layoutChild', item);
   for (const [id, autoResize] of proposal.textResize)

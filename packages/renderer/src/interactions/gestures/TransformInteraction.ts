@@ -1307,6 +1307,7 @@ export class TransformInteraction implements CanvasInteraction {
     // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
     const feedbackPoints: Point[] = [];
+    const overrides = new Map<string, NodeComponentOverride>();
     for (const id of previewIds) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -1383,15 +1384,19 @@ export class TransformInteraction implements CanvasInteraction {
       // the same atomic (see onPointerUp); `markConstraintSizesCommitted` then
       // advances SceneGeometrySystem's baseline so its next poll does not reflow
       // them a second time.
-      gesture.preview({
-        kind: 'node',
-        id,
-        patch: {
-          transform,
-          ...(pointUpdates.has(id) && { points: pointUpdates.get(id)! }),
-        },
+      overrides.set(id, {
+        transform,
+        ...(pointUpdates.has(id) && { points: pointUpdates.get(id)! }),
       });
     }
+    // One producer-owned frame avoids copying the growing override map for
+    // every member. Keep the previous published frame untouched for readers.
+    if (overrides.size > 0)
+      gesture.previewPresenceFrame({
+        nodeIds: [...overrides.keys()],
+        overrides,
+        transformSpace: 'world',
+      });
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     const guides = feedbackPoints.length
       ? reconcileSnapGuides(boundsFromPoints(feedbackPoints), snapFeedback)
@@ -1615,15 +1620,10 @@ export class TransformInteraction implements CanvasInteraction {
             if (points) graph.updateComponent(id, 'points', points);
           }
         };
-        if (rotationCommitReceipt) {
-          // WorkspaceActionRunner owns undo grouping but intentionally does not
-          // keep one Yjs transaction open around its callback. Collapse only
-          // this rotation's synchronous writes so the continuous observer sees
-          // the exact final receipt rather than impossible intermediate prefixes.
-          graph.batchUpdate(writeUpdates);
-        } else {
-          writeUpdates();
-        }
+        // Undo grouping does not batch scene publication. Every box gesture
+        // publishes its synchronous writes together, without intermediate
+        // selection geometry or one observer pass per transformed member.
+        graph.batchUpdate(writeUpdates);
       });
       if (shouldCaptureCreationProperties) {
         creationPropertyCapture(nodeSceneTargets(selectedIds));

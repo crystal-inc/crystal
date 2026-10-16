@@ -6,9 +6,12 @@ import type { BaseNode, NodeComponents } from './types';
  * because this is a generic runtime check on data shape, not part of any
  * declarative config.
  */
-export function hasComponent<K extends keyof NodeComponents>(
-  node: BaseNode,
+export function hasComponent<
+  K extends keyof NodeComponents,
+  Node extends BaseNode = BaseNode,
+>(
+  node: Node,
   key: K,
-): node is BaseNode & { components: Required<Pick<NodeComponents, K>> } {
+): node is Node & { components: Required<Pick<Node['components'], K>> } {
   return key in node.components && node.components[key] !== undefined;
 }

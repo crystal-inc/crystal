@@ -1,19 +1,17 @@
-import type { BaseNode } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { HookEnclosingComponentSets } from './HookEnclosingComponentSets';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   componentNodeAddressKey,
   componentIndexChangeInstances,
-} from '@repo/engine/scene';
-import type {
-  ComponentIndexReader,
-  ComponentIndexChange,
-  ComponentIndexChangeSource,
-  ComponentLayerAddress,
-  ComponentNodeAddress,
-  ResolvedComponentSet,
-  ComponentVariantAddress,
-  NodeLifecycleHooks,
-  SceneGraph,
+  type ComponentIndexReader,
+  type ComponentIndexChange,
+  type ComponentIndexChangeSource,
+  type ComponentLayerAddress,
+  type ComponentNodeAddress,
+  type ResolvedComponentSet,
+  type ComponentVariantAddress,
+  type NodeLifecycleHooks,
+  type SceneGraph,
 } from '@repo/engine/scene';
 
 import {
@@ -52,6 +50,7 @@ export class ComponentRegistry
   // Publication queue owned by this registry; only survives a synchronous hook
   // phase, bounded by its changed pages/nodes, and drained before scene fan-out.
   private batchDepth = 0;
+  private enclosingSets: HookEnclosingComponentSets | undefined;
   private readonly pendingChanges = new Map<string, PendingComponentChange>();
   private readonly pages = new Map<string, PageComponentIndex>();
   private readonly reverseInstances = new Map<
@@ -299,17 +298,29 @@ export class ComponentRegistry
         const graph = getGraph();
         const page = this.ensurePage(pageId, graph);
         if (page.reindexNodes([node])) this.reverseInstancesDirty = true;
-        this.notify(pageId, node.id, componentSetAncestors(graph, node));
+        this.notify(
+          pageId,
+          node.id,
+          componentSetAncestors(graph, node, this.enclosingSets),
+        );
       },
       onNodeRemoved: (nodeId, node) => {
         const page = this.pages.get(pageId);
         if (page && page.untrackNode(nodeId)) this.reverseInstancesDirty = true;
-        this.notify(pageId, nodeId, componentSetAncestors(getGraph(), node));
+        this.notify(
+          pageId,
+          nodeId,
+          componentSetAncestors(getGraph(), node, this.enclosingSets),
+        );
       },
       onNodeMetadataChanged: (nodeId) => {
         const graph = getGraph();
         const previous = this.pages.get(pageId)?.getIndexedNode(nodeId);
-        const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
+        const sourceSets = componentSetAncestors(
+          graph,
+          graph.getNode(nodeId),
+          this.enclosingSets,
+        );
         if (previous?.componentSet) sourceSets.push(nodeId);
         this.notify(pageId, nodeId, sourceSets);
       },
@@ -329,7 +340,11 @@ export class ComponentRegistry
             );
           }
         }
-        const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
+        const sourceSets = componentSetAncestors(
+          graph,
+          graph.getNode(nodeId),
+          this.enclosingSets,
+        );
         if (previous?.componentSet) sourceSets.push(nodeId);
         this.notify(pageId, nodeId, sourceSets);
         if (
@@ -344,8 +359,17 @@ export class ComponentRegistry
       },
       onNodeReparented: (nodeId, previousParentId) => {
         const graph = getGraph();
-        const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
-        addEnclosingComponentSet(graph, previousParentId, sourceSets);
+        const sourceSets = componentSetAncestors(
+          graph,
+          graph.getNode(nodeId),
+          this.enclosingSets,
+        );
+        addEnclosingComponentSet(
+          graph,
+          previousParentId,
+          sourceSets,
+          this.enclosingSets,
+        );
         this.reindexSubtree(pageId, graph, nodeId);
         this.notify(pageId, nodeId, sourceSets);
       },
@@ -462,12 +486,20 @@ export class ComponentRegistry
   }
 
   private withBatch(publish: () => void): void {
+    const previous = this.enclosingSets;
+    const enclosingSets = new HookEnclosingComponentSets();
+    this.enclosingSets = enclosingSets;
     this.batchDepth += 1;
     try {
       publish();
     } finally {
-      this.batchDepth -= 1;
-      if (this.batchDepth === 0) this.flushChanges();
+      this.enclosingSets = previous;
+      try {
+        enclosingSets.dispose();
+      } finally {
+        this.batchDepth -= 1;
+        if (this.batchDepth === 0) this.flushChanges();
+      }
     }
   }
 
@@ -597,12 +629,13 @@ function resolvedPageId(
 function componentSetAncestors(
   graph: SceneGraph,
   node: BaseNode | undefined,
+  enclosingSets?: HookEnclosingComponentSets,
 ): string[] {
   // Deduplicate once in the publication owner, rather than in each hook.
   const result: string[] = [];
   if (node === undefined) return result;
   if (hasComponent(node, 'componentSet')) result.push(node.id);
-  addEnclosingComponentSet(graph, node.parentId, result);
+  addEnclosingComponentSet(graph, node.parentId, result, enclosingSets);
   return result;
 }
 
@@ -610,10 +643,15 @@ function addEnclosingComponentSet(
   graph: SceneGraph,
   parentId: string | null,
   result: string[],
+  enclosingSets?: HookEnclosingComponentSets,
 ): void {
+  let queryId: unknown = parentId;
   let current = parentId === null ? undefined : graph.getNode(parentId);
   if (current === undefined) return;
   const visited = new Set<string>();
+  let first: BaseNode | undefined;
+  let firstQuery: unknown;
+  let prefix = 0;
   while (current !== undefined) {
     if (visited.has(current.id)) return;
     visited.add(current.id);
@@ -621,7 +659,33 @@ function addEnclosingComponentSet(
       result.push(current.id);
       return;
     }
+    if (prefix++ === 0) {
+      first = current;
+      firstQuery = queryId;
+    }
+    const secondQuery = queryId;
+    const second = current;
+    // Keep both original parent reads and callee-before-argument evaluation.
     current =
-      current.parentId === null ? undefined : graph.getNode(current.parentId);
+      current.parentId === null
+        ? undefined
+        : graph.getNode((queryId = current.parentId));
+    if (
+      prefix === 2 &&
+      first &&
+      current &&
+      enclosingSets?.appendTail(
+        graph,
+        queryId,
+        current,
+        [
+          [firstQuery, first],
+          [secondQuery, second],
+        ],
+        visited,
+        result,
+      )
+    )
+      return;
   }
 }

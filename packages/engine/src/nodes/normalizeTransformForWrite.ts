@@ -20,10 +20,10 @@ export function normalizeTransformForWrite<
     ? { ...transform }
     : roundTransform(transform);
   if (options?.preserveFractionalTransform) {
-    normalized.x = transform.x;
-    normalized.y = transform.y;
-    normalized.width = transform.width;
-    normalized.height = transform.height;
+    if ('x' in transform) normalized.x = transform.x;
+    if ('y' in transform) normalized.y = transform.y;
+    if ('width' in transform) normalized.width = transform.width;
+    if ('height' in transform) normalized.height = transform.height;
   }
   if (normalized.rotation !== undefined) {
     if (!Number.isFinite(normalized.rotation)) {

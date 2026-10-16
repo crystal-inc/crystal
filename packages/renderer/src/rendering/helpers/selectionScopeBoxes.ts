@@ -13,6 +13,7 @@ import {
   isFiniteAffineBox,
   isFinitePoint,
   mapAffinePoint,
+  withAncestorAffineReuse,
   type Affine2D,
   type Point,
   type WorldTransformCache,
@@ -64,6 +65,14 @@ export interface SelectionScopeBoxInputs {
  * non-finite, is dropped: there is nothing to draw and nothing to grab.
  */
 export function selectionScopeBoxes(
+  inputs: SelectionScopeBoxInputs,
+): readonly SelectionScopeBox[] {
+  return withAncestorAffineReuse(() => measureSelectionScopeBoxes(inputs), {
+    inheritScope: true,
+  });
+}
+
+function measureSelectionScopeBoxes(
   inputs: SelectionScopeBoxInputs,
 ): readonly SelectionScopeBox[] {
   const {

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Y from 'yjs';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode, scanDocFontUsages } from '@repo/engine/nodes';
+import fc from 'fast-check';
 import { attachFontLoadObserver } from '../../../../src/shapes/text/fonts/fontLoadObserver';
 import {
   clearFontRegistry,
@@ -107,6 +110,18 @@ function makeTextNode(
   };
 }
 
+function sceneTextNode(id: string, family: string, value = 'Hello') {
+  const node = createNode('text', {
+    text: {
+      ...makeTextNode(id, family, 400, false, value).components.text!,
+      leadingTrim: 'none',
+      hangingPunctuation: false,
+      hangingList: false,
+    },
+  });
+  return { ...node, id };
+}
+
 function makeScene() {
   const nodes = new Map<string, FakeNode>();
   type Listener = (dirtyIds: ReadonlySet<string>) => void;
@@ -141,6 +156,161 @@ function makeLoader(ensureFontLoaded = vi.fn().mockResolvedValue(undefined)) {
 describe('attachFontLoadObserver', () => {
   beforeEach(() => {
     clearFontRegistry();
+  });
+
+  it('uses only live font/codepoint demand after in-place formatting and deletion during a cold load', async () => {
+    const scene = createStandaloneSceneGraph();
+    scene.addNode(sceneTextNode('edited', 'Roboto', 'AΩ😀'));
+    const completions = new Map<string, () => void>();
+    const loader = makeLoader(
+      vi.fn(
+        (family: string) =>
+          new Promise<void>((resolve) => completions.set(family, resolve)),
+      ),
+    );
+    const stop = attachFontLoadObserver({ scene, loader });
+    try {
+      const doc = scene.getNode('edited')!.components.text!.doc;
+      const paragraph = doc.get(0);
+      if (!(paragraph instanceof Y.XmlElement))
+        throw new Error('missing paragraph');
+      const text = paragraph.get(0);
+      if (!(text instanceof Y.XmlText)) throw new Error('missing text');
+      doc.doc!.transact(() => {
+        text.format(0, 1, { fontFamily: { value: 'Pacifico' } });
+        text.delete(1, text.length - 1);
+      });
+      expect(scanDocFontUsages(scene)).toEqual([
+        { family: 'Pacifico', weight: 400, italic: false, codepoints: [65] },
+      ]);
+      completions.get('Roboto')!();
+      completions.get('Pacifico')!();
+      await Promise.resolve();
+      expect(loader.ensureSubsetForCodepoint.mock.calls).toEqual([
+        ['Pacifico', 400, false, 65],
+      ]);
+    } finally {
+      stop();
+      scene.destroy();
+    }
+  });
+
+  it('loads fonts for added text without reparsing unchanged text documents', () => {
+    const scene = createStandaloneSceneGraph();
+    const old = sceneTextNode('old', 'Roboto', 'Already loaded content');
+    scene.addNode(old);
+    const loader = makeLoader();
+    const stop = attachFontLoadObserver({ scene, loader });
+    const oldDocReads = vi.spyOn(
+      scene.getNode(old.id)!.components.text!.doc,
+      'toArray',
+    );
+    try {
+      scene.addNode(sceneTextNode('new', 'Pacifico', 'New content'));
+      expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
+        'Pacifico',
+        400,
+        false,
+      );
+      expect(oldDocReads).not.toHaveBeenCalled();
+    } finally {
+      oldDocReads.mockRestore();
+      stop();
+      scene.destroy();
+    }
+  });
+
+  it('keeps live font/codepoint demand equal to a full scan across replacements and removals', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            id: fc.integer({ min: 0, max: 7 }),
+            kind: fc.constantFrom('text', 'rect', 'remove'),
+            family: fc.constantFrom('Observer A', 'Observer B'),
+            value: fc.constantFrom('αβ', 'αγ', 'ββ', '漢😀'),
+          }),
+          { minLength: 1, maxLength: 30 },
+        ),
+        async (operations) => {
+          const scene = createStandaloneSceneGraph();
+          const pending: (() => void)[] = [];
+          const loader = makeLoader(
+            vi.fn(() => new Promise<void>((resolve) => pending.push(resolve))),
+          );
+          const stop = attachFontLoadObserver({ scene, loader });
+          try {
+            for (const operation of operations) {
+              const id = `node-${operation.id}`;
+              if (scene.getNode(id)) scene.removeNode(id);
+              if (operation.kind === 'remove') continue;
+              const node =
+                operation.kind === 'text'
+                  ? sceneTextNode(id, operation.family, operation.value)
+                  : createNode('rect');
+              scene.addNode({ ...node, id });
+            }
+            const expected = scanDocFontUsages(scene)
+              .flatMap((font) =>
+                font.codepoints.map(
+                  (codepoint) =>
+                    `${font.family}|${font.weight}|${font.italic}|${codepoint}`,
+                ),
+              )
+              .sort();
+            for (const resolve of pending) resolve();
+            await Promise.resolve();
+            const actual = loader.ensureSubsetForCodepoint.mock.calls
+              .map(
+                ([family, weight, italic, codepoint]) =>
+                  `${family}|${weight}|${italic}|${codepoint}`,
+              )
+              .sort();
+            expect(actual).toEqual(expected);
+          } finally {
+            stop();
+            scene.destroy();
+          }
+        },
+      ),
+      { numRuns: 100, seed: 20261016 },
+    );
+  });
+
+  it('reconciles unchanged fonts after eviction when another text changes', async () => {
+    const scene = createStandaloneSceneGraph();
+    const stable = sceneTextNode('stable', 'Roboto');
+    const edited = sceneTextNode('edited', 'Pacifico');
+    scene.addNode(stable);
+    scene.addNode(edited);
+    await registerFont('Roboto', new ArrayBuffer(8), {
+      weight: 400,
+      italic: false,
+    });
+    const loader = makeLoader();
+    const stop = attachFontLoadObserver({ scene, loader });
+    try {
+      expect(loader.ensureFontLoaded).not.toHaveBeenCalledWith(
+        'Roboto',
+        400,
+        false,
+      );
+      clearFontRegistry();
+      const paragraph = scene.getNode(edited.id)!.components.text!.doc.get(0);
+      if (!(paragraph instanceof Y.XmlElement))
+        throw new Error('Expected paragraph');
+      const text = paragraph.get(0);
+      if (!(text instanceof Y.XmlText)) throw new Error('Expected text run');
+      text.insert(0, 'More ');
+      expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
+        'Roboto',
+        400,
+        false,
+      );
+    } finally {
+      stop();
+      scene.destroy();
+    }
   });
 
   it('fires ensureFontLoaded for a tuple that arrives post-bootstrap (multiplayer peer scenario)', async () => {

@@ -1,5 +1,8 @@
 import type { ConstraintBaselines } from './constraintBaselines';
-import type { BaseNode, TextCreationProperties } from '@repo/engine/nodes';
+import type {
+  SceneNodeSnapshot,
+  TextCreationProperties,
+} from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 import type {
@@ -13,7 +16,7 @@ import type {
 } from './dependencyGraph';
 
 export interface GeometryReadView {
-  getNode(id: string): BaseNode | undefined;
+  getNode(id: string): SceneNodeSnapshot | undefined;
   getParentId(id: string): string | null | undefined;
   getChildIds(parentId: string): readonly string[];
   getRootIds(): readonly string[];

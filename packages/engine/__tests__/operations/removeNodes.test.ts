@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { hasComponent } from '@repo/engine/nodes';
 import { removeNodesPreservingComponentInstances } from '@repo/engine/operations';
 import {
@@ -43,6 +43,61 @@ function removeNodes(
 }
 
 describe('removeNodesPreservingComponentInstances', () => {
+  it('publishes empty-group cleanup together after removing disjoint selected children', () => {
+    const graph = createStandaloneSceneGraph();
+    const groups = Array.from({ length: 100 }, () => createTestNode('group'));
+    const children = groups.map(() => createTestNode('rect'));
+    graph.batchUpdate(() => {
+      for (let i = 0; i < groups.length; i++) {
+        graph.addNode(groups[i]!);
+        graph.addNode(children[i]!, groups[i]!.id);
+      }
+    });
+    const publishedGroupCounts: number[] = [];
+    const unsubscribe = graph.subscribeAll(() => {
+      publishedGroupCounts.push(
+        groups.filter(({ id }) => graph.getNode(id)).length,
+      );
+    });
+    try {
+      removeNodes(
+        graph,
+        children.map(({ id }) => id),
+      );
+      expect(publishedGroupCounts.length).toBeLessThanOrEqual(2);
+      expect(
+        publishedGroupCounts.every(
+          (count) => count === groups.length || count === 0,
+        ),
+      ).toBe(true);
+      expect(graph.getAllNodes().size).toBe(0);
+    } finally {
+      unsubscribe();
+      graph.destroy();
+    }
+  });
+
+  it('publishes one complete removal for multiple selected roots', () => {
+    const graph = createStandaloneSceneGraph();
+    const nodes = Array.from({ length: 100 }, () => createTestNode('rect'));
+    graph.batchUpdate(() => {
+      for (const node of nodes) graph.addNode(node);
+    });
+    const observed = vi.fn();
+    const unsubscribe = graph.subscribeAll(observed);
+    try {
+      removeNodes(
+        graph,
+        nodes.map(({ id }) => id),
+      );
+      expect(observed).toHaveBeenCalledOnce();
+      expect(graph.getAllNodes().size).toBe(0);
+    } finally {
+      unsubscribe();
+      graph.destroy();
+    }
+  });
+
   it('keeps same-id component references on another page', () => {
     const source = createStandaloneSceneGraph();
     const other = createStandaloneSceneGraph();

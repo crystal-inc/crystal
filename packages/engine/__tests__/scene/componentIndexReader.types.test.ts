@@ -1,5 +1,5 @@
 import { expectTypeOf } from 'vitest';
-import type { BaseNode, NodeId } from '../../src/nodes';
+import type { SceneNodeSnapshot, NodeId } from '../../src/nodes';
 import type {
   ComponentIndexReader,
   ComponentLayerAddress,
@@ -19,22 +19,22 @@ expectTypeOf(reader.resolveComponentSet(nodeAddress)).toEqualTypeOf<
   ResolvedComponentSet | undefined
 >();
 expectTypeOf(reader.getComponentSet(nodeAddress)).toEqualTypeOf<
-  BaseNode | undefined
+  SceneNodeSnapshot | undefined
 >();
 expectTypeOf(reader.getVariant(variantAddress)).toEqualTypeOf<
-  BaseNode | undefined
+  SceneNodeSnapshot | undefined
 >();
 expectTypeOf(reader.getVariantLayer(layerAddress)).toEqualTypeOf<
-  BaseNode | undefined
+  SceneNodeSnapshot | undefined
 >();
 expectTypeOf(reader.getInstances(nodeAddress)).toEqualTypeOf<
   readonly ComponentNodeAddress[]
 >();
 expectTypeOf(
   reader.resolveComponentSet(nodeAddress)?.scene.getNode(nodeAddress.nodeId),
-).toEqualTypeOf<BaseNode | undefined>();
+).toEqualTypeOf<SceneNodeSnapshot | undefined>();
 expectTypeOf(
   reader
     .resolveComponentSet(nodeAddress)
     ?.scene.getChildren(nodeAddress.nodeId),
-).toEqualTypeOf<readonly BaseNode[] | undefined>();
+).toEqualTypeOf<readonly SceneNodeSnapshot[] | undefined>();

@@ -8,6 +8,9 @@ const PRODUCT_SRC = resolve(__dirname, '../../packages/client/product/src');
 export default defineConfig({
   resolve: { alias: { '@': PRODUCT_SRC } },
   test: {
+    // Each file boots real editors and large scenes. Competing workers can
+    // exhaust memory and time out without changing the measured work.
+    fileParallelism: false,
     environment: 'jsdom',
     include: ['__tests__/**/*.test.ts'],
     // Runs before `@repo/product` loads — closes environment gaps a per-boot stub reaches too late.

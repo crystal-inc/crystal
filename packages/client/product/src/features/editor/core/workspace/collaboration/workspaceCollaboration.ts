@@ -2,6 +2,8 @@ import {
   CollaborationServerFrameSchema,
   CollaborationGestureSchema,
   CollaborationStateSchema,
+  MAX_COLLABORATION_PREVIEW_ENTRIES,
+  MAX_COLLABORATION_SELECTED_NODES,
   type CollaborationGesture,
   type CollaborationGestureAssociation,
   type CollaborationParticipant,
@@ -29,6 +31,14 @@ import {
   encodeDocumentPreview,
   selectPagePreview,
 } from './previewCodec';
+
+// Local rejection metadata never crosses the protocol boundary.
+type LocalGestureCandidate =
+  | CollaborationGesture
+  | { readonly id: string; readonly admission: 'entry-limit' };
+type LocalCollaborationView = Omit<CollaborationView, 'gesture'> & {
+  gesture?: LocalGestureCandidate;
+};
 
 type AppliedHead = Pick<
   WorkspaceHeadSnapshotV1,
@@ -60,7 +70,7 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
   private documentPreview: AuthoredDocumentPreview | null = null;
   private scenePreview: AuthoredScenePreview | null = null;
   private sharedGesture: GesturePresence | null = null;
-  private finishing: CollaborationGesture | undefined;
+  private finishing: LocalGestureCandidate | undefined;
   private frameSequence = 0;
   private disposed = false;
 
@@ -205,9 +215,20 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
   refreshRemote(): void {
     this.notify();
   }
-  localSnapshot(): CollaborationView | null {
+  localSelectionSize(): number | undefined {
+    return this.state?.selectedNodeIds.length;
+  }
+  localSnapshot(queuedOnly = false): LocalCollaborationView | null {
     if (!this.state) return null;
-    const gesture = this.currentGesture();
+    const id =
+      this.finishing?.id ??
+      this.documentPreview?.previewId ??
+      this.scenePreview?.previewId ??
+      this.sharedGesture?.gestureId;
+    const gesture =
+      queuedOnly && !this.owner.hasQueuedPreview(this.viewId, id)
+        ? undefined
+        : this.currentGesture();
     const pendingGestures = this.owner
       .pendingPreviews(this.viewId)
       .filter((entry) => entry.gesture.id !== gesture?.id);
@@ -243,7 +264,7 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       this.owner.localChanged();
     }
   }
-  private currentGesture(): CollaborationGesture | undefined {
+  private currentGesture(): LocalGestureCandidate | undefined {
     // Multiple owners can publish reduced same-ID snapshots while releasing.
     // Keep the complete terminal frame frozen until ACK or a new gesture.
     if (this.finishing) return this.finishing;
@@ -254,6 +275,13 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
         return undefined;
       }
     }
+    if (
+      this.sharedGesture &&
+      (!this.scenePreview ||
+        this.scenePreview.previewId === this.sharedGesture.gestureId) &&
+      this.sharedGesture.overrides.size > MAX_COLLABORATION_PREVIEW_ENTRIES
+    )
+      return { id: this.sharedGesture.gestureId, admission: 'entry-limit' };
     if (
       this.scenePreview &&
       this.sharedGesture &&
@@ -383,15 +411,24 @@ export class WorkspaceCollaboration {
     }
   }
   getLocalState(): CollaborationState {
-    const views = [...this.views.values()]
-      .flatMap((view) => {
-        const state = view.localSnapshot();
-        return state ? [state] : [];
-      })
+    const activeViews = [...this.views.values()]
+      .filter((view) => view.localSelectionSize() !== undefined)
       .slice(0, 16);
+    // This header already rejects the complete envelope. Its existing fallback
+    // retains queued gestures only, so do not construct discarded new bodies.
+    const queuedOnly = activeViews.some(
+      (view) =>
+        (view.localSelectionSize() ?? 0) > MAX_COLLABORATION_SELECTED_NODES,
+    );
+    const views = activeViews.flatMap((view) => {
+      const state = view.localSnapshot(queuedOnly);
+      return state ? [state] : [];
+    });
     const admit = (
-      candidate: readonly CollaborationView[],
+      candidate: readonly LocalCollaborationView[],
     ): CollaborationState | undefined => {
+      if (candidate.some((view) => view.gesture && 'admission' in view.gesture))
+        return undefined;
       const parsed = CollaborationStateSchema.safeParse({
         seq: this.sequence,
         views: candidate,
@@ -400,14 +437,14 @@ export class WorkspaceCollaboration {
       this.lastAdmittedState = parsed.data;
       return parsed.data;
     };
-    const complete = admit(views);
+    const complete = queuedOnly ? undefined : admit(views);
     if (complete) return complete;
     // Omit a new inadmissible pose, retaining already admitted queued edits.
     const protectedGesture = (
       viewId: string,
-      gesture: CollaborationGesture | undefined,
+      gesture: LocalGestureCandidate | undefined,
     ) =>
-      gesture && this.queuedPreviews.has(`${viewId}/${gesture.id}`)
+      gesture && this.hasQueuedPreview(viewId, gesture.id)
         ? gesture
         : undefined;
     const retained = views.map(({ gesture, ...view }) => ({
@@ -416,9 +453,11 @@ export class WorkspaceCollaboration {
         ? { gesture: protectedGesture(view.viewId, gesture) }
         : {}),
     }));
-    const retainedState = admit(retained);
+    const retainedState = queuedOnly ? undefined : admit(retained);
     if (retainedState) return retainedState;
-    const withoutChrome = (view: CollaborationView): CollaborationView => ({
+    const withoutChrome = (
+      view: LocalCollaborationView,
+    ): LocalCollaborationView => ({
       ...view,
       cursor: null,
       selectedNodeIds: [],
@@ -514,6 +553,12 @@ export class WorkspaceCollaboration {
         this.localChanged();
       }
     };
+  }
+  hasQueuedPreview(viewId: string, gestureId: string | undefined): boolean {
+    return (
+      gestureId !== undefined &&
+      this.queuedPreviews.has(`${viewId}/${gestureId}`)
+    );
   }
   pendingPreviews(
     viewId: string,

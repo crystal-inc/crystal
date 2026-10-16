@@ -30,6 +30,7 @@ import {
 import {
   clearTextIntrinsicMetricsCache,
   measureTextIntrinsic,
+  tryMeasureTextIntrinsic,
   textBoxFromMetrics,
 } from '../../src/systems/sceneGeometry/textIntrinsicSize';
 import {
@@ -938,6 +939,49 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
 });
 
 describe('text intrinsic sizing — a large remote update settles across frames', () => {
+  it('defers an exhausted stage without reading its document or calling the provider', () => {
+    const { graph, nodeId } = textGraph('auto-both', { width: 7, height: 7 });
+    const node = graph.getNode(nodeId)!;
+    const text = node.components.text!;
+    const readDocument = vi.spyOn(text.doc, 'toArray');
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    const admission = {
+      exhausted: true,
+      admit() {
+        throw new Error('must not charge a deferred document');
+      },
+      defer: vi.fn(),
+      refuse: vi.fn(),
+    };
+    expect(
+      tryMeasureTextIntrinsic(
+        provider,
+        nodeId,
+        text,
+        node.components.transform,
+        undefined,
+        admission,
+      ),
+    ).toBeUndefined();
+    // Existing throwing callers keep their public failure contract.
+    expect(() =>
+      measureTextIntrinsic(
+        provider,
+        nodeId,
+        text,
+        node.components.transform,
+        undefined,
+        admission,
+      ),
+    ).toThrow(TextLayoutMetricsError);
+    expect(provider.requests).toHaveLength(0);
+    expect(readDocument).not.toHaveBeenCalled();
+    expect(admission.defer.mock.calls).toEqual([[nodeId], [nodeId]]);
+  });
+
   /**
    * The engine's frame loop, reduced to what Scene Geometry sees: each frame
    * drains the graph's coherent change journal, unions whatever a system
@@ -946,6 +990,7 @@ describe('text intrinsic sizing — a large remote update settles across frames'
    */
   function frameLoop(graph: ReturnType<typeof createStandaloneSceneGraph>) {
     const marked = new Set<string>();
+    let geometryPending = false;
     const { state } = makeContext(graph);
     const system = new SceneGeometrySystem();
     system.init({
@@ -959,19 +1004,26 @@ describe('text intrinsic sizing — a large remote update settles across frames'
           throw new Error('not used');
         },
         markNode: (id: string) => marked.add(id),
+        markGeometryPending: () => {
+          geometryPending = true;
+        },
       },
     } as never);
     graph.getRecentNodeChanges();
     system.update();
     marked.clear();
+    geometryPending = false;
     /** Run one frame; `false` when the loop would have slept instead. */
     const frame = (): boolean => {
       const { nodes: changed, nodeTouches } = drainNodeChanges(graph);
       const nodes = new Set([...changed, ...marked]);
       marked.clear();
-      if (nodes.size === 0) return false;
+      const continuation = geometryPending;
+      geometryPending = false;
+      if (nodes.size === 0 && !continuation) return false;
       system.update({
         isEmpty: false,
+        geometryPending: continuation,
         nodes,
         nodeTouches,
         viewport: false,

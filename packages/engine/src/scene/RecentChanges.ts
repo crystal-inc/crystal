@@ -6,6 +6,12 @@ import {
 } from './SceneChangeReader';
 export type { RecentNodeChange } from './SceneChangeReader';
 
+type ComponentTouches =
+  | keyof NodeComponents
+  | symbol
+  | ReadonlySet<keyof NodeComponents>
+  | undefined;
+
 /** Graph-owned change fan-out. Every consumer receives an independent coherent
  * journal with metadata owned separately from observer rows and subscribers. */
 export class RecentChanges {
@@ -51,10 +57,48 @@ export class RecentChanges {
     positionOnly: boolean | undefined,
     fullUpdate: boolean,
   ): void {
+    this.recordObserverTouchedChange(id, prefixes, positionOnly, fullUpdate);
+  }
+
+  /** Private publication inputs are copied into each consumer-owned journal. */
+  recordObserverTouchedChange(
+    id: string,
+    prefixes: ComponentTouches,
+    positionOnly: boolean | undefined,
+    fullUpdate: boolean,
+  ): void {
     this.changedNodeIds.add(id);
-    this.journal.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
+    this.recordPendingTouches(id, prefixes, positionOnly, fullUpdate);
+  }
+
+  /** Child links/order live on child records. Consumers must also invalidate
+   * the old and new parent without claiming a write to either parent node. */
+  recordHierarchyChange(id: string): void {
+    this.recordPendingTouches(id, 'children', undefined, false, true);
+  }
+
+  private recordPendingTouches(
+    id: string,
+    prefixes: ComponentTouches,
+    positionOnly: boolean | undefined,
+    fullUpdate: boolean,
+    hierarchyOnly = false,
+  ): void {
+    this.journal.recordObserverTouchedChange(
+      id,
+      prefixes,
+      positionOnly,
+      fullUpdate,
+      hierarchyOnly,
+    );
     for (const reader of this.readers)
-      reader.recordTouchedChange(id, prefixes, positionOnly, fullUpdate);
+      reader.recordObserverTouchedChange(
+        id,
+        prefixes,
+        positionOnly,
+        fullUpdate,
+        hierarchyOnly,
+      );
   }
 
   /** The per-observer-batch set is independent of every polling journal. */

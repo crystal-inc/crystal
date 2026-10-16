@@ -2,7 +2,7 @@ import {
   componentIndexChangeInstances,
   isComponentIndexChangeSource,
   type ComponentIndexChange,
-  type LocalScene,
+  LocalScene,
   type ResolvedComponentSet,
   type SceneGraph,
 } from '@repo/engine/scene';
@@ -45,6 +45,14 @@ import {
   type ReadyFont,
 } from '../../shapes/text/fontReadyInvalidation';
 export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
+
+const indexedChildrenEntry = LocalScene.withIndexedChildren;
+function withIndexedChildren<T>(localScene: object, action: () => T): T {
+  return Object.getOwnPropertyDescriptor(LocalScene, 'withIndexedChildren')
+    ?.value === indexedChildrenEntry
+    ? indexedChildrenEntry(localScene, action)
+    : action();
+}
 
 /** Call-local membership accompanies ordered dependency DFS. The array remains
  * authoritative: reconciliation/removal can replace it during nested visits. */
@@ -498,6 +506,10 @@ export class DeltaSerializerV2 {
   }
 
   private serializeBulkAttempt(): ArrayBuffer {
+    return withIndexedChildren(this.localScene, () => this.serializeBulkBody());
+  }
+
+  private serializeBulkBody(): ArrayBuffer {
     this.registry.resetIdSpace();
     this.componentDefOwnerIds.clear();
     this.installedDependencies.clear();
@@ -777,10 +789,14 @@ export class DeltaSerializerV2 {
 
   private withInvalidatedLocalConsumers(
     changedIds: ReadonlySet<string>,
+    hierarchyOnly: Set<string>,
   ): ReadonlySet<string> {
     if (this.invalidatedLocalConsumers.size === 0) return changedIds;
     const expanded = new Set(changedIds);
-    for (const id of this.invalidatedLocalConsumers) expanded.add(id);
+    for (const id of this.invalidatedLocalConsumers) {
+      expanded.add(id);
+      hierarchyOnly.delete(id);
+    }
     this.invalidatedLocalConsumers.clear();
     return expanded;
   }
@@ -870,6 +886,7 @@ export class DeltaSerializerV2 {
   serializeIncremental(
     changedIds?: ReadonlySet<string>,
     positionWitness?: CommittedPositionChanges,
+    hierarchyOnlyIds?: ReadonlySet<string>,
   ): ArrayBuffer {
     // Choose reseeding before opening an incremental collector: a nested
     // bulk would publish its deferred tail, then have it overwritten by the
@@ -881,20 +898,24 @@ export class DeltaSerializerV2 {
     ) {
       return this.serializeBulk();
     }
+    // Owned by this serialization only: derived dependents promote these
+    // endpoints to payload writes without changing the caller's dirty snapshot.
+    const hierarchyOnly = new Set(hierarchyOnlyIds);
     const owed = this.pendingInstanceTextIds();
     let changed = changedIds;
     let tailOnly = false;
     if (owed.length > 0) {
       const owedSet = new Set(owed);
-      const incoming = changedIds ?? this.drainGraphChanges();
+      const incoming = changedIds ?? this.drainGraphChanges(hierarchyOnly);
       tailOnly = [...incoming].every((id) => owedSet.has(id));
       changed = new Set([...incoming, ...owed]);
+      for (const id of owed) hierarchyOnly.delete(id);
     }
     const collected = new Set<string>();
     this.collectingDeferred = collected;
     try {
       this.positionWitness = positionWitness;
-      const buffer = this.serializeIncrementalAttempt(changed);
+      const buffer = this.serializeIncrementalAttempt(changed, hierarchyOnly);
       // Progress is the ledger's: a fresh batch admits any request within the
       // per-request limit, an oversized one is never deferred, and an
       // occurrence already measured is recognised without being charged
@@ -916,40 +937,49 @@ export class DeltaSerializerV2 {
   }
 
   private serializeIncrementalAttempt(
-    changedIds?: ReadonlySet<string>,
+    changedIds: ReadonlySet<string> | undefined,
+    hierarchyOnly: Set<string>,
+  ): ArrayBuffer {
+    return withIndexedChildren(this.localScene, () =>
+      this.serializeIncrementalBody(changedIds, hierarchyOnly),
+    );
+  }
+
+  private serializeIncrementalBody(
+    changedIds: ReadonlySet<string> | undefined,
+    hierarchyOnly: Set<string>,
   ): ArrayBuffer {
     if (overlayActive(this.localScene) || this.overlayWasActive) {
       const graphChanged = this.withInvalidatedLocalConsumers(
-        changedIds ?? this.drainGraphChanges(),
+        changedIds ?? this.drainGraphChanges(hierarchyOnly),
+        hierarchyOnly,
       );
       this.refreshBlockedConsumers(graphChanged);
       const committedChanged = this.withOuterAutoLayoutDependents(
-        this.withDependentInstances(graphChanged),
+        this.withDependentInstances(graphChanged, hierarchyOnly),
+        hierarchyOnly,
       );
       const overlayAffected = new Set([...this.invalidatedOverlayIds]);
+      for (const id of overlayAffected) hierarchyOnly.delete(id);
       const effectiveChanged = this.withEffectiveAutoLayoutDependents(
         this.withOverlayComponentConsumers(
           new Set([...committedChanged, ...overlayAffected]),
+          hierarchyOnly,
         ),
+        hierarchyOnly,
       );
       const result = serializeOverlayIncremental({
         encodeContext: this.encodeCtx(),
         localScene: this.localScene,
         overlayPrev: this.overlayPrev,
         committedChanged: effectiveChanged,
+        hierarchyOnly,
         hasForeignRoots:
           this.installedDependencies.size > 0 && this.hasLiveForeignRoots(),
       });
       this.overlayPrev = result.overlayPrev;
       this.overlayWasActive = result.overlayWasActive;
       this.invalidatedOverlayIds.clear();
-      for (const id of result.affectedIds) {
-        if (
-          this.localScene.getEffectiveNode(id)?.components.text === undefined
-        ) {
-          this.textLayoutIdentity.delete(id);
-        }
-      }
       this.recordTextLayoutUpserts(result.records);
       devTrace('delta-serializer.overlay-incremental', () => ({
         serializerId: this.debugId,
@@ -964,21 +994,25 @@ export class DeltaSerializerV2 {
 
     const dependencyRecords: RecordV2[] = [];
     const graphChanged = this.withInvalidatedLocalConsumers(
-      changedIds ?? this.drainGraphChanges(),
+      changedIds ?? this.drainGraphChanges(hierarchyOnly),
+      hierarchyOnly,
     );
     this.refreshBlockedConsumers(graphChanged);
     const sourceConsumers =
       this.refreshInvalidatedDependencies(dependencyRecords);
+    for (const id of sourceConsumers) hierarchyOnly.delete(id);
     const allChanged =
       sourceConsumers.size === 0
         ? graphChanged
         : new Set([...graphChanged, ...sourceConsumers]);
     const committedChanged = this.withOuterAutoLayoutDependents(
-      this.withDependentInstances(allChanged),
+      this.withDependentInstances(allChanged, hierarchyOnly),
+      hierarchyOnly,
     );
     const buffer = this.serializeCommittedIncremental(
       committedChanged,
       dependencyRecords,
+      hierarchyOnly,
     );
     if (committedChanged.size > 0 || dependencyRecords.length > 0) {
       devTrace('delta-serializer.committed-incremental', () => ({
@@ -1025,9 +1059,12 @@ export class DeltaSerializerV2 {
    * property values even though the instance Y.Map itself was untouched. */
   private withDependentInstances(
     changedIds: ReadonlySet<string>,
+    hierarchyOnly: Set<string>,
   ): ReadonlySet<string> {
-    const expandedForReinterning =
-      this.withInstancesOfReinternedVariants(changedIds);
+    const expandedForReinterning = this.withInstancesOfReinternedVariants(
+      changedIds,
+      hierarchyOnly,
+    );
     const sourceSets = new Set<string>();
     for (const id of changedIds) {
       const wasOwner = this.componentDefOwnerIds.has(id);
@@ -1041,7 +1078,11 @@ export class DeltaSerializerV2 {
     const expanded = new Set(expandedForReinterning);
     for (const node of this.graph.getAllNodes().values()) {
       const setId = node.components.instance?.componentSetId;
-      if (setId !== undefined && sourceSets.has(setId)) expanded.add(node.id);
+      if (setId !== undefined && sourceSets.has(setId)) {
+        const id = node.id;
+        expanded.add(id);
+        hierarchyOnly.delete(id);
+      }
     }
     return expanded;
   }
@@ -1051,6 +1092,7 @@ export class DeltaSerializerV2 {
    * sibling placement and Hug container geometry stay atomic on the mirror. */
   private withOuterAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
+    hierarchyOnly: Set<string>,
   ): ReadonlySet<string> {
     let expanded: Set<string> | undefined;
     const expandedIslands = new Set<string>();
@@ -1059,8 +1101,10 @@ export class DeltaSerializerV2 {
       expandedIslands.add(containerId);
       expanded ??= new Set(changedIds);
       expanded.add(containerId);
+      hierarchyOnly.delete(containerId);
       for (const childId of this.graph.getChildIds(containerId)) {
         expanded.add(childId);
+        hierarchyOnly.delete(childId);
       }
     };
     for (const changedId of changedIds) {
@@ -1082,6 +1126,7 @@ export class DeltaSerializerV2 {
    * merged hierarchy so reparented reals and ghosts participate correctly. */
   private withEffectiveAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
+    hierarchyOnly: Set<string>,
   ): ReadonlySet<string> {
     const expanded = new Set(changedIds);
     const expandedIslands = new Set<string>();
@@ -1089,8 +1134,11 @@ export class DeltaSerializerV2 {
       if (expandedIslands.has(parentId)) return;
       expandedIslands.add(parentId);
       expanded.add(parentId);
+      hierarchyOnly.delete(parentId);
       for (const entry of this.localScene.getEffectiveChildEntries(parentId)) {
-        expanded.add(entry.id);
+        const id = entry.id;
+        expanded.add(id);
+        hierarchyOnly.delete(id);
       }
     };
     for (const changedId of changedIds) {
@@ -1117,6 +1165,7 @@ export class DeltaSerializerV2 {
    * committed walk catches a source child preview-reparented out of its set. */
   private withOverlayComponentConsumers(
     changedIds: ReadonlySet<string>,
+    hierarchyOnly: Set<string>,
   ): ReadonlySet<string> {
     const resolution = this.instanceResolution;
     if (resolution === undefined) return changedIds;
@@ -1156,7 +1205,11 @@ export class DeltaSerializerV2 {
       resolution.components,
       { pageId: resolution.pageId, componentSetIds },
     )) {
-      if (consumer.pageId === resolution.pageId) expanded.add(consumer.nodeId);
+      if (consumer.pageId === resolution.pageId) {
+        const id = consumer.nodeId;
+        expanded.add(id);
+        hierarchyOnly.delete(id);
+      }
     }
     return expanded;
   }
@@ -1176,6 +1229,7 @@ export class DeltaSerializerV2 {
    */
   private withInstancesOfReinternedVariants(
     changedIds: ReadonlySet<string>,
+    hierarchyOnly: Set<string>,
   ): ReadonlySet<string> {
     // Read off the changed set itself, which is small, so the scene walk below
     // happens only when something actually returns.
@@ -1189,23 +1243,35 @@ export class DeltaSerializerV2 {
     for (const node of this.graph.getAllNodes().values()) {
       const variantId = node.components.instance?.variantId;
       if (variantId === undefined || !returning.has(variantId)) continue;
-      if (changedIds.has(node.id)) continue;
+      const id = node.id;
+      hierarchyOnly.delete(id);
+      if (changedIds.has(id)) continue;
       expanded ??= new Set(changedIds);
-      expanded.add(node.id);
+      const addedId = node.id;
+      expanded.add(addedId);
+      hierarchyOnly.delete(addedId);
     }
     return expanded ?? changedIds;
   }
 
   /** The standalone serializer consumes one coherent journal; frame rendering
    * passes DirtyTracker's already-owned ids instead of draining again. */
-  private drainGraphChanges(): ReadonlySet<string> {
-    return new Set(this.graph.getRecentNodeChanges().keys());
+  private drainGraphChanges(hierarchyOnly?: Set<string>): ReadonlySet<string> {
+    const changes = this.graph.getRecentNodeChanges();
+    if (hierarchyOnly !== undefined) {
+      for (const [id, row] of changes) {
+        if (row.hierarchyOnly === true) hierarchyOnly.add(id);
+        else hierarchyOnly.delete(id);
+      }
+    }
+    return new Set(changes.keys());
   }
 
   /** The committed-graph incremental body, over an already-resolved changed set. */
   private serializeCommittedIncremental(
     changedIds: ReadonlySet<string>,
-    dependencyRecords: RecordV2[] = [],
+    dependencyRecords: RecordV2[],
+    hierarchyOnly: ReadonlySet<string>,
   ): ArrayBuffer {
     const records: RecordV2[] = dependencyRecords;
     const affectedParents = new Set<string | null>();
@@ -1214,6 +1280,7 @@ export class DeltaSerializerV2 {
     const arrivals = new Map<string | null, string[]>();
 
     for (const nodeId of changedIds) {
+      if (hierarchyOnly.has(nodeId)) continue;
       const node = this.graph.getNode(nodeId);
 
       if (node === undefined) {
@@ -1290,6 +1357,7 @@ export class DeltaSerializerV2 {
       }
     }
 
+    for (const id of hierarchyOnly) affectedParents.add(id);
     for (const parent of affectedParents) {
       this.reconcileChildOrder(parent, arrivals.get(parent), records);
     }

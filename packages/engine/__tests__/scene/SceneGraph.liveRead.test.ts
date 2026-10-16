@@ -184,6 +184,9 @@ describe('SceneGraph reads inside a transaction', () => {
 it('keeps canonical read references until a transaction changes, then reads raw writes immediately', () => {
   const { doc, nodes, graph } = fixture();
   try {
+    const parent = createNode('frame');
+    parent.id = 'new-parent';
+    graph.addNode(parent);
     const beforeNodes = graph.getAllNodes();
     const beforeRoots = graph.getRootIds();
     doc.transact(() => {
@@ -193,7 +196,7 @@ it('keeps canonical read references until a transaction changes, then reads raw 
       expect(SceneGraph.readNativeRevision(graph)).toBeNull();
       nodes.get('rect')!.set(SYS_PARENT_ID, 'new-parent');
       nodes.get('rect')!.set(TRANSFORM_X, 42);
-      expect(graph.getRootIds()).toEqual([]);
+      expect(graph.getRootIds()).toEqual(['new-parent']);
       expect(graph.getChildIds('new-parent')).toEqual(['rect']);
       expect(graph.getAllNodes().get('rect')?.components.transform.x).toBe(42);
       expect(graph.getAllNodes()).not.toBe(beforeNodes);

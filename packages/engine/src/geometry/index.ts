@@ -17,6 +17,7 @@ export {
   scaleAffine,
   nodeLocalAffine,
   nodeWorldAffine,
+  withAncestorAffineReuse,
   concatAffine,
   decomposeAffine,
   mapAffinePoint,

@@ -100,6 +100,8 @@ export interface OverlayContext {
   overlayPrev: Map<string, OverlayEmitState>;
   /** The committed-graph dirty-pull (already drained + dependent-expanded). */
   committedChanged: ReadonlySet<string>;
+  /** Hierarchy endpoints that need reconciliation, but no payload write. */
+  hierarchyOnly?: ReadonlySet<string>;
   /** Foreign definitions contribute live receiver roots outside this scene. */
   hasForeignRoots: boolean;
 }
@@ -109,8 +111,6 @@ export interface OverlayResult {
   buffer: ArrayBuffer;
   /** Exact records encoded into `buffer`, for revision bookkeeping. */
   records: readonly RecordV2[];
-  /** Effective ids considered by this diff, including removals/restores. */
-  affectedIds: ReadonlySet<string>;
   overlayPrev: Map<string, OverlayEmitState>;
   overlayWasActive: boolean;
 }
@@ -159,7 +159,7 @@ export function serializeOverlayIncremental(
       prev !== undefined &&
       prev.parent === state.parent &&
       prev.key === state.key &&
-      !committedChanged.has(id)
+      (!committedChanged.has(id) || ctx.hierarchyOnly?.has(id))
     ) {
       continue; // identical to last frame — nothing to emit.
     }
@@ -188,7 +188,7 @@ export function serializeOverlayIncremental(
 
   // ── 3. Committed-graph dirty-pull (a committed edit landing mid-overlay).
   for (const nodeId of committedChanged) {
-    if (current.has(nodeId)) continue; // already handled via the overlay pass.
+    if (current.has(nodeId) || ctx.hierarchyOnly?.has(nodeId)) continue;
     const effective = localScene.getEffectiveNode(nodeId);
     if (effective === undefined) {
       // Removed (or hidden, but hidden is in `current` so this is a real
@@ -213,6 +213,7 @@ export function serializeOverlayIncremental(
     );
   }
 
+  for (const id of ctx.hierarchyOnly ?? []) affectedParents.add(id);
   for (const parent of affectedParents) {
     reconcileEffectiveChildOrder(
       localScene,
@@ -230,11 +231,6 @@ export function serializeOverlayIncremental(
   return {
     buffer,
     records,
-    affectedIds: new Set([
-      ...current.keys(),
-      ...overlayPrev.keys(),
-      ...committedChanged,
-    ]),
     overlayPrev: current,
     overlayWasActive,
   };

@@ -5,6 +5,8 @@ export type {
 export type { RecentNodeChange } from './RecentChanges';
 export {
   SceneGraph,
+  readPublishedNativeRevision,
+  readNativeHookPublication,
   type NodeListener,
   type ChildrenListener,
   type StructureListener,
@@ -13,6 +15,7 @@ export {
   type SceneGraphCausalBatchInfo,
   type CausalAllListener,
 } from './SceneGraph';
+export { isPublishedNodeSnapshot } from './nodeSnapshot';
 export {
   COLLECTION_KEYS,
   type AddNodeOptions,
@@ -219,3 +222,9 @@ export {
   type NodePlacement,
 } from './nodePlacement';
 export type { SceneChangeReader, SceneChanges } from './SceneChangeReader';
+
+export {
+  createLocalSceneWorkRecorder,
+  type LocalSceneWorkCounts,
+  type LocalSceneWorkRecorder,
+} from './localSceneWork';

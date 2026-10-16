@@ -36,13 +36,18 @@ describe('Undo', () => {
     expect(doc.undo.activeHistoryAction).toBeNull();
     await doc.undo.undoAsync();
     expect(doc.undo.activeHistoryAction).toBeNull();
+    expect(page.sceneGraph.getNode('n1')).toBeUndefined();
+    expect(observed.length).toBeGreaterThan(0);
+    expect(observed.every((action) => action === 'undo')).toBe(true);
+    observed.length = 0;
+
     await doc.undo.redoAsync();
     expect(doc.undo.activeHistoryAction).toBeNull();
-
-    // Yjs currently emits two synchronous transactions while moving one item
-    // to the redo stack. Every transaction inside the call carries the exact
-    // action; no value leaks before or after it.
-    expect(observed).toEqual(['undo', 'undo', 'redo']);
+    expect(page.sceneGraph.getNode('n1')).toEqual(rect('n1'));
+    // History must classify every synchronous transaction, including an empty
+    // cleanup transaction when emitted. Its count is not an Undo contract.
+    expect(observed.length).toBeGreaterThan(0);
+    expect(observed.every((action) => action === 'redo')).toBe(true);
     await doc.destroy();
   });
 

@@ -37,7 +37,7 @@
  */
 import {
   fontTupleKey,
-  scanDocFontUsages,
+  type BaseNode,
   type UsedFontUsage,
 } from '@repo/engine/nodes';
 import { createCacheScope } from '@repo/shared';
@@ -47,7 +47,14 @@ import {
   isCodepointCovered,
 } from '../harfbuzzjs/fontRegistry';
 import type { FontLoader } from './fontLoader';
-import { attachTextNodeProbe, type SceneLike } from './textNodeProbe';
+import { createDocumentFontDemand } from './documentFontDemand';
+
+interface SceneLike {
+  getAllNodes(): ReadonlyMap<string, BaseNode>;
+  /** Point reads avoid enumerating unrelated nodes after the initial scan. */
+  getNode?(id: string): BaseNode | undefined;
+  subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
+}
 
 interface AttachFontLoadObserverOpts {
   scene: SceneLike;
@@ -76,7 +83,7 @@ export function attachFontLoadObserver(
   // lifetime (= per-page); page switch attaches a fresh observer + fresh
   // dedup.
   const attempted = cacheScope.set<string>();
-  const latestPendingUsage = cacheScope.map<string, UsedFontUsage>();
+  const demand = createDocumentFontDemand(cacheScope);
   const attemptedCodepoints = cacheScope.set<string>();
 
   const ensureSubsets = (font: UsedFontUsage): void => {
@@ -89,6 +96,7 @@ export function attachFontLoadObserver(
       const attemptKey = `${tupleKey}|${codepoint}`;
       if (attemptedCodepoints.has(attemptKey)) continue;
       attemptedCodepoints.add(attemptKey);
+      const generation = cacheScope.capture();
       loader
         .ensureSubsetForCodepoint(
           font.family,
@@ -97,6 +105,7 @@ export function attachFontLoadObserver(
           codepoint,
         )
         .catch((err) => {
+          if (!cacheScope.isCurrent(generation)) return;
           // The loader clears its own in-flight entry on rejection. Mirror
           // that here so a later document mutation can retry after a transient
           // network failure without creating a retry loop in the same probe.
@@ -109,9 +118,24 @@ export function attachFontLoadObserver(
     }
   };
 
-  const probe = (): void => {
+  const probe = (dirtyIds?: ReadonlySet<string>): void => {
     if (disposed) return;
-    const usages = scanDocFontUsages(scene);
+    if (dirtyIds === undefined) {
+      for (const [id, node] of scene.getAllNodes()) demand.replace(id, node);
+    } else {
+      // Read and replace the complete batch before reconciling any font. A
+      // deletion retires demand even though it must not trigger a new load.
+      const all = scene.getNode ? undefined : scene.getAllNodes();
+      let textChanged = false;
+      for (const id of dirtyIds) {
+        const node = scene.getNode ? scene.getNode(id) : all!.get(id);
+        textChanged = demand.replace(id, node) || textChanged;
+      }
+      if (!textChanged) return;
+    }
+    // Keep retry/eviction behavior for unchanged text, using live aggregates
+    // rather than reparsing every document on the page.
+    const usages = demand.values();
     for (const font of usages) {
       const key = fontTupleKey(font.family, font.weight, font.italic);
       // The canonical harfbuzzjs font handle is already registered (e.g. a
@@ -123,20 +147,19 @@ export function attachFontLoadObserver(
       // and leave it stuck on fallback / blank.
       if (getRegistered(font.family, font.weight, font.italic)) {
         attempted.delete(key);
-        latestPendingUsage.delete(key);
         ensureSubsets(font);
         continue;
       }
-      latestPendingUsage.set(key, font);
       if (attempted.has(key)) continue;
       attempted.add(key);
       // Fire-and-forget — registration wakes the layout/render pipeline. Errors
       // are non-fatal; log + move on so a
       // single bad family doesn't break the observer for all others.
+      const generation = cacheScope.capture();
       loader.ensureFontLoaded(font.family, font.weight, font.italic).then(
         () => {
-          if (disposed) return;
-          const latest = latestPendingUsage.get(key);
+          if (!cacheScope.isCurrent(generation)) return;
+          const latest = demand.get(key);
           if (latest) ensureSubsets(latest);
         },
         (err) => {
@@ -152,11 +175,17 @@ export function attachFontLoadObserver(
   // Initial probe (covers the "doc scanned at bootstrap-then-CRDT-sync added
   // more text before observer attach" race AND the "page switched to a doc
   // with previously-unseen fonts" case) + the text-node-gated subscription.
-  const detachProbe = attachTextNodeProbe(scene, probe);
+  try {
+    probe();
+    cacheScope.own(scene.subscribeAll(probe));
+  } catch (error) {
+    disposed = true;
+    cacheScope.dispose();
+    throw error;
+  }
   return () => {
     if (disposed) return;
     disposed = true;
-    detachProbe();
     cacheScope.dispose();
   };
 }

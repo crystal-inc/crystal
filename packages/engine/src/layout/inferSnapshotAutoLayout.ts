@@ -286,15 +286,30 @@ export function inferSnapshotAutoLayout(
   for (const reversed of [false, true]) {
     const orderedEntries = reversed ? [...entries].reverse() : entries;
     const orderedChildren = reversed ? [...children].reverse() : children;
-    const add = (layout: FlexLayout, flow: readonly Entry[]) =>
-      candidates.push({
+    const add = (layout: FlexLayout, flow: readonly Entry[]) => {
+      const candidate = {
         layout: {
           ...layout,
-          stacking: reversed ? 'first-on-top' : 'last-on-top',
+          stacking: reversed
+            ? ('first-on-top' as const)
+            : ('last-on-top' as const),
         },
         flow,
         children: orderedChildren,
-      });
+      };
+      // No later proposal can have more flow content. Generation order is
+      // the stable tie breaker, so the first valid maximum is final.
+      if (flow.length === entries.length) {
+        return validated(
+          container,
+          orderedChildren,
+          candidate.layout,
+          flow,
+        );
+      }
+      candidates.push(candidate);
+      return null;
+    };
     // Captures frequently flatten decoration into the same painter list as
     // grid tiles. Try a bounded set of equally sized tile populations as well.
     const bySize = new Map<string, Entry[]>();
@@ -320,7 +335,11 @@ export function inferSnapshotAutoLayout(
           alignment,
         )) {
           const flow = regularChain(orderedEntries, horizontal, alignment, gap);
-          add(layoutFor(container, flow, direction, alignment, gap), flow);
+          const result = add(
+            layoutFor(container, flow, direction, alignment, gap),
+            flow,
+          );
+          if (result) return result;
         }
         if (!horizontal) continue;
         for (const group of gridGroups) {
@@ -339,8 +358,8 @@ export function inferSnapshotAutoLayout(
             Math.min(...second.map((entry) => entry.box.y)) -
             Math.max(...first.map((entry) => entry.box.y + entry.box.height));
           for (const gap of gapCandidates(group, true, alignment)) {
-            if (gap >= 0)
-              add(
+            if (gap >= 0) {
+              const result = add(
                 layoutFor(
                   container,
                   group,
@@ -352,6 +371,8 @@ export function inferSnapshotAutoLayout(
                 ),
                 group,
               );
+              if (result) return result;
+            }
           }
         }
       }

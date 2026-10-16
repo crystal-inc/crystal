@@ -447,6 +447,10 @@ export function removeNodesPreservingComponentInstances(
   const parentIds = new Set(
     roots.map((id) => graph.getNode(id)?.parentId ?? null),
   );
-  for (const id of roots) graph.removeNode(id);
-  for (const parentId of parentIds) pruneEmptyAncestors(graph, parentId);
+  // Publish the complete deletion together; observing each removed root would
+  // repeatedly rebuild the still-selected cohort before the operation finishes.
+  graph.batchUpdate(() => {
+    for (const id of roots) graph.removeNode(id);
+  });
+  pruneEmptyAncestors(graph, parentIds);
 }

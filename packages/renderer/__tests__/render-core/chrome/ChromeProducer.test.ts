@@ -197,6 +197,7 @@ function makeContext(
       flush: () => ({}) as never,
       markAll: () => {},
       markNode: () => {},
+      markGeometryPending: () => {},
     },
     getPlugin: <T>(name: string): T | undefined => {
       if (name === 'selection') return selection as unknown as T;

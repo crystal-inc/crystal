@@ -6,6 +6,8 @@ import type {
   SceneGraphLike,
 } from '@repo/engine/scene';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
+import { NativeGeometryAncestry } from './nativeGeometryAncestry';
+export { graphGeometryRead } from './nativeGeometryAncestry';
 import {
   type GeometryReadView,
   isCurrentFlexFractionalTransform,
@@ -87,16 +89,6 @@ function createPatchedGeometryRead(
     getChildIds: (parentId) => base.getChildIds(parentId),
     getRootIds: () => base.getRootIds(),
     ...(base.getRevision ? { getRevision: () => base.getRevision!() } : {}),
-  };
-}
-
-export function graphGeometryRead(graph: SceneGraphLike): GeometryReadView {
-  return {
-    getNode: (id) => graph.getNode(id),
-    getParentId: (id) => graph.getNode(id)?.parentId,
-    getChildIds: (parentId) => graph.getChildIds(parentId),
-    getRootIds: () => graph.getRootIds(),
-    getRevision: () => graph.getVersion(),
   };
 }
 
@@ -275,15 +267,31 @@ export function collectGeometryInvalidation(
       collectSubtree(read, rootId, result);
     return result;
   }
-  for (const seed of [...new Set(invalidatedIds)].sort(compareIds)) {
-    collectSubtree(read, seed, result);
-    let parentId = read.getParentId(seed);
-    let current = parentId ? read.getNode(parentId) : undefined;
-    while (current) {
-      result.add(current.id);
-      parentId = read.getParentId(current.id);
-      current = parentId ? read.getNode(parentId) : undefined;
+  const seeds = [...new Set(invalidatedIds)].sort(compareIds);
+  const ancestry = NativeGeometryAncestry.create(read);
+  try {
+    for (const seed of seeds) {
+      collectSubtree(read, seed, result);
+      let parentId = read.getParentId(seed);
+      let current = parentId ? read.getNode(parentId) : undefined;
+      let prefix = 0;
+      while (current) {
+        result.add(current.id);
+        parentId = read.getParentId(current.id);
+        // Short chains retain the scalar cost. Child ordering can invoke raw
+        // index coercion, so refresh ownership before sharing a longer tail.
+        if (
+          ++prefix === 2 &&
+          parentId &&
+          ancestry?.sync() &&
+          ancestry.walk(parentId, (id) => result.add(id)) !== undefined
+        )
+          break;
+        current = parentId ? read.getNode(parentId) : undefined;
+      }
     }
+  } finally {
+    ancestry?.dispose();
   }
   return result;
 }

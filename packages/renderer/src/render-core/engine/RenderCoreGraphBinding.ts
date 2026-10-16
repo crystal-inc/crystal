@@ -63,7 +63,8 @@ export class RenderCoreGraphBinding {
     set: (reveals) => {
       if (reveals.length === 0 && this.reveals.length === 0) return;
       this.reveals = reveals.slice(0, 160);
-      this.host.markDirty();
+      // Clip/opacity are presentation inputs, not changes to scene geometry.
+      this.context?.requestRender();
     },
   };
   private readonly labelListeners = new Set<() => void>();
@@ -328,7 +329,11 @@ export class RenderCoreGraphBinding {
     }
 
     const precision = this.canUsePositionDelta() ? dirty : undefined;
-    const buffer = serializer.serializeIncremental(changedNodeIds, precision);
+    const buffer = serializer.serializeIncremental(
+      changedNodeIds,
+      precision,
+      dirty?.hierarchyOnly,
+    );
     if (isEmptyIncrementalDelta(buffer)) return;
     const status = applyDeltaWithRecovery(
       this.recoveryHost,

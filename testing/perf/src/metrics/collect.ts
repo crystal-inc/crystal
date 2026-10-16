@@ -68,10 +68,13 @@ interface HostCountsSnapshot {
   renderCalls: number;
   modifierPushes: number;
   modifierIds: number;
+  ghostChildCandidateVisits: number;
+  ghostChildIndexVisits: number;
 }
 
 function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
   const c = booted.counts;
+  const work = booted.sourceWork?.snapshot();
   return {
     applyCalls: c.applyCalls,
     bulkCalls: c.bulkCalls,
@@ -81,6 +84,8 @@ function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
     renderCalls: c.renderCalls,
     modifierPushes: c.modifierPushes,
     modifierIds: c.modifierIds,
+    ghostChildCandidateVisits: work?.ghostChildCandidateVisits ?? 0,
+    ghostChildIndexVisits: work?.ghostChildIndexVisits ?? 0,
   };
 }
 
@@ -179,6 +184,11 @@ export async function runScenario(opts: {
     totals.hostRenderCalls += after.renderCalls - before.renderCalls;
     totals.hostModifierPushes += after.modifierPushes - before.modifierPushes;
     totals.hostModifierIds += after.modifierIds - before.modifierIds;
+    totals.ghostChildDiscoveryVisits +=
+      after.ghostChildCandidateVisits -
+      before.ghostChildCandidateVisits +
+      after.ghostChildIndexVisits -
+      before.ghostChildIndexVisits;
     totals.framesRendered += after.renderCalls - before.renderCalls;
     totals.framesSignalled += frames;
   }
@@ -221,6 +231,19 @@ export async function runScenario(opts: {
       },
     );
     const after = snapshotHostCounts(booted);
+    if (
+      outcome?.executed &&
+      opts.script.id === 'duplicate-drag-all' &&
+      step.kind === 'pointer' &&
+      step.alt &&
+      booted.sourceWork != null &&
+      after.ghostChildCandidateVisits + after.ghostChildIndexVisits ===
+        before.ghostChildCandidateVisits + before.ghostChildIndexVisits
+    ) {
+      throw new Error(
+        'Alt duplicate step did not exercise source ghost discovery',
+      );
+    }
     const interactionEvents = drainInteractionEventCosts();
     if (release) {
       addInteractionWork(release.totals, interactionEvents);
@@ -286,7 +309,11 @@ export async function runScenario(opts: {
         unit: METRIC_UNITS[metric],
         lowerIsBetter: true as const,
       };
-      const reason = UNAVAILABLE_METRICS.get(metric);
+      const reason =
+        UNAVAILABLE_METRICS.get(metric) ??
+        (metric === 'ghostChildDiscoveryVisits' && booted.sourceWork == null
+          ? 'No recorder was installed for the actual LocalScene owner.'
+          : undefined);
       results.push(
         reason !== undefined
           ? { ...common, value: null, unavailable: true, reason }

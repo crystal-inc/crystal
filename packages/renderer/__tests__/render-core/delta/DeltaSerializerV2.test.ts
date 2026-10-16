@@ -1,5 +1,6 @@
 import { uniformValue, perCornerValue } from '@repo/shared';
 import { afterEach, describe, it, expect, vi } from 'vitest';
+import * as Y from 'yjs';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -8,6 +9,7 @@ import {
 import {
   componentLayerId,
   LocalScene,
+  SceneGraph,
   type ComponentIndexReader,
   type ComponentIndexChange,
   type ComponentIndexChangeSource,
@@ -24,6 +26,7 @@ import {
   encodeNativeSceneSnapshot,
 } from '@repo/engine/serialization';
 import { solidFill } from '@repo/paint';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DeltaWireRegistry } from '../../../src/render-core/delta/deltaWireRegistry';
 import { collectInstanceOverrideWire } from '../../../src/render-core/delta/instanceOverrideWire';
@@ -56,6 +59,8 @@ import {
   INSTANCE_OVERRIDE_RECORD_SIZE,
 } from '../../../src/render-core/generated/deltaLayoutV2';
 import { setActiveTextLayoutMetricsProvider } from '../../../src/text-metrics';
+import { DirtyTracker } from '../../../src/core/DirtyTracker';
+import { fixture as geometryFixture } from '../../systems/invariants/_fixedFreeGeometryFixture';
 
 afterEach(() => setActiveTextLayoutMetricsProvider(null));
 
@@ -532,6 +537,150 @@ describe('DeltaSerializerV2', () => {
     const view = new DataView(s.serializeIncremental());
     const reorders = readRecords(view).filter((r) => r.op === OPS.REORDER);
     expect(reorders).toHaveLength(0);
+  });
+
+  it.each([false, true])(
+    'settles a departed Hug host without re-emitting an ordinary parent (overlay=%s)',
+    (overlay) => {
+      const graph = createStandaloneSceneGraph();
+      const oldHost = createNode('frame', {
+        transform: { x: 0, y: 0, width: 70, height: 10, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+            distribution: { mode: 'packed', gap: 0 },
+            alignment: { horizontal: 'start', vertical: 'start' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+      });
+      const newParent = createTestNode('frame');
+      const picked = createTestNode('rect', {
+        transform: { x: 0, y: 0, width: 50, height: 10 },
+      });
+      const retained = createTestNode('rect', {
+        transform: { x: 50, y: 0, width: 20, height: 10 },
+      });
+      graph.addNode(oldHost);
+      graph.addNode(newParent);
+      graph.addNode(picked, oldHost.id);
+      graph.addNode(retained, oldHost.id);
+      const local = new LocalScene(graph);
+      if (overlay)
+        local.forOwner('preview').overrideNode(newParent.id, {
+          appearance: { opacity: 0.5 },
+        });
+      const serializer = new DeltaSerializerV2(graph, local);
+      const pool = new DecodedPoolV2();
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const oldId = serializer.internedId(oldHost.id);
+      const newId = serializer.internedId(newParent.id);
+      const retainedId = serializer.internedId(retained.id);
+      const pickedId = serializer.internedId(picked.id);
+      if (
+        oldId === undefined ||
+        newId === undefined ||
+        retainedId === undefined ||
+        pickedId === undefined
+      )
+        throw new Error('bulk did not intern the fixture');
+      expect(pool.get(oldId)?.w).toBe(70);
+
+      graph.moveNode(picked.id, newParent.id);
+      const buffer = serializer.serializeIncremental();
+      const view = new DataView(buffer);
+      applyDeltaV2ToPool(pool, buffer);
+
+      expect(pool.get(oldId)?.w).toBe(20);
+      expect(pool.get(retainedId)?.x).toBe(0);
+      expect(pool.get(pickedId)?.parent).toBe(newId);
+      expect(pool.childrenOf(oldId)).toEqual([retainedId]);
+      expect(pool.childrenOf(newId)).toEqual([pickedId]);
+      expect(
+        readRecords(view).filter(
+          (record) =>
+            record.op === OPS.UPSERT &&
+            view.getUint32(record.bodyOff + CORE_OFFSETS.id, true) === newId,
+        ),
+      ).toHaveLength(0);
+      expect(graph.getNode(oldHost.id)?.components.transform.width).toBe(70);
+      graph.destroy();
+    },
+  );
+
+  it('promotes hierarchy-only Hug geometry writes before the same frame serializes', () => {
+    const doc = new Y.Doc();
+    const source = new SceneGraph(
+      doc,
+      doc.getMap<Y.Map<unknown>>('nodes'),
+      Symbol('test'),
+    );
+    const oldHost = createNode('frame', {
+      transform: { x: 0, y: 0, width: 70, height: 10, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          distribution: { mode: 'packed', gap: 0 },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    });
+    const newParent = createTestNode('frame');
+    const picked = createTestNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 10 },
+    });
+    const retained = createTestNode('rect', {
+      transform: { x: 50, y: 0, width: 20, height: 10 },
+    });
+    source.addNode(oldHost);
+    source.addNode(newParent);
+    source.addNode(picked, oldHost.id);
+    source.addNode(retained, oldHost.id);
+    const seed = Y.encodeStateAsUpdate(doc);
+    source.destroy();
+    doc.destroy();
+    const f = geometryFixture(seed);
+    const tracker = new DirtyTracker(f.context.state);
+    try {
+      const serializer = new DeltaSerializerV2(f.graph, f.local);
+      const pool = new DecodedPoolV2();
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const oldId = serializer.internedId(oldHost.id);
+      if (oldId === undefined) throw new Error('host was not interned');
+      expect(pool.get(oldId)?.w).toBe(70);
+
+      f.graph.moveNode(picked.id, newParent.id);
+      tracker.poll();
+      const dirty = tracker.flush();
+      expect(dirty.hierarchyOnly?.has(oldHost.id)).toBe(true);
+      expect(dirty.hierarchyOnly?.has(newParent.id)).toBe(true);
+
+      f.system.update(dirty);
+
+      expect(f.graph.getNode(oldHost.id)?.components.transform.width).toBe(20);
+      expect(dirty.hierarchyOnly?.has(oldHost.id)).toBe(false);
+      expect(dirty.hierarchyOnly?.has(newParent.id)).toBe(true);
+      expect(dirty.nodeTouches.get(oldHost.id)?.has('transform')).toBe(true);
+      applyDeltaV2ToPool(
+        pool,
+        serializer.serializeIncremental(
+          dirty.nodes,
+          undefined,
+          dirty.hierarchyOnly,
+        ),
+      );
+      expect(pool.get(oldId)?.w).toBe(20);
+      tracker.poll();
+      expect(tracker.flush().hierarchyOnly?.has(oldHost.id)).toBe(false);
+    } finally {
+      tracker.dispose();
+      f.close();
+    }
   });
 
   it('flipHorizontal sets CORE flag bit', () => {

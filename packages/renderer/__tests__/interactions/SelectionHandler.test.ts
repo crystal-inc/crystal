@@ -1897,7 +1897,7 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
       await Promise.resolve();
 
       expect(state.commit).not.toHaveBeenCalled();
-      expect(graph.getAllNodes()).toEqual(before);
+      expect(new Map(graph.getAllNodes())).toEqual(before);
     } finally {
       layer.destroy();
       undo?.destroy();

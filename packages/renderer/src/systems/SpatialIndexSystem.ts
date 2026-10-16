@@ -2,6 +2,7 @@ import { beginCanonicalSelectionSpatialFold } from '../core/CanonicalSelectionSp
 // packages/renderer/src/systems/SpatialIndexSystem.ts
 import {
   getNodeRotatedVisualBounds,
+  withAncestorAffineReuse,
   type Bounds,
   type SpatialIndex,
 } from '@repo/engine/geometry';
@@ -33,9 +34,12 @@ export function expandComponentGeometryDirtyIds(
   pageId: string,
   components: ComponentIndexReader,
   dirtyIds: ReadonlySet<string>,
+  geometryDirtyIds: ReadonlySet<string> = dirtyIds,
 ): ReadonlySet<string> {
   if (dirtyIds.has(ALL_SENTINEL)) return dirtyIds;
-  const expanded = new Set(dirtyIds);
+  // All source changes can affect instances, even when the source's own box
+  // is unchanged. Start with the precise box set, then add those consumers.
+  const expanded = new Set(geometryDirtyIds);
   const sourceSetIds = new Set<string>();
   // Call-local topology results: shared ancestor chains are read once, then
   // discarded with this expansion. Do not retain/share visual bounds here.
@@ -115,43 +119,45 @@ export function reconcileSpatialIndex(
     getNodeRotatedVisualBounds(graph, id),
   shouldIndex: (id: string) => boolean = () => true,
 ): void {
-  if (dirtyIds.has(ALL_SENTINEL)) {
-    const allNodes = graph.getAllNodes();
-    const entries: [string, ReturnType<typeof getNodeRotatedVisualBounds>][] =
-      [];
-    for (const id of allNodes.keys()) {
-      if (shouldIndex(id)) entries.push([id, snapshotBounds(nodeBounds(id))]);
+  return withAncestorAffineReuse(() => {
+    if (dirtyIds.has(ALL_SENTINEL)) {
+      const allNodes = graph.getAllNodes();
+      const entries: [string, ReturnType<typeof getNodeRotatedVisualBounds>][] =
+        [];
+      for (const id of allNodes.keys()) {
+        if (shouldIndex(id)) entries.push([id, snapshotBounds(nodeBounds(id))]);
+      }
+      index.bulkLoad(entries);
+      return;
     }
-    index.bulkLoad(entries);
-    return;
-  }
 
-  let sawRemoval = false;
-  const visited = new Set<string>();
-  const entries = new Map<string, Bounds | null>();
-  const pending = [...dirtyIds].reverse();
-  // Traverse the union of dirty subtrees once. A dirty parent and child must
-  // not rebuild that child's bounds/tree entry twice, even in nested frames.
-  while (pending.length > 0) {
-    const id = pending.pop()!;
-    if (visited.has(id)) continue;
-    visited.add(id);
-    const node = graph.getNode(id);
-    if (node === undefined) {
-      entries.set(id, null);
-      sawRemoval = true;
-      continue;
+    let sawRemoval = false;
+    const visited = new Set<string>();
+    const entries = new Map<string, Bounds | null>();
+    const pending = [...dirtyIds].reverse();
+    // Traverse the union of dirty subtrees once. A dirty parent and child must
+    // not rebuild that child's bounds/tree entry twice, even in nested frames.
+    while (pending.length > 0) {
+      const id = pending.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const node = graph.getNode(id);
+      if (node === undefined) {
+        entries.set(id, null);
+        sawRemoval = true;
+        continue;
+      }
+      entries.set(id, shouldIndex(id) ? snapshotBounds(nodeBounds(id)) : null);
+      const children = graph.getChildIds(id);
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        pending.push(children[i]!);
+      }
     }
-    entries.set(id, shouldIndex(id) ? snapshotBounds(nodeBounds(id)) : null);
-    const children = graph.getChildIds(id);
-    for (let i = children.length - 1; i >= 0; i -= 1) {
-      pending.push(children[i]!);
-    }
-  }
-  index.updateMany(
-    entries,
-    sawRemoval ? (id) => graph.getNode(id) !== undefined : undefined,
-  );
+    index.updateMany(
+      entries,
+      sawRemoval ? (id) => graph.getNode(id) !== undefined : undefined,
+    );
+  });
 }
 
 function canBeInsertionTarget(graph: SceneGraphLike, id: string): boolean {
@@ -243,15 +249,32 @@ export class SpatialIndexSystem implements EngineSystem {
             components,
           );
     try {
+      // Membership/order alone does not change a parent's or its other children's
+      // boxes. Real payload edits and derived geometry revoke hierarchyOnly.
+      // Keep their subtree cascades, including component-source consumers.
+      const hierarchyOnly = dirty.hierarchyOnly;
+      const spatialDirtyIds = hierarchyOnly?.size
+        ? new Set([...dirty.nodes].filter((id) => !hierarchyOnly.has(id)))
+        : dirty.nodes;
       reconcileSpatialIndex(
         graph,
         this.context.spatialIndex,
-        expandComponentGeometryDirtyIds(graph, pageId, components, dirty.nodes),
+        expandComponentGeometryDirtyIds(
+          graph,
+          pageId,
+          components,
+          dirty.nodes,
+          spatialDirtyIds,
+        ),
         instanceAwareNodeBounds({ pageId, graph, components }, (id) =>
           getNodeRotatedVisualBounds(graph, id, fold?.geometry),
         ),
       );
-      reconcileInsertionIndex(graph, this.context.insertionIndex, dirty.nodes);
+      reconcileInsertionIndex(
+        graph,
+        this.context.insertionIndex,
+        spatialDirtyIds,
+      );
       this.context.insertionIndexGraph = graph;
       this.context.insertionIndexVersion = graph.getVersion();
       fold?.finish();

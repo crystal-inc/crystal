@@ -1669,8 +1669,8 @@ describe('applyOpToLocalScene', () => {
       expect(ghosts.every((g) => g.components.appearance.opacity === 0.5)).toBe(
         true,
       );
-      const copiedInner = ghosts.find((g) => g.name === 'Inner set')!;
-      const copiedNested = ghosts.find((g) => g.name === 'Nested instance')!;
+      const copiedInner = ghosts.find((g) => g.name === 'Inner set 1')!;
+      const copiedNested = ghosts.find((g) => g.name === 'Nested instance 1')!;
       expect(copiedInner.id).not.toBe(innerSet.id);
       expect(copiedNested.components.instance?.componentSetId).toBe(
         copiedInner.id,
@@ -1695,8 +1695,8 @@ describe('applyOpToLocalScene', () => {
       const ghosts = [...localScene.ghostIds()].map(
         (id) => localScene.getNode(id)!,
       );
-      const copiedSet = ghosts.find((g) => g.name === 'Set')!;
-      const copiedInstance = ghosts.find((g) => g.name === 'Instance')!;
+      const copiedSet = ghosts.find((g) => g.name === 'Set 1')!;
+      const copiedInstance = ghosts.find((g) => g.name === 'Instance 1')!;
       expect(copiedSet.id).not.toBe(set.id);
       expect(copiedInstance.components.instance?.componentSetId).toBe(
         copiedSet.id,

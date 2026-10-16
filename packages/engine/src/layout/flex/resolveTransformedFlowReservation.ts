@@ -1,5 +1,7 @@
-import { mapAffinePoint, transformAffine } from '../../geometry/affine';
-import { boundsFromPoints } from '../../geometry/transform';
+import {
+  extendAffineBoxEnvelope,
+  transformAffine,
+} from '../../geometry/affine';
 import type { FlexFlowReservation, FlexGeometry } from './types';
 
 /**
@@ -25,14 +27,22 @@ export function resolveTransformedFlowReservation(
       ? {}
       : { flipHorizontal: geometry.flipHorizontal }),
   });
-  const bounds = boundsFromPoints(
-    [
-      { x: 0, y: 0 },
-      { x: width, y: 0 },
-      { x: width, y: height },
-      { x: 0, y: height },
-    ].map((point) => mapAffinePoint(matrix, point)),
-  );
+  const envelope = {
+    minX: Infinity,
+    minY: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+  };
+  extendAffineBoxEnvelope(envelope, matrix, width, height);
+  const bounds =
+    envelope.minX === Infinity
+      ? { x: 0, y: 0, width: 0, height: 0 }
+      : {
+          x: envelope.minX,
+          y: envelope.minY,
+          width: envelope.maxX - envelope.minX,
+          height: envelope.maxY - envelope.minY,
+        };
   return {
     x: Object.is(bounds.x, -0) ? 0 : bounds.x,
     y: Object.is(bounds.y, -0) ? 0 : bounds.y,

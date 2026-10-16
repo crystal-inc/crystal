@@ -90,7 +90,7 @@ export async function _moveSelection(
     anchorBelowId = id;
   }
   for (const id of ordered) maybeAbsorbAfterPlace(graph, id);
-  for (const parentId of oldParents) pruneEmptyAncestors(graph, parentId);
+  pruneEmptyAncestors(graph, oldParents);
   materializeSceneGeometry(
     graph,
     [...affectedIds].filter((id) => graph.getNode(id) !== undefined),

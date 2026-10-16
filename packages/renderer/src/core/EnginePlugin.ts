@@ -79,6 +79,8 @@ export interface SharedEngineContext {
      */
     markAll(source?: string): void;
     markNode(id: string): void;
+    /** One-shot wake for unfinished geometry; does not invalidate scene input. */
+    markGeometryPending(): void;
   };
   getPlugin<T>(name: string): T | undefined;
   requestRender: () => void;

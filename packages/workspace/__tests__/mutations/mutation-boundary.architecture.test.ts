@@ -266,6 +266,8 @@ describe('mutation boundary architecture invariant', () => {
       (e) => /\.stageBinaryResourcesForAtomic\s*\(/.test(e.code),
       [
         'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
+        // Source import stages assets inside its WorkspaceActionRunner action.
+        'packages/workspace/src/import/finalizeSourceImport.ts',
         'packages/client/product/src/features/editor/core/clipboard/createWorkspaceClipboardTransfer.ts',
       ],
     );

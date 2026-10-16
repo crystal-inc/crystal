@@ -21,7 +21,7 @@ import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import { TextLayoutMetricsError } from '../../text-metrics/types';
 import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
 import {
-  measureTextIntrinsic,
+  tryMeasureTextIntrinsic,
   textBoxFromMetrics,
   textMetricsResourceVersion,
 } from './textIntrinsicSize';
@@ -289,7 +289,7 @@ const textIntrinsicStage: GeometryStage = {
           : undefined;
       let metrics;
       try {
-        metrics = measureTextIntrinsic(
+        metrics = tryMeasureTextIntrinsic(
           textLayoutMetrics,
           id,
           node.components.text,
@@ -298,22 +298,13 @@ const textIntrinsicStage: GeometryStage = {
           context.textMeasurementAdmission,
         );
       } catch (error) {
-        // "The provider could not answer" is the ONE failure this stage
-        // absorbs, and it absorbs it exactly the way it absorbs having no
-        // provider at all: leave the box alone this frame. Anything else — a
-        // measurement of the WRONG state above all — escapes, because a box
-        // written from it would be wrong in a way nothing downstream could
-        // attribute, and a thrown frame is cheaper to find than that.
-        if (error instanceof TextLayoutMetricsError) {
-          context.deferOutput?.(id);
-          // Past the aggregate pass ceiling every remaining node is deferred
-          // by the ledger without being flattened, so walking on stays O(1)
-          // per node. The admitted prefix may still commit; every deferred
-          // box stays untouched and is named on the typed limit diagnostic,
-          // which is how a caller knows what a later pass still owes.
-          continue;
-        }
-        throw error;
+        // An unavailable provider leaves the box untouched. An answer for a
+        // different revision or any other defect must still escape.
+        if (!(error instanceof TextLayoutMetricsError)) throw error;
+      }
+      if (metrics === undefined) {
+        context.deferOutput?.(id);
+        continue;
       }
       const parentId = read.getParentId(id);
       const parent = parentId ? read.getNode(parentId) : undefined;
@@ -716,9 +707,10 @@ const constraintsStage: GeometryStage = {
         !previous ||
         (previous.width === current.width &&
           previous.height === current.height &&
-          !baseRead
-            .getChildIds(id)
-            .some((childId) => context.constraintBaselines?.has(childId)))
+          (!context.constraintBaselines?.size ||
+            !baseRead
+              .getChildIds(id)
+              .some((childId) => context.constraintBaselines?.has(childId))))
       )
         continue;
       const children: ConstraintChildInput[] = [];

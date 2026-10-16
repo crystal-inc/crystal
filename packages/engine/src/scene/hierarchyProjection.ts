@@ -10,6 +10,9 @@ export function affectsHierarchy(key: string): boolean {
  * Missing, non-string and self parents fall back to root. Cut the smallest
  * node id's outgoing edge in each cycle; arrival order cannot affect the cut.
  * Transforms retain their authored local values under the effective parent.
+ * `containsParent` may include a previously rooted forest when projecting only
+ * appended nodes. External parents are terminal: callers must prove their old
+ * links cannot point back into this projection.
  * Call-local O(nodes) scratch; the SceneGraph owns the resulting read mirror.
  */
 export function projectParentLinks(
@@ -18,13 +21,14 @@ export function projectParentLinks(
     _id,
     node,
   ) => node.parentId,
+  containsParent: (id: string) => boolean = (id) => nodes.has(id),
 ): Map<string, string | null> {
   const parents = new Map<string, string | null>();
   for (const [id, node] of nodes) {
     const raw = readParent(id, node);
     parents.set(
       id,
-      typeof raw === 'string' && raw !== id && nodes.has(raw) ? raw : null,
+      typeof raw === 'string' && raw !== id && containsParent(raw) ? raw : null,
     );
   }
 

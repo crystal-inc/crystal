@@ -903,7 +903,11 @@ describe('NativeSceneSnapshotV4', () => {
     expect(decodedDoc).not.toBe(
       independentlyDecoded.getNode('text')!.components.text!.doc,
     );
-    decoded.getNode('text')!.components.transform.x = 999;
+    decoded.updateComponent('text', 'transform', { x: 999 });
+    expect(decoded.getNode('text')!.components.transform.x).toBe(999);
+    expect(independentlyDecoded.getNode('text')!.components.transform.x).toBe(
+      snapshot.nodes[0]!.components.transform.x,
+    );
     expect(canonicalizeNativeSceneSnapshot(snapshot)).not.toContain('999');
   });
 
@@ -1102,14 +1106,14 @@ describe('NativeSceneSnapshotV4', () => {
       }),
       'set',
     );
-    graph.getNode('small')!.name = 'Renamed default';
+    graph.updateNode('small', { name: 'Renamed default' });
     graph.addNode(
       node('frame', 'large', {
         componentVariant: { coordinates: { [sizeAxisId]: 'Large' } },
       }),
       'set',
     );
-    graph.getNode('large')!.name = 'Anything';
+    graph.updateNode('large', { name: 'Anything' });
     graph.addNode(
       node('frame', 'instance', {
         instance: { componentSetId: 'set', variantId: 'large' },

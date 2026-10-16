@@ -327,8 +327,25 @@ export class WorkspacePages {
       id,
       () => page.sceneGraph,
     );
+    let removedPluginTargets: string[] | undefined;
     const pluginDataHooks: NodeLifecycleHooks = {
-      onNodeRemoved: (nodeId) => this.host.pluginData.removeTarget(nodeId),
+      withBatch: (publish) => {
+        const previous = removedPluginTargets;
+        const removed: string[] = [];
+        removedPluginTargets = removed;
+        try {
+          publish();
+        } finally {
+          removedPluginTargets = previous;
+          // Clear before registry and scene subscribers see the deletion, in
+          // one transaction rather than one queued transaction per node hook.
+          this.host.pluginData.removeTargets(removed);
+        }
+      },
+      onNodeRemoved: (nodeId) => {
+        if (removedPluginTargets) removedPluginTargets.push(nodeId);
+        else this.host.pluginData.removeTarget(nodeId);
+      },
     };
     page.setHooks(
       mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),

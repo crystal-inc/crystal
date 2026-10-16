@@ -1,5 +1,5 @@
 import type { LocalScene } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import type { SceneNodeSnapshot } from '@repo/engine/nodes';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 
 /**
@@ -12,7 +12,7 @@ import { autoLayoutPaintOrder } from '@repo/engine/layout';
  * is the contract: serialize `entry.parentId`, never `entry.node.parentId`.
  */
 export interface MergedEntry {
-  readonly node: BaseNode;
+  readonly node: SceneNodeSnapshot;
   /** The effective parent id (`null` = root) the entry was visited under. */
   readonly parentId: string | null;
 }

@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
@@ -353,4 +353,43 @@ it('collects generic inserted subtrees in layer order even when the containing f
   ).toEqual([]);
   view.close();
   await doc.destroy();
+});
+
+it('reveals one inserted subtree without enumerating unrelated sibling layers', async () => {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'single-insert-scope',
+  });
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  graph.addNode({ ...createNode('frame'), id: 'landing' });
+  for (let i = 0; i < 40; i++)
+    graph.addNode({ ...createNode('rect'), id: `old-${i}` }, 'landing');
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'single-insert-scope',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'single-insert-scope' },
+    },
+    () => true,
+  );
+  const read = captureScenePresentation(view.session);
+  graph.addNode({ ...createNode('frame'), id: 'new-frame' }, 'landing');
+  const children = Array.from({ length: 32 }, (_, i) => `new-${i}`);
+  for (const id of children)
+    graph.addNode({ ...createNode('rect'), id }, 'new-frame');
+  const childReads = vi.spyOn(graph, 'getChildIds');
+  try {
+    const batch = read([...children].reverse().concat('new-frame'));
+    expect(batch.frames.map(({ nodeId }) => nodeId)).toEqual(['new-frame']);
+    expect(batch.inserted.map(({ nodeId }) => nodeId)).toEqual(children);
+    expect(
+      childReads.mock.calls.filter(([id]) => id === null || id === 'landing'),
+    ).toEqual([]);
+  } finally {
+    childReads.mockRestore();
+    view.close();
+    await doc.destroy();
+  }
 });

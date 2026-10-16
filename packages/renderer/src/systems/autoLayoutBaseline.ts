@@ -7,7 +7,7 @@ import {
 } from '../text-metrics/types';
 import type { FlatTextEmptyParagraphStyle } from '../render-core/readback/flattenTextDoc';
 import {
-  measureTextIntrinsic,
+  tryMeasureTextIntrinsic,
   textMetricsResourceVersion,
 } from './sceneGeometry/textIntrinsicSize';
 import type { GeometryProjectionEnvironment } from '../geometry-projection/environment';
@@ -63,7 +63,7 @@ export function resolveAutoLayoutBaselineOffset(
         : { status: 'available', offset, resourceVersion: environment };
     }
     if (!textLayoutMetrics) return unavailable;
-    metrics = measureTextIntrinsic(
+    metrics = tryMeasureTextIntrinsic(
       textLayoutMetrics,
       node.id,
       text,
@@ -75,6 +75,7 @@ export function resolveAutoLayoutBaselineOffset(
     if (error instanceof TextLayoutMetricsError) return unavailable;
     throw error;
   }
+  if (metrics === undefined) return unavailable;
   const firstLine = metrics.firstLine;
   return {
     status: 'available',

@@ -15,6 +15,8 @@ export const PERF_METRICS = [
   'hostRenderCalls',
   'hostModifierPushes',
   'hostModifierIds',
+  // Actual node visits in ghost candidate/preparation loops, summed across frames.
+  'ghostChildDiscoveryVisits',
   // What the engine's per-frame systems did. These four are always reported UNAVAILABLE
   // (never a measured `0`) — see `collect.ts`'s `UNAVAILABLE_METRICS` for why.
   'geometryPatches',
@@ -46,6 +48,7 @@ export const METRIC_UNITS: Record<PerfMetric, PerfUnit> = {
   hostRenderCalls: 'count',
   hostModifierPushes: 'count',
   hostModifierIds: 'count',
+  ghostChildDiscoveryVisits: 'count',
   geometryPatches: 'count',
   geometryPasses: 'count',
   dirtyNodes: 'count',

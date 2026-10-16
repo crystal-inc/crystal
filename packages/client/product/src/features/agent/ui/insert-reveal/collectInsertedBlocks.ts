@@ -39,23 +39,31 @@ export function collectInsertedBlocks(
       const parent = graph.getNode(nodeId)?.parentId ?? null;
       return graph.getChildIds(parent).indexOf(nodeId);
     });
-  const ordered = [...added]
-    .filter((id) => !added.has(graph.getNode(id)?.parentId ?? ''))
-    .map((id) => ({ id, path: orderKey(id) }))
-    .sort((a, b) => {
-      for (
-        let index = 0;
-        index < Math.min(a.path.length, b.path.length);
-        index++
-      ) {
-        const delta = a.path[index]! - b.path[index]!;
-        if (delta) return delta;
-      }
-      return a.path.length - b.path.length;
-    });
+  const roots = [...added].filter(
+    (id) => !added.has(graph.getNode(id)?.parentId ?? ''),
+  );
+  // A single subtree has no relative layer order to resolve. Reading its
+  // ancestors' sibling vectors would visit unrelated existing content.
+  const ordered =
+    roots.length <= 1
+      ? roots
+      : roots
+          .map((id) => ({ id, path: orderKey(id) }))
+          .sort((a, b) => {
+            for (
+              let index = 0;
+              index < Math.min(a.path.length, b.path.length);
+              index++
+            ) {
+              const delta = a.path[index]! - b.path[index]!;
+              if (delta) return delta;
+            }
+            return a.path.length - b.path.length;
+          })
+          .map(({ id }) => id);
   const safeBlocks = (id: string): string[] =>
     protectedContainers.has(id) ? childIds(id).flatMap(safeBlocks) : [id];
-  let blocks = ordered.flatMap(({ id }) => safeBlocks(id));
+  let blocks = ordered.flatMap((id) => safeBlocks(id));
   while (blocks.length === 1) {
     const children = childIds(blocks[0]!);
     if (!children.length) break;

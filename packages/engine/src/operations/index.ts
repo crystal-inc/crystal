@@ -8,11 +8,17 @@ export { moveNodePreservingWorldPosition } from './moveNode';
 export {
   wrapInContainer,
   prepareWrapInContainer,
+  takePreparedFixedRootFlexSnapshot,
   type PreparedContainerWrap,
   type PreparedContainerWrapRead,
   type PreparedWrapTransform,
 } from './wrapInContainer';
 export { unwrapContainer } from './unwrapContainer';
+export {
+  hasCanonicalPreparedFixedRootFlexEnvironment,
+  readFixedRootFlexLayoutFacts,
+  type PreparedFixedRootFlexCommit,
+} from './preparedFixedRootFlex';
 export {
   combineNodesAsPath,
   flattenNodes,

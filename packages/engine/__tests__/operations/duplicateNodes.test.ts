@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest';
+import * as Y from 'yjs';
+import { SceneGraph } from '../../src/scene/SceneGraph';
+import { SYS_ID, SYS_PARENT_ID } from '../../src/scene/keys';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
 } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import type { BaseNode } from '../../src/nodes/types';
+import type { BaseNode, TransformComponent } from '../../src/nodes/types';
 import { hasComponent } from '../../src/nodes/guards';
 import { resolveEffectiveInstanceRoot } from '../../src/scene/resolvedInstanceTree';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
@@ -27,7 +30,6 @@ import {
   transformAffine,
   type Point,
 } from '../../src/geometry';
-import type { TransformComponent } from '../../src/nodes/types';
 import { componentLayerId } from '../../src/scene/componentIdentity';
 import { componentFieldTarget } from '../../src/nodes/propertySchema/accessors';
 import {
@@ -1328,6 +1330,147 @@ describe('prepareDuplicateForest', () => {
       second.id,
       first.id,
     ]);
+  });
+
+  it('keeps the scalar ancestor read sequence for a replaced graph reader', () => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      const outer = addFrame(graph, 'outer');
+      const inner = addFrame(graph, 'inner', outer.id);
+      const a = addRect(graph, 'a', inner.id);
+      const b = addRect(graph, 'b', inner.id);
+      const read = graph.getNode.bind(graph);
+      const queries: string[] = [];
+      graph.getNode = (id) => {
+        queries.push(id);
+        return read(id);
+      };
+      const result = prepareDuplicateForest(graph, [b.id, a.id]);
+      expect(result.ok).toBe(true);
+      expect(queries.slice(0, 6)).toEqual([
+        b.id,
+        a.id,
+        inner.id,
+        outer.id,
+        inner.id,
+        outer.id,
+      ]);
+    } finally {
+      graph.destroy();
+    }
+  });
+
+  it.each([SYS_PARENT_ID, SYS_ID])(
+    'retains legacy preparation for malformed native %s headers',
+    (key) => {
+      const doc = new Y.Doc();
+      const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+      const graph = new SceneGraph(doc, nodes, {});
+      try {
+        const parent = addFrame(graph, 'parent');
+        const a = addRect(graph, 'a', parent.id);
+        const b = addRect(graph, 'b', parent.id);
+        nodes.get(a.id)!.set(key, key === SYS_ID ? 'missing-header' : '');
+        const result = prepareDuplicateForest(graph, [b.id, a.id]);
+        if (key === SYS_ID) {
+          expect(result).toEqual({
+            ok: false,
+            error: { kind: 'missing-source', sourceId: 'missing-header' },
+          });
+        } else {
+          expect(result.ok).toBe(true);
+          if (result.ok)
+            expect(result.prepared.roots.map((root) => root.sourceId)).toEqual([
+              b.id,
+              a.id,
+            ]);
+        }
+        expect(graph.getAllNodes().size).toBe(3);
+      } finally {
+        graph.destroy();
+        doc.destroy();
+      }
+    },
+  );
+
+  it.each([Array.prototype, Object.prototype])(
+    'does not serialize node IDs when filtering native duplicate roots (%#)',
+    (prototype) => {
+      const graph = createStandaloneSceneGraph();
+      const parent = addFrame(graph, 'parent');
+      const a = addRect(graph, 'a', parent.id);
+      const b = addRect(graph, 'b', parent.id);
+      const original = Object.getOwnPropertyDescriptor(prototype, 'toJSON');
+      try {
+        let result: ReturnType<typeof prepareDuplicateForest>;
+        try {
+          Object.defineProperty(prototype, 'toJSON', {
+            configurable: true,
+            value: () => {
+              throw new Error('unexpected JSON conversion');
+            },
+          });
+          result = prepareDuplicateForest(graph, [b.id, a.id]);
+        } finally {
+          if (original) Object.defineProperty(prototype, 'toJSON', original);
+          else Reflect.deleteProperty(prototype, 'toJSON');
+        }
+        expect(result.ok).toBe(true);
+        if (result.ok)
+          expect(result.prepared.roots.map((root) => root.sourceId)).toEqual([
+            b.id,
+            a.id,
+          ]);
+      } finally {
+        graph.destroy();
+      }
+    },
+  );
+
+  it('prepares native siblings without rereading the shared ancestry for every requested root', () => {
+    const doc = new Y.Doc();
+    const graph = new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), {});
+    const ids: string[] = [];
+    graph.batchUpdate(() => {
+      let parentId: string | null = null;
+      for (let depth = 0; depth < 32; depth++) {
+        const parent = createNode('frame');
+        graph.addNode(parent, parentId);
+        parentId = parent.id;
+      }
+      for (let child = 0; child < 200; child++) {
+        const node = createNode('rect');
+        graph.addNode(node, parentId);
+        ids.push(node.id);
+      }
+    });
+    const transaction = Object.getOwnPropertyDescriptor(doc, '_transaction')!;
+    let reads = 0;
+    Object.defineProperty(doc, '_transaction', {
+      configurable: true,
+      get: () => {
+        reads++;
+        return transaction.value;
+      },
+    });
+    try {
+      const requested = [...ids].reverse();
+      const result = prepareDuplicateForest(graph, [
+        ...requested,
+        ...requested,
+      ]);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.prepared.roots.map((root) => root.sourceId)).toEqual(
+        requested,
+      );
+      expect(graph.getAllNodes().size).toBe(232);
+      expect(reads).toBeLessThan(ids.length * 12);
+    } finally {
+      Object.defineProperty(doc, '_transaction', transaction);
+      graph.destroy();
+      doc.destroy();
+    }
   });
 
   it('reports every id it will write, parents before children, in materialize order', () => {

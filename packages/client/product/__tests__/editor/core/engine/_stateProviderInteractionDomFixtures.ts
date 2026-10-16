@@ -85,6 +85,7 @@ export function interactionContext(
         >,
       markAll: () => {},
       markNode: () => {},
+      markGeometryPending: () => {},
     },
     getPlugin: () => undefined,
     requestRender: () => {},

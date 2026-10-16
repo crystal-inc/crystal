@@ -28,16 +28,16 @@ export const SCENE_MANIFEST: Readonly<Record<string, SceneManifestEntry>> = {
   'mixed-1506': {
     nodeCount: 1506,
     sha256:
-      '7d68998d16ded22d2ea1744a5482a3f4d2ac8d7880d4da4032290191dd16ba62',
+      'ad618f7d7258317f9c9d0db1b0eaacca61a0b32d4a508049a180760390eb117f',
   },
   'mixed-4506': {
     nodeCount: 4506,
     sha256:
-      'ce1c6ba2963fffff24cd0187ec4185e66e7efb8d93498ed0ca29c2a412c54670',
+      'cb728309ae0fadf41b928d560dec6c69071a5d7579df87039f4db8a4e1e9b37d',
   },
   'mixed-15006': {
     nodeCount: 15006,
     sha256:
-      '42bcf906814457380d9a060eca437e87d9537ddd0a1c7d3576689b72c823ae08',
+      '40cd24e1695524308c72e958372ae026f0854b9d54e6a7cb75005eb957e6fb85',
   },
 };

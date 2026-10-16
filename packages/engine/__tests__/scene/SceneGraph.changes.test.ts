@@ -7,6 +7,91 @@ import {
 } from '@repo/engine/testing';
 
 describe('independent scene change consumers', () => {
+  it('invalidates both hierarchy endpoints independently without publishing parent writes', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createTestNode('frame'), id: 'old' });
+    graph.addNode({ ...createTestNode('frame'), id: 'new' });
+    graph.addNode({ ...createTestNode('rect'), id: 'child' }, 'old');
+    graph.getRecentNodeChanges();
+    const first = graph.createChangeReader();
+    const second = graph.createChangeReader();
+    const publications: string[][] = [];
+    const parentWrites: string[] = [];
+    const children: [string, readonly string[]][] = [];
+    graph.subscribeAll((ids) => publications.push([...ids]));
+    graph.subscribeNodes(['old', 'new'], () => parentWrites.push('group'));
+    for (const id of ['old', 'new']) {
+      graph.subscribeNode(id, () => parentWrites.push(id));
+      graph.subscribeChildren(id, (ids) => children.push([id, ids]));
+    }
+    const before = ['old', 'new'].map((id) => graph.getNode(id));
+    try {
+      graph.moveNode('child', 'new');
+      const one = first.read();
+      const journal = graph.getRecentNodeChanges();
+      for (const changes of [one, journal]) {
+        expect(changes.get('old')?.touched).toEqual(new Set(['children']));
+        expect(changes.get('new')?.touched).toEqual(new Set(['children']));
+        expect(changes.get('old')?.positionOnly).toBeUndefined();
+      }
+      expect(publications).toEqual([['child']]);
+      expect(parentWrites).toEqual([]);
+      expect(children).toEqual([
+        ['old', []],
+        ['new', ['child']],
+      ]);
+      for (const [index, id] of ['old', 'new'].entries())
+        expect(graph.getNode(id)).toBe(before[index]);
+      graph.updateComponent('old', 'transform', { x: 12 });
+      expect(first.read().get('old')?.touched).toEqual(new Set(['transform']));
+      const slower = second.read();
+      expect(slower.get('old')?.touched).toEqual(
+        new Set(['children', 'transform']),
+      );
+      expect(slower.get('new')?.touched).toEqual(new Set(['children']));
+      expect(second.read().size).toBe(0);
+    } finally {
+      first.dispose();
+      second.dispose();
+      graph.destroy();
+    }
+  });
+
+  it('retains departed-parent invalidation when a later decoder rejects the transaction', () => {
+    const doc = new Y.Doc();
+    const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+    const graph = new SceneGraph(doc, nodes, Symbol('hierarchy-recovery'));
+    graph.addNode({ ...createTestNode('frame'), id: 'old' });
+    graph.addNode({ ...createTestNode('frame'), id: 'new' });
+    graph.addNode({ ...createTestNode('rect'), id: 'child' }, 'old');
+    graph.addNode({ ...createTestNode('rect'), id: 'invalid' });
+    graph.getRecentNodeChanges();
+    const reader = graph.createChangeReader();
+    try {
+      const version = graph.getVersion();
+      expect(() =>
+        doc.transact(() => {
+          nodes.get('child')!.set('sys:parentId', 'new');
+          nodes
+            .get('invalid')!
+            .set('transform:basis', { rotation: 0, skew: 90 });
+        }),
+      ).toThrow(SceneSchemaError);
+      expect(graph.getVersion()).toBe(version);
+      expect(graph.getNode('child')?.parentId).toBe('new');
+      nodes.get('invalid')!.set('transform:basis', { rotation: 0, skew: 0 });
+      const changes = reader.read();
+      expect(changes.get('old')?.touched).toEqual(new Set(['children']));
+      expect(changes.get('new')?.touched).toEqual(new Set(['children']));
+      expect(changes.has('invalid')).toBe(true);
+      expect(graph.getRecentNodeChanges().has('old')).toBe(true);
+    } finally {
+      reader.dispose();
+      graph.destroy();
+      doc.destroy();
+    }
+  });
+
   it('retains precise changes for a slower reader despite another reader and coherent journal drains', () => {
     const graph = createStandaloneSceneGraph();
     const node = { ...createTestNode('rect'), id: 'shared' };

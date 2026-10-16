@@ -1,10 +1,14 @@
 import { assignNumberedNodeNames } from './assignNumberedNodeNames';
+import { readPublishedNativeRevision } from '../scene/SceneGraph';
+import { isPublishedNodeSnapshot } from '../scene/nodeSnapshot';
+import { filterAncestorMinimal } from '../scene/filterAncestorMinimal';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { OwnedLocalScene } from '../scene/LocalSceneView';
 import type { BaseNode } from '../nodes/types';
 import { createInstanceNode } from '../nodes/factory';
 import {
-  cloneSubtreeWithIdentity,
+  withClonedSubtrees,
+  type SubtreeCloner,
   isComponentSetVariant,
 } from '../scene/componentHelpers';
 import {
@@ -196,26 +200,32 @@ export class PreparedDuplicateForest {
     // One identity context for the whole forest, so references between copied
     // roots can follow the copies.
     const identity = createCloneIdentityContext('independent');
-    const fingerprints: RootFingerprint[] = [];
-    const prepared: PreparedRootNodes[] = [];
-    for (const source of sources) {
-      const result = prepareRoot(graph, source, identity);
-      if (!result.ok) return { ok: false, error: result.error };
-      const root = result.prepared.nodes[0]!;
-      fingerprints.push({
-        sourceId: source.id,
-        resultId: root.id,
-        defaultParentId: root.parentId,
-        reads: result.prepared.reads,
-      });
-      prepared.push(result.prepared);
-    }
-    const nodes = rewriteForestReferences(prepared, identity);
-    assignNumberedNodeNames(graph, nodes);
-    return {
-      ok: true,
-      prepared: new PreparedDuplicateForest(graph, fingerprints, nodes),
-    };
+    return withClonedSubtrees<PrepareDuplicateForestResult>(
+      graph,
+      identity,
+      (clone) => {
+        const fingerprints: RootFingerprint[] = [];
+        const prepared: PreparedRootNodes[] = [];
+        for (const source of sources) {
+          const result = prepareRoot(graph, source, clone);
+          if (!result.ok) return { ok: false, error: result.error };
+          const root = result.prepared.nodes[0]!;
+          fingerprints.push({
+            sourceId: source.id,
+            resultId: root.id,
+            defaultParentId: root.parentId,
+            reads: result.prepared.reads,
+          });
+          prepared.push(result.prepared);
+        }
+        const nodes = rewriteForestReferences(prepared, identity);
+        assignNumberedNodeNames(graph, nodes);
+        return {
+          ok: true,
+          prepared: new PreparedDuplicateForest(graph, fingerprints, nodes),
+        };
+      },
+    );
   }
 
   /** The result roots, in normalized source order. */
@@ -386,6 +396,8 @@ function normalizeDuplicateRoots(
   if (missingIndex >= 0) {
     return { kind: 'missing-source', sourceId: unique[missingIndex]! };
   }
+  const nativeRoots = tryNativeDuplicateRoots(graph, unique, sources);
+  if (nativeRoots !== undefined) return nativeRoots;
   const selected = new Set(unique);
   return sources.filter((source): source is BaseNode => {
     for (let parentId = source!.parentId; parentId; ) {
@@ -396,14 +408,66 @@ function normalizeDuplicateRoots(
   });
 }
 
+/** Only protected, current native parent links may share ancestry answers.
+ * Foreign/live readers retain their original reads; malformed native headers
+ * and cycles decline before any answer escapes into preparation.
+ */
+function tryNativeDuplicateRoots(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+  sources: readonly (BaseNode | undefined)[],
+): readonly BaseNode[] | undefined {
+  const native = readPublishedNativeRevision(graph);
+  if (!native?.complete) return undefined;
+  const owned: BaseNode[] = [];
+  for (let index = 0; index < sources.length; index++) {
+    const source = sources[index];
+    if (!source || !hasOwnedParent(source, ids[index]!)) return undefined;
+    owned.push(source);
+  }
+  if (owned.every((node) => node.parentId === null)) return owned;
+  const byId = new Map(owned.map((node) => [node.id, node]));
+  const decline = Symbol();
+  try {
+    const roots = filterAncestorMinimal(
+      ids,
+      new Set(ids),
+      (id) => id,
+      (id) => {
+        const node = byId.get(id) ?? graph.getNode(id);
+        if (node && !hasOwnedParent(node, id)) throw decline;
+        return node?.parentId ?? null;
+      },
+      () => {
+        throw decline;
+      },
+    );
+    const after = readPublishedNativeRevision(graph);
+    if (after?.complete && after.version === native.version)
+      return roots.map((id) => byId.get(id)!);
+  } catch (error) {
+    if (error !== decline) throw error;
+  }
+  return undefined;
+}
+
+function hasOwnedParent(node: BaseNode, queryId: string): boolean {
+  return (
+    isPublishedNodeSnapshot(node) &&
+    node.id === queryId &&
+    (node.parentId === null ||
+      (typeof node.parentId === 'string' && node.parentId.length > 0))
+  );
+}
+
 function prepareRoot(
   graph: SceneGraphLike,
   source: BaseNode,
-  identity: CloneIdentityContext,
+  clone: SubtreeCloner,
 ): PrepareRootResult {
   return isComponentSetVariant(graph, source)
     ? prepareVariantAsInstance(graph, source)
-    : prepareGeneric(graph, source, identity);
+    : prepareGeneric(source, clone);
 }
 
 /**
@@ -475,11 +539,10 @@ function prepareVariantAsInstance(
 }
 
 function prepareGeneric(
-  graph: SceneGraphLike,
   source: BaseNode,
-  identity: CloneIdentityContext,
+  clone: SubtreeCloner,
 ): PrepareRootResult {
-  const cloned = cloneSubtreeWithIdentity(graph, source.id, identity);
+  const cloned = clone(source.id);
   if (cloned.length === 0) {
     return {
       ok: false,

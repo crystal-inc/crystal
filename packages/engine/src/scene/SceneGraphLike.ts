@@ -5,6 +5,7 @@ import type { SceneChangeReader } from './SceneChangeReader';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type {
   BaseNode,
+  SceneNodeSnapshot,
   NodeComponents,
   OptionalComponentKey,
 } from '../nodes/types';
@@ -87,7 +88,7 @@ export interface SceneGraphCausalSubscription {
  */
 export interface SceneGraphLike {
   // --- Reads ---
-  getNode(id: string): BaseNode | undefined;
+  getNode(id: string): SceneNodeSnapshot | undefined;
   /** Authoritative parent and transform, including earlier same-batch writes.
    * Read-only projections must derive this through their own node projection. */
   getNodePlacement?(id: string): NodePlacement | undefined;
@@ -96,9 +97,10 @@ export interface SceneGraphLike {
    * rebuilt the shadow. Prefer `getNode` unless a caller must read its own
    * same-batch add/update/remove.
    */
-  getNodeLive(id: string): BaseNode | undefined;
-  getParent(id: string): BaseNode | null;
-  getChildren(id: string): BaseNode[];
+  getNodeLive(id: string): SceneNodeSnapshot | undefined;
+  getParent(id: string): SceneNodeSnapshot | null;
+  /** Fresh caller-owned list containing immutable current node values. */
+  getChildren(id: string): SceneNodeSnapshot[];
   /** Reference-stable id array outside writes; cached until the parent's child
    *  set changes. During an active write transaction it reflects earlier
    *  same-transaction mutations. Pass `null` for the root list. */
@@ -115,10 +117,10 @@ export interface SceneGraphLike {
   getChildEntries(
     parentId: string | null,
   ): readonly { readonly id: string; readonly index: string }[];
-  getAncestors(id: string): BaseNode[];
-  getDescendants(id: string): BaseNode[];
+  getAncestors(id: string): SceneNodeSnapshot[];
+  getDescendants(id: string): SceneNodeSnapshot[];
   getRootIds(): readonly string[];
-  getAllNodes(): ReadonlyMap<string, BaseNode>;
+  getAllNodes(): ReadonlyMap<string, SceneNodeSnapshot>;
   /** Live names only, without materializing node components during a write. */
   getNodeNames?(): Iterable<string>;
   getVersion(): number;
@@ -244,4 +246,14 @@ export interface SceneGraphLike {
 
   // --- Batching ---
   batchUpdate(fn: () => void, options?: BatchUpdateOptions): void;
+  /** Run a synchronous mutation against a stable published cohort. The snapshot
+   * precedes this callback's writes; callers must account for their own changes.
+   * Run the live fallback when publication or transaction entry is incomplete,
+   * or needsBatch finds no work. needsBatch is read-only and runs before opening
+   * a transaction. Projected adapters must own this capability or omit it. */
+  batchUpdateWithPublishedNodes?<T>(
+    calculate: (nodes: ReadonlyMap<string, SceneNodeSnapshot>) => T,
+    fallback: () => T,
+    needsBatch: () => boolean,
+  ): T;
 }

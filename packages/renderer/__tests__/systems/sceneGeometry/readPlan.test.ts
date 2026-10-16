@@ -1,16 +1,196 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { SceneGraph, TRANSFORM_X } from '@repo/engine/scene';
+import {
+  SceneGraph,
+  SYS_INDEX,
+  SYS_PARENT_ID,
+  TRANSFORM_X,
+} from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
 import { markCurrentFlexFractionalTransform } from '../../../src/systems/sceneGeometry/types';
+import { SceneGeometryProjection } from '../../../src/systems/SceneGeometryProjection';
 import {
+  collectGeometryInvalidation,
   graphGeometryRead,
   mergeDesiredGeometry,
   writeGeometryPlan,
 } from '../../../src/systems/sceneGeometry/readPlan';
+
+it('collects shared native ancestors once while preserving affected-node order', () => {
+  const doc = new Y.Doc();
+  const graph = new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), {});
+  const parents: string[] = [];
+  const children: string[] = [];
+  graph.batchUpdate(() => {
+    for (let depth = 0; depth < 32; depth++) {
+      const node = createTestNode('frame');
+      node.id = `parent-${depth}`;
+      graph.addNode(node, parents.at(-1) ?? null);
+      parents.push(node.id);
+    }
+    for (let index = 0; index < 200; index++) {
+      const node = createTestNode('rect');
+      node.id = `child-${String(index).padStart(3, '0')}`;
+      graph.addNode(node, parents.at(-1));
+      children.push(node.id);
+    }
+  });
+  const transaction = Object.getOwnPropertyDescriptor(doc, '_transaction')!;
+  let reads = 0;
+  Object.defineProperty(doc, '_transaction', {
+    configurable: true,
+    get: () => {
+      reads++;
+      return transaction.value;
+    },
+  });
+  try {
+    const affected = collectGeometryInvalidation(graphGeometryRead(graph), [
+      ...[...children].reverse(),
+      ...children,
+    ]);
+    expect([...affected]).toEqual([
+      children[0],
+      ...[...parents].reverse(),
+      ...children.slice(1),
+    ]);
+    expect(reads).toBeLessThan(children.length * 12);
+    reads = 0;
+    const result = new SceneGeometryProjection({
+      stages: [{ name: 'no-layout', project: () => new Map() }],
+    }).project(graphGeometryRead(graph), { invalidatedIds: children });
+    expect(result.diagnostics).toEqual([]);
+    expect(reads).toBeLessThan(children.length * 40);
+  } finally {
+    Object.defineProperty(doc, '_transaction', transaction);
+    graph.destroy();
+    doc.destroy();
+  }
+});
+
+it('reads repeated parent-cell writes in one active transaction without reusing published ancestry', () => {
+  const doc = new Y.Doc();
+  const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+  const graph = new SceneGraph(doc, nodes, {});
+  const ids = ['a', 'b', 'c', 'parent', 'leaf'];
+  graph.batchUpdate(() => {
+    for (const id of ids) {
+      const node = createTestNode(id === 'leaf' ? 'rect' : 'frame');
+      node.id = id;
+      graph.addNode(node, id === 'leaf' ? 'parent' : null);
+    }
+  });
+  const read = graphGeometryRead(graph);
+  try {
+    doc.transact(() => {
+      for (const parent of ['a', 'b', 'c']) {
+        nodes.get('parent')!.set(SYS_PARENT_ID, parent);
+        expect([...collectGeometryInvalidation(read, ['leaf'])]).toEqual([
+          'leaf',
+          'parent',
+          parent,
+        ]);
+      }
+    });
+    expect([...collectGeometryInvalidation(read, ['leaf'])]).toEqual([
+      'leaf',
+      'parent',
+      'c',
+    ]);
+  } finally {
+    graph.destroy();
+    doc.destroy();
+  }
+});
+
+it('renews completed ancestry after raw sibling ordering reparents the shared chain', () => {
+  const doc = new Y.Doc();
+  const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+  const graph = new SceneGraph(doc, nodes, {});
+  graph.batchUpdate(() => {
+    for (const [id, parent] of [
+      ['old-root', null],
+      ['new-root', null],
+      ['outer', 'old-root'],
+      ['middle', 'outer'],
+      ['inner', 'middle'],
+      ['a', 'inner'],
+      ['b', 'inner'],
+      ['b-child-1', 'b'],
+      ['b-child-2', 'b'],
+    ] as const) {
+      const node = createTestNode('frame');
+      node.id = id;
+      graph.addNode(node, parent);
+    }
+  });
+  let edited = false;
+  // Creation uses jittered fractional indices. Pin both inputs so the callback
+  // fixture has a stable child order regardless of the test runner's random seed.
+  nodes.get('b-child-1')!.set(SYS_INDEX, 'a0');
+  nodes.get('b-child-2')!.set(SYS_INDEX, {
+    [Symbol.toPrimitive]() {
+      if (!edited) {
+        edited = true;
+        graph.moveNode('outer', 'new-root');
+      }
+      return 'a1';
+    },
+  });
+  try {
+    const affected = collectGeometryInvalidation(graphGeometryRead(graph), [
+      'b',
+      'a',
+    ]);
+    expect(edited).toBe(true);
+    expect([...affected]).toEqual([
+      'a',
+      'inner',
+      'middle',
+      'outer',
+      'old-root',
+      'b',
+      'b-child-1',
+      'b-child-2',
+      'new-root',
+    ]);
+  } finally {
+    graph.destroy();
+    doc.destroy();
+  }
+});
+
+it('keeps the original trace and errors for a replaced adapter parent reader', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createTestNode('rect');
+  node.id = 'leaf';
+  graph.addNode(node);
+  const read = graphGeometryRead(graph);
+  const trace: string[] = [];
+  const error = new Error('parent read');
+  const originalGetNode = read.getNode;
+  read.getNode = (id) => {
+    trace.push(`node:${id}`);
+    return originalGetNode(id);
+  };
+  read.getChildIds = (id) => {
+    trace.push(`children:${id}`);
+    return [];
+  };
+  read.getParentId = (id) => {
+    trace.push(`parent:${id}`);
+    throw error;
+  };
+  try {
+    expect(() => collectGeometryInvalidation(read, ['leaf'])).toThrow(error);
+    expect(trace).toEqual(['node:leaf', 'children:leaf', 'parent:leaf']);
+  } finally {
+    graph.destroy();
+  }
+});
 
 it('publishes a geometry plan once, with every sibling already at its final position', () => {
   const graph = createStandaloneSceneGraph();

@@ -1,4 +1,9 @@
-import type { BaseNode, NodeComponents, NodeId } from '../nodes/types';
+import type {
+  BaseNode,
+  NodeComponents,
+  NodeId,
+  SceneNodeSnapshot,
+} from '../nodes/types';
 
 export type LocalSceneComponentPatch = {
   [K in keyof NodeComponents]?: NonNullable<NodeComponents[K]> extends object
@@ -9,7 +14,7 @@ export type LocalSceneComponentPatch = {
 export interface LocalSceneChildEntry {
   readonly id: NodeId;
   readonly index: string;
-  readonly node: BaseNode;
+  readonly node: SceneNodeSnapshot;
 }
 
 export interface LocalSceneSize {
@@ -50,7 +55,7 @@ export interface LocalSceneChange {
 
 export interface OwnedLocalScene {
   readonly owner: OverlayOwner;
-  getEffectiveNode(id: NodeId): BaseNode | undefined;
+  getEffectiveNode(id: NodeId): SceneNodeSnapshot | undefined;
   getEffectiveParent(id: NodeId): NodeId | null | undefined;
   isEmpty(): boolean;
   batch(action: () => void): void;
@@ -75,13 +80,13 @@ export interface LocalSceneView {
   ): OwnedLocalScene;
   releaseOwner(owner: OverlayOwner): void;
   /** Stream the effective committed nodes and preview ghosts, once per ID. */
-  getEffectiveNodes(): IterableIterator<BaseNode>;
-  getEffectiveNode(id: NodeId): BaseNode | undefined;
+  getEffectiveNodes(): IterableIterator<SceneNodeSnapshot>;
+  getEffectiveNode(id: NodeId): SceneNodeSnapshot | undefined;
   getEffectiveNodeExcluding(
     id: NodeId,
     owner: OverlayOwner,
     options?: LocalSceneReadOptions,
-  ): BaseNode | undefined;
+  ): SceneNodeSnapshot | undefined;
   getEffectiveParent(id: NodeId): NodeId | null | undefined;
   getEffectiveParentExcluding(
     id: NodeId,

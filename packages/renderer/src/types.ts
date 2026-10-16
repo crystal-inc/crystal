@@ -305,6 +305,8 @@ export interface CanvasHistoryReceipt {
 }
 
 export interface DirtyFlags {
+  /** Resume unfinished derived geometry without changing any source node. */
+  readonly geometryPending?: boolean;
   readonly isEmpty: boolean;
   readonly nodes: Set<string>;
   /**
@@ -320,6 +322,9 @@ export interface DirtyFlags {
    * resync.
    */
   readonly nodeTouches: Map<string, Set<keyof NodeComponents>>;
+  /** Parent membership/order invalidation without a payload write. Real writes
+   * and derived geometry remove this marker before serialization. */
+  readonly hierarchyOnly?: Set<string>;
   /**
    * True only if every transform write in this flush was x/y. Like nodeTouches,
    * this owned per-flush map is mutable: derived geometry must revoke a prior

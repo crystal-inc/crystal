@@ -1,6 +1,17 @@
-import type { BaseNode, NodeId } from '../nodes/types';
+import type { BaseNode, NodeId, SceneNodeSnapshot } from '../nodes/types';
+import { captureLocalSceneWorkCounter } from './localSceneWork';
+import {
+  captureSceneReadComponents,
+  isPublishedNodeSnapshot,
+  publishNodeSnapshot,
+} from './nodeSnapshot';
 import type { SceneGraphLike } from './SceneGraphLike';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  createCacheScope,
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+} from '@repo/shared';
 import type {
   LocalSceneChange,
   LocalSceneChangeKind,
@@ -24,7 +35,7 @@ export type {
 } from './LocalSceneView';
 
 interface OwnerState {
-  readonly ghosts: Map<NodeId, BaseNode>;
+  readonly ghosts: Map<NodeId, SceneNodeSnapshot>;
   readonly reparents: Map<NodeId, NodeId | null>;
   readonly overrides: Map<NodeId, LocalSceneComponentPatch>;
   readonly hidden: Set<NodeId>;
@@ -36,6 +47,20 @@ interface PendingBatch {
   depth: number;
   readonly affectedIds: Set<NodeId>;
 }
+
+// Index only owned ghost destinations, never effective nodes or paint.
+// Owner: one synchronous serializer attempt. Valid until any overlay mutation,
+// including a pending owner batch. Capacity: current owners + their ghost IDs.
+interface IndexedChildrenScope {
+  readonly scope: ReturnType<typeof createCacheScope>;
+  readonly byOwner: Map<
+    OwnerState,
+    Map<NodeId | null, SceneNodeSnapshot[]> | null
+  >;
+  readonly previous: IndexedChildrenScope | undefined;
+}
+
+const EMPTY_GHOSTS: readonly SceneNodeSnapshot[] = [];
 
 function createOwnerState(): OwnerState {
   return {
@@ -83,9 +108,85 @@ export class LocalScene implements LocalSceneView {
   private readonly subscribers = new Set<(change: LocalSceneChange) => void>();
   private mainScene: SceneGraphLike;
   private revision = 0;
+  private indexedChildrenScope: IndexedChildrenScope | undefined;
+
+  /** Closed entry for serializers holding a foreign/duck overlay reader. */
+  static withIndexedChildren<T>(value: object, action: () => T): T {
+    if (!isNativeLocalScene(value)) return action();
+    return capturedIndexedChildren.call(value, action) as T;
+  }
+
+  /** Share child discovery during one synchronous publication attempt. */
+  withIndexedChildren<T>(action: () => T): T {
+    if (this.owners.size === 0 || !hasNativeIndexedChildrenMethods(this))
+      return action();
+    const scope = createCacheScope();
+    const byOwner = scope.map<
+      OwnerState,
+      Map<NodeId | null, SceneNodeSnapshot[]> | null
+    >();
+    scope.own(() => {
+      for (const groups of byOwner.values()) groups?.clear();
+    });
+    const previous = this.indexedChildrenScope;
+    this.indexedChildrenScope = { scope, byOwner, previous };
+    try {
+      return action();
+    } finally {
+      this.indexedChildrenScope = previous;
+      scope.dispose();
+    }
+  }
+
+  private invalidateIndexedChildren(): void {
+    // Inner mutations revoke an enclosing scope too, even before batch emit.
+    for (
+      let context = this.indexedChildrenScope;
+      context;
+      context = context.previous
+    ) {
+      context.scope.clear();
+    }
+  }
+
+  private prepareGhostChildIndex(
+    context: IndexedChildrenScope,
+    state: OwnerState,
+  ): void {
+    if (context.byOwner.has(state)) return;
+    const workCounter = captureLocalSceneWorkCounter(this);
+    const groups = new Map<NodeId | null, SceneNodeSnapshot[]>();
+    for (const [queryId, ghost] of state.ghosts) {
+      if (workCounter?.active) workCounter.values[1]! += 1;
+      const id = Object.getOwnPropertyDescriptor(ghost, 'id');
+      const parent = Object.getOwnPropertyDescriptor(ghost, 'parentId');
+      // Native addGhost publishes own frozen headers. Malformed/raw aliases
+      // stay on the original iterator without invoking a new user getter.
+      if (
+        !isPublishedNodeSnapshot(ghost) ||
+        !id ||
+        !('value' in id) ||
+        typeof id.value !== 'string' ||
+        id.value !== queryId ||
+        !parent ||
+        !('value' in parent) ||
+        (parent.value !== null && typeof parent.value !== 'string')
+      ) {
+        context.byOwner.set(state, null);
+        return;
+      }
+      let bucket = groups.get(parent.value);
+      if (!bucket) {
+        bucket = [];
+        groups.set(parent.value, bucket);
+      }
+      bucket.push(ghost);
+    }
+    context.byOwner.set(state, groups);
+  }
 
   /** Closed owner fact; foreign/subclass/overridden reads decline without getters. */
-  static readNativeEmptyBase(value: LocalSceneView, graph: object): boolean {
+  static readNativeEmptyBase(value: object, graph: object): boolean {
     if (!isNativeLocalScene(value)) return false;
     for (const [name, method] of nativeLocalReadMethods) {
       if (
@@ -200,6 +301,7 @@ export class LocalScene implements LocalSceneView {
   }
 
   releaseOwner(owner: OverlayOwner): void {
+    this.invalidateIndexedChildren();
     const state = this.owners.get(owner);
     const affectedIds = state ? stateIds(state) : [];
     devTrace('local-scene.owner-release.begin', () => ({
@@ -253,6 +355,7 @@ export class LocalScene implements LocalSceneView {
     kind: LocalSceneChangeKind,
     affectedIds: readonly NodeId[],
   ): void {
+    this.invalidateIndexedChildren();
     const pending = this.batches.get(owner);
     if (pending) {
       for (const id of affectedIds) pending.affectedIds.add(id);
@@ -266,6 +369,7 @@ export class LocalScene implements LocalSceneView {
     kind: LocalSceneChangeKind,
     affectedIds: readonly NodeId[],
   ): void {
+    this.invalidateIndexedChildren();
     const change: LocalSceneChange = Object.freeze({
       revision: ++this.revision,
       owner,
@@ -296,11 +400,17 @@ export class LocalScene implements LocalSceneView {
       transform: ghost.components.transform,
       mainSceneHasNode: this.mainScene.getNode(ghost.id) !== undefined,
     }));
+    const snapshot = publishNodeSnapshot({
+      ...ghost,
+      parentId,
+      components: captureSceneReadComponents(ghost.components),
+    });
+    // The original raw ghost.id is read again after insertion. Its getter can
+    // reenter a child read, or throw before record(), so revoke before the
+    // first owned mutation while keeping every original read in its phase.
+    this.invalidateIndexedChildren();
     const state = this.state(owner);
-    state.ghosts.set(
-      ghost.id,
-      ghost.parentId === parentId ? ghost : { ...ghost, parentId },
-    );
+    state.ghosts.set(snapshot.id, snapshot);
     if (index === undefined) state.indices.delete(ghost.id);
     else state.indices.set(ghost.id, index);
     this.record(owner, 'add-ghost', [ghost.id]);
@@ -348,8 +458,8 @@ export class LocalScene implements LocalSceneView {
     id: NodeId,
     patch: LocalSceneComponentPatch,
   ): void {
-    const state = this.state(owner);
-    const ghost = state.ghosts.get(id);
+    const state = this.owners.get(owner);
+    const ghost = state?.ghosts.get(id);
     if (ghost) {
       devTrace('local-scene.override-ghost', () => ({
         localSceneId: this.debugId,
@@ -358,13 +468,13 @@ export class LocalScene implements LocalSceneView {
         patchKeys: Object.keys(patch),
         transform: patch.transform,
       }));
-      state.ghosts.set(id, {
+      const snapshot = publishNodeSnapshot({
         ...ghost,
-        components: mergeComponentPatches(
-          ghost.components,
-          patch,
+        components: captureSceneReadComponents(
+          mergeComponentPatches(ghost.components, patch),
         ) as BaseNode['components'],
       });
+      state!.ghosts.set(id, snapshot);
       this.record(owner, 'override', [id]);
       return;
     }
@@ -376,11 +486,12 @@ export class LocalScene implements LocalSceneView {
       }));
       return;
     }
-    const current = state.overrides.get(id);
-    state.overrides.set(
-      id,
+    const current = state?.overrides.get(id);
+    const snapshot = captureSceneReadComponents(
       current ? mergeComponentPatches(current, patch) : { ...patch },
+      true,
     );
+    this.state(owner).overrides.set(id, snapshot);
     this.record(owner, 'override', [id]);
   }
 
@@ -429,7 +540,7 @@ export class LocalScene implements LocalSceneView {
     const state = this.state(owner);
     const ghost = state.ghosts.get(id);
     if (ghost) {
-      state.ghosts.set(id, { ...ghost, parentId });
+      state.ghosts.set(id, publishNodeSnapshot({ ...ghost, parentId }));
     } else {
       if (!this.mainScene.getNode(id)) return;
       state.reparents.set(id, parentId);
@@ -477,7 +588,19 @@ export class LocalScene implements LocalSceneView {
   }
 
   /** One streaming order for all projections; normal order remains first write. */
-  private *statesExcluding(
+  private statesExcluding(
+    excluded?: OverlayOwner,
+    normalOnly = false,
+  ): IterableIterator<OwnerState> {
+    if (
+      this.owners.size === 0 ||
+      (this.owners.size === 1 && excluded === undefined && !normalOnly)
+    )
+      return this.owners.values();
+    return this.orderedStatesExcluding(excluded, normalOnly);
+  }
+
+  private *orderedStatesExcluding(
     excluded?: OverlayOwner,
     normalOnly = false,
   ): IterableIterator<OwnerState> {
@@ -501,8 +624,8 @@ export class LocalScene implements LocalSceneView {
     id: NodeId,
     excluded?: OverlayOwner,
     normalOnly = false,
-  ): BaseNode | undefined {
-    let result: BaseNode | undefined;
+  ): SceneNodeSnapshot | undefined {
+    let result: SceneNodeSnapshot | undefined;
     for (const state of this.statesExcluding(excluded, normalOnly))
       result = state.ghosts.get(id) ?? result;
     return result;
@@ -519,7 +642,7 @@ export class LocalScene implements LocalSceneView {
     return false;
   }
 
-  *getEffectiveNodes(): IterableIterator<BaseNode> {
+  *getEffectiveNodes(): IterableIterator<SceneNodeSnapshot> {
     const committed = this.mainScene.getAllNodes();
     for (const id of committed.keys()) {
       const node = this.getEffectiveNode(id);
@@ -532,7 +655,7 @@ export class LocalScene implements LocalSceneView {
     }
   }
 
-  getEffectiveNode(id: NodeId): BaseNode | undefined {
+  getEffectiveNode(id: NodeId): SceneNodeSnapshot | undefined {
     return this.getEffectiveNodeInternal(id);
   }
 
@@ -540,7 +663,7 @@ export class LocalScene implements LocalSceneView {
     id: NodeId,
     owner: OverlayOwner,
     options?: LocalSceneReadOptions,
-  ): BaseNode | undefined {
+  ): SceneNodeSnapshot | undefined {
     return this.getEffectiveNodeInternal(id, owner, options?.normalOnly);
   }
 
@@ -597,6 +720,17 @@ export class LocalScene implements LocalSceneView {
     // Child merging makes several passes over the same owner order. Materialize
     // once at this boundary; single-node reads above remain streaming.
     const states = [...this.statesExcluding(excluded)];
+    const workCounter = captureLocalSceneWorkCounter(this);
+    const membership = this.indexedChildrenScope;
+    const membershipToken = membership?.scope.capture();
+    const eligibleMembership =
+      membership !== undefined &&
+      (parentId === null || typeof parentId === 'string') &&
+      hasNativeIndexedChildrenMethods(this);
+    if (eligibleMembership) {
+      for (const state of states)
+        this.prepareGhostChildIndex(membership, state);
+    }
     const reparented = new Set<NodeId>();
     for (const state of states)
       for (const id of state.reparents.keys()) reparented.add(id);
@@ -610,8 +744,24 @@ export class LocalScene implements LocalSceneView {
       for (const state of states) index = state.reorders.get(entry.id) ?? index;
       entries.set(entry.id, { id: entry.id, index, node });
     }
+    // The committed child/override reads above can mutate the overlay or
+    // replace methods. Decline only the remaining discovery phase, retaining
+    // this query's original states and callback order; never restart the read.
+    const currentMembership =
+      eligibleMembership &&
+      this.indexedChildrenScope === membership &&
+      membership.scope.isCurrent(membershipToken!) &&
+      hasNativeIndexedChildrenMethods(this);
     for (const state of states) {
-      for (const ghost of state.ghosts.values()) {
+      const groups = currentMembership
+        ? membership.byOwner.get(state)
+        : undefined;
+      const candidates =
+        groups == null
+          ? state.ghosts.values()
+          : (groups.get(parentId) ?? EMPTY_GHOSTS);
+      for (const ghost of candidates) {
+        if (workCounter?.active) workCounter.values[0]! += 1;
         if (
           this.effectiveGhost(ghost.id, excluded) !== ghost ||
           ghost.parentId !== parentId
@@ -645,7 +795,7 @@ export class LocalScene implements LocalSceneView {
     id: NodeId,
     excluded?: OverlayOwner,
     normalOnly = false,
-  ): BaseNode | undefined {
+  ): SceneNodeSnapshot | undefined {
     const ghost = this.effectiveGhost(id, excluded, normalOnly);
     if (ghost) return ghost;
     if (this.isHiddenByAny(id, excluded, normalOnly)) return undefined;
@@ -660,15 +810,20 @@ export class LocalScene implements LocalSceneView {
       changed = true;
     }
     return changed
-      ? { ...real, components: components as BaseNode['components'] }
+      ? publishNodeSnapshot({
+          ...real,
+          components: (isPublishedNodeSnapshot(real)
+            ? components
+            : captureSceneReadComponents(components)) as BaseNode['components'],
+        })
       : real;
   }
 
-  getNode(id: NodeId): BaseNode | undefined {
+  getNode(id: NodeId): SceneNodeSnapshot | undefined {
     return this.effectiveGhost(id);
   }
 
-  getNodeLive(id: NodeId): BaseNode | undefined {
+  getNodeLive(id: NodeId): SceneNodeSnapshot | undefined {
     return this.getNode(id);
   }
 
@@ -782,6 +937,7 @@ export class LocalScene implements LocalSceneView {
 
   /** Release every overlay owner and invalidate all outstanding capabilities. */
   clearAll(): void {
+    this.invalidateIndexedChildren();
     const affected = [...new Set([...this.owners.values()].flatMap(stateIds))];
     const hadOwners = this.activeTokens.size > 0;
     this.owners.clear();
@@ -793,6 +949,7 @@ export class LocalScene implements LocalSceneView {
 
   rebind(mainScene: SceneGraphLike): void {
     if (mainScene === this.mainScene) return;
+    this.invalidateIndexedChildren();
     const affected = [...new Set([...this.owners.values()].flatMap(stateIds))];
     devTrace('local-scene.rebind', () => ({
       localSceneId: this.debugId,
@@ -823,6 +980,7 @@ export class LocalScene implements LocalSceneView {
   }
 
   handleRealNodeRemoved(realId: NodeId): void {
+    this.invalidateIndexedChildren();
     const affected = new Set<NodeId>();
     for (const [owner, state] of this.owners) {
       if (state.reparents.delete(realId)) affected.add(realId);
@@ -905,8 +1063,70 @@ const nativeLocalReadMethods = [
   ['isBasedOn', LocalScene.prototype.isBasedOn],
   ['getEffectiveNode', LocalScene.prototype.getEffectiveNode],
   ['getEffectiveParent', LocalScene.prototype.getEffectiveParent],
+  ['getEffectiveParentId', LocalScene.prototype.getEffectiveParentId],
+  ['getEffectiveChildEntries', LocalScene.prototype.getEffectiveChildEntries],
 ] as const;
 
-function isNativeLocalScene(value: LocalSceneView): value is LocalScene {
+function isNativeLocalScene(value: object): value is LocalScene {
   return nativeLocalScenes.has(value);
+}
+
+// Closed implementation witness. Read replacement/accessor behavior
+// keeps the old scan; no arbitrary graph, node or opaque component is cached.
+const indexedChildrenMethods = [
+  'withIndexedChildren',
+  'statesExcluding',
+  'orderedStatesExcluding',
+  'effectiveGhost',
+  'isHiddenByAny',
+  'getEffectiveNodeInternal',
+  'getEffectiveParentInternal',
+  'childEntries',
+  'record',
+  'emit',
+  'state',
+  'addGhost',
+  'remove',
+  'overrideNode',
+  'releaseOverride',
+  'reparent',
+  'releaseReparent',
+  'reorder',
+  'releaseReorder',
+  'setHidden',
+  'forOwner',
+  'releaseOwner',
+  'clearAll',
+  'rebind',
+  'handleRealNodeRemoved',
+  'prepareGhostChildIndex',
+  'invalidateIndexedChildren',
+].map(
+  (name) =>
+    [
+      name,
+      Object.getOwnPropertyDescriptor(LocalScene.prototype, name)?.value,
+    ] as const,
+);
+const allIndexedChildrenMethods = [
+  ...nativeLocalReadMethods,
+  ...indexedChildrenMethods,
+];
+const capturedIndexedChildren = LocalScene.prototype.withIndexedChildren;
+
+function hasNativeIndexedChildrenMethods(value: LocalScene): boolean {
+  if (
+    !isNativeLocalScene(value) ||
+    Object.getPrototypeOf(value) !== LocalScene.prototype
+  )
+    return false;
+  for (const [name, method] of allIndexedChildrenMethods) {
+    if (
+      Object.getOwnPropertyDescriptor(value, name) !== undefined ||
+      Object.getOwnPropertyDescriptor(LocalScene.prototype, name)?.value !==
+        method
+    )
+      return false;
+  }
+  return true;
 }

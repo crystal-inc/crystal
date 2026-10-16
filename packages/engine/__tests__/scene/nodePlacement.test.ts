@@ -56,6 +56,44 @@ describe('authoritative node placement', () => {
     },
   );
 
+  it.each([1, 64])(
+    'does not decode unchanged placement for %i roots while another node is written',
+    (count) => {
+      const doc = new Y.Doc();
+      const nodes = doc.getMap<Y.Map<unknown>>('nodes');
+      const graph = new SceneGraph(doc, nodes, Symbol('unchanged-placement'));
+      const changed = createNode('rect');
+      const unchanged = Array.from({ length: count }, () => createNode('rect'));
+      graph.batchUpdate(() => {
+        graph.addNode(changed);
+        for (const node of unchanged) graph.addNode(node);
+      });
+      const reads = unchanged.map((node) =>
+        vi.spyOn(nodes.get(node.id)!, 'get'),
+      );
+      try {
+        graph.batchUpdate(() => {
+          graph.updateComponent(changed.id, 'transform', { x: 23 });
+          for (const node of unchanged) {
+            const placement = readNodePlacement(graph, node.id);
+            expect(placement).toEqual(of(node));
+            expect(Object.isFrozen(placement?.transform)).toBe(true);
+          }
+          expect(
+            reads.flatMap((read) =>
+              read.mock.calls.filter(([key]) => key.startsWith('transform:')),
+            ),
+          ).toHaveLength(0);
+          expect(readNodePlacement(graph, changed.id)?.transform.x).toBe(23);
+        });
+      } finally {
+        for (const read of reads) read.mockRestore();
+        graph.destroy();
+        doc.destroy();
+      }
+    },
+  );
+
   it.each(['beforeObserverCalls', 'shallow'] as const)(
     'reads authoritative geometry during reentrant %s callbacks',
     (boundary) => {
@@ -144,7 +182,7 @@ describe('authoritative node placement', () => {
       graph.batchUpdate(() => {
         const first = readNodePlacement(graph, node.id);
         if (!first) throw new Error('Missing live placement');
-        first.transform.x = 999;
+        expect(Reflect.set(first.transform, 'x', 999)).toBe(false);
         const second = readNodePlacement(graph, node.id);
         expect(second?.transform.x).toBe(node.components.transform.x);
         expect(second?.transform).not.toBe(first.transform);

@@ -28,7 +28,16 @@ import {
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { LodSystem } from '../../src/systems/LodSystem';
 import { ViewportManager } from '../../src/systems/ViewportManager';
-import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
+import {
+  SpatialIndexSystem,
+  reconcileSpatialIndex,
+  reconcileInsertionIndex,
+} from '../../src/systems/SpatialIndexSystem';
+import {
+  SpatialIndex,
+  getNodeRotatedVisualBounds,
+} from '@repo/engine/geometry';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import {
   SceneGeometryProjection,
   SceneGeometrySystem,
@@ -39,6 +48,8 @@ import {
   HEADER_SIZE,
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
+  CHROME_SCENE_REVEAL_RECORD_SIZE,
+  CHROME_SCENE_REVEAL_OFFSETS,
 } from '../../src/render-core/generated/deltaLayoutV2';
 import type { EngineSystem } from '../../src/systems/SystemLayer';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
@@ -408,6 +419,223 @@ describe('viewport LOD transitions', () => {
     }
     engine.destroy();
   });
+});
+
+describe('scene reveal presentation frames', () => {
+  it('paints reveal updates and clearing without invalidating document geometry', () => {
+    const { core, calls } = recordingCore();
+    const chrome: Uint8Array[] = [];
+    const setChrome = core.setChrome;
+    core.setChrome = (bytes) => {
+      chrome.push(bytes.slice());
+      setChrome(bytes);
+    };
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect');
+    graph.addNode(node);
+    const sp = makeStateProvider(graph);
+    const off = graph.subscribeAll(sp.fire);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const seen: DirtyFlags[] = [];
+    engine.systems.register(new SceneGeometrySystem());
+    engine.systems.register(new SpatialIndexSystem());
+    const observeDirty: EngineSystem = {
+      name: 'observe-reveal-inputs',
+      init() {},
+      destroy() {},
+      update(dirty) {
+        if (dirty) seen.push(dirty);
+      },
+    };
+    engine.systems.register(observeDirty);
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(4);
+      const version = graph.getVersion();
+      for (const reveal of [
+        { clip: 0.2, opacity: 0 },
+        { clip: 0.6, opacity: 0.5 },
+        { clip: 1, opacity: 1 },
+        null,
+      ]) {
+        seen.length = 0;
+        calls.length = 0;
+        chrome.length = 0;
+        engine.sceneReveal.set(reveal ? [{ nodeId: node.id, ...reveal }] : []);
+        flushFrames(4);
+        expect(calls.some((call) => call.kind === 'render')).toBe(true);
+        expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(false);
+        expect(
+          seen.every((dirty) => dirty.nodes.size === 0 && !dirty.tokens),
+          'presentation must not invalidate the document',
+        ).toBe(true);
+        expect(graph.getVersion()).toBe(version);
+        const bytes = chrome.at(-1)!;
+        const wire = new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        );
+        expect(
+          wire.getUint16(CHROME_HEADER_OFFSETS.sceneRevealCount, true),
+        ).toBe(reveal ? 1 : 0);
+        if (reveal) {
+          const offset = bytes.length - CHROME_SCENE_REVEAL_RECORD_SIZE;
+          expect(
+            wire.getFloat32(offset + CHROME_SCENE_REVEAL_OFFSETS.clip, true),
+          ).toBeCloseTo(reveal.clip);
+          expect(
+            wire.getFloat32(offset + CHROME_SCENE_REVEAL_OFFSETS.opacity, true),
+          ).toBeCloseTo(reveal.opacity);
+        }
+        expect(rafQueue).toHaveLength(0);
+      }
+      // A canonical edit arriving with a presentation update still reaches the core.
+      calls.length = 0;
+      graph.updateComponent(node.id, 'transform', { x: 17 });
+      engine.sceneReveal.set([{ nodeId: node.id, clip: 0.5, opacity: 0.5 }]);
+      flushFrames(4);
+      expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(true);
+      expect(graph.getNode(node.id)!.components.transform.x).toBe(17);
+    } finally {
+      off();
+      engine.destroy();
+      graph.destroy();
+    }
+  });
+});
+
+describe('spatial membership updates', () => {
+  it.each(['free', 'group', 'hug-flex'] as const)(
+    'keeps both indexes equivalent to rebuilding after inserts and structural edits in %s',
+    (kind) => {
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode(kind === 'group' ? 'group' : 'frame', {
+        transform: { x: 70, y: 90, width: 600, height: 400, rotation: 31 },
+        ...(kind === 'hug-flex'
+          ? {
+              children: {
+                clipContent: false,
+                flexLayout: {
+                  ...DEFAULT_FLEX_LAYOUT,
+                  sizing: { horizontal: 'hug', vertical: 'hug' },
+                },
+              },
+            }
+          : {}),
+      });
+      const other = createNode('frame', {
+        transform: { x: 900, y: 500, width: 600, height: 400, rotation: -11 },
+      });
+      graph.addNode(parent);
+      graph.addNode(other);
+      const existing = Array.from({ length: 16 }, (_, i) => {
+        const child = createNode('rect', {
+          transform: { x: i * 25, y: i * 15, width: 20, height: 20 },
+        });
+        graph.addNode(child, parent.id);
+        return child.id;
+      });
+      const { core } = recordingCore();
+      const sp = makeStateProvider(graph);
+      const off = graph.subscribeAll(sp.fire);
+      const contexts: SharedEngineContext[] = [];
+      const observeContext: EngineSystem = {
+        name: 'observe-insertion-indexes',
+        init(context) {
+          contexts.push(context);
+        },
+        update() {},
+        destroy() {},
+      };
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SceneGeometrySystem());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.systems.register(observeContext);
+      try {
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(8);
+        const context = contexts[0]!;
+        const spatialUpdates = vi.spyOn(context.spatialIndex, 'updateMany');
+        const insertionUpdates = vi.spyOn(context.insertionIndex, 'updateMany');
+        const inserted = createNode('frame', {
+          transform: { x: 480, y: 350, width: 80, height: 60, rotation: 13 },
+          constraints: { horizontal: 'max', vertical: 'scale' },
+        });
+        const leaf = createNode('rect', {
+          transform: { x: 7, y: 9, width: 30, height: 40 },
+        });
+        graph.batchUpdate(() => {
+          graph.addNode(inserted, parent.id);
+          graph.addNode(leaf, inserted.id);
+        });
+        flushFrames(8);
+        if (kind === 'free') {
+          for (const updates of [spatialUpdates, insertionUpdates]) {
+            const revisited = new Set(
+              updates.mock.calls.flatMap(([entries]) => [...entries.keys()]),
+            );
+            expect(revisited.has(inserted.id)).toBe(true);
+            expect(
+              existing.filter((id) => revisited.has(id)),
+              'unchanged siblings must not be reindexed for a membership-only parent edit',
+            ).toEqual([]);
+          }
+        }
+        const assertIndexes = () => {
+          const read = context.state.getGraph();
+          const spatial = new SpatialIndex();
+          const insertion = new SpatialIndex();
+          reconcileSpatialIndex(read, spatial, new Set(['__all__']));
+          reconcileInsertionIndex(read, insertion, new Set(['__all__']));
+          expect(context.spatialIndex.size).toBe(spatial.size);
+          expect(context.insertionIndex.size).toBe(insertion.size);
+          for (const id of read.getAllNodes().keys()) {
+            const bounds = getNodeRotatedVisualBounds(read, id);
+            expect(context.spatialIndex.search(bounds).sort()).toEqual(
+              spatial.search(bounds).sort(),
+            );
+            expect(context.insertionIndex.search(bounds).sort()).toEqual(
+              insertion.search(bounds).sort(),
+            );
+          }
+        };
+        assertIndexes();
+        for (const edit of [
+          () =>
+            graph.batchUpdate(() => {
+              graph.updateComponent(parent.id, 'transform', {
+                x: 400,
+                rotation: -18,
+              });
+              graph.addNode(createNode('rect'), inserted.id);
+            }),
+          () =>
+            graph.reorderChildren(
+              parent.id,
+              [...graph.getChildIds(parent.id)].reverse(),
+            ),
+          () => graph.moveNode(inserted.id, other.id),
+          () =>
+            graph.updateComponent(other.id, 'transform', {
+              width: 1100,
+              height: 900,
+            }),
+          () => graph.removeNode(inserted.id),
+        ]) {
+          edit();
+          flushFrames(8);
+          assertIndexes();
+        }
+        expect(context.spatialIndex.has(inserted.id)).toBe(false);
+        expect(context.spatialIndex.has(leaf.id)).toBe(false);
+      } finally {
+        off();
+        engine.destroy();
+        graph.destroy();
+      }
+    },
+  );
 });
 
 describe('text editor presentation frames', () => {
@@ -1426,6 +1654,86 @@ describe('RenderCoreCanvasEngine', () => {
         engine.destroy();
       },
     );
+
+    it('finishes budgeted text without source edits, preserves an intervening insertion, then sleeps', () => {
+      const graph = createStandaloneSceneGraph();
+      const ids = Array.from({ length: 200 }, (_, index) => {
+        const text = createNode('text', {
+          transform: { width: 7, height: 7 },
+          text: {
+            autoResize: 'auto-both',
+            verticalAlign: 'top',
+            textTruncation: 'none',
+            maxLines: null,
+            leadingTrim: 'none',
+            hangingPunctuation: false,
+            hangingList: false,
+            doc: buildTextDocFragment([
+              { runs: [{ text: `Line ${index} `.repeat(6), marks: [] }] },
+            ]),
+          },
+        });
+        graph.addNode(text);
+        return text.id;
+      });
+      const measureText = vi.fn((request: { revision: number }) => ({
+        revision: request.revision,
+        logicalSize: { width: 7, height: 7 },
+        firstLine: { blockSize: 7, baselineFromTop: 5 },
+      }));
+      const { core } = recordingCore();
+      const sp = makeStateProvider(graph);
+      const stop = graph.subscribeAll(sp.fire);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(
+        new SceneGeometrySystem(
+          new SceneGeometryProjection({
+            textLayoutMetrics: { internFont: () => 0, measureText },
+          }),
+        ),
+      );
+      const observed: { pending: boolean; nodes: string[] }[] = [];
+      const observer: EngineSystem = {
+        name: 'observe-text-continuation',
+        init() {},
+        destroy() {},
+        update(dirty) {
+          observed.push({
+            pending: dirty?.geometryPending === true,
+            nodes: [...(dirty?.nodes ?? [])],
+          });
+        },
+      };
+      engine.systems.register(observer);
+      try {
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(1);
+        expect(measureText.mock.calls.length).toBeGreaterThan(0);
+        expect(measureText.mock.calls.length).toBeLessThan(ids.length);
+        const rect = createNode('rect', { transform: { x: 300, y: 400 } });
+        graph.addNode(rect);
+        for (let frame = 0; frame < 20 && rafQueue.length; frame++)
+          flushFrames(1);
+        expect(measureText).toHaveBeenCalledTimes(ids.length);
+        expect(
+          observed.some(
+            ({ pending, nodes }) => pending && nodes.includes(rect.id),
+          ),
+        ).toBe(true);
+        expect(
+          observed.some(({ pending, nodes }) => pending && nodes.length === 0),
+        ).toBe(true);
+        expect(
+          engine.getLocalScene()!.getEffectiveNode(rect.id)!.components
+            .transform,
+        ).toMatchObject({ x: 300, y: 400 });
+        expect(rafQueue).toHaveLength(0);
+      } finally {
+        stop();
+        engine.destroy();
+        graph.destroy();
+      }
+    });
 
     it('sleeps when idle — a frame with no change queues no further rAF', () => {
       const { core } = recordingCore();
@@ -3254,6 +3562,49 @@ it('clears and repaints Auto Layout pointer chrome when the canvas is left witho
 });
 
 describe('acknowledged canonical position updates', () => {
+  it.each([false, true])(
+    'forwards hierarchy-only reorder facts independently of POSITION admission (%s)',
+    (positionAdmitted) => {
+      const { core } = recordingCore();
+      const graph = createStandaloneSceneGraph();
+      const parent = createNode('frame');
+      graph.addNode(parent);
+      graph.addNode(createNode('rect'), parent.id);
+      graph.addNode(createNode('rect'), parent.id);
+      const sp = makeStateProvider(graph);
+      const buffers: ArrayBuffer[] = [];
+      const original = core.applyDeltas;
+      core.applyDeltas = (buffer) => {
+        buffers.push(buffer);
+        return original(buffer);
+      };
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      try {
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(4);
+        if (!positionAdmitted)
+          vi.spyOn(graph, 'hasCompleteShadowProjection').mockReturnValue(false);
+        buffers.length = 0;
+        graph.addNode(createNode('rect'), parent.id, 1);
+        sp.fire();
+        flushFrames(4);
+        const ops: number[] = [];
+        for (const buffer of buffers) {
+          const view = new DataView(buffer);
+          for (let offset = HEADER_SIZE; offset < view.byteLength; ) {
+            ops.push(view.getUint8(offset));
+            offset += 8 + view.getUint32(offset + 4, true);
+          }
+        }
+        expect(ops.filter((op) => op === OPS.UPSERT)).toHaveLength(1);
+        expect(ops.filter((op) => op === OPS.REORDER)).toHaveLength(1);
+      } finally {
+        engine.destroy();
+        graph.destroy();
+      }
+    },
+  );
+
   it('forwards actual DirtyTracker precision through the frame driver and canvas engine', () => {
     const { core } = recordingCore(),
       graph = seedGraph(),

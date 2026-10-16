@@ -9,11 +9,26 @@ import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator } from '@repo/shared';
 import {
+  cloneSubtreeWithIdentity,
   deepCloneSubtree,
   isInsideComponent,
   isValidInstanceParent,
   resolveChildrenIds,
+  withClonedSubtrees,
 } from '../../src/scene/componentHelpers';
+import { createCloneIdentityContext } from '../../src/nodes/cloneMode';
+import { componentLayerId } from '../../src/scene/componentIdentity';
+import { SceneGraph } from '../../src/scene/SceneGraph';
+
+function ownedGraph() {
+  const ydoc = new Y.Doc();
+  return {
+    ydoc,
+    graph: new SceneGraph(ydoc, ydoc.getMap<Y.Map<unknown>>('nodes'), {
+      kind: 'test',
+    }),
+  };
+}
 
 let counter = 0;
 beforeEach(() => {
@@ -162,6 +177,228 @@ describe('isValidInstanceParent', () => {
 });
 
 describe('deepCloneSubtree', () => {
+  it('refreshes shared ancestry between roots and rejects using an ended clone scope', () => {
+    const { graph, ydoc } = ownedGraph();
+    const root = createNode('frame', {
+      componentSet: { defaultVariantId: 'pending', variantAxes: [] },
+    });
+    const layer = { id: componentLayerId('shared') };
+    const first = createNode('rect', { componentLayer: layer });
+    const second = createNode('rect', { componentLayer: layer });
+    graph.batchUpdate(() => {
+      graph.addNode(root);
+      graph.addNode(first, root.id);
+      graph.addNode(second, root.id);
+    });
+    const paint = graph.getNode(first.id)!.components.fills!.fills[0]!.paint;
+    Object.defineProperty(paint, 'type', {
+      get: () => {
+        graph.removeComponent(root.id, 'componentSet');
+        return 'solid';
+      },
+    });
+    let lateClone: (() => void) | undefined;
+    try {
+      const layerIds = withClonedSubtrees(
+        graph,
+        createCloneIdentityContext('independent'),
+        (clone) => {
+          lateClone = () => clone(second.id);
+          return [clone(first.id), clone(second.id)].map(
+            (copies) => copies[0]!.clone.components.componentLayer!.id,
+          );
+        },
+      );
+      expect(layerIds[0]).not.toBe(layerIds[1]);
+      expect(lateClone).toThrow('Subtree clone calculation has ended');
+    } finally {
+      graph.destroy();
+      ydoc.destroy();
+    }
+  });
+
+  it('declines a revision capability replaced by an accessor during paint cloning', () => {
+    const { graph, ydoc } = ownedGraph();
+    const root = createNode('frame');
+    const child = createNode('rect');
+    graph.addNode(root);
+    graph.addNode(child, root.id);
+    const paint = graph.getNode(root.id)!.components.fills!.fills[0]!.paint;
+    const before = Object.getOwnPropertyDescriptor(
+      SceneGraph,
+      'readNativeRevision',
+    )!;
+    let capabilityReads = 0;
+    Object.defineProperty(paint, 'type', {
+      get: () => {
+        Object.defineProperty(SceneGraph, 'readNativeRevision', {
+          get: () => {
+            capabilityReads++;
+            throw new Error('capability read');
+          },
+          configurable: true,
+        });
+        return 'solid';
+      },
+    });
+    try {
+      expect(
+        cloneSubtreeWithIdentity(
+          graph,
+          root.id,
+          createCloneIdentityContext('independent'),
+        ),
+      ).toHaveLength(2);
+      expect(capabilityReads).toBe(0);
+    } finally {
+      Object.defineProperty(SceneGraph, 'readNativeRevision', before);
+      graph.destroy();
+      ydoc.destroy();
+    }
+  });
+
+  it('keeps the family scope when paint introduces an inherited layer marker', () => {
+    const { graph, ydoc } = ownedGraph();
+    const root = createNode('frame', {
+      componentSet: { defaultVariantId: 'pending', variantAxes: [] },
+    });
+    const first = createNode('rect');
+    const second = createNode('rect');
+    graph.batchUpdate(() => {
+      graph.addNode(root);
+      graph.addNode(first, root.id);
+      graph.addNode(second, root.id);
+    });
+    const paint = graph.getNode(first.id)!.components.fills!.fills[0]!.paint;
+    const before = Object.getOwnPropertyDescriptor(
+      Object.prototype,
+      'componentLayer',
+    );
+    Object.defineProperty(paint, 'type', {
+      get: () => {
+        Object.defineProperty(Object.prototype, 'componentLayer', {
+          value: { id: componentLayerId('late-layer') },
+          configurable: true,
+          writable: true,
+        });
+        return 'solid';
+      },
+    });
+    let layerIds: unknown[];
+    try {
+      const clones = cloneSubtreeWithIdentity(
+        graph,
+        root.id,
+        createCloneIdentityContext('independent'),
+      );
+      layerIds = clones
+        .filter(
+          ({ sourceId }) => sourceId === first.id || sourceId === second.id,
+        )
+        .map(({ clone }) => clone.components.componentLayer?.id);
+    } finally {
+      if (before)
+        Object.defineProperty(Object.prototype, 'componentLayer', before);
+      else Reflect.deleteProperty(Object.prototype, 'componentLayer');
+      graph.destroy();
+      ydoc.destroy();
+    }
+    expect(layerIds).toHaveLength(2);
+    expect(layerIds[0]).toBeDefined();
+    expect(layerIds[0]).toBe(layerIds[1]);
+    expect(layerIds[0]).not.toBe('late-layer');
+  });
+
+  it('retains parent-read errors for a foreign clone adapter without layer identity', () => {
+    const root = createNode('rect');
+    root.parentId = 'parent';
+    const error = new Error('parent read');
+    const adapter = {
+      getNode: (id: string) => {
+        if (id === root.id) return root;
+        throw error;
+      },
+      getDescendants: () => [],
+    };
+    expect(() =>
+      cloneSubtreeWithIdentity(
+        adapter,
+        root.id,
+        createCloneIdentityContext('independent'),
+      ),
+    ).toThrow(error);
+  });
+
+  it('keeps foreign layer getters after the paint clone phase', () => {
+    const root = createNode('rect');
+    const parent = createNode('frame');
+    root.parentId = parent.id;
+    const events: string[] = [];
+    const fills = root.components.fills;
+    Object.defineProperty(root.components, 'fills', {
+      get: () => {
+        events.push('paint');
+        return fills;
+      },
+    });
+    const error = new Error('layer read');
+    Object.defineProperty(root.components, 'componentLayer', {
+      get: () => {
+        events.push('layer');
+        throw error;
+      },
+    });
+    const adapter = {
+      getNode: (id: string) => {
+        if (id === parent.id) events.push('parent');
+        return id === root.id ? root : parent;
+      },
+      getDescendants: () => [],
+    };
+    expect(() =>
+      cloneSubtreeWithIdentity(
+        adapter,
+        root.id,
+        createCloneIdentityContext('independent'),
+      ),
+    ).toThrow(error);
+    expect(events[0]).toBe('parent');
+    expect(events.indexOf('paint')).toBeLessThan(events.indexOf('layer'));
+  });
+
+  it('rechecks the native reader after paint cloning changes its methods', () => {
+    const { graph, ydoc } = ownedGraph();
+    const root = createNode('frame');
+    const child = createNode('rect');
+    graph.addNode(root);
+    graph.addNode(child, root.id);
+    const originalRead = graph.getNode.bind(graph);
+    const paint = originalRead(root.id)!.components.fills!.fills[0]!.paint;
+    const error = new Error('changed reader');
+    Object.defineProperty(paint, 'type', {
+      get: () => {
+        graph.getNode = (id) => {
+          if (id === root.id) throw error;
+          return originalRead(id);
+        };
+        return 'solid';
+      },
+    });
+    try {
+      expect(() =>
+        cloneSubtreeWithIdentity(
+          graph,
+          root.id,
+          createCloneIdentityContext('independent'),
+        ),
+      ).toThrow(error);
+    } finally {
+      Reflect.deleteProperty(graph, 'getNode');
+      graph.destroy();
+      ydoc.destroy();
+    }
+  });
+
   it('points a copied component set at its OWN variant, not the original', () => {
     // A node's parent link is not its only reference. Copying a set while its
     // `defaultVariantId` still names the source's variant produces a duplicate

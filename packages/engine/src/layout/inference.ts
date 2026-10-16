@@ -16,6 +16,69 @@ function inferredDirection(
   return spreadX >= spreadY ? 'horizontal' : 'vertical';
 }
 
+// Exact construction provenance; no derived geometry/configuration is retained.
+const inferredLayouts = new WeakMap<FlexLayout, readonly object[]>();
+
+function ownInferredLayout(layout: FlexLayout): FlexLayout {
+  inferredLayouts.set(layout, [
+    layout.sizing,
+    layout.alignment,
+    layout.distribution,
+    layout.counterAxis,
+    layout.padding,
+  ]);
+  return layout;
+}
+
+/** A fresh scalar snapshot; unknown replacements/accessors keep the general path. */
+export function snapshotInferredFlexLayout(
+  value: FlexLayout,
+): FlexLayout | undefined {
+  const nested = inferredLayouts.get(value);
+  if (!nested) return undefined;
+  const copy = <Value extends object>(record: Value): Value | undefined => {
+    if (Object.getPrototypeOf(record) !== Object.prototype) return undefined;
+    const properties = Object.getOwnPropertyDescriptors(record);
+    if (
+      Reflect.ownKeys(properties).some(
+        (key) =>
+          typeof key !== 'string' ||
+          !('value' in properties[key as keyof Value]!),
+      )
+    )
+      return undefined;
+    const writable = Object.fromEntries(
+      Object.entries(properties).map(([key, descriptor]) => [
+        key,
+        { ...descriptor, configurable: true, writable: true },
+      ]),
+    );
+    return Object.defineProperties({}, writable) as Value;
+  };
+  const layout = copy(value);
+  if (!layout) return undefined;
+  const keys = [
+    'sizing',
+    'alignment',
+    'distribution',
+    'counterAxis',
+    'padding',
+  ] as const;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    if (layout[key] !== nested[i]) return undefined;
+    const snapshot = copy(nested[i]!);
+    if (!snapshot) return undefined;
+    Object.defineProperty(layout, key, {
+      value: snapshot,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return layout;
+}
+
 /** Infer the sole current Flex configuration for create/re-enable operations. */
 export function inferCurrentLayoutFromBounds(
   bounds: readonly Bounds[],
@@ -23,7 +86,7 @@ export function inferCurrentLayoutFromBounds(
   preferredDirection?: FlexDirection,
 ): FlexLayout {
   if (bounds.length === 0) {
-    return {
+    return ownInferredLayout({
       ...DEFAULT_FLEX_LAYOUT,
       direction: preferredDirection ?? 'horizontal',
       sizing: { ...DEFAULT_FLEX_LAYOUT.sizing },
@@ -31,7 +94,7 @@ export function inferCurrentLayoutFromBounds(
       distribution: { ...DEFAULT_FLEX_LAYOUT.distribution },
       counterAxis: { ...DEFAULT_FLEX_LAYOUT.counterAxis },
       padding: { ...DEFAULT_FLEX_LAYOUT.padding },
-    };
+    });
   }
   const direction = inferredDirection(bounds, preferredDirection);
   const sorted = [...bounds].sort((a, b) =>
@@ -67,7 +130,7 @@ export function inferCurrentLayoutFromBounds(
       Math.min(minY - container.y, container.y + container.height - maxY),
     );
   }
-  return {
+  return ownInferredLayout({
     ...DEFAULT_FLEX_LAYOUT,
     direction,
     sizing: { horizontal: 'hug', vertical: 'hug' },
@@ -83,7 +146,7 @@ export function inferCurrentLayoutFromBounds(
       bottom: verticalPadding,
       left: horizontalPadding,
     },
-  };
+  });
 }
 
 export function sortByPrimaryAxis<T>(

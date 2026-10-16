@@ -1,5 +1,4 @@
 import type {
-  AppearanceComponent,
   BaseNode,
   NodeComponents,
   NodeType,
@@ -17,12 +16,13 @@ import type {
   NodeCreationContentByType,
 } from './typeConfig/creationPropertyTypes';
 import { parseTransformGeometry } from './parseTransformGeometry';
+import { createNodeAppearance } from './ownedLayoutInputs';
 
 export type CreateNodeInit = Partial<
   Omit<NodeComponents, 'transform' | 'appearance'>
 > & {
   transform?: Partial<TransformComponent>;
-  appearance?: Partial<AppearanceComponent>;
+  appearance?: Partial<NodeComponents['appearance']>;
 };
 
 export interface CreateNodeOptions<Type extends NodeType> {
@@ -35,13 +35,6 @@ export interface CreateInstanceNodeInit {
   readonly componentSetId: string;
   readonly variantId: string;
 }
-
-const DEFAULT_APPEARANCE: AppearanceComponent = {
-  opacity: 1,
-  visible: true,
-  locked: false,
-  blendMode: 'normal',
-};
 
 export function createNode<Type extends NodeType>(
   type: Type,
@@ -66,7 +59,7 @@ export function createNode<Type extends NodeType>(
     completeTransform,
   );
   const defaultsDefinition = getNodeDefaultsDefinition(type);
-  const appearance = { ...DEFAULT_APPEARANCE, ...init.appearance };
+  const appearance = createNodeAppearance(init.appearance);
   const {
     transform: _transform,
     appearance: _appearance,

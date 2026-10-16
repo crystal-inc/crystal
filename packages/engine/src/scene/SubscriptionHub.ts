@@ -6,7 +6,7 @@
  * injected accessors so this stays free of the graph's other state slices.
  */
 
-import type { BaseNode } from '../nodes/types';
+import type { SceneNodeSnapshot } from '../nodes/types';
 import type {
   NodeListener,
   ChildrenListener,
@@ -15,7 +15,7 @@ import type {
   CausalAllListener,
   SceneGraphCausalBatchInfo,
 } from './SceneGraph';
-import type { ObserverBatch } from './observerBatch';
+import type { ObserverJournal } from './observerBatch';
 import { getOrCreateSet } from '../utils/collection';
 import { safeCall, safeEmit } from '../crdt/observerDispatch';
 
@@ -83,9 +83,9 @@ export class SubscriptionHub {
    *  set; `getNode` / `getChildIds` read the (already-rebuilt) shadow + sorted
    *  children the batch produced. */
   fanOut(
-    batch: ObserverBatch,
+    batch: ObserverJournal,
     dirty: ReadonlySet<string>,
-    getNode: (id: string) => BaseNode | undefined,
+    getNode: (id: string) => SceneNodeSnapshot | undefined,
     getChildIds: (parentId: string | null) => readonly string[],
     hasStructural = true,
     causal?: Pick<SceneGraphCausalBatchInfo, 'source' | 'facts'>,
@@ -123,7 +123,7 @@ export class SubscriptionHub {
     if (hasStructural) {
       const addedIds: string[] = [];
       const removedIds: string[] = [];
-      for (const [id, { op }] of batch.nodeChanges) {
+      for (const [id, { op }] of batch.rowsById) {
         if (op === 'added' || op === 'recreated') addedIds.push(id);
         if (op === 'removed' || op === 'recreated') removedIds.push(id);
       }

@@ -866,10 +866,11 @@ describe('EditorMount — engine-driven arrow navigation', () => {
   it('ArrowUp/Down and Home/End follow visual lines inside one wrapped paragraph', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc, 'AV To fi AV To fi AV To fi');
-    const node = useSceneStore.getState().graph!.getNode(nodeId)!;
-    node.components.transform.width = 70;
-    node.components.transform.height = 200;
-    node.components.text!.autoResize = 'fixed';
+    const graph = useSceneStore.getState().graph!;
+    await doc.atomic('configure wrapped text', () => {
+      graph.updateComponent(nodeId, 'transform', { width: 70, height: 200 });
+      graph.updateComponent(nodeId, 'text', { autoResize: 'fixed' });
+    });
     useEditingStore.getState().enterEditing(nodeId);
     const editable = await findProseMirror();
     const view = useTextEditMode.getState().mountedEditor!.view;

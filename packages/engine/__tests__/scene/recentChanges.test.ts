@@ -4,6 +4,32 @@ import { createNode } from '@repo/engine/nodes';
 import { RecentChanges } from '../../src/scene/RecentChanges';
 
 describe('atomic recent node changes', () => {
+  it('keeps hierarchy-only delivery independent and promotes real writes in either order', () => {
+    const changes = new RecentChanges();
+    const reader = changes.createReader();
+    changes.recordHierarchyChange('parent');
+    const beforeWrite = changes.drainNodeChanges();
+    expect(beforeWrite.get('parent')?.hierarchyOnly).toBe(true);
+    expect(changes.currentBatch().size).toBe(0);
+    changes.recordTouchedChange('parent', new Set(['transform']), false, false);
+    changes.recordHierarchyChange('parent');
+    const actual = reader.read().get('parent');
+    expect(actual?.hierarchyOnly).toBeUndefined();
+    expect(actual?.touched).toEqual(new Set(['children', 'transform']));
+    expect(beforeWrite.get('parent')?.hierarchyOnly).toBe(true);
+    changes.recordHierarchyChange('full');
+    changes.recordChanged('full', true);
+    changes.recordHierarchyChange('full');
+    expect(reader.read().get('full')).toMatchObject({
+      touched: undefined,
+      positionOnly: undefined,
+    });
+    expect(
+      changes.drainNodeChanges().get('full')?.hierarchyOnly,
+    ).toBeUndefined();
+    reader.dispose();
+  });
+
   it('unions prefixes and revokes position-only precision before one drain', () => {
     const changes = new RecentChanges();
     changes.recordTouchedChange('a', new Set(['transform']), true, false);

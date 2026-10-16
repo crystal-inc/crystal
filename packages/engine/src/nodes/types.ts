@@ -485,3 +485,28 @@ export interface BaseNode {
   parentId: string | null;
   components: NodeComponents;
 }
+
+type SceneLayoutSnapshot<Value> = Value extends object
+  ? { readonly [Key in keyof Value]: SceneLayoutSnapshot<Value[Key]> }
+  : Value;
+
+/** Scene reads own immutable geometry/layout values. Paint and content payloads
+ * retain their component-specific contracts; they are not recursively readonly. */
+export type SceneNodeComponentsSnapshot = {
+  readonly [Key in keyof NodeComponents]: Key extends
+    | 'transform'
+    | 'appearance'
+    | 'children'
+    | 'layoutChild'
+    | 'constraints'
+    ? SceneLayoutSnapshot<NodeComponents[Key]>
+    : NodeComponents[Key];
+};
+
+/** Current scene value. Use editor operations for edits; factories and clones
+ * return mutable BaseNode drafts that can be prepared before insertion. */
+export interface SceneNodeSnapshot extends Readonly<
+  Omit<BaseNode, 'components'>
+> {
+  readonly components: SceneNodeComponentsSnapshot;
+}

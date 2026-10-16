@@ -1,6 +1,7 @@
 import { hashCanonicalJsonValue } from '@repo/shared';
 import * as Y from 'yjs';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import { encodeRootProtectionSeed } from './rootProtectionSeed';
 import {
   inspectHydratedRootTypes,
   KNOWN_ROOTS,
@@ -55,7 +56,8 @@ function protectedRootHash(doc: Y.Doc, rootName: string): string {
 
 interface DecodedUpdateRoots {
   readonly roots: ReadonlySet<string>;
-  readonly unresolved: boolean;
+  readonly unresolvedItems: readonly Y.Item[];
+  readonly missingDeletionCoverage: boolean;
 }
 
 function decodedItemsByClient(
@@ -137,11 +139,37 @@ function rootNameOfItem(
   return null;
 }
 
+/** Sorted decoded client blocks may overlap; arbitrary bytes need not have
+ * monotone ends. In that case retain the exact original prefix walk. */
+function hasMonotoneEnds(structs: readonly Y.AbstractStruct[]): boolean {
+  let previousEnd = -Infinity;
+  for (const struct of structs) {
+    const end = struct.id.clock + struct.length;
+    if (end < previousEnd) return false;
+    previousEnd = end;
+  }
+  return true;
+}
+
+function firstStructEndingAfter(
+  structs: readonly Y.AbstractStruct[],
+  clock: number,
+): number {
+  let low = 0;
+  let high = structs.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const struct = structs[middle]!;
+    if (struct.id.clock + struct.length <= clock) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 function inspectDecodedUpdateRoots(
   doc: Y.Doc,
-  rawUpdate: Uint8Array,
+  decoded: ReturnType<typeof Y.decodeUpdate>,
 ): DecodedUpdateRoots {
-  const decoded = Y.decodeUpdate(rawUpdate);
   const decodedItems = decodedItemsByClient(decoded.structs);
   const itemCount = [...decodedItems.values()].reduce(
     (count, items) => count + items.length,
@@ -151,7 +179,8 @@ function inspectDecodedUpdateRoots(
     throw new Error('raw workspace update exceeds inspection bound');
   const decodedStructs = decodedStructsByClient(decoded.structs);
   const roots = new Set<string>();
-  let unresolved = false;
+  const unresolvedItems: Y.Item[] = [];
+  let missingDeletionCoverage = false;
   let inspections = 0;
   const inspectItem = (item: Y.Item): void => {
     inspections += 1;
@@ -160,43 +189,91 @@ function inspectDecodedUpdateRoots(
     }
     const rootName = rootNameOfItem(doc, decodedItems, item);
     if (rootName) roots.add(rootName);
-    else unresolved = true;
+    else unresolvedItems.push(item);
   };
   for (const items of decodedItems.values()) {
     for (const item of items) inspectItem(item);
   }
   decoded.ds.clients.forEach((deletions, clientId) => {
+    const integrated = doc.store.clients.get(clientId) ?? [];
+    const incomingItems = decodedItems.get(clientId) ?? [];
+    const incomingStructs = decodedStructs.get(clientId) ?? [];
+    const itemsCanSeek = hasMonotoneEnds(incomingItems);
+    const structsCanSeek = hasMonotoneEnds(incomingStructs);
     const inspectDeletedStructs = (
-      structs: readonly (Y.Item | Y.GC)[] | undefined,
+      structs: readonly (Y.Item | Y.GC)[],
+      canSeek: boolean,
     ): void => {
-      if (!structs || structs.length === 0) return;
       for (const deletion of deletions) {
         const endClock = deletion.clock + deletion.len;
-        for (const struct of structs) {
+        const first = canSeek
+          ? firstStructEndingAfter(structs, deletion.clock)
+          : 0;
+        for (let index = first; index < structs.length; index += 1) {
+          const struct = structs[index]!;
           if (struct.id.clock >= endClock) break;
           if (struct.id.clock + struct.length <= deletion.clock) continue;
           if (struct instanceof Y.Item) inspectItem(struct);
         }
       }
     };
-    inspectDeletedStructs(doc.store.clients.get(clientId));
-    inspectDeletedStructs(decodedItems.get(clientId));
-    const available = [
-      ...(doc.store.clients.get(clientId) ?? []),
-      ...(decodedStructs.get(clientId) ?? []),
-    ].sort((left, right) => left.id.clock - right.id.clock);
+    inspectDeletedStructs(integrated, true);
+    inspectDeletedStructs(incomingItems, itemsCanSeek);
+    // Each stream is clock-sorted. Equal clocks choose integrated first,
+    // matching stable sort of [...integrated, ...incomingStructs].
     for (const deletion of deletions) {
       const endClock = deletion.clock + deletion.len;
       let coveredUntil = deletion.clock;
-      for (const struct of available) {
+      let oldIndex = firstStructEndingAfter(integrated, deletion.clock);
+      let newIndex = structsCanSeek
+        ? firstStructEndingAfter(incomingStructs, deletion.clock)
+        : 0;
+      while (
+        oldIndex < integrated.length ||
+        newIndex < incomingStructs.length
+      ) {
+        const oldStruct = integrated[oldIndex];
+        const newStruct = incomingStructs[newIndex];
+        const takeOld =
+          oldStruct && (!newStruct || oldStruct.id.clock <= newStruct.id.clock);
+        const struct = takeOld ? oldStruct : newStruct!;
+        if (takeOld) oldIndex += 1;
+        else newIndex += 1;
         if (struct.id.clock > coveredUntil || coveredUntil >= endClock) break;
         if (struct.id.clock + struct.length <= coveredUntil) continue;
         coveredUntil = Math.max(coveredUntil, struct.id.clock + struct.length);
       }
-      if (coveredUntil < endClock) unresolved = true;
+      if (coveredUntil < endClock) missingDeletionCoverage = true;
     }
   });
-  return Object.freeze({ roots, unresolved });
+  return { roots, unresolvedItems, missingDeletionCoverage };
+}
+
+/** A collected parent has no root ancestry left. Only the isolated application's
+ * actual GC ranges prove those bytes inert; missing dependencies cannot. */
+function hasOnlyCollectedItemRanges(
+  doc: Y.Doc,
+  items: readonly Y.Item[],
+): boolean {
+  if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null)
+    return false;
+  let inspections = 0;
+  return items.every((item) => {
+    const structs = doc.store.clients.get(item.id.client) ?? [];
+    const end = item.id.clock + item.length;
+    let covered = item.id.clock;
+    for (
+      let i = firstStructEndingAfter(structs, covered);
+      i < structs.length && covered < end;
+      i++
+    ) {
+      const struct = structs[i]!;
+      if (++inspections > MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS) return false;
+      if (!(struct instanceof Y.GC) || struct.id.clock > covered) return false;
+      covered = struct.id.clock + struct.length;
+    }
+    return covered >= end;
+  });
 }
 
 /**
@@ -222,12 +299,22 @@ export function inspectRawWorkspaceUpdateProtection(
       protectedRoots: Object.freeze([]),
     });
   }
+  let decoded: ReturnType<typeof Y.decodeUpdate>;
+  try {
+    decoded = Y.decodeUpdate(rawUpdate);
+  } catch {
+    return Object.freeze({
+      ok: false,
+      code: 'INVALID_WORKSPACE_UPDATE' as const,
+      protectedRoots: Object.freeze([]),
+    });
+  }
   const clone = new Y.Doc({ gc: false });
   try {
-    Y.applyUpdate(clone, Y.encodeStateAsUpdate(workspace.ydoc));
+    Y.applyUpdate(clone, encodeRootProtectionSeed(workspace.ydoc, decoded));
     let decodedRoots: DecodedUpdateRoots;
     try {
-      decodedRoots = inspectDecodedUpdateRoots(clone, rawUpdate);
+      decodedRoots = inspectDecodedUpdateRoots(clone, decoded);
     } catch {
       return Object.freeze({
         ok: false,
@@ -254,7 +341,7 @@ export function inspectRawWorkspaceUpdateProtection(
         protectedRoots: Object.freeze([]),
       });
     }
-    if (decodedRoots.unresolved) {
+    if (decodedRoots.missingDeletionCoverage) {
       return Object.freeze({
         ok: false,
         code: 'INVALID_WORKSPACE_UPDATE' as const,
@@ -285,6 +372,16 @@ export function inspectRawWorkspaceUpdateProtection(
       });
     } finally {
       clone.off('afterTransaction', afterTransaction);
+    }
+    if (
+      decodedRoots.unresolvedItems.length > 0 &&
+      !hasOnlyCollectedItemRanges(clone, decodedRoots.unresolvedItems)
+    ) {
+      return Object.freeze({
+        ok: false,
+        code: 'INVALID_WORKSPACE_UPDATE' as const,
+        protectedRoots: Object.freeze([]),
+      });
     }
     try {
       inspectHydratedRootTypes(clone);

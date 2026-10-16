@@ -1,4 +1,4 @@
-import type { BaseNode, NodeComponents } from '../nodes/types';
+import type { SceneNodeSnapshot, NodeComponents } from '../nodes/types';
 
 /**
  * Callbacks fired by `SceneGraph` during its observer fan-out. Kept narrow
@@ -16,8 +16,8 @@ export interface NodeLifecycleHooks {
    * require a full shadow update (for example name or type). The final shadow
    * is already current. Added/recreated nodes use onNodeAdded instead. */
   onNodeMetadataChanged?(nodeId: string): void;
-  onNodeAdded?(node: BaseNode): void;
-  onNodeRemoved?(nodeId: string, node: BaseNode): void;
+  onNodeAdded?(node: SceneNodeSnapshot): void;
+  onNodeRemoved?(nodeId: string, node: SceneNodeSnapshot): void;
   onComponentChanged?(nodeId: string, componentKey: keyof NodeComponents): void;
   onNodeReparented?(
     nodeId: string,

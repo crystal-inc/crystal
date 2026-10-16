@@ -5,6 +5,84 @@ import { PluginDataSchemaError } from '../../src/plugin-data/PluginDataStore';
 import * as Y from 'yjs';
 
 describe('PluginDataStore', () => {
+  it('does not start transactions when removed targets have no plugin data', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'plugin-data-empty-removal',
+    });
+    const store = doc.pluginData;
+    const beforeTransaction = vi.fn();
+    doc.ydoc.on('beforeTransaction', beforeTransaction);
+    try {
+      for (let i = 0; i < 500; i++) store.removeTarget(`missing-${i}`);
+      expect(beforeTransaction).not.toHaveBeenCalled();
+    } finally {
+      doc.ydoc.off('beforeTransaction', beforeTransaction);
+      await doc.destroy();
+    }
+  });
+
+  it('removes a cohort of node-owned data in one publication and one undo step', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'plugin-data-bulk-removal',
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const nodes = Array.from({ length: 500 }, () => createTestNode('rect'));
+    doc.ydoc.transact(() => {
+      graph.batchUpdate(() => {
+        for (const node of nodes) graph.addNode(node);
+      });
+      for (const node of nodes) {
+        doc.pluginData.writePrivate({
+          targetId: node.id,
+          pluginId: 'plugin.a',
+          key: 'state',
+          value: node.id,
+        });
+      }
+    });
+    const listener = vi.fn();
+    const unsubscribe = doc.pluginData.subscribe(listener);
+    const sceneListener = vi.fn(() =>
+      nodes.map((node) =>
+        doc.pluginData.readPrivate(node.id, 'plugin.a', 'state'),
+      ),
+    );
+    const unsubscribeScene = graph.subscribeAll(sceneListener);
+    const before = doc.undo.undoStackLength;
+    try {
+      await doc.atomic('Delete nodes', () =>
+        graph.batchUpdate(() => {
+          for (const node of nodes) graph.removeNode(node.id);
+        }),
+      );
+      expect(listener).toHaveBeenCalledOnce();
+      expect(sceneListener).toHaveBeenCalledOnce();
+      expect(sceneListener.mock.results[0]?.value).toEqual(nodes.map(() => ''));
+      expect(graph.getAllNodes().size).toBe(0);
+      expect(doc.undo.undoStackLength).toBe(before + 1);
+      for (const node of nodes)
+        expect(doc.pluginData.readPrivate(node.id, 'plugin.a', 'state')).toBe(
+          '',
+        );
+      doc.undo.undo();
+      expect(graph.getAllNodes().size).toBe(nodes.length);
+      for (const node of nodes)
+        expect(doc.pluginData.readPrivate(node.id, 'plugin.a', 'state')).toBe(
+          node.id,
+        );
+      doc.undo.redo();
+      expect(graph.getAllNodes().size).toBe(0);
+      for (const node of nodes)
+        expect(doc.pluginData.readPrivate(node.id, 'plugin.a', 'state')).toBe(
+          '',
+        );
+    } finally {
+      unsubscribe();
+      unsubscribeScene();
+      await doc.destroy();
+    }
+  });
+
   it('rejects missing or different plugin-data schema state without repairing persisted data', async () => {
     const source = await WorkspaceTesting.open({
       workspaceId: 'plugin-data-invalid-source',

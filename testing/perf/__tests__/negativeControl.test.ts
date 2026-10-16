@@ -69,19 +69,22 @@ describe('negative control', () => {
    * presence, so deltaBytes/deltaRecords/hostApplyCalls are LEGITIMATELY zero there — checking
    * against it would misreport three healthy metrics as dead. `UNAVAILABLE_METRICS` are
    * excluded (they carry `value: null`, never a measured `0`); `hostBulkCount` is excluded too
-   * and proven alive by a separate test below instead.
+   * and proven alive by a separate test below instead. Ghost discovery is exercised by
+   * Alt-drag; resize creates no ghosts, so its legitimate zero is not a dead counter.
    */
   it(
-    'no measured metric is structurally dead across resize.json (a script that touches every one of them)',
+    'every measured metric is alive in resize or its dedicated Alt-drag workload',
     async () => {
       const results = await runScenario({ scene: 'mixed-1506', script: resizeScript as never });
+      const duplicateResults = await runScenario({ scene: 'mixed-1506', script: readScript('duplicate-drag-all') });
       const measuredMetrics = PERF_METRICS.filter((m) => !UNAVAILABLE_METRICS.has(m) && m !== 'hostBulkCount');
 
       const dead: string[] = [];
       for (const metric of measuredMetrics) {
-        if (sum(results, metric) === 0) dead.push(metric);
+        const measured = metric === 'ghostChildDiscoveryVisits' ? duplicateResults : results;
+        if (sum(measured, metric) === 0) dead.push(metric);
       }
-      expect(dead, `metrics that never moved off zero across resize.json: ${dead.join(', ')}`).toEqual([]);
+      expect(dead, `metrics that never moved off zero in their workload: ${dead.join(', ')}`).toEqual([]);
     },
   );
 

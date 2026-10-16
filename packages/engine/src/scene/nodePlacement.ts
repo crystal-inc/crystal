@@ -1,14 +1,14 @@
-import type { BaseNode, TransformComponent } from '../nodes/types';
+import type { SceneNodeSnapshot, TransformComponent } from '../nodes/types';
 import type { SceneGraphLike } from './SceneGraphLike';
 
 /** The authored geometry needed to place a node, with no paint or text data. */
 export interface NodePlacement {
   readonly parentId: string | null;
-  readonly transform: TransformComponent;
+  readonly transform: Readonly<TransformComponent>;
 }
 
 export function placementOfNode(
-  node: BaseNode | undefined,
+  node: SceneNodeSnapshot | undefined,
 ): NodePlacement | undefined {
   return (
     node && { parentId: node.parentId, transform: node.components.transform }

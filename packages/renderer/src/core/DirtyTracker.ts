@@ -53,6 +53,7 @@ export class DirtyTracker {
    * nodes are absent (= full update). Drained into `DirtyFlags.nodeTouches`.
    */
   private _nodeTouches = new Map<string, Set<keyof NodeComponents>>();
+  private _hierarchyOnly = new Set<string>();
   private _transformPositionOnly = new Map<string, boolean>();
   private _fullUpdateNodes = new Set<string>();
   private _viewport = false;
@@ -62,6 +63,7 @@ export class DirtyTracker {
   private _editing = false;
   private _tokens = false;
   private _presence = false;
+  private _geometryPending = false;
 
   private changeReader: SceneChangeReader | null = null;
   private lastSceneVersion = 0;
@@ -158,6 +160,11 @@ export class DirtyTracker {
         const journal = graph.getRecentNodeChanges();
         const changes = independent ?? journal;
         for (const [id, row] of changes) {
+          if (row.hierarchyOnly === true) {
+            if (!this._nodes.has(id)) this._hierarchyOnly.add(id);
+          } else {
+            this._hierarchyOnly.delete(id);
+          }
           this._nodes.add(id);
           if (row.touched === undefined) {
             this.markNode(id);
@@ -261,8 +268,15 @@ export class DirtyTracker {
       // Cursor/range changes are presentation. Only an editing-node transition
       // invalidates scene nodes; unchanged text must retain its layout snapshot.
       if (editingNodeChanged) {
-        if (editing.nodeId) this._nodes.add(editing.nodeId);
-        if (this.lastEditingNodeId) this._nodes.add(this.lastEditingNodeId);
+        if (editing.nodeId) {
+          const id = editing.nodeId;
+          this._nodes.add(id);
+          this._hierarchyOnly.delete(id);
+        }
+        if (this.lastEditingNodeId) {
+          this._nodes.add(this.lastEditingNodeId);
+          this._hierarchyOnly.delete(this.lastEditingNodeId);
+        }
       }
       this.lastEditingNodeId = editing.nodeId;
       this.lastEditingCursorPos = editing.cursorPos;
@@ -317,6 +331,11 @@ export class DirtyTracker {
     const exclusive = this.pollDepth === 0;
     const nodes = exclusive ? this._nodes : new Set(this._nodes);
     const fullSync = nodes.has(ALL_SENTINEL);
+    const hierarchyOnly = fullSync
+      ? new Set<string>()
+      : exclusive
+        ? this._hierarchyOnly
+        : new Set(this._hierarchyOnly);
     const nodeTouches = fullSync
       ? new Map<string, Set<keyof NodeComponents>>()
       : exclusive
@@ -338,9 +357,11 @@ export class DirtyTracker {
         !this._cursor &&
         !this._editing &&
         !this._tokens &&
-        !this._presence,
+        !this._presence &&
+        !this._geometryPending,
       nodes,
       nodeTouches,
+      hierarchyOnly,
       transformPositionOnly,
       viewport: this._viewport,
       selection: this._selection,
@@ -349,6 +370,7 @@ export class DirtyTracker {
       editing: this._editing,
       tokens: this._tokens,
       presence: this._presence,
+      ...(this._geometryPending ? { geometryPending: true } : {}),
     };
     // Between polls, transfer ownership instead of copying every dirty entry.
     // A provider getter/iterator may flush during poll while its producer still
@@ -356,10 +378,12 @@ export class DirtyTracker {
     if (exclusive) {
       this._nodes = new Set();
       this._nodeTouches = new Map();
+      this._hierarchyOnly = new Set();
       this._transformPositionOnly = new Map();
     } else {
       this._nodes.clear();
       this._nodeTouches.clear();
+      this._hierarchyOnly.clear();
       this._transformPositionOnly.clear();
     }
     this._fullUpdateNodes.clear();
@@ -370,6 +394,7 @@ export class DirtyTracker {
     this._editing = false;
     this._tokens = false;
     this._presence = false;
+    this._geometryPending = false;
     return flags;
   }
 
@@ -391,11 +416,18 @@ export class DirtyTracker {
       this._cursor ||
       this._editing ||
       this._tokens ||
-      this._presence
+      this._presence ||
+      this._geometryPending
     );
   }
 
+  /** Resume derived work without claiming that a scene node was replaced. */
+  markGeometryPending(): void {
+    this._geometryPending = true;
+  }
+
   markNode(id: string): void {
+    this._hierarchyOnly.delete(id);
     this._nodes.add(id);
     this._fullUpdateNodes.add(id);
     this._nodeTouches.delete(id);

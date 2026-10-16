@@ -1,7 +1,11 @@
-import { buildTextDocFragment } from '@repo/engine/nodes';
+import { buildTextDocFragment, type NodeComponents } from '@repo/engine/nodes';
 import { describe, expect, it, vi } from 'vitest';
 import { createWorkspaceCollaboration } from '@/features/editor/core/workspace/collaboration/workspaceCollaboration';
-import type { CollaborationServerFrame } from '@repo/api-contracts';
+import {
+  MAX_COLLABORATION_PREVIEW_ENTRIES,
+  MAX_COLLABORATION_SELECTED_NODES,
+  type CollaborationServerFrame,
+} from '@repo/api-contracts';
 
 const snapshot = (clock = 1): CollaborationServerFrame => ({
   kind: 'collaboration',
@@ -754,4 +758,135 @@ describe('global authored body routing', () => {
     expect(doc.remoteCollaborators('page-1')).toEqual([]);
     doc.dispose();
   });
+});
+
+it('retains the admitted queued preview without encoding an over-budget terminal gesture', () => {
+  const doc = createWorkspaceCollaboration('budget-regression');
+  const view = doc.getView('main');
+  view.publishLocalViewState({
+    pageId: 'page',
+    cursor: { x: 1, y: 2 },
+    selectedNodeIds: ['node0'],
+  });
+  view.setLocalPresence({
+    gestureId: 'A',
+    kind: 'drag',
+    nodeIds: ['node0'],
+    overrides: new Map([
+      [
+        'node0',
+        { transform: { x: 1, y: 2, width: 20, height: 10, rotation: 0 } },
+      ],
+    ]),
+  });
+  const end = view.beginAuthoredCommit('A');
+  doc.captureQueuedUpdate('pending-A');
+  try {
+    const admitted = doc.getLocalState().views[0]!.gesture;
+    let bodyReads = 0;
+    const overrides = new Map<string, Partial<NodeComponents>>();
+    for (let index = 0; index <= MAX_COLLABORATION_PREVIEW_ENTRIES; index++)
+      overrides.set('node' + index, {
+        get transform() {
+          bodyReads++;
+          return { x: index, y: 2, width: 20, height: 10, rotation: 0 };
+        },
+      });
+    view.setLocalPresence({
+      gestureId: 'A',
+      kind: 'drag',
+      nodeIds: [...overrides.keys()],
+      overrides,
+    });
+    expect(doc.getLocalState().views[0]!.gesture).toEqual(admitted);
+    view.setLocalPresence(null);
+    expect(doc.getLocalState().views[0]!.gesture).toEqual(admitted);
+    expect(bodyReads).toBe(0);
+  } finally {
+    end();
+    doc.dispose();
+  }
+});
+
+it('skips only unqueued preview bodies when the selection header exceeds its protocol limit', () => {
+  const doc = createWorkspaceCollaboration('header-budget');
+  const view = doc.getView('main');
+  let bodyReads = 0;
+  const presence = (gestureId: string, x: number) => ({
+    gestureId,
+    kind: 'drag' as const,
+    nodeIds: ['node0'],
+    overrides: new Map([
+      [
+        'node0',
+        {
+          get transform() {
+            bodyReads++;
+            return { x, y: 2, width: 20, height: 10, rotation: 0 };
+          },
+        },
+      ],
+    ]),
+  });
+  view.publishLocalViewState({
+    pageId: 'page',
+    cursor: { x: 1, y: 2 },
+    selectedNodeIds: Array.from(
+      { length: MAX_COLLABORATION_SELECTED_NODES },
+      (_, i) => 'node' + i,
+    ),
+  });
+  view.setLocalPresence(presence('A', 1));
+  expect(
+    doc.getLocalState().views[0]?.gesture?.overrides.node0?.transform,
+  ).toMatchObject({ x: 1 });
+  expect(bodyReads).toBeGreaterThan(0);
+  const end = view.beginAuthoredCommit('A');
+  doc.captureQueuedUpdate('pending-A');
+  try {
+    view.publishLocalViewState({
+      pageId: 'page',
+      cursor: { x: 1, y: 2 },
+      selectedNodeIds: Array.from(
+        { length: MAX_COLLABORATION_SELECTED_NODES + 1 },
+        (_, i) => 'node' + i,
+      ),
+    });
+    view.setLocalPresence(presence('A', 2));
+    bodyReads = 0;
+    expect(
+      doc.getLocalState().views[0]?.gesture?.overrides.node0?.transform,
+    ).toMatchObject({ x: 2 });
+    expect(bodyReads).toBeGreaterThan(0);
+    view.setLocalPresence(presence('B', 3));
+    bodyReads = 0;
+    expect(doc.getLocalState().views).toEqual([
+      {
+        viewId: 'main',
+        pageId: 'page',
+        cursor: null,
+        selectedNodeIds: [],
+        activity: 'idle',
+        pendingGestures: [
+          {
+            pageId: 'page',
+            gesture: {
+              id: 'A',
+              seq: 1,
+              kind: 'drag',
+              overrides: {
+                node0: {
+                  transform: { x: 1, y: 2, width: 20, height: 10, rotation: 0 },
+                },
+              },
+            },
+          },
+        ],
+      },
+    ]);
+    expect(bodyReads).toBe(0);
+  } finally {
+    end();
+    doc.dispose();
+  }
 });

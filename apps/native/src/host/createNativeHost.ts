@@ -1,3 +1,4 @@
+import emptyCursorSvg from './emptyCursor.svg?raw';
 import { publicApplicationOrigin } from './publicApplicationOrigin';
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -300,7 +301,7 @@ export function createNativeHost(
         // the pointer after it leaves the canvas.
         const svg =
           cursor === 'none'
-            ? '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"></svg>'
+            ? emptyCursorSvg
             : custom
               ? decodeURIComponent(custom[1]!)
               : null;

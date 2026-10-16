@@ -9,8 +9,7 @@
 
 import * as Y from 'yjs';
 import { createCacheScope } from '@repo/shared';
-import { SYS_INDEX } from './keys';
-import type { BaseNode } from '../nodes/types';
+import { SYS_ID, SYS_TYPE, SYS_INDEX, SYS_PARENT_ID } from './keys';
 import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import type { NodeIndex } from './NodeIndex';
 
@@ -108,22 +107,22 @@ export class BatchSiblingAllocator {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly nodeIndex: NodeIndex;
   declare private readonly canReadPublishedIndex: () => boolean;
-  private readonly readLiveNodes: () => ReadonlyMap<string, BaseNode>;
+  private readonly readLiveParents: () => ReadonlyMap<string, string | null>;
 
   /** Depth counter for addNode/moveNode calls that entered while a Yjs
    *  transaction was already active (i.e. nested inside a `batchUpdate`,
-   *  `atomic`, or any other outer transact). When > 0, the shadow
-   *  index may be stale relative to prior writes in the same batch, so
-   *  `computeIndexAt` must scan live `yNodes` instead. Cleared by the same
+   *  `atomic`, or any other outer transact). When > 0, allocations must
+   *  account for prior unpublished writes instead of reading an unchanged
+   *  shadow. Cleared by the same
    *  helper that increments it (`runNested`). */
   private nestedTxDepth = 0;
 
   private readonly cacheScope = createCacheScope();
 
-  /** One live scan seeds ALL parent groups on first use in a transaction.
-   *  Seeding each parent separately makes a nested import quadratic even when
-   *  every parent has only a handful of children. Mutators maintain the groups
-   *  incrementally; only an explicit reorder needs its own group refreshed.
+  /** Pure additions seed affected groups from the published parent index.
+   *  Other batches use one live scan for ALL groups: a per-parent live scan
+   *  makes nested imports quadratic. Mutators maintain those groups; raw
+   *  index writes refresh their own group, and unknown hierarchy writes reseed.
    *  Owner: this allocator; valid for one Yjs transaction. Each bucket retains
    *  at most 2 * live siblings + 64 entries. Observer clear and terminal
    *  dispose reset its array and membership index together. */
@@ -132,20 +131,33 @@ export class BatchSiblingAllocator {
     string | null,
     SiblingBucket
   >();
-  private readonly reorderedParents = this.cacheScope.set<string>();
+  private readonly reorderedParents = this.cacheScope.set<string | null>();
+  private readonly siblingParents = this.cacheScope.map<
+    string,
+    string | null
+  >();
+  private readonly liveCursor = this.cacheScope.slot<{
+    client: number;
+    clock: number;
+  } | null>(null);
+  private readonly deletionCursors = this.cacheScope.map<number, number>();
+  // An exclusive additive batch can seed only the parents it actually touches.
+  // Root-key accounting plus an empty delete set proves old headers stayed unchanged.
+  private readonly additive = this.cacheScope.slot(false);
+  private readonly addedIds = this.cacheScope.set<string>();
 
   constructor(
     ydoc: Y.Doc,
     yNodes: Y.Map<Y.Map<unknown>>,
     nodeIndex: NodeIndex,
     canReadPublishedIndex: () => boolean,
-    readLiveNodes: () => ReadonlyMap<string, BaseNode>,
+    readLiveParents: () => ReadonlyMap<string, string | null>,
   ) {
     this.canReadPublishedIndex = canReadPublishedIndex;
     this.ydoc = ydoc;
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
-    this.readLiveNodes = readLiveNodes;
+    this.readLiveParents = readLiveParents;
     // The one owner scope clears every bucket's nested index before releasing
     // the parent map. No cache registrations accumulate per transaction.
     this.cacheScope.own(() => {
@@ -171,7 +183,34 @@ export class BatchSiblingAllocator {
     }
   }
 
-  computeIndexAt(parentId: string | null, index: number | undefined): string {
+  computeIndexAt(
+    parentId: string | null,
+    index: number | undefined,
+    addedNodeId?: string,
+  ): string {
+    if (this.isLive() && this.additive.current && !this.hasOnlyAdditions())
+      this.clear();
+    if (
+      this.isLive() &&
+      !this.additive.current &&
+      this.hasUnrecordedStructure()
+    )
+      this.clear();
+    const publishedOrder =
+      this.nestedTxDepth > 0 &&
+      !this.isLive() &&
+      this.canUsePublishedSiblingOrder(parentId);
+    if (
+      publishedOrder &&
+      addedNodeId !== undefined &&
+      !this.yNodes.has(addedNodeId) &&
+      this.ydoc._transaction!.changed.size === 0 &&
+      this.ydoc._transaction!.deleteSet.clients.size === 0
+    ) {
+      this.clear();
+      this.batchSiblingsTx.current = this.ydoc._transaction;
+      this.additive.current = true;
+    }
     // Published siblings also remain authoritative inside an exclusive batch
     // whose preceding writes have not changed any node metadata. Avoid seeding
     // and maintaining all sibling buckets for transform-then-wrap operations.
@@ -180,10 +219,7 @@ export class BatchSiblingAllocator {
     // directly so consecutive moves to the same parent don't collide on
     // `sys:index` (the canonical case: `wrapInContainer` moving N pre-
     // sorted ids into a freshly added wrapper).
-    if (
-      this.nestedTxDepth === 0 ||
-      (!this.isLive() && this.canUsePublishedSiblingOrder(parentId))
-    ) {
+    if (this.nestedTxDepth === 0 || (!this.isLive() && publishedOrder)) {
       const siblings = this.nodeIndex.sortedChildIdsOf(parentId);
       if (
         siblings.length === 0 ||
@@ -219,15 +255,36 @@ export class BatchSiblingAllocator {
 
   /** No cached admission: raw writes and queued publications must be checked
    * again at each allocation before consulting the published parent index. */
-  private canUsePublishedSiblingOrder(parentId: string | null): boolean {
+  private exclusiveTransaction(): Y.Transaction | null {
     const tx = this.ydoc._transaction;
-    if (
-      !tx ||
-      !this.canReadPublishedIndex() ||
-      this.ydoc._transactionCleanups.length !== 1 ||
-      this.ydoc._transactionCleanups[0] !== tx
-    )
-      return false;
+    return tx &&
+      this.canReadPublishedIndex() &&
+      this.ydoc._transactionCleanups.length === 1 &&
+      this.ydoc._transactionCleanups[0] === tx
+      ? tx
+      : null;
+  }
+
+  // Yjs omits new nested types from `changed`; overwriting their existing
+  // headers still creates a delete-set entry. Both gates are required, as is
+  // checking a record before admitting its root key to the additive cohort.
+  private hasOnlyAdditions(nextId?: string): boolean {
+    const tx = this.exclusiveTransaction();
+    if (!tx || tx.deleteSet.clients.size !== 0) return false;
+    const count = this.addedIds.size + (nextId === undefined ? 0 : 1);
+    const changes: ReadonlyMap<object, ReadonlySet<string | null>> = tx.changed;
+    const keys = changes.get(this.yNodes);
+    return (
+      changes.size === (count === 0 ? 0 : 1) &&
+      (keys?.size ?? 0) === count &&
+      (nextId === undefined ||
+        (!this.addedIds.has(nextId) && keys?.has(nextId) === true))
+    );
+  }
+
+  private canUsePublishedSiblingOrder(parentId: string | null): boolean {
+    const tx = this.exclusiveTransaction();
+    if (!tx) return false;
     const changes: ReadonlyMap<object, ReadonlySet<string | null>> = tx.changed;
     if (changes.has(this.yNodes)) return false;
     for (const keys of changes.values()) {
@@ -239,28 +296,138 @@ export class BatchSiblingAllocator {
     return this.nodeIndex.canReuseSiblingOrderForAllocation(parentId);
   }
 
+  /** Consume only writes since the last live-cache checkpoint. The Yjs changed
+   * key sets cannot detect a second write to the same header. Local clocks and
+   * append-only delete ranges can, without rescanning previous node writes.
+   * Remote apply changes other client frontiers, so it conservatively declines. */
+  private hasUnrecordedStructure(recorded?: Y.Map<unknown>): boolean {
+    const cursor = this.liveCursor.current;
+    const tx = this.ydoc._transaction!;
+    if (!cursor || !tx.local || cursor.client !== this.ydoc.clientID)
+      return true;
+    const unrecorded = (struct: Y.AbstractStruct): boolean => {
+      if (!(struct instanceof Y.Item)) return false;
+      const root = struct.parent === this.yNodes;
+      if (!root && !(struct.parent instanceof Y.Map)) return false;
+      const owner = root
+        ? struct
+        : struct.parent instanceof Y.Map
+          ? struct.parent._item
+          : null;
+      if (!owner || owner.parent !== this.yNodes) return false;
+      const id = owner.parentSub!;
+      const key = struct.parentSub;
+      if (
+        !root &&
+        key !== SYS_ID &&
+        key !== SYS_TYPE &&
+        key !== SYS_PARENT_ID &&
+        key !== SYS_INDEX
+      )
+        return false;
+      if (
+        recorded &&
+        owner === recorded._item &&
+        ((owner.id.client === cursor.client &&
+          owner.id.clock >= cursor.clock) ||
+          (!root && (key === SYS_PARENT_ID || key === SYS_INDEX)))
+      )
+        return false;
+      // A native removal drops membership before deleting. Its descendants
+      // must also have been dropped; otherwise parent projection may change.
+      if (
+        !this.yNodes.has(id) &&
+        !this.siblingParents.has(id) &&
+        !this.batchSiblingsCache.get(id)?.size
+      )
+        return false;
+      if (
+        !root &&
+        key === SYS_INDEX &&
+        this.siblingParents.has(id) &&
+        typeof this.yNodes.get(id)?.get(SYS_INDEX) === 'string'
+      ) {
+        this.reorderedParents.add(this.siblingParents.get(id)!);
+        return false;
+      }
+      return true;
+    };
+    const inspect = (client: number, start: number, end: number): boolean => {
+      const structs = this.ydoc.store.clients.get(client);
+      if (!structs?.length || start >= end) return false;
+      const frontier = structs.at(-1)!.id.clock + structs.at(-1)!.length;
+      if (start >= frontier) return false;
+      for (let i = Y.findIndexSS(structs, start); i < structs.length; i++) {
+        const struct = structs[i]!;
+        if (struct.id.clock >= end) break;
+        if (unrecorded(struct)) return true;
+      }
+      return false;
+    };
+    const frontier = Y.getState(this.ydoc.store, cursor.client);
+    if (
+      frontier < cursor.clock ||
+      inspect(cursor.client, cursor.clock, frontier)
+    )
+      return true;
+    for (const [client, ranges] of tx.deleteSet.clients) {
+      const seen = this.deletionCursors.get(client) ?? 0;
+      if (seen > ranges.length) return true;
+      for (let i = seen; i < ranges.length; i++) {
+        const range = ranges[i]!;
+        if (inspect(client, range.clock, range.clock + range.len)) return true;
+      }
+    }
+    this.checkpointLiveWrites();
+    return false;
+  }
+
+  private checkpointLiveWrites(): void {
+    this.liveCursor.current = {
+      client: this.ydoc.clientID,
+      clock: Y.getState(this.ydoc.store, this.ydoc.clientID),
+    };
+    this.deletionCursors.clear();
+    for (const [client, ranges] of this.ydoc._transaction!.deleteSet.clients)
+      this.deletionCursors.set(client, ranges.length);
+  }
+
   /** Sorted siblings reflecting prior writes in this same transaction. */
   private batchSiblingsOf(parentId: string | null): SiblingBucket {
     if (this.batchSiblingsTx.current !== this.ydoc._transaction) {
       this.cacheScope.clear();
       this.batchSiblingsTx.current = this.ydoc._transaction;
-      for (const [id, node] of this.readLiveNodes()) {
-        const parent = node.parentId;
+      for (const [id, parent] of this.readLiveParents()) {
         let siblings = this.batchSiblingsCache.get(parent);
         if (!siblings) {
           siblings = new SiblingBucket();
           this.batchSiblingsCache.set(parent, siblings);
         }
         siblings.append(id, this.yNodes.get(id)!.get(SYS_INDEX) as string);
+        this.siblingParents.set(id, parent);
       }
       for (const siblings of this.batchSiblingsCache.values()) siblings.sort();
+      this.checkpointLiveWrites();
     }
     let list = this.batchSiblingsCache.get(parentId);
     if (!list) {
+      if (
+        this.additive.current &&
+        !this.nodeIndex.canReuseSiblingOrderForAllocation(parentId)
+      ) {
+        this.clear();
+        return this.batchSiblingsOf(parentId);
+      }
       list = new SiblingBucket();
       this.batchSiblingsCache.set(parentId, list);
+      if (this.additive.current) {
+        for (const id of this.nodeIndex.sortedChildIdsOf(parentId)) {
+          list.append(id, this.yNodes.get(id)!.get(SYS_INDEX) as string);
+          this.siblingParents.set(id, parentId);
+        }
+      }
     }
-    if (parentId !== null && this.reorderedParents.delete(parentId)) {
+    if (this.reorderedParents.delete(parentId)) {
       list.sort((id) => this.yNodes.get(id)!.get(SYS_INDEX) as string);
     }
     return list;
@@ -281,14 +448,43 @@ export class BatchSiblingAllocator {
    *  sibling cache (sorted insert; appends — the bulk-import case — hit the
    *  O(1) push fast path). Also establishes groups for parents created after
    *  the initial scan. Invalidated reorders are re-read on next allocation. */
-  record(parentId: string | null, id: string, sysIndex: string): void {
+  record(
+    parentId: string | null,
+    id: string,
+    sysIndex: string,
+    node: Y.Map<unknown>,
+  ): void {
     if (!this.isLive()) return;
+    if (
+      this.yNodes.get(id) !== node ||
+      node.get(SYS_ID) !== id ||
+      typeof node.get(SYS_TYPE) !== 'string' ||
+      node.get(SYS_PARENT_ID) !== parentId ||
+      node.get(SYS_INDEX) !== sysIndex ||
+      (!this.additive.current && this.hasUnrecordedStructure(node))
+    ) {
+      this.clear();
+      return;
+    }
+    if (this.additive.current) {
+      if (!this.hasOnlyAdditions(id)) {
+        this.clear();
+        return;
+      }
+      this.addedIds.add(id);
+    }
     let list = this.batchSiblingsCache.get(parentId);
     if (!list) {
       list = new SiblingBucket();
       this.batchSiblingsCache.set(parentId, list);
     }
-    if (parentId !== null && this.reorderedParents.has(parentId)) {
+    if (this.siblingParents.has(id)) {
+      const previousParent = this.siblingParents.get(id)!;
+      if (previousParent !== parentId)
+        this.batchSiblingsCache.get(previousParent)?.drop(id);
+    }
+    this.siblingParents.set(id, parentId);
+    if (this.reorderedParents.has(parentId)) {
       list.append(id, sysIndex);
     } else {
       list.insert(id, sysIndex);
@@ -298,7 +494,11 @@ export class BatchSiblingAllocator {
   /** Drop also checks destination membership: a raw Yjs parent write may
    * have left a stale entry there within this transaction. */
   drop(parentId: string | null, id: string): void {
-    if (this.isLive()) this.batchSiblingsCache.get(parentId)?.drop(id);
+    if (this.isLive()) {
+      this.batchSiblingsCache.get(parentId)?.drop(id);
+      if (this.siblingParents.get(id) === parentId)
+        this.siblingParents.delete(id);
+    }
   }
 
   /** A reorder rewrites the parent's sys:index chain. Keep membership, but

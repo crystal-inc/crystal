@@ -12,6 +12,10 @@ import { installJsdomStubs } from '../env/jsdomSetup';
 import { createFrameQueue } from '../env/frameQueue';
 import { resetModuleGlobals } from '../env/resetGlobals';
 import { createRecordingHost, type HostCounts } from '../host/recordingHost';
+import {
+  createLocalSceneWorkRecorder,
+  type LocalSceneWorkRecorder,
+} from '@repo/engine/scene';
 
 export interface BootedEditor {
   /** The document every gesture commits into. */
@@ -20,6 +24,8 @@ export interface BootedEditor {
   canvas: HTMLCanvasElement;
   /** Live counters — the same object across the whole run; never replaced. */
   counts: HostCounts;
+  /** Owner-keyed source counters include input, async commit and scheduled frames. */
+  sourceWork: LocalSceneWorkRecorder | null;
   /** Run exactly `n` animation frames. Returns how many callbacks ran. */
   flushFrames(n?: number): number;
   /** Callbacks queued but not yet run — 0 means the loop has gone back to sleep. */
@@ -124,12 +130,15 @@ export async function bootEditor(opts: {
     throw error;
   }
 
+  const source = engine.getLocalScene();
+  const sourceWork = source ? createLocalSceneWorkRecorder(source) : null;
   let destroyed = false;
 
   return {
     doc,
     canvas: surface.canvas,
     counts,
+    sourceWork,
     flushFrames: (n = 1) => frameQueue.flushFrames(n),
     pending: () => frameQueue.pending(),
     selectionCount: () => state.getSelection().targets.size,
@@ -138,10 +147,14 @@ export async function bootEditor(opts: {
       state.setActiveTool(tool);
       if (subTool !== undefined) state.setActiveSubTool(tool, subTool);
     },
-    resetCounters: reset,
+    resetCounters: () => {
+      reset();
+      sourceWork?.reset();
+    },
     async destroy(): Promise<void> {
       if (destroyed) return;
       destroyed = true;
+      sourceWork?.dispose();
       sessionScope.abort();
       releaseSession();
       engine.destroy();

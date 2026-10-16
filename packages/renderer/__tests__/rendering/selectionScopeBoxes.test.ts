@@ -20,7 +20,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import * as Y from 'yjs';
+import { SceneGraph } from '@repo/engine/scene';
+import { createStandaloneSceneGraph, withAncestorAffineScope } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import {
   WorldTransformCache,
@@ -125,6 +127,76 @@ function boxesWithOverrides(
 }
 
 describe('selectionScopeBoxes', () => {
+  it('honors an enclosing custom affine calculation and restores ordinary reads afterward', () => {
+    const graph = createStandaloneSceneGraph();
+    try {
+      addFrame(graph, 'parent', { x: 30, y: 50, width: 400, height: 300 });
+      addRect(graph, 'a', { x: 10, y: 20, width: 30, height: 30 }, 'parent');
+      addRect(graph, 'b', { x: 80, y: 60, width: 40, height: 20 }, 'parent');
+      const custom = withAncestorAffineScope(
+        (transform) => ({ ...transformAffine(transform), tx: 999 }),
+        () => boxes(graph, ['a', 'b']),
+      );
+      expect(custom[0]!.box).toMatchObject({ x: 1009, y: 70 });
+      expect(boxes(graph, ['a', 'b'])[0]!.box).toMatchObject({ x: 40, y: 70 });
+    } finally {
+      graph.destroy();
+    }
+  });
+
+  it('shares native ancestry when measuring a large selection and refreshes after an ancestor moves', () => {
+    const doc = new Y.Doc();
+    const graph = new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), {});
+    const ids: string[] = [];
+    graph.batchUpdate(() => {
+      let parentId: string | null = null;
+      for (let depth = 0; depth < 32; depth++) {
+        const frame = createNode('frame', {
+          transform: { x: depth, y: depth % 3, width: 200, height: 300, rotation: depth % 7 },
+        });
+        frame.id = `ancestor-${depth}`;
+        graph.addNode(frame, parentId);
+        parentId = frame.id;
+      }
+      for (let index = 0; index < 200; index++) {
+        const node = createNode('rect', {
+          transform: { x: index * 20, y: index % 7, width: 12, height: 20, rotation: index % 11 },
+        });
+        node.id = `child-${index}`;
+        graph.addNode(node, parentId);
+        ids.push(node.id);
+      }
+    });
+    const transaction = Object.getOwnPropertyDescriptor(doc, '_transaction')!;
+    let reads = 0;
+    Object.defineProperty(doc, '_transaction', {
+      configurable: true,
+      get: () => {
+        reads++;
+        return transaction.value;
+      },
+    });
+    try {
+      const first = boxes(graph, ids);
+      expect(first).toHaveLength(1);
+      expect(first[0]!.scope.members.map((member) => member.id)).toEqual(ids);
+      expect(Object.values(first[0]!.box).every(Number.isFinite)).toBe(true);
+      expect(reads).toBeLessThan(ids.length * 24);
+      Object.defineProperty(doc, '_transaction', transaction);
+      const ancestor = graph.getNode('ancestor-0')!;
+      graph.updateComponent(ancestor.id, 'transform', {
+        x: ancestor.components.transform.x + 100,
+      });
+      const second = boxes(graph, ids);
+      expect(second[0]!.box.x).toBeCloseTo(first[0]!.box.x + 100, 8);
+      expect(second[0]!.box.y).toBeCloseTo(first[0]!.box.y, 8);
+    } finally {
+      Object.defineProperty(doc, '_transaction', transaction);
+      graph.destroy();
+      doc.destroy();
+    }
+  });
+
   it('gives an empty selection no boxes', () => {
     expect(boxes(createStandaloneSceneGraph(), [])).toEqual([]);
   });

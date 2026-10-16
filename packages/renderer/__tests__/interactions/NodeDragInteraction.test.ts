@@ -1634,7 +1634,7 @@ describe('NodeDragInteraction — alt-duplicate', () => {
     expect([...localScene.ghostIds()]).toHaveLength(1);
     await drag.onPointerUp(pup());
 
-    expect(graph.getAllNodes()).toEqual(before);
+    expect(new Map(graph.getAllNodes())).toEqual(before);
     expect(selectedIds).toEqual(new Set(['r1']));
     expect([...localScene.ghostIds()]).toHaveLength(0);
     expect(localScene.isEmpty()).toBe(true);

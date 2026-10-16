@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { createNode } from '../../src/nodes/factory';
-import { SYS_INDEX, SYS_PARENT_ID } from '../../src/scene/keys';
+import { SYS_INDEX, SYS_PARENT_ID, SYS_TYPE } from '../../src/scene/keys';
 
 const origin = Symbol('local');
 function peer(update?: Uint8Array) {
@@ -17,6 +17,97 @@ function frame(id: string) {
 }
 
 describe('collaborative hierarchy', () => {
+  it('appends a subtree and changes existing payload without scanning unrelated canonical roots', () => {
+    const current = peer();
+    const actor = peer();
+    try {
+      current.graph.batchUpdate(() => {
+        current.graph.addNode(frame('anchor'));
+        for (let i = 0; i < 500; i++)
+          current.graph.addNode({
+            ...createNode('rect'),
+            id: `unrelated-${i}`,
+          });
+      });
+      current.graph.getRootIds();
+      current.graph.getChildIds('anchor');
+      Y.applyUpdate(actor.doc, Y.encodeStateAsUpdate(current.doc));
+      const vector = Y.encodeStateVector(actor.doc);
+      actor.graph.batchUpdate(() => {
+        actor.graph.updateComponent('anchor', 'transform', { height: 400 });
+        actor.graph.addNode(frame('section'), 'anchor');
+        actor.graph.addNode(
+          { ...createNode('rect'), id: 'content' },
+          'section',
+        );
+      });
+      const update = Y.encodeStateAsUpdate(actor.doc, vector);
+      const reads = vi.spyOn(current.nodes, 'get');
+      Y.applyUpdate(current.doc, update);
+      expect(
+        reads.mock.calls.length,
+        'an appended subtree must not re-read unrelated parent links',
+      ).toBeLessThan(100);
+      reads.mockRestore();
+      const hydrated = peer(Y.encodeStateAsUpdate(current.doc));
+      try {
+        const shape = (graph: SceneGraph) =>
+          [...graph.getAllNodes()]
+            .map(([id, node]) => ({
+              id,
+              parentId: node.parentId,
+              transform: node.components.transform,
+            }))
+            .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        expect(shape(current.graph)).toEqual(shape(hydrated.graph));
+        expect(current.graph.getRootIds()).toEqual(hydrated.graph.getRootIds());
+        expect(current.graph.getChildIds('anchor')).toEqual(['section']);
+        expect(current.graph.getAncestors('content').map((n) => n.id)).toEqual([
+          'section',
+          'anchor',
+        ]);
+      } finally {
+        hydrated.graph.destroy();
+        hydrated.doc.destroy();
+      }
+    } finally {
+      current.graph.destroy();
+      current.doc.destroy();
+      actor.graph.destroy();
+      actor.doc.destroy();
+    }
+  });
+
+  it('projects a new cycle and a child of an undecodable new parent without changing canonical intent', () => {
+    const current = peer();
+    try {
+      current.graph.batchUpdate(() => {
+        current.graph.addNode(frame('a'));
+        current.graph.addNode(frame('b'));
+        current.nodes.get('a')!.set(SYS_PARENT_ID, 'b');
+        current.nodes.get('b')!.set(SYS_PARENT_ID, 'a');
+        current.graph.addNode(frame('broken'));
+        current.nodes.get('broken')!.delete(SYS_TYPE);
+        current.graph.addNode(frame('child'), 'broken');
+        current.graph.addNode(frame('waiting'), 'late');
+      });
+      expect(current.nodes.get('a')!.get(SYS_PARENT_ID)).toBe('b');
+      expect(current.nodes.get('b')!.get(SYS_PARENT_ID)).toBe('a');
+      expect(current.graph.getNode('a')!.parentId).toBeNull();
+      expect(current.graph.getNode('b')!.parentId).toBe('a');
+      expect(current.graph.getNode('broken')).toBeUndefined();
+      expect(current.graph.getNode('child')!.parentId).toBeNull();
+      // A real late arrival still reprojects old orphan links.
+      expect(current.graph.getNode('waiting')!.parentId).toBeNull();
+      current.graph.addNode(frame('late'));
+      expect(current.graph.getNode('waiting')!.parentId).toBe('late');
+      expect(current.graph.getNode('child')!.parentId).toBeNull();
+    } finally {
+      current.graph.destroy();
+      current.doc.destroy();
+    }
+  });
+
   it('projects concurrent opposite moves to the same rooted tree without repairing the CRDT', () => {
     const left = peer();
     left.graph.addNode({ ...createNode('frame'), id: 'a' });

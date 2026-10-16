@@ -14,6 +14,7 @@ import type {
   AppearanceComponent,
   ArrowheadComponent,
   BaseNode,
+  SceneNodeSnapshot,
   ComponentPropertyDef,
   ComponentPropertyDefsComponent,
   ComponentPropertiesComponent,
@@ -107,12 +108,34 @@ import {
   componentPrefixOf,
 } from './keys';
 import { IS_DEV } from '../utils/env';
+import {
+  createDecodedAppearance,
+  createDecodedEmptyStrokes,
+} from '../nodes/ownedLayoutInputs';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { decodeCanonicalTransformBasis } from './transformBasisSchema';
 import { decodeStrokeWeight } from './strokeWeightSchema';
 import { SceneSchemaError } from './errors';
 import { decodeCornerRadius } from './cornerRadiusSchema';
+import {
+  captureSceneReadComponents,
+  isPublishedNodeSnapshot,
+  publishNodeSnapshot,
+  snapshotLayoutValue,
+} from './nodeSnapshot';
+
+/** Public decoder callers may supply a mutable draft as the previous value.
+ * Native shadows already own their unchanged geometry and retain its identity. */
+function publishRebuiltShadow(
+  node: BaseNode,
+  previous?: SceneNodeSnapshot,
+): SceneNodeSnapshot {
+  if (previous && !isPublishedNodeSnapshot(previous)) {
+    node.components = captureSceneReadComponents(node.components);
+  }
+  return publishNodeSnapshot(node);
+}
 
 // These slots decode nested Y types into POJOs. The text document itself is
 // retained by reference, so editing its children requires no shadow rebuild.
@@ -151,9 +174,9 @@ function changedWithin(
  */
 export function rebuildTransactionShadow(
   yNode: Y.Map<unknown>,
-  prev: BaseNode | undefined,
+  prev: SceneNodeSnapshot | undefined,
   transaction: Y.Transaction,
-): BaseNode | null {
+): SceneNodeSnapshot | null {
   if (!prev) return rebuildShadow(yNode);
   const changes: ReadonlyMap<
     object,
@@ -176,9 +199,12 @@ export function rebuildTransactionShadow(
     if (value instanceof Y.AbstractType && changedWithin(value, transaction))
       touched.add(component);
   }
-  return !keys?.size && touched.size === 0
-    ? prev
-    : rebuildShadow(yNode, prev, touched);
+  if (!keys?.size && touched.size === 0) {
+    return isPublishedNodeSnapshot(prev)
+      ? prev
+      : publishRebuiltShadow({ ...prev }, prev);
+  }
+  return rebuildShadow(yNode, prev, touched);
 }
 
 /**
@@ -190,9 +216,18 @@ export function rebuildTransactionShadow(
  */
 export function rebuildShadow(
   yNode: Y.Map<unknown>,
-  prev?: BaseNode,
+  prev?: SceneNodeSnapshot,
   touched?: ReadonlySet<keyof NodeComponents>,
-): BaseNode | null {
+): SceneNodeSnapshot | null {
+  return rebuildObserverShadow(yNode, prev, touched);
+}
+
+/** Same decoder/read sequence, accepting a private scalar component prefix. */
+export function rebuildObserverShadow(
+  yNode: Y.Map<unknown>,
+  prev?: SceneNodeSnapshot,
+  touched?: keyof NodeComponents | symbol | ReadonlySet<keyof NodeComponents>,
+): SceneNodeSnapshot | null {
   const id = yNode.get(SYS_ID);
   const type = yNode.get(SYS_TYPE);
   if (typeof id !== 'string' || typeof type !== 'string') {
@@ -211,8 +246,12 @@ export function rebuildShadow(
 
   const prefixes = touched ?? new Set<keyof NodeComponents>(COMPONENT_PREFIXES);
 
-  for (const prefix of prefixes) {
-    assignComponent(components, yNode, prefix);
+  if (typeof prefixes === 'string') {
+    assignComponent(components, yNode, prefixes);
+  } else if (typeof prefixes !== 'symbol') {
+    for (const prefix of prefixes) {
+      assignComponent(components, yNode, prefix);
+    }
   }
 
   // Required components must always be present on a final POJO even if we
@@ -228,7 +267,7 @@ export function rebuildShadow(
     components: components as NodeComponents,
   };
 
-  return node;
+  return publishRebuiltShadow(node, prev);
 }
 
 /** Rebuild a shadow whose exact canonical changes are only transform:x/y.
@@ -239,19 +278,22 @@ export function rebuildShadow(
  */
 export function rebuildPositionShadow(
   yNode: Y.Map<unknown>,
-  previous: BaseNode,
-): BaseNode {
-  return {
-    ...previous,
-    components: {
-      ...previous.components,
-      transform: {
-        ...previous.components.transform,
-        x: yNode.get(TRANSFORM_X) as number,
-        y: yNode.get(TRANSFORM_Y) as number,
+  previous: SceneNodeSnapshot,
+): SceneNodeSnapshot {
+  return publishRebuiltShadow(
+    {
+      ...previous,
+      components: {
+        ...previous.components,
+        transform: {
+          ...previous.components.transform,
+          x: yNode.get(TRANSFORM_X) as number,
+          y: yNode.get(TRANSFORM_Y) as number,
+        },
       },
     },
-  };
+    previous,
+  );
 }
 
 /** Decode the same canonical geometry for full nodes and placement reads. */
@@ -272,7 +314,7 @@ function readTransformComponent(yNode: Y.Map<unknown>): TransformComponent {
     ...(basis.skew === 0 ? {} : { skew: basis.skew }),
     ...(flipH ? { flipHorizontal: true } : {}),
   };
-  return transform;
+  return Object.freeze(transform);
 }
 
 /** Authoritative transaction placement; intentionally does not inspect paint
@@ -302,14 +344,12 @@ function assignComponent(
       components.transform = readTransformComponent(yNode);
       return;
     case 'appearance':
-      components.appearance = {
-        opacity: yNode.get(APPEARANCE_OPACITY) as number,
-        visible: yNode.get(APPEARANCE_VISIBLE) as boolean,
-        locked: yNode.get(APPEARANCE_LOCKED) as boolean,
-        blendMode: yNode.get(
-          APPEARANCE_BLEND_MODE,
-        ) as AppearanceComponent['blendMode'],
-      };
+      components.appearance = createDecodedAppearance(
+        yNode.get(APPEARANCE_OPACITY) as number,
+        yNode.get(APPEARANCE_VISIBLE) as boolean,
+        yNode.get(APPEARANCE_LOCKED) as boolean,
+        yNode.get(APPEARANCE_BLEND_MODE) as AppearanceComponent['blendMode'],
+      );
       return;
     case 'cornerRadius':
       if (yNode.has(CORNER_RADIUS)) {
@@ -337,7 +377,9 @@ function assignComponent(
           | undefined;
         components.children = {
           clipContent,
-          ...(flexLayout === undefined ? {} : { flexLayout }),
+          ...(flexLayout === undefined
+            ? {}
+            : { flexLayout: snapshotLayoutValue(flexLayout) }),
         };
       } else {
         delete components.children;
@@ -345,7 +387,9 @@ function assignComponent(
       return;
     case 'layoutChild':
       if (yNode.has(LAYOUT_CHILD)) {
-        components.layoutChild = yNode.get(LAYOUT_CHILD) as FlexItemLayout;
+        components.layoutChild = snapshotLayoutValue(
+          yNode.get(LAYOUT_CHILD) as FlexItemLayout,
+        );
       } else {
         delete components.layoutChild;
       }
@@ -649,6 +693,11 @@ function readStrokes(yNode: Y.Map<unknown>): StrokeComponent | undefined {
         weight: decodeStrokeWeight(item.weight),
       }) as unknown as Stroke,
   );
+  // Protect the empty layout contribution at its construction owner. Later
+  // geometry/metadata publication must not inspect untouched paint payloads.
+  if (strokes.length === 0) {
+    return createDecodedEmptyStrokes();
+  }
   return { strokes };
 }
 function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {

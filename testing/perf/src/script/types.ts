@@ -14,6 +14,8 @@ export type Step = (
       releasePhase?: string;
       buttons?: number;
       shift?: boolean;
+      /** Alt duplicate-drag input follows the real product pointer handler. */
+      alt?: boolean;
       /**
        * When true, dispatches ONLY the interpolated `pointermove`s — no bracketing down/up,
        * matching how a real hover never fires either. `buttons` is ignored; `from` itself is

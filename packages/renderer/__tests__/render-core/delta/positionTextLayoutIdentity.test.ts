@@ -1,3 +1,4 @@
+import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createStandaloneSceneGraph,
@@ -241,5 +242,41 @@ describe('POSITION text layout identity ownership', () => {
     expect(f.serializer.expectedTextLayoutRevision(node.id)).toBe(1);
     f.serializer.dispose();
     expect(f.serializer.expectedTextLayoutRevision(node.id)).toBeNull();
+  });
+  it('restarts text ownership after an active overlay emits a nontext payload', () => {
+    const f = fixture();
+    const node = f.nodes[0]!;
+    f.local.forOwner('text-demotion').overrideNode(node.id, {
+      transform: { x: 43 },
+    });
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, f.serializer.serializeBulk());
+    const wireId = f.serializer.internedId(node.id)!;
+    const publish = () => {
+      const dirty = f.changes();
+      applyDeltaV2ToPool(
+        pool,
+        f.serializer.serializeIncremental(dirty.nodes, dirty),
+      );
+      const reference = new DeltaSerializerV2(f.graph, f.local);
+      const expected = new DecodedPoolV2();
+      try {
+        applyDeltaV2ToPool(expected, reference.serializeBulk());
+        expect(f.serializer.internedId(node.id)).toBe(wireId);
+        expect(pool.get(wireId)).toEqual(
+          expected.get(reference.internedId(node.id)!),
+        );
+      } finally {
+        reference.dispose();
+      }
+    };
+    f.graph.removeComponent(node.id, 'text');
+    publish();
+    expect(f.serializer.expectedTextLayoutRevision(node.id)).toBeNull();
+    expect(pool.get(wireId)!.text).toBeNull();
+    f.graph.updateComponent(node.id, 'text', node.components.text!);
+    publish();
+    expect(f.serializer.expectedTextLayoutRevision(node.id)).toBe(1);
+    expect(pool.get(wireId)!.text).not.toBeNull();
   });
 });

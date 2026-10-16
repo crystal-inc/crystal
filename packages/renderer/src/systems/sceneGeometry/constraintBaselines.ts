@@ -58,6 +58,7 @@ export class PendingConstraintBaselines {
     owned: boolean,
     previous: Map<string, GeometrySize>,
   ): void {
+    if (this.axes.size === 0) return;
     const touches = new Map<string, Set<string>>();
     for (const fact of facts) {
       if (fact.kind !== 'map' || fact.path.length > 0) continue;

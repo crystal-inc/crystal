@@ -1,4 +1,9 @@
-import type { BaseNode, NodeComponents } from '../nodes/types';
+import { readPublishedNativeRevision } from './SceneGraph';
+import type {
+  BaseNode,
+  SceneNodeSnapshot,
+  NodeComponents,
+} from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import { cloneNodesWithIdentity } from '../nodes/clone';
 import {
@@ -11,7 +16,7 @@ import {
   rewriteDuplicateNodeReferences,
   type ClonedNode,
 } from '../nodes/duplicateNodeReferences';
-import { generateId } from '@repo/shared';
+import { generateId, createCacheScope } from '@repo/shared';
 import type { SceneGraphLike } from './SceneGraphLike';
 
 /**
@@ -46,7 +51,7 @@ export function isInsideComponent(
   return isInsideComponentByLookup(nodeId, (id) => graph.getNode(id));
 }
 
-type NodeLookup = (id: string) => BaseNode | undefined;
+type NodeLookup = (id: string) => SceneNodeSnapshot | undefined;
 type ParentIdLookup = (id: string) => string | null | undefined;
 
 export function isInsideComponentByLookup(
@@ -98,9 +103,11 @@ export function isComponentSetVariant(
 
 /** The minimal graph read a subtree clone performs. */
 export interface SubtreeCloneGraph {
-  getNode(nodeId: string): BaseNode | undefined;
-  getDescendants(rootId: string): readonly BaseNode[];
+  getNode(nodeId: string): SceneNodeSnapshot | undefined;
+  getDescendants(rootId: string): readonly SceneNodeSnapshot[];
 }
+
+export type SubtreeCloner = (rootId: string) => readonly ClonedNode[];
 
 /**
  * Snapshot one subtree under fresh node ids; references still hold SOURCE ids.
@@ -112,18 +119,53 @@ export function cloneSubtreeWithIdentity(
   rootId: string,
   identity: CloneIdentityContext,
 ): readonly ClonedNode[] {
-  const root = graph.getNode(rootId);
-  if (!root) return [];
+  return withClonedSubtrees(graph, identity, (clone) => clone(rootId));
+}
 
-  const originals = [root, ...graph.getDescendants(rootId)];
-  const clones = cloneNodesWithIdentity(originals, identity, (node) =>
-    componentLayerIdentityScope(graph, node),
-  );
-  return originals.map((original, index) => {
-    const clone = clones[index]!;
-    clone.id = generateId();
-    return { sourceId: original.id, clone };
-  });
+/** One synchronous forest owns ancestry reuse. Foreign/live reads keep their
+ * scalar sequence. Each revision stores only visited parent IDs, bounded by
+ * the published hierarchy; exit and failure release them through CacheScope. */
+export function withClonedSubtrees<T>(
+  graph: SubtreeCloneGraph,
+  identity: CloneIdentityContext,
+  calculate: (clone: SubtreeCloner) => T,
+): T {
+  let scope: ReturnType<typeof createCacheScope> | undefined;
+  let nearestSets: Map<string, string | null> | undefined;
+  let version: number | undefined;
+  const memoAtRevision = (
+    currentVersion: number,
+  ): Map<string, string | null> => {
+    if (!scope) {
+      scope = createCacheScope();
+      nearestSets = scope.map<string, string | null>();
+    }
+    if (version !== currentVersion) {
+      nearestSets!.clear();
+      version = currentVersion;
+    }
+    return nearestSets!;
+  };
+  let active = true;
+  try {
+    return calculate((rootId) => {
+      if (!active) throw new Error('Subtree clone calculation has ended');
+      const root = graph.getNode(rootId);
+      if (!root) return [];
+      const originals = [root, ...graph.getDescendants(rootId)];
+      const clones = cloneNodesWithIdentity(originals, identity, (node) =>
+        componentLayerIdentityScope(graph, node, memoAtRevision),
+      );
+      return originals.map((original, index) => {
+        const clone = clones[index]!;
+        clone.id = generateId();
+        return { sourceId: original.id, clone };
+      });
+    });
+  } finally {
+    active = false;
+    scope?.dispose();
+  }
 }
 
 /**
@@ -151,20 +193,45 @@ export function deepCloneSubtree(
 function componentLayerIdentityScope(
   graph: Pick<SceneGraphLike, 'getNode'>,
   node: BaseNode,
+  memoAtRevision?: (version: number) => Map<string, string | null>,
 ): string {
   let current: BaseNode | undefined = node;
   const visited = new Set<string>();
+  let memo: Map<string, string | null> | undefined;
+  let path: string[] | undefined;
+  let owner: string | null = null;
   while (current?.parentId) {
+    if (current === node && memoAtRevision) {
+      const source = readPublishedNativeRevision(graph);
+      // Native slots are own, protected data. Prototype slots can still run
+      // user getters, so that case retains the exact scalar read sequence.
+      if (source?.complete && !('componentSet' in Object.prototype)) {
+        memo = memoAtRevision(source.version);
+        path = [];
+      }
+    }
     if (visited.has(current.parentId)) break;
     visited.add(current.parentId);
+    const known = memo?.get(current.parentId);
+    if (known !== undefined) {
+      owner = known;
+      break;
+    }
     const parent = graph.getNode(current.parentId);
     if (!parent) break;
-    if (hasComponent(parent, 'componentSet')) return parent.id;
+    if (hasComponent(parent, 'componentSet')) {
+      if (!memo) return parent.id;
+      owner = parent.id;
+      memo.set(current.parentId, owner);
+      break;
+    }
+    path?.push(current.parentId);
     current = parent;
   }
-  // A layer outside a component family has no correspondence to preserve with
-  // another concrete node. Its own node id gives it a private namespace.
-  return node.id;
+  if (memo && path) for (const id of path) memo.set(id, owner);
+  // A layer outside a family keeps its own namespace; only family ancestry,
+  // never the final per-node scope, is shared within one clone calculation.
+  return owner === null ? node.id : owner;
 }
 
 /**

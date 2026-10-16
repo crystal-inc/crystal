@@ -93,6 +93,7 @@ function context(graph: ReturnType<typeof fixture>): SharedEngineContext {
       flush: () => dirty(graph),
       markAll: () => {},
       markNode: () => {},
+      markGeometryPending: () => {},
     },
     getPlugin: () => undefined,
     requestRender: () => {},
@@ -109,6 +110,120 @@ function context(graph: ReturnType<typeof fixture>): SharedEngineContext {
 }
 
 describe('whole-scope semantic geometry frontier', () => {
+  it.each([
+    'between-frames',
+    'state-callback',
+    'restore-after-capture',
+  ] as const)(
+    'restores the full public dependency view after scoped insertion (%s)',
+    (replacement) => {
+      const graph = fixture();
+      const projection = new SceneGeometryProjection();
+      const project = projection.project;
+      const system = new SceneGeometrySystem(projection);
+      const engineContext = context(graph);
+      const getEditingState = engineContext.state.getEditingState;
+      let armed = false;
+      let editingAfterSwap = false;
+      let calls = 0;
+      const foreign: typeof project = (...args) => {
+        calls++;
+        expect(args[2]?.depthByNodeId.size).toBe(graph.getAllNodes().size);
+        return Reflect.apply(project, projection, args);
+      };
+      engineContext.state.getEditingState = () => {
+        if (armed) {
+          armed = false;
+          projection.project = foreign;
+          editingAfterSwap = replacement === 'restore-after-capture';
+        }
+        return editingAfterSwap
+          ? { ...getEditingState(), nodeId: 'first' }
+          : getEditingState();
+      };
+      const getCreationProperties = engineContext.state.getCreationProperties;
+      engineContext.state.getCreationProperties = (...args) => {
+        if (replacement === 'restore-after-capture')
+          Reflect.deleteProperty(projection, 'project');
+        return Reflect.apply(getCreationProperties, engineContext.state, args);
+      };
+      try {
+        system.init(engineContext);
+        system.update();
+        drain(graph);
+        const node = createNode('rect');
+        node.id = 'new-root';
+        graph.addNode(node);
+        system.update(drain(graph));
+        drain(graph);
+        if (replacement === 'between-frames') projection.project = foreign;
+        else armed = true;
+        graph.updateComponent(node.id, 'transform', { width: 41 });
+        system.update(drain(graph));
+        expect(calls).toBe(1);
+        expect(system.getDiagnostics()).toEqual([]);
+      } finally {
+        system.destroy();
+        graph.destroy();
+      }
+    },
+  );
+
+  it('preserves a public dependency replacement when a state callback substitutes the projection', () => {
+    const graph = fixture();
+    const projection = new SceneGeometryProjection();
+    const project = projection.project;
+    const system = new SceneGeometrySystem(projection);
+    const engineContext = context(graph);
+    const getEditingState = engineContext.state.getEditingState;
+    const outgoing = new Map();
+    let substitute = false;
+    let calls = 0;
+    const foreign: typeof project = (...args) => {
+      const dependencies = args[2];
+      expect(dependencies).toBeDefined();
+      if (!dependencies || !('outgoing' in dependencies))
+        throw new Error('Expected captured dependencies');
+      if (calls++ === 0) {
+        expect('edges' in dependencies).toBe(true);
+        expect(Object.getPrototypeOf(dependencies)).toBe(Object.prototype);
+        Reflect.set(dependencies, 'outgoing', outgoing);
+      } else {
+        expect(dependencies.outgoing).toBe(outgoing);
+      }
+      return Reflect.apply(project, projection, args);
+    };
+    Object.defineProperty(foreign, 'call', {
+      get() {
+        throw new Error('Projection invocation must not read a call property');
+      },
+    });
+    engineContext.state.getEditingState = () => {
+      if (substitute) {
+        substitute = false;
+        projection.project = foreign;
+      }
+      return getEditingState();
+    };
+    try {
+      system.init(engineContext);
+      system.update();
+      drain(graph);
+      const child = createNode('rect');
+      child.id = 'later-child';
+      graph.addNode(child, 'frame');
+      substitute = true;
+      system.update(drain(graph));
+      drain(graph);
+      graph.updateComponent('first', 'transform', { width: 41 });
+      system.update(drain(graph));
+      expect(calls).toBe(2);
+    } finally {
+      system.destroy();
+      graph.destroy();
+    }
+  });
+
   it('preserves component patches when a revision callback replaces a default stage', () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {

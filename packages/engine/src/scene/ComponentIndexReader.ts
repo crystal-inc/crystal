@@ -1,4 +1,4 @@
-import type { BaseNode, NodeId } from '../nodes/types';
+import type { SceneNodeSnapshot, NodeId } from '../nodes/types';
 import type { ComponentLayerPath } from './componentIdentity';
 
 /** A concrete node address in a multi-page workspace. */
@@ -26,16 +26,16 @@ export interface ComponentLayerAddress extends ComponentVariantAddress {
 
 /** Read-only hierarchy of the page that owns one resolved component source. */
 export interface ComponentSourceScene {
-  getNode(nodeId: NodeId): BaseNode | undefined;
+  getNode(nodeId: NodeId): SceneNodeSnapshot | undefined;
   getChildIds(parentId: NodeId): readonly NodeId[];
-  getChildren(parentId: NodeId): readonly BaseNode[];
-  getDescendants(rootId: NodeId): readonly BaseNode[];
+  getChildren(parentId: NodeId): readonly SceneNodeSnapshot[];
+  getDescendants(rootId: NodeId): readonly SceneNodeSnapshot[];
 }
 
 /** A component source after a raw instance reference has been page-qualified. */
 export interface ResolvedComponentSet {
   readonly address: ComponentNodeAddress;
-  readonly node: BaseNode;
+  readonly node: SceneNodeSnapshot;
   readonly scene: ComponentSourceScene;
 }
 
@@ -56,9 +56,11 @@ export interface ComponentIndexReader {
   resolveComponentSet(
     reference: ComponentNodeAddress,
   ): ResolvedComponentSet | undefined;
-  getComponentSet(address: ComponentNodeAddress): BaseNode | undefined;
-  getVariant(address: ComponentVariantAddress): BaseNode | undefined;
-  getVariantLayer(address: ComponentLayerAddress): BaseNode | undefined;
+  getComponentSet(address: ComponentNodeAddress): SceneNodeSnapshot | undefined;
+  getVariant(address: ComponentVariantAddress): SceneNodeSnapshot | undefined;
+  getVariantLayer(
+    address: ComponentLayerAddress,
+  ): SceneNodeSnapshot | undefined;
   getInstances(
     componentSet: ComponentNodeAddress,
   ): readonly ComponentNodeAddress[];

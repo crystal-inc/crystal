@@ -5,6 +5,22 @@ import {
 import type { BaseNode, TransformComponent } from '../nodes';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { Bounds, Point } from './types';
+import { createCacheScope } from '@repo/shared';
+import {
+  NativeAncestorReplay,
+  ANCESTOR_REPLAY_PREFIX,
+  MAX_ANCESTOR_TAPE_ROWS,
+  reusableAncestorVisit,
+  type AncestorVisit,
+  type AncestorTape,
+} from './nativeAncestorReplay';
+
+let activeAncestorReplay:
+  | {
+      readonly projector: ReturnType<typeof readAncestorAffineProjector>;
+      readonly replay: NativeAncestorReplay;
+    }
+  | undefined;
 
 export interface Affine2D {
   readonly a: number;
@@ -96,14 +112,35 @@ export function scaleAffine(scaleX: number, scaleY: number): Affine2D {
  * renderer and the SVG serializer both walk a subtree with.
  */
 export function concatAffine(left: Affine2D, right: Affine2D): Affine2D {
-  return {
-    a: normalize(left.a * right.a + left.c * right.b),
-    b: normalize(left.b * right.a + left.d * right.b),
-    c: normalize(left.a * right.c + left.c * right.d),
-    d: normalize(left.b * right.c + left.d * right.d),
-    tx: normalize(left.a * right.tx + left.c * right.ty + left.tx),
-    ty: normalize(left.b * right.tx + left.d * right.ty + left.ty),
-  };
+  return concatAffineInto(left, right);
+}
+
+type OwnedAffine = { -readonly [Key in keyof Affine2D]: Affine2D[Key] };
+
+/** One math kernel keeps public reads/throws and private replay identical.
+ * Capture every cell before writing: the destination may also be the right input.
+ * Only the caller's fresh replay result is mutated, never an ancestor matrix. */
+function concatAffineInto(
+  left: Affine2D,
+  right: Affine2D,
+  result?: OwnedAffine,
+): Affine2D {
+  const a = normalize(left.a * right.a + left.c * right.b);
+  const b = normalize(left.b * right.a + left.d * right.b);
+  const c = normalize(left.a * right.c + left.c * right.d);
+  const d = normalize(left.b * right.c + left.d * right.d);
+  const tx = normalize(left.a * right.tx + left.c * right.ty + left.tx);
+  const ty = normalize(left.b * right.tx + left.d * right.ty + left.ty);
+  if (result) {
+    result.a = a;
+    result.b = b;
+    result.c = c;
+    result.d = d;
+    result.tx = tx;
+    result.ty = ty;
+    return result;
+  }
+  return { a, b, c, d, tx, ty };
 }
 
 /**
@@ -303,9 +340,20 @@ export function nodeLocalAffine(node: BaseNode): Affine2D {
 
 export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
   const projectAncestor = readAncestorAffineProjector();
+  const replay =
+    activeAncestorReplay?.projector === projectAncestor
+      ? activeAncestorReplay?.replay
+      : undefined;
   let initial = true;
   let current = graph.getNode(id);
   if (!current) return IDENTITY_AFFINE;
+  const leaf = current;
+  let leafMatrix = IDENTITY_AFFINE;
+  let queryId = id;
+  let depth = 0;
+  let visits: AncestorVisit[] | undefined;
+  let replayVersion: number | undefined;
+  let tail: AncestorTape | undefined;
 
   const visited = new Set<string>();
   let world = IDENTITY_AFFINE;
@@ -316,15 +364,58 @@ export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
       );
     }
     visited.add(current.id);
-    world = concatAffine(
+    const local =
       initial || projectAncestor === undefined
         ? nodeLocalAffine(current)
-        : projectAncestor(current),
-      world,
-    );
+        : projectAncestor(current);
+    world = concatAffine(local, world);
+    if (initial) leafMatrix = local;
+    else if (replay && depth < ANCESTOR_REPLAY_PREFIX) {
+      visits ??= [{ node: leaf, queryId: id, matrix: leafMatrix }];
+      visits.push({ node: current, queryId, matrix: local });
+    } else if (visits && replayVersion !== undefined) {
+      const visit = { node: current, queryId, matrix: local };
+      if (
+        visits.length === MAX_ANCESTOR_TAPE_ROWS ||
+        !reusableAncestorVisit(visit)
+      ) {
+        visits = undefined;
+        replayVersion = undefined;
+      } else visits.push(visit);
+    }
     initial = false;
-    current = current.parentId ? graph.getNode(current.parentId) : undefined;
+    depth++;
+    if (replay && depth === ANCESTOR_REPLAY_PREFIX && visits) {
+      replayVersion = replay.admit(graph, visits);
+      visits = replayVersion === undefined ? undefined : [];
+    }
+    if (current.parentId) {
+      queryId = current.parentId;
+      const known =
+        replayVersion === undefined ? undefined : replay!.get(queryId);
+      if (known) {
+        tail = known;
+        const ownedWorld = { ...world };
+        for (
+          let entry: AncestorTape | undefined = known;
+          entry;
+          entry = entry.next
+        ) {
+          if (visited.has(entry.id)) {
+            throw new Error(
+              `nodeWorldAffine('${id}'): cycle detected at node '${entry.id}'`,
+            );
+          }
+          // Keep every ancestor multiplication and normalization bottom-up.
+          concatAffineInto(entry.matrix, ownedWorld, ownedWorld);
+        }
+        world = ownedWorld;
+        current = undefined;
+      } else current = graph.getNode(queryId);
+    } else current = undefined;
   }
+  if (visits && replayVersion !== undefined)
+    replay!.publish(graph, replayVersion, visits, tail);
   return world;
 }
 
@@ -444,6 +535,32 @@ export function invertAffine(matrix: Affine2D): Affine2D {
 }
 
 /** Internal synchronous ownership; public scalar geometry stays unchanged. */
-export function withAncestorAffineReuse<T>(calculate: () => T): T {
-  return withAncestorAffineScope(transformAffine, calculate);
+export function withAncestorAffineReuse<T>(
+  calculate: () => T,
+  options?: { readonly inheritScope: boolean },
+): T {
+  // Rendering boundaries can share an enclosing calculation without replacing
+  // its custom projector or disposing its owner. Independent scopes stay default.
+  if (options?.inheritScope && readAncestorAffineProjector() !== undefined)
+    return calculate();
+  // Pure local matrices stay internal: nodeWorldAffine only concatenates them
+  // into a new result, with the original association and normalization order.
+  return withAncestorAffineScope(
+    transformAffine,
+    () => {
+      const previous = activeAncestorReplay;
+      const scope = createCacheScope();
+      activeAncestorReplay = {
+        projector: readAncestorAffineProjector(),
+        replay: new NativeAncestorReplay(scope),
+      };
+      try {
+        return calculate();
+      } finally {
+        activeAncestorReplay = previous;
+        scope.dispose();
+      }
+    },
+    true,
+  );
 }

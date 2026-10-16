@@ -96,6 +96,16 @@ function taskKey(task: GeometryQuantityRef): string {
   return `${task.nodeId}\u0000${task.quantity}`;
 }
 
+function dependencyKey(
+  fromId: string,
+  fromQuantity: GeometryQuantity,
+  toId: string,
+  toQuantity: GeometryQuantity,
+  reason: GeometryDependencyEdge['reason'],
+): string {
+  return `${fromId}\u0000${fromQuantity}\u0000${toId}\u0000${toQuantity}\u0000${reason}`;
+}
+
 function indexOutgoingEdges(
   edges: readonly GeometryDependencyEdge[],
 ): Map<string, GeometryDependencyEdge[]> {
@@ -241,42 +251,47 @@ export function buildGeometryDependencies(
   order: GeometryNodeOrder,
 ): Omit<GeometryDependencyGraph, 'tasks'> {
   const { depthByNodeId, documentOrderByNodeId } = order;
-  const nodeIds = [...documentOrderByNodeId.keys()];
   const edges: GeometryDependencyEdge[] = [];
   const edgeKeys = new Set<string>();
-  const addEdge = (
-    from: GeometryQuantityRef,
-    to: GeometryQuantityRef,
-    reason: GeometryDependencyEdge['reason'],
-    backEdge = false,
-  ): void => {
-    const key = `${taskKey(from)}\u0000${taskKey(to)}\u0000${reason}`;
-    if (edgeKeys.has(key)) return;
-    edgeKeys.add(key);
-    edges.push({
-      from: { ...from },
-      to: { ...to },
-      reason,
-      backEdge,
-    });
+  visitGeometryDependencies(
+    read,
+    { depthByNodeId, documentOrderByNodeId },
+    (fromId, toId, pattern) => {
+      const { fromQuantity, toQuantity, reason, backEdge } = pattern;
+      const key = dependencyKey(fromId, fromQuantity, toId, toQuantity, reason);
+      if (edgeKeys.has(key)) return;
+      edgeKeys.add(key);
+      edges.push({
+        from: { nodeId: fromId, quantity: fromQuantity },
+        to: { nodeId: toId, quantity: toQuantity },
+        reason,
+        backEdge,
+      });
+    },
+  );
+  return {
+    edges,
+    outgoing: indexOutgoingEdges(edges),
+    depthByNodeId,
+    documentOrderByNodeId,
   };
+}
+
+function visitGeometryDependencies(
+  read: GeometryReadView,
+  order: GeometryNodeOrder,
+  visit: (fromId: string, toId: string, pattern: DependencyPattern) => void,
+): void {
+  const { documentOrderByNodeId } = order;
+  const nodeIds = [...documentOrderByNodeId.keys()];
 
   for (const parentId of nodeIds) {
     const parent = read.getNode(parentId);
     if (!parent?.components.children) continue;
     for (const axis of ['inline', 'block'] as const) {
-      addEdge(
-        { nodeId: parentId, quantity: 'final-transform' },
-        { nodeId: parentId, quantity: `allocated-${axis}` },
-        'container-allocation',
-      );
+      visit(parentId, parentId, dependencyPatterns.containerAllocation[axis]);
       if (axisSizing(read, parentId, axis) === 'hug') {
-        addEdge(
-          { nodeId: parentId, quantity: `intrinsic-${axis}` },
-          { nodeId: parentId, quantity: 'final-transform' },
-          'hug-finalization',
-          true,
-        );
+        visit(parentId, parentId, dependencyPatterns.hugFinalization[axis]);
       }
     }
     for (const childId of read.getChildIds(parentId)) {
@@ -285,92 +300,37 @@ export function buildGeometryDependencies(
       const absolute =
         child.components.layoutChild?.participation === 'absolute';
       if (absolute) {
-        addEdge(
-          { nodeId: parentId, quantity: 'final-transform' },
-          { nodeId: childId, quantity: 'final-transform' },
-          'absolute-constraints',
-        );
+        visit(parentId, childId, dependencyPatterns.absoluteConstraints);
         continue;
       }
       for (const axis of ['inline', 'block'] as const) {
-        addEdge(
-          { nodeId: childId, quantity: `intrinsic-${axis}` },
-          { nodeId: childId, quantity: `reservation-${axis}` },
-          'reservation-finalization',
+        visit(childId, childId, dependencyPatterns.intrinsicReservation[axis]);
+        visit(parentId, childId, dependencyPatterns.childAllocation[axis]);
+        visit(parentId, childId, dependencyPatterns.flowPlacement[axis]);
+        visit(childId, childId, dependencyPatterns.allocatedFinalization[axis]);
+        visit(
+          childId,
+          childId,
+          dependencyPatterns.positionedFinalization[axis],
         );
-        addEdge(
-          { nodeId: parentId, quantity: `allocated-${axis}` },
-          { nodeId: childId, quantity: `allocated-${axis}` },
-          'container-allocation',
-        );
-        addEdge(
-          { nodeId: parentId, quantity: `allocated-${axis}` },
-          { nodeId: childId, quantity: `position-${axis}` },
-          'flow-placement',
-        );
-        addEdge(
-          { nodeId: childId, quantity: `allocated-${axis}` },
-          { nodeId: childId, quantity: 'final-transform' },
-          'item-finalization',
-        );
-        addEdge(
-          { nodeId: childId, quantity: `position-${axis}` },
-          { nodeId: childId, quantity: 'final-transform' },
-          'item-finalization',
-        );
-        addEdge(
-          { nodeId: childId, quantity: 'final-transform' },
-          { nodeId: childId, quantity: `reservation-${axis}` },
-          'reservation-finalization',
-        );
-        addEdge(
-          { nodeId: childId, quantity: `reservation-${axis}` },
-          { nodeId: parentId, quantity: `allocated-${axis}` },
-          'container-allocation',
-          true,
+        visit(childId, childId, dependencyPatterns.finalReservation[axis]);
+        visit(
+          childId,
+          parentId,
+          dependencyPatterns.reservationAllocation[axis],
         );
         if (axisSizing(read, parentId, axis) === 'hug') {
-          addEdge(
-            { nodeId: childId, quantity: `intrinsic-${axis}` },
-            { nodeId: parentId, quantity: `intrinsic-${axis}` },
-            'hug-intrinsic',
-            true,
-          );
-          addEdge(
-            { nodeId: childId, quantity: `reservation-${axis}` },
-            { nodeId: parentId, quantity: `intrinsic-${axis}` },
-            'hug-intrinsic',
-            true,
-          );
+          visit(childId, parentId, dependencyPatterns.intrinsicHug[axis]);
+          visit(childId, parentId, dependencyPatterns.reservationHug[axis]);
         }
       }
       if (hasComponent(child, 'text')) {
-        addEdge(
-          { nodeId: childId, quantity: 'allocated-inline' },
-          { nodeId: childId, quantity: 'intrinsic-block' },
-          'text-inline-measurement',
-          true,
-        );
-        addEdge(
-          { nodeId: childId, quantity: 'allocated-inline' },
-          { nodeId: childId, quantity: 'baseline' },
-          'baseline-measurement',
-          true,
-        );
-        addEdge(
-          { nodeId: childId, quantity: 'baseline' },
-          { nodeId: parentId, quantity: 'allocated-block' },
-          'baseline-measurement',
-          true,
-        );
+        visit(childId, childId, dependencyPatterns.textInlineMeasurement);
+        visit(childId, childId, dependencyPatterns.textBaselineMeasurement);
+        visit(childId, parentId, dependencyPatterns.parentBaselineMeasurement);
       }
     }
   }
-
-  // Reachability needs adjacency, not a globally sorted full task/edge vector.
-  // Worklists and cycle diagnostics apply their own canonical ordering.
-  const outgoing = indexOutgoingEdges(edges);
-  return { edges, outgoing, depthByNodeId, documentOrderByNodeId };
 }
 
 /** An initial bottom-up fact on every node proves membership and collapsed task order. */
@@ -396,8 +356,8 @@ export function hasGeometryDependencies(
   return 'outgoing' in order;
 }
 
-function collectGeometryReachability(
-  graph: GeometryDependencyIndex,
+function seedGeometryReachability(
+  graph: GeometryNodeOrder,
   invalidations: readonly GeometryInvalidationFact[],
 ) {
   // Each node has exactly ten quantities. Keep reachability in ten bits
@@ -418,6 +378,14 @@ function collectGeometryReachability(
       enqueue({ nodeId: fact.nodeId, quantity: fact.quantity });
     }
   }
+  return { pending, queuedByNode, enqueue };
+}
+
+function finishGeometryReachability(
+  graph: GeometryDependencyIndex,
+  seeds: ReturnType<typeof seedGeometryReachability>,
+) {
+  const { pending, queuedByNode, enqueue } = seeds;
   for (let index = 0; index < pending.length; index += 1) {
     const current = pending[index]!;
     for (const edge of graph.outgoing.get(taskKey(current)) ?? []) {
@@ -425,6 +393,511 @@ function collectGeometryReachability(
     }
   }
   return { pending, queuedByNode };
+}
+
+function collectGeometryReachability(
+  graph: GeometryDependencyIndex,
+  invalidations: readonly GeometryInvalidationFact[],
+) {
+  return finishGeometryReachability(
+    graph,
+    seedGeometryReachability(graph, invalidations),
+  );
+}
+
+const dependencyReasons: readonly GeometryDependencyEdge['reason'][] = [
+  'container-allocation',
+  'flow-placement',
+  'item-finalization',
+  'reservation-finalization',
+  'hug-intrinsic',
+  'hug-finalization',
+  'text-inline-measurement',
+  'baseline-measurement',
+  'absolute-constraints',
+];
+
+const reasonOrdinal = new Map(
+  dependencyReasons.map((reason, index) => [reason, index]),
+);
+const stringIncludes: (value: string, search: string) => boolean =
+  Function.prototype.call.bind(String.prototype.includes);
+
+// Capture the same finite vocabulary as the task comparator. The exported
+// array is public; private integer addresses must not depend on later aliases.
+const compactQuantities = [...quantityOrdinal.keys()];
+const compactQuantityCount = compactQuantities.length;
+const patternWordBits = 31;
+const patternVocabularySize =
+  compactQuantityCount * compactQuantityCount * dependencyReasons.length;
+const patternBlockCount = Math.ceil(patternVocabularySize / patternWordBits);
+
+interface DependencyPattern {
+  readonly fromQuantity: GeometryQuantity;
+  readonly toQuantity: GeometryQuantity;
+  readonly reason: GeometryDependencyEdge['reason'];
+  readonly backEdge: boolean;
+  readonly fromOrdinal: number;
+  readonly toOrdinal: number;
+  readonly flags: number;
+  readonly bit: number;
+  readonly block: number;
+}
+// This module-owned vocabulary is finite and contains no document data.
+// Equal quantity/reason tuples share a bit; backEdge is deliberately not part
+// of edge identity, so the first emitted edge still wins.
+const definedPatternOrdinals = new Map<number, number>();
+function dependencyPattern(
+  fromQuantity: GeometryQuantity,
+  toQuantity: GeometryQuantity,
+  reason: GeometryDependencyEdge['reason'],
+  backEdge: boolean,
+): DependencyPattern {
+  const fromOrdinal = quantityOrdinal.get(fromQuantity)!;
+  const toOrdinal = quantityOrdinal.get(toQuantity)!;
+  const reasonIndex = reasonOrdinal.get(reason)!;
+  const code =
+    (fromOrdinal * compactQuantityCount + toOrdinal) *
+      dependencyReasons.length +
+    reasonIndex;
+  let ordinal = definedPatternOrdinals.get(code);
+  if (ordinal === undefined) {
+    ordinal = definedPatternOrdinals.size;
+    definedPatternOrdinals.set(code, ordinal);
+  }
+  return Object.freeze({
+    fromQuantity,
+    toQuantity,
+    reason,
+    backEdge,
+    fromOrdinal,
+    toOrdinal,
+    flags: reasonIndex * 2 + Number(backEdge),
+    bit: 1 << (ordinal % patternWordBits),
+    block: Math.floor(ordinal / patternWordBits),
+  });
+}
+type AxisQuantityFamily =
+  | 'intrinsic'
+  | 'allocated'
+  | 'position'
+  | 'reservation'
+  | 'final-transform';
+
+function axisPatterns(
+  from: AxisQuantityFamily,
+  to: AxisQuantityFamily,
+  reason: GeometryDependencyEdge['reason'],
+  backEdge = false,
+): { readonly inline: DependencyPattern; readonly block: DependencyPattern } {
+  const quantity = (
+    family: AxisQuantityFamily,
+    axis: 'inline' | 'block',
+  ): GeometryQuantity =>
+    family === 'final-transform' ? family : `${family}-${axis}`;
+  return {
+    inline: dependencyPattern(
+      quantity(from, 'inline'),
+      quantity(to, 'inline'),
+      reason,
+      backEdge,
+    ),
+    block: dependencyPattern(
+      quantity(from, 'block'),
+      quantity(to, 'block'),
+      reason,
+      backEdge,
+    ),
+  };
+}
+
+const dependencyPatterns = {
+  containerAllocation: axisPatterns(
+    'final-transform',
+    'allocated',
+    'container-allocation',
+  ),
+  hugFinalization: axisPatterns(
+    'intrinsic',
+    'final-transform',
+    'hug-finalization',
+    true,
+  ),
+  absoluteConstraints: dependencyPattern(
+    'final-transform',
+    'final-transform',
+    'absolute-constraints',
+    false,
+  ),
+  intrinsicReservation: axisPatterns(
+    'intrinsic',
+    'reservation',
+    'reservation-finalization',
+  ),
+  childAllocation: axisPatterns(
+    'allocated',
+    'allocated',
+    'container-allocation',
+  ),
+  flowPlacement: axisPatterns('allocated', 'position', 'flow-placement'),
+  allocatedFinalization: axisPatterns(
+    'allocated',
+    'final-transform',
+    'item-finalization',
+  ),
+  positionedFinalization: axisPatterns(
+    'position',
+    'final-transform',
+    'item-finalization',
+  ),
+  finalReservation: axisPatterns(
+    'final-transform',
+    'reservation',
+    'reservation-finalization',
+  ),
+  reservationAllocation: axisPatterns(
+    'reservation',
+    'allocated',
+    'container-allocation',
+    true,
+  ),
+  intrinsicHug: axisPatterns('intrinsic', 'intrinsic', 'hug-intrinsic', true),
+  reservationHug: axisPatterns(
+    'reservation',
+    'intrinsic',
+    'hug-intrinsic',
+    true,
+  ),
+  textInlineMeasurement: dependencyPattern(
+    'allocated-inline',
+    'intrinsic-block',
+    'text-inline-measurement',
+    true,
+  ),
+  textBaselineMeasurement: dependencyPattern(
+    'allocated-inline',
+    'baseline',
+    'baseline-measurement',
+    true,
+  ),
+  parentBaselineMeasurement: dependencyPattern(
+    'baseline',
+    'allocated-block',
+    'baseline-measurement',
+    true,
+  ),
+};
+
+interface CompactDependencyData {
+  readonly nodeIds: string[];
+  readonly bases: Map<string, number>;
+  readonly edges: number[];
+  readonly offsets: number[];
+  readonly targets: number[];
+  safeIds: boolean;
+}
+
+/** One dependency index, with a private dense representation until a public
+ * edge reader needs objects. Exposure irreversibly replaces that representation;
+ * it is not a cache or a second source of dependency policy. System cacheScope
+ * owns its lifetime and invalidates it with the existing dependency index. */
+class CompactGeometryDependencyIndex implements GeometryDependencyIndex {
+  readonly depthByNodeId: GeometryNodeOrder['depthByNodeId'];
+  readonly documentOrderByNodeId: GeometryNodeOrder['documentOrderByNodeId'];
+  #compact: CompactDependencyData | undefined;
+  #public: Omit<GeometryDependencyGraph, 'tasks'> | undefined;
+
+  constructor(read: GeometryReadView, order: GeometryNodeOrder) {
+    this.depthByNodeId = order.depthByNodeId;
+    this.documentOrderByNodeId = order.documentOrderByNodeId;
+    const data: CompactDependencyData = {
+      nodeIds: [],
+      bases: new Map(),
+      edges: [],
+      offsets: [],
+      targets: [],
+      safeIds: true,
+    };
+    const counts: number[] = [];
+    const encode = (nodeId: string, ordinal: number): number => {
+      let base = data.bases.get(nodeId);
+      if (base === undefined) {
+        base = data.nodeIds.length * compactQuantityCount;
+        data.bases.set(nodeId, base);
+        data.nodeIds[data.nodeIds.length] = nodeId;
+        for (let i = 0; i < compactQuantityCount; i++) {
+          counts.push(0);
+        }
+        if (typeof nodeId !== 'string') data.safeIds = false;
+      }
+      return base + ordinal;
+    };
+    // Numeric addresses are collision-free only for ordinary string IDs.
+    // A NUL-bearing or non-string endpoint irrevocably returns to the original
+    // key encoding, reconstructed from captured primitive IDs without rereads.
+    let stringKeys: Set<string> | undefined;
+    const numericMasks = new Map<number, number>();
+    // Emission visits the same ordered pair repeatedly. This scratch belongs
+    // only to this construction; no scene IDs or revisions survive the call.
+    let lastFrom = -1;
+    let lastTo = -1;
+    let lastPairKey = 0;
+    const restoreStringKeys = (): Set<string> => {
+      if (stringKeys) return stringKeys;
+      stringKeys = new Set();
+      for (let i = 0; i < data.edges.length; i += 3) {
+        const source = data.edges[i]!;
+        const target = data.edges[i + 1]!;
+        stringKeys.add(
+          dependencyKey(
+            data.nodeIds[Math.floor(source / compactQuantityCount)]!,
+            compactQuantities[source % compactQuantityCount]!,
+            data.nodeIds[Math.floor(target / compactQuantityCount)]!,
+            compactQuantities[target % compactQuantityCount]!,
+            dependencyReasons[Math.floor(data.edges[i + 2]! / 2)]!,
+          ),
+        );
+      }
+      numericMasks.clear();
+      return stringKeys;
+    };
+    visitGeometryDependencies(
+      read,
+      {
+        depthByNodeId: this.depthByNodeId,
+        documentOrderByNodeId: this.documentOrderByNodeId,
+      },
+      (fromId, toId, pattern) => {
+        const { fromQuantity, toQuantity, reason } = pattern;
+        const unsafe =
+          typeof fromId !== 'string' ||
+          typeof toId !== 'string' ||
+          stringIncludes(fromId, '\0') ||
+          stringIncludes(toId, '\0');
+        // Coercion remains before encoding, at the original emission boundary.
+        if (stringKeys !== undefined || unsafe) {
+          const key = dependencyKey(
+            fromId,
+            fromQuantity,
+            toId,
+            toQuantity,
+            reason,
+          );
+          const keys = restoreStringKeys();
+          if (keys.has(key)) return;
+          keys.add(key);
+        }
+        const source = encode(fromId, pattern.fromOrdinal);
+        const target = encode(toId, pattern.toOrdinal);
+        if (stringKeys === undefined) {
+          const fromNode =
+            (source - pattern.fromOrdinal) / compactQuantityCount;
+          const toNode = (target - pattern.toOrdinal) / compactQuantityCount;
+          const { bit, block } = pattern;
+          let pairKey = lastPairKey;
+          if (fromNode !== lastFrom || toNode !== lastTo) {
+            const sum = fromNode + toNode;
+            pairKey = ((sum * (sum + 1)) / 2 + toNode) * patternBlockCount;
+            lastFrom = fromNode;
+            lastTo = toNode;
+            lastPairKey = pairKey;
+          }
+          const key = pairKey + block;
+          if (key <= 9007199254740991) {
+            const previous = numericMasks.get(key) ?? 0;
+            if ((previous & bit) !== 0) return;
+            numericMasks.set(key, previous | bit);
+          } else {
+            const keys = restoreStringKeys();
+            const key = dependencyKey(
+              fromId,
+              fromQuantity,
+              toId,
+              toQuantity,
+              reason,
+            );
+            if (keys.has(key)) return;
+            keys.add(key);
+          }
+        }
+        const edge = data.edges.length;
+        data.edges[edge] = source;
+        data.edges[edge + 1] = target;
+        data.edges[edge + 2] = pattern.flags;
+        counts[source]! += 1;
+      },
+    );
+    let total = 0;
+    for (let i = 0; i < counts.length; i++) {
+      data.offsets[i] = total;
+      total += counts[i]!;
+      counts[i] = 0;
+    }
+    data.offsets[counts.length] = total;
+    while (data.targets.length < total) data.targets[data.targets.length] = 0;
+    for (let i = 0; i < data.edges.length; i += 3) {
+      const source = data.edges[i]!;
+      data.targets[data.offsets[source]! + counts[source]!] =
+        data.edges[i + 1]!;
+      counts[source]! += 1;
+    }
+    this.#compact = data;
+    if (!data.safeIds) this.#materialize();
+  }
+
+  get outgoing(): GeometryDependencyIndex['outgoing'] {
+    return this.#materialize().outgoing;
+  }
+
+  #materialize(): Omit<GeometryDependencyGraph, 'tasks'> {
+    if (this.#public) return this.#public;
+    const data = this.#compact!;
+    const task = (index: number): GeometryQuantityRef => ({
+      nodeId: data.nodeIds[Math.floor(index / compactQuantityCount)]!,
+      quantity: compactQuantities[index % compactQuantityCount]!,
+    });
+    const edges: GeometryDependencyEdge[] = [];
+    for (let i = 0; i < data.edges.length; i += 3) {
+      const flags = data.edges[i + 2]!;
+      edges.push({
+        from: task(data.edges[i]!),
+        to: task(data.edges[i + 1]!),
+        reason: dependencyReasons[Math.floor(flags / 2)]!,
+        backEdge: (flags & 1) !== 0,
+      });
+    }
+    this.#public = {
+      edges,
+      outgoing: indexOutgoingEdges(edges),
+      depthByNodeId: this.depthByNodeId,
+      documentOrderByNodeId: this.documentOrderByNodeId,
+    };
+    this.#compact = undefined;
+    return this.#public;
+  }
+
+  static materialize(
+    graph: GeometryNodeOrder,
+  ): GeometryNodeOrder | Omit<GeometryDependencyGraph, 'tasks'> {
+    return typeof graph === 'object' && graph !== null && #compact in graph
+      ? graph.#materialize()
+      : graph;
+  }
+
+  static firstTasks(
+    graph: GeometryDependencyIndex,
+    invalidations: readonly GeometryInvalidationFact[],
+  ): GeometryQuantityRef[] | undefined {
+    if (
+      typeof graph !== 'object' ||
+      graph === null ||
+      !(#compact in graph) ||
+      Object.getPrototypeOf(graph) !==
+        CompactGeometryDependencyIndex.prototype ||
+      Object.hasOwn(graph, 'outgoing') ||
+      Object.getOwnPropertyDescriptor(
+        CompactGeometryDependencyIndex.prototype,
+        'outgoing',
+      )?.get !== compactOutgoing
+    )
+      return undefined;
+    const data = graph.#compact;
+    if (!data) return undefined;
+    const seeds = seedGeometryReachability(graph, invalidations);
+    if (
+      graph.#compact !== data ||
+      Object.getPrototypeOf(graph) !==
+        CompactGeometryDependencyIndex.prototype ||
+      Object.hasOwn(graph, 'outgoing') ||
+      Object.getOwnPropertyDescriptor(
+        CompactGeometryDependencyIndex.prototype,
+        'outgoing',
+      )?.get !== compactOutgoing ||
+      !data.safeIds ||
+      seeds.pending.some((task) => typeof task.nodeId !== 'string')
+    )
+      return firstGeometryTasks(
+        finishGeometryReachability(graph, seeds).queuedByNode,
+      );
+    // Retained CSR vectors never become receivers of borrowed array methods.
+    const masks: number[] = [];
+    for (let i = 0; i < data.nodeIds.length; i++) masks[i] = 0;
+    const pending: number[] = [];
+    const reached: number[] = [];
+    const extraIds: string[] = [];
+    const extraBases = new Map<string, number>();
+    const count = compactQuantityCount;
+    const nodeId = (index: number): string =>
+      index < data.nodeIds.length
+        ? data.nodeIds[index]!
+        : extraIds[index - data.nodeIds.length]!;
+    const baseFor = (id: string): number => {
+      const known = data.bases.get(id) ?? extraBases.get(id);
+      if (known !== undefined) return known;
+      const base = (data.nodeIds.length + extraIds.length) * count;
+      extraIds.push(id);
+      masks.push(0);
+      extraBases.set(id, base);
+      return base;
+    };
+    const enqueue = (task: number): void => {
+      const node = Math.floor(task / count);
+      const bit = 1 << (task % count);
+      const previous = masks[node] ?? 0;
+      if (previous & bit) return;
+      if (!previous) reached.push(node);
+      masks[node] = previous | bit;
+      pending.push(task);
+    };
+    for (const task of seeds.pending)
+      enqueue(baseFor(task.nodeId) + quantityOrdinal.get(task.quantity)!);
+    for (let i = 0; i < pending.length; i++) {
+      const task = pending[i]!;
+      const start = data.offsets[task];
+      if (start === undefined) continue;
+      for (let edge = start; edge < data.offsets[task + 1]!; edge++)
+        enqueue(data.targets[edge]!);
+    }
+    return reached.map((node) => ({
+      nodeId: nodeId(node),
+      quantity: quantitiesInTaskGroupOrder.find(
+        (quantity) =>
+          (masks[node]! & (1 << quantityOrdinal.get(quantity)!)) !== 0,
+      )!,
+    }));
+  }
+}
+
+const compactOutgoing = Object.getOwnPropertyDescriptor(
+  CompactGeometryDependencyIndex.prototype,
+  'outgoing',
+)!.get;
+
+/** Capture at the same read boundary as the object graph; diagnostics can
+ * materialize those captured scalars without reading live nodes again. */
+export function buildCompactGeometryDependencies(
+  read: GeometryReadView,
+  order: GeometryNodeOrder,
+): GeometryDependencyIndex {
+  return new CompactGeometryDependencyIndex(read, order);
+}
+
+/** Foreign projection methods receive the original public dependency shape. */
+export function materializeGeometryDependencies(
+  graph: GeometryNodeOrder,
+): GeometryNodeOrder {
+  return CompactGeometryDependencyIndex.materialize(graph);
+}
+
+function firstGeometryTasks(
+  queuedByNode: ReadonlyMap<string, number>,
+): GeometryQuantityRef[] {
+  return [...queuedByNode].map(([nodeId, mask]) => ({
+    nodeId,
+    quantity: quantitiesInTaskGroupOrder.find(
+      (quantity) => (mask & (1 << quantityOrdinal.get(quantity)!)) !== 0,
+    )!,
+  }));
 }
 
 function orderedNodeFrontier(
@@ -459,15 +932,12 @@ export function planGeometryAffectedIds(
   invalidations: readonly GeometryInvalidationFact[],
   compareCodeUnits: (left: string, right: string) => number,
 ): ReadonlySet<string> {
-  const { queuedByNode } = collectGeometryReachability(graph, invalidations);
-  // Preserve the collapsed task order, including ties in a stage's locale
-  // comparator, but sort only one earliest task per reached node.
-  const firstTasks = [...queuedByNode].map(([nodeId, mask]) => ({
-    nodeId,
-    quantity: quantitiesInTaskGroupOrder.find(
-      (quantity) => (mask & (1 << quantityOrdinal.get(quantity)!)) !== 0,
-    )!,
-  }));
+  // Preserve the collapsed task order, including comparator ties.
+  const firstTasks =
+    CompactGeometryDependencyIndex.firstTasks(graph, invalidations) ??
+    firstGeometryTasks(
+      collectGeometryReachability(graph, invalidations).queuedByNode,
+    );
   return orderedNodeFrontier(graph, firstTasks, compareCodeUnits);
 }
 
