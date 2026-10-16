@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPicker, type Picker } from '../src/picker/picker';
+import { describeElement, elementHint } from '../src/picker/describe';
+import { PICKER_ACCENT } from '../src/picker/overlay';
 import type { PickerMessage } from '../src/bridge/protocol';
 
 // The overlay's shadow root is closed; the test keeps the root it is handed.
@@ -482,5 +484,69 @@ describe('picker overlay: the painted area', () => {
     const edge = root().querySelector<HTMLElement>('[data-kind="selected"] [data-part="edge"]')!;
     expect(edge.closest('[style*="clip-path"]')).toBeNull();
     expect(edge.style.boxShadow).toMatch(WHITE);
+  });
+});
+
+describe('picker overlay: the label', () => {
+  it('names a container by its width now, not the width it had when first hovered', async () => {
+    document.body.innerHTML = '<div id="t"><div>a</div><div>b</div></div>';
+    const picker = createPicker(() => {});
+    live.push(picker);
+    const target = document.getElementById('t')!;
+    rects.set(target, { x: 0, y: 100, width: 1000, height: 200 });
+    picker.setPicking(true);
+    move(target);
+    await frame();
+    expect(parts().label.textContent).toBe('div · whole section · 1000×200');
+    // The window narrows; the same element is no longer most of it.
+    rects.set(target, { x: 0, y: 100, width: 320, height: 200 });
+    window.dispatchEvent(new Event('resize'));
+    await frame();
+    expect(parts().label.textContent).toBe('div · group of 2 · 320×200');
+  });
+
+  it('reads a large container\'s text without laying it out or flattening all of it', () => {
+    document.body.innerHTML = '<p id="t"></p>';
+    const target = document.getElementById('t')!;
+    target.append('Pricing for teams', document.createElement('b'));
+    target.querySelector('b')!.append(document.createElement('style'));
+    target.querySelector('style')!.textContent = 'p { color: red }';
+    for (let index = 0; index < 2_000; index++) target.append(` word${index}`);
+    // jsdom has no layout: a rendered-text read would be the real engine's full layout pass.
+    const innerText = vi.fn(() => '');
+    Object.defineProperty(HTMLElement.prototype, 'innerText', { get: innerText, configurable: true });
+    const textContent = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent')!;
+    const wholeReads = vi.fn();
+    Object.defineProperty(Node.prototype, 'textContent', {
+      ...textContent,
+      get(this: Node) {
+        if (this === target) wholeReads();
+        return textContent.get!.call(this);
+      },
+    });
+    try {
+      expect(describeElement(target).name).toBe(
+        'Pricing for teams word0 word1 word2 word3'.slice(0, 40),
+      );
+      expect(elementHint(target, 1024, 320)).toBe('text “Pricing for teams word0 wor…”');
+      expect(innerText).not.toHaveBeenCalled();
+      expect(wholeReads).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Node.prototype, 'textContent', textContent);
+      delete (HTMLElement.prototype as { innerText?: unknown }).innerText;
+    }
+  });
+
+  it('paints in the product accent', () => {
+    // The picker runs in pages Crystal does not own and cannot read the product's stylesheet;
+    // it carries a copy of `--accent`, held to the product's light-theme value here.
+    const css = readFileSync(
+      join(__dirname, '../../client/product/src/styles/index.css'),
+      'utf8',
+    );
+    const hex = /--accent:\s*#([0-9a-f]{6})\s*;/i.exec(css)?.[1];
+    expect(hex).toBeDefined();
+    const rgb = [0, 2, 4].map((at) => parseInt(hex!.slice(at, at + 2), 16)).join(',');
+    expect(PICKER_ACCENT).toBe(rgb);
   });
 });

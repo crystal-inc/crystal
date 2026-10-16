@@ -14,12 +14,16 @@ export interface Overlay {
 // The app's own ink, for the label and the pill.
 const INK = '#111318';
 /**
- * The target's paint is the app's accent (`--accent` in the product stylesheet), the violet
- * the canvas also uses for component selection. The page under it can be any colour, so the
+ * The target's paint is the app's accent, the violet the canvas also uses for component
+ * selection. It mirrors the product's light-theme `--accent: #7c5bf5`
+ * (`packages/client/product/src/styles/index.css`): the picker runs inside pages Crystal does
+ * not own and cannot read that stylesheet, so it carries this one copy, and
+ * `picker-overlay.test.ts` holds the two equal. The page under it can be any colour, so the
  * tint alone never has to carry the target: a two-tone halo (white inside, ink outside) keeps
  * its edge readable on light, dark and colourful pages alike.
  */
-const ACCENT = '124,91,245';
+export const PICKER_ACCENT = '124,91,245';
+const ACCENT = PICKER_ACCENT;
 const FONT = 'system-ui,-apple-system,sans-serif';
 /** Pill ↔ selection gap and the inset kept from the viewport edge, CSS px. */
 const GAP = 6;
@@ -101,8 +105,11 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
   root.append(boxes.hover.root, boxes.selected.root, label, pill);
   document.documentElement.append(host);
   const tracked: Record<Kind, Element | null> = { hover: null, selected: null };
-  /** The focus's hint is the element's, not its size's: computed once per element. */
-  let hinted: { el: Element; hint: string } | null = null;
+  /**
+   * The focus's hint, kept while neither the element nor its width against the viewport has
+   * changed: "whole section" and "icon" depend on both, so a resize recomputes it.
+   */
+  let hinted: { el: Element; vw: number; width: number; hint: string } | null = null;
   let frame = 0;
   /** The label names whichever target changed last: the hover, or a keyboard ↑/↓ walk. */
   let labelFor: Kind = 'hover';
@@ -125,7 +132,9 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
       (focus === tracked.selected ? geometry.selected?.rect : geometry.hover?.rect) ?? null;
     let focusText = '';
     if (focus && focusRect && onScreen(focusRect)) {
-      if (hinted?.el !== focus) hinted = { el: focus, hint: elementHint(focus, vw, focusRect.width) };
+      const width = Math.round(focusRect.width);
+      if (hinted?.el !== focus || hinted.vw !== vw || hinted.width !== width)
+        hinted = { el: focus, vw, width, hint: elementHint(focus, vw, focusRect.width) };
       focusText = targetLabel(focus, hinted.hint, focusRect.width, focusRect.height);
     }
     for (const kind of ['hover', 'selected'] as const) boxes[kind].draw(geometry[kind]);

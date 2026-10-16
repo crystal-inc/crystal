@@ -13,11 +13,7 @@ export function describeElement(el: Element): PickedElement {
   const tag = el.tagName.toLowerCase().slice(0, MAX_TAG);
   const label =
     el.getAttribute('aria-label') ||
-    // innerText (rendered text) where the engine has it; textContent otherwise.
-    ((el instanceof HTMLElement ? el.innerText : undefined) ?? el.textContent ?? '')
-      .trim()
-      .replace(/\s+/g, ' ')
-      .slice(0, 40) ||
+    boundedText(el, 40).slice(0, 40) ||
     el.id ||
     tag;
   return {
@@ -109,8 +105,31 @@ export function elementHint(el: Element, viewportWidth: number, width: number): 
 }
 
 function ownText(el: Element): string {
-  const raw = (el instanceof HTMLElement ? el.innerText : undefined) ?? el.textContent ?? '';
-  return raw.trim().replace(/\s+/g, ' ');
+  return boundedText(el, MAX_HINT_TEXT + 1);
+}
+
+/** Elements whose text is not page copy. */
+const NOT_COPY = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+
+/**
+ * The element's text, whitespace collapsed and trimmed, read only until `max` characters are
+ * known. A picked element can be a whole page section: `innerText` would lay it out and
+ * `textContent` would flatten all of it, on every hover, for a label that shows a few words.
+ * This walks text nodes and stops early. Unlike `innerText` it does not know what CSS hides;
+ * script and style bodies are skipped.
+ */
+function boundedText(el: Element, max: number): string {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => {
+      for (let parent = node.parentElement; parent && parent !== el; parent = parent.parentElement)
+        if (NOT_COPY.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  let text = '';
+  for (let node = walker.nextNode(); node && text.length <= max; node = walker.nextNode())
+    text += (node as Text).data.replace(/\s+/g, ' ');
+  return text.replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 function withQuote(kind: string, text: string | null | undefined): string {
