@@ -97,6 +97,13 @@ fn main() {
                         // and a section the page reveals only once it is scrolled
                         // into view (IntersectionObserver: rendering must run).
                         ("200 OK\r\nContent-Type: text/html".into(), b"<!doctype html><title>Session page</title><style>@font-face{font-family:Probe;src:url(/probe.woff2) format('woff2')}body{margin:0;font-family:Probe}#block{width:200px;height:100px;background:rgb(255,0,0)}#lazy{margin-top:2600px;width:300px;height:100px;background:rgb(0,0,255)}</style><div id='block'></div><img src='/gated.gif' width='20' height='20'><section id='lazy'></section><script>window.pageSecret=1;new IntersectionObserver(e=>{if(e[0].isIntersecting){const l=document.getElementById('lazy');l.textContent='revealed';l.style.background='rgb(0,160,0)'}}).observe(document.getElementById('lazy'))</script>".to_vec())
+                    } else if request.starts_with("GET /scroll-scene ") {
+                        // A transparent page whose content changes with scroll, the
+                        // way a scroll-driven product tour does: the red hero is
+                        // removed once the page scrolls past 100 px, and every scroll
+                        // event is counted on the body. A rounded pill at the top
+                        // (transparent corners) and a green block far below the fold.
+                        ("200 OK\r\nContent-Type: text/html".into(), b"<!doctype html><title>Scroll scene</title><style>html,body{margin:0;background:transparent}#pill{position:absolute;left:20px;top:20px;width:200px;height:100px;border-radius:50px;background:rgb(0,0,255)}#hero{position:absolute;left:300px;top:20px;width:200px;height:100px;background:rgb(255,0,0)}#far{position:absolute;left:20px;top:2000px;width:200px;height:100px;background:rgb(0,160,0)}#end{height:4000px}</style><div id='pill'></div><div id='hero'></div><div id='far'></div><div id='end'></div><script>let scrolls=0;addEventListener('scroll',()=>{document.body.dataset.scrolls=String(++scrolls);if(scrollY>100)document.getElementById('hero')?.remove()})</script>".to_vec())
                     } else if request.starts_with("GET /probe.woff2 ") {
                         ("200 OK\r\nContent-Type: font/woff2".into(), b"wOF2probe-font-bytes".to_vec())
                     } else if request.starts_with("GET /probe.css ") {
@@ -759,7 +766,7 @@ fn main() {
         assert!(centre.1 > 120 && centre.0 < 60 && centre.2 < 60, "the revealed (green) section after scrolling to it: {centre:?}");
         assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 300., height: 2000. }).unwrap(), "", "taller than the viewport");
         assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 0., height: 10. }).unwrap(), "");
-        println!("PASS snapshot {width}x{height} device px of a document rect, scrolled into view; unavailable answers empty");
+        println!("PASS snapshot {width}x{height} device px of a document rect, brought under the viewport; unavailable answers empty");
         let fetch = |path: &str, kind| call(&|done| capture_session::fetch(&id, &format!("{asset_origin}{path}"), kind, done));
         use asset_fetch::FetchKind;
         asset_requests.lock().unwrap().clear();
@@ -779,6 +786,91 @@ fn main() {
             "the session built one asset client at open and reused it for every fetch"
         );
         println!("PASS fetch per kind with the shared profile's login cookie and the page's user agent, through one client");
+        // A snapshot neither scrolls the page nor paints an opaque backdrop: a fresh page
+        // whose content changes with scroll is photographed in its top-of-page state, and a
+        // rounded element's corners stay transparent, as the server's omitBackground grab.
+        {
+            let scene = open("/scroll-scene", Duration::from_secs(60)).unwrap();
+            let shot = |rect: DocumentRect| {
+                call(&|done| capture_session::snapshot(&scene, rect, done)).unwrap()
+            };
+            let rgba = |url: &str, at: fn(isize, isize) -> (isize, isize)| {
+                use base64::Engine;
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(
+                        url.strip_prefix("data:image/png;base64,")
+                            .expect("a PNG data URL"),
+                    )
+                    .unwrap();
+                let data = objc2_foundation::NSData::with_bytes(&bytes);
+                let bitmap = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&data).unwrap();
+                let (x, y) = at(bitmap.pixelsWide(), bitmap.pixelsHigh());
+                let color = bitmap.colorAtX_y(x, y).unwrap();
+                let c = |v: f64| (v * 255.).round() as u32;
+                (
+                    c(color.redComponent()),
+                    c(color.greenComponent()),
+                    c(color.blueComponent()),
+                    c(color.alphaComponent()),
+                )
+            };
+            let corner = |_: isize, _: isize| (0, 0);
+            let centre = |w: isize, h: isize| (w / 2, h / 2);
+            let pill = shot(DocumentRect {
+                x: 20.,
+                y: 20.,
+                width: 200.,
+                height: 100.,
+            });
+            assert_eq!(
+                rgba(&pill, corner).3,
+                0,
+                "the pill's corner is transparent, not the web view's backdrop"
+            );
+            let (r, g, b, a) = rgba(&pill, centre);
+            assert!(
+                b > 200 && r < 60 && g < 60 && a == 255,
+                "the pill itself: {:?}",
+                (r, g, b, a)
+            );
+            let far = shot(DocumentRect {
+                x: 20.,
+                y: 2000.,
+                width: 200.,
+                height: 100.,
+            });
+            let (r, g, b, a) = rgba(&far, centre);
+            assert!(
+                g > 120 && r < 60 && b < 60 && a == 255,
+                "the block below the fold: {:?}",
+                (r, g, b, a)
+            );
+            let hero = shot(DocumentRect {
+                x: 300.,
+                y: 20.,
+                width: 200.,
+                height: 100.,
+            });
+            let (r, g, b, _) = rgba(&hero, centre);
+            assert!(
+                r > 200 && g < 60 && b < 60,
+                "the hero as it is at the top of the page: {:?}",
+                (r, g, b)
+            );
+            let after: serde_json::Value = serde_json::from_str(&evaluate(
+                &scene,
+                "() => ({ scrollX, scrollY, scrolls: document.body.dataset.scrolls ?? null, hero: !!document.getElementById('hero'), style: document.documentElement.getAttribute('style') })",
+                "null",
+                2000,
+            ).unwrap()).unwrap();
+            assert_eq!(
+                after,
+                serde_json::json!({ "scrollX": 0, "scrollY": 0, "scrolls": null, "hero": true, "style": null }),
+                "the page never scrolled, its scroll-driven state never ran, and its root's style is restored"
+            );
+            capture_session::close(&scene);
+            println!("PASS a snapshot below the fold leaves the page unscrolled (no scroll event, scroll-driven hero intact) and keeps transparent corners");
+        }
         assert_eq!(open("/missing", Duration::from_secs(60)).unwrap_err(), "navigation-failed:404");
         assert_eq!(capture_session::open_count(), 1, "a failed open has released its slot when it answers");
         let second = open("/session-page", Duration::from_secs(60)).unwrap();
