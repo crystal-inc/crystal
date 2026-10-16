@@ -1,0 +1,444 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { createNode } from '@repo/engine/nodes';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { createEditorSpace } from '@/features/editor/core/editor-space/editorSpace';
+import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
+import { readAgentCanvasGeometry } from '@/features/agent/ui/agentCanvasGeometry';
+import userEvent from '@testing-library/user-event';
+import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
+import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { AgentCanvasOverlay } from '@/features/agent/ui/AgentCanvasOverlay';
+import { TaskAgentWorkIndicator } from '@/features/agent/ui/TaskAgentWorkIndicator';
+import { PageAgentWorkIndicator } from '@/features/agent/ui/PageAgentWorkIndicator';
+import {
+  createFakeAgentSessionService,
+  SCRIPTED_MODEL,
+} from '../../features/agent/_fakeAgentSessionService';
+import { AnimationsTab } from '@/features/editor/devtools/tabs/animations/AnimationsTab';
+
+const releases: (() => void | Promise<void>)[] = [];
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+    ],
+  });
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+});
+afterEach(async () => {
+  cleanup();
+  for (const release of releases.splice(0).reverse()) await release();
+  document
+    .querySelectorAll('[data-canvas-view]')
+    .forEach((element) => element.remove());
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+async function fixture() {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'preview-' + crypto.randomUUID(),
+  });
+  releases.push(() => doc.destroy());
+  const page = doc.getPages()[0]!;
+  const frame = {
+    ...createNode('frame', {
+      transform: { x: 10, y: 20, width: 200, height: 100 },
+    }),
+    name: 'Preview frame',
+  };
+  const child = createNode('rect', { transform: { width: 40, height: 20 } });
+  page.sceneGraph.addNode(frame);
+  page.sceneGraph.addNode(child, frame.id);
+  const view = createPageCanvasSession(
+    doc,
+    page,
+    {
+      viewId: 'preview-main',
+      paneId: 'main',
+      resource: { kind: 'canvas', key: 'preview-main' },
+    },
+    () => true,
+  );
+  releases.push(() => view.close());
+  const space = createEditorSpace();
+  releases.push(space.register(view.session.content));
+  releases.push(mainCanvasSession.publish({ session: view.session, space }));
+  const host = document.createElement('div');
+  host.dataset.canvasView = view.session.descriptor.viewId;
+  view.session.binding.state.viewport
+    .getState()
+    .setViewport({ x: 0, y: 0, scale: 1 });
+  document.body.append(host);
+  view.session.binding.state.selection
+    .getState()
+    .select(nodeSceneTarget(child.id));
+  const fake = createFakeAgentSessionService({
+    sessions: ['first-task', 'second-task'].map((sessionId) => ({
+      sessionId,
+      documentId: doc.id,
+      title: sessionId,
+      lastTurn: null,
+      model: {
+        id: SCRIPTED_MODEL.id,
+        executionLocation: SCRIPTED_MODEL.executionLocation,
+      },
+      createdAt: new Date(0).toISOString(),
+    })),
+  });
+  releases.push(() => fake.service.dispose());
+  const renderCanvas = (session: CanvasSession, container: HTMLElement) => {
+    // Headless render-host boundary: supply the label readback now consumed by
+    // the real overlay. Fixture frames are upright; scene geometry stays real.
+    releases.push(
+      session.attachRenderer(
+        {
+          id: session.descriptor.viewId,
+          beginReset: async () => {},
+          endReset() {},
+          resync() {},
+          settleApplied: async () => true,
+          containerLabels: {
+            subscribe: () => () => {},
+            read(id) {
+              const q = readAgentCanvasGeometry(session, id);
+              if (!q) return null;
+              const vp = session.state.getViewport();
+              const x = q[0].x * vp.scale + vp.x;
+              const y = q[0].y * vp.scale + vp.y;
+              return {
+                placement: {
+                  anchor: { x, y },
+                  tangent: { x: 1, y: 0 },
+                  normal: { x: 0, y: -1 },
+                  angleRad: 0,
+                  align: 'start',
+                  gapPx: 6,
+                  edgeLengthPx: (q[1].x - q[0].x) * vp.scale,
+                },
+                bounds: {
+                  quad: [
+                    { x, y: y - 17 },
+                    { x: x + 80, y: y - 17 },
+                    { x: x + 80, y: y - 6 },
+                    { x, y: y - 6 },
+                  ],
+                  aabb: { x, y: y - 17, width: 80, height: 11 },
+                },
+                opacity: 1,
+              };
+            },
+          },
+        },
+        null,
+      ),
+    );
+    return render(
+      <AgentSessionProvider service={fake.service}>
+        <CanvasSessionProvider value={session}>
+          <AgentCanvasOverlay />
+        </CanvasSessionProvider>
+      </AgentSessionProvider>,
+      { container },
+    );
+  };
+  renderCanvas(view.session, host);
+  const renderPanel = () =>
+    render(
+      <AgentSessionProvider service={fake.service}>
+        <AnimationsTab />
+      </AgentSessionProvider>,
+    );
+  return {
+    doc,
+    page,
+    frame,
+    child,
+    view,
+    space,
+    host,
+    fake,
+    renderCanvas,
+    renderPanel,
+  };
+}
+const outline = (host: HTMLElement) =>
+  host.querySelector('g[data-agent-effect] > polygon');
+
+it('chooses the containing frame and uses the product read scan, then clears a finished run', async () => {
+  const f = await fixture();
+  const original = JSON.stringify([...f.page.sceneGraph.getAllNodes()]);
+  f.renderPanel();
+  expect(screen.getByText('Preview frame')).toBeTruthy();
+  expect(
+    screen.queryByRole('combobox', { name: 'Animation working duration' }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+  expect(f.host.querySelector('g[data-agent-effect="read"]')).not.toBeNull();
+  expect(
+    f.host
+      .querySelector('.agent-canvas-motion')
+      ?.getAttribute('data-operation'),
+  ).toBe('read');
+  expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')?.hidden).toBe(
+    true,
+  );
+  act(() => vi.advanceTimersByTime(3500));
+  expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
+  expect(screen.getByRole('status', { name: '' }).textContent).toBe('Idle');
+  expect(JSON.stringify([...f.page.sceneGraph.getAllNodes()])).toBe(original);
+});
+
+it('interpolates resize on the outline while preserving the actual scene and selection', async () => {
+  const f = await fixture();
+  const original = JSON.stringify([...f.page.sceneGraph.getAllNodes()]);
+  const selection = f.view.session.binding.state.selection.getState().selection;
+  f.renderPanel();
+  fireEvent.click(screen.getByRole('button', { name: 'Resize' }));
+  const before = outline(f.host)?.getAttribute('points');
+  expect(before).toBe('10,20 210,20 210,120 10,120');
+  act(() => vi.advanceTimersByTime(300));
+  expect(outline(f.host)?.getAttribute('points')).not.toBe(before);
+  expect(JSON.stringify([...f.page.sceneGraph.getAllNodes()])).toBe(original);
+  expect(f.view.session.binding.state.selection.getState().selection).toBe(
+    selection,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
+});
+
+it('collapses the delete outline without removing the frame or children', async () => {
+  const f = await fixture();
+  f.renderPanel();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  const before = outline(f.host)?.getAttribute('points');
+  expect(before).toBeTruthy();
+  act(() => vi.advanceTimersByTime(160));
+  expect(outline(f.host)?.getAttribute('points')).not.toBe(before);
+  act(() => vi.advanceTimersByTime(180));
+  expect(outline(f.host)).toBeNull();
+  expect(f.page.sceneGraph.getNode(f.frame.id)).toEqual(f.frame);
+  expect(f.page.sceneGraph.getNode(f.child.id)).toEqual({
+    ...f.child,
+    parentId: f.frame.id,
+  });
+});
+
+it('keeps loading until stopped and disposes previews on selection change or tab unmount', async () => {
+  const f = await fixture();
+  const ui = f.renderPanel();
+  fireEvent.click(screen.getByRole('button', { name: 'Loading' }));
+  act(() => vi.advanceTimersByTime(10000));
+  expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')?.hidden).toBe(
+    false,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Look' }));
+  expect(f.host.querySelectorAll('[data-agent-loader]')).toHaveLength(1);
+  act(() => f.view.session.binding.state.selection.getState().clearSelection());
+  expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
+  expect(
+    screen.getByRole('button', { name: 'Read' }).hasAttribute('disabled'),
+  ).toBe(true);
+  act(() =>
+    f.view.session.binding.state.selection
+      .getState()
+      .select(nodeSceneTarget(f.frame.id)),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+  ui.unmount();
+  expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
+  const activity = f.fake.service.canvas.peek(f.doc)!;
+  cleanup();
+  expect(f.host.querySelector('.agent-canvas-overlay')).toBeNull();
+  act(() => vi.advanceTimersByTime(10000));
+  expect(activity.getSnapshot().runs).toHaveLength(0);
+});
+
+it('targets the focused side canvas and cleans up when that view closes', async () => {
+  const f = await fixture();
+  const sidePage = f.doc.getPage(f.doc.addPage('Side'))!;
+  const frame = {
+    ...createNode('frame', { transform: { width: 300, height: 200 } }),
+    name: 'Side frame',
+  };
+  sidePage.sceneGraph.addNode(frame);
+  const side = createPageCanvasSession(
+    f.doc,
+    sidePage,
+    {
+      viewId: 'preview-side',
+      paneId: 'side',
+      resource: { kind: 'canvas', key: 'preview-side' },
+    },
+    () => true,
+  );
+  releases.push(() => side.close());
+  releases.push(f.space.register(side.session.content));
+  const sideHost = document.createElement('div');
+  sideHost.dataset.canvasView = side.session.descriptor.viewId;
+  document.body.append(sideHost);
+  f.renderCanvas(side.session, sideHost);
+  f.renderPanel();
+  act(() => {
+    side.session.binding.state.selection
+      .getState()
+      .select(nodeSceneTarget(frame.id));
+    f.space.focus(side.session.descriptor.viewId);
+  });
+  expect(screen.getByText('Side frame')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Loading' }));
+  expect(
+    sideHost.querySelector<HTMLElement>('[data-agent-loader]')!.hidden,
+  ).toBe(false);
+  expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')!.hidden).toBe(
+    true,
+  );
+  expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(1);
+  act(() => side.close());
+  expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
+});
+
+it('anchors loading above the outermost frame while the scan targets a nested frame', async () => {
+  const f = await fixture();
+  const nested = {
+    ...createNode('frame', {
+      transform: { x: 50, y: 40, width: 60, height: 40 },
+    }),
+    name: 'Nested frame',
+  };
+  f.page.sceneGraph.addNode(nested, f.frame.id);
+  f.view.session.binding.state.selection
+    .getState()
+    .select(nodeSceneTarget(nested.id));
+  f.renderPanel();
+  expect(screen.getByText('Nested frame')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Loading' }));
+  const loader = f.host.querySelector<HTMLElement>('[data-agent-loader]')!;
+  expect(loader.hidden).toBe(false);
+  expect(loader.style.transform).toBe(
+    'translate3d(202px, 4.5px, 0) rotate(0rad)',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+  expect(outline(f.host)?.getAttribute('points')).toBe(
+    readAgentCanvasGeometry(f.view.session, nested.id)!
+      .map((p) => `${p.x},${p.y}`)
+      .join(' '),
+  );
+  expect(f.page.sceneGraph.getNode(nested.id)).toEqual({
+    ...nested,
+    parentId: f.frame.id,
+  });
+});
+
+it('publishes devtools work to the document activity used by page chrome and clears it on Stop', async () => {
+  const f = await fixture();
+  vi.useRealTimers();
+  const fake = f.fake;
+  const user = userEvent.setup();
+  render(
+    <AgentSessionProvider service={fake.service}>
+      <PageAgentWorkIndicator document={f.doc} pageId={f.page.id} />
+      <PageAgentWorkIndicator document={f.doc} pageId='other-page' />
+      <TaskAgentWorkIndicator
+        document={f.doc}
+        sessionId='first-task'
+        running={false}
+      />
+      <TaskAgentWorkIndicator
+        document={f.doc}
+        sessionId='second-task'
+        running={false}
+      />
+      <AnimationsTab />
+    </AgentSessionProvider>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Loading' }));
+  expect(
+    screen
+      .getByRole('status', { name: 'Agent working' })
+      .getAttribute('data-agent-page'),
+  ).toBe(f.page.id);
+  expect(fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(1);
+  expect(document.querySelectorAll('[data-ai-flow-task-loading]')).toHaveLength(
+    1,
+  );
+  expect(
+    fake.service.canvas.peek(f.doc)!.getSnapshot().runs[0]!.taskSessionId,
+  ).toBe('first-task');
+  expect(f.host.querySelectorAll('[data-agent-loader]')).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(screen.queryByRole('status', { name: 'Agent working' })).toBeNull();
+  expect(fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(0);
+  expect(document.querySelector('[data-ai-flow-task-loading]')).toBeNull();
+});
+
+it.each(['Read', 'Look', 'Review', 'Create', 'Edit', 'Resize', 'Delete'])(
+  'publishes %s through the shared canvas/page lifecycle and retires it without scene writes',
+  async (name) => {
+    const f = await fixture();
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    const original = JSON.stringify([...f.page.sceneGraph.getAllNodes()]);
+    const ui = render(
+      <AgentSessionProvider service={f.fake.service}>
+        <PageAgentWorkIndicator document={f.doc} pageId={f.page.id} />
+        <AnimationsTab />
+      </AgentSessionProvider>,
+    );
+    await user.click(screen.getByRole('button', { name }));
+    expect(screen.getByRole('status', { name: 'Agent working' })).toBeTruthy();
+    expect(
+      f.host.querySelector<HTMLElement>('[data-agent-loader]')!.hidden,
+    ).toBe(name === 'Read');
+    expect(f.host.querySelector('g[data-agent-effect]')).not.toBeNull();
+    expect(f.host.querySelectorAll('.agent-canvas-overlay')).toHaveLength(1);
+    expect(JSON.stringify([...f.page.sceneGraph.getAllNodes()])).toBe(original);
+    ui.unmount();
+    expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(
+      0,
+    );
+  },
+);
+
+it('stopping a preview does not clear a concurrent real agent run', async () => {
+  const f = await fixture();
+  vi.useRealTimers();
+  const user = userEvent.setup();
+  f.renderPanel();
+  const store = f.fake.service.canvas.peek(f.doc)!;
+  act(() => {
+    store.notePending('real-session', 'real-turn', [f.frame.id], f.page.id, {
+      frameWork: true,
+    });
+    store.ready('real-session');
+  });
+  await user.click(screen.getByRole('button', { name: 'Loading' }));
+  expect(store.getSnapshot().runs).toHaveLength(2);
+  await user.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(store.getSnapshot().runs.map((run) => run.key)).toEqual([
+    'real-session:real-turn',
+  ]);
+  expect(f.host.querySelector<HTMLElement>('[data-agent-loader]')!.hidden).toBe(
+    false,
+  );
+});

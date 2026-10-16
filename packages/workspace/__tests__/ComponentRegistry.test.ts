@@ -106,6 +106,84 @@ function addFamily(
 }
 
 describe('ComponentRegistry', () => {
+  it('captures source qualification, variant layers and hierarchy across pages without following later edits', () => {
+    const source = freshGraph();
+    const consumer = freshGraph();
+    const registry = new ComponentRegistry();
+    source.graph.setHooks(
+      registry.createHooksForPage('source', () => source.graph),
+    );
+    consumer.graph.setHooks(
+      registry.createHooksForPage('consumer', () => consumer.graph),
+    );
+    const layerId = addFamily(source.graph, 'set', 'variant', 'layer');
+    consumer.graph.addNode(instance('instance', 'set', 'variant'));
+    const snapshot = registry.captureReader();
+    const resolved = snapshot.resolveComponentSet({
+      pageId: 'consumer',
+      nodeId: 'set',
+    })!;
+    expect(resolved.address).toEqual({ pageId: 'source', nodeId: 'set' });
+    expect(resolved.scene.getChildIds('variant')).toEqual([layerId]);
+    const address = {
+      pageId: 'source',
+      componentSetId: 'set',
+      variantId: 'variant',
+    };
+    const old = snapshot.getVariant(address);
+    source.graph.updateComponent('variant', 'transform', { width: 240 });
+    source.graph.removeNode('set');
+    consumer.graph.removeNode('instance');
+    expect(snapshot.getVariant(address)).toEqual(old);
+    expect(
+      snapshot.resolveComponentSet({ pageId: 'consumer', nodeId: 'set' })
+        ?.address,
+    ).toEqual(resolved.address);
+    expect(
+      snapshot.getVariantLayer({
+        ...address,
+        layerPath: [componentLayerId('layer')],
+      }),
+    ).toEqual(resolved.scene.getNode(layerId));
+    expect(snapshot.getInstances({ pageId: 'source', nodeId: 'set' })).toEqual([
+      { pageId: 'consumer', nodeId: 'instance' },
+    ]);
+    source.graph.destroy();
+    source.ydoc.destroy();
+    consumer.graph.destroy();
+    consumer.ydoc.destroy();
+  });
+
+  it('finds transitive consumers when a changed component is nested inside another source variant', () => {
+    const source = freshGraph();
+    const consumer = freshGraph();
+    const registry = new ComponentRegistry();
+    source.graph.setHooks(
+      registry.createHooksForPage('source', () => source.graph),
+    );
+    consumer.graph.setHooks(
+      registry.createHooksForPage('consumer', () => consumer.graph),
+    );
+    addFamily(source.graph, 'B', 'variant-B');
+    addFamily(source.graph, 'A', 'variant-A');
+    source.graph.addNode(instance('nested-B', 'B', 'variant-B'), 'variant-A');
+    consumer.graph.addNode(instance('visible-A', 'A', 'variant-A'));
+    expect(
+      registry.affectedInstances({
+        pageId: 'source',
+        nodeIds: new Set(['variant-B']),
+        componentSetIds: new Set(['B']),
+      }),
+    ).toEqual([
+      { pageId: 'source', nodeId: 'nested-B' },
+      { pageId: 'consumer', nodeId: 'visible-A' },
+    ]);
+    source.graph.destroy();
+    source.ydoc.destroy();
+    consumer.graph.destroy();
+    consumer.ydoc.destroy();
+  });
+
   describe('hook lifecycle', () => {
     it('publishes page-qualified source changes and stops after unsubscribe', () => {
       const { graph } = freshGraph();

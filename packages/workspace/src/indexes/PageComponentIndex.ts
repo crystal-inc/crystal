@@ -1,5 +1,10 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
+
+type PageComponentGraph = Pick<
+  SceneGraphLike,
+  'getNode' | 'getChildIds' | 'getChildren' | 'getDescendants' | 'getAllNodes'
+>;
 
 interface IndexedLayer {
   readonly variantId: string;
@@ -29,10 +34,27 @@ export class PageComponentIndex {
   readonly instanceComponentSetIdByNodeId = new Map<string, string>();
   private readonly indexedByNodeId = new Map<string, IndexedNode>();
 
-  declare graph: SceneGraph;
+  declare graph: PageComponentGraph;
 
-  constructor(graph: SceneGraph) {
+  constructor(graph: PageComponentGraph) {
     this.graph = graph;
+  }
+
+  /** Detached read qualification for the caller-owned scene snapshot. Live
+   * cleanup records and hook state do not belong to this immutable reader. */
+  captureReader(graph: PageComponentGraph): PageComponentIndex {
+    const captured = new PageComponentIndex(graph);
+    captured.complete = this.complete;
+    for (const id of this.componentSetIds) captured.componentSetIds.add(id);
+    for (const [id, setId] of this.componentSetIdByVariantId)
+      captured.componentSetIdByVariantId.set(id, setId);
+    for (const [id, variants] of this.variantIdsByComponentSetId)
+      captured.variantIdsByComponentSetId.set(id, new Set(variants));
+    for (const [id, layers] of this.layerNodeIdByVariantIdAndPath)
+      captured.layerNodeIdByVariantIdAndPath.set(id, new Map(layers));
+    for (const [id, setId] of this.instanceComponentSetIdByNodeId)
+      captured.instanceComponentSetIdByNodeId.set(id, setId);
+    return captured;
   }
 
   getIndexedNode(nodeId: string): IndexedNode | undefined {
@@ -146,7 +168,7 @@ export class PageComponentIndex {
   }
 
   private resolveLayer(
-    graph: SceneGraph,
+    graph: Pick<SceneGraphLike, 'getNode'>,
     node: BaseNode,
   ): IndexedLayer | undefined {
     const path: string[] = [];

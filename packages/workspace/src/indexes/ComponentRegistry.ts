@@ -1,6 +1,9 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { componentNodeAddressKey } from '@repo/engine/scene';
+import {
+  componentNodeAddressKey,
+  componentIndexChangeInstances,
+} from '@repo/engine/scene';
 import type {
   ComponentIndexReader,
   ComponentIndexChange,
@@ -85,6 +88,94 @@ export class ComponentRegistry
     return page?.graph === graph && page.complete
       ? page.instanceComponentSetIdByNodeId.size
       : undefined;
+  }
+
+  /** Direct and nested consumers, bounded and qualified by their owning page. */
+  affectedInstances(
+    change: ComponentIndexChange,
+  ): readonly ComponentNodeAddress[] {
+    const queue: ComponentNodeAddress[] = [];
+    const queued = new Set<string>();
+    const walked = new Set<string>();
+    const enqueue = (address: ComponentNodeAddress) => {
+      const key = componentNodeAddressKey(address);
+      if (queued.size < 4096 && !queued.has(key)) {
+        queued.add(key);
+        queue.push(address);
+      }
+    };
+    for (const address of componentIndexChangeInstances(this, change))
+      enqueue(address);
+    let work = 0;
+    for (let i = 0; i < queue.length && work < 32768; i++) {
+      const address = queue[i]!;
+      const graph = this.pages.get(address.pageId)?.graph;
+      let node = graph?.getNode(address.nodeId);
+      while (node && graph && work++ < 32768) {
+        const key = componentNodeAddressKey({
+          pageId: address.pageId,
+          nodeId: node.id,
+        });
+        if (walked.has(key)) break;
+        walked.add(key);
+        if (hasComponent(node, 'componentSet'))
+          for (const consumer of this.getInstances({
+            pageId: address.pageId,
+            nodeId: node.id,
+          }))
+            enqueue(consumer);
+        node =
+          node.parentId === null ? undefined : graph.getNode(node.parentId);
+      }
+    }
+    return queue;
+  }
+
+  /** Read-only point-in-time sources and qualification; no live graph reads survive.
+   * Node values and child arrays are immutable structural snapshots. The caller
+   * owns the returned reader's lifetime; it adds no subscriptions or cache.
+   */
+  captureReader(): ComponentIndexReader {
+    const captured = new ComponentRegistry();
+    for (const [pageId, page] of this.pages) {
+      const nodes = page.graph.getAllNodes();
+      const children = new Map<string, readonly string[]>();
+      for (const node of nodes.values())
+        if (node.parentId !== null && !children.has(node.parentId))
+          children.set(node.parentId, page.graph.getChildIds(node.parentId));
+      const childIds = (id: string | null) =>
+        id === null ? [] : (children.get(id) ?? []);
+      const childNodes = (id: string) =>
+        childIds(id).flatMap((childId) => {
+          const node = nodes.get(childId);
+          return node ? [node] : [];
+        });
+      const descendants = (id: string): BaseNode[] => {
+        const result: BaseNode[] = [];
+        const visit = (parent: string) => {
+          for (const node of childNodes(parent)) {
+            result.push(node);
+            visit(node.id);
+          }
+        };
+        visit(id);
+        return result;
+      };
+      captured.pages.set(
+        pageId,
+        page.captureReader({
+          getNode: (id) => nodes.get(id),
+          getAllNodes: () => nodes,
+          getChildIds: childIds,
+          getChildren: childNodes,
+          getDescendants: descendants,
+        }),
+      );
+    }
+    for (const [key, address] of this.removedSourceByReference)
+      captured.removedSourceByReference.set(key, address);
+    captured.reverseInstancesDirty = true;
+    return captured;
   }
 
   resolveComponentSet(

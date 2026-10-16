@@ -1,4 +1,9 @@
 // packages/renderer/src/index.ts
+export {
+  containerLabelAccessoryPlacement,
+  type ContainerLabelPresentation,
+  type ContainerLabelSource,
+} from './rendering/helpers/containerLabelPresentation';
 // Types
 export type {
   CanvasStateProvider,
@@ -356,3 +361,5 @@ export { installCanvasDensityWatcher } from './render-core/canvasDensityWatcher'
 
 export * from './render-core/resource-budget/SharedResourceBudget';
 export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';
+
+export type { SceneReveal, SceneRevealPort } from './render-core/SceneReveal';

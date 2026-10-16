@@ -1,3 +1,8 @@
+import { componentNodeAddressKey } from '@repo/engine/scene';
+import {
+  publishWorkspaceCanonicalActivity,
+  type WorkspaceCanonicalActivity,
+} from './workspaceCanonicalActivity';
 import {
   CollaborationServerFrameSchema,
   type CollaborationState,
@@ -860,12 +865,14 @@ export function createWorkspaceRealtimeClient(
     cancelSettledDwell = cancel;
   };
 
+  let hasOpened = false;
   const resolveHandshake = (): void => {
     handshakeAccepted = true;
     if (collaborationProtocol) {
       latestCollaboration = collaboration.getLocalState();
       scheduleCollaboration();
     }
+    hasOpened = true;
     resolveConnection?.();
     resolveConnection = null;
     rejectConnection = null;
@@ -1025,6 +1032,51 @@ export function createWorkspaceRealtimeClient(
     options.document.undo.stopCapturing();
   };
 
+  const observeCanonicalApply = (
+    update: Uint8Array,
+    author: RealtimeAuthor | undefined,
+    receipt: Pick<
+      WorkspaceCanonicalActivity,
+      'generation' | 'serverSequence' | 'stateHash'
+    >,
+  ): {
+    nodeIds: readonly string[];
+    targets: readonly { pageId: string; nodeId: string }[];
+  } => {
+    publishWorkspaceCanonicalActivity(options.document, {
+      ...receipt,
+      author,
+      phase: 'before',
+      nodeIds: [],
+      delivery: hasOpened ? 'live' : 'backfill',
+    });
+    const changed = new Map<string, { pageId: string; nodeId: string }>();
+    const record = (target: { pageId: string; nodeId: string }) => {
+      if (changed.size < 4096)
+        changed.set(componentNodeAddressKey(target), target);
+    };
+    const releases = options.document.getPages().map((page) =>
+      page.sceneGraph.subscribeAll((ids) => {
+        for (const id of ids) record({ pageId: page.id, nodeId: id });
+      }),
+    );
+    releases.push(
+      options.document.componentRegistry.subscribeComponentIndex((change) => {
+        for (const address of options.document.componentRegistry.affectedInstances(
+          change,
+        ))
+          record(address);
+      }),
+    );
+    try {
+      applyCanonicalUpdate(update, author);
+    } finally {
+      for (const release of releases) release();
+    }
+    const targets = [...changed.values()];
+    return { nodeIds: [...new Set(targets.map((t) => t.nodeId))], targets };
+  };
+
   const applyAuthoritativeUpdate = (
     frame: AuthoritativeUpdateFrame,
     author?: RealtimeAuthor,
@@ -1040,13 +1092,27 @@ export function createWorkspaceRealtimeClient(
     if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    applyCanonicalUpdate(update, author);
+    const changed = observeCanonicalApply(update, author, {
+      generation: frame.generation,
+      serverSequence: frame.serverSeq,
+      stateHash: frame.stateHash,
+    });
     seenUpdates.set(frame.updateId, {
       serverSequence: frame.serverSeq,
       updateHash: hashUpdate(update),
       stateHash: frame.stateHash,
     });
     publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+    publishWorkspaceCanonicalActivity(options.document, {
+      generation: frame.generation,
+      serverSequence: frame.serverSeq,
+      stateHash: frame.stateHash,
+      author,
+      phase: 'applied',
+      nodeIds: changed.nodeIds,
+      targets: changed.targets,
+      delivery: hasOpened ? 'live' : 'backfill',
+    });
     return 'applied';
   };
 
@@ -1125,7 +1191,11 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
-    applyCanonicalUpdate(row.update, row.author);
+    const changed = observeCanonicalApply(row.update, row.author, {
+      generation: row.generation,
+      serverSequence: row.serverSeq,
+      stateHash: row.stateHash,
+    });
     if (row.updateId !== null) {
       seenUpdates.set(row.updateId, {
         serverSequence: row.serverSeq,
@@ -1141,6 +1211,16 @@ export function createWorkspaceRealtimeClient(
         });
     }
     publishApplied(row.generation, row.serverSeq, row.stateHash);
+    publishWorkspaceCanonicalActivity(options.document, {
+      generation: row.generation,
+      serverSequence: row.serverSeq,
+      stateHash: row.stateHash,
+      author: row.author,
+      phase: 'applied',
+      nodeIds: changed.nodeIds,
+      targets: changed.targets,
+      delivery: hasOpened ? 'reconcile' : 'backfill',
+    });
   };
 
   const runReconciliation = async (

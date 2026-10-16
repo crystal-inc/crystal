@@ -1,10 +1,12 @@
 import { useWorkspaceResourceTransport } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
+import { createMcpCanvasActivityBridge } from '../application/mcpCanvasActivity';
+import { readDesignToolResponse } from '../application/readDesignToolResponse';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
   isJsonObject,
   McpToolError,
-  parseHostResult,
   toolError,
 } from '@repo/api-contracts/mcp-host/relay';
 import { env } from '@/env';
@@ -39,41 +41,83 @@ function ConnectedWorkspace({
 }) {
   const { session } = useAuthServices();
   const originFetch = useWorkspaceResourceTransport(document);
+  const agent = useOptionalAgentSessionService();
   const sync = useDocumentSync();
   const readEditorContext = useMcpEditorContext(document);
   useMountEffect(() => {
     if (session.getSnapshot().status !== 'authenticated') return;
     const authorized = originFetch ?? createAuthorizedFetch(session);
+    const lease = agent?.canvas.acquire(document);
+    const activity = createMcpCanvasActivityBridge(lease?.store);
     const request = async (
       input: Record<string, unknown>,
       signal?: AbortSignal,
     ) => {
       if (input.action !== 'release') await sync?.waitForReady(document.id);
       signal?.throwIfAborted();
-      const response = await authorized(
-        new URL('/rpc/design-tools/execute', env.VITE_API_URL),
-        {
-          method: 'POST',
-          signal,
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ...input, editorContext: readEditorContext() }),
-        },
-      );
-      const body: unknown = await response.json();
-      if (!response.ok) {
-        const detail =
-          isJsonObject(body) && typeof body.message === 'string'
-            ? body.message
-            : `Crystal tool request failed (${response.status}).`;
-        throw new McpToolError(
-          response.status >= 500
-            ? detail + ' Inspect the document before repeating a write.'
-            : detail,
+      const editorContext = readEditorContext();
+      const working =
+        input.action === 'call' &&
+        input.name !== 'guide' &&
+        input.name !== 'complete_node_work' &&
+        typeof input.connectionId === 'string' &&
+        typeof input.callId === 'string'
+          ? activity.begin({
+              connectionId: input.connectionId,
+              callId: input.callId,
+              pageId: editorContext.pageId,
+              nodeIds: editorContext.selectedIds,
+            })
+          : undefined;
+      if (
+        !working &&
+        input.action === 'call' &&
+        typeof input.connectionId === 'string'
+      )
+        activity.noteCall(input.connectionId);
+      let succeeded = false;
+      try {
+        const response = await authorized(
+          new URL('/rpc/design-tools/execute', env.VITE_API_URL),
+          {
+            method: 'POST',
+            signal,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              ...input,
+              editorContext,
+              ...(input.action === 'call' ? { activityStream: true } : {}),
+            }),
+          },
         );
+        if (!response.ok) {
+          const body: unknown = await response.json();
+          const detail =
+            isJsonObject(body) && typeof body.message === 'string'
+              ? body.message
+              : `Crystal tool request failed (${response.status}).`;
+          throw new McpToolError(
+            response.status >= 500
+              ? detail + ' Inspect the document before repeating a write.'
+              : detail,
+          );
+        }
+        const result = await readDesignToolResponse(
+          response,
+          (activity) => working?.receive(activity),
+          signal,
+          (work) => {
+            if (typeof input.connectionId === 'string')
+              activity.setWork(input.connectionId, work);
+          },
+        );
+        succeeded = !result.isError;
+        return result;
+      } finally {
+        working?.dispose(!succeeded);
       }
-      return parseHostResult(body);
     };
-    return startHostSession({
+    const close = startHostSession({
       relayOrigin,
       apiOrigin: env.VITE_API_URL,
       session,
@@ -100,14 +144,23 @@ function ConnectedWorkspace({
           }
         },
         async releaseConnection(connectionId) {
-          await request({
-            action: 'release',
-            connectionId,
-            documentId: document.id,
-          });
+          try {
+            await request({
+              action: 'release',
+              connectionId,
+              documentId: document.id,
+            });
+          } finally {
+            activity.disconnect(connectionId);
+          }
         },
       },
     });
+    return () => {
+      close();
+      activity.dispose();
+      lease?.release();
+    };
   });
   return null;
 }

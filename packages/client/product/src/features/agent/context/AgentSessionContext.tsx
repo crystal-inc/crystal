@@ -3,12 +3,26 @@ import type { AgentSessionService } from '../application/agentSessionService';
 
 const AgentSessionContext = createContext<AgentSessionService | null>(null);
 
-export function AgentSessionProvider({ service, children }: { service: AgentSessionService; children: ReactNode }) {
+export function AgentSessionProvider({
+  service,
+  children,
+}: {
+  service: AgentSessionService;
+  children: ReactNode;
+}) {
   return <AgentSessionContext value={service}>{children}</AgentSessionContext>;
 }
 
 export function useAgentSessionService(): AgentSessionService {
-  const service = use(AgentSessionContext);
-  if (!service) throw new Error('useAgentSessionService must be used within <AgentSessionProvider>');
+  const service = useOptionalAgentSessionService();
+  if (!service)
+    throw new Error(
+      'useAgentSessionService must be used within <AgentSessionProvider>',
+    );
   return service;
+}
+
+/** Canvas surfaces also run without the application-owned agent service. */
+export function useOptionalAgentSessionService(): AgentSessionService | null {
+  return use(AgentSessionContext);
 }
