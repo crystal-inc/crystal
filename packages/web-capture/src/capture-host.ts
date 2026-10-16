@@ -27,9 +27,11 @@ export interface CaptureHost {
    */
   evaluate<A, R>(fn: (arg: A) => R, arg: A): Promise<Awaited<R>>;
   /**
-   * Pixels for one layer region, as a data URL; may scroll or isolate the driven page. Hosts
-   * isolate the region with `isolateVisualRegion` / `restoreVisualRegion` around their pixel
-   * grab and frame it with `visualRegionClip`.
+   * Pixels for one layer region, as a data URL. Hosts isolate the region with
+   * `isolateVisualRegion` / `restoreVisualRegion` around their pixel grab and frame it with
+   * `visualRegionClip`. A grab leaves the page as it found it, on every path: its styles
+   * restored, and its scroll where it was — a host may scroll while grabbing, but must put the
+   * scroll back before it answers, since the rest of the capture reads the page from there.
    */
   captureVisualRegion(request: VisualRegionRequest): Promise<string | null>;
   /**

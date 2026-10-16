@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
-import { webkit, type Browser, type Page } from 'playwright';
+import { webkit, type Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
   WebImportLayerNode,
@@ -10,7 +10,6 @@ import type {
 } from '@repo/api-contracts';
 import {
   createWebViewCaptureHost,
-  type NativeInvoke,
   type RegionRaster,
 } from '../../src/hosts/webview';
 import {
@@ -26,6 +25,7 @@ import { createNodeFontWasmLoaders } from '../../src/fonts/node-font-loaders';
 import { observeCaptureResources } from '../_captureResources';
 import { closeBrowser, newPage } from '../_chromium';
 import { playwrightTestHost } from '../_playwrightHost';
+import { captureSessionInvoke, pngSize } from '../_webviewSession';
 
 /**
  * The server and the app's hidden capture session run the SAME `capturePage`; only the host
@@ -33,7 +33,8 @@ import { playwrightTestHost } from '../_playwrightHost';
  * (a) Chromium driven like the server (CDP response reader), and
  * (b) WebKit driven through `createWebViewCaptureHost` (`src/hosts/webview.ts`, the host the
  *     native app installs), with its session commands (`capture_session_evaluate` / `_fetch` /
- *     `_snapshot`) answered by Playwright the way `capture_session.rs` answers them.
+ *     `_snapshot`) answered by Playwright the way `capture_session.rs` answers them
+ *     (`__tests__/_webviewSession.ts`: a snapshot never scrolls).
  * With only declared font weights in play, WebKit and Chromium place every text box within
  * 0.92 px of each other (measured); the tolerance leaves 1 px of headroom on that.
  */
@@ -50,8 +51,6 @@ const TYPES: Record<string, string> = {
 };
 const VIEWPORT = { width: 800, height: 600, pixelRatio: 1, fullHeight: true };
 const BOX_TOLERANCE_PX = 2;
-/** Half a point of the page's fractional layout, as native's `SNAPSHOT_SLACK`. */
-const SNAPSHOT_SLACK = 0.5;
 
 let server: Server;
 let origin = '';
@@ -140,71 +139,9 @@ async function captureLikeServer(): Promise<CaptureResult> {
   }
 }
 
-/** Native's capture-session commands, answered from a Playwright WebKit page. */
-function captureSessionInvoke(page: Page): NativeInvoke {
-  return async (command, args = {}) => {
-    switch (command) {
-      case 'capture_session_evaluate': {
-        // `evaluate_body`: the function expression applied to its parsed argument, as JSON.
-        const { source, argJson } = args as { source: string; argJson: string };
-        return page.evaluate(
-          `(async (argJson) => JSON.stringify(await (${source})(JSON.parse(argJson))) ?? 'null')(${JSON.stringify(argJson)})`,
-        );
-      }
-      case 'capture_session_fetch': {
-        // The profile fetch: the page's cookies, '' for anything refused or failed.
-        try {
-          const response = await page.context().request.get(args.url as string);
-          if (!response.ok()) return '';
-          const type =
-            response.headers()['content-type'] ?? 'application/octet-stream';
-          return `data:${type};base64,${(await response.body()).toString('base64')}`;
-        } catch {
-          return '';
-        }
-      }
-      case 'capture_session_snapshot': {
-        // Scroll the rect's origin into view, then snapshot it from the viewport — or ''.
-        const rect = args.rect as {
-          x: number;
-          y: number;
-          width: number;
-          height: number;
-        };
-        const [landedX, landedY] = await page.evaluate(
-          ({ x, y }) => (scrollTo(x, y), [window.scrollX, window.scrollY]),
-          rect,
-        );
-        const view = page.viewportSize()!;
-        const clip = {
-          x: rect.x - landedX!,
-          y: rect.y - landedY!,
-          width: rect.width,
-          height: rect.height,
-        };
-        const inside =
-          clip.x >= -SNAPSHOT_SLACK &&
-          clip.y >= -SNAPSHOT_SLACK &&
-          clip.x + clip.width <= view.width + SNAPSHOT_SLACK &&
-          clip.y + clip.height <= view.height + SNAPSHOT_SLACK;
-        if (!inside || !(clip.width > 0 && clip.height > 0)) return '';
-        return `data:image/png;base64,${(await page.screenshot({ clip, type: 'png' })).toString('base64')}`;
-      }
-      default:
-        throw new Error(`unexpected native command ${command}`);
-    }
-  };
-}
-
 /** PNG size from its IHDR; tiles are composed only for regions larger than the viewport. */
 const nodeRaster: RegionRaster = {
-  async size(dataUrl) {
-    const bytes = Buffer.from(
-      dataUrl.slice(dataUrl.indexOf(',') + 1),
-      'base64',
-    );
-    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-  },
+  size: async (dataUrl) => pngSize(dataUrl),
   async compose() {
     throw new Error(
       'the parity fixture has no region larger than the viewport',
