@@ -39,6 +39,8 @@ export interface DomLayer {
     fontOpticalSizing: boolean;
     fontOpticalSize: number;
     fontVariations: Record<string, number>;
+    /** False when the page forbids a synthesized bold (`font-synthesis-weight: none`). */
+    fontSynthesisWeight: boolean;
     lineHeight: number;
     letterSpacing: number;
     textDecoration: string;
@@ -897,6 +899,12 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         fontStyle: cs.fontStyle === 'normal' ? 'normal' : 'italic',
         fontOpticalSizing: cs.fontOpticalSizing !== 'none',
         fontOpticalSize: px(cs.fontSize),
+        // The longhand where the engine has it, else the shorthand's list of what it allows.
+        fontSynthesisWeight: cs.getPropertyValue('font-synthesis-weight')
+          ? cs.getPropertyValue('font-synthesis-weight') !== 'none'
+          : (cs.getPropertyValue('font-synthesis') || 'weight').includes(
+              'weight',
+            ),
         fontVariations: Object.fromEntries(
           [
             ...cs.fontVariationSettings.matchAll(

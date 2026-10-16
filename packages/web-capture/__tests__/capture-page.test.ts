@@ -204,21 +204,29 @@ describe('capturePage', () => {
     const { host } = await open('synthetic-weight.html');
     const r = await capturePage(host, { viewport: V });
     const runs = textRuns(r.layerTree).filter((t) => t.characters.trim());
-    // Both headings keep the weight the page asked for, set in a real instance of the face:
+    // Every heading keeps the weight the page asked for, set in a real instance of the face:
     // Crystal cannot paint a synthesized bold, and the face's own wght axis covers 600.
-    expect(new Set(runs.map((t) => `${t.fontFamily} ${t.fontWeight}`))).toEqual(
-      new Set(['Declared 600', 'Ranged 600']),
+    const families = ['Declared 600', 'Ranged 600', 'Pinned 600', 'Unsynthesized 600'];
+    expect(new Set(runs.map((t) => `${t.fontFamily} ${t.fontWeight}`))).toEqual(new Set(families));
+    expect(new Set(r.layerTree.fonts?.map((f) => `${f.family} ${f.weight}`))).toEqual(
+      new Set(families),
     );
-    expect(
-      new Set(r.layerTree.fonts?.map((f) => `${f.family} ${f.weight}`)),
-    ).toEqual(new Set(['Declared 600', 'Ranged 600']));
+    // Chromium reads an undeclared range from the font, so only the face pinned to 400 is faked;
+    // the page forbids faking the other one.
     const synthesized = r.warnings.filter((w) => w.message.includes('synthesize'));
     expect(synthesized).toHaveLength(1);
-    expect(synthesized[0]).toMatchObject({
-      code: 'STYLE_UNSUPPORTED',
-      path: ['Declared'],
-    });
+    expect(synthesized[0]).toMatchObject({ code: 'STYLE_UNSUPPORTED', path: ['Pinned'] });
+    expect(synthesized[0]!.message).toContain('up to weight 400');
     expect(synthesized[0]!.message).toContain('600');
+  });
+
+  it('warns about a face with no declared weight on an engine that fakes its bold', async () => {
+    const { host } = await open('synthetic-weight.html', { fontFaceAutoWeight: 'normal' });
+    const r = await capturePage(host, { viewport: V });
+    const paths = r.warnings
+      .filter((w) => w.message.includes('synthesize'))
+      .map((w) => w.path?.[0]);
+    expect(paths.sort()).toEqual(['Declared', 'Pinned']);
   });
 
   it('throws CaptureRootNotFoundError for a missing path', async () => {

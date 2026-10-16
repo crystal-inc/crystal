@@ -2,6 +2,7 @@ import type { CaptureHost, LoadedStyleSheet } from '../capture-host';
 
 export interface SourceFontFace {
   family: string;
+  /** The `font-weight` descriptor as declared, or `'auto'` when the rule declares none. */
   weight: string;
   italic: boolean;
   urls: string[];
@@ -57,7 +58,8 @@ export function collectSourceFontFaces(
             }
             const face = {
               family,
-              weight: rule.style.getPropertyValue('font-weight') || '400',
+              // No descriptor is CSS Fonts 4 `auto`: the font's own range, not 400.
+              weight: rule.style.getPropertyValue('font-weight') || 'auto',
               italic: /italic|oblique/.test(
                 rule.style.getPropertyValue('font-style'),
               ),

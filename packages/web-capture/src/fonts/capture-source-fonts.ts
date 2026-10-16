@@ -8,6 +8,11 @@ import { CaptureLimitError, type CaptureHost } from '../capture-host';
 import { withinMs } from '../capture-deadline';
 import type { CaptureLimits } from '../capture-limits';
 import type { NormalizedFont } from './font-normalizer';
+import {
+  declaredFontWeights,
+  rankFontFacesByWeight,
+  type FontWeightRange,
+} from './match-font-face';
 import { readVariationAxes, type VariationAxis } from './sfnt';
 import { collectSourceFontFaces } from './source-font-faces';
 
@@ -30,6 +35,8 @@ export async function captureSourceFonts(
       fontSize: number;
       optical: boolean;
       variations: Readonly<Record<string, number>>;
+      /** False when the page forbids a synthesized bold (`font-synthesis-weight: none`). */
+      synthesizesWeight: boolean;
       nodes: Extract<WebImportLayerNode, { kind: 'text' }>[];
     }
   >();
@@ -48,6 +55,7 @@ export async function captureSourceFonts(
       fontSize: node.text.fontOpticalSize ?? node.text.fontSize,
       optical: node.text.fontOpticalSizing ?? false,
       variations: node.text.fontVariations ?? {},
+      synthesizesWeight: node.text.fontSynthesisWeight !== false,
     };
     const key = JSON.stringify(usage),
       existing = usages.get(key);
@@ -121,23 +129,25 @@ export async function captureSourceFonts(
     const variationKey = JSON.stringify(
       Object.entries(variations).sort(([a], [b]) => a.localeCompare(b)),
     );
+    // The browser draws the first listed family the page declares faces for; only that one
+    // can be synthesized, whichever family Crystal ends up embedding.
+    let drawnFamilyChecked = false;
     for (const family of usage.families) {
-      const candidates = faces.filter(
-        (face) =>
-          face.family.toLowerCase() === family.toLowerCase() &&
-          face.italic === usage.italic,
+      const candidates = rankFontFacesByWeight(
+        faces.filter(
+          (face) =>
+            face.family.toLowerCase() === family.toLowerCase() &&
+            face.italic === usage.italic,
+        ),
+        usage.weight,
+        // An undeclared range is the font's own, unknown until its bytes are read; it ranks as
+        // `normal`, which is what such a face almost always is alone in its family.
+        (face) => rangeOrNormal(declaredFontWeights(face.weight)),
       );
-      const distance = (weight: string) => {
-        const [min, max] = declaredWeights(weight);
-        return Math.max(min - usage.weight, usage.weight - max, 0);
-      };
-      candidates
-        .reverse()
-        .sort((a, b) => distance(a.weight) - distance(b.weight));
+      const matchedFace = candidates[0];
       let chosen: NormalizedFont | null = null;
-      let chosenFace: (typeof candidates)[number] | null = null;
+      let matchedFont: NormalizedFont | null = null;
       for (const face of candidates) {
-        chosenFace = face;
         for (const url of face.urls) {
           const key = `${url}\n${family}\n${variationKey}`;
           if (!normalized.has(key)) {
@@ -167,7 +177,37 @@ export async function captureSourceFonts(
           chosen = normalized.get(key) ?? null;
           if (chosen) break;
         }
-        if (chosen) break;
+        if (chosen) {
+          if (face === matchedFace) matchedFont = chosen;
+          break;
+        }
+      }
+      if (matchedFace && !drawnFamilyChecked) {
+        drawnFamilyChecked = true;
+        const synthesized = synthesizedBold(
+          usage,
+          matchedFace.weight,
+          matchedFont,
+          host.fontFaceAutoWeight ?? 'normal',
+        );
+        const synthesisKey = `${family.toLowerCase()}:${usage.weight}:${usage.italic}`;
+        if (
+          synthesized &&
+          !synthesisWarned.has(synthesisKey) &&
+          warnings.length < 100
+        ) {
+          synthesisWarned.add(synthesisKey);
+          const declared =
+            synthesized.declaredMax === null
+              ? `declares no weight for ${family}`
+              : `declares ${family} only up to weight ${synthesized.declaredMax}`;
+          warnings.push({
+            code: 'STYLE_UNSUPPORTED',
+            severity: 'warning',
+            message: `The page ${declared}, so the browser draws its ${usage.weight} as a synthesized bold; Crystal cannot draw one, so this text's weight and widths can differ from the page`,
+            path: [family],
+          });
+        }
       }
       if (chosen) {
         const weightAxis = variationAxes(chosen.bytes).wght,
@@ -183,27 +223,6 @@ export async function captureSourceFonts(
                     )
                   : usage.weight,
               );
-        // A bold the matched face does not declare is drawn by the browser as a synthesized
-        // bold (WebKit does so even over a variable face whose wght axis covers it). Crystal
-        // cannot paint that: the run keeps its weight in a real instance, which is what
-        // Chromium itself draws for a variable face, so the warning only says where the
-        // page's own widths may differ from it.
-        const [, declaredMax] = declaredWeights(chosenFace?.weight ?? '400');
-        const synthesisKey = `${family.toLowerCase()}:${usage.weight}:${usage.italic}`;
-        if (
-          usage.weight >= SYNTHETIC_BOLD_FROM &&
-          declaredMax < SYNTHETIC_BOLD_FROM &&
-          !synthesisWarned.has(synthesisKey) &&
-          warnings.length < 100
-        ) {
-          synthesisWarned.add(synthesisKey);
-          warnings.push({
-            code: 'STYLE_UNSUPPORTED',
-            severity: 'warning',
-            message: `The page declares ${family} up to weight ${declaredMax}, so the browser may synthesize its ${usage.weight}; the text uses a real ${weight} instance, whose widths can differ from the page`,
-            path: [family],
-          });
-        }
         const capturedFamily = chosen.family;
         for (const node of usage.nodes)
           rewrites.push({ node, fontFamily: capturedFamily, fontWeight: weight });
@@ -255,16 +274,36 @@ export async function captureSourceFonts(
  */
 const SYNTHETIC_BOLD_FROM = 600;
 
-/** The `[min, max]` weights a `@font-face` declares (`normal`, `bold`, one value or a range). */
-function declaredWeights(weight: string): [number, number] {
-  const values =
-    weight === 'normal'
-      ? [400]
-      : weight === 'bold'
-        ? [700]
-        : weight.split(/\s+/).map(Number).filter(Number.isFinite);
-  const min = values[0] ?? 400;
-  return [min, values[1] ?? min];
+function rangeOrNormal(range: FontWeightRange | 'auto'): FontWeightRange {
+  return range === 'auto' ? [400, 400] : range;
+}
+
+/**
+ * Whether the browser fakes the bold of `usage` over the face it matched, and the heaviest weight
+ * that face declares (null when it declares none). It does when the page allows synthesis, asks
+ * for 600 or more and the face reaches no further than below 600. A face declaring no weight
+ * reaches as far as its own `wght` axis on an engine that reads it (`'font-range'`) — known only
+ * when that very face was normalized; otherwise it counts as 400.
+ */
+function synthesizedBold(
+  usage: { weight: number; synthesizesWeight: boolean },
+  descriptor: string,
+  matchedFont: NormalizedFont | null,
+  autoWeight: 'font-range' | 'normal',
+): { declaredMax: number | null } | null {
+  if (!usage.synthesizesWeight || usage.weight < SYNTHETIC_BOLD_FROM) return null;
+  const declared = declaredFontWeights(descriptor);
+  let reach: number;
+  if (declared !== 'auto') reach = declared[1];
+  else {
+    const axis =
+      autoWeight === 'font-range' && matchedFont
+        ? variationAxes(matchedFont.bytes).wght
+        : undefined;
+    reach = axis?.max ?? 400;
+  }
+  if (reach >= SYNTHETIC_BOLD_FROM) return null;
+  return { declaredMax: declared === 'auto' ? null : declared[1] };
 }
 
 /** The `fvar` axes of a normalized face; a face whose axes cannot be read has none. */
