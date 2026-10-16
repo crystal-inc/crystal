@@ -38,6 +38,7 @@ import {
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
 import { MAX_RETRY_AFTER_MS, parseRetryAfter } from './documentSync/retryAfter';
+import { updateCoversServerStateVector } from './documentSync/bootstrapCoverage';
 import {
   agentOriginFor,
   isAgentOrigin,
@@ -567,6 +568,20 @@ function assertBootstrapUpdateCoversServerStateVector(
   update: Uint8Array,
   encodedServerStateVector: Uint8Array,
 ): void {
+  // Proven from the update alone, the check needs no copy of the document —
+  // which for a large file is a full encode and re-integration on every connect.
+  try {
+    if (
+      updateCoversServerStateVector(
+        Y.decodeStateVector(Y.encodeStateVector(document.ydoc)),
+        update,
+        Y.decodeStateVector(encodedServerStateVector),
+      )
+    )
+      return;
+  } catch {
+    // Malformed input is the exact check's to reject.
+  }
   const verificationDocument = new Y.Doc();
   try {
     Y.applyUpdate(verificationDocument, Y.encodeStateAsUpdate(document.ydoc));
@@ -994,18 +1009,14 @@ export function createWorkspaceRealtimeClient(
       return;
     }
     if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
-    const cachedDocument = new Y.Doc();
-    try {
-      Y.applyUpdate(cachedDocument, cachedStateAtAttach);
-      const missing = Y.encodeStateAsUpdate(cachedDocument, serverStateVector);
-      if (!hasUpdateContent(missing, serverUpdate)) {
-        cachedStateAtAttach = null;
-        return;
-      }
-      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front', generation);
-    } finally {
-      cachedDocument.destroy();
+    // Diffed on the encoded state: integrating it into a document first costs
+    // a full decode and re-encode of every struct the server already has.
+    const missing = Y.diffUpdate(cachedStateAtAttach, serverStateVector);
+    if (!hasUpdateContent(missing, serverUpdate)) {
+      cachedStateAtAttach = null;
+      return;
     }
+    cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front', generation);
   };
 
   /**

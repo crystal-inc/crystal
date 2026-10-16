@@ -170,6 +170,21 @@ describe('DirtyTracker', () => {
     expect(flags.nodes.has('__all__')).toBe(false);
   });
 
+  it('markNodeComponents queues exact touches that a full update dominates', () => {
+    const dt = new DirtyTracker(mockProvider());
+    dt.markNodeComponents('text', ['text']);
+    dt.markNodeComponents('text', ['appearance']);
+    dt.markNodeComponents('full', ['text']);
+    dt.markNode('full');
+    dt.markNodeComponents('full', ['fills']);
+    const flags = dt.flush();
+    expect(flags.nodes).toEqual(new Set(['text', 'full']));
+    expect(flags.nodeTouches.get('text')).toEqual(
+      new Set(['text', 'appearance']),
+    );
+    expect(flags.nodeTouches.has('full')).toBe(false);
+  });
+
   it('detects viewport change via poll', () => {
     let vp = { x: 0, y: 0, scale: 1 };
     const provider = mockProvider({

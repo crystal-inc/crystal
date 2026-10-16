@@ -3333,6 +3333,43 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
   });
 });
 
+describe('DeltaSerializerV2 × a large persistent overlay', () => {
+  it('re-reads only the overlay ids that changed since the last frame', () => {
+    const g = createStandaloneSceneGraph();
+    const ids: string[] = [];
+    g.batchUpdate(() => {
+      for (let index = 0; index < 2000; index += 1) {
+        const rect = createNode('rect', {
+          transform: { x: index, y: 0, width: 10, height: 10, rotation: 0 },
+        });
+        g.addNode(rect);
+        ids.push(rect.id);
+      }
+    });
+    const overlay = new LocalScene(g);
+    // Derived geometry keeps a private box for most of a large page.
+    const background = overlay.forOwner('derived', {
+      role: 'derived-background',
+    });
+    background.batch(() => {
+      for (const id of ids)
+        background.overrideNode(id, { transform: { width: 11 } });
+    });
+    const serializer = new DeltaSerializerV2(g, overlay);
+    serializer.serializeBulk();
+    serializer.serializeIncremental();
+
+    const reads = vi.spyOn(overlay, 'getEffectiveNode');
+    background.overrideNode(ids[7]!, { transform: { width: 12 } });
+    const frame = serializer.serializeIncremental();
+
+    expect(readRecords(new DataView(frame))).toHaveLength(1);
+    // One changed override, not a re-key of all 2000.
+    expect(reads.mock.calls.length).toBeLessThan(20);
+    reads.mockRestore();
+  });
+});
+
 describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', () => {
   // The wire invariant: every span's `fontId` on the wire MUST resolve to the
   // family registered under `register_font(fontId, faceId, bytes, weight,

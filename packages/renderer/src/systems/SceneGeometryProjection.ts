@@ -86,6 +86,7 @@ import {
   buildGeometryDependencyGraph,
   planGeometryWorklist,
   stableCyclePath,
+  touchesPreserveGeometryDependencies,
   type GeometryDependencyGraph,
   type GeometryDependencyIndex,
   type GeometryInvalidationFact,
@@ -1215,25 +1216,38 @@ export class SceneGeometrySystem implements EngineSystem {
         ? dirtyInvalidations
         : [...dirtyInvalidations, ...textContentInvalidations(reopenedTextIds)];
     // Geometry dependencies follow topology, text membership, Flex configuration,
-    // and child participation. A transform-only edit changes none of those, so
-    // keep the same graph across drag commits instead of rebuilding every task
-    // and edge for the entire scene. Any imprecise or other component change
+    // and child participation. An edit that changes none of those — a drag, a
+    // fill, typing into a text — keeps the same graph instead of rebuilding
+    // every task and edge for the page. Any imprecise or other component change
     // fails closed to a fresh graph.
-    const preservesDependencies =
-      this.dependencyGraph !== null &&
+    const dependencyIndex = this.dependencyGraph;
+    const dependencyFrame =
+      dependencyIndex !== null &&
       invalidations !== undefined &&
       this.dependencyStructuralVersion !== undefined &&
       this.dependencyStructuralVersion === graph.getStructuralVersion?.() &&
       !this.geometryDeferred &&
       dirty !== undefined &&
       dirty.nodes.size > 0 &&
-      !dirty.nodes.has(ALL_SENTINEL) &&
+      !dirty.nodes.has(ALL_SENTINEL);
+    const transformOnly =
+      dependencyFrame &&
       [...dirty.nodes].every((id) => {
         const touches = dirty.nodeTouches.get(id);
         return touches?.size === 1 && touches.has('transform');
       });
+    const preservesDependencies =
+      transformOnly ||
+      (dependencyFrame &&
+        [...dirty.nodes].every((id) =>
+          touchesPreserveGeometryDependencies(
+            dependencyIndex,
+            graph.getNode(id),
+            dirty.nodeTouches.get(id),
+          ),
+        ));
     if (
-      preservesDependencies &&
+      transformOnly &&
       invalidations?.length === 0 &&
       !dirty?.editing &&
       !dirty?.tokens &&
@@ -1345,6 +1359,7 @@ export class SceneGeometrySystem implements EngineSystem {
       diagnostics: result.diagnostics.map(({ kind }) => kind),
       patches: result.patches.size,
       passes: result.passes,
+      rebuiltDependencies: !preservesDependencies,
       durationMs: Math.round(performance.now() - projectionStartedAt),
     }));
     this.settleDeferredText(
@@ -1654,7 +1669,13 @@ export class SceneGeometrySystem implements EngineSystem {
     // Systems run only on a non-empty dirty set, and a frame whose admitted
     // prefix changed no box writes nothing that would wake the next one. The
     // first owed node is the honest mark: its box is exactly what is pending.
-    if (first !== undefined) this.context.dirtyTracker?.markNode(first);
+    // Its pending quantity is text sizing, so it is marked as a text touch:
+    // the frame keeps its dependency graph unless something else changed it.
+    if (first === undefined) return;
+    const tracker = this.context.dirtyTracker;
+    if (tracker?.markNodeComponents)
+      tracker.markNodeComponents(first, ['text']);
+    else tracker?.markNode(first);
   }
 
   /**
