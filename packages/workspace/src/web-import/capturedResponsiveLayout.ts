@@ -160,6 +160,16 @@ export function capturedResponsiveLayout(
       )
     );
   };
+  // Measured geometry cannot tell a column sized BY its text from one that
+  // constrains it; the capture can. A text the source sized to its content
+  // keeps that sizing in the measured fallback, so it is never made to wrap
+  // at a width it only happened to fill.
+  const contentSizedText = (id: string) => {
+    const source = sources.get(id);
+    return (
+      source?.kind === 'text' && source.flow?.sizing.horizontal === 'hug'
+    );
+  };
   let sourceFallback = false;
   if (!reproduces()) {
     // Margins, weighted flex and unsupported CSS policy must never silently
@@ -168,7 +178,13 @@ export function capturedResponsiveLayout(
     childOrder = snapshot.childOrder;
     sourceFallback = true;
     items.clear();
-    for (const [id, item] of snapshot.items) items.set(id, item);
+    for (const [id, item] of snapshot.items)
+      items.set(
+        id,
+        contentSizedText(id)
+          ? { ...item, sizing: { ...item.sizing, horizontal: 'hug' } }
+          : item,
+      );
     if (!reproduces()) {
       const measured = inferSnapshotAutoLayout(frame, children, css?.direction);
       return measured
@@ -176,11 +192,20 @@ export function capturedResponsiveLayout(
         : null;
     }
   }
+  // A text's wrapping mode is its horizontal sizing: inference proposes a
+  // wrapping mode for every text that spans its column, but only one that
+  // still FILLS after the source's own sizing is applied may wrap there.
+  const textResize = new Map(
+    [...snapshot.textResize].filter(
+      ([id]) => items.get(id)?.sizing.horizontal === 'fill',
+    ),
+  );
   return {
     ...snapshot,
     layout,
     items,
     childOrder,
+    textResize,
     ...(sourceFallback ? { sourceFallback } : {}),
   };
 }
