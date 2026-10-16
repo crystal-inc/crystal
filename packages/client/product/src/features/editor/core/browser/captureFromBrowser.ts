@@ -4,6 +4,7 @@ import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
 import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
+import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
 
 export type BrowserCaptureOutcome =
   | {
@@ -42,11 +43,13 @@ export async function captureFromBrowser(
   const selection = target === 'selection' ? state.selection : null;
   if (target === 'selection' && !selection)
     return { ok: false, message: NO_SELECTION };
+  // The dashboard's import density, so one page comes back at one resolution either way.
+  const pixelRatio = capturePixelRatio(pane.pixelRatio);
   const result = await host.capturePage({
     url: state.url,
     viewport: selection
-      ? pane
-      : { ...INSERT_PAGE_VIEWPORT, pixelRatio: pane.pixelRatio },
+      ? { width: pane.width, height: pane.height, pixelRatio }
+      : { ...INSERT_PAGE_VIEWPORT, pixelRatio },
     rootPath: selection?.path,
     rootTag: selection?.tag,
   });
