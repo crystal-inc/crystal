@@ -147,3 +147,60 @@ describe.each([
     }
   });
 });
+
+/**
+ * crystal.design's tour heading: a delayed entrance animation of `opacity` AND
+ * `transform`, `fill: both`, finished by the time the capture measures. WebKit's
+ * `commitStyles()` on such an animation writes its FROM keyframe (`opacity: 0`,
+ * `translateY(24px)`) although the element computes the end values; Chromium writes
+ * the end values. Committing it turned the heading invisible, and it dropped out of
+ * the capture. Retiring a transform animation must keep what the page draws.
+ */
+const ENTRANCE_PAGE = `<!doctype html><html><head><style>
+  body { margin: 0; font: 32px/40px sans-serif; }
+  #heading { position: absolute; left: 100px; top: 100px; margin: 0;
+    animation: scene-in 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both; }
+  @keyframes scene-in {
+    from { opacity: 0; transform: translateY(24px); }
+    to { opacity: 0.8; transform: translateY(0); }
+  }
+</style></head><body><h1 id="heading">Explore. Prototype.</h1></body></html>`;
+
+function findText(tree: WebImportLayerTree, characters: string) {
+  return findPlaced(
+    tree,
+    (node) =>
+      (node.kind === 'text' && node.text.characters.includes(characters)) ||
+      (node.kind === 'frame' && !!node.textFlow?.characters.includes(characters)),
+  );
+}
+
+describe.each([
+  ['chromium', newPage],
+  ['webkit', newWebKitPage],
+] as const)('a finished entrance animation (%s)', (_engine, openPage) => {
+  it('keeps the element at its final opacity with its transform settled', async () => {
+    const page = await openPage({ width: VIEWPORT.width, height: VIEWPORT.height });
+    try {
+      await page.setContent(ENTRANCE_PAGE);
+      const { layerTree } = await capturePage(screenshotHost(page), { viewport: VIEWPORT });
+      const heading = findText(layerTree, 'Explore');
+      expect(heading, 'the heading is captured, not skipped as invisible').toBeDefined();
+      expect(heading!.y).toBeCloseTo(100, 0);
+      const after = await page.evaluate(() => {
+        const el = document.getElementById('heading')!;
+        const style = getComputedStyle(el);
+        return {
+          opacity: style.opacity,
+          transform: style.transform,
+          animations: el.getAnimations().length,
+        };
+      });
+      expect(after.opacity).toBe('0.8');
+      expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(after.transform);
+      expect(after.animations).toBe(0);
+    } finally {
+      await page.close();
+    }
+  });
+});
