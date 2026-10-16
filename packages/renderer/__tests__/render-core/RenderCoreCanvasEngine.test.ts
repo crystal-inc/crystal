@@ -1822,6 +1822,46 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('does not echo geometry-refed LocalScene writes into the next frame', () => {
+      const { core } = pushRecordingCore();
+      const sp = makeStateProvider(imageGraph('echo-probe'));
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      const geometry = new SceneGeometrySystem();
+      const refeeds = vi.spyOn(geometry, 'refeedsLocalSceneChange');
+      engine.systems.register(geometry);
+      const seen: string[][] = [];
+      const probe: EngineSystem = {
+        name: 'dirty-probe',
+        init() {},
+        destroy() {},
+        update(dirty) {
+          if (dirty?.nodes.size) seen.push([...dirty.nodes]);
+        },
+      };
+      engine.systems.register(probe);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(5);
+      seen.length = 0;
+      const change = {
+        revision: 1,
+        owner: 'derived',
+        kind: 'batch' as const,
+        affectedIds: ['echoed'],
+      };
+
+      refeeds.mockReturnValue(true);
+      engine.invalidateLocalSceneChange(change);
+      flushFrames(2);
+      expect(seen.flat()).not.toContain('echoed');
+
+      refeeds.mockReturnValue(false);
+      engine.invalidateLocalSceneChange(change);
+      flushFrames(2);
+      expect(seen.flat()).toContain('echoed');
+
+      engine.destroy();
+    });
+
     it('repaints a late asset without resyncing the whole scene', () => {
       const src = 'img-lands-late-no-resync';
       const { core } = pushRecordingCore();

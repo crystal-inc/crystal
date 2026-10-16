@@ -18,7 +18,11 @@ import {
 import type { DirtyFlags } from '../types';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
-import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import type {
+  LocalScene,
+  LocalSceneChange,
+  SceneGraph,
+} from '@repo/engine/scene';
 import { devTrace } from '@repo/shared';
 import {
   createExportChannel,
@@ -1220,6 +1224,20 @@ export class RenderCoreCanvasEngine {
     if (!this.dirtyTracker || nodeIds.length === 0) return;
     for (const nodeId of nodeIds) this.dirtyTracker.markNode(nodeId);
     this.frameDriver.signalStateChange(source);
+  }
+
+  /**
+   * Invalidate what a LocalScene change touched. Scene Geometry's own
+   * derived-background writes are skipped: they land inside a frame that
+   * already carries their exact touches to every later consumer, and echoing
+   * them as full node updates made each projection re-invalidate the previous
+   * one's output.
+   */
+  public invalidateLocalSceneChange(change: LocalSceneChange): void {
+    if (this.geometrySystem()?.refeedsLocalSceneChange(change)) return;
+    if (change.affectedIds.length > 0)
+      this.markNodesDirty(change.affectedIds, 'local-scene');
+    else this.markDirty('local-scene');
   }
 
   /**

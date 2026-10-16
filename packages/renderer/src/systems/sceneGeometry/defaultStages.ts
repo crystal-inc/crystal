@@ -25,7 +25,7 @@ import {
 } from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
-  geometryDepth,
+  createGeometryDepthReader,
   geometryValueEqual,
   orderedGeometryIds,
   patchedGeometryRead,
@@ -274,9 +274,10 @@ export function projectAutoLayout(
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
+  const depth = createGeometryDepthReader(read);
   const frames = [...new Set(frameIds)].sort(
     (left, right) =>
-      geometryDepth(read, right) - geometryDepth(read, left) ||
+      depth(right) - depth(left) ||
       (
         environment?.compareCodeUnits ??
         ((leftId, rightId) => leftId.localeCompare(rightId))

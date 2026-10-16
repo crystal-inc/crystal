@@ -28,7 +28,7 @@ const forkEngine = {
   init: forkInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
-  markNodesDirty: vi.fn(),
+  invalidateLocalSceneChange: vi.fn(),
   getLocalScene,
   getExportChannel,
   reapplyAfterRestore: vi.fn(),
@@ -241,7 +241,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(readEditorExportChannel()).toBeNull();
   });
 
-  it('keeps LocalScene invalidations wired for the engine lifetime, narrowed to the ids they touch', async () => {
+  it('forwards every LocalScene change to its engine for the engine lifetime', async () => {
     let notifyChange = (_change: LocalSceneChangeStub): void => {};
     const unsubscribe = vi.fn();
     const subscribe = vi.fn(
@@ -255,18 +255,11 @@ describe('useCanvasEngine — one render-core backend', () => {
     const { result } = mountWithContainer();
     await waitFor(() => expect(subscribe).toHaveBeenCalledOnce());
 
-    // An overlay write names its nodes: only they are re-read, so a derived
-    // geometry write cannot schedule a whole-scene projection of itself.
-    notifyChange({ affectedIds: ['a', 'b'] });
-    expect(forkEngine.markNodesDirty).toHaveBeenCalledWith(
-      ['a', 'b'],
-      'local-scene',
-    );
+    // The engine owns which changes its own systems already carried.
+    const change = { affectedIds: ['a', 'b'] };
+    notifyChange(change);
+    expect(forkEngine.invalidateLocalSceneChange).toHaveBeenCalledWith(change);
     expect(forkEngine.markDirty).not.toHaveBeenCalled();
-
-    // A change with nothing to name (an owner rebind) still resyncs everything.
-    notifyChange({ affectedIds: [] });
-    expect(forkEngine.markDirty).toHaveBeenCalledWith('local-scene');
 
     result.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
