@@ -68,9 +68,11 @@ const click = (el: Element) =>
   el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
 const move = (el: Element) => el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
 const root = () => roots.at(-1)!;
+/** Each target's FILL (the box over its border box), the label and the pill. */
 const parts = () => {
   const [hover, selected, label, pill] = [...root().children] as HTMLElement[];
-  return { hover: hover!, selected: selected!, label: label!, pill: pill! };
+  const fill = (layer: HTMLElement) => layer.querySelector<HTMLElement>('[data-part="box"]')!;
+  return { hover: fill(hover!), selected: fill(selected!), label: label!, pill: pill! };
 };
 const button = (name: string) =>
   [...root().querySelectorAll('button')].find(
@@ -81,7 +83,7 @@ const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => r
 const key = (k: string) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 const piece = (box: HTMLElement, part: 'padding' | 'content' | 'edge') =>
-  box.querySelector<HTMLElement>(`[data-part="${part}"]`)!;
+  box.closest('[data-kind]')!.querySelector<HTMLElement>(`[data-part="${part}"]`)!;
 /** The app's `--accent` violet, which the target is painted in. */
 const ACCENT = /rgba?\(124, ?91, ?245/;
 /** The alpha of an `rgba(124, 91, 245, a)` accent tint. */
@@ -99,8 +101,8 @@ describe('picker overlay', () => {
     expect(piece(selected, 'edge').style.boxShadow).toMatch(/inset/);
     expect(piece(selected, 'edge').style.boxShadow).toMatch(ACCENT);
     // White inside, ink outside: the edge reads on light and dark pages alike.
-    expect(selected.style.boxShadow).toMatch(WHITE);
-    expect(selected.style.boxShadow).toMatch(/rgba\(17, ?19, ?24, ?/);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(WHITE);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(/rgba\(17, ?19, ?24, ?/);
     expect(label.style.backgroundColor).toMatch(INK);
     expect(label.style.color).toMatch(WHITE);
     expect(label.style.borderRadius).toBe('6px');
@@ -169,7 +171,7 @@ describe('picker overlay', () => {
     expect(selectedTint).toBeGreaterThan(hoverTint * 1.5);
     expect(piece(selected, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 2px rgb\(124, ?91, ?245\)/);
     expect(piece(hover, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 1\.5px rgba\(124, ?91, ?245, ?0?\.\d+\)/);
-    expect(hover.style.boxShadow).toMatch(/rgba?\(255, ?255, ?255/);
+    expect(piece(hover, 'edge').style.boxShadow).toMatch(/rgba?\(255, ?255, ?255/);
     // Hovering the selection itself does not stack a second wash on it.
     move(span);
     await frame();
@@ -374,5 +376,111 @@ describe('picker overlay', () => {
     picker.setBusy(false);
     expect(spinner().style.display).toBe('none');
     expect(button('Copy').disabled).toBe(false);
+  });
+});
+
+/** The containers a target's paint is nested in, outermost first, below its kind's layer. */
+const clipsOf = (kind: 'hover' | 'selected') =>
+  [...root().querySelectorAll<HTMLElement>(`[data-kind="${kind}"] [data-part="clip"]`)];
+const fillOf = (kind: 'hover' | 'selected') =>
+  root().querySelector<HTMLElement>(`[data-kind="${kind}"] [data-part="box"]`)!;
+const box = (el: HTMLElement) => [el.style.left, el.style.top, el.style.width, el.style.height];
+
+describe('picker overlay: the painted area', () => {
+  /** A rounded card that clips a square background laid absolutely over it (crystal.design's hero). */
+  function card(cardStyle: string, backgroundStyle: string) {
+    document.body.innerHTML = `<div id="card"><div id="mid"><div id="bg"></div></div></div>`;
+    const picker = createPicker(() => {});
+    live.push(picker);
+    const cardEl = document.getElementById('card')!;
+    const mid = document.getElementById('mid')!;
+    const bg = document.getElementById('bg')!;
+    cardEl.style.cssText = cardStyle;
+    bg.style.cssText = backgroundStyle;
+    rects.set(cardEl, { x: 100, y: 200, width: 400, height: 300 });
+    rects.set(mid, { x: 100, y: 200, width: 400, height: 300 });
+    rects.set(bg, { x: 90, y: 190, width: 420, height: 320 });
+    picker.setPicking(true);
+    click(bg);
+    return { picker, bg };
+  }
+
+  it('clips the fill to a rounded overflow-hidden ancestor at its padding box and inner corners', () => {
+    card(
+      'position:relative;overflow:hidden;border:4px solid;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px',
+      'position:absolute;inset:-14px',
+    );
+    const clips = clipsOf('selected');
+    expect(clips).toHaveLength(1);
+    const [clip] = clips as [HTMLElement];
+    expect(clip.style.overflow).toBe('hidden');
+    // The card's padding box: its border box less the 4px border.
+    expect(box(clip)).toEqual(['104px', '204px', '392px', '292px']);
+    // Inner corners: 24px less the 4px border.
+    expect(clip.style.borderRadius).toBe('20px 20px 20px 20px / 20px 20px 20px 20px');
+    // The square fill sits inside, placed relative to the clip.
+    expect(box(fillOf('selected'))).toEqual(['-14px', '-14px', '420px', '320px']);
+  });
+
+  it('lets an absolute element escape a non-positioned clipping ancestor', () => {
+    card('overflow:hidden;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px', 'position:absolute;inset:-14px');
+    expect(clipsOf('selected')).toHaveLength(0);
+    expect(box(fillOf('selected'))).toEqual(['90px', '190px', '420px', '320px']);
+  });
+
+  it('lets a fixed element escape every clipping ancestor but a transformed one', () => {
+    const escaped = card('position:relative;overflow:hidden;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px', 'position:fixed;inset:0');
+    expect(clipsOf('selected')).toHaveLength(0);
+    escaped.picker.setPicking(false);
+    escaped.picker.clearSelection();
+    card(
+      'position:relative;overflow:hidden;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px;transform:translateX(0px)',
+      'position:fixed;inset:0',
+    );
+    expect(clipsOf('selected')).toHaveLength(1);
+  });
+
+  it('clips an in-flow element to every clipping ancestor on its way up', () => {
+    document.body.innerHTML = `<div id="outer"><div id="inner"><p id="t">Text</p></div></div>`;
+    const picker = createPicker(() => {});
+    live.push(picker);
+    document.getElementById('outer')!.style.cssText = 'overflow:hidden';
+    document.getElementById('inner')!.style.cssText = 'overflow:clip';
+    rects.set(document.getElementById('outer')!, { x: 0, y: 0, width: 500, height: 500 });
+    rects.set(document.getElementById('inner')!, { x: 10, y: 10, width: 300, height: 100 });
+    rects.set(document.getElementById('t')!, { x: 20, y: 20, width: 400, height: 40 });
+    picker.setPicking(true);
+    click(document.getElementById('t')!);
+    const clips = clipsOf('selected');
+    expect(clips.map(box)).toEqual([
+      ['0px', '0px', '500px', '500px'],
+      // Nested: relative to the outer clip.
+      ['10px', '10px', '300px', '100px'],
+    ]);
+    expect(box(fillOf('selected'))).toEqual(['10px', '10px', '400px', '40px']);
+  });
+
+  it('outlines the painted area: the ancestor corners where the fill meets them', () => {
+    card(
+      'position:relative;overflow:hidden;border:4px solid;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px',
+      'position:absolute;inset:-14px',
+    );
+    const edge = root().querySelector<HTMLElement>('[data-kind="selected"] [data-part="edge"]')!;
+    expect(box(edge)).toEqual(['104px', '204px', '392px', '292px']);
+    expect(edge.style.borderRadius).toBe('20px 20px 20px 20px / 20px 20px 20px 20px');
+    // The halo rides the outline, not the clipped fill.
+    expect(edge.style.boxShadow).toMatch(WHITE);
+    expect(fillOf('selected').style.boxShadow).toBe('');
+  });
+
+  it('keeps the halo of an element with its own clip-path', () => {
+    const { picker, span } = setup();
+    span.style.cssText = 'clip-path:circle(40%)';
+    picker.setPicking(true);
+    click(span);
+    expect(fillOf('selected').style.clipPath).toBe('circle(40%)');
+    const edge = root().querySelector<HTMLElement>('[data-kind="selected"] [data-part="edge"]')!;
+    expect(edge.closest('[style*="clip-path"]')).toBeNull();
+    expect(edge.style.boxShadow).toMatch(WHITE);
   });
 });

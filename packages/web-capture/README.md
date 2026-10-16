@@ -142,8 +142,17 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
 - `src/bridge/` is the WKWebView picker ONLY — selection, its overlay and the
   Insert · Copy pill. No capture runs in the visible page. It is bundled to one
   IIFE (`pnpm --filter @repo/web-capture build:bundle`) that `apps/native`
-  embeds.
+  embeds. The highlight tints what the element PAINTS, not its box: the fill
+  is nested in one overflow-hidden container per clipping ancestor (at its
+  padding box, with its inner corners; a `clip-path` ancestor at its border
+  box), walking the containing-block chain — an absolute element escapes a
+  non-positioned ancestor's overflow, a fixed one every ancestor that does not
+  hold fixed descendants. The edge and two-tone halo trace the painted outline
+  as a sibling outside those containers, so neither a rounded ancestor nor the
+  element's own `clip-path` cuts them away. One read pass, one write pass, at
+  most once per frame.
 
 Tests: `pnpm --filter @repo/web-capture test` (real Chromium via Playwright for
 capture, WebKit for the parity test, served fixtures under
-`__tests__/fixtures/pages`, jsdom for the picker).
+`__tests__/fixtures/pages`, jsdom for the picker, and WebKit screenshots of
+the bundled picker in `picker-painted-area.test.ts`).
