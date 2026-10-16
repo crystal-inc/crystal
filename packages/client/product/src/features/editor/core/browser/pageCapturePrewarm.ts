@@ -4,11 +4,12 @@ import type {
   BrowserCaptureResult,
   BrowserHost,
 } from '@/platform/BrowserHost';
-import type { BackgroundCaptureLane } from './backgroundCaptureLane';
 import {
-  capturedPayloadBytes,
-  MAX_KEPT_CAPTURE_BYTES,
-} from './capturedPayload';
+  captureInForeground,
+  type BackgroundCaptureLane,
+  type BackgroundCaptureLease,
+} from './backgroundCaptureLane';
+import type { KeptCaptures } from './keptCaptures';
 
 /** How long a page must sit loaded and unchanged before it is captured ahead of time. */
 export const PAGE_PREWARM_DELAY_MS = 750;
@@ -22,11 +23,18 @@ export interface PageCaptureTarget {
 
 export interface PageCapturePrewarm {
   /**
-   * The page the browser now shows (`null`: none that can be captured — no page, an error page,
-   * or a document still loading), and whether background work may start for it — false while
-   * the browser cannot be seen. A different key drops what was captured for the last one.
+   * The page the browser now shows (`null`: none to capture ahead of time — no page, an error
+   * page, a document still loading, or one the prewarm policy keeps to clicks), and whether
+   * background work may run for it — false while the browser cannot be seen, which also drops
+   * what was captured. A different key drops what was captured for the last one.
    */
   observe(target: PageCaptureTarget | null, canStart: boolean): void;
+  /**
+   * The page changed in a way its address does not show — the user typed, clicked or focused
+   * it: what was captured may no longer be what a fresh load answers, so it is dropped and
+   * captured again once the page is stable.
+   */
+  invalidate(): void;
   /**
    * Insert page's capture of `target`: the one captured ahead of time, the one under way, or a
    * fresh one. Never rejects. Whatever the background capture met is never reported on its
@@ -51,31 +59,39 @@ interface Entry {
   readonly queued: boolean;
 }
 
+/** A background capture that met these is retried once the page is stable again. */
+const TRANSIENT = new Set(['busy', 'cancelled']);
+
 /**
  * Captures the page a browser tab shows ahead of Insert page, so the click costs only turning the
  * result into layers.
  *
  * Cache contract — owner: one browser tab (`useBrowserCaptureActions`); validity: one
- * `PageCaptureTarget.key` (document, address, viewport, density), dropped the moment the tab
- * shows another one, and on `dispose`; capacity: one page, kept only while its data is within
- * `MAX_KEPT_CAPTURE_BYTES`. A capture is started once the target has been stable for
- * `PAGE_PREWARM_DELAY_MS` and the tab can be seen, through the host's background lane; one that
- * finishes after its key was dropped is discarded.
+ * `PageCaptureTarget.key` (document, address, viewport, density), for at most
+ * `KEPT_CAPTURE_TTL_MS`, dropped sooner the moment the tab shows another key, is hidden, sees
+ * the page change under the user's hand (`invalidate`), or is disposed; capacity: one page,
+ * kept in the host's shared `kept` budget. A capture is started once the target has been
+ * stable for `PAGE_PREWARM_DELAY_MS` and the tab can be seen, through the host's background
+ * lane, and only once per key between invalidations; one that finishes after its key was
+ * dropped is discarded.
  */
 export function createPageCapturePrewarm(
   host: Required<Pick<BrowserHost, 'capturePage'>>,
   lane: BackgroundCaptureLane,
+  kept: KeptCaptures,
 ): PageCapturePrewarm {
   const scope = createCacheScope();
-  /** The page captured, or being captured, for the current key. */
+  /** The page being captured for the current key. */
   const current = scope.slot<Entry | null>(null);
-  /** The key whose background capture failed: it is not tried again in the background. */
-  const failed = scope.slot<string | null>(null);
+  /** The key a background capture has answered for: it is not captured again until invalidated. */
+  const settled = scope.slot<string | null>(null);
+  scope.own(() => kept.clear());
   let target: PageCaptureTarget | null = null;
+  let canStart = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
-  /** Drops the entry, cancelling its capture unless someone waits for it. */
+  /** Drops what was captured, cancelling a capture unless someone waits for it. */
   const drop = () => {
     const entry = current.current;
     if (entry && !entry.awaited) entry.abort();
@@ -89,10 +105,18 @@ export function createPageCapturePrewarm(
     const controller = new AbortController();
     const token = scope.capture();
     const state = { queued: background };
+    const run = () =>
+      host.capturePage({ ...captureTarget.request, signal: controller.signal });
     const result = (async (): Promise<BrowserCaptureResult> => {
-      let lease: Awaited<ReturnType<BackgroundCaptureLane['acquire']>> = null;
+      let lease: BackgroundCaptureLease | null = null;
       if (background) {
-        lease = await lane.acquire('page', controller.signal);
+        // A capture the user asked for may take this one's session; one a click already
+        // waits for is theirs, and keeps it.
+        lease = await lane.acquire('page', controller.signal, () => {
+          if (entry.awaited) return false;
+          controller.abort();
+          return true;
+        });
         state.queued = false;
         if (!lease)
           return {
@@ -102,10 +126,7 @@ export function createPageCapturePrewarm(
           };
       }
       try {
-        return await host.capturePage({
-          ...captureTarget.request,
-          signal: controller.signal,
-        });
+        return await (background ? run() : captureInForeground(lane, run));
       } catch {
         return {
           ok: false,
@@ -116,6 +137,7 @@ export function createPageCapturePrewarm(
         lease?.release();
       }
     })();
+    // Read by the lane's `yieldLane` only once a preemption comes, long after this is set.
     const entry: Entry = {
       key: captureTarget.key,
       result,
@@ -130,10 +152,14 @@ export function createPageCapturePrewarm(
     void result.then((outcome) => {
       // Dropped meanwhile: whoever awaited it has it; nothing is kept.
       if (!scope.isCurrent(token) || current.current !== entry) return;
-      if (outcome.ok && capturedPayloadBytes(outcome) <= MAX_KEPT_CAPTURE_BYTES)
-        return;
       current.current = null;
-      if (!outcome.ok && background) failed.current = entry.key;
+      if (outcome.ok) {
+        kept.set(entry.key, outcome);
+        if (background) settled.current = entry.key;
+      } else if (background && !TRANSIENT.has(outcome.error))
+        settled.current = entry.key;
+      // Another capture held the session, or this one was preempted: not the page failing.
+      else if (background) schedule();
     });
     return entry;
   };
@@ -141,9 +167,9 @@ export function createPageCapturePrewarm(
   const schedule = () => {
     clearTimeout(timer);
     timer = undefined;
-    if (disposed || !target) return;
+    if (disposed || !target || !canStart) return;
     const pending = target;
-    if (current.current?.key === pending.key || failed.current === pending.key)
+    if (current.current?.key === pending.key || settled.current === pending.key)
       return;
     timer = setTimeout(() => {
       timer = undefined;
@@ -163,10 +189,12 @@ export function createPageCapturePrewarm(
     if (disposed) return host.capturePage(captureTarget.request);
     clearTimeout(timer);
     timer = undefined;
+    const ready = kept.get(captureTarget.key);
+    if (ready) return Promise.resolve(ready);
     const entry = current.current;
-    // Captured, or loading, ahead of time: the click waits for that load and nothing else. One
-    // still waiting its turn behind other background work would make the click wait for that
-    // work too, so it is given up for a capture of the click's own.
+    // Loading ahead of time: the click waits for that load and nothing else. One still waiting
+    // its turn behind other background work would make the click wait for that work too, so
+    // it is given up for a capture of the click's own.
     if (entry?.key === captureTarget.key && !entry.queued) {
       entry.awaited = true;
       return entry.result.then((outcome) =>
@@ -179,19 +207,23 @@ export function createPageCapturePrewarm(
   };
 
   return {
-    observe(next, canStart) {
+    observe(next, nextCanStart) {
       if (disposed) return;
-      if (target?.key !== next?.key) {
-        // Another document, address or density: what was captured is for a page no longer shown.
-        if (current.current && current.current.key !== next?.key) drop();
-        if (failed.current !== next?.key) failed.current = null;
-      }
+      // Another document, address or density: what was captured is for a page no longer shown.
+      // A hidden tab keeps nothing either.
+      if (target?.key !== next?.key || !nextCanStart) drop();
       target = next;
+      canStart = nextCanStart;
       if (canStart) schedule();
       else {
         clearTimeout(timer);
         timer = undefined;
       }
+    },
+    invalidate() {
+      if (disposed) return;
+      drop();
+      schedule();
     },
     capture,
     dispose() {

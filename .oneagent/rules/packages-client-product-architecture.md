@@ -185,22 +185,55 @@ Both are answered ahead of the click where they can be
   uses that capture, or waits for the one under way; Insert then costs turning
   the tree into layers. One page is kept per tab, keyed by document, address,
   viewport and density, and dropped — cancelled when nobody waits for it — on a
-  navigation, a reload (a new `documentId`) or the tab closing. A background
-  failure is never shown: the click makes its own attempt.
+  navigation, a reload (a new `documentId`), the tab hiding or closing, and
+  after `KEPT_CAPTURE_TTL_MS` (a minute). A background failure is never shown:
+  the click makes its own attempt; a background capture that found the host
+  `busy` or was cancelled is tried again.
 - **Element Insert / Copy.** While the picker is on and the pane is shown, the
   page is loaded at the pane's size and prepared once through the host's
   `prepareCapture` (`elementCaptureWarmup`), so a pick costs that element's
   capture alone. The prepared page is closed when the picker goes off, the pane
   resizes or hides, the page changes, or after `PREPARED_PAGE_IDLE_MS` unused;
-  an expired one falls back to a fresh load. The last `MAX_KEPT_PICKS` elements
-  are kept per page, so Copy after Insert reuses the capture. It is still a
-  fresh load of the page, so an element it lacks still fails with "This element
-  isn't on a fresh load of the page."
+  an expired one, or one prepared more than `KEPT_CAPTURE_TTL_MS` before a pick,
+  falls back to a fresh load. A preparation the host refused as `busy` is tried
+  again after `ELEMENT_PREPARE_RETRY_MS`. The last `MAX_KEPT_PICKS` elements are
+  kept per page, so Copy after Insert reuses the capture; they are forgotten
+  when the picker goes off or the tab hides. It is still a fresh load of the
+  page, so an element it lacks still fails with "This element isn't on a fresh
+  load of the page."
 
-Background work for every tab of a host runs through one lane
+**When a page is loaded a second time unasked.** Prewarming Insert page loads
+every page the user looks at a second time, in a hidden session with the
+browser's cookies. `pagePrewarmPolicy`'s `pagePrewarmAllowed` is the one rule
+for when that may happen: an `http:` / `https:` address that is not on this
+machine or the local network (`localhost`, `*.localhost`, `*.local`, and IP
+literals in loopback, private, link-local, carrier-grade NAT or unspecified
+ranges, IPv4 and IPv6), with no query or fragment parameter named like a
+credential or one-time grant (`token`, `code`, `sig`, `signature`, `otp`,
+`key`, `auth`, `session`, `reset`, `magic`, `invite`, also as a word of a longer
+name such as `access_token`). Any other page is captured only when the user
+clicks Insert page. The guest does not report whether a document was reached
+by a form POST, so that is not part of the rule; the hidden load is always a
+GET and never resubmits a form. The picker's prepared page is not subject to
+the rule: turning the picker on is the user asking for it.
+
+**How long a kept capture stands.** A kept page or pick is a fresh load from at
+most `KEPT_CAPTURE_TTL_MS` before the click. The guest reports no input events,
+so the closest signals stand in for them: a title change within the same
+document and the user focusing the guest drop what was kept (and re-prewarm the
+page once it is stable). A page that changes on its own within the minute — a
+timer, a live feed — can still answer from before the change.
+
+**One budget, and a click always wins.** Kept captures share one budget per
+host (`keptCaptures`: `MAX_KEPT_CAPTURES` entries and `MAX_KEPT_CAPTURE_BYTES`,
+measured as the UTF-8 size of the layer tree, oldest evicted first, every tab
+together). Background work for every tab of a host runs through one lane
 (`backgroundCaptureLane`): one capture at a time, the picker's before a page's,
 leaving the host's other session for a click. A click never waits behind
-background work it did not join.
+background work it did not join, and when another tab's click holds that other
+session, a click answered `busy` preempts the background holder — it closes its
+session — and tries once more (`captureInForeground`). Background work a click
+already waits for is never preempted.
 
 ### Inside `features/editor`
 
