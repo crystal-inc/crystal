@@ -18,7 +18,7 @@ import {
   type RealtimeAuthor,
 } from '@repo/api-contracts';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
-import { sha256, sha256Async } from '@repo/shared';
+import { devTrace, sha256, sha256Async } from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import type {
@@ -1570,6 +1570,10 @@ export function createWorkspaceRealtimeClient(
       );
     inFlightUpdateId = update.updateId;
     stagedUpdates.add(update.updateId);
+    devTrace('workspace.realtime-large-update', () => ({
+      documentId,
+      bytes: update.update.byteLength,
+    }));
     void options
       .enqueueLargeUpdate({
         workspaceId: documentId,
@@ -1617,6 +1621,11 @@ export function createWorkspaceRealtimeClient(
       { kind: 'accepted' | 'needsFullSnapshot' | 'missingUpdates' }
     >,
   ): void => {
+    devTrace('workspace.realtime-bootstrap', () => ({
+      documentId,
+      kind: frame.kind,
+      outgoingReady,
+    }));
     const existing = options.head.store.getSnapshot();
     if (!outgoingReady) bootstrapWhileWaiting = true;
     assertDocumentFence(frame, documentId, existing.generation);
@@ -1800,6 +1809,7 @@ export function createWorkspaceRealtimeClient(
   };
 
   const retryFromServer = (): void => {
+    devTrace('workspace.realtime-retry', () => ({ documentId }));
     // Supersede even a still-pending bootstrap: it may describe the head from
     // before an application-owned update committed. Preserve the start caller.
     const resolve = resolveConnection;
@@ -2261,6 +2271,11 @@ export function createWorkspaceRealtimeClient(
         clearSocketListeners();
         releaseSocketInFlight();
         const code = socketCloseCode(event);
+        devTrace('workspace.realtime-closed', () => ({
+          documentId,
+          code,
+          accepted: wasAccepted,
+        }));
         if (
           collaborationProtocol &&
           !legacyFallback &&
