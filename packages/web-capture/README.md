@@ -18,7 +18,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   settled animations) is page-wide and runs once; the handle's
   `captureRoot(root)` then captures element after element from the prepared
   page, one at a time in call order, each under its own deadline and signal.
-  `capturePage` with a `root` is exactly a preparation and one `captureRoot`
+  A deadline or signal answers the caller at once, but the queue waits for the
+  abandoned capture itself: the next root starts only after it has released its
+  in-page state. A root cancelled while it waits rejects at once and never
+  touches the page. `capturePage` with a `root` is exactly a preparation and one `captureRoot`
   under one deadline, so a prepared root captures what a fresh element capture
   of the same load would. What a long-lived handle cannot promise is that the
   page has not moved on: script that changes the DOM after preparation is

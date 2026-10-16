@@ -9,6 +9,7 @@ import {
   capturePage,
   preparePageCapture,
   CaptureRootNotFoundError,
+  CaptureTimeoutError,
   DEFAULT_CAPTURE_LIMITS,
   type CaptureHost,
   type CapturePageOptions,
@@ -399,5 +400,85 @@ describe('preparePageCapture', () => {
     controller.abort(reason);
     await expect(prepared.captureRoot(PILL, { signal: controller.signal })).rejects.toBe(reason);
     expect(answer(await prepared.captureRoot(PILL))).toEqual(await fresh(PILL));
+  });
+
+  /**
+   * A host whose first region grab is held until the test lets it go, recording the page-state
+   * steps each root issues — so the order roots touch the shared page is observable.
+   */
+  async function heldGrabHost(): Promise<{ host: CaptureHost; events: string[]; letGo: () => void }> {
+    const { host } = await open('region-root.html');
+    const events: string[] = [];
+    let held = true;
+    let letGo = (): void => {};
+    const gate = new Promise<void>((resolve) => (letGo = resolve));
+    return {
+      events,
+      letGo,
+      host: {
+        ...host,
+        evaluate: (fn, arg) => {
+          if (fn.name === 'resolveCaptureRoot' || fn.name === 'releaseCaptureState') events.push(fn.name);
+          return host.evaluate(fn, arg);
+        },
+        captureVisualRegion: async () => {
+          if (!held) return null;
+          held = false;
+          events.push('grab');
+          await gate;
+          events.push('grab done');
+          return null;
+        },
+      },
+    };
+  }
+  const BADGE = { path: 'section', tag: 'section' };
+  /** Consecutive repeats collapsed: a root releases its snapshot state and its root key. */
+  const runs = (events: string[]) => events.filter((event, i) => event !== events[i - 1]);
+  const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('starts the next root only once a root abandoned at its deadline has released the page', async () => {
+    const { host, events, letGo } = await heldGrabHost();
+    const prepared = await preparePageCapture(host, { viewport: V, limits: { maxCaptureMs: 3_000 } });
+    await expect(prepared.captureRoot(BADGE)).rejects.toBeInstanceOf(CaptureTimeoutError);
+    const next = prepared.captureRoot(BADGE);
+    await settle(200);
+    // The abandoned root still holds the page: the next one has not touched it.
+    expect(events).toEqual(['resolveCaptureRoot', 'grab']);
+    letGo();
+    await next;
+    expect(runs(events)).toEqual([
+      'resolveCaptureRoot',
+      'grab',
+      'grab done',
+      'releaseCaptureState',
+      'resolveCaptureRoot',
+      'releaseCaptureState',
+    ]);
+  });
+
+  it('rejects a root cancelled while queued at once, without disturbing the queue', async () => {
+    const { host, events, letGo } = await heldGrabHost();
+    const prepared = await preparePageCapture(host, { viewport: V });
+    const first = prepared.captureRoot(BADGE);
+    while (!events.includes('grab')) await settle(10);
+    const controller = new AbortController();
+    const queued = prepared.captureRoot(BADGE, { signal: controller.signal });
+    const reason = new Error('the user moved on');
+    controller.abort(reason);
+    await expect(queued).rejects.toBe(reason);
+    const third = prepared.captureRoot(BADGE);
+    letGo();
+    await first;
+    await third;
+    // The cancelled root never reached the page; the third ran after the first released it.
+    expect(runs(events)).toEqual([
+      'resolveCaptureRoot',
+      'grab',
+      'grab done',
+      'releaseCaptureState',
+      'resolveCaptureRoot',
+      'releaseCaptureState',
+    ]);
   });
 });
