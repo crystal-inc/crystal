@@ -58,6 +58,9 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     fills, strokes, effects and clip, so a rounded pill stays rounded and its shadow
     is not cut off. An element that paints no box of its own (`visibility: hidden`,
     `display: contents`) hangs its content from a root that paints and clips nothing.
+    A picked element taller than the capture is cut at the captured height: a frame
+    clips there, and one that cannot clip (an image, a raster region, an SVG) is held
+    by a clipping frame of its own box, so its pixels are cut rather than squashed.
   - Corner radii are the used values: when the radii on a side sum past its length,
     all of them scale by one factor, as CSS does, so `rounded-full` arrives as half
     the short side rather than 33554400 (Chromium) or f32 max (WebKit).

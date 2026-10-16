@@ -462,28 +462,12 @@ export async function extractPageLayers(
         layer.contentInset?.some((value) => value > 0)
       ) {
         const [top, right, bottom, left] = layer.contentInset;
-        const graphic: WebImportLayerNode = {
-          ...node,
-          rect: {
-            x: left,
-            y: top,
-            width: Math.max(0, rect.width - left - right),
-            height: Math.max(0, rect.height - top - bottom),
-          },
-          rotation: 0,
-          opacity: 1,
-          effects: [],
-          fills: [],
-          strokes: [],
-          cornerRadius: 0,
-          name: `${node.name} content`,
-        };
-        node = {
-          ...base,
-          kind: 'frame',
-          clipsContent: true,
-          children: [graphic],
-        };
+        node = clipInOwnBox(node, rect, {
+          x: left,
+          y: top,
+          width: Math.max(0, rect.width - left - right),
+          height: Math.max(0, rect.height - top - bottom),
+        });
         graphicChildCount = 1;
       }
       const borderCount = rasterReason ? 0 : appendBorders(node, layer);
@@ -532,7 +516,9 @@ export async function extractPageLayers(
  * An element capture IS the picked element: its own radius, fills, strokes, effects and clip
  * are the root's, so no square of its colour sits behind its rounded corners and nothing
  * clips its shadow. It hangs from no parent any more, so it keeps no flow inside one; a
- * truncated element keeps the captured height and clips there, as a page does.
+ * truncated element keeps the captured height and clips there, as a page does. An element
+ * that cannot clip (an image, a raster region, an SVG, text) is cut by a frame of its own
+ * box, so its pixels keep their full height under the cut instead of being squashed into it.
  */
 function elementRoot(
   picked: WebImportLayerNode,
@@ -540,11 +526,56 @@ function elementRoot(
   truncated: boolean,
 ): WebImportLayerNode {
   const { flow: _flow, ...own } = picked;
-  if (!truncated || own.kind !== 'frame') return own;
+  if (!truncated) return own;
+  const box = { ...own.rect, height: holder.rect.height };
+  if (own.kind === 'frame') return { ...own, rect: box, clipsContent: true };
+  return clipInOwnBox(own, box, {
+    x: 0,
+    y: 0,
+    width: own.rect.width,
+    height: own.rect.height,
+  });
+}
+
+/**
+ * `node` as a frame that is its box and clips its content: placement, paints, radius and
+ * effects stay on the frame, so a shadow is not cut by the clip, and the content itself is
+ * drawn at `content` inside it.
+ */
+function clipInOwnBox(
+  node: WebImportLayerNode,
+  box: WebImportLayerNode['rect'],
+  content: WebImportLayerNode['rect'],
+): Extract<WebImportLayerNode, { kind: 'frame' }> {
+  const { name, layout, flow, textFlow, rotation, opacity, cornerRadius, fills, effects, strokes } =
+    node;
   return {
-    ...own,
-    rect: { ...own.rect, height: holder.rect.height },
+    name,
+    ...(layout ? { layout } : {}),
+    ...(flow ? { flow } : {}),
+    ...(textFlow ? { textFlow } : {}),
+    rect: box,
+    ...(rotation === undefined ? {} : { rotation }),
+    opacity,
+    cornerRadius,
+    fills,
+    ...(effects ? { effects } : {}),
+    ...(strokes ? { strokes } : {}),
+    kind: 'frame',
     clipsContent: true,
+    children: [
+      {
+        ...node,
+        rect: content,
+        rotation: 0,
+        opacity: 1,
+        effects: [],
+        fills: [],
+        strokes: [],
+        cornerRadius: 0,
+        name: `${name} content`,
+      },
+    ],
   };
 }
 
