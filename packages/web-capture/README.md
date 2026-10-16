@@ -32,9 +32,13 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   the same `paintsInViewport` test the pruning applies, before the pixels are
   fetched. A frame is never skipped (it can outlive the viewport through its
   children). Measured on crystal.design (1440 × 900 @2): 31 region grabs per
-  page capture become 16; the tree, its referenced assets and its fonts are
-  unchanged (`__tests__/scroll-state-viewport.test.ts` pins the equality and
-  the grabs on a fixture).
+  page capture become 16, and every node a state keeps is identical
+  (`__tests__/scroll-state-viewport.test.ts` pins the node equality and the
+  grabs on a fixture). The output is not identical in two deliberate ways: a
+  pruned image is no longer read, so it no longer reports an unavailable-image
+  warning nor spends the asset budget; and a state carries only the assets its
+  kept nodes reference, so a frame background photographed outside the
+  state's viewport is no longer copied into the tree as an orphan asset.
 - Source fonts are normalized as instances, not requests. The normalizer
   reports the source face's axes (`NormalizedFont.sourceAxes`), and an instance
   is a function of the source, the family and the pinned axes

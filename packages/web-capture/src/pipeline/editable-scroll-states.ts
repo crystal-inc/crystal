@@ -161,8 +161,19 @@ export async function captureEditableScrollStates(
             clipsContent: true,
             children: [visible],
           };
+          // Only what the kept state still draws: pruning drops leaves whose assets the
+          // extraction had already read (a frame's background is photographed in any case).
+          const used = new Set<string>();
+          const collect = (node: WebImportLayerNode) => {
+            if (node.kind === 'image') used.add(node.assetId);
+            for (const fill of node.fills)
+              if (fill.type === 'image') used.add(fill.assetId);
+            if (node.kind === 'frame') node.children.forEach(collect);
+          };
+          collect(state);
           const refs = new Map<string, string>();
           for (const asset of capture.layerTree.assets) {
+            if (!used.has(asset.id)) continue;
             let id = assetByData.get(asset.dataUrl);
             if (!id) {
               if (
