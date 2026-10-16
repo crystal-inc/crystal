@@ -378,17 +378,39 @@ export function createNativeBrowserHost(
         await release();
         return pageCaptureFailure(error, signal);
       }
+      // Cancelled as preparation finished: nobody holds the page, so it is let go.
+      if (signal?.aborted) {
+        await release();
+        return captureFailure('cancelled');
+      }
+      /** The owner closed the page, or it is gone. */
       let closed = false;
-      let calls = Promise.resolve();
+      /** The page went away on its own: its session closed, or stopped answering. */
+      let gone = false;
+      // Calls run one at a time — the owner's element captures and the keep-alive alike — so a
+      // keep-alive never lands in the middle of a capture's sequence of page calls.
+      let calls: Promise<unknown> = Promise.resolve();
+      const serially = <T>(work: () => Promise<T>): Promise<T> => {
+        const run = calls.then(work);
+        calls = run.catch(() => undefined);
+        return run;
+      };
       const close = async () => {
         if (closed) return;
         closed = true;
         clearInterval(keepAlive);
         await release();
       };
-      // Held pages stay open: native would close an idle session after 60 s.
+      const expire = async () => {
+        if (!closed) gone = true;
+        await close();
+      };
+      // Held pages stay open: native would close an idle session after 60 s. A keep-alive that
+      // fails means the page can no longer be captured from — its session closed, its web
+      // process ended, or it stopped answering — so the page is let go, and every later call
+      // answers `expired`.
       const keepAlive = setInterval(() => {
-        calls = calls.then(async () => {
+        void serially(async () => {
           if (closed) return;
           try {
             await invoke('capture_session_evaluate', {
@@ -397,31 +419,35 @@ export function createNativeBrowserHost(
               argJson: 'null',
               timeoutMs: CAPTURE_LIMITS.maxEvaluateMs,
             });
-          } catch (cause) {
-            if (sessionClosed(cause)) await close();
+          } catch {
+            await expire();
           }
         });
       }, PREPARED_KEEP_ALIVE_MS);
       const prepared: PreparedBrowserCapture = {
-        async captureRoot(root, options = {}) {
-          if (closed) return captureFailure('expired');
-          try {
-            return capturedResult(
-              await page.captureRoot(
-                {
-                  path: root.path,
-                  ...(root.tag !== undefined ? { tag: root.tag } : {}),
-                },
-                options.signal ? { signal: options.signal } : {},
-              ),
-            );
-          } catch (error) {
-            if (sessionClosed(error)) {
-              await close();
-              return captureFailure('expired');
+        captureRoot(root, options = {}) {
+          return serially(async () => {
+            if (closed) return captureFailure('expired');
+            try {
+              return capturedResult(
+                await page.captureRoot(
+                  {
+                    path: root.path,
+                    ...(root.tag !== undefined ? { tag: root.tag } : {}),
+                  },
+                  options.signal ? { signal: options.signal } : {},
+                ),
+              );
+            } catch (error) {
+              // The owner closed the page under this capture: it was cancelled, not lost.
+              if (closed && !gone) return captureFailure('cancelled');
+              if (sessionClosed(error)) {
+                await expire();
+                return captureFailure('expired');
+              }
+              return pageCaptureFailure(error, options.signal);
             }
-            return pageCaptureFailure(error, options.signal);
-          }
+          });
         },
         close,
       };
