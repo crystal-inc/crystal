@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      /* The same variable face declared four ways. First: once declared without a weight range, as next/font's
+         localFont does when it is given no `weight`, and once with its real wght axis. */
+      @font-face {
+        font-family: 'Declared';
+        src: url('/fonts/InterVariable.ttf') format('truetype');
+      }
+      @font-face {
+        font-family: 'Ranged';
+        src: url('/fonts/InterVariable.ttf') format('truetype');
+        font-weight: 100 900;
+      }
+      /* Declared at one weight: every engine clamps the axis to it and fakes the bold. */
+      @font-face {
+        font-family: 'Pinned';
+        src: url('/fonts/InterVariable.ttf') format('truetype');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Unsynthesized';
+        src: url('/fonts/InterVariable.ttf') format('truetype');
+        font-weight: 400;
+      }
+      body { margin: 0; font-size: 48px; font-optical-sizing: none; }
+      h1 { margin: 0; font-weight: 600; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <h1 style="font-family: 'Declared'">Declared heading</h1>
+    <h1 style="font-family: 'Ranged'">Ranged heading</h1>
+    <h1 style="font-family: 'Pinned'">Pinned heading</h1>
+    <h1 style="font-family: 'Unsynthesized'; font-synthesis: style">Unsynthesized heading</h1>
+  </body>
+</html>

@@ -11,6 +11,7 @@
 import type { CaptureResult } from '@repo/api-contracts';
 import { apiClient } from '@/shared/api/client';
 import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
+import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
 
 /**
  * Capture a live URL as editable design layers and return the layer tree plus the
@@ -21,9 +22,7 @@ export function renderWebLayers(
   url: string,
   width = 1440,
   height = 900,
-  pixelRatio = Number.isFinite(globalThis.devicePixelRatio)
-    ? Math.max(1, Math.min(3, Math.ceil(globalThis.devicePixelRatio)))
-    : 1,
+  pixelRatio = capturePixelRatio(globalThis.devicePixelRatio),
 ): Promise<CaptureResult> {
   return apiClient.capture.renderWebLayers({
     url,

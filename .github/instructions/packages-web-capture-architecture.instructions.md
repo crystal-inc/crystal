@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-web-capture-architecture.md

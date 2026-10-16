@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body { margin: 0; }
+      .spacer { height: 4000px; background: #fafafa; }
+      img { display: block; width: 40px; height: 40px; }
+    </style>
+  </head>
+  <body>
+    <div class="spacer">Scroll down</div>
+    <img data-src="/pixel.png" alt="lazy" />
+    <script>
+      // Loads only once it is actually scrolled near the viewport.
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries)
+          if (entry.isIntersecting) {
+            entry.target.src = entry.target.dataset.src;
+            observer.unobserve(entry.target);
+          }
+      });
+      document.querySelectorAll('img[data-src]').forEach((img) => observer.observe(img));
+    </script>
+  </body>
+</html>

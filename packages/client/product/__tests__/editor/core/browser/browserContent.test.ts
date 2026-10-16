@@ -20,6 +20,9 @@ it('owns a local frame document in a browser tab and releases its guest on close
     notice: null,
     focused: false,
     profilePersistent: false,
+    documentId: 0,
+    picking: false,
+    selection: null,
   };
   const host: BrowserHost = {
     openExternal: vi.fn(async () => {}),
@@ -91,6 +94,9 @@ it('keeps a preview ephemeral during initialization and after native creation fa
     notice: null,
     focused: false,
     profilePersistent: false,
+    documentId: 0,
+    picking: false,
+    selection: null,
   };
   const host: BrowserHost = {
     openExternal: async () => {},

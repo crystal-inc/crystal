@@ -51,7 +51,20 @@ it('keeps an anonymous flex text item in its measured column and vertical line b
     width: 158.953125,
     height: 26,
   });
-  expect(result[0]!.flow).toMatchObject({
+  // One line, and the item is exactly that line: its width is the content's.
+  expect(result[0]!.flow).toEqual({
+    participation: 'flow',
+    sizing: { horizontal: 'hug', vertical: 'hug' },
+  });
+});
+it('lets a wrapped anonymous flex text item fill up to its measured column', () => {
+  const wrapped = frame();
+  const line = wrapped.children[0]!;
+  wrapped.children = [
+    { ...line, rect: { ...line.rect, y: 25, width: 158.953125 } },
+    { ...line, rect: { ...line.rect, y: 51, width: 90 } },
+  ];
+  expect(coalesceCapturedText(wrapped)[0]!.flow).toMatchObject({
     sizing: { horizontal: 'fill', vertical: 'hug' },
     maxWidth: 158.953125,
   });
