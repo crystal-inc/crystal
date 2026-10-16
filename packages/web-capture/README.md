@@ -150,7 +150,11 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   hold fixed descendants. The edge and two-tone halo trace the painted outline
   as a sibling outside those containers, so neither a rounded ancestor nor the
   element's own `clip-path` cuts them away. One read pass, one write pass, at
-  most once per frame.
+  most once per frame. The label reads a target's text by walking its text
+  nodes only until it has the few words it shows (never `innerText`, which lays
+  a whole section out), and recomputes its "whole section" / "icon" wording
+  when the target's width or the viewport changes. Its violet is one constant
+  mirroring the product's `--accent: #7c5bf5`, held equal by a test.
 
 Tests: `pnpm --filter @repo/web-capture test` (real Chromium via Playwright for
 capture, WebKit for the parity test, served fixtures under
