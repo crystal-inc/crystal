@@ -60,13 +60,17 @@ export function useBrowserCaptureActions(
   // The state value lags a re-render; the ref guards a second click in the same tick.
   const running = useRef(false);
   const source = useRef<BrowserCaptureSource | null>(null);
+  /** The tab is gone: what is still in flight finishes silently, for nobody. */
+  const gone = useRef(false);
   useMountEffect(() => {
+    gone.current = false;
     const created = createBrowserCaptureSource(host, session);
     source.current = created;
     const unsubscribe = created
       ? subscribeView?.((view) => created.setView(view))
       : undefined;
     return () => {
+      gone.current = true;
       unsubscribe?.();
       created?.dispose();
       if (source.current === created) source.current = null;
@@ -80,6 +84,8 @@ export function useBrowserCaptureActions(
       target,
       readPane(),
     );
+    // Closing the tab cancels its capture; nobody is left to tell.
+    if (gone.current) return null;
     if (out.ok) return out;
     notify(out.message, { error: true });
     return null;
@@ -97,7 +103,10 @@ export function useBrowserCaptureActions(
     try {
       await work();
     } catch (error) {
-      notify(error instanceof Error ? error.message : FAILED, { error: true });
+      if (!gone.current)
+        notify(error instanceof Error ? error.message : FAILED, {
+          error: true,
+        });
     } finally {
       running.current = false;
       setBusy(null);

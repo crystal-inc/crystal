@@ -17,9 +17,12 @@ import {
 import { PAGE_PREWARM_DELAY_MS } from '@/features/editor/core/browser/pageCapturePrewarm';
 import {
   ELEMENT_PREPARE_DELAY_MS,
+  ELEMENT_PREPARE_RETRY_MS,
+  PREPARED_CLOSE_RELEASE_MS,
   PREPARED_PAGE_IDLE_MS,
 } from '@/features/editor/core/browser/elementCaptureWarmup';
 import { MAX_KEPT_CAPTURE_BYTES } from '@/features/editor/core/browser/capturedPayload';
+import { KEPT_CAPTURE_TTL_MS } from '@/features/editor/core/browser/keptCaptures';
 
 const PANE: BrowserPaneView = {
   width: 812,
@@ -491,5 +494,400 @@ describe('the background lane', () => {
         fakeSession(),
       ),
     ).toBeNull();
+  });
+});
+
+/**
+ * A host with `maxCaptureSessions` real sessions: a capture or a prepared page holds one until it
+ * answers, is cancelled or is closed, and one more answers `busy` — as native does.
+ */
+function sessionHost() {
+  let open = 0;
+  const pages: Pending<BrowserCaptureResult>[] = [];
+  const prepares: Pending<
+    { ok: true; prepared: PreparedBrowserCapture } | ReturnType<typeof failure>
+  >[] = [];
+  const closed: string[] = [];
+  const hold = <R>(
+    list: Pending<R>[],
+    request: BrowserCaptureRequest | BrowserPrepareRequest,
+    keep: (result: R) => boolean,
+  ) => {
+    if (open >= 2) return Promise.resolve(failure('busy') as R);
+    open++;
+    return new Promise<R>((resolve) => {
+      let done = false;
+      const finish = (result: R) => {
+        if (done) return;
+        done = true;
+        if (!keep(result)) open--;
+        resolve(result);
+      };
+      list.push({
+        request,
+        resolve: finish,
+        aborted: () => !!request.signal?.aborted,
+      });
+      request.signal?.addEventListener('abort', () =>
+        finish({ ok: false, error: 'cancelled', message: 'cancelled' } as R),
+      );
+    });
+  };
+  const host = {
+    maxCaptureSessions: 2,
+    capturePage: vi.fn((request: BrowserCaptureRequest) =>
+      hold(pages, request, () => false),
+    ),
+    prepareCapture: vi.fn((request: BrowserPrepareRequest) =>
+      hold(prepares, request, (result) => result.ok),
+    ),
+  };
+  const preparedPage = (name: string): PreparedBrowserCapture => {
+    let released = false;
+    return {
+      captureRoot: vi.fn(async () => captured(name)),
+      close: vi.fn(async () => {
+        if (released) return;
+        released = true;
+        open--;
+        closed.push(name);
+      }),
+    };
+  };
+  return { host, pages, prepares, closed, preparedPage, open: () => open };
+}
+
+describe('a capture the user asks for', () => {
+  it("always finds a session: another tab's background work yields it", async () => {
+    const fake = sessionHost();
+    const first = fakeSession();
+    const second = fakeSession({
+      url: 'https://other.example/',
+      documentId: 7,
+    });
+    const a = createBrowserCaptureSource(fake.host, first)!;
+    const b = createBrowserCaptureSource(fake.host, second)!;
+    sources.push(a, b);
+    a.setView(PANE);
+    first.set({ picking: true });
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+    // Tab A keeps a prepared page for its picker…
+    fake.prepares[0]!.resolve({ ok: true, prepared: fake.preparedPage('A') });
+    await vi.advanceTimersByTimeAsync(0);
+    // …and its Insert page holds the other session.
+    void a.capturePage(pageRequest(first.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.open()).toBe(2);
+    // Tab B's Insert page finds the host full: A's prepared page gives its session up.
+    const click = b.capturePage(pageRequest(second.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.closed).toEqual(['A']);
+    const retried = fake.pages.find(
+      (page) => page.request.url === 'https://other.example/',
+    );
+    expect(retried).toBeDefined();
+    retried!.resolve(captured('B'));
+    await expect(click).resolves.toEqual(captured('B'));
+  });
+
+  it('preempts a background page capture nobody waits for, and captures it again later', async () => {
+    const fake = sessionHost();
+    const first = fakeSession();
+    const second = fakeSession({
+      url: 'https://other.example/',
+      documentId: 7,
+    });
+    const a = createBrowserCaptureSource(fake.host, first)!;
+    const b = createBrowserCaptureSource(fake.host, second)!;
+    sources.push(a, b);
+    a.setView(PANE);
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    // A's page is being captured ahead of time; B's first click holds the other session.
+    void b.capturePage(pageRequest(second.getSnapshot()));
+    const busyClick = b.capturePage({
+      ...pageRequest(second.getSnapshot()),
+      url: 'https://third.example/',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.pages[0]!.aborted()).toBe(true);
+    const third = fake.pages.find(
+      (page) => page.request.url === 'https://third.example/',
+    )!;
+    third.resolve(captured('third'));
+    await expect(busyClick).resolves.toEqual(captured('third'));
+    // The preempted capture was cancelled, not failed: A captures its page again.
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    expect(
+      fake.pages.filter((page) => page.request.url === 'https://ex.com/'),
+    ).toHaveLength(2);
+  });
+});
+
+describe('kept captures go stale', () => {
+  it('captures afresh for a click more than a minute after the page was captured', async () => {
+    const { source, session, pages, host } = setup();
+    source.setView(PANE);
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    pages[0]!.resolve(captured('ahead'));
+    await vi.advanceTimersByTimeAsync(KEPT_CAPTURE_TTL_MS - 1);
+    await expect(
+      source.capturePage(pageRequest(session.getSnapshot())),
+    ).resolves.toEqual(captured('ahead'));
+    await vi.advanceTimersByTimeAsync(1);
+    void source.capturePage(pageRequest(session.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.capturePage).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['its title changes', { title: 'Cart (1)' }],
+    ['the user focuses it', { focused: true }],
+  ])(
+    'drops the captured page when %s, and captures it again once stable',
+    async (_case, change) => {
+      const { source, session, pages, host } = setup();
+      source.setView(PANE);
+      await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+      pages[0]!.resolve(captured('before'));
+      await vi.advanceTimersByTimeAsync(0);
+      session.set(change);
+      await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+      expect(host.capturePage).toHaveBeenCalledTimes(2);
+      pages[1]!.resolve(captured('after'));
+      await expect(
+        source.capturePage(pageRequest(session.getSnapshot())),
+      ).resolves.toEqual(captured('after'));
+    },
+  );
+
+  it('drops the captured page when the tab is hidden', async () => {
+    const { source, session, pages, host } = setup();
+    source.setView(PANE);
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    pages[0]!.resolve(captured('ahead'));
+    await vi.advanceTimersByTimeAsync(0);
+    source.setView({ ...PANE, shown: false });
+    source.setView(PANE);
+    void source.capturePage(pageRequest(session.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.capturePage).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets the picks when the picker goes off, and when the page is focused', async () => {
+    for (const change of [
+      (s: ReturnType<typeof setup>) => {
+        s.session.set({ picking: false });
+        s.session.set({ picking: true });
+      },
+      (s: ReturnType<typeof setup>) => s.session.set({ focused: true }),
+    ]) {
+      const run = setup();
+      run.source.setView(PANE);
+      run.session.set({ picking: true, selection: PICKED });
+      await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+      const page = run.preparedPage();
+      run.prepares[0]!.resolve({ ok: true, prepared: page });
+      const pick = run.source.capturePage(
+        elementRequest(run.session.getSnapshot()),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      run.roots[0]!.resolve(captured('first'));
+      await pick;
+      change(run);
+      await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+      run.prepares[1]?.resolve({ ok: true, prepared: run.preparedPage() });
+      const again = run.source.capturePage(
+        elementRequest(run.session.getSnapshot()),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(run.roots).toHaveLength(2);
+      run.roots[1]!.resolve(captured('second'));
+      await expect(again).resolves.toEqual(captured('second'));
+    }
+  });
+
+  it('captures a pick afresh from a page prepared more than a minute ago, and prepares it again', async () => {
+    const { source, session, prepares, roots, pages, preparedPage } = setup();
+    source.setView(PANE);
+    session.set({ picking: true, selection: PICKED });
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+    const old = preparedPage();
+    prepares[0]!.resolve({ ok: true, prepared: old });
+    await vi.advanceTimersByTimeAsync(KEPT_CAPTURE_TTL_MS + 1);
+    const pick = source.capturePage(elementRequest(session.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(old.captureRoot).not.toHaveBeenCalled();
+    expect(old.close).toHaveBeenCalled();
+    const fresh = pages.find(
+      (entry) => (entry.request as BrowserCaptureRequest).rootPath,
+    )!;
+    fresh.resolve(captured('fresh'));
+    await expect(pick).resolves.toEqual(captured('fresh'));
+    expect(roots).toHaveLength(0);
+  });
+});
+
+describe('the shared budget', () => {
+  it('keeps the captures of every tab of a host within one budget, the oldest going first', async () => {
+    const fake = fakeHost();
+    const first = fakeSession();
+    const second = fakeSession({ url: 'https://other.example/' });
+    const a = createBrowserCaptureSource(fake.host, first)!;
+    const b = createBrowserCaptureSource(fake.host, second)!;
+    sources.push(a, b);
+    const half = Math.ceil(MAX_KEPT_CAPTURE_BYTES * 0.6);
+    a.setView(PANE);
+    b.setView(PANE);
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    fake.pages[0]!.resolve(captured('a', half));
+    await vi.advanceTimersByTimeAsync(0);
+    fake.pages[1]!.resolve(captured('b', half));
+    await vi.advanceTimersByTimeAsync(0);
+    // B's capture took A's place: together they would not fit.
+    void a.capturePage(pageRequest(first.getSnapshot()));
+    await expect(
+      b.capturePage(pageRequest(second.getSnapshot())),
+    ).resolves.toEqual(captured('b', half));
+    expect(fake.host.capturePage).toHaveBeenCalledTimes(3);
+  });
+
+  it('weighs the whole layer tree, not only its data URLs', async () => {
+    const { source, session, pages, host } = setup();
+    source.setView(PANE);
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    // No data URL at all, and text past the budget.
+    pages[0]!.resolve({
+      ok: true,
+      layerTree: { tag: 'text', text: 'x'.repeat(MAX_KEPT_CAPTURE_BYTES + 1) },
+      warnings: [],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    void source.capturePage(pageRequest(session.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.capturePage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('background work that did not finish', () => {
+  it('prepares the picker page again after the host was busy', async () => {
+    const { source, session, prepares, pages } = setup();
+    source.setView(PANE);
+    session.set({ picking: true });
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+    prepares[0]!.resolve(failure('busy'));
+    // The page captured ahead of Insert page takes the lane meanwhile; it finishes.
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    for (const page of pages) page.resolve(captured('whole page'));
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_RETRY_MS);
+    expect(prepares).toHaveLength(2);
+  });
+
+  it('prepares the picker page again once the picker is toggled after a failure', async () => {
+    const { source, session, prepares, pages } = setup();
+    source.setView(PANE);
+    session.set({ picking: true });
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+    prepares[0]!.resolve(failure('capture-failed'));
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    for (const page of pages) page.resolve(captured('whole page'));
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS * 4);
+    expect(prepares).toHaveLength(1);
+    session.set({ picking: false });
+    session.set({ picking: true });
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+    expect(prepares).toHaveLength(2);
+  });
+
+  it.each(['busy', 'cancelled'] as const)(
+    'captures the page ahead of time again after a %s answer',
+    async (error) => {
+      const { source, pages } = setup();
+      source.setView(PANE);
+      await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+      pages[0]!.resolve({ ok: false, error, message: error });
+      await vi.advanceTimersByTimeAsync(0);
+      // The next state change (here, the pane being measured again) schedules it.
+      source.setView(PANE);
+      await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+      expect(pages).toHaveLength(2);
+    },
+  );
+
+  it('gives the lane back when preparing the page rejects', async () => {
+    const { source, session, host, pages } = setup();
+    host.prepareCapture.mockImplementationOnce(async () => {
+      throw new Error('broken host');
+    });
+    source.setView(PANE);
+    session.set({ picking: true });
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    // The page capture behind it got its turn.
+    expect(pages).toHaveLength(1);
+  });
+
+  it('gives the lane back when a prepared page never finishes closing', async () => {
+    const { source, session, prepares, pages, preparedPage } = setup();
+    source.setView(PANE);
+    session.set({ picking: true });
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+    const page = preparedPage();
+    vi.mocked(page.close).mockImplementation(() => new Promise(() => {}));
+    prepares[0]!.resolve({ ok: true, prepared: page });
+    await vi.advanceTimersByTimeAsync(0);
+    session.set({ picking: false });
+    await vi.advanceTimersByTimeAsync(PREPARED_CLOSE_RELEASE_MS);
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS);
+    expect(pages).toHaveLength(1);
+  });
+
+  it('reports nothing when closing a prepared page rejects', async () => {
+    const { source, session, prepares, preparedPage } = setup();
+    source.setView(PANE);
+    session.set({ picking: true });
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+    const page = preparedPage();
+    vi.mocked(page.close).mockRejectedValue(new Error('already gone'));
+    prepares[0]!.resolve({ ok: true, prepared: page });
+    await vi.advanceTimersByTimeAsync(0);
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      session.set({ picking: false });
+      await vi.advanceTimersByTimeAsync(0);
+      vi.useRealTimers();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+});
+
+describe('what is captured ahead of time', () => {
+  it.each([
+    'http://localhost:3000/',
+    'http://192.168.1.20/admin',
+    'https://printer.local/',
+    'https://ex.com/reset?token=abc',
+  ])('captures %s only when the user clicks', async (url) => {
+    const { source, session, pages, host } = setup({ url });
+    source.setView(PANE);
+    await vi.advanceTimersByTimeAsync(PAGE_PREWARM_DELAY_MS * 4);
+    expect(pages).toHaveLength(0);
+    const click = source.capturePage(pageRequest(session.getSnapshot()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.capturePage).toHaveBeenCalledTimes(1);
+    pages[0]!.resolve(captured('clicked'));
+    await expect(click).resolves.toEqual(captured('clicked'));
+  });
+
+  it('still prepares the picker page for any address: the picker is asked for', async () => {
+    const { source, session, prepares } = setup({
+      url: 'http://localhost:3000/',
+    });
+    source.setView(PANE);
+    session.set({ picking: true });
+    await vi.advanceTimersByTimeAsync(ELEMENT_PREPARE_DELAY_MS);
+    expect(prepares).toHaveLength(1);
   });
 });

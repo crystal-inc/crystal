@@ -103,10 +103,7 @@ function BrowserControls({
         pixelRatio: window.devicePixelRatio || 1,
       };
     },
-    (listener) =>
-      subscribeView((view) =>
-        listener({ ...view, pixelRatio: window.devicePixelRatio || 1 }),
-      ),
+    subscribeView,
   );
   const canPick = !!state.url && !!session.setPicking;
   const canCapture = !!state.url && !!host?.capturePage;

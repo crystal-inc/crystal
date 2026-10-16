@@ -6,18 +6,20 @@ const OVERLAYS =
   '[role="dialog"], [data-popover-content], [data-context-menu-portal]';
 const EMPTY_RECT: BrowserViewRect = { x: 0, y: 0, width: 0, height: 0 };
 
-/** The surface as last measured: its size and whether it is laid out on screen at all. */
+/** The surface as last measured: its size, density and whether it is laid out on screen at all. */
 export interface BrowserSurfaceView {
   readonly width: number;
   readonly height: number;
+  /** The display's device pixel ratio, which a capture of the pane is made at. */
+  readonly pixelRatio: number;
   /** Laid out with an area. Unlike the guest's visibility, an overlay above it does not count. */
   readonly shown: boolean;
 }
 
 /**
  * A native guest cannot be covered by DOM z-index. Intersecting overlays hide it without closing.
- * `subscribeView` hears every change of the surface's size or of whether it is shown, starting
- * with the current one.
+ * `subscribeView` hears every change of the surface's size, its display's density (the window
+ * moved to another screen) or whether it is shown, starting with the current one.
  */
 export function useBrowserSurface(session: BrowserSession) {
   const surface = useRef<HTMLDivElement>(null);
@@ -79,19 +81,42 @@ export function useBrowserSurface(session: BrowserSession) {
         rect.height > 0 &&
         element.isConnected;
       const key = `${rect.x}:${rect.y}:${rect.width}:${rect.height}:${bottomCornerRadius}:${visible}`;
-      if (key === previous) return;
-      previous = key;
-      void session.updateView(bounds, visible);
+      if (key !== previous) {
+        previous = key;
+        void session.updateView(bounds, visible);
+      }
       const shown = element.isConnected && rect.width > 0 && rect.height > 0;
-      const viewKey = `${rect.width}:${rect.height}:${shown}`;
+      const pixelRatio = window.devicePixelRatio || 1;
+      const viewKey = `${rect.width}:${rect.height}:${pixelRatio}:${shown}`;
       if (viewKey !== previousView) {
         previousView = viewKey;
-        views.publish({ width: rect.width, height: rect.height, shown });
+        views.publish({
+          width: rect.width,
+          height: rect.height,
+          pixelRatio,
+          shown,
+        });
       }
     };
     const schedule = () => {
       if (!closed && frame === null) frame = requestAnimationFrame(measure);
     };
+    // A density change resizes nothing on its own; the media query for the current density
+    // stops matching when it changes, and is watched again at the new one.
+    let density: MediaQueryList | null = null;
+    const watchDensity = () => {
+      density?.removeEventListener('change', densityChanged);
+      density =
+        window.matchMedia?.(
+          `(resolution: ${window.devicePixelRatio || 1}dppx)`,
+        ) ?? null;
+      density?.addEventListener('change', densityChanged);
+    };
+    const densityChanged = () => {
+      watchDensity();
+      schedule();
+    };
+    watchDensity();
     const resize = new ResizeObserver(schedule);
     resize.observe(element);
     const mutation = new MutationObserver(schedule);
@@ -114,8 +139,14 @@ export function useBrowserSurface(session: BrowserSession) {
       unsubscribe();
       window.removeEventListener('resize', schedule);
       window.removeEventListener('scroll', schedule, true);
+      density?.removeEventListener('change', densityChanged);
       void session.updateView(EMPTY_RECT, false);
-      views.publish({ width: 0, height: 0, shown: false });
+      views.publish({
+        width: 0,
+        height: 0,
+        pixelRatio: window.devicePixelRatio || 1,
+        shown: false,
+      });
     };
   });
   return { surface, subscribeView: views.subscribe };

@@ -25,12 +25,15 @@ import {
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
 
-vi.mock('@/features/editor/core/browser/captureFromBrowser', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('@/features/editor/core/browser/captureFromBrowser')
-  >()),
-  captureFromBrowser: vi.fn(),
-}));
+vi.mock(
+  '@/features/editor/core/browser/captureFromBrowser',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/browser/captureFromBrowser')
+    >()),
+    captureFromBrowser: vi.fn(),
+  }),
+);
 vi.mock('@/features/editor/core/browser/browserCaptureTarget', () => ({
   browserCaptureTarget: vi.fn(),
 }));
@@ -450,4 +453,57 @@ it('captures the page ahead of the click on a host that can, and inserts that ca
   // The click was answered by the capture made ahead of it.
   expect(host.capturePage).toHaveBeenCalledTimes(1);
   expect(insert).toHaveBeenCalledWith(CANVAS, IR);
+});
+
+it('says nothing about a capture the closed tab cancelled', async () => {
+  let answer!: (out: Awaited<ReturnType<typeof captureFromBrowser>>) => void;
+  capture.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  target.mockReturnValue(CANVAS);
+  const { user, unmount } = await renderBrowser({ url: 'https://ex.com' });
+  await user.click(screen.getByRole('button', { name: 'Insert page' }));
+  await waitFor(() => expect(capture).toHaveBeenCalled());
+  // Closing the tab cancels the capture under way.
+  unmount();
+  answer({ ok: false, message: 'The capture was cancelled.' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(toast).not.toHaveBeenCalled();
+});
+
+it('captures the page ahead again at a new density when the window moves to another display', async () => {
+  const host = {
+    ...browserHost,
+    maxCaptureSessions: 2,
+    capturePage: vi.fn(async () => ({
+      ok: true as const,
+      layerTree: { root: {}, assets: [] },
+      warnings: [],
+    })),
+    prepareCapture: vi.fn(),
+  };
+  Object.assign(getClientHost(), { browser: host });
+  await renderBrowser({ url: 'https://ex.com' });
+  await waitFor(() => expect(host.capturePage).toHaveBeenCalledTimes(1), {
+    timeout: 3_000,
+  });
+  expect(host.capturePage).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      viewport: expect.objectContaining({ pixelRatio: 2 }),
+    }),
+  );
+  // Same pane, another display.
+  vi.stubGlobal('devicePixelRatio', 1);
+  window.dispatchEvent(new Event('resize'));
+  await waitFor(() => expect(host.capturePage).toHaveBeenCalledTimes(2), {
+    timeout: 3_000,
+  });
+  expect(host.capturePage).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      viewport: expect.objectContaining({ pixelRatio: 1 }),
+    }),
+  );
 });
