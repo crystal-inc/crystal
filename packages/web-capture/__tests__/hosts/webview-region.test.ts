@@ -52,6 +52,45 @@ const STATIC = `<!doctype html><body style="margin:0">
 </div>
 ${COUNT_SCROLLS}</body>`;
 
+/**
+ * A static card whose `::before` bar (`position: absolute`, `top: 0`, full width, red) has no
+ * positioned ancestor: it is laid out against the initial containing block, at the top of the
+ * page. A translate on the card would make the card its containing block and draw it on top.
+ */
+const STATIC_PSEUDO_BAR = `<!doctype html><head><style>
+#card::before{content:"";position:absolute;top:0;left:0;width:100%;height:40px;background:rgb(255,0,0)}
+</style></head><body style="margin:0">
+<div style="height:2000px"></div>
+<div id="card" style="width:200px;height:900px;background:rgb(0,0,255)"></div>
+<div style="height:1000px"></div>${COUNT_SCROLLS}</body>`;
+
+/**
+ * A positioned card (no stacking context of its own) with a red `::before` glow at
+ * `z-index: -1`. The glow paints in the page's stacking context, beneath the card's background;
+ * a translate would make the card a stacking context and paint the glow over its background.
+ */
+const NEGATIVE_Z_GLOW = `<!doctype html><head><style>
+#card::before{content:"";position:absolute;inset:-10px;z-index:-1;background:rgb(255,0,0)}
+</style></head><body style="margin:0">
+<div style="height:2000px"></div>
+<div id="card" style="position:relative;width:200px;height:900px;background:rgb(0,0,255)"></div>
+<div style="height:1000px"></div>${COUNT_SCROLLS}</body>`;
+
+/**
+ * The control: a positioned card whose `::before` bar is laid out against the card itself, so a
+ * translate on the card changes nothing and the card is shifted, not scrolled to.
+ */
+const POSITIONED_PSEUDO_BAR = STATIC_PSEUDO_BAR.replace(
+  'id="card" style="',
+  'id="card" style="position:relative;',
+);
+
+/** A positioned card whose background is attached to the viewport, which a transform undoes. */
+const FIXED_BACKGROUND = `<!doctype html><body style="margin:0">
+<div style="height:2000px"></div>
+<div id="card" style="position:relative;width:200px;height:900px;background:linear-gradient(rgb(0,0,255),rgb(0,160,0)) fixed"></div>
+<div style="height:1000px"></div>${COUNT_SCROLLS}</body>`;
+
 let browser: Browser;
 let context: BrowserContext;
 let scratch: Page;
@@ -178,5 +217,93 @@ describe('webview region grabs below the fold', () => {
       expect(await pageState(page), failure).toEqual(before);
       await page.close();
     }
+  });
+  it('scrolls to a region whose ::before is laid out against the page, and leaves the bar out', async () => {
+    const page = await openCard(STATIC_PSEUDO_BAR);
+    const before = await pageState(page);
+    const dataUrl = await grab(page);
+    expect(dataUrl).toBeTruthy();
+    const { at } = await pngPixels(scratch, dataUrl!);
+    // The bar belongs to the top of the page; the card's own top edge is blue, in both tiles.
+    for (const [x, y] of [
+      [100, 5],
+      [5, 30],
+      [195, 30],
+      [100, 610],
+      [100, 640],
+    ] as const)
+      expect(at(x, y), `(${x}, ${y})`).toEqual(BLUE);
+    const after = await pageState(page);
+    // The shift was refused: the region was scrolled to, and the scroll put back.
+    expect(after.scrolls).not.toBeNull();
+    expect({ ...after, scrolls: null }).toEqual(before);
+    await page.close();
+  });
+
+  it('shifts a positioned region whose ::before is laid out against the region itself', async () => {
+    const page = await openCard(POSITIONED_PSEUDO_BAR);
+    const before = await pageState(page);
+    const dataUrl = await grab(page);
+    expect(dataUrl).toBeTruthy();
+    const { at } = await pngPixels(scratch, dataUrl!);
+    expect(at(100, 5)).toEqual(RED);
+    expect(at(100, 45)).toEqual(BLUE);
+    expect(at(100, 610)).toEqual(BLUE);
+    expect(await pageState(page)).toEqual(before);
+    expect(before.scrolls).toBeNull();
+    await page.close();
+  });
+
+  it('scrolls to a region with a negative z-index glow, which stays beneath its background', async () => {
+    const page = await openCard(NEGATIVE_Z_GLOW);
+    const before = await pageState(page);
+    const dataUrl = await grab(page);
+    expect(dataUrl).toBeTruthy();
+    const { at } = await pngPixels(scratch, dataUrl!);
+    for (const [x, y] of [
+      [100, 5],
+      [100, 450],
+      [5, 590],
+      [100, 610],
+      [190, 895],
+    ] as const)
+      expect(at(x, y), `(${x}, ${y})`).toEqual(BLUE);
+    const after = await pageState(page);
+    expect(after.scrolls).not.toBeNull();
+    expect({ ...after, scrolls: null }).toEqual(before);
+    await page.close();
+  });
+
+  it('scrolls to a region with a fixed background instead of shifting it', async () => {
+    const page = await openCard(FIXED_BACKGROUND);
+    const before = await pageState(page);
+    expect(await grab(page)).toBeTruthy();
+    const after = await pageState(page);
+    expect(after.scrolls).not.toBeNull();
+    expect({ ...after, scrolls: null }).toEqual(before);
+    await page.close();
+  });
+
+  it('scrolls and restores instantly on a page with smooth scrolling', async () => {
+    const page = await openCard(
+      STATIC.replace(
+        '<body',
+        '<style>html{scroll-behavior:smooth}</style><body',
+      ),
+    );
+    await page.evaluate(() => scrollTo({ top: 300, behavior: 'instant' }));
+    const before = await pageState(page);
+    expect(before.scrollY).toBe(300);
+    const dataUrl = await grab(page);
+    // The scroll is exactly back the moment the grab answers, before anything else can wait…
+    const after = await pageState(page);
+    expect(after.scrolls).not.toBeNull();
+    expect({ ...after, scrolls: null }).toEqual({ ...before, scrolls: null });
+    // …and both tiles were photographed where the scroll landed, not mid-animation.
+    expect(dataUrl).toBeTruthy();
+    const { at } = await pngPixels(scratch, dataUrl!);
+    expect(at(100, 300)).toEqual(BLUE);
+    expect(at(100, 750)).toEqual(BLUE);
+    await page.close();
   });
 });

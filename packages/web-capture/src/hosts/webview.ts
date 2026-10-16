@@ -88,17 +88,23 @@ const IMPORT_URL = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)["']?/gi;
  */
 const SNAPSHOT_SLACK = 0.5;
 
-/** Scrolls the page to a document point. Self-contained: it is serialized into the page. */
+/**
+ * Scrolls the page to a document point, instantly whatever the page's `scroll-behavior`: a
+ * smooth scroll would still be under way when the tile is photographed. Self-contained: it is
+ * serialized into the page.
+ */
 function scrollPageTo({ x, y }: { x: number; y: number }): void {
-  scrollTo(x, y);
+  scrollTo({ left: x, top: y, behavior: 'instant' });
 }
 
 /**
- * Puts the page's scroll back where a region grab found it, and issues no scroll when nothing
- * moved it. Self-contained: it is serialized into the page.
+ * Puts the page's scroll back where a region grab found it — instantly, so it is back when the
+ * grab answers — and issues no scroll when nothing moved it. Self-contained: it is serialized
+ * into the page.
  */
 function restoreScroll({ x, y }: { x: number; y: number }): void {
-  if (scrollX !== x || scrollY !== y) scrollTo(x, y);
+  if (scrollX !== x || scrollY !== y)
+    scrollTo({ left: x, top: y, behavior: 'instant' });
 }
 
 /** Rasters the host composes regions from; injected so it can be exercised without a browser. */

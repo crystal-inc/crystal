@@ -283,10 +283,12 @@ describe('WebViewCaptureHost', () => {
     shifts: (arg: { dx: number; dy: number }) => boolean = () => true,
   ) {
     const evaluated: string[] = [];
-    const scrollTo = vi.fn((x: number, y: number) => {
-      page.x = x;
-      page.y = y;
-    });
+    const scrollTo = vi.fn(
+      (options: { left: number; top: number; behavior: string }) => {
+        page.x = options.left;
+        page.y = options.top;
+      },
+    );
     const invoke = fakeInvoke((command, args) => {
       if (command === 'capture_session_snapshot')
         return snapshot(args.rect as Record<string, number>);
@@ -471,10 +473,11 @@ describe('WebViewCaptureHost', () => {
       { x: 0, y: 900, width: 50, height: 50 },
       { x: 0, y: 950, width: 50, height: 50 },
     ]);
+    // Instantly, whatever the page's own `scroll-behavior`.
     expect(session.scrollTo.mock.calls).toEqual([
-      [0, 900],
-      [0, 950],
-      [0, 120],
+      [{ left: 0, top: 900, behavior: 'instant' }],
+      [{ left: 0, top: 950, behavior: 'instant' }],
+      [{ left: 0, top: 120, behavior: 'instant' }],
     ]);
     expect(page).toEqual({ x: 0, y: 120 });
   });
@@ -553,7 +556,11 @@ describe('WebViewCaptureHost', () => {
     ).resolves.toBe('data:image/png;base64,Q09NUA==');
     expect(session.snapshots().length).toBe(2);
     expect(session.page).toEqual({ x: 0, y: 120 });
-    expect(session.scrollTo).toHaveBeenLastCalledWith(0, 120);
+    expect(session.scrollTo).toHaveBeenLastCalledWith({
+      left: 0,
+      top: 120,
+      behavior: 'instant',
+    });
 
     // A grab that fails part-way puts the scroll back too.
     const failing = { x: 0, y: 0 };
