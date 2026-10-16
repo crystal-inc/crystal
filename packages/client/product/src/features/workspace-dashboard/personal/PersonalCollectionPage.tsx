@@ -7,6 +7,7 @@ import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
 import { WorkspaceGrid } from '../workspace-collection/WorkspaceGrid';
 import { WorkspaceCard } from '../workspace-collection/WorkspaceCard';
+import { DraftImportActions } from './DraftImportActions';
 import {
   usePersonalCollection,
   type PersonalCollection,
@@ -19,7 +20,8 @@ const labels = {
   'resource-trash': 'Personal trash',
 };
 const empty = {
-  drafts: 'Your personal files stay in Drafts. Use New file to get started.',
+  drafts:
+    'Your personal files stay in Drafts. Use New file or import a file to get started.',
   'shared-with-me':
     'Projects and files shared directly with you will appear here.',
   favorites: 'Your favorite files will appear here.',
@@ -41,6 +43,11 @@ function WorkspacePersonalCollection({ kind }: { kind: PersonalCollection }) {
     <CollectionPage.Frame aria-label={`${title} file collection`}>
       <CollectionPage.Toolbar>
         <h1 className='text-title font-medium text-foreground'>{title}</h1>
+        {kind === 'drafts' ? (
+          <DraftImportActions
+            disabled={collection.retired || collection.isPending}
+          />
+        ) : null}
       </CollectionPage.Toolbar>
       <CollectionPage.Content>
         {collection.retired ? (
