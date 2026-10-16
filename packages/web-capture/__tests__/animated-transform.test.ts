@@ -204,3 +204,56 @@ describe.each([
     }
   });
 });
+
+/**
+ * A transform animation that also drives a vendor-prefixed property (keyframe key
+ * `webkitTextFillColor`), on an element whose inline `transform` is `!important` and outranks
+ * a stylesheet `!important` — so retiring the animation must write `-webkit-text-fill-color`
+ * under its real name, and keep the inline declaration's rank.
+ */
+const PREFIXED_PAGE = `<!doctype html><html><head><style>
+  body { margin: 0; font: 32px/40px sans-serif; }
+  #label { position: absolute; left: 100px; top: 100px; margin: 0;
+    -webkit-text-fill-color: rgb(0, 128, 0);
+    animation: tint 10s linear infinite; }
+  #pinned { position: absolute; left: 100px; top: 300px; width: 40px; height: 40px;
+    background: #3578ed; animation: slide 10s linear infinite; }
+  #pinned { transform: translateX(40px) !important; }
+  @keyframes tint {
+    from, to { -webkit-text-fill-color: rgb(255, 0, 0); transform: translateX(0); }
+  }
+  @keyframes slide { from, to { transform: translateX(80px); } }
+</style></head><body>
+  <h1 id="label">Tinted</h1>
+  <div id="pinned" style="transform: translateX(5px) !important"></div>
+</body></html>`;
+
+describe.each([
+  ['chromium', newPage],
+  ['webkit', newWebKitPage],
+] as const)('retiring a transform animation (%s)', (_engine, openPage) => {
+  it('keeps a vendor-prefixed property it drove and the rank of an inline !important', async () => {
+    const page = await openPage({ width: VIEWPORT.width, height: VIEWPORT.height });
+    try {
+      await page.setContent(PREFIXED_PAGE);
+      await capturePage(screenshotHost(page), { viewport: VIEWPORT });
+      const after = await page.evaluate(() => {
+        const label = document.getElementById('label')!;
+        const pinned = document.getElementById('pinned')!;
+        return {
+          fill: getComputedStyle(label).getPropertyValue('-webkit-text-fill-color'),
+          animations: document.getAnimations().length,
+          transform: getComputedStyle(pinned).transform,
+          priority: pinned.style.getPropertyPriority('transform'),
+        };
+      });
+      expect(after.animations).toBe(0);
+      // The page still draws the frame the animation showed.
+      expect(after.fill).toBe('rgb(255, 0, 0)');
+      expect(after.transform).toBe('matrix(1, 0, 0, 1, 5, 0)');
+      expect(after.priority).toBe('important');
+    } finally {
+      await page.close();
+    }
+  });
+});
