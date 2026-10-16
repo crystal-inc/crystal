@@ -8,6 +8,7 @@ import {
   validateSfnt,
   woff2DecodedSize,
   type SfntFormat,
+  type VariationAxis,
 } from './sfnt';
 
 /**
@@ -42,6 +43,13 @@ export interface NormalizedFont {
   format: SfntFormat;
   /** The input family, renamed `Family [axis value; …]` when axes were pinned. */
   family: string;
+  /**
+   * The SOURCE face's variation axes, read before anything was pinned. The instance is a pure
+   * function of the source bytes, the family and `planAxisPins(sourceAxes, variations)`, so a
+   * caller can tell two requests that would build the same instance apart from two that would
+   * not without asking again. Absent from a host that does not report it.
+   */
+  sourceAxes?: Readonly<Record<string, VariationAxis>>;
 }
 
 /**
@@ -70,6 +78,7 @@ export function createFontNormalizer(
     let bytes: Uint8Array = source.slice();
     let format: SfntFormat;
     let pins: Record<string, number>;
+    let sourceAxes: Record<string, VariationAxis>;
     try {
       if (isWoff2(bytes)) {
         if (woff2DecodedSize(bytes) > maxBytes)
@@ -83,13 +92,15 @@ export function createFontNormalizer(
           );
       }
       format = validateSfnt(bytes);
-      pins = planAxisPins(readVariationAxes(bytes), request.variations);
+      sourceAxes = readVariationAxes(bytes);
+      pins = planAxisPins(sourceAxes, request.variations);
     } catch (error) {
       if (error instanceof CaptureLimitError) throw error;
       return null;
     }
     const pinCount = Object.keys(pins).length;
-    if (pinCount === 0) return { bytes, format, family: request.family };
+    if (pinCount === 0)
+      return { bytes, format, family: request.family, sourceAxes };
     if (pinCount > MAX_PINNED_AXES) return null;
     let instanced: Uint8Array | null;
     try {
@@ -106,6 +117,7 @@ export function createFontNormalizer(
         bytes: instanced,
         format: validateSfnt(instanced),
         family: instancedFamilyName(request.family, pins),
+        sourceAxes,
       };
     } catch {
       return null;

@@ -19,6 +19,8 @@ import {
   splitCssList,
 } from './css-paints';
 import type { CaptureLimits } from './capture-limits';
+import { nodeWorld, paintsInViewport } from './pipeline/clip-editable-layers';
+import { transformAffine, type Affine2D } from '@repo/engine/geometry';
 
 export interface PageLayerExtractionV1 {
   readonly layerTree: WebImportLayerTree;
@@ -34,6 +36,13 @@ export interface ExtractPageLayersDeps {
   /** `globalThis` key holding the element to capture; absent = the whole document body. */
   readonly rootKey?: string;
   readonly log?: (event: string, details: Record<string, unknown>) => void;
+  /**
+   * The one viewport the caller keeps of this extraction, in the root's own space: a scroll
+   * state is pruned to it (`pruneViewport`) and nothing outside survives. A layer that is a
+   * leaf — a region captured as pixels, or an image — whose own box paints wholly outside it is
+   * then not photographed or read, since its node is about to be dropped. Absent, everything is.
+   */
+  readonly viewport?: { x: number; y: number; width: number; height: number };
 }
 
 export function dataUrlPayloadBytes(url: string): number {
@@ -192,6 +201,32 @@ export async function extractPageLayers(
     });
     const converted = new Map<number, WebImportLayerNode>();
     const skipped = new Set<number>();
+    // Each converted frame's own space carried into the kept viewport's: what `pruneViewport`
+    // composes, so a leaf it would drop is known before its pixels are fetched.
+    const { viewport } = deps;
+    const worlds = new Map<WebImportLayerNode, Affine2D>();
+    if (viewport)
+      worlds.set(
+        root,
+        transformAffine({
+          ...root.rect,
+          x: root.rect.x - viewport.x,
+          y: root.rect.y - viewport.y,
+          rotation: 0,
+        }),
+      );
+    /** Whether a leaf at `rect` under `parent` survives the caller's viewport. */
+    const kept = (
+      parent: WebImportLayerNode,
+      leaf: Pick<WebImportLayerNode, 'rect' | 'rotation' | 'effects'>,
+    ): boolean => {
+      const world = viewport && worlds.get(parent);
+      return (
+        !viewport ||
+        !world ||
+        paintsInViewport(leaf, world, viewport.width, viewport.height)
+      );
+    };
     let outputNodes = 1;
     const ranks = new Map<
       WebImportLayerNode,
@@ -265,7 +300,10 @@ export async function extractPageLayers(
       const rasterReason = layer.rasterReason;
       if (rasterReason) {
         let assetId = `missing:${index}`;
-        if (assetBytes < limits.maxTotalAssetBytes) {
+        if (
+          assetBytes < limits.maxTotalAssetBytes &&
+          kept(parent, { rect, rotation: base.rotation, effects: [] })
+        ) {
           try {
             const src = await host.captureVisualRegion({
               stateKey,
@@ -336,8 +374,10 @@ export async function extractPageLayers(
       } else if (layer.kind === 'svg')
         node = { ...base, kind: 'svg', svg: layer.svg ?? '' };
       else if (layer.kind === 'image') {
-        const asset = layer.src ? await loadAsset(layer.src) : null;
-        if (!asset) {
+        // An image the caller's viewport drops is never read; nothing of it reaches the tree.
+        const read = kept(parent, base);
+        const asset = layer.src && read ? await loadAsset(layer.src) : null;
+        if (!asset && read) {
           missingImages += 1;
           if (layer.src) warnImageUnavailable(layer.src);
         }
@@ -364,7 +404,11 @@ export async function extractPageLayers(
       }
       if (paints.unsupported.length && !rasterReason) {
         let assetId: string | null = null;
-        if (assetBytes < limits.maxTotalAssetBytes) {
+        if (
+          assetBytes < limits.maxTotalAssetBytes &&
+          // A frame can outlive the viewport through its children, its paint with it.
+          (node.kind === 'frame' || kept(parent, node))
+        ) {
           try {
             const src = await host.captureVisualRegion({
               stateKey,
@@ -480,6 +524,10 @@ export async function extractPageLayers(
       parent.children.push(node);
       converted.set(index, node);
       ranks.set(node, { z: layer.zIndex, positioned: layer.positioned, index });
+      if (viewport && node.kind === 'frame') {
+        const world = worlds.get(parent);
+        if (world) worlds.set(node, nodeWorld(node, world));
+      }
     }
     // Siblings paint back-to-front: negative z, flow content, positioned auto/zero, positive z.
     for (const node of [root, ...converted.values()])

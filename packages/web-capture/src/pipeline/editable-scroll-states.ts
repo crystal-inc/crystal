@@ -120,6 +120,14 @@ export async function captureEditableScrollStates(
                 ...deps.limits,
                 maxLayerNodes: deps.limits.maxLayerNodes - nodes - 1,
               },
+              // Only this viewport of the state is kept (`pruneViewport` below), so a region
+              // or image wholly outside it is never photographed or read.
+              viewport: {
+                x: position.x,
+                y: position.y,
+                width: initial.width,
+                height: initial.height,
+              },
             });
           } catch (error) {
             if (error instanceof CaptureLimitError) {

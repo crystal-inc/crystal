@@ -20,6 +20,34 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   Launching, navigating, screenshots and network policy stay with the host.
   `assertCapturePixelBudget` is exported so a host can refuse an over-budget
   viewport before it launches a browser.
+- `preparePageCapture(host, options)` is that sequence split at its seam:
+  preparation (the top, then fonts, images, stability, the full-height pass,
+  settled animations) is page-wide and runs once; the handle's
+  `captureRoot(root)` then captures element after element from the prepared
+  page, one at a time in call order, each under its own deadline and signal.
+  `capturePage` with a `root` is exactly a preparation and one `captureRoot`
+  under one deadline, so a prepared root captures what a fresh element capture
+  of the same load would. What a long-lived handle cannot promise is that the
+  page has not moved on: script that changes the DOM after preparation is
+  captured as it stands.
+- Unfolding a scroll state keeps only that state's viewport (`pruneViewport`),
+  so its extraction is told that viewport (`ExtractPageLayersDeps.viewport`)
+  and photographs no region, and reads no image, whose leaf would be dropped:
+  the same `paintsInViewport` test the pruning applies, before the pixels are
+  fetched. A frame is never skipped (it can outlive the viewport through its
+  children). Measured on crystal.design (1440 × 900 @2): 31 region grabs per
+  page capture become 16; the tree, its referenced assets and its fonts are
+  unchanged (`__tests__/scroll-state-viewport.test.ts` pins the equality and
+  the grabs on a fixture).
+- Source fonts are normalized as instances, not requests. The normalizer
+  reports the source face's axes (`NormalizedFont.sourceAxes`), and an instance
+  is a function of the source, the family and the pinned axes
+  (`planAxisPins`), so requests whose `opsz` clamps to one value share one
+  normalization. A source's first request runs alone to learn its axes; the
+  rest run concurrently, at most `MAX_CONCURRENT_FONT_JOBS` (4) at a time,
+  while every decision — fallbacks, budgets (charged once per request, as
+  before), warnings — is still made in the original order. crystal.design: 14
+  normalizations become 6, with byte-identical embeds.
 - Everything that needs a browser driver goes through the `CaptureHost` port
   (`src/capture-host.ts`), whose contracts every host keeps:
   - `evaluate(fn, arg)` runs a self-contained closure in the page and awaits its
@@ -64,6 +92,8 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     asset with the page's own fetch first and asks native only when that fails,
     and refuses an image whose header declares more pixels than the budget
     before decoding it.
+    A region grab costs two page round trips besides its snapshots: one reads
+    the viewport and isolates the region, one restores it and the scroll.
   `__tests__/parity/server-vs-webview.test.ts` pins that the two agree: one
   fixture through a server-style Chromium host and through
   `createWebViewCaptureHost` driving WebKit must give the same text runs,

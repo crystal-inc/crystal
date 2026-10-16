@@ -8,7 +8,13 @@ import {
 } from './capture-host';
 import { raceAbort, withinMs } from './capture-deadline';
 import { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from './capture-limits';
-import type { CapturePageOptions, CaptureResult } from './capture-options';
+import type {
+  CapturePageOptions,
+  CaptureResult,
+  CaptureRoot,
+  PreparedPageCapture,
+  PreparePageCaptureOptions,
+} from './capture-options';
 import { extractPageLayers } from './extract-page-layers';
 import { captureSourceFonts } from './fonts/capture-source-fonts';
 import { releaseCaptureState } from './in-page/release-state';
@@ -29,21 +35,234 @@ import { resolveCaptureRoot } from './pipeline/resolve-root';
  * An element capture (`options.root`) prepares the whole page the same way but does not unfold
  * scroll states: those are composed into the page's own sections, which an element capture
  * does not have.
+ *
+ * It is exactly `preparePageCapture` followed by one capture of the prepared page, both under
+ * that single deadline.
  */
 export async function capturePage(
   host: CaptureHost,
   options: CapturePageOptions,
 ): Promise<CaptureResult> {
   const startedAt = Date.now();
+  const limits = resolveLimits(options);
+  return underDeadline(limits, options.signal, options.log, async () => {
+    const preparation = await prepare(host, options.viewport, limits);
+    return captureContent(host, preparation, options.root, {
+      limits,
+      startedAt,
+      ...(options.log ? { log: options.log } : {}),
+    });
+  });
+}
+
+/**
+ * Prepare a loaded page once — start from the top, then fonts, images, stability, the
+ * full-height lazy-content pass and settled animations, which are page-wide and do not depend
+ * on any element — and capture element roots from it as often as the caller asks.
+ *
+ * Preparation runs under its own `maxCaptureMs` deadline (and `options.signal`); each
+ * `captureRoot` under another one (and its own signal). Roots are captured one at a time, in
+ * call order, whatever their callers' timing: they share the page, its scroll and its in-page
+ * state. Each root is released when its capture ends, so the next one finds the page as
+ * preparation left it.
+ *
+ * `capturePage(host, { …, root })` is this preparation and one `captureRoot(root)`, so a
+ * prepared root captures what a fresh element capture of the same loaded page would. What a
+ * long-lived handle cannot promise is that the PAGE has not moved on in the meantime: script
+ * that changes the DOM after preparation (a carousel, a live feed) is captured as it stands
+ * when the root is captured.
+ */
+export async function preparePageCapture(
+  host: CaptureHost,
+  options: PreparePageCaptureOptions,
+): Promise<PreparedPageCapture> {
+  const limits = resolveLimits(options);
+  const preparation = await underDeadline(
+    limits,
+    options.signal,
+    options.log,
+    () => prepare(host, options.viewport, limits),
+  );
+  // Roots share one page: the next one starts when the last one has released its state.
+  let queue: Promise<unknown> = Promise.resolve();
+  return {
+    warnings: preparation.warnings,
+    captureRoot(root, rootOptions = {}) {
+      const startedAt = Date.now();
+      const run = queue.then(() =>
+        underDeadline(limits, rootOptions.signal, options.log, async () => {
+          // The page may have scrolled itself since it was prepared.
+          await withinMs(
+            host.evaluate(scrollToTop, undefined),
+            limits.maxEvaluateMs,
+            'scroll to the top',
+          );
+          return captureContent(host, preparation, root, {
+            limits,
+            startedAt,
+            ...(options.log ? { log: options.log } : {}),
+          });
+        }),
+      );
+      queue = run.catch(() => undefined);
+      return run;
+    },
+  };
+}
+
+interface Preparation {
+  readonly viewport: CapturePageOptions['viewport'];
+  /** The document's height when it was prepared, in CSS px. */
+  readonly height: number;
+  readonly warnings: readonly CaptureWarning[];
+}
+
+function resolveLimits(options: {
+  viewport: CapturePageOptions['viewport'];
+  limits?: Partial<CaptureLimits>;
+}): CaptureLimits {
   const limits: CaptureLimits = { ...DEFAULT_CAPTURE_LIMITS, ...options.limits };
-  const { viewport, signal } = options;
+  const { viewport } = options;
   assertCapturePixelBudget(
     viewport.width,
     viewport.height,
     viewport.pixelRatio,
     limits,
   );
+  return limits;
+}
 
+/** Self-contained: serialized into the page. A page restored mid-scroll would place fixed elements wherever the viewport sat. */
+function scrollToTop(): void {
+  scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
+
+async function prepare(
+  host: CaptureHost,
+  viewport: CapturePageOptions['viewport'],
+  limits: CaptureLimits,
+): Promise<Preparation> {
+  await withinMs(
+    host.evaluate(scrollToTop, undefined),
+    limits.maxEvaluateMs,
+    'scroll to the top',
+  );
+  const { height, warnings } = await preparePageForCapture(
+    host,
+    viewport.fullHeight,
+    limits,
+  );
+  return { viewport, height, warnings };
+}
+
+/** One capture of a prepared page: the whole page when `root` is absent, else that element. */
+async function captureContent(
+  host: CaptureHost,
+  preparation: Preparation,
+  root: CaptureRoot | undefined,
+  {
+    limits,
+    startedAt,
+    log,
+  }: {
+    limits: CaptureLimits;
+    startedAt: number;
+    log?: CapturePageOptions['log'];
+  },
+): Promise<CaptureResult> {
+  const step = <T>(label: string, work: Promise<T>) =>
+    withinMs(work, limits.maxEvaluateMs, label);
+  const { viewport } = preparation;
+  const captureWarnings: CaptureWarning[] = [...preparation.warnings];
+  let pageHeight = viewport.height;
+  // An element's own box bounds its capture; only a page capture is clamped to a page height.
+  if (viewport.fullHeight && !root) {
+    pageHeight = Math.max(viewport.height, preparation.height);
+    if (pageHeight > limits.maxPageHeight) {
+      captureWarnings.push({
+        code: 'PAGE_TRUNCATED',
+        severity: 'warning',
+        message: `page height ${pageHeight}px exceeds cap ${limits.maxPageHeight}px; truncated`,
+      });
+      pageHeight = limits.maxPageHeight;
+    }
+  }
+
+  const rootKey = root ? host.newStateKey() : undefined;
+  try {
+    if (root && rootKey) {
+      const found = await step(
+        'resolve the capture root',
+        host.evaluate(resolveCaptureRoot, {
+          path: root.path,
+          key: rootKey,
+          ...(root.tag !== undefined ? { tag: root.tag } : {}),
+        }),
+      );
+      if (!found)
+        throw new CaptureRootNotFoundError(
+          `no element matches the capture root "${root.path}"`,
+        );
+    }
+    const deps = {
+      limits,
+      // An element's own box bounds its capture; the page height bounds a page capture.
+      ...(rootKey ? { rootKey } : { pageHeight }),
+      ...(log ? { log } : {}),
+    };
+    let extraction = await extractPageLayers(host, deps);
+    if (viewport.fullHeight && !rootKey)
+      extraction = await captureEditableScrollStates(host, extraction, deps);
+    const { layerTree, warnings: normalizeWarnings } = extraction;
+    // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
+    // step, the tree keeps its CSS families and the capture says so.
+    const sourceFonts = await step(
+      'capture exact source fonts',
+      captureSourceFonts(host, layerTree, limits),
+    ).catch((error: unknown) => {
+      if (!(error instanceof CaptureTimeoutError)) throw error;
+      return null;
+    });
+    if (sourceFonts) {
+      sourceFonts.apply();
+      normalizeWarnings.push(...sourceFonts.warnings);
+    } else
+      normalizeWarnings.push({
+        code: 'EXTRACTOR_PARTIAL',
+        severity: 'warning',
+        message:
+          'Source font capture exceeded its time budget; editable text keeps its CSS font families',
+      });
+    return {
+      layerTree,
+      warnings: [...captureWarnings, ...normalizeWarnings],
+      metrics: {
+        layerNodes: extraction.nodeCount,
+        assets: layerTree.assets.length,
+        fonts: layerTree.fonts?.length ?? 0,
+        pageHeight: rootKey ? layerTree.root.rect.height : pageHeight,
+        elapsedMs: Date.now() - startedAt,
+      },
+    };
+  } finally {
+    if (rootKey)
+      await step(
+        'release the capture root',
+        host.evaluate(releaseCaptureState, rootKey),
+      ).catch(() => undefined);
+  }
+}
+
+/**
+ * Runs `work` under one `maxCaptureMs` deadline that `signal` can also end, and maps what it
+ * throws onto the capture's error vocabulary.
+ */
+async function underDeadline<T>(
+  limits: CaptureLimits,
+  signal: AbortSignal | undefined,
+  log: CapturePageOptions['log'] | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
   const deadline = new AbortController();
   const timer = setTimeout(
     () =>
@@ -57,114 +276,10 @@ export async function capturePage(
   const onCallerAbort = (): void => deadline.abort(signal?.reason);
   signal?.addEventListener('abort', onCallerAbort, { once: true });
   if (signal?.aborted) onCallerAbort();
-  if (deadline.signal.aborted) {
-    // Cancelled before it began: no host call is issued.
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onCallerAbort);
-    throw deadline.signal.reason;
-  }
-
-  const run = async (): Promise<CaptureResult> => {
-    const step = <T>(label: string, work: Promise<T>) =>
-      withinMs(work, limits.maxEvaluateMs, label);
-    // A page restored mid-scroll would place fixed elements wherever the viewport sat.
-    await step(
-      'scroll to the top',
-      host.evaluate(
-        () => scrollTo({ top: 0, left: 0, behavior: 'instant' }),
-        undefined,
-      ),
-    );
-    const captureWarnings: CaptureWarning[] = [];
-    const preparation = await preparePageForCapture(
-      host,
-      viewport.fullHeight,
-      limits,
-    );
-    captureWarnings.push(...preparation.warnings);
-    let pageHeight = viewport.height;
-    // An element's own box bounds its capture; only a page capture is clamped to a page height.
-    if (viewport.fullHeight && !options.root) {
-      pageHeight = Math.max(viewport.height, preparation.height);
-      if (pageHeight > limits.maxPageHeight) {
-        captureWarnings.push({
-          code: 'PAGE_TRUNCATED',
-          severity: 'warning',
-          message: `page height ${pageHeight}px exceeds cap ${limits.maxPageHeight}px; truncated`,
-        });
-        pageHeight = limits.maxPageHeight;
-      }
-    }
-
-    const rootKey = options.root ? host.newStateKey() : undefined;
-    try {
-      if (options.root && rootKey) {
-        const found = await step(
-          'resolve the capture root',
-          host.evaluate(resolveCaptureRoot, {
-            path: options.root.path,
-            key: rootKey,
-            ...(options.root.tag !== undefined
-              ? { tag: options.root.tag }
-              : {}),
-          }),
-        );
-        if (!found)
-          throw new CaptureRootNotFoundError(
-            `no element matches the capture root "${options.root.path}"`,
-          );
-      }
-      const deps = {
-        limits,
-        // An element's own box bounds its capture; the page height bounds a page capture.
-        ...(rootKey ? { rootKey } : { pageHeight }),
-        ...(options.log ? { log: options.log } : {}),
-      };
-      let extraction = await extractPageLayers(host, deps);
-      if (viewport.fullHeight && !rootKey)
-        extraction = await captureEditableScrollStates(host, extraction, deps);
-      const { layerTree, warnings: normalizeWarnings } = extraction;
-      // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
-      // step, the tree keeps its CSS families and the capture says so.
-      const sourceFonts = await step(
-        'capture exact source fonts',
-        captureSourceFonts(host, layerTree, limits),
-      ).catch((error: unknown) => {
-        if (!(error instanceof CaptureTimeoutError)) throw error;
-        return null;
-      });
-      if (sourceFonts) {
-        sourceFonts.apply();
-        normalizeWarnings.push(...sourceFonts.warnings);
-      } else
-        normalizeWarnings.push({
-          code: 'EXTRACTOR_PARTIAL',
-          severity: 'warning',
-          message:
-            'Source font capture exceeded its time budget; editable text keeps its CSS font families',
-        });
-      return {
-        layerTree,
-        warnings: [...captureWarnings, ...normalizeWarnings],
-        metrics: {
-          layerNodes: extraction.nodeCount,
-          assets: layerTree.assets.length,
-          fonts: layerTree.fonts?.length ?? 0,
-          pageHeight: rootKey ? layerTree.root.rect.height : pageHeight,
-          elapsedMs: Date.now() - startedAt,
-        },
-      };
-    } finally {
-      if (rootKey)
-        await step(
-          'release the capture root',
-          host.evaluate(releaseCaptureState, rootKey),
-        ).catch(() => undefined);
-    }
-  };
-
   try {
-    return await raceAbort(run(), deadline.signal);
+    // Cancelled before it began: no host call is issued.
+    if (deadline.signal.aborted) throw deadline.signal.reason;
+    return await raceAbort(work(), deadline.signal);
   } catch (thrown) {
     // The deadline (or the caller) ended the capture: its reason is the answer, whatever the
     // host happened to surface first.
@@ -185,7 +300,7 @@ export async function capturePage(
       throw thrown;
     // Anything else is the host failing to drive the page (an evaluation error, a crashed
     // renderer, the extractor tripping on a hostile DOM).
-    options.log?.('capture: unexpected failure', { err: thrown });
+    log?.('capture: unexpected failure', { err: thrown });
     throw new CaptureFailedError(
       'capture failed: the page could not be rendered',
       { cause: thrown },

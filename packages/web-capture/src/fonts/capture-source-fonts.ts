@@ -13,8 +13,28 @@ import {
   rankFontFacesByWeight,
   type FontWeightRange,
 } from './match-font-face';
-import { readVariationAxes, type VariationAxis } from './sfnt';
+import { planAxisPins, readVariationAxes, type VariationAxis } from './sfnt';
 import { collectSourceFontFaces } from './source-font-faces';
+
+/** One distinct typography the tree's text asks for, and the text nodes that ask for it. */
+interface FontUsage {
+  families: string[];
+  weight: number;
+  italic: boolean;
+  fontSize: number;
+  optical: boolean;
+  variations: Readonly<Record<string, number>>;
+  /** False when the page forbids a synthesized bold (`font-synthesis-weight: none`). */
+  synthesizesWeight: boolean;
+  nodes: Extract<WebImportLayerNode, { kind: 'text' }>[];
+}
+
+/**
+ * How many fonts one capture normalizes at once. Each is wasm work its host runs off the
+ * caller's thread (a worker per job on the server, a worker pool in the app); more would only
+ * queue there while holding source copies in memory.
+ */
+export const MAX_CONCURRENT_FONT_JOBS = 4;
 
 /**
  * Real, renderer-ready font bytes for the typography used by editable source nodes. The tree is
@@ -26,20 +46,7 @@ export async function captureSourceFonts(
   tree: WebImportLayerTree,
   limits: CaptureLimits,
 ) {
-  const usages = new Map<
-    string,
-    {
-      families: string[];
-      weight: number;
-      italic: boolean;
-      fontSize: number;
-      optical: boolean;
-      variations: Readonly<Record<string, number>>;
-      /** False when the page forbids a synthesized bold (`font-synthesis-weight: none`). */
-      synthesizesWeight: boolean;
-      nodes: Extract<WebImportLayerNode, { kind: 'text' }>[];
-    }
-  >();
+  const usages = new Map<string, FontUsage>();
   const stack: WebImportLayerNode[] = [tree.root];
   while (stack.length) {
     const node = stack.pop()!;
@@ -81,8 +88,7 @@ export async function captureSourceFonts(
     throw error;
   });
   // Call-local memos, bounded by the faces and usages of this one capture.
-  const sources = new Map<string, Uint8Array | null>();
-  const normalized = new Map<string, NormalizedFont | null>();
+  const sources = new Map<string, Promise<Uint8Array | null>>();
   const fonts: WebImportFontAsset[] = [];
   const rewrites: {
     node: Extract<WebImportLayerNode, { kind: 'text' }>;
@@ -91,6 +97,7 @@ export async function captureSourceFonts(
   }[] = [];
   const warnings: CaptureWarning[] = [];
   const published = new Set<string>();
+  const encoded = new Map<NormalizedFont, string>(); // call-local; one encoding per instance
   const synthesisWarned = new Set<string>(); // call-local; once per family, weight and style
   let decodedBytes = 0;
   let assetBytes = tree.assets.reduce(
@@ -98,73 +105,86 @@ export async function captureSourceFonts(
     0,
   );
   /** The bytes the page loaded for `url`, or null when they are unavailable or unreadable. */
-  const readSource = async (url: string): Promise<Uint8Array | null> => {
-    if (sources.has(url)) return sources.get(url) ?? null;
-    const dataUrl = url.startsWith('data:')
-      ? url
-      : await withinMs(
-          host.readLoadedAsset(url, 'Font'),
-          limits.maxEvaluateMs,
-          'read loaded font',
-        ).catch(() => null);
-    let bytes: Uint8Array | null = null;
-    if (dataUrl) {
-      if (
-        dataUrl.length >
-        Math.ceil((limits.maxSingleResourceBytes * 4) / 3) + 1024
-      )
-        throw new CaptureLimitError(
-          'source font exceeds the encoded byte budget',
-        );
-      bytes = decodeBase64DataUrl(dataUrl);
+  const readSource = (url: string): Promise<Uint8Array | null> => {
+    let read = sources.get(url);
+    if (!read) {
+      read = (async () => {
+        const dataUrl = url.startsWith('data:')
+          ? url
+          : await withinMs(
+              host.readLoadedAsset(url, 'Font'),
+              limits.maxEvaluateMs,
+              'read loaded font',
+            ).catch(() => null);
+        if (!dataUrl) return null;
+        if (
+          dataUrl.length >
+          Math.ceil((limits.maxSingleResourceBytes * 4) / 3) + 1024
+        )
+          throw new CaptureLimitError(
+            'source font exceeds the encoded byte budget',
+          );
+        return decodeBase64DataUrl(dataUrl);
+      })();
+      sources.set(url, read);
     }
-    sources.set(url, bytes);
-    return bytes;
+    return read;
   };
-  for (const usage of usages.values()) {
+  const jobs = createFontJobs(host, limits, readSource);
+  /** The variation coordinates `usage` is normalized at. */
+  const variationsOf = (usage: FontUsage) => {
     // Every rendered axis except the weight is pinned; an optically sized face renders at its size.
     const variations: Record<string, number> = { ...usage.variations };
     if (usage.optical && variations.opsz === undefined)
       variations.opsz = usage.fontSize;
-    const variationKey = JSON.stringify(
-      Object.entries(variations).sort(([a], [b]) => a.localeCompare(b)),
+    return variations;
+  };
+  const candidatesOf = (usage: FontUsage, family: string) =>
+    rankFontFacesByWeight(
+      faces.filter(
+        (face) =>
+          face.family.toLowerCase() === family.toLowerCase() &&
+          face.italic === usage.italic,
+      ),
+      usage.weight,
+      // An undeclared range is the font's own, unknown until its bytes are read; it ranks as
+      // `normal`, which is what such a face almost always is alone in its family.
+      (face) => rangeOrNormal(declaredFontWeights(face.weight)),
     );
+  // Start, in the order the loop below consumes them, the one normalization every usage asks for
+  // first — its first family with faces, that family's best face, its first URL — so they run
+  // concurrently instead of one after another. The loop still consumes each in turn and makes
+  // every decision (budgets, fallbacks, warnings) in its own order; a job it never consumes
+  // costs work, never a different tree.
+  for (const usage of usages.values()) {
+    for (const family of usage.families) {
+      const url = candidatesOf(usage, family)[0]?.urls[0];
+      if (url === undefined) continue;
+      jobs.start(url, family, variationsOf(usage));
+      break;
+    }
+  }
+  // Each request is counted against the decoded budget once, as when every one was normalized
+  // on its own: sharing an identical instance between requests changes the work, not the rule.
+  const counted = new Set<string>();
+  for (const usage of usages.values()) {
+    const variations = variationsOf(usage);
+    const variationKey = requestKey(variations);
     // The browser draws the first listed family the page declares faces for; only that one
     // can be synthesized, whichever family Crystal ends up embedding.
     let drawnFamilyChecked = false;
     for (const family of usage.families) {
-      const candidates = rankFontFacesByWeight(
-        faces.filter(
-          (face) =>
-            face.family.toLowerCase() === family.toLowerCase() &&
-            face.italic === usage.italic,
-        ),
-        usage.weight,
-        // An undeclared range is the font's own, unknown until its bytes are read; it ranks as
-        // `normal`, which is what such a face almost always is alone in its family.
-        (face) => rangeOrNormal(declaredFontWeights(face.weight)),
-      );
+      const candidates = candidatesOf(usage, family);
       const matchedFace = candidates[0];
       let chosen: NormalizedFont | null = null;
       let matchedFont: NormalizedFont | null = null;
       for (const face of candidates) {
         for (const url of face.urls) {
           const key = `${url}\n${family}\n${variationKey}`;
-          if (!normalized.has(key)) {
-            const source = await readSource(url);
-            // A font that cannot be normalized degrades to the CSS family, never fails the capture.
-            const font = source
-              ? await host
-                  .normalizeFont(source, {
-                    family,
-                    variations,
-                    maxBytes: limits.maxSingleResourceBytes,
-                  })
-                  .catch((error: unknown) => {
-                    if (error instanceof CaptureLimitError) throw error;
-                    return null;
-                  })
-              : null;
+          // A font that cannot be normalized degrades to the CSS family, never fails the capture.
+          const font = await jobs.start(url, family, variations);
+          if (!counted.has(key)) {
+            counted.add(key);
             if (font) {
               decodedBytes += font.bytes.byteLength;
               if (decodedBytes > limits.maxTotalAssetBytes)
@@ -172,9 +192,8 @@ export async function captureSourceFonts(
                   'source fonts exceed the decoded resource budget',
                 );
             }
-            normalized.set(key, font);
           }
-          chosen = normalized.get(key) ?? null;
+          chosen = font;
           if (chosen) break;
         }
         if (chosen) {
@@ -225,11 +244,19 @@ export async function captureSourceFonts(
               );
         const capturedFamily = chosen.family;
         for (const node of usage.nodes)
-          rewrites.push({ node, fontFamily: capturedFamily, fontWeight: weight });
+          rewrites.push({
+            node,
+            fontFamily: capturedFamily,
+            fontWeight: weight,
+          });
         const key = `${capturedFamily.toLowerCase()}:${weight}:${usage.italic}`;
         if (!published.has(key)) {
-          const mime = chosen.format === 'otf' ? 'font/otf' : 'font/ttf';
-          const dataUrl = `data:${mime};base64,${encodeBase64(chosen.bytes)}`;
+          let dataUrl = encoded.get(chosen);
+          if (dataUrl === undefined) {
+            const mime = chosen.format === 'otf' ? 'font/otf' : 'font/ttf';
+            dataUrl = `data:${mime};base64,${encodeBase64(chosen.bytes)}`;
+            encoded.set(chosen, dataUrl);
+          }
           assetBytes += dataUrl.length;
           if (assetBytes > limits.maxTotalAssetBytes || fonts.length >= 256)
             throw new CaptureLimitError(
@@ -267,6 +294,130 @@ export async function captureSourceFonts(
   };
 }
 
+/** A request's variation coordinates (or an instance's pins) as one order-free key. */
+function requestKey(values: Readonly<Record<string, number>>): string {
+  return JSON.stringify(
+    Object.entries(values).sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
+
+/**
+ * One capture's font normalizations: each distinct instance built once, at most
+ * `MAX_CONCURRENT_FONT_JOBS` at a time.
+ *
+ * Two requests build the same instance when they name the same source and family and pin the
+ * same axes: the normalizer's output is a function of exactly those (and the byte budget, one
+ * per capture). Different sizes of an optically sized face often clamp to one pinned `opsz`, so
+ * their requests differ while their instances do not. Which axes a source has is known only
+ * once its bytes are decoded — by the normalizer, which reports them as `sourceAxes` — so the
+ * first request for a source runs alone, and the ones after it are matched on their pins.
+ * A source whose axes never come back keeps one job per distinct request.
+ *
+ * `start` answers the same promise for the same request; it rejects only with a
+ * `CaptureLimitError`, a budget the capture must fail on, at whichever consumer awaits it.
+ */
+function createFontJobs(
+  host: CaptureHost,
+  limits: CaptureLimits,
+  readSource: (url: string) => Promise<Uint8Array | null>,
+) {
+  // Call-local: bounded by this capture's sources, families and requests.
+  const byRequest = new Map<string, Promise<NormalizedFont | null>>();
+  const byInstance = new Map<string, Promise<NormalizedFont | null>>();
+  /** Per source: settles once its first job has, with the axes it reported (or none). */
+  const axesOf = new Map<
+    string,
+    Promise<Readonly<Record<string, VariationAxis>> | undefined>
+  >();
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  const slot = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (running >= MAX_CONCURRENT_FONT_JOBS)
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    running++;
+    try {
+      return await work();
+    } finally {
+      running--;
+      waiting.shift()?.();
+    }
+  };
+  const normalize = (
+    url: string,
+    family: string,
+    variations: Readonly<Record<string, number>>,
+  ): Promise<NormalizedFont | null> =>
+    slot(async () => {
+      const source = await readSource(url);
+      if (!source) return null;
+      return host
+        .normalizeFont(source, {
+          family,
+          variations,
+          maxBytes: limits.maxSingleResourceBytes,
+        })
+        .catch((error: unknown) => {
+          if (error instanceof CaptureLimitError) throw error;
+          return null;
+        });
+    });
+  return {
+    start(
+      url: string,
+      family: string,
+      variations: Readonly<Record<string, number>>,
+    ): Promise<NormalizedFont | null> {
+      const request = `${url}\n${family}\n${requestKey(variations)}`;
+      let job = byRequest.get(request);
+      if (job) return job;
+      const known = axesOf.get(url);
+      if (!known) {
+        // The source's first request: it alone learns the source's axes, and its instance is
+        // known under its pins before any later request asks for them.
+        const first = normalize(url, family, variations);
+        axesOf.set(
+          url,
+          first.then(
+            (font) => {
+              if (font?.sourceAxes)
+                byInstance.set(
+                  instanceKey(url, family, font.sourceAxes, variations),
+                  first,
+                );
+              return font?.sourceAxes;
+            },
+            () => undefined,
+          ),
+        );
+        job = first;
+      } else
+        job = known.then((axes) => {
+          if (!axes) return normalize(url, family, variations);
+          const key = instanceKey(url, family, axes, variations);
+          let instance = byInstance.get(key);
+          if (!instance) {
+            instance = normalize(url, family, variations);
+            byInstance.set(key, instance);
+          }
+          return instance;
+        });
+      byRequest.set(request, job);
+      // A job nobody consumes (the capture failed first) must not surface as unhandled.
+      job.catch(() => undefined);
+      return job;
+    },
+  };
+}
+
+function instanceKey(
+  url: string,
+  family: string,
+  axes: Readonly<Record<string, VariationAxis>>,
+  variations: Readonly<Record<string, number>>,
+): string {
+  return `${url}\n${family}\n${requestKey(planAxisPins(axes, variations))}`;
+}
+
 /**
  * The weight from which a browser synthesizes bold over a face declared lighter. MEASURED in
  * WebKit over variable Inter declared `normal`: 600 is emboldened (777.5 px against the real
@@ -291,7 +442,8 @@ function synthesizedBold(
   matchedFont: NormalizedFont | null,
   autoWeight: 'font-range' | 'normal',
 ): { declaredMax: number | null } | null {
-  if (!usage.synthesizesWeight || usage.weight < SYNTHETIC_BOLD_FROM) return null;
+  if (!usage.synthesizesWeight || usage.weight < SYNTHETIC_BOLD_FROM)
+    return null;
   const declared = declaredFontWeights(descriptor);
   let reach: number;
   if (declared !== 'auto') reach = declared[1];
