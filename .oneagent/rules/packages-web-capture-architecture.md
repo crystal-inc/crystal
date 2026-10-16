@@ -25,7 +25,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   settled animations) is page-wide and runs once; the handle's
   `captureRoot(root)` then captures element after element from the prepared
   page, one at a time in call order, each under its own deadline and signal.
-  `capturePage` with a `root` is exactly a preparation and one `captureRoot`
+  A deadline or signal answers the caller at once, but the queue waits for the
+  abandoned capture itself: the next root starts only after it has released its
+  in-page state. A root cancelled while it waits rejects at once and never
+  touches the page. `capturePage` with a `root` is exactly a preparation and one `captureRoot`
   under one deadline, so a prepared root captures what a fresh element capture
   of the same load would. What a long-lived handle cannot promise is that the
   page has not moved on: script that changes the DOM after preparation is
@@ -36,9 +39,13 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   the same `paintsInViewport` test the pruning applies, before the pixels are
   fetched. A frame is never skipped (it can outlive the viewport through its
   children). Measured on crystal.design (1440 × 900 @2): 31 region grabs per
-  page capture become 16; the tree, its referenced assets and its fonts are
-  unchanged (`__tests__/scroll-state-viewport.test.ts` pins the equality and
-  the grabs on a fixture).
+  page capture become 16, and every node a state keeps is identical
+  (`__tests__/scroll-state-viewport.test.ts` pins the node equality and the
+  grabs on a fixture). The output is not identical in two deliberate ways: a
+  pruned image is no longer read, so it no longer reports an unavailable-image
+  warning nor spends the asset budget; and a state carries only the assets its
+  kept nodes reference, so a frame background photographed outside the
+  state's viewport is no longer copied into the tree as an orphan asset.
 - Source fonts are normalized as instances, not requests. The normalizer
   reports the source face's axes (`NormalizedFont.sourceAxes`), and an instance
   is a function of the source, the family and the pinned axes
@@ -47,7 +54,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   rest run concurrently, at most `MAX_CONCURRENT_FONT_JOBS` (4) at a time,
   while every decision — fallbacks, budgets (charged once per request, as
   before), warnings — is still made in the original order. crystal.design: 14
-  normalizations become 6, with byte-identical embeds.
+  normalizations become 6, with byte-identical embeds. The jobs stop when
+  nothing wants them: when the font step outlives its budget, the capture's
+  deadline or signal ends it, or the capture finishes with a job nobody
+  consumed, no queued job starts and running ones see an aborted signal.
 - Everything that needs a browser driver goes through the `CaptureHost` port
   (`src/capture-host.ts`), whose contracts every host keeps:
   - `evaluate(fn, arg)` runs a self-contained closure in the page and awaits its
@@ -59,8 +69,10 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   - `readStyleSheets()` answers `{ url, text }` bodies — including sheets whose
     CSSOM is cross-origin protected — with `url` the base their relative
     references resolve against.
-  - `normalizeFont(bytes, request)` turns font bytes into renderer-ready
-    TrueType/OpenType (both hosts wrap `createFontNormalizer`).
+  - `normalizeFont(bytes, request, { signal })` turns font bytes into
+    renderer-ready TrueType/OpenType (both hosts wrap `createFontNormalizer`).
+    `signal` aborts once the capture no longer wants the answer; a host may stop
+    the work then or ignore it.
   - `captureVisualRegion(request)` returns pixels for one region. The host
     isolates it with the shared `isolateVisualRegion` closure, grabs pixels in
     the `visualRegionClip` frame, and always runs `restoreVisualRegion` after —
@@ -137,8 +149,21 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
 - `src/bridge/` is the WKWebView picker ONLY — selection, its overlay and the
   Insert · Copy pill. No capture runs in the visible page. It is bundled to one
   IIFE (`pnpm --filter @repo/web-capture build:bundle`) that `apps/native`
-  embeds.
+  embeds. The highlight tints what the element PAINTS, not its box: the fill
+  is nested in one overflow-hidden container per clipping ancestor (at its
+  padding box, with its inner corners; a `clip-path` ancestor at its border
+  box), walking the containing-block chain — an absolute element escapes a
+  non-positioned ancestor's overflow, a fixed one every ancestor that does not
+  hold fixed descendants. The edge and two-tone halo trace the painted outline
+  as a sibling outside those containers, so neither a rounded ancestor nor the
+  element's own `clip-path` cuts them away. One read pass, one write pass, at
+  most once per frame. The label reads a target's text by walking its text
+  nodes only until it has the few words it shows (never `innerText`, which lays
+  a whole section out), and recomputes its "whole section" / "icon" wording
+  when the target's width or the viewport changes. Its violet is one constant
+  mirroring the product's `--accent: #7c5bf5`, held equal by a test.
 
 Tests: `pnpm --filter @repo/web-capture test` (real Chromium via Playwright for
 capture, WebKit for the parity test, served fixtures under
-`__tests__/fixtures/pages`, jsdom for the picker).
+`__tests__/fixtures/pages`, jsdom for the picker, and WebKit screenshots of
+the bundled picker in `picker-painted-area.test.ts`).
