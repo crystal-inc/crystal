@@ -16,8 +16,11 @@ import type { ProfileRecordingHost } from '@/platform';
 
 const forkInit = vi.fn();
 const getExportChannel = vi.fn<() => RasterExportChannel | null>(() => null);
+type LocalSceneChangeStub = { affectedIds: readonly string[] };
 const getLocalScene = vi.fn<
-  () => { subscribe(listener: () => void): () => void } | null
+  () => {
+    subscribe(listener: (change: LocalSceneChangeStub) => void): () => void;
+  } | null
 >(() => null);
 const sceneReveal = { set: vi.fn() };
 const forkEngine = {
@@ -25,6 +28,7 @@ const forkEngine = {
   init: forkInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
+  markNodesDirty: vi.fn(),
   getLocalScene,
   getExportChannel,
   reapplyAfterRestore: vi.fn(),
@@ -237,20 +241,32 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(readEditorExportChannel()).toBeNull();
   });
 
-  it('keeps LocalScene invalidations wired for the engine lifetime', async () => {
-    let notifyChange = (): void => {};
+  it('keeps LocalScene invalidations wired for the engine lifetime, narrowed to the ids they touch', async () => {
+    let notifyChange = (_change: LocalSceneChangeStub): void => {};
     const unsubscribe = vi.fn();
-    const subscribe = vi.fn((listener: () => void) => {
-      notifyChange = listener;
-      return unsubscribe;
-    });
+    const subscribe = vi.fn(
+      (listener: (change: LocalSceneChangeStub) => void) => {
+        notifyChange = listener;
+        return unsubscribe;
+      },
+    );
     getLocalScene.mockReturnValue({ subscribe });
 
     const { result } = mountWithContainer();
     await waitFor(() => expect(subscribe).toHaveBeenCalledOnce());
 
-    notifyChange();
-    expect(forkEngine.markDirty).toHaveBeenCalledOnce();
+    // An overlay write names its nodes: only they are re-read, so a derived
+    // geometry write cannot schedule a whole-scene projection of itself.
+    notifyChange({ affectedIds: ['a', 'b'] });
+    expect(forkEngine.markNodesDirty).toHaveBeenCalledWith(
+      ['a', 'b'],
+      'local-scene',
+    );
+    expect(forkEngine.markDirty).not.toHaveBeenCalled();
+
+    // A change with nothing to name (an owner rebind) still resyncs everything.
+    notifyChange({ affectedIds: [] });
+    expect(forkEngine.markDirty).toHaveBeenCalledWith('local-scene');
 
     result.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();

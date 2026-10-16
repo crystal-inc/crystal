@@ -38,6 +38,11 @@ export interface RenderCoreGraphBindingHost {
   isDestroyed(): boolean;
   isReloadRequired(): boolean;
   markDirty(): void;
+  /**
+   * Paint again without invalidating the scene: the core already invalidated
+   * the users of the resource it just received.
+   */
+  requestRender(): void;
   /** `source` attributes the wake; omitted, it is a font arriving. */
   markNodesDirty(nodeIds: readonly string[], source?: WakeSource): void;
   resetPushMemory(): void;
@@ -211,7 +216,10 @@ export class RenderCoreGraphBinding {
       getCore: () => this.host.getCore(),
       getSerializer: () => this.serializer,
       isDestroyed: () => this.host.isDestroyed(),
-      markDirty: () => this.host.markDirty(),
+      // Image bytes change pixels, never geometry or scene structure, and the
+      // core invalidates the asset's users itself. A whole-scene resync here
+      // re-projected every node once per decoded image.
+      markDirty: () => this.host.requestRender(),
     });
   }
 

@@ -8,7 +8,59 @@ import {
 } from '../../doc/workspaceRoots';
 
 const MAX_RAW_WORKSPACE_UPDATE_BYTES = 8 * 1024 * 1024;
-const MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS = 250_000;
+/** Struct inspections admitted per default byte budget; scales with the budget. */
+const RAW_WORKSPACE_STRUCT_INSPECTIONS_PER_DEFAULT_BUDGET = 250_000;
+
+/**
+ * Inspection work is bounded in proportion to the bytes the caller admits. A
+ * fixed count would refuse a legitimate seed that fits its byte budget — an
+ * imported design is many small structs — while the per-byte rate keeps a
+ * hostile update's work as bounded as before.
+ */
+function maxStructInspections(maxUpdateBytes: number): number {
+  return Math.ceil(
+    (RAW_WORKSPACE_STRUCT_INSPECTIONS_PER_DEFAULT_BUDGET * maxUpdateBytes) /
+      MAX_RAW_WORKSPACE_UPDATE_BYTES,
+  );
+}
+
+/** Index of the first entry of a clock-sorted, disjoint list ending after `clock`. */
+function firstEndingAfter<Entry>(
+  entries: readonly Entry[],
+  clock: number,
+  endOf: (entry: Entry) => number,
+): number {
+  let low = 0;
+  let high = entries.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (endOf(entries[middle]!) <= clock) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+const structEnd = (struct: { id: Y.ID; length: number }) =>
+  struct.id.clock + struct.length;
+
+/** Disjoint, clock-sorted intervals covered by either struct list of one client. */
+function mergedClockIntervals(
+  ...lists: readonly (readonly { id: Y.ID; length: number }[] | undefined)[]
+): readonly (readonly [start: number, end: number])[] {
+  const intervals = lists
+    .flatMap((list) => list ?? [])
+    .map(
+      (struct) => [struct.id.clock, struct.id.clock + struct.length] as const,
+    )
+    .sort((left, right) => left[0] - right[0]);
+  const merged: [number, number][] = [];
+  for (const [start, end] of intervals) {
+    const last = merged[merged.length - 1];
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
 
 export type RawWorkspaceUpdateProtectionResultV1 =
   | Readonly<{ ok: true }>
@@ -96,11 +148,8 @@ function itemAtId(
 ): Y.Item | null {
   const decoded = decodedItems.get(id.client);
   if (decoded) {
-    for (const item of decoded) {
-      if (id.clock >= item.id.clock && id.clock < item.id.clock + item.length) {
-        return item;
-      }
-    }
+    const item = decoded[firstEndingAfter(decoded, id.clock, structEnd)];
+    if (item && item.id.clock <= id.clock) return item;
   }
   const integrated = doc.store.clients.get(id.client);
   if (!integrated || integrated.length === 0) return null;
@@ -140,6 +189,7 @@ function rootNameOfItem(
 function inspectDecodedUpdateRoots(
   doc: Y.Doc,
   rawUpdate: Uint8Array,
+  maxInspections: number,
 ): DecodedUpdateRoots {
   const decoded = Y.decodeUpdate(rawUpdate);
   const decodedItems = decodedItemsByClient(decoded.structs);
@@ -147,7 +197,7 @@ function inspectDecodedUpdateRoots(
     (count, items) => count + items.length,
     0,
   );
-  if (itemCount > MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS)
+  if (itemCount > maxInspections)
     throw new Error('raw workspace update exceeds inspection bound');
   const decodedStructs = decodedStructsByClient(decoded.structs);
   const roots = new Set<string>();
@@ -155,7 +205,7 @@ function inspectDecodedUpdateRoots(
   let inspections = 0;
   const inspectItem = (item: Y.Item): void => {
     inspections += 1;
-    if (inspections > MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS) {
+    if (inspections > maxInspections) {
       throw new Error('raw workspace update exceeds inspection bound');
     }
     const rootName = rootNameOfItem(doc, decodedItems, item);
@@ -172,28 +222,33 @@ function inspectDecodedUpdateRoots(
       if (!structs || structs.length === 0) return;
       for (const deletion of deletions) {
         const endClock = deletion.clock + deletion.len;
-        for (const struct of structs) {
+        for (
+          let index = firstEndingAfter(structs, deletion.clock, structEnd);
+          index < structs.length;
+          index += 1
+        ) {
+          const struct = structs[index]!;
           if (struct.id.clock >= endClock) break;
-          if (struct.id.clock + struct.length <= deletion.clock) continue;
           if (struct instanceof Y.Item) inspectItem(struct);
         }
       }
     };
     inspectDeletedStructs(doc.store.clients.get(clientId));
     inspectDeletedStructs(decodedItems.get(clientId));
-    const available = [
-      ...(doc.store.clients.get(clientId) ?? []),
-      ...(decodedStructs.get(clientId) ?? []),
-    ].sort((left, right) => left.id.clock - right.id.clock);
+    // A deletion is resolved when the structs either side already holds cover
+    // its whole range; merged intervals answer that with one lookup each.
+    const covered = mergedClockIntervals(
+      doc.store.clients.get(clientId),
+      decodedStructs.get(clientId),
+    );
     for (const deletion of deletions) {
       const endClock = deletion.clock + deletion.len;
-      let coveredUntil = deletion.clock;
-      for (const struct of available) {
-        if (struct.id.clock > coveredUntil || coveredUntil >= endClock) break;
-        if (struct.id.clock + struct.length <= coveredUntil) continue;
-        coveredUntil = Math.max(coveredUntil, struct.id.clock + struct.length);
-      }
-      if (coveredUntil < endClock) unresolved = true;
+      const interval =
+        covered[
+          firstEndingAfter(covered, deletion.clock, (interval) => interval[1])
+        ];
+      if (!interval || interval[0] > deletion.clock || interval[1] < endClock)
+        unresolved = true;
     }
   });
   return Object.freeze({ roots, unresolved });
@@ -227,7 +282,11 @@ export function inspectRawWorkspaceUpdateProtection(
     Y.applyUpdate(clone, Y.encodeStateAsUpdate(workspace.ydoc));
     let decodedRoots: DecodedUpdateRoots;
     try {
-      decodedRoots = inspectDecodedUpdateRoots(clone, rawUpdate);
+      decodedRoots = inspectDecodedUpdateRoots(
+        clone,
+        rawUpdate,
+        maxStructInspections(maxUpdateBytes),
+      );
     } catch {
       return Object.freeze({
         ok: false,

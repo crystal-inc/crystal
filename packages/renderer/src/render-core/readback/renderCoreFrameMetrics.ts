@@ -190,10 +190,9 @@ export type WakeSource =
   /** `setDebugTiles` / `setPhantomCheck` — a dev-tools toggle repaint. */
   | 'debug-toggle'
   /**
-   * The product's `LocalScene` overlay subscription. Requests a whole-scene
-   * resync today even though the change it reacts to already carries
-   * `affectedIds` and `DirtyTracker` already has `markNode` — the narrow path
-   * exists and is unused. Measured here, deliberately NOT fixed here.
+   * The product's `LocalScene` overlay subscription. Invalidates the change's
+   * `affectedIds`; only a change that names none (an owner rebind) requests a
+   * whole-scene resync.
    */
   | 'local-scene'
   /**

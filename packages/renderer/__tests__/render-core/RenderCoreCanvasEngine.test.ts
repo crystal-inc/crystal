@@ -1822,6 +1822,45 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('repaints a late asset without resyncing the whole scene', () => {
+      const src = 'img-lands-late-no-resync';
+      const { core } = pushRecordingCore();
+      let renders = 0;
+      const countingCore: RenderCoreHost = {
+        ...core,
+        render: () => {
+          renders += 1;
+          return 0;
+        },
+      };
+      const sp = makeStateProvider(imageGraph(src));
+      const engine = new RenderCoreCanvasEngine(countingCore, makeCanvas());
+      const wholeSceneFrames: boolean[] = [];
+      const probe: EngineSystem = {
+        name: 'whole-scene-probe',
+        init() {},
+        destroy() {},
+        update(dirty) {
+          wholeSceneFrames.push(dirty?.nodes.has('__all__') ?? false);
+        },
+      };
+      engine.systems.register(probe);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(5);
+      wholeSceneFrames.length = 0;
+      const rendersBefore = renders;
+
+      // The core invalidates the asset's own users; nothing in the scene, its
+      // geometry or its derived state changed when the bytes arrived.
+      engine.registerAsset(src, new Uint8Array([7, 7, 7]));
+      flushFrames(2);
+
+      expect(renders).toBeGreaterThan(rendersBefore);
+      expect(wholeSceneFrames).not.toContain(true);
+
+      engine.destroy();
+    });
+
     /**
      * A core that ALSO implements the off-thread-decode RGBA channel. Records
      * encoded `registerAsset` pushes AND raw-RGBA `registerAssetRgba` pushes
