@@ -84,28 +84,44 @@ export async function preparePageCapture(
     () => prepare(host, options.viewport, limits),
   );
   // Roots share one page: the next one starts when the last one has released its state.
-  let queue: Promise<unknown> = Promise.resolve();
+  let queue: Promise<void> = Promise.resolve();
   return {
     warnings: preparation.warnings,
     captureRoot(root, rootOptions = {}) {
       const startedAt = Date.now();
-      const run = queue.then(() =>
-        underDeadline(limits, rootOptions.signal, options.log, async () => {
-          // The page may have scrolled itself since it was prepared.
-          await withinMs(
-            host.evaluate(scrollToTop, undefined),
-            limits.maxEvaluateMs,
-            'scroll to the top',
-          );
-          return captureContent(host, preparation, root, {
-            limits,
-            startedAt,
-            ...(options.log ? { log: options.log } : {}),
-          });
+      const { signal } = rootOptions;
+      const turn = queue;
+      let free = (): void => {};
+      queue = new Promise<void>((resolve) => (free = resolve));
+      // The capture itself, once it has started — distinct from what its caller is answered.
+      let work: Promise<CaptureResult> | undefined;
+      // A root cancelled while it waits is answered at once; it never reaches the page.
+      const waited = signal ? raceAbort(turn, signal) : turn;
+      const result = waited.then(() =>
+        underDeadline(limits, signal, options.log, () => {
+          work = (async () => {
+            // The page may have scrolled itself since it was prepared.
+            await withinMs(
+              host.evaluate(scrollToTop, undefined),
+              limits.maxEvaluateMs,
+              'scroll to the top',
+            );
+            return captureContent(host, preparation, root, {
+              limits,
+              startedAt,
+              ...(options.log ? { log: options.log } : {}),
+            });
+          })();
+          return work;
         }),
       );
-      queue = run.catch(() => undefined);
-      return run;
+      // A deadline or signal stops the caller waiting, not the work: the page is free only once
+      // this root's own capture has ended and released its state.
+      void turn
+        .then(() => result.catch(() => undefined))
+        .then(() => work?.catch(() => undefined))
+        .then(free);
+      return result;
     },
   };
 }

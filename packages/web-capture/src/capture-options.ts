@@ -41,7 +41,9 @@ export interface PreparedPageCapture {
   /**
    * Capture one element of the prepared page — what `capturePage` with this `root` would answer
    * on the same loaded page. Repeatable; calls run one at a time, in call order, each under its
-   * own `maxCaptureMs` deadline that `options.signal` can also end.
+   * own `maxCaptureMs` deadline that `options.signal` can also end. A root its deadline or signal
+   * ends is answered at once, but the next root starts only after it has released the page; a
+   * root cancelled while it waits its turn rejects at once and never touches the page.
    */
   captureRoot(
     root: CaptureRoot,
