@@ -6,6 +6,7 @@ import {
   CaptureTimeoutError,
   capturePage,
   DEFAULT_CAPTURE_LIMITS,
+  preparePageCapture,
 } from '@repo/web-capture';
 import { createNativeBrowserHost } from '../../src/host/browserHost';
 import { CaptureTooLargeError } from '@repo/web-capture/hosts/webview';
@@ -13,6 +14,7 @@ import { CaptureTooLargeError } from '@repo/web-capture/hosts/webview';
 vi.mock('@repo/web-capture', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@repo/web-capture')>()),
   capturePage: vi.fn(),
+  preparePageCapture: vi.fn(),
 }));
 
 /** The native wire state; the adapter owns `selection` itself. */
@@ -702,5 +704,189 @@ describe('native page capture', () => {
     await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({
       ok: true,
     });
+  });
+});
+
+describe('native page capture under a caller\'s signal', () => {
+  const capture = vi.mocked(capturePage);
+  beforeEach(() => {
+    capture.mockReset();
+  });
+
+  it('answers cancelled, and closes the session, when the signal ends the capture', async () => {
+    const native = captureTransport();
+    capture.mockImplementationOnce(
+      (_host, options) =>
+        new Promise((_resolve, reject) =>
+          options.signal!.addEventListener('abort', () =>
+            reject(options.signal!.reason),
+          ),
+        ),
+    );
+    const controller = new AbortController();
+    const result = native.host.capturePage!({
+      ...REQUEST,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(capture).toHaveBeenCalled());
+    controller.abort();
+    await expect(result).resolves.toMatchObject({ ok: false, error: 'cancelled' });
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('closes a page that finishes loading after its capture was cancelled, capturing nothing', async () => {
+    const opening = deferred();
+    const native = captureTransport(() => opening.promise.then(() => 's1'));
+    const controller = new AbortController();
+    const result = native.host.capturePage!({
+      ...REQUEST,
+      signal: controller.signal,
+    });
+    controller.abort();
+    opening.resolve();
+    await expect(result).resolves.toMatchObject({ ok: false, error: 'cancelled' });
+    expect(capture).not.toHaveBeenCalled();
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('opens nothing for a capture cancelled before it began', async () => {
+    const native = captureTransport();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      native.host.capturePage!({ ...REQUEST, signal: controller.signal }),
+    ).resolves.toMatchObject({ ok: false, error: 'cancelled' });
+    expect(native.invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('native prepared page', () => {
+  const prepare = vi.mocked(preparePageCapture);
+  const capture = vi.mocked(capturePage);
+  const captureRoot = vi.fn();
+  beforeEach(() => {
+    prepare.mockReset();
+    capture.mockReset();
+    captureRoot.mockReset();
+    prepare.mockResolvedValue({ warnings: [], captureRoot });
+  });
+  const PREPARE = {
+    url: 'https://example.com/pricing',
+    viewport: { width: 812.4, height: 640.6, pixelRatio: 2 },
+  };
+
+  it('declares the two sessions native allows', () => {
+    expect(captureTransport().host.maxCaptureSessions).toBe(2);
+  });
+
+  it('prepares one hidden load, at whole pixels, and captures element after element from it', async () => {
+    const native = captureTransport();
+    const opened = await native.host.prepareCapture!(PREPARE);
+    if (!opened.ok) throw new Error(opened.message);
+    expect(prepare).toHaveBeenCalledWith(expect.any(Object), {
+      viewport: { width: 812, height: 641, pixelRatio: 2, fullHeight: true },
+      limits: DEFAULT_CAPTURE_LIMITS,
+    });
+    captureRoot.mockResolvedValueOnce({ layerTree: { a: 1 }, warnings: [], metrics: {} });
+    captureRoot.mockResolvedValueOnce({ layerTree: { b: 2 }, warnings: [], metrics: {} });
+    await expect(
+      opened.prepared.captureRoot({ path: 'main > a', tag: 'a' }),
+    ).resolves.toEqual({ ok: true, layerTree: { a: 1 }, warnings: [] });
+    await expect(
+      opened.prepared.captureRoot({ path: 'main > b' }),
+    ).resolves.toEqual({ ok: true, layerTree: { b: 2 }, warnings: [] });
+    expect(captureRoot.mock.calls.map(([root]) => root)).toEqual([
+      { path: 'main > a', tag: 'a' },
+      { path: 'main > b' },
+    ]);
+    expect(
+      native.invoke.mock.calls.filter(([name]) => name === 'capture_session_open'),
+    ).toHaveLength(1);
+    expect(native.closed()).toEqual([]);
+  });
+
+  it('holds its session until closed, then answers expired', async () => {
+    const native = captureTransport();
+    const first = await native.host.prepareCapture!(PREPARE);
+    const second = await native.host.prepareCapture!(PREPARE);
+    if (!first.ok || !second.ok) throw new Error('not prepared');
+    // Both sessions are held: a capture finds none.
+    await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({
+      ok: false,
+      error: 'busy',
+    });
+    await first.prepared.close();
+    await first.prepared.close();
+    expect(native.closed()).toEqual(['s1']);
+    await expect(
+      first.prepared.captureRoot({ path: 'main' }),
+    ).resolves.toMatchObject({ ok: false, error: 'expired' });
+    capture.mockResolvedValueOnce({ layerTree: {}, warnings: [], metrics: {} } as never);
+    await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({ ok: true });
+    await second.prepared.close();
+  });
+
+  it('answers expired once the session itself has closed, and lets it go', async () => {
+    const native = captureTransport();
+    const opened = await native.host.prepareCapture!(PREPARE);
+    if (!opened.ok) throw new Error(opened.message);
+    captureRoot.mockRejectedValueOnce(
+      Object.assign(new Error('capture failed'), {
+        cause: new Error('capture-session-closed'),
+      }),
+    );
+    await expect(
+      opened.prepared.captureRoot({ path: 'main' }),
+    ).resolves.toMatchObject({ ok: false, error: 'expired' });
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('maps an element capture failure as a page capture does, keeping the page', async () => {
+    const native = captureTransport();
+    const opened = await native.host.prepareCapture!(PREPARE);
+    if (!opened.ok) throw new Error(opened.message);
+    captureRoot.mockRejectedValueOnce(new CaptureRootNotFoundError('gone'));
+    await expect(
+      opened.prepared.captureRoot({ path: 'aside' }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: 'root-not-found',
+      message: "This element isn't on a fresh load of the page.",
+    });
+    expect(native.closed()).toEqual([]);
+    await opened.prepared.close();
+  });
+
+  it('releases the session of a preparation that failed', async () => {
+    const native = captureTransport();
+    prepare.mockRejectedValueOnce(new CaptureTimeoutError('slow'));
+    await expect(native.host.prepareCapture!(PREPARE)).resolves.toMatchObject({
+      ok: false,
+      error: 'capture-timeout',
+    });
+    expect(native.closed()).toEqual(['s1']);
+  });
+
+  it('keeps a held page open past native\'s idle close, and stops once closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const native = captureTransport();
+      const opened = await native.host.prepareCapture!(PREPARE);
+      if (!opened.ok) throw new Error(opened.message);
+      const pings = () =>
+        native.invoke.mock.calls.filter(
+          ([name, args]) =>
+            name === 'capture_session_evaluate' && args?.source === '() => null',
+        ).length;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(pings()).toBe(1);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(pings()).toBe(2);
+      await opened.prepared.close();
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(pings()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
