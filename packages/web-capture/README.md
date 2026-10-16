@@ -52,6 +52,28 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
   never add runtime imports inside it. `rootKey` names a `globalThis` slot holding
   the element to capture; rects are then relative to it. Subtrees marked
   `data-crystal-capture-ignore` are never captured.
+- What the tree records is what the page paints:
+  - A page capture's root is the page: its background, clipped to the captured
+    height. An element capture's root IS the picked element, with its own radius,
+    fills, strokes, effects and clip, so a rounded pill stays rounded and its shadow
+    is not cut off. An element that paints no box of its own (`visibility: hidden`,
+    `display: contents`) hangs its content from a root that paints and clips nothing.
+  - Corner radii are the used values: when the radii on a side sum past its length,
+    all of them scale by one factor, as CSS does, so `rounded-full` arrives as half
+    the short side rather than 33554400 (Chromium) or f32 max (WebKit).
+  - Content the engine skips is skipped: everything in a closed `<details>` but its
+    summary, and anything `checkVisibility()` reports hidden under a
+    `content-visibility: hidden` ancestor.
+  - Before measuring, a frozen animation of `transform` / `translate` / `rotate` /
+    `scale` is committed to inline style and cancelled. Measurement and region grabs
+    neutralize transforms with an inline `!important` identity, which WebKit applies
+    to a paused animation only ~500 ms later; without the commit the box is measured
+    at one pose and its pixels grabbed at another.
+  - A bold the matched `@font-face` does not declare (asked for 600+, declared
+    lighter) is drawn by WebKit as a synthesized bold. The tree cannot carry one, so
+    the run keeps its weight in a real instance — what Chromium draws for a variable
+    face — and the capture warns `STYLE_UNSUPPORTED` that the page's widths may
+    differ.
 - `createFontNormalizer(loaders)` turns loaded font bytes into renderer-ready
   TrueType/OpenType; `./fonts/node` and `./fonts/browser` load its wasm.
 - `src/bridge/` is the WKWebView picker ONLY — selection, its overlay and the

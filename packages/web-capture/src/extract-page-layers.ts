@@ -154,6 +154,9 @@ export async function extractPageLayers(
       if (!id) warnImageUnavailable(url);
       return id;
     };
+    // A page's root is the page: its background, clipped to the captured height. An element
+    // capture's root only holds the element (see `elementRoot`), so it paints and clips
+    // nothing of its own.
     const root: Extract<WebImportLayerNode, { kind: 'frame' }> = {
       kind: 'frame',
       name: 'Web page',
@@ -164,14 +167,21 @@ export async function extractPageLayers(
         height: deps.pageHeight ?? snapshot.height,
       },
       opacity: 1,
-      fills: [
-        {
-          type: 'solid',
-          color: parseColor(snapshot.background) ?? { r: 1, g: 1, b: 1, a: 1 },
-        },
-      ],
+      fills: deps.rootKey
+        ? []
+        : [
+            {
+              type: 'solid',
+              color: parseColor(snapshot.background) ?? {
+                r: 1,
+                g: 1,
+                b: 1,
+                a: 1,
+              },
+            },
+          ],
       cornerRadius: 0,
-      clipsContent: true,
+      clipsContent: !deps.rootKey,
       children: [],
     };
     const documentRect = ({ rect }: DomLayer) => ({
@@ -497,10 +507,15 @@ export async function extractPageLayers(
             v.z < 0 ? 0 : v.z > 0 ? 3 : v.positioned ? 2 : 1;
           return category(x) - category(y) || x.z - y.z || x.index - y.index;
         });
+    const picked =
+      snapshot.rootLayer === null ? undefined : converted.get(snapshot.rootLayer);
     return {
-      layerTree: { root, assets },
+      layerTree: {
+        root: picked ? elementRoot(picked, root, snapshot.truncated) : root,
+        assets,
+      },
       warnings,
-      nodeCount: outputNodes,
+      nodeCount: picked ? outputNodes - 1 : outputNodes,
       missingImages,
     };
   } finally {
@@ -511,6 +526,26 @@ export async function extractPageLayers(
       () => undefined,
     );
   }
+}
+
+/**
+ * An element capture IS the picked element: its own radius, fills, strokes, effects and clip
+ * are the root's, so no square of its colour sits behind its rounded corners and nothing
+ * clips its shadow. It hangs from no parent any more, so it keeps no flow inside one; a
+ * truncated element keeps the captured height and clips there, as a page does.
+ */
+function elementRoot(
+  picked: WebImportLayerNode,
+  holder: Extract<WebImportLayerNode, { kind: 'frame' }>,
+  truncated: boolean,
+): WebImportLayerNode {
+  const { flow: _flow, ...own } = picked;
+  if (!truncated || own.kind !== 'frame') return own;
+  return {
+    ...own,
+    rect: { ...own.rect, height: holder.rect.height },
+    clipsContent: true,
+  };
 }
 
 function appendBorders(node: WebImportLayerNode, layer: DomLayer): number {
