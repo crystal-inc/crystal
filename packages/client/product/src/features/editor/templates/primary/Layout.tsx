@@ -162,7 +162,9 @@ export function PrimaryLayout({
   }
 
   if (boot.state === 'loading') {
-    return <EditorLoadingSkeleton />;
+    return (
+      <EditorLoadingSkeleton onBack={() => navigate({ screen: 'dashboard' })} />
+    );
   }
 
   const content = (

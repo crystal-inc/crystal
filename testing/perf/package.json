@@ -3,12 +3,15 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "test": "vitest run",
     "check-types": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
     "scenes:generate": "tsx cli/generateScenes.ts",
+    "scenes:selection-scripts": "tsx cli/generateSelectionScripts.ts",
     "perf": "node --import tsx --import ./cli/rawSvgLoader.mjs cli/main.ts"
   },
   "dependencies": {

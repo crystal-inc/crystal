@@ -51,6 +51,8 @@ export type Step = (
 ) & {
   /** Fail the script on its declared scene if it stopped exercising the intended selection. */
   expectSelectionCount?: number;
+  /** SHA-256 of sorted exact target keys; checked only on the declared scene. */
+  expectSelectionDigest?: string;
 };
 
 export interface Script {

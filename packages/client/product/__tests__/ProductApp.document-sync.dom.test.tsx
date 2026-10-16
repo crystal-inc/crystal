@@ -266,6 +266,11 @@ describe('ProductApp document sync on the editor route', () => {
       screen.queryByRole('banner', { name: 'Editor titlebar' }),
     ).toBeNull();
     expect(capture).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Go to dashboard' }),
+    );
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(screen.queryByText('Opening file…')).toBeNull();
     view.unmount();
     session.invalidate();
   });

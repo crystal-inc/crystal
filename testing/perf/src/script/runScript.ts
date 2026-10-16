@@ -1,3 +1,4 @@
+import { selectionIdentityDigest } from './selectionIdentity';
 import type { BootedEditor } from '../boot/bootEditor';
 import type { Step, Script, StepOutcome } from './types';
 
@@ -69,7 +70,14 @@ async function runPointer(
   const shift = step.shift ?? false;
 
   if (!hover) {
-    dispatchPointer(booted.canvas, 'pointerdown', fromX, fromY, heldButtons, shift);
+    dispatchPointer(
+      booted.canvas,
+      'pointerdown',
+      fromX,
+      fromY,
+      heldButtons,
+      shift,
+    );
     booted.flushFrames(1);
   }
 
@@ -99,7 +107,10 @@ async function runPointer(
  * `engine.init`). Known gap: Cmd+D duplicate and arrow-key nudge are React hooks
  * (Cmd+D lives in `useToolShortcuts`) this interpreter cannot reach — see the package README.
  */
-async function runKey(booted: BootedEditor, step: Extract<Step, { kind: 'key' }>): Promise<StepOutcome> {
+async function runKey(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'key' }>,
+): Promise<StepOutcome> {
   const ctrl = step.ctrl ?? false;
   const shift = step.shift ?? false;
   const repeatCount = Math.max(1, step.repeat ?? 1);
@@ -137,7 +148,10 @@ async function runKey(booted: BootedEditor, step: Extract<Step, { kind: 'key' }>
  * Lands the camera at an EXACT `x`/`y`/`scale` via `BootedEditor.setViewport`, rather than
  * synthesizing the wheel deltas that would be needed to approximate a precise target.
  */
-function runCamera(booted: BootedEditor, step: Extract<Step, { kind: 'camera' }>): StepOutcome {
+function runCamera(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'camera' }>,
+): StepOutcome {
   booted.setViewport({ x: step.x, y: step.y, scale: step.scale });
   booted.flushFrames(step.frames);
   return { phase: step.phase, executed: true };
@@ -147,14 +161,20 @@ function runCamera(booted: BootedEditor, step: Extract<Step, { kind: 'camera' }>
  * Selects `tool` via `BootedEditor.setTool` — the same seam `useToolShortcuts` writes
  * through, one layer below the React effect `bootEditor` never mounts.
  */
-function runTool(booted: BootedEditor, step: Extract<Step, { kind: 'tool' }>): StepOutcome {
+function runTool(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'tool' }>,
+): StepOutcome {
   booted.setTool(step.tool, step.subTool);
   booted.flushFrames(1);
   return { phase: step.phase, executed: true };
 }
 
 /** `flushFrames(frames)` with no input — silence, on purpose. */
-function runIdle(booted: BootedEditor, step: Extract<Step, { kind: 'idle' }>): StepOutcome {
+function runIdle(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'idle' }>,
+): StepOutcome {
   booted.flushFrames(step.frames);
   return { phase: step.phase, executed: true };
 }
@@ -163,7 +183,10 @@ function runIdle(booted: BootedEditor, step: Extract<Step, { kind: 'idle' }>): S
  * Flushes frames until `pending()` hits zero or `maxFrames` is reached, and reports which —
  * a capped run still has queued work behind it and must not read as a fast quiesced one.
  */
-function runSettle(booted: BootedEditor, step: Extract<Step, { kind: 'settle' }>): StepOutcome {
+function runSettle(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'settle' }>,
+): StepOutcome {
   let framesRun = 0;
   while (booted.pending() > 0 && framesRun < step.maxFrames) {
     booted.flushFrames(1);
@@ -193,7 +216,11 @@ function runUnsupported(step: Step): StepOutcome {
   };
 }
 
-async function runStep(booted: BootedEditor, step: Step, options: RunScriptOptions): Promise<StepOutcome> {
+async function runStep(
+  booted: BootedEditor,
+  step: Step,
+  options: RunScriptOptions,
+): Promise<StepOutcome> {
   switch (step.kind) {
     case 'pointer':
       return runPointer(booted, step, options);
@@ -236,6 +263,17 @@ export async function runScript(
           `scenario ${script.id} phase ${step.phase}: expected ${step.expectSelectionCount} selected targets, got ${actual}`,
         );
       }
+    }
+    if (
+      outcome.executed &&
+      actualScene === script.scene &&
+      step.expectSelectionDigest !== undefined
+    ) {
+      const actual = selectionIdentityDigest(booted.selectionKeys());
+      if (actual !== step.expectSelectionDigest)
+        throw new Error(
+          `scenario ${script.id} phase ${step.phase}: selected target identity differs (expected ${step.expectSelectionDigest}, got ${actual})`,
+        );
     }
     outcomes.push(outcome);
   }

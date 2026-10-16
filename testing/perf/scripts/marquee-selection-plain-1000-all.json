@@ -1,0 +1,58 @@
+{
+  "id": "marquee-selection-plain-1000-all",
+  "scene": "selection-plain-1000",
+  "steps": [
+    {
+      "kind": "settle",
+      "phase": "setup",
+      "maxFrames": 120
+    },
+    {
+      "kind": "camera",
+      "phase": "setup",
+      "x": 30,
+      "y": 30,
+      "scale": 0.04,
+      "frames": 5
+    },
+    {
+      "kind": "pointer",
+      "phase": "cold",
+      "from": [5, 5],
+      "to": [1190, 790],
+      "steps": 40,
+      "expectSelectionCount": 1000,
+      "expectSelectionDigest": "a5aee09fe3ffd8c1dea4b0ca872f97a8e5e059823837380cd492ed1cb597f1d3"
+    },
+    {
+      "kind": "settle",
+      "phase": "cold-settle",
+      "maxFrames": 120,
+      "expectSelectionCount": 1000,
+      "expectSelectionDigest": "a5aee09fe3ffd8c1dea4b0ca872f97a8e5e059823837380cd492ed1cb597f1d3"
+    },
+    {
+      "kind": "pointer",
+      "phase": "warm",
+      "from": [5, 5],
+      "to": [1190, 790],
+      "steps": 40,
+      "expectSelectionCount": 1000,
+      "expectSelectionDigest": "a5aee09fe3ffd8c1dea4b0ca872f97a8e5e059823837380cd492ed1cb597f1d3"
+    },
+    {
+      "kind": "settle",
+      "phase": "warm-settle",
+      "maxFrames": 120,
+      "expectSelectionCount": 1000,
+      "expectSelectionDigest": "a5aee09fe3ffd8c1dea4b0ca872f97a8e5e059823837380cd492ed1cb597f1d3"
+    },
+    {
+      "kind": "idle",
+      "phase": "idle",
+      "frames": 30,
+      "expectSelectionCount": 1000,
+      "expectSelectionDigest": "a5aee09fe3ffd8c1dea4b0ca872f97a8e5e059823837380cd492ed1cb597f1d3"
+    }
+  ]
+}
