@@ -985,32 +985,50 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
     // identity; an animation still attached to the property competes with it, and WebKit
     // applies the override to a paused animation only after a later animation update
     // (~500 ms), so the box would be measured at the animated pose and the pixels grabbed at
-    // the identity one. `commitStyles` writes the exact frozen value inline and `cancel`
-    // removes the competitor: the page keeps drawing the same pose, now as plain style, and
-    // the saved inline style restored below keeps that pose. Scroll and view timelines keep
-    // following the viewport, as preparation left them.
+    // the identity one. The element's computed values of every property the animation
+    // drives are written inline and the animation is cancelled: the page keeps drawing the
+    // same frame, now as plain style, and the saved inline style restored below keeps that
+    // pose. `commitStyles()` is NOT used for this: on a delayed animation that has reached
+    // its end, WebKit commits the FROM keyframe although the element computes the end
+    // values, which turned a finished fade-in back to `opacity: 0`. Scroll and view
+    // timelines keep following the viewport, as preparation left them.
+    const timingKeys = ['offset', 'computedOffset', 'easing', 'composite'];
+    const cssName = (key: string) =>
+      key.startsWith('--')
+        ? key
+        : key === 'cssFloat'
+          ? 'float'
+          : key === 'cssOffset'
+            ? 'offset'
+            : key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
     for (const animation of document.getAnimations()) {
       const effect = animation.effect;
       if (
         !(effect instanceof KeyframeEffect) ||
         !effect.target ||
         effect.pseudoElement ||
-        (animation.timeline && 'axis' in animation.timeline) ||
-        !effect
-          .getKeyframes()
-          .some((keyframe) =>
-            ['transform', 'translate', 'rotate', 'scale'].some(
-              (property) => property in keyframe,
-            ),
-          )
+        (animation.timeline && 'axis' in animation.timeline)
       )
         continue;
-      try {
-        animation.commitStyles();
-        animation.cancel();
-      } catch {
-        /* An unrendered target cannot commit its style; it is not captured either. */
-      }
+      const target = effect.target;
+      const animated = new Set<string>();
+      for (const keyframe of effect.getKeyframes())
+        for (const key of Object.keys(keyframe))
+          if (!timingKeys.includes(key)) animated.add(cssName(key));
+      if (
+        !['transform', 'translate', 'rotate', 'scale'].some((property) =>
+          animated.has(property),
+        ) ||
+        !(target instanceof HTMLElement || target instanceof SVGElement)
+      )
+        continue;
+      const computed = getComputedStyle(target);
+      const frozen = [...animated].map(
+        (property) => [property, computed.getPropertyValue(property)] as const,
+      );
+      animation.cancel();
+      for (const [property, value] of frozen)
+        if (value) target.style.setProperty(property, value);
     }
     // Materialize generated text before measuring, including pseudo elements inside open shadow roots.
     const pending: Element[] = [captureRoot];
