@@ -82,20 +82,25 @@ const key = (k: string) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 const piece = (box: HTMLElement, part: 'padding' | 'content' | 'edge') =>
   box.querySelector<HTMLElement>(`[data-part="${part}"]`)!;
-/** The alpha of an `rgba(17, 19, 24, a)` ink tint. */
-const inkAlpha = (css: string) => Number(/rgba\(17, 19, 24, ([\d.]+)\)/.exec(css)?.[1] ?? NaN);
+/** The app's `--accent` violet, which the target is painted in. */
+const ACCENT = /rgba?\(124, ?91, ?245/;
+/** The alpha of an `rgba(124, 91, 245, a)` accent tint. */
+const accentAlpha = (css: string) =>
+  Number(/rgba\(124, ?91, ?245, ?([\d.]+)\)/.exec(css)?.[1] ?? NaN);
 
 describe('picker overlay', () => {
-  it('paints the selection on the element in ink, with a white halo, never as a bare frame', () => {
+  it('paints the selection on the element in the accent, with a two-tone halo, never as a bare frame', () => {
     const { picker, span } = setup();
     picker.setPicking(true);
     click(span);
     const { selected, label, pill } = parts();
     expect(selected.style.display).toBe('block');
-    expect(piece(selected, 'content').style.backgroundColor).toMatch(/rgba\(17, 19, 24, /);
+    expect(piece(selected, 'content').style.backgroundColor).toMatch(ACCENT);
     expect(piece(selected, 'edge').style.boxShadow).toMatch(/inset/);
-    expect(piece(selected, 'edge').style.boxShadow).toMatch(INK);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(ACCENT);
+    // White inside, ink outside: the edge reads on light and dark pages alike.
     expect(selected.style.boxShadow).toMatch(WHITE);
+    expect(selected.style.boxShadow).toMatch(/rgba\(17, ?19, ?24, ?/);
     expect(label.style.backgroundColor).toMatch(INK);
     expect(label.style.color).toMatch(WHITE);
     expect(label.style.borderRadius).toBe('6px');
@@ -124,7 +129,11 @@ describe('picker overlay', () => {
     expect(content.style.borderRadius).toBe('0px 0px 78px 0px / 0px 0px 13px 0px');
     const band = piece(selected, 'padding');
     expect(band.style.display).toBe('block');
-    expect(band.style.backgroundImage).toMatch(/repeating-linear-gradient/);
+    expect(band.style.backgroundColor).toMatch(ACCENT);
+    // The content box reads apart from the band by tint strength alone.
+    expect(accentAlpha(content.style.backgroundColor)).toBeGreaterThan(
+      accentAlpha(band.style.backgroundColor) * 1.5,
+    );
     expect(band.style.clipPath).toContain('evenodd');
     expect(band.style.clipPath).toContain('22px 12px, 22px 38px, 178px 38px, 178px 12px');
   });
@@ -153,12 +162,14 @@ describe('picker overlay', () => {
     const { hover, selected } = parts();
     expect(hover.style.display).toBe('block');
     expect(hover.style.top).toBe('300px');
-    const hoverTint = inkAlpha(piece(hover, 'content').style.backgroundColor);
-    const selectedTint = inkAlpha(piece(selected, 'content').style.backgroundColor);
-    expect(hoverTint).toBeGreaterThan(0);
+    const hoverTint = accentAlpha(piece(hover, 'content').style.backgroundColor);
+    const selectedTint = accentAlpha(piece(selected, 'content').style.backgroundColor);
+    // Visible on a busy or colourful background, yet lighter than the selection.
+    expect(hoverTint).toBeGreaterThanOrEqual(0.15);
     expect(selectedTint).toBeGreaterThan(hoverTint * 1.5);
-    expect(piece(selected, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 1\.5px/);
-    expect(piece(hover, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 1px rgba\(17, ?19, ?24, ?0?\.\d+\)/);
+    expect(piece(selected, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 2px rgb\(124, ?91, ?245\)/);
+    expect(piece(hover, 'edge').style.boxShadow).toMatch(/^inset 0(px)? 0(px)? 0(px)? 1\.5px rgba\(124, ?91, ?245, ?0?\.\d+\)/);
+    expect(hover.style.boxShadow).toMatch(/rgba?\(255, ?255, ?255/);
     // Hovering the selection itself does not stack a second wash on it.
     move(span);
     await frame();
@@ -223,6 +234,31 @@ describe('picker overlay', () => {
     key('ArrowDown');
     expect([selected.style.left, selected.style.width]).toEqual(['110px', '40px']);
     expect(label.textContent).toBe('span · text “Go” · 40×20');
+  });
+
+  it('never lays a pattern over the content: both tints are flat and translucent', async () => {
+    const { picker, span } = setup();
+    span.style.cssText = 'padding:8px;border:1px solid';
+    document.body.insertAdjacentHTML('beforeend', '<p id="other" style="padding:4px">Other</p>');
+    const other = document.getElementById('other')!;
+    rects.set(other, { x: 10, y: 300, width: 300, height: 20 });
+    picker.setPicking(true);
+    click(span);
+    move(other);
+    await frame();
+    const { hover, selected } = parts();
+    for (const box of [hover, selected]) {
+      for (const part of ['padding', 'content', 'edge'] as const) {
+        // No stripes, hatch or gradient anywhere over the element's own paint.
+        expect(piece(box, part).style.backgroundImage).toBe('');
+      }
+      for (const part of ['padding', 'content'] as const) {
+        const alpha = accentAlpha(piece(box, part).style.backgroundColor);
+        // Translucent enough that a glyph keeps most of its contrast on light and dark alike.
+        expect(alpha).toBeGreaterThan(0);
+        expect(alpha).toBeLessThanOrEqual(0.35);
+      }
+    }
   });
 
   it('carries no blue in the overlay source', () => {

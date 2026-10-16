@@ -11,8 +11,15 @@ export interface Overlay {
   destroy(): void;
 }
 
-// The app's own ink, with a white halo so the edge reads on light and dark pages.
+// The app's own ink, for the label and the pill.
 const INK = '#111318';
+/**
+ * The target's paint is the app's accent (`--accent` in the product stylesheet), the violet
+ * the canvas also uses for component selection. The page under it can be any colour, so the
+ * tint alone never has to carry the target: a two-tone halo (white inside, ink outside) keeps
+ * its edge readable on light, dark and colourful pages alike.
+ */
+const ACCENT = '124,91,245';
 const FONT = 'system-ui,-apple-system,sans-serif';
 /** Pill ↔ selection gap and the inset kept from the viewport edge, CSS px. */
 const GAP = 6;
@@ -22,22 +29,26 @@ type Kind = 'hover' | 'selected';
 
 /**
  * How each target is painted ON the element rather than around it: a tint over its content
- * box, a hatched band over its padding + border, and an edge. Hover is the lighter wash;
- * the selection is stronger and carries a solid ink edge. The hatch alternates ink and
- * white so the band reads on light and dark pages alike.
+ * box, a flat, fainter tint over its padding + border, and an edge. Both tints are flat and
+ * translucent — no stripes or pattern ever crosses the element's content — so text stays
+ * legible on light and dark elements alike: over light content the wash darkens slightly
+ * toward violet, over dark content it lifts slightly toward violet, and the contrast between
+ * a glyph and its own background is scaled, never broken. The content box reads apart from
+ * the band by tint strength alone. Hover is the lighter wash with a thinner edge; the
+ * selection is stronger, with a solid accent edge.
  */
 const PAINT: Record<Kind, { content: string; band: string; edge: string; halo: string }> = {
   hover: {
-    content: 'rgba(17,19,24,.16)',
-    band: hatch(0.22, 0.28),
-    edge: 'inset 0 0 0 1px rgba(17,19,24,.55)',
-    halo: '0 0 0 1px rgba(255,255,255,.7)',
+    content: `rgba(${ACCENT},.2)`,
+    band: `rgba(${ACCENT},.1)`,
+    edge: `inset 0 0 0 1.5px rgba(${ACCENT},.95)`,
+    halo: '0 0 0 1px rgba(255,255,255,.9),0 0 0 2px rgba(17,19,24,.3)',
   },
   selected: {
-    content: 'rgba(17,19,24,.26)',
-    band: hatch(0.36, 0.32),
-    edge: `inset 0 0 0 1.5px ${INK}`,
-    halo: '0 0 0 1px #fff',
+    content: `rgba(${ACCENT},.32)`,
+    band: `rgba(${ACCENT},.16)`,
+    edge: `inset 0 0 0 2px rgb(${ACCENT})`,
+    halo: '0 0 0 1px #fff,0 0 0 2.5px rgba(17,19,24,.45)',
   },
 };
 
@@ -263,7 +274,7 @@ function measure(el: Element): Geometry | null {
 
 /**
  * One target's paint: a box over the element's border box that follows its corners (and
- * its clip-path), holding the hatched padding band, the content tint, and the edge on top.
+ * its clip-path), holding the padding band, the content tint, and the edge on top.
  */
 function highlight(kind: Kind) {
   const paint = PAINT[kind];
@@ -272,7 +283,7 @@ function highlight(kind: Kind) {
   root.style.cssText = `position:absolute;display:none;box-sizing:border-box;overflow:hidden;box-shadow:${paint.halo}`;
   const band = document.createElement('div');
   band.dataset.part = 'padding';
-  band.style.cssText = `position:absolute;inset:0;background-image:${paint.band}`;
+  band.style.cssText = `position:absolute;inset:0;background-color:${paint.band}`;
   const content = document.createElement('div');
   content.dataset.part = 'content';
   content.style.cssText = `position:absolute;background-color:${paint.content}`;
@@ -301,7 +312,7 @@ function highlight(kind: Kind) {
       });
       const hasBand = i.top + i.right + i.bottom + i.left > 0;
       band.style.display = hasBand ? 'block' : 'none';
-      // Even-odd: the border box minus the content box, so the hatch never lies under the tint.
+      // Even-odd: the border box minus the content box, so the two tints never stack.
       if (hasBand)
         band.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${i.left}px ${i.top}px, ${i.left}px ${i.top + h}px, ${i.left + w}px ${i.top + h}px, ${i.left + w}px ${i.top}px, ${i.left}px ${i.top}px)`;
       // The content box's corners are the border box's, pulled in by the band.
@@ -320,10 +331,6 @@ function highlight(kind: Kind) {
       });
     },
   };
-}
-
-function hatch(ink: number, white: number): string {
-  return `repeating-linear-gradient(135deg,rgba(17,19,24,${ink}) 0 1.5px,rgba(255,255,255,${white}) 1.5px 3px,transparent 3px 6px)`;
 }
 
 function radiusCss(radii: Radii): string {
