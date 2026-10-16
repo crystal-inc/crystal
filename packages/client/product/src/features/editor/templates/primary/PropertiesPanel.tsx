@@ -163,16 +163,18 @@ function SelectionInspector({
           <AlignDistributeSection
             ids={selection.nodeIds}
             action={
-              isMultiInstanceSelection ? (
-                <InstanceOptionsMenu
-                  targets={targets.map(({ target }) => target)}
-                />
-              ) : undefined
+              <div className='flex items-center gap-1'>
+                <OpenInBrowserButton selection={selection} />
+                {isMultiInstanceSelection && (
+                  <InstanceOptionsMenu
+                    targets={targets.map(({ target }) => target)}
+                  />
+                )}
+              </div>
             }
           />
         )}
       {singleTarget && <NodeNameInput selection={selection} />}
-      <OpenInBrowserButton selection={selection} />
       {showPathEdit && <PathEditSection />}
       {has('transform') && (
         <ReactProfilerBoundary id='inspector-transform'>
