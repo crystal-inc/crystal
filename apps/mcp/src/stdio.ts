@@ -6,15 +6,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createMcpServer, type DesignMcpRuntime } from './registerServer.js';
-import { ensureLocalRelay } from './ensureLocalRelay.js';
-import { localClientCredential } from './clientConfiguration.js';
-import {
-  readCatalog,
-  readLocalConfiguration,
-  writeCatalog,
-  writePrivateJson,
-} from './localConfiguration.js';
+import { acquireLocalRelay } from './localRelayConnection.js';
+import { readCatalog, writeCatalog } from './localConfiguration.js';
 import { parseHostResult } from '@repo/api-contracts/mcp-host/relay';
+import { createRelayFetch } from './relayAuthentication.js';
 
 async function openApplication(path: string): Promise<void> {
   if (path.endsWith('.app')) {
@@ -69,19 +64,11 @@ function run(paths) {
 }
 
 export async function startStdio(connectionPath: string): Promise<void> {
-  let config = await readLocalConfiguration(connectionPath);
   const directory = dirname(connectionPath);
-  const credential = await localClientCredential(directory);
   const saveCatalog = (
     catalog: Awaited<ReturnType<DesignMcpRuntime['describe']>>,
   ) => writeCatalog(directory, catalog);
-  let relay = await ensureLocalRelay(config, credential, saveCatalog);
-  async function saveRelayOrigin() {
-    if (config.origin === relay.origin) return;
-    await writePrivateJson(connectionPath, { ...config, origin: relay.origin });
-    config.origin = relay.origin;
-  }
-  await saveRelayOrigin();
+  let relay = await acquireLocalRelay(connectionPath, saveCatalog);
   const lifetime = new AbortController();
   // One live connection and one in-flight initialization belong to this stdio
   // session. They are released when stdin closes; no shared client state.
@@ -91,21 +78,21 @@ export async function startStdio(connectionPath: string): Promise<void> {
   let opening: Promise<NonNullable<typeof connected>> | undefined;
   let discovering: Promise<void> | undefined;
   async function discoverRelay() {
-    if (relay.owned) return saveRelayOrigin();
+    if (relay.owned) return;
     if (!discovering) {
       discovering = (async () => {
         // Another helper can move after this stdio process was initialized.
         // Authenticate current discovery before sending any bearer credential.
-        const latest = await readLocalConfiguration(connectionPath);
-        const next = await ensureLocalRelay(latest, credential, saveCatalog);
-        if (next.origin !== relay.origin) {
+        const next = await acquireLocalRelay(connectionPath, saveCatalog);
+        if (
+          next.origin !== relay.origin ||
+          next.credential !== relay.credential
+        ) {
           const current = connected;
           connected = undefined;
           await current?.client.close();
         }
         relay = next;
-        config = latest;
-        await saveRelayOrigin();
       })().finally(() => {
         discovering = undefined;
       });
@@ -134,7 +121,7 @@ export async function startStdio(connectionPath: string): Promise<void> {
       const transport = new StreamableHTTPClientTransport(
         new URL(relay.origin + '/mcp'),
         {
-          requestInit: { headers: { Authorization: 'Bearer ' + credential } },
+          fetch: createRelayFetch(relay.config, relay.credential, relay.origin),
         },
       );
       client.onclose = () => {
@@ -171,10 +158,10 @@ export async function startStdio(connectionPath: string): Promise<void> {
     while (Date.now() < deadline) {
       signal.throwIfAborted();
       if (!launched && Date.now() >= reconnectUntil) {
-        if (!config.applicationPath)
+        if (!relay.config.applicationPath)
           throw new Error('Open Crystal and a workspace, then retry.');
         launched = true;
-        await openApplication(config.applicationPath);
+        await openApplication(relay.config.applicationPath);
       }
       await delay(250, undefined, { signal });
       try {

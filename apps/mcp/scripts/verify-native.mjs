@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHmac } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -312,7 +312,15 @@ syncBuiltinESMExports();
   });
   client = new Client({ name: 'crystal-io-check', version: '1' });
   transport = new StreamableHTTPClientTransport(new URL(origin + '/mcp'), {
-    requestInit: { headers: { Authorization: 'Bearer ' + token } },
+    requestInit: {
+      headers: {
+        Authorization:
+          'Bearer ' +
+          createHmac('sha256', token)
+            .update('crystal-mcp-client\n' + challenge.relayId)
+            .digest('base64url'),
+      },
+    },
   });
   await client.connect(transport);
   assert.equal(client.getInstructions(), 'shared app instructions');
@@ -760,6 +768,88 @@ syncBuiltinESMExports();
   }
   await secondStdioClient.close();
   secondStdioClient = undefined;
+  const borrowedOwnerTransport = new StdioClientTransport({
+    command: process.execPath,
+    args: [
+      '--import',
+      openApplicationShim,
+      executable,
+      '--stdio',
+      '--connection',
+      join(home, 'app-data/connection.json'),
+    ],
+    env: { HOME: home, PATH: process.env.PATH },
+    stderr: 'pipe',
+  });
+  stdioClient = new Client({ name: 'borrowed-relay-owner', version: '1' });
+  await stdioClient.connect(borrowedOwnerTransport);
+  const borrowedOrigin = await start(['conflict', 'failed', 'not-installed'], {
+    port: undefined,
+  });
+  await stdioClient.close();
+  stdioClient = undefined;
+  restartBlocker = createServer((_request, response) =>
+    response.end('foreign app'),
+  );
+  restartBlocker.listen(Number(new URL(borrowedOrigin).port), '127.0.0.1');
+  await once(restartBlocker, 'listening');
+  // This is the same resolve message the still-running desktop helper receives
+  // when its editor loses a borrowed relay. No desktop/helper restart occurs.
+  const updates = createInterface({ input: child.stdout });
+  const resolved = Promise.race([
+    once(updates, 'line').then(([line]) => JSON.parse(line)),
+    new Promise((_, reject) => {
+      const timeout = setTimeout(
+        () => reject(new Error('Native relay rediscovery timed out')),
+        15_000,
+      );
+      timeout.unref();
+    }),
+  ]);
+  child.stdin.write(JSON.stringify({ action: 'resolve' }) + '\n');
+  const refreshed = await resolved;
+  updates.close();
+  assert.equal(
+    Number(new URL(refreshed.origin).port),
+    Number(new URL(borrowedOrigin).port) + 1,
+  );
+  assert.equal(
+    JSON.parse(await readFile(join(home, 'app-data/connection.json'), 'utf8'))
+      .origin,
+    refreshed.origin,
+  );
+  const freshClientTransport = new StdioClientTransport({
+    command: process.execPath,
+    args: [
+      '--import',
+      openApplicationShim,
+      executable,
+      '--stdio',
+      '--connection',
+      join(home, 'app-data/connection.json'),
+    ],
+    env: { HOME: home, PATH: process.env.PATH },
+    stderr: 'pipe',
+  });
+  stdioClient = new Client({ name: 'native-rediscovery-check', version: '1' });
+  await stdioClient.connect(freshClientTransport);
+  const rediscovered = await stdioClient.callTool(
+    { name: 'read', arguments: { nativeRediscovery: true } },
+    undefined,
+    { timeout: 15_000 },
+  );
+  assert.deepEqual(rediscovered.structuredContent.received, {
+    nativeRediscovery: true,
+  });
+  await stdioClient.close();
+  stdioClient = undefined;
+  const rediscoveredExit = once(child, 'exit');
+  child.stdin.end();
+  await rediscoveredExit;
+  restartBlocker.closeAllConnections();
+  await new Promise((resolve) => restartBlocker.close(resolve));
+  restartBlocker = undefined;
+  await assert.rejects(fetch(refreshed.origin + '/health'));
   await assert.rejects(
     start([], { apiOrigin: 'http://untrusted.example' }),
     /MCP exited 1/,

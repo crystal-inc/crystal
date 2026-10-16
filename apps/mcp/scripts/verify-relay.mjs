@@ -14,6 +14,22 @@ const config = (origin) => ({
 });
 const saveCatalog = async () => {};
 
+test('does not accept the reusable installation key as an MCP bearer', async (t) => {
+  const key = credential();
+  const owner = await startLocalServer({
+    port: 0,
+    apiOrigin: 'https://api.crystal.design',
+    hostOrigins: ['tauri://localhost'],
+    credential: key,
+  });
+  t.after(() => owner.close());
+  const response = await fetch(owner.origin + '/mcp', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + key },
+  });
+  assert.equal(response.status, 401);
+});
+
 async function foreignListener(t, respond) {
   const headers = [];
   const server = createServer((request, response) => {
@@ -101,41 +117,3 @@ for (const mismatch of ['credential', 'backend', 'editor origins']) {
     assert.equal(relay.owned, true);
   });
 }
-
-test('reuses the saved live relay even when the initial port is now free', async (t) => {
-  const key = credential();
-  const owner = await ensureLocalRelay(
-    config('http://127.0.0.1:0'),
-    key,
-    saveCatalog,
-  );
-  t.after(() => owner.close());
-  const reused = await ensureLocalRelay(
-    config('http://127.0.0.1:0'),
-    key,
-    saveCatalog,
-    owner.origin,
-  );
-  t.after(() => reused.close());
-  assert.equal(reused.origin, owner.origin);
-  assert.equal(reused.owned, false);
-});
-
-test('starts at the saved port when its previous owner has stopped', async (t) => {
-  const key = credential();
-  const previous = await ensureLocalRelay(
-    config('http://127.0.0.1:0'),
-    key,
-    saveCatalog,
-  );
-  await previous.close();
-  const relay = await ensureLocalRelay(
-    config('http://127.0.0.1:0'),
-    key,
-    saveCatalog,
-    previous.origin,
-  );
-  t.after(() => relay.close());
-  assert.equal(relay.origin, previous.origin);
-  assert.equal(relay.owned, true);
-});

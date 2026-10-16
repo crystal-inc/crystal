@@ -1,19 +1,14 @@
-import { createInterface } from 'node:readline';
+import { createInterface, type Interface } from 'node:readline';
 import { dirname, join, resolve } from 'node:path';
 import {
   isJsonObject,
   MCP_LOCAL_PORT,
 } from '@repo/api-contracts/mcp-host/relay';
-import {
-  configureLocalClients,
-  localClientCredential,
-} from './clientConfiguration.js';
+import { configureLocalClients } from './clientConfiguration.js';
 import { startLocalServer } from './localServer.js';
-import { ensureLocalRelay } from './ensureLocalRelay.js';
+import { acquireLocalRelay } from './localRelayConnection.js';
 import {
-  writePrivateJson,
   writeCatalog,
-  readLocalConfiguration,
   type LocalConfiguration,
   type ToolCatalog,
 } from './localConfiguration.js';
@@ -31,18 +26,19 @@ async function start() {
   let hostOrigins = (process.env.CRYSTAL_MCP_HOST_ORIGINS ?? '')
     .split(',')
     .filter(Boolean);
-  let credential = process.env.CRYSTAL_MCP_CLIENT_TOKEN;
+  const credential = process.env.CRYSTAL_MCP_CLIENT_TOKEN;
   let port = Number(process.env.CRYSTAL_MCP_PORT ?? MCP_LOCAL_PORT);
   let configuration: LocalConfiguration | undefined;
   let connectionPath: string | undefined;
-  let previousOrigin: string | undefined;
+  let nativeLines: Interface | undefined;
+  let useSavedOrigin = true;
   if (native) {
     const lines = createInterface({ input: process.stdin });
+    nativeLines = lines;
     const input: unknown = await new Promise<string>((resolve, reject) => {
       lines.once('line', resolve);
       lines.once('close', () => reject(new Error('MCP_STARTUP_INPUT_MISSING')));
     }).then((line) => JSON.parse(line));
-    lines.close();
     if (
       !isJsonObject(input) ||
       typeof input.apiOrigin !== 'string' ||
@@ -72,17 +68,9 @@ async function start() {
         throw new Error('MCP_WEB_ORIGIN_INVALID');
       hostOrigins.push(web.origin);
     }
-    credential = await localClientCredential(input.dataDirectory);
     port = typeof input.port === 'number' ? input.port : MCP_LOCAL_PORT;
     connectionPath = join(input.dataDirectory, 'connection.json');
-    if (input.port === undefined) {
-      // This is a discovery hint, not authority; ensureLocalRelay authenticates
-      // the live relay and checks its backend and allowed editor origins.
-      const previous = await readLocalConfiguration(connectionPath).catch(
-        () => undefined,
-      );
-      previousOrigin = previous?.origin;
-    }
+    useSavedOrigin = input.port === undefined;
     configuration = {
       apiOrigin,
       hostOrigins,
@@ -96,13 +84,12 @@ async function start() {
     throw new Error('MCP_PORT_INVALID');
   const saveCatalog = (catalog: ToolCatalog) =>
     writeCatalog(dirname(connectionPath!), catalog);
+  let localRelay: Awaited<ReturnType<typeof acquireLocalRelay>> | undefined;
   const server = configuration
-    ? await ensureLocalRelay(
+    ? (localRelay = await acquireLocalRelay(connectionPath!, saveCatalog, {
         configuration,
-        credential!,
-        saveCatalog,
-        previousOrigin,
-      )
+        useSavedOrigin,
+      }))
     : await startLocalServer({
         apiOrigin,
         hostOrigins,
@@ -115,7 +102,7 @@ async function start() {
   const close = () => {
     if (closing) return;
     closing = true;
-    void server.close().then(
+    void (localRelay ?? server).close().then(
       () => process.exit(0),
       () => process.exit(1),
     );
@@ -125,10 +112,6 @@ async function start() {
   if (native) {
     process.stdin.once('end', close);
     process.stdin.resume();
-    await writePrivateJson(connectionPath!, {
-      ...configuration,
-      origin: server.origin,
-    });
     const clients = await configureLocalClients(
       resolve(process.argv[1]!),
       connectionPath!,
@@ -136,6 +119,28 @@ async function start() {
     process.stdout.write(
       JSON.stringify({ origin: server.origin, clients }) + '\n',
     );
+    // The desktop asks again after losing its host connection. Its helper may
+    // still be alive while a borrowed stdio-owned relay has exited or moved.
+    let refreshing = Promise.resolve();
+    nativeLines!.on('line', (line) => {
+      refreshing = refreshing
+        .then(async () => {
+          if (closing) return;
+          const request: unknown = JSON.parse(line);
+          if (!isJsonObject(request) || request.action !== 'resolve')
+            throw new Error('MCP_PROCESS_INPUT_INVALID');
+          if (!localRelay!.owned) {
+            localRelay = await acquireLocalRelay(connectionPath!, saveCatalog, {
+              configuration: configuration!,
+              useSavedOrigin: true,
+            });
+          }
+          process.stdout.write(
+            JSON.stringify({ origin: localRelay!.origin, clients }) + '\n',
+          );
+        })
+        .catch(close);
+    });
   } else process.stdout.write(`Crystal MCP ready at ${server.origin}/mcp\n`);
 }
 
