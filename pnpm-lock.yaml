@@ -529,6 +529,9 @@ importers:
       '@repo/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@repo/web-capture':
+        specifier: workspace:*
+        version: link:../../packages/web-capture
       '@repo/workspace':
         specifier: workspace:*
         version: link:../../packages/workspace
