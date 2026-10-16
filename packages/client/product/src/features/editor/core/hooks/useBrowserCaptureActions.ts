@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
 import type {
@@ -7,6 +8,11 @@ import type {
   BrowserSession,
 } from '@/platform/BrowserHost';
 import { captureFromBrowser } from '@/features/editor/core/browser/captureFromBrowser';
+import {
+  createBrowserCaptureSource,
+  type BrowserCaptureSource,
+  type BrowserPaneView,
+} from '@/features/editor/core/browser/browserCaptureSource';
 import { browserCaptureTarget } from '@/features/editor/core/browser/browserCaptureTarget';
 import { insertCapturedLayers } from '@/features/editor/core/operations/insertCapturedLayers';
 import { copyCapturedLayers } from '@/features/editor/core/clipboard/importedClipboardSnapshot';
@@ -32,20 +38,44 @@ export type BrowserPaneViewport = {
  * which is captured at the pane's size so it lays out as the user saw it. One
  * capture runs at a time; every outcome, including an unexpected rejection,
  * ends in a toast.
+ *
+ * While the tab is mounted, captures are started ahead of the click
+ * (`createBrowserCaptureSource`): the loaded page for Insert page, and a
+ * prepared load for the picker's elements. A click then waits only for the
+ * part not done yet, under the same busy state; background work reports
+ * nothing of its own. `subscribeView` hands it the pane as the surface measures it.
  */
 export function useBrowserCaptureActions(
-  host: Pick<BrowserHost, 'capturePage'>,
+  host: Pick<
+    BrowserHost,
+    'capturePage' | 'prepareCapture' | 'maxCaptureSessions'
+  >,
   session: BrowserSession,
   editor: ReturnType<typeof useEditorSpace>,
   readPane: () => BrowserPaneViewport,
+  /** Hears the pane as the browser surface measures it, from the current view on. */
+  subscribeView?: (listener: (view: BrowserPaneView) => void) => () => void,
 ) {
   const [busy, setBusy] = useState<BrowserCaptureBusy>(null);
   // The state value lags a re-render; the ref guards a second click in the same tick.
   const running = useRef(false);
+  const source = useRef<BrowserCaptureSource | null>(null);
+  useMountEffect(() => {
+    const created = createBrowserCaptureSource(host, session);
+    source.current = created;
+    const unsubscribe = created
+      ? subscribeView?.((view) => created.setView(view))
+      : undefined;
+    return () => {
+      unsubscribe?.();
+      created?.dispose();
+      if (source.current === created) source.current = null;
+    };
+  });
 
   const capture = async (target: CaptureTarget) => {
     const out = await captureFromBrowser(
-      host,
+      source.current ?? host,
       session.getSnapshot(),
       target,
       readPane(),

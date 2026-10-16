@@ -35,9 +35,13 @@ export type BrowserCaptureError =
   | 'root-not-found'
   | 'limit'
   | 'unavailable'
-  | 'busy';
+  | 'busy'
+  /** The caller's `signal` ended the capture. */
+  | 'cancelled'
+  /** A prepared page is no longer open (closed, or its session expired); load it afresh. */
+  | 'expired';
 
-type BrowserCaptureFailure = {
+export type BrowserCaptureFailure = {
   readonly ok: false;
   readonly error: BrowserCaptureError;
   /** User-facing explanation of the failure. */
@@ -60,6 +64,37 @@ export interface BrowserCaptureRequest {
    * tag means the page changed shape since the pick, and is refused rather than captured.
    */
   readonly rootTag?: string;
+  /** Ends the capture early; it then resolves `cancelled` and its hidden page is closed. */
+  readonly signal?: AbortSignal;
+}
+
+/** A fresh, hidden load of `url`, to be prepared once and captured element by element. */
+export interface BrowserPrepareRequest {
+  readonly url: string;
+  /** The viewport the page is loaded at, in CSS px. */
+  readonly viewport: BrowserCaptureRequest['viewport'];
+  /** Ends the preparation early; it then resolves `cancelled` and its hidden page is closed. */
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * A hidden load of a page, prepared once (fonts, images, lazy content, settled animations), from
+ * which elements are captured as often as asked. It holds one of the host's capture sessions
+ * until `close`, kept open meanwhile; each element is what a fresh element capture of the same
+ * load would answer.
+ */
+export interface PreparedBrowserCapture {
+  /**
+   * One element of the prepared page, found as a fresh capture finds it (`rootPath`, `rootTag`).
+   * Never rejects; `expired` once the prepared page is gone, after which every call says so.
+   * Calls run one at a time.
+   */
+  captureRoot(
+    root: { readonly path: string; readonly tag?: string },
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<BrowserCaptureResult>;
+  /** Releases the hidden page and its session. Idempotent. */
+  close(): Promise<void>;
 }
 
 export type BrowserCaptureResult =
@@ -141,6 +176,21 @@ export interface BrowserHost {
    * already running as many captures as it allows.
    */
   capturePage?(request: BrowserCaptureRequest): Promise<BrowserCaptureResult>;
+  /**
+   * Opens and prepares a fresh, hidden load of a page for element captures. Present with
+   * `capturePage`, where the host can keep a prepared page. Never rejects.
+   */
+  prepareCapture?(
+    request: BrowserPrepareRequest,
+  ): Promise<
+    | { readonly ok: true; readonly prepared: PreparedBrowserCapture }
+    | BrowserCaptureFailure
+  >;
+  /**
+   * How many hidden capture sessions — page captures and prepared pages together — the host
+   * runs at once; one more answers `busy`. Absent: the host makes no promise beyond one.
+   */
+  readonly maxCaptureSessions?: number;
 }
 
 /** The shared address policy; native also independently enforces its trust boundary. */
