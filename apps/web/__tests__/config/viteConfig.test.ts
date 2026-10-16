@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { resolveConfig } from 'vite';
 import webViteConfig from '../../vite.config';
+import { DEV_CLIENT_CATALOG_ENV } from '../../../../scripts/dev-stack.ts';
 
 describe('web Vite runtime dependency boundary', () => {
   it.each(['vite.config.ts', 'vitest.config.ts'])(
@@ -56,5 +58,42 @@ describe('web Vite runtime dependency boundary', () => {
       port: 5173,
       strictPort: true,
     });
+  });
+
+  it('reads the server catalog when dev serving, below explicit env', async () => {
+    const keys = Object.keys(DEV_CLIENT_CATALOG_ENV);
+    const saved = new Map(keys.map((key) => [key, process.env[key]]));
+    const configFile = resolve(__dirname, '../../vite.config.ts');
+    const root = resolve(__dirname, '../..');
+    try {
+      for (const key of keys) delete process.env[key];
+      const dev = await resolveConfig(
+        { configFile, root },
+        'serve',
+        'development',
+      );
+      expect(dev.env).toMatchObject(DEV_CLIENT_CATALOG_ENV);
+
+      for (const key of keys) delete process.env[key];
+      const build = await resolveConfig(
+        { configFile, root },
+        'build',
+        'production',
+      );
+      for (const key of keys) expect(build.env[key]).toBeUndefined();
+
+      for (const key of keys) process.env[key] = 'false';
+      const explicit = await resolveConfig(
+        { configFile, root },
+        'serve',
+        'development',
+      );
+      for (const key of keys) expect(explicit.env[key]).toBe('false');
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });
