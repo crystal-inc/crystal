@@ -2482,7 +2482,7 @@ it('Drafts imports a file as a personal draft and other personal collections off
   };
   f.handlers.set('catalog/workspaces/create', () => metadata);
   f.handlers.set('catalog/workspaces/get', () => metadata);
-  const toolbar = await screen.findByRole('region', {
+  const collection = await screen.findByRole('region', {
     name: 'Drafts file collection',
   });
   for (const name of [
@@ -2491,7 +2491,7 @@ it('Drafts imports a file as a personal draft and other personal collections off
     'Import .crystal',
     'Import from web',
   ])
-    expect(within(toolbar).getByRole('button', { name })).toBeTruthy();
+    expect(within(collection).getByRole('button', { name })).toBeTruthy();
   const file = new NodeFile(
     [new Uint8Array(await seededBundleBytes())],
     'Imported.crystal',

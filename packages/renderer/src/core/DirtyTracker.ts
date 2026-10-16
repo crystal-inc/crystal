@@ -395,6 +395,22 @@ export class DirtyTracker {
     );
   }
 
+  markNodeComponents(
+    id: string,
+    components: readonly (keyof NodeComponents)[],
+  ): void {
+    this._nodes.add(id);
+    if (this._fullUpdateNodes.has(id)) return;
+    let touched = this._nodeTouches.get(id);
+    if (!touched) {
+      touched = new Set<keyof NodeComponents>();
+      this._nodeTouches.set(id, touched);
+    }
+    for (const key of components) touched.add(key);
+    if (components.includes('transform'))
+      this._transformPositionOnly.set(id, false);
+  }
+
   markNode(id: string): void {
     this._nodes.add(id);
     this._fullUpdateNodes.add(id);
