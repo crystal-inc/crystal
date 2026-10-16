@@ -262,7 +262,11 @@ export { LodSystem } from './systems/LodSystem';
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
 export { CreationHandler } from './interactions/handlers/CreationHandler';
 export { ClipboardHandler } from './interactions/handlers/ClipboardHandler';
-export { setInternalClipboard } from './shortcuts/actions';
+export {
+  publishInternalClipboard,
+  setInternalClipboard,
+  type InternalClipboardItem,
+} from './shortcuts/actions';
 export { SelectionHandler } from './interactions/handlers/SelectionHandler';
 export { KeyboardHandler } from './shortcuts/KeyboardHandler';
 export {

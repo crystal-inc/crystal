@@ -1,8 +1,15 @@
 export {
   normalizeBrowserUrl,
+  type BrowserCaptureError,
+  type BrowserCaptureFailure,
+  type BrowserCaptureRequest,
+  type BrowserCaptureResult,
+  type BrowserPrepareRequest,
   type BrowserHost,
   type BrowserHtmlDocument,
+  type BrowserPickerAction,
   type BrowserSession,
+  type PreparedBrowserCapture,
   type BrowserState,
   type BrowserViewRect,
 } from './BrowserHost';

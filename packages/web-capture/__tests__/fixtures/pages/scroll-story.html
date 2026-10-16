@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      /* Optically sized: 12 and 14 px clamp to one pinned opsz, 48 and 64 to another. */
+      @font-face {
+        font-family: 'Story';
+        src: url('/fonts/InterVariable.ttf') format('truetype');
+        font-weight: 100 900;
+      }
+      body { margin: 0; font-family: 'Story', sans-serif; font-optical-sizing: auto; }
+      canvas { display: block; }
+      .hero, .after { height: 600px; }
+      /* A pinned story: its scene sticks to the top for two more screens of scrolling. */
+      .story { height: 1800px; }
+      .scene { position: sticky; top: 0; height: 600px; width: 100%; }
+    </style>
+  </head>
+  <body>
+    <section class="hero">
+      <h1 style="font-size: 64px; margin: 0">Story</h1>
+      <p style="font-size: 12px">Small print</p>
+      <canvas id="top" width="200" height="100"></canvas>
+    </section>
+    <section class="story">
+      <div class="scene">
+        <h2 style="font-size: 48px; margin: 0">Scene</h2>
+        <p style="font-size: 20px">Twenty</p>
+        <canvas id="scene" width="200" height="100"></canvas>
+      </div>
+    </section>
+    <section class="after">
+      <p style="font-size: 14px; font-weight: 600">After the story</p>
+      <canvas id="bottom" width="200" height="100"></canvas>
+    </section>
+    <script>
+      for (const [id, color] of [['top', '#e33'], ['scene', '#3a3'], ['bottom', '#33e']]) {
+        const context = document.getElementById(id).getContext('2d');
+        context.fillStyle = color;
+        context.fillRect(0, 0, 200, 100);
+      }
+    </script>
+  </body>
+</html>

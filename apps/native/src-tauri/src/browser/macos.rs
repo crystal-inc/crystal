@@ -1,5 +1,9 @@
-//! Main-thread-owned WKWebView guests. No IPC, app schemes, or injected scripts.
-use super::{BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState};
+//! Main-thread-owned WKWebView guests. No IPC or app schemes; the only injected
+//! script is the picker bridge, confined to its own content world (`capture.rs`).
+use super::capture::{self, CaptureHandler, Reply};
+use super::{
+    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement, PickerAction,
+};
 use objc2::{
     define_class, msg_send,
     rc::Retained,
@@ -7,16 +11,16 @@ use objc2::{
     sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSEvent, NSEventModifierFlags, NSMenu, NSView, NSWindowDidBecomeKeyNotification,
+    NSEvent, NSEventModifierFlags, NSMenu, NSPasteboard, NSView, NSWindowDidBecomeKeyNotification,
     NSWindowDidResignKeyNotification, NSWindowDidUpdateNotification,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_quartz_core::CACornerMask;
 use objc2_foundation::{
-    NSDictionary, NSError, NSKeyValueObservingOptions, NSNotification, NSNotificationCenter,
-    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString, NSURLRequest, NSURL,
-    NSUUID,
+    NSDictionary, NSError, NSKeyValueObservingOptions, NSNotification,
+    NSNotificationCenter, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString,
+    NSURLRequest, NSURL, NSUUID,
 };
+use objc2_quartz_core::CACornerMask;
 use objc2_web_kit::*;
 use sha2::{Digest, Sha256};
 use std::{
@@ -45,6 +49,15 @@ struct DelegateState {
     last: RefCell<Option<BrowserState>>,
     denied_origins: Vec<url::Origin>,
     closed: Cell<bool>,
+    /// Bumped on every committed main-frame navigation; see `BrowserState`.
+    document_id: Cell<u64>,
+    /// Reported by the capture world; a new document starts not picking.
+    picking: Cell<bool>,
+    /// The editor is still working on a capture of this document: pill
+    /// actions are refused (and Copy leaves the pasteboard alone) until it ends.
+    picker_busy: Cell<bool>,
+    /// Retained here so it lives exactly as long as this guest.
+    handler: RefCell<Option<Retained<CaptureHandler>>>,
 }
 
 define_class!(
@@ -110,6 +123,18 @@ define_class!(
         fn became_response_download(&self, _view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) { self.deny("Downloads are unavailable in this browser."); unsafe { download.cancel(None); } }
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { *self.ivars().error.borrow_mut() = None; *self.ivars().error_url.borrow_mut() = None; *self.ivars().notice.borrow_mut() = None; self.emit(); }
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn committed(&self, view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            let ivars = self.ivars();
+            ivars.document_id.set(ivars.document_id.get() + 1);
+            ivars.picking.set(false);
+            ivars.picker_busy.set(false);
+            // A fresh document has no bridge yet, but one restored from the page
+            // cache still runs whatever picker it was left with: stop it so the
+            // document agrees with the state reported for it.
+            evaluate_in_capture_world(view, SET_PICKING_OFF, self.mtm());
+            self.emit();
+        }
         #[unsafe(method(webView:didFinishNavigation:))]
         fn finished(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { self.emit(); }
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -195,12 +220,60 @@ impl BrowserDelegate {
                 notice: self.ivars().notice.borrow().clone(),
                 focused: is_focused(view),
                 profile_persistent: self.ivars().persistent,
+                document_id: self.ivars().document_id.get(),
+                picking: self.ivars().picking.get(),
             }
         };
         if self.ivars().last.borrow().as_ref() != Some(&state) {
             *self.ivars().last.borrow_mut() = Some(state.clone());
             let _ = self.ivars().channel.send(BrowserEvent::State { state });
         }
+    }
+    /// A message from the picker's content world. Every message is
+    /// fire-and-forget and answered with null at once.
+    fn on_picker_message(&self, message: &WKScriptMessage, reply: &Reply) {
+        let ivars = self.ivars();
+        let body = unsafe { message.body() };
+        let body = capture::body_to_json(&body);
+        let body = body.as_ref().filter(|_| !ivars.closed.get());
+        match body.and_then(|body| body["type"].as_str()) {
+            Some("picking") => {
+                if let Some(on) = body.and_then(|body| body["on"].as_bool()) {
+                    ivars.picking.set(on);
+                    self.emit();
+                }
+            }
+            Some("selection") => {
+                let selection = body.and_then(|body| {
+                    serde_json::from_value::<Option<PickedElement>>(body["selection"].clone()).ok()
+                });
+                if let Some(selection) = selection {
+                    let _ = ivars.channel.send(BrowserEvent::Selection {
+                        document_id: ivars.document_id.get(),
+                        selection,
+                    });
+                }
+            }
+            Some("action") => {
+                let busy = ivars.picker_busy.get();
+                if let Some(action) =
+                    body.and_then(|body| capture::admitted_picker_action(body, busy))
+                {
+                    if action == PickerAction::Copy {
+                        // The press happened in the guest, so the editor document
+                        // has no user activation to clear the clipboard with; an
+                        // older external copy must not shadow the canvas paste.
+                        clear_system_pasteboard();
+                    }
+                    let _ = ivars.channel.send(BrowserEvent::Action {
+                        document_id: ivars.document_id.get(),
+                        action,
+                    });
+                }
+            }
+            _ => {}
+        }
+        capture::reply_null(reply);
     }
     fn deny(&self, notice: &str) {
         *self.ivars().notice.borrow_mut() = Some(notice.into());
@@ -235,7 +308,7 @@ fn is_focused(view: &WKWebView) -> bool {
         .and_then(|responder| responder.downcast::<NSView>().ok())
         .is_some_and(|responder| responder.isDescendantOf(view))
 }
-fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
+pub(super) fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
     let full_scheme = value
         .get(..7)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
@@ -253,6 +326,28 @@ fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
             && !denied.contains(&url.origin())
     })
 }
+/// A ⌘ key equivalent the guest answers itself while it holds keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GuestShortcut {
+    FocusAddress,
+    Reload,
+    Back,
+    Forward,
+    TogglePicking,
+}
+/// Maps the key a ⌘ press produced (`charactersIgnoringModifiers`, which keeps
+/// Shift's case) to the guest's own shortcut. ⇧⌘C toggles the element picker,
+/// the same binding the editor uses while it holds focus.
+fn guest_shortcut(key: &str, shift: bool) -> Option<GuestShortcut> {
+    match key.to_ascii_lowercase().as_str() {
+        "l" => Some(GuestShortcut::FocusAddress),
+        "r" => Some(GuestShortcut::Reload),
+        "[" => Some(GuestShortcut::Back),
+        "]" => Some(GuestShortcut::Forward),
+        "c" if shift => Some(GuestShortcut::TogglePicking),
+        _ => None,
+    }
+}
 // Native shortcuts stay with the actual first-responder surface. No guest JS
 // bridge is needed to focus the address control in the trusted document.
 define_class!(
@@ -268,13 +363,24 @@ define_class!(
             let flags = event.modifierFlags();
             if is_focused(self) && flags.contains(NSEventModifierFlags::Command) && !flags.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option) {
                 let key = event.charactersIgnoringModifiers().map(|key| key.to_string()).unwrap_or_default();
-                unsafe { match key.to_ascii_lowercase().as_str() {
-                    "l" => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_address(); } return objc2::runtime::Bool::YES; },
-                    "r" => { if let Some(delegate) = self.ivars().get().as_ref() { reload_view(self, delegate); } return objc2::runtime::Bool::YES; },
-                    "[" => { self.goBack(); return objc2::runtime::Bool::YES; },
-                    "]" => { self.goForward(); return objc2::runtime::Bool::YES; },
-                    _ => (),
-                } }
+                if let Some(shortcut) = guest_shortcut(&key, flags.contains(NSEventModifierFlags::Shift)) {
+                    unsafe { match shortcut {
+                        GuestShortcut::FocusAddress => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_address(); } },
+                        GuestShortcut::Reload => { if let Some(delegate) = self.ivars().get().as_ref() { reload_view(self, delegate); } },
+                        GuestShortcut::Back => { self.goBack(); },
+                        GuestShortcut::Forward => { self.goForward(); },
+                        // The page holds keyboard focus after a pick, so the
+                        // editor's own shortcut never sees this key: toggle the
+                        // picker here, from the state the capture world reported.
+                        GuestShortcut::TogglePicking => {
+                            if let Some(delegate) = self.ivars().get().as_ref() {
+                                let script = if delegate.ivars().picking.get() { SET_PICKING_OFF } else { SET_PICKING_ON };
+                                evaluate_in_capture_world(self, script, self.mtm());
+                            }
+                        },
+                    } }
+                    return objc2::runtime::Bool::YES;
+                }
             }
             unsafe { msg_send![super(self), performKeyEquivalent: event] }
         }
@@ -291,11 +397,14 @@ struct Guest {
 }
 impl Drop for Guest {
     fn drop(&mut self) {
-        let _mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
+        let mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
         self.view.ivars().set(std::ptr::null());
         self.delegate.ivars().closed.set(true);
         self.delegate.ivars().view.set(std::ptr::null());
         self.delegate.ivars().main_view.set(std::ptr::null());
+        if let Some(handler) = self.delegate.ivars().handler.borrow_mut().take() {
+            handler.detach();
+        }
         if is_focused(&self.view) {
             if let Some(window) = self.view.window() {
                 window.makeFirstResponder(Some(&self.main_view));
@@ -307,6 +416,7 @@ impl Drop for Guest {
                     .removeObserver_forKeyPath(&self.delegate, &NSString::from_str(key));
             }
             NSNotificationCenter::defaultCenter().removeObserver(&self.delegate);
+            capture::uninstall(mtm, &self.view.configuration().userContentController());
             self.view.setNavigationDelegate(None);
             self.view.setUIDelegate(None);
             self.view.stopLoading();
@@ -327,6 +437,33 @@ fn profile(identifier: &str) -> Retained<WKWebsiteDataStore> {
         }).clone()
     })
 }
+/// Origins no guest may navigate to: the trusted document's own dev server.
+pub(super) fn denied_origins(app: &tauri::AppHandle) -> Vec<url::Origin> {
+    app.config()
+        .build
+        .dev_url
+        .as_ref()
+        .map(|url| url.origin())
+        .into_iter()
+        .collect()
+}
+/// A configuration on the shared guest profile, as every guest web view
+/// starts — the visible browser and the hidden capture sessions alike, so a
+/// page answers both the same way and both carry the same login.
+pub(super) fn guest_configuration(
+    identifier: &str,
+    mtm: MainThreadMarker,
+) -> Retained<WKWebViewConfiguration> {
+    let config = unsafe { WKWebViewConfiguration::new(mtm) };
+    unsafe {
+        config.setWebsiteDataStore(&profile(identifier));
+        // WK's macOS UA omits Safari, so sites can serve a legacy, fixed-width
+        // layout. Preserve the system WebKit UA and append its frozen Safari
+        // compatibility token; keep it stable across resize to retain page state.
+        config.setApplicationNameForUserAgent(Some(&NSString::from_str("Safari/605.1.15")));
+    }
+    config
+}
 pub fn create(
     app: &tauri::AppHandle,
     id: String,
@@ -343,14 +480,10 @@ pub fn create(
     // The trusted runtime retains main. Clone a strong reference on its main thread.
     let main_view =
         unsafe { Retained::retain(main as *mut WKWebView) }.ok_or("Main webview is unavailable")?;
-    let mut denied_origins = Vec::new();
-    if let Some(url) = app.config().build.dev_url.as_ref() {
-        denied_origins.push(url.origin());
-    }
     create_on_view(
         main_view,
         &app.config().identifier,
-        denied_origins,
+        denied_origins(app),
         id.clone(),
         initial_url,
         channel,
@@ -387,15 +520,12 @@ pub(super) fn create_on_view(
             return Err("Enter a full HTTP or HTTPS web address".into());
         }
     }
-    let config = unsafe { WKWebViewConfiguration::new(mtm) };
-    let profile = profile(identifier);
-    unsafe {
-        config.setWebsiteDataStore(&profile);
-        // WK's macOS UA omits Safari, so sites can serve a legacy, fixed-width
-        // layout. Preserve the system WebKit UA and append its frozen Safari
-        // compatibility token; keep it stable across resize to retain page state.
-        config.setApplicationNameForUserAgent(Some(&NSString::from_str("Safari/605.1.15")));
-    }
+    let config = guest_configuration(identifier, mtm);
+    let profile = unsafe { config.websiteDataStore() };
+    // The web view copies its configuration at init, so the bridge goes in first.
+    let handler = CaptureHandler::new(mtm);
+    let controller = unsafe { config.userContentController() };
+    capture::install(mtm, &controller, &handler);
     let view = mtm
         .alloc::<BrowserView>()
         .set_ivars(Cell::new(std::ptr::null()));
@@ -416,8 +546,18 @@ pub(super) fn create_on_view(
         last: RefCell::new(None),
         denied_origins,
         closed: Cell::new(false),
+        document_id: Cell::new(0),
+        picking: Cell::new(false),
+        picker_busy: Cell::new(false),
+        handler: RefCell::new(None),
     });
     let delegate: Retained<BrowserDelegate> = unsafe { msg_send![super(delegate), init] };
+    let weak = objc2::rc::Weak::from_retained(&delegate);
+    handler.attach(move |message, reply| match weak.load() {
+        Some(delegate) => delegate.on_picker_message(message, reply),
+        None => capture::reply_null(reply),
+    });
+    *delegate.ivars().handler.borrow_mut() = Some(handler);
     view.ivars().set(Retained::as_ptr(&delegate));
     unsafe {
         view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -573,6 +713,68 @@ pub fn action(id: &str, action: &str) -> Result<(), String> {
         Ok(())
     })
 }
+/// Starts or stops the element picker in the guest's current document.
+pub(super) fn set_picking(id: &str, on: bool) -> Result<(), String> {
+    run_in_capture_world(
+        id,
+        if on {
+            SET_PICKING_ON
+        } else {
+            SET_PICKING_OFF
+        },
+    )
+}
+const SET_PICKING_ON: &str = "globalThis.__crystalWebCapture?.setPicking(true)";
+const SET_PICKING_OFF: &str = "globalThis.__crystalWebCapture?.setPicking(false)";
+/// Marks the editor busy with a capture of the guest's current document: the
+/// pill shows a spinner and refuses Insert/Copy, and native ignores any pill
+/// action that still arrives. Reset when a new document commits.
+pub(super) fn set_picker_busy(id: &str, busy: bool) -> Result<(), String> {
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        guest.delegate.ivars().picker_busy.set(busy);
+        Ok::<(), String>(())
+    })?;
+    run_in_capture_world(
+        id,
+        if busy {
+            SET_PICKER_BUSY_ON
+        } else {
+            SET_PICKER_BUSY_OFF
+        },
+    )
+}
+const SET_PICKER_BUSY_ON: &str = "globalThis.__crystalWebCapture?.setBusy(true)";
+const SET_PICKER_BUSY_OFF: &str = "globalThis.__crystalWebCapture?.setBusy(false)";
+/// Drops the picked element in the guest's current document.
+pub(super) fn clear_selection(id: &str) -> Result<(), String> {
+    run_in_capture_world(id, "globalThis.__crystalWebCapture?.clearSelection()")
+}
+/// Empties the macOS general pasteboard. Called on the main thread, from the
+/// picker message handler.
+fn clear_system_pasteboard() {
+    NSPasteboard::generalPasteboard().clearContents();
+}
+fn run_in_capture_world(id: &str, script: &str) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("Browser control requires the main thread")?;
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("Browser session is closed")?;
+        evaluate_in_capture_world(&guest.view, script, mtm);
+        Ok(())
+    })
+}
+fn evaluate_in_capture_world(view: &WKWebView, script: &str, mtm: MainThreadMarker) {
+    unsafe {
+        view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(script),
+            None,
+            &capture::world(mtm),
+            None,
+        );
+    }
+}
 pub fn shutdown() {
     SESSIONS.with(|sessions| sessions.borrow_mut().clear());
     PROFILE.with(|profile| {
@@ -619,4 +821,29 @@ pub(super) fn load_html(id: &str, document: BrowserHtmlDocument) -> Result<(), S
         guest.delegate.emit();
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{guest_shortcut, GuestShortcut};
+
+    #[test]
+    fn shift_command_c_toggles_picking_whatever_its_case() {
+        assert_eq!(guest_shortcut("C", true), Some(GuestShortcut::TogglePicking));
+        assert_eq!(guest_shortcut("c", true), Some(GuestShortcut::TogglePicking));
+    }
+
+    #[test]
+    fn command_c_without_shift_stays_copy() {
+        assert_eq!(guest_shortcut("c", false), None);
+    }
+
+    #[test]
+    fn navigation_shortcuts_are_unchanged() {
+        assert_eq!(guest_shortcut("l", false), Some(GuestShortcut::FocusAddress));
+        assert_eq!(guest_shortcut("r", false), Some(GuestShortcut::Reload));
+        assert_eq!(guest_shortcut("[", false), Some(GuestShortcut::Back));
+        assert_eq!(guest_shortcut("]", false), Some(GuestShortcut::Forward));
+        assert_eq!(guest_shortcut("x", true), None);
+    }
 }

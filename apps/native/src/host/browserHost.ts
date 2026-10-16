@@ -1,9 +1,36 @@
 import {
   normalizeBrowserUrl,
+  type BrowserCaptureFailure,
+  type BrowserCaptureRequest,
+  type BrowserCaptureResult,
+  type BrowserPickerAction,
   type BrowserHost,
+  type BrowserPrepareRequest,
   type BrowserState,
   type BrowserViewRect,
+  type PreparedBrowserCapture,
 } from '@repo/product/platform';
+import {
+  assertCapturePixelBudget,
+  CaptureLimitError,
+  CaptureRootNotFoundError,
+  CaptureTimeoutError,
+  capturePage,
+  DEFAULT_CAPTURE_LIMITS,
+  preparePageCapture,
+  type CaptureHost,
+  type CaptureResult,
+} from '@repo/web-capture';
+import {
+  fitPickedPath,
+  MAX_PICKED_PATH,
+  type PickedElement,
+} from '@repo/web-capture/bridge/protocol';
+import { createAppFontNormalizer } from './fontNormalizerHost';
+import {
+  CaptureTooLargeError,
+  createWebViewCaptureHost,
+} from '@repo/web-capture/hosts/webview';
 
 type NativeInvoke = (
   command: string,
@@ -15,7 +42,134 @@ function invalidEvent(): Error {
   return new Error('Invalid native browser event.');
 }
 
-function browserState(value: unknown): BrowserState {
+/** The state native reports; the adapter owns `selection` itself. */
+type BrowserWireState = Omit<BrowserState, 'selection'>;
+
+const MAX_PICKED_TEXT = 512;
+
+function documentId(value: unknown): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0)
+    throw invalidEvent();
+  return value as number;
+}
+
+/** The page writes these strings, so a long one is clipped, never fatal. */
+function pickedText(value: unknown): string {
+  if (typeof value !== 'string') throw invalidEvent();
+  return value.length > MAX_PICKED_TEXT
+    ? value.slice(0, MAX_PICKED_TEXT)
+    : value;
+}
+
+/**
+ * A structural path is a selector: clipped mid-part, `div:nth-of-type(3)` would become `div`
+ * and name another element, so a long one loses whole leading parts instead.
+ */
+function pickedPath(value: unknown): string {
+  if (typeof value !== 'string') throw invalidEvent();
+  return value.length > MAX_PICKED_PATH
+    ? fitPickedPath(value.split(' > '), MAX_PICKED_PATH)
+    : value;
+}
+
+function pickedElement(value: unknown): PickedElement | null {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object') throw invalidEvent();
+  const picked = value as Record<string, unknown>;
+  const rect = picked.rect as Record<string, unknown> | null | undefined;
+  if (!rect || typeof rect !== 'object') throw invalidEvent();
+  const { x, y, width, height } = rect;
+  if (
+    ![x, y, width, height].every(
+      (n) => typeof n === 'number' && Number.isFinite(n),
+    )
+  )
+    throw invalidEvent();
+  return {
+    name: pickedText(picked.name),
+    tag: pickedText(picked.tag),
+    path: pickedPath(picked.path),
+    rect: {
+      x: x as number,
+      y: y as number,
+      width: width as number,
+      height: height as number,
+    },
+  };
+}
+
+function pickerAction(value: unknown): BrowserPickerAction {
+  if (value !== 'insert' && value !== 'copy') throw invalidEvent();
+  return value;
+}
+
+const CAPTURE_MESSAGES = {
+  'capture-timeout': 'The page took too long to capture.',
+  'capture-too-large': 'This page is too large to capture.',
+  'capture-failed': 'This page could not be captured.',
+  'root-not-found': "This element isn't on a fresh load of the page.",
+  limit: 'This page exceeds the capture limits.',
+  unavailable: 'Page capture is not available.',
+  busy: 'Another capture is still running. Try again when it finishes.',
+  cancelled: 'The capture was cancelled.',
+  expired: 'The prepared page is no longer open.',
+} as const;
+
+function captureFailure(
+  error: keyof typeof CAPTURE_MESSAGES,
+): BrowserCaptureFailure {
+  return { ok: false, error, message: CAPTURE_MESSAGES[error] };
+}
+
+/** Hidden capture sessions native allows at once (`MAX_SESSIONS` in `capture_session.rs`). */
+const MAX_CAPTURE_SESSIONS = 2;
+
+/** Why native refused to open a capture session; anything unlisted is a failed capture. */
+const OPEN_FAILURES: Readonly<Record<string, keyof typeof CAPTURE_MESSAGES>> = {
+  'capture-session-limit': 'busy',
+  'capture-session-unsupported': 'unavailable',
+  'invalid-viewport': 'limit',
+  // The page did not finish loading within the session's load deadline.
+  'navigation-failed:timeout': 'capture-timeout',
+};
+
+function hasCause(error: unknown, type: abstract new (...args: never[]) => Error) {
+  for (let at = error, depth = 0; at && depth < 8; depth++) {
+    if (at instanceof type) return true;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** Native's answer for a call to a session that has closed (`capture_session.rs`). */
+const SESSION_CLOSED = 'capture-session-closed';
+
+function sessionClosed(error: unknown): boolean {
+  for (let at = error, depth = 0; at && depth < 8; depth++) {
+    if (at === SESSION_CLOSED || (at instanceof Error && at.message === SESSION_CLOSED))
+      return true;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** A `capturePage` rejection as the product's failure vocabulary. */
+function pageCaptureFailure(
+  error: unknown,
+  signal?: AbortSignal,
+): BrowserCaptureFailure {
+  if (signal?.aborted) return captureFailure('cancelled');
+  if (error instanceof CaptureRootNotFoundError)
+    return captureFailure('root-not-found');
+  if (error instanceof CaptureTimeoutError)
+    return captureFailure('capture-timeout');
+  if (error instanceof CaptureLimitError) return captureFailure('limit');
+  if (hasCause(error, CaptureTooLargeError))
+    return captureFailure('capture-too-large');
+  return captureFailure('capture-failed');
+}
+
+function browserState(value: unknown): BrowserWireState {
   if (!value || typeof value !== 'object') throw invalidEvent();
   const state = value as Record<string, unknown>;
   if (
@@ -31,7 +185,8 @@ function browserState(value: unknown): BrowserState {
     !(state.errorUrl === null || typeof state.errorUrl === 'string') ||
     !(state.notice === null || typeof state.notice === 'string') ||
     typeof state.focused !== 'boolean' ||
-    typeof state.profilePersistent !== 'boolean'
+    typeof state.profilePersistent !== 'boolean' ||
+    typeof state.picking !== 'boolean'
   )
     throw invalidEvent();
   return {
@@ -49,6 +204,8 @@ function browserState(value: unknown): BrowserState {
     notice: state.notice,
     focused: state.focused,
     profilePersistent: state.profilePersistent,
+    documentId: documentId(state.documentId),
+    picking: state.picking,
   };
 }
 
@@ -65,6 +222,24 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
   return rect;
 }
 
+export interface NativeBrowserHostOptions {
+  /** Font normalization for page captures; defaults to a Web Worker running the wasm. */
+  readonly normalizeFont?: CaptureHost['normalizeFont'];
+}
+
+/** The limits every browser capture runs under, for the pipeline and its host alike. */
+const CAPTURE_LIMITS = DEFAULT_CAPTURE_LIMITS;
+
+/**
+ * How often a prepared page is touched while it is held. Native closes a session after 60 s
+ * without a call (`SessionConfig::idle`); a prepared page lives as long as its owner keeps it.
+ */
+const PREPARED_KEEP_ALIVE_MS = 30_000;
+
+function capturedResult({ layerTree, warnings }: CaptureResult): BrowserCaptureResult {
+  return { ok: true, layerTree, warnings };
+}
+
 /** Browser IPC stays in the composition root; native owns the untrusted guest. */
 export function createNativeBrowserHost(
   invoke: NativeInvoke,
@@ -72,10 +247,211 @@ export function createNativeBrowserHost(
   openExternal: (url: string) => Promise<void> = async () => {
     throw new Error('System browser unavailable.');
   },
+  options: NativeBrowserHostOptions = {},
 ): BrowserHost {
+  const normalizeFont = options.normalizeFont ?? createAppFontNormalizer();
+  let activeCaptures = 0;
+  const captureHost = (sessionId: string) =>
+    createWebViewCaptureHost(invoke, sessionId, normalizeFont, {
+      limits: CAPTURE_LIMITS,
+    });
+  /**
+   * One hidden capture session on `url`, holding one of the host's slots until `release`
+   * (which closes it). Answers a failure, holding nothing, when it cannot open one.
+   */
+  const openSession = async (
+    requestUrl: string,
+    requestViewport: BrowserCaptureRequest['viewport'],
+    signal: AbortSignal | undefined,
+  ): Promise<
+    | {
+        ok: true;
+        sessionId: string;
+        viewport: { width: number; height: number; pixelRatio: number };
+        release: () => Promise<void>;
+      }
+    | BrowserCaptureFailure
+  > => {
+    let url: string;
+    const viewport = {
+      width: Math.round(requestViewport.width),
+      height: Math.round(requestViewport.height),
+      pixelRatio: requestViewport.pixelRatio,
+    };
+    try {
+      url = normalizeBrowserUrl(requestUrl);
+      assertCapturePixelBudget(
+        viewport.width,
+        viewport.height,
+        viewport.pixelRatio,
+        CAPTURE_LIMITS,
+      );
+    } catch (error) {
+      return error instanceof CaptureLimitError
+        ? captureFailure('limit')
+        : captureFailure('capture-failed');
+    }
+    if (signal?.aborted) return captureFailure('cancelled');
+    if (activeCaptures >= MAX_CAPTURE_SESSIONS) return captureFailure('busy');
+    activeCaptures++;
+    let released = false;
+    const free = () => {
+      if (released) return;
+      released = true;
+      activeCaptures--;
+    };
+    let sessionId: unknown;
+    try {
+      sessionId = await invoke('capture_session_open', { url, ...viewport });
+    } catch (cause) {
+      free();
+      return captureFailure(
+        (typeof cause === 'string' && OPEN_FAILURES[cause]) || 'capture-failed',
+      );
+    }
+    const close = async () => {
+      // Idempotent natively; a failed close leaves the session to its idle timeout.
+      await invoke('capture_session_close', { sessionId }).catch(() => undefined);
+      free();
+    };
+    if (typeof sessionId !== 'string') {
+      free();
+      return captureFailure('capture-failed');
+    }
+    // A load cannot be stopped natively once it began; a capture cancelled meanwhile closes it.
+    if (signal?.aborted) {
+      await close();
+      return captureFailure('cancelled');
+    }
+    return { ok: true, sessionId, viewport, release: close };
+  };
   return {
     async openExternal(url) {
       await openExternal(normalizeBrowserUrl(url));
+    },
+    maxCaptureSessions: MAX_CAPTURE_SESSIONS,
+    // A fresh hidden load of the page, never the visible session: the user's scroll, state and
+    // open overlays stay out of the capture, and the guest is never restyled under them.
+    async capturePage(request: BrowserCaptureRequest) {
+      const { signal } = request;
+      const opened = await openSession(request.url, request.viewport, signal);
+      if (!opened.ok) return opened;
+      const { sessionId, viewport, release } = opened;
+      try {
+        return capturedResult(
+          await capturePage(captureHost(sessionId), {
+            viewport: { ...viewport, fullHeight: true },
+            limits: CAPTURE_LIMITS,
+            ...(signal ? { signal } : {}),
+            ...(request.rootPath
+              ? {
+                  root: {
+                    path: request.rootPath,
+                    ...(request.rootTag !== undefined
+                      ? { tag: request.rootTag }
+                      : {}),
+                  },
+                }
+              : {}),
+          }),
+        );
+      } catch (error) {
+        return pageCaptureFailure(error, signal);
+      } finally {
+        await release();
+      }
+    },
+    // The same fresh hidden load, prepared once and kept for element after element.
+    async prepareCapture(request: BrowserPrepareRequest) {
+      const { signal } = request;
+      const opened = await openSession(request.url, request.viewport, signal);
+      if (!opened.ok) return opened;
+      const { sessionId, viewport, release } = opened;
+      let page: Awaited<ReturnType<typeof preparePageCapture>>;
+      try {
+        page = await preparePageCapture(captureHost(sessionId), {
+          viewport: { ...viewport, fullHeight: true },
+          limits: CAPTURE_LIMITS,
+          ...(signal ? { signal } : {}),
+        });
+      } catch (error) {
+        await release();
+        return pageCaptureFailure(error, signal);
+      }
+      // Cancelled as preparation finished: nobody holds the page, so it is let go.
+      if (signal?.aborted) {
+        await release();
+        return captureFailure('cancelled');
+      }
+      /** The owner closed the page, or it is gone. */
+      let closed = false;
+      /** The page went away on its own: its session closed, or stopped answering. */
+      let gone = false;
+      // Calls run one at a time — the owner's element captures and the keep-alive alike — so a
+      // keep-alive never lands in the middle of a capture's sequence of page calls.
+      let calls: Promise<unknown> = Promise.resolve();
+      const serially = <T>(work: () => Promise<T>): Promise<T> => {
+        const run = calls.then(work);
+        calls = run.catch(() => undefined);
+        return run;
+      };
+      const close = async () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(keepAlive);
+        await release();
+      };
+      const expire = async () => {
+        if (!closed) gone = true;
+        await close();
+      };
+      // Held pages stay open: native would close an idle session after 60 s. A keep-alive that
+      // fails means the page can no longer be captured from — its session closed, its web
+      // process ended, or it stopped answering — so the page is let go, and every later call
+      // answers `expired`.
+      const keepAlive = setInterval(() => {
+        void serially(async () => {
+          if (closed) return;
+          try {
+            await invoke('capture_session_evaluate', {
+              sessionId,
+              source: '() => null',
+              argJson: 'null',
+              timeoutMs: CAPTURE_LIMITS.maxEvaluateMs,
+            });
+          } catch {
+            await expire();
+          }
+        });
+      }, PREPARED_KEEP_ALIVE_MS);
+      const prepared: PreparedBrowserCapture = {
+        captureRoot(root, options = {}) {
+          return serially(async () => {
+            if (closed) return captureFailure('expired');
+            try {
+              return capturedResult(
+                await page.captureRoot(
+                  {
+                    path: root.path,
+                    ...(root.tag !== undefined ? { tag: root.tag } : {}),
+                  },
+                  options.signal ? { signal: options.signal } : {},
+                ),
+              );
+            } catch (error) {
+              // The owner closed the page under this capture: it was cancelled, not lost.
+              if (closed && !gone) return captureFailure('cancelled');
+              if (sessionClosed(error)) {
+                await expire();
+                return captureFailure('expired');
+              }
+              return pageCaptureFailure(error, options.signal);
+            }
+          });
+        },
+        close,
+      };
+      return { ok: true, prepared };
     },
     create({ id, initialUrl = null, initialHtml, onOpenUrl, onFocusAddress }) {
       let state: BrowserState = {
@@ -89,8 +465,12 @@ export function createNativeBrowserHost(
         notice: null,
         focused: false,
         profilePersistent: false,
+        documentId: 0,
+        picking: false,
+        selection: null,
       };
       const listeners = new Set<() => void>();
+      const actionListeners = new Set<(action: BrowserPickerAction) => void>();
       let closed = false;
       let created = false;
       let creationFailed = false;
@@ -112,8 +492,25 @@ export function createNativeBrowserHost(
         try {
           if (!value || typeof value !== 'object') throw invalidEvent();
           const event = value as Record<string, unknown>;
-          if (event.type === 'state') publish(browserState(event.state));
-          else if (event.type === 'open-url' && typeof event.url === 'string')
+          if (event.type === 'state') {
+            const next = browserState(event.state);
+            publish({
+              ...next,
+              // A picked element belongs to the document it was picked in.
+              selection:
+                next.documentId === state.documentId ? state.selection : null,
+            });
+          } else if (event.type === 'selection') {
+            const id = documentId(event.documentId);
+            const selection = pickedElement(event.selection);
+            if (id === state.documentId) publish({ ...state, selection });
+          } else if (event.type === 'action') {
+            const id = documentId(event.documentId);
+            const action = pickerAction(event.action);
+            // A press in a document that has since been replaced acts on nothing.
+            if (id === state.documentId)
+              for (const listener of [...actionListeners]) listener(action);
+          } else if (event.type === 'open-url' && typeof event.url === 'string')
             onOpenUrl?.(normalizeBrowserUrl(event.url));
           else if (event.type === 'focus-address') onFocusAddress?.();
           else throw invalidEvent();
@@ -187,10 +584,33 @@ export function createNativeBrowserHost(
             visible,
           }));
         },
+        setPicking: (on) => command('browser_set_picking', { on }),
+        clearSelection: () => command('browser_clear_selection'),
+        // A background hint, not a user command: a failure must not read as a
+        // page error. Native drops stale pill presses on its own anyway.
+        setPickerBusy: (busy) => {
+          pending = pending.then(async () => {
+            if (closed || !created) return;
+            try {
+              await invoke('browser_set_picker_busy', { id, busy });
+            } catch (cause) {
+              if (import.meta.env.DEV)
+                console.warn('Could not mark the picker busy.', cause);
+            }
+          });
+          return pending;
+        },
+        onAction(listener) {
+          actionListeners.add(listener);
+          return () => {
+            actionListeners.delete(listener);
+          };
+        },
         close() {
           if (closing) return closing;
           closed = true;
           listeners.clear();
+          actionListeners.clear();
           closing = pending
             .then(async () => {
               if (created) await invoke('browser_close', { id });
