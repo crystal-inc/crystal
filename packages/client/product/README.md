@@ -169,6 +169,32 @@ step (`core/operations/insertCapturedLayers`); **Copy** publishes it to the
 canvas clipboard for an ordinary paste. Only the native host provides
 `capturePage` today.
 
+Both are answered ahead of the click where they can be
+(`browserCaptureSource`, created per tab by `useBrowserCaptureActions`):
+
+- **Insert page.** Once a page has loaded without error, sat unchanged for
+  `PAGE_PREWARM_DELAY_MS` and the pane is on screen, the exact request Insert
+  page would make is captured in the background (`pageCapturePrewarm`). A click
+  uses that capture, or waits for the one under way; Insert then costs turning
+  the tree into layers. One page is kept per tab, keyed by document, address,
+  viewport and density, and dropped — cancelled when nobody waits for it — on a
+  navigation, a reload (a new `documentId`) or the tab closing. A background
+  failure is never shown: the click makes its own attempt.
+- **Element Insert / Copy.** While the picker is on and the pane is shown, the
+  page is loaded at the pane's size and prepared once through the host's
+  `prepareCapture` (`elementCaptureWarmup`), so a pick costs that element's
+  capture alone. The prepared page is closed when the picker goes off, the pane
+  resizes or hides, the page changes, or after `PREPARED_PAGE_IDLE_MS` unused;
+  an expired one falls back to a fresh load. The last `MAX_KEPT_PICKS` elements
+  are kept per page, so Copy after Insert reuses the capture. It is still a
+  fresh load of the page, so an element it lacks still fails with "This element
+  isn't on a fresh load of the page."
+
+Background work for every tab of a host runs through one lane
+(`backgroundCaptureLane`): one capture at a time, the picker's before a page's,
+leaving the host's other session for a click. A click never waits behind
+background work it did not join.
+
 ### Inside `features/editor`
 
 ```

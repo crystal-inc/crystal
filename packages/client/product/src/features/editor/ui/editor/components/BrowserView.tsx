@@ -88,7 +88,7 @@ function BrowserControls({
   const [entry, setEntry] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const address = useRef<HTMLInputElement>(null);
-  const surface = useBrowserSurface(session);
+  const { surface, subscribeView } = useBrowserSurface(session);
   const host = getClientHost().browser;
   const { busy, insert, listenToPicker } = useBrowserCaptureActions(
     host ?? {},
@@ -103,6 +103,10 @@ function BrowserControls({
         pixelRatio: window.devicePixelRatio || 1,
       };
     },
+    (listener) =>
+      subscribeView((view) =>
+        listener({ ...view, pixelRatio: window.devicePixelRatio || 1 }),
+      ),
   );
   const canPick = !!state.url && !!session.setPicking;
   const canCapture = !!state.url && !!host?.capturePage;

@@ -2,7 +2,11 @@ import { WebImportLayerTreeSchema } from '@repo/api-contracts';
 import { validateSourceIR, type SourceImportIR } from '@repo/engine/import';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import type { CaptureTarget } from '@repo/web-capture/bridge/protocol';
-import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
+import type {
+  BrowserCaptureRequest,
+  BrowserHost,
+  BrowserState,
+} from '@/platform/BrowserHost';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import { capturePixelRatio } from '@/shared/web-capture/capturePixelRatio';
 
@@ -39,20 +43,9 @@ export async function captureFromBrowser(
   pane: { width: number; height: number; pixelRatio: number },
 ): Promise<BrowserCaptureOutcome> {
   if (!host.capturePage) return { ok: false, message: UNAVAILABLE };
-  if (!state.url) return { ok: false, message: NO_PAGE };
-  const selection = target === 'selection' ? state.selection : null;
-  if (target === 'selection' && !selection)
-    return { ok: false, message: NO_SELECTION };
-  // The dashboard's import density, so one page comes back at one resolution either way.
-  const pixelRatio = capturePixelRatio(pane.pixelRatio);
-  const result = await host.capturePage({
-    url: state.url,
-    viewport: selection
-      ? { width: pane.width, height: pane.height, pixelRatio }
-      : { ...INSERT_PAGE_VIEWPORT, pixelRatio },
-    rootPath: selection?.path,
-    rootTag: selection?.tag,
-  });
+  const request = browserCaptureRequest(state, target, pane);
+  if (!request.ok) return request;
+  const result = await host.capturePage(request.request);
   // The selection stays even when a fresh load lacks the element: it is still
   // on the live page, so clearing it would discard what the user picked.
   if (!result.ok) return { ok: false, message: result.message };
@@ -70,6 +63,47 @@ export async function captureFromBrowser(
     name,
     warnings: ir.warnings.map((warning) => warning.reason),
   };
+}
+
+/**
+ * The fresh load `captureFromBrowser` asks the host for: the whole page at
+ * `INSERT_PAGE_VIEWPORT`, or the picked element at the pane's size, both at the
+ * capture density for the pane's display. Work started ahead of a click asks
+ * through this too, so what it captures is exactly what the click would ask for.
+ */
+export function browserCaptureRequest(
+  state: Pick<BrowserState, 'url' | 'selection'>,
+  target: CaptureTarget,
+  pane: { width: number; height: number; pixelRatio: number },
+):
+  | { ok: true; request: BrowserCaptureRequest }
+  | { ok: false; message: string } {
+  if (!state.url) return { ok: false, message: NO_PAGE };
+  const selection = target === 'selection' ? state.selection : null;
+  if (target === 'selection' && !selection)
+    return { ok: false, message: NO_SELECTION };
+  return {
+    ok: true,
+    request: {
+      url: state.url,
+      viewport: browserCaptureViewport(target, pane),
+      ...(selection
+        ? { rootPath: selection.path, rootTag: selection.tag }
+        : {}),
+    },
+  };
+}
+
+/** The viewport a capture of `target` loads its page at, for a pane of `pane`'s size and density. */
+export function browserCaptureViewport(
+  target: CaptureTarget,
+  pane: { width: number; height: number; pixelRatio: number },
+): BrowserCaptureRequest['viewport'] {
+  // The dashboard's import density, so one page comes back at one resolution either way.
+  const pixelRatio = capturePixelRatio(pane.pixelRatio);
+  return target === 'selection'
+    ? { width: pane.width, height: pane.height, pixelRatio }
+    : { ...INSERT_PAGE_VIEWPORT, pixelRatio };
 }
 
 /** The picked element's name for a selection; the page title, else its host, for a page. */

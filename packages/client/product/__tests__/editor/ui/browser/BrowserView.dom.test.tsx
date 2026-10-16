@@ -12,7 +12,10 @@ import { getClientHost } from '@/platform';
 import type { BrowserContentRequest } from '@/features/editor/core/browser/browserContent';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
-import { captureFromBrowser } from '@/features/editor/core/browser/captureFromBrowser';
+import {
+  browserCaptureRequest,
+  captureFromBrowser,
+} from '@/features/editor/core/browser/captureFromBrowser';
 import { browserCaptureTarget } from '@/features/editor/core/browser/browserCaptureTarget';
 import { insertCapturedLayers } from '@/features/editor/core/operations/insertCapturedLayers';
 import {
@@ -22,7 +25,10 @@ import {
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
 
-vi.mock('@/features/editor/core/browser/captureFromBrowser', () => ({
+vi.mock('@/features/editor/core/browser/captureFromBrowser', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/features/editor/core/browser/captureFromBrowser')
+  >()),
   captureFromBrowser: vi.fn(),
 }));
 vi.mock('@/features/editor/core/browser/browserCaptureTarget', () => ({
@@ -409,4 +415,39 @@ it('refuses to insert without a canvas', async () => {
   );
   expect(capture).not.toHaveBeenCalled();
   expect(insert).not.toHaveBeenCalled();
+});
+
+it('captures the page ahead of the click on a host that can, and inserts that capture', async () => {
+  const host = {
+    ...browserHost,
+    maxCaptureSessions: 2,
+    capturePage: vi.fn(async () => ({
+      ok: true as const,
+      layerTree: { root: {}, assets: [] },
+      warnings: [],
+    })),
+    prepareCapture: vi.fn(),
+  };
+  Object.assign(getClientHost(), { browser: host });
+  // The real request goes to whatever the view hands captureFromBrowser to capture with.
+  capture.mockImplementation(async (source, state, captureTarget, pane) => {
+    const built = browserCaptureRequest(state, captureTarget, pane);
+    if (!built.ok) return built;
+    const result = await source.capturePage!(built.request);
+    return result.ok
+      ? { ok: true, ir: IR, name: 'Example', warnings: [] }
+      : { ok: false, message: result.message };
+  });
+  target.mockReturnValue(CANVAS);
+  const { user } = await renderBrowser({ url: 'https://ex.com' });
+  await waitFor(() => expect(host.capturePage).toHaveBeenCalledTimes(1), {
+    timeout: 3_000,
+  });
+  await user.click(screen.getByRole('button', { name: 'Insert page' }));
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith('Inserted “Example”', {}),
+  );
+  // The click was answered by the capture made ahead of it.
+  expect(host.capturePage).toHaveBeenCalledTimes(1);
+  expect(insert).toHaveBeenCalledWith(CANVAS, IR);
 });
