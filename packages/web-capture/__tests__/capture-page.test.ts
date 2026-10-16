@@ -345,6 +345,22 @@ describe('capturePage', () => {
   });
 });
 
+describe('capturePage: font jobs', () => {
+  it('stops the font jobs it handed the host when the font step outlives its budget', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const { host } = await open('webfont.html', {
+      normalizeFont: (_bytes, _request, options) => {
+        signals.push(options?.signal);
+        return new Promise(() => {});
+      },
+    });
+    const r = await capturePage(host, { viewport: V, limits: { maxEvaluateMs: 2_000 } });
+    expect(r.warnings.some((w) => w.message.includes('Source font capture exceeded'))).toBe(true);
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal?.aborted)).toBe(true);
+  });
+});
+
 describe('preparePageCapture', () => {
   const PILL = { path: 'nav > a', tag: 'a' };
   const CARD = { path: 'section > article', tag: 'article' };

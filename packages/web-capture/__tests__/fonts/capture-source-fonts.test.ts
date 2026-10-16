@@ -317,3 +317,43 @@ describe('captureSourceFonts: one normalization per distinct instance', () => {
       ).rejects.toThrow('source fonts exceed the decoded resource budget');
   });
 });
+
+describe('captureSourceFonts: cancellation', () => {
+  /** Eight families, each one static face; every normalization waits until the test lets it go. */
+  function heldHost() {
+    const families = Array.from({ length: 8 }, (_, index) => `Fam${index}`);
+    const signals: (AbortSignal | undefined)[] = [];
+    const held: (() => void)[] = [];
+    const { host, normalized } = fakeHost(
+      families.map((family) => face('400', `${family}.ttf`, family)),
+    );
+    const normalizeFont = host.normalizeFont;
+    host.normalizeFont = async (bytes, request, options) => {
+      signals.push(options?.signal);
+      await new Promise<void>((resolve) => held.push(resolve));
+      return normalizeFont(bytes, request, options);
+    };
+    const texts = tree(...families.map((family) => ({ weight: 400, family })));
+    return { host, normalized, signals, held, texts };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('starts no queued normalization once its signal aborts, and tells the running ones', async () => {
+    const { host, signals, held, texts } = heldHost();
+    const controller = new AbortController();
+    const run = captureSourceFonts(host, texts, DEFAULT_CAPTURE_LIMITS, {
+      signal: controller.signal,
+    });
+    await settle();
+    expect(signals).toHaveLength(MAX_CONCURRENT_FONT_JOBS);
+    const reason = new Error('the font step timed out');
+    controller.abort(reason);
+    // This host ignores the signal, so its running jobs finish; nothing queued starts after them.
+    for (const letGo of held.splice(0)) letGo();
+    await expect(run).rejects.toBe(reason);
+    await settle();
+    // The four running jobs were told; the four queued behind them never reached the host.
+    expect(signals).toHaveLength(MAX_CONCURRENT_FONT_JOBS);
+    expect(signals.every((signal) => signal?.aborted)).toBe(true);
+  });
+});
