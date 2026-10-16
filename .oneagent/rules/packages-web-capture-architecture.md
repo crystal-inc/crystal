@@ -79,11 +79,15 @@ WKWebView). It prepares a loaded page, measures the rendered DOM and builds a
     neutralize transforms with an inline `!important` identity, which WebKit applies
     to a paused animation only ~500 ms later; without the commit the box is measured
     at one pose and its pixels grabbed at another.
-  - A bold the matched `@font-face` does not declare (asked for 600+, declared
-    lighter) is drawn by WebKit as a synthesized bold. The tree cannot carry one, so
-    the run keeps its weight in a real instance — what Chromium draws for a variable
-    face — and the capture warns `STYLE_UNSUPPORTED` that the page's widths may
-    differ.
+  - The tree cannot carry a synthesized bold, so a run keeps the weight it asked for
+    in a real instance, and the capture warns `STYLE_UNSUPPORTED` when the browser
+    fakes that bold: the page allows it (`font-synthesis-weight` is not `none`), asks
+    for 600+, and the `@font-face` the browser matched (CSS Fonts 4 weight matching,
+    `fonts/match-font-face.ts`) reaches no further than below 600. The warning names
+    the matched face even when Crystal could only embed a fallback. A face declaring
+    no weight reaches as far as its own `wght` axis on an engine whose host says
+    `fontFaceAutoWeight: 'font-range'` (Chromium draws the real instance); without
+    that declaration it counts as 400, as WebKit does.
 - `createFontNormalizer(loaders)` turns loaded font bytes into renderer-ready
   TrueType/OpenType; `./fonts/node` and `./fonts/browser` load its wasm.
 - `src/bridge/` is the WKWebView picker ONLY — selection, its overlay and the

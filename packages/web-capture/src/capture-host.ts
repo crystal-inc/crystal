@@ -50,6 +50,15 @@ export interface CaptureHost {
     dataUrl: string,
     maxPixels: number,
   ): Promise<{ width: number; height: number } | null>;
+  /**
+   * How the host's engine weighs a `@font-face` that declares no `font-weight` when it decides
+   * whether to synthesize bold. `'font-range'` takes the font's own `wght` range, as CSS Fonts 4
+   * `auto` says — Chromium draws a variable face's real 600 instead of faking one. `'normal'`
+   * treats the face as 400 — WebKit synthesizes a bold over that real instance. MEASURED with
+   * variable Inter at 600 and 48px: Chromium 407.3px wide (the real 600's width), WebKit 428.6.
+   * Omitted means `'normal'`: an engine nobody has measured is warned about rather than trusted.
+   */
+  readonly fontFaceAutoWeight?: 'font-range' | 'normal';
 }
 
 export interface VisualRegionRequest {

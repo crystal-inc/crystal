@@ -130,6 +130,8 @@ export const WebImportTextRunSchema = z.object({
   fontStyle: z.enum(['normal', 'italic']).optional(),
   fontOpticalSizing: z.boolean().optional(),
   fontOpticalSize: z.number().finite().nonnegative().optional(),
+  /** `false` when the page forbids a synthesized bold (`font-synthesis-weight: none`). */
+  fontSynthesisWeight: z.boolean().optional(),
   fontVariations: z
     .record(z.string().regex(/^[\x20-\x7e]{4}$/), z.number().finite())
     .refine((value) => Object.keys(value).length <= 16)

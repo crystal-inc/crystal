@@ -315,6 +315,7 @@ export async function extractPageLayers(
             fontOpticalSizing: text.fontOpticalSizing,
             fontOpticalSize: text.fontOpticalSize,
             fontVariations: text.fontVariations,
+            ...(text.fontSynthesisWeight ? {} : { fontSynthesisWeight: false }),
             lineHeight: { unit: 'px', value: text.lineHeight },
             letterSpacing: { unit: 'px', value: text.letterSpacing },
             textDecoration: text.textDecoration.includes('underline')
