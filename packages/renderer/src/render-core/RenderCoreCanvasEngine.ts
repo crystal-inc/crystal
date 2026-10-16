@@ -322,11 +322,12 @@ export class RenderCoreCanvasEngine {
     publishLegacyTextSources: () => this.publishLegacyTextSources,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
-    // One literal for the binding's four `markDirty` call sites — the font push,
-    // the asset push, the delta-apply recovery wake and the serializer's own.
-    // They share this single dep, so splitting them further is a change in
+    // One literal for the binding's `markDirty` call sites — the delta-apply
+    // recovery wake, the serializer's own and scene reveals — and for the asset
+    // push's render-only wake. Splitting the attribution further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
+    requestRender: () => this.frameDriver.signalStateChange('resource-push'),
     markNodesDirty: (nodeIds, source) =>
       this.markNodesDirty(nodeIds, source ?? 'fonts'),
     resetPushMemory: () => this.viewportPublisher.reset(),

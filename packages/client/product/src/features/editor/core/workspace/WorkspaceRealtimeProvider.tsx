@@ -38,6 +38,7 @@ import { WorkspaceAccessDeniedError } from './hydrateFromAuthority';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
+import type { DocumentSyncStatus } from './documentSync/documentSyncRuntime';
 import {
   hydrateFromAuthority,
   WorkspaceProtocolRetiredError,
@@ -121,13 +122,22 @@ type AwaitingAuthority = Readonly<{
   retry: () => void;
 }>;
 
-/** The fallback while a document waits for its first head, unless the socket is offline. */
+const SYNCED_STATUS: DocumentSyncStatus = { status: 'synced', error: null };
+
+/**
+ * The fallback while a document waits for its first head, unless the socket is
+ * offline — or document sync was refused, in which case the head never arrives.
+ */
 function AwaitingAuthorityFallback({
   awaiting,
+  documentId,
+  failed,
   fallback,
   offline,
 }: {
   readonly awaiting: AwaitingAuthority;
+  readonly documentId: string;
+  readonly failed: WorkspaceRealtimeProviderProps['failed'];
   readonly fallback: ReactNode;
   readonly offline: WorkspaceRealtimeProviderProps['offline'];
 }) {
@@ -135,6 +145,27 @@ function AwaitingAuthorityFallback({
     awaiting.head.subscribe,
     () => awaiting.head.getSnapshot().connectivity,
   );
+  const sync = useDocumentSync();
+  const syncStatus = useSyncExternalStore(
+    (listener) => sync?.subscribeStatus?.(listener) ?? (() => undefined),
+    () => sync?.getStatus?.(documentId) ?? SYNCED_STATUS,
+  );
+  // A refused seed blocks the connection gate, so the head can never arrive.
+  if (syncStatus.status === 'unsynced' && syncStatus.error) {
+    const error = new Error(syncStatus.error);
+    const retry = sync?.retryWorkspace
+      ? () => {
+          void sync.retryWorkspace?.(documentId).catch(() => undefined);
+        }
+      : null;
+    if (failed) return failed(error, retry);
+    return (
+      <main>
+        <p role='alert'>{error.message}</p>
+        {retry ? <button onClick={retry}>Retry connection</button> : null}
+      </main>
+    );
+  }
   if (connectivity !== 'offline') return fallback;
   if (offline) return offline(awaiting.retry);
   return (
@@ -645,6 +676,8 @@ function ResourceView({
   if (!snapshot.hydrated)
     return (
       <AwaitingAuthorityFallback
+        documentId={documentId}
+        failed={failed}
         awaiting={{
           head: resource.head.store,
           retry: resource.connection.retry,
