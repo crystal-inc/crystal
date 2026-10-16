@@ -102,8 +102,12 @@ fn main() {
                         // way a scroll-driven product tour does: the red hero is
                         // removed once the page scrolls past 100 px, and every scroll
                         // event is counted on the body. A rounded pill at the top
-                        // (transparent corners) and a green block far below the fold.
-                        ("200 OK\r\nContent-Type: text/html".into(), b"<!doctype html><title>Scroll scene</title><style>html,body{margin:0;background:transparent}#pill{position:absolute;left:20px;top:20px;width:200px;height:100px;border-radius:50px;background:rgb(0,0,255)}#hero{position:absolute;left:300px;top:20px;width:200px;height:100px;background:rgb(255,0,0)}#far{position:absolute;left:20px;top:2000px;width:200px;height:100px;background:rgb(0,160,0)}#end{height:4000px}</style><div id='pill'></div><div id='hero'></div><div id='far'></div><div id='end'></div><script>let scrolls=0;addEventListener('scroll',()=>{document.body.dataset.scrolls=String(++scrolls);if(scrollY>100)document.getElementById('hero')?.remove()})</script>".to_vec())
+                        // (transparent corners), a green block far below the fold, a
+                        // blue card taller than the viewport further down whose
+                        // green-bordered `inset: 0` overlay and red `bottom: 0` badge are
+                        // laid out against the card, and a `bottom: 0` marker with no
+                        // positioned ancestor, laid out against the viewport.
+                        ("200 OK\r\nContent-Type: text/html".into(), b"<!doctype html><title>Scroll scene</title><style>html,body{margin:0;background:transparent}#pill{position:absolute;left:20px;top:20px;width:200px;height:100px;border-radius:50px;background:rgb(0,0,255)}#hero{position:absolute;left:300px;top:20px;width:200px;height:100px;background:rgb(255,0,0)}#far{position:absolute;left:20px;top:2000px;width:200px;height:100px;background:rgb(0,160,0)}#card{position:absolute;left:20px;top:2200px;width:200px;height:1200px;background:rgb(0,0,255)}#inset{position:absolute;inset:0;border:10px solid rgb(0,160,0)}#badge{position:absolute;left:0;bottom:0;width:40px;height:40px;background:rgb(255,0,0)}#marker{position:absolute;left:600px;bottom:0;width:20px;height:20px}#end{height:4000px}</style><div id='pill'></div><div id='hero'></div><div id='far'></div><div id='card'><div id='inset'></div><div id='badge'></div></div><div><div id='marker'></div></div><div id='end'></div><script>let scrolls=0;addEventListener('scroll',()=>{document.body.dataset.scrolls=String(++scrolls);if(scrollY>100)document.getElementById('hero')?.remove()})</script>".to_vec())
                     } else if request.starts_with("GET /probe.woff2 ") {
                         ("200 OK\r\nContent-Type: font/woff2".into(), b"wOF2probe-font-bytes".to_vec())
                     } else if request.starts_with("GET /probe.css ") {
@@ -751,10 +755,7 @@ fn main() {
             (width, height, pixel(width / 2, height / 2))
         };
         let snapshot = |rect: DocumentRect| call(&|done| capture_session::snapshot(&id, rect, done));
-        let top = snapshot(DocumentRect { x: 0., y: 0., width: 200., height: 100. }).unwrap();
-        let (width, height, centre) = decode(&top);
-        assert!(centre.0 > 200 && centre.1 < 60 && centre.2 < 60, "the red block: {centre:?}");
-        assert_eq!((width, height), ((200. * dpr) as isize, (100. * dpr) as isize), "device pixels");
+        // The page was left scrolled to its end above, where the revealed section is in view.
         let lazy: DocumentRect = serde_json::from_str(&evaluate(
             &id,
             "() => { const r = document.getElementById('lazy').getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; }",
@@ -764,9 +765,16 @@ fn main() {
         let below = snapshot(lazy).unwrap();
         let (_, _, centre) = decode(&below);
         assert!(centre.1 > 120 && centre.0 < 60 && centre.2 < 60, "the revealed (green) section after scrolling to it: {centre:?}");
+        // The top block is out of view there: refused, and the page is not moved to it.
+        assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 200., height: 100. }).unwrap(), "", "out of view");
+        evaluate(&id, "() => scrollTo(0, 0)", "null", 2000).unwrap();
+        let top = snapshot(DocumentRect { x: 0., y: 0., width: 200., height: 100. }).unwrap();
+        let (width, height, centre) = decode(&top);
+        assert!(centre.0 > 200 && centre.1 < 60 && centre.2 < 60, "the red block: {centre:?}");
+        assert_eq!((width, height), ((200. * dpr) as isize, (100. * dpr) as isize), "device pixels");
         assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 300., height: 2000. }).unwrap(), "", "taller than the viewport");
         assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 0., height: 10. }).unwrap(), "");
-        println!("PASS snapshot {width}x{height} device px of a document rect, brought under the viewport; unavailable answers empty");
+        println!("PASS snapshot {width}x{height} device px of a document rect in the viewport; unavailable answers empty");
         let fetch = |path: &str, kind| call(&|done| capture_session::fetch(&id, &format!("{asset_origin}{path}"), kind, done));
         use asset_fetch::FetchKind;
         asset_requests.lock().unwrap().clear();
@@ -833,17 +841,121 @@ fn main() {
                 "the pill itself: {:?}",
                 (r, g, b, a)
             );
+            // Off the viewport a snapshot answers nothing rather than moving the page.
+            assert_eq!(
+                shot(DocumentRect {
+                    x: 20.,
+                    y: 2000.,
+                    width: 200.,
+                    height: 100.,
+                }),
+                "",
+                "a rect below the fold is refused, not scrolled to"
+            );
+            // Brought under the viewport the way the host's `shiftVisualRegion` does — a
+            // translate on the region element alone — it is photographed as laid out.
+            let shift = |id: &str, dy: f64| {
+                evaluate(
+                    &scene,
+                    "([id, dy]) => { const el = document.getElementById(id); el.style.setProperty('transition', 'none', 'important'); el.style.setProperty('translate', `0px ${dy}px`, 'important'); return true; }",
+                    &format!("[\"{id}\",{dy}]"),
+                    2000,
+                )
+                .unwrap()
+            };
+            let unshift = |id: &str| {
+                evaluate(
+                    &scene,
+                    "(id) => { const el = document.getElementById(id); el.getAttribute('style'); el.removeAttribute('style'); return true; }",
+                    &format!("\"{id}\""),
+                    2000,
+                )
+                .unwrap()
+            };
+            shift("far", -2000.);
             let far = shot(DocumentRect {
                 x: 20.,
-                y: 2000.,
+                y: 0.,
                 width: 200.,
                 height: 100.,
             });
+            unshift("far");
             let (r, g, b, a) = rgba(&far, centre);
             assert!(
                 g > 120 && r < 60 && b < 60 && a == 255,
                 "the block below the fold: {:?}",
                 (r, g, b, a)
+            );
+            // A region taller than the viewport, in two tiles: its overlay and badge stay
+            // laid out against it, because the shift is on the region itself.
+            shift("card", -2200.);
+            let top = shot(DocumentRect {
+                x: 20.,
+                y: 0.,
+                width: 200.,
+                height: 900.,
+            });
+            shift("card", -3100.);
+            let bottom = shot(DocumentRect {
+                x: 20.,
+                y: 0.,
+                width: 200.,
+                height: 300.,
+            });
+            unshift("card");
+            let colour = |rgba: (u32, u32, u32, u32)| match rgba {
+                (r, g, b, 255) if r > 200 && g < 60 && b < 60 => "red",
+                (r, g, b, 255) if g > 120 && r < 60 && b < 60 => "green",
+                (r, g, b, 255) if b > 200 && r < 60 && g < 60 => "blue",
+                _ => "other",
+            };
+            // Device pixels at the requested ratio of 2: CSS (x, y) is (2x, 2y).
+            let pixel = |url: &str, x: isize, y: isize| {
+                use base64::Engine;
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(
+                        url.strip_prefix("data:image/png;base64,")
+                            .expect("a PNG data URL"),
+                    )
+                    .unwrap();
+                let data = objc2_foundation::NSData::with_bytes(&bytes);
+                let bitmap = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&data).unwrap();
+                let color = bitmap.colorAtX_y(x * 2, y * 2).unwrap();
+                let c = |v: f64| (v * 255.).round() as u32;
+                colour((
+                    c(color.redComponent()),
+                    c(color.greenComponent()),
+                    c(color.blueComponent()),
+                    c(color.alphaComponent()),
+                ))
+            };
+            for (x, y, expected) in [(100, 5, "green"), (5, 450, "green"), (100, 450, "blue")] {
+                assert_eq!(pixel(&top, x, y), expected, "top tile at ({x}, {y})");
+            }
+            for (x, y, expected) in [
+                (100, 150, "blue"),
+                (25, 280, "red"),
+                (25, 255, "blue"),
+                (100, 295, "green"),
+            ] {
+                assert_eq!(pixel(&bottom, x, y), expected, "bottom tile at ({x}, {y})");
+            }
+            // Why the shift is on the region and not on `<html>`: a translate on the root makes
+            // it the containing block of the viewport-positioned marker, which then leaves the
+            // viewport's bottom for the document's.
+            let moved: serde_json::Value = serde_json::from_str(&evaluate(
+                &scene,
+                "() => { const marker = document.getElementById('marker'); const html = document.documentElement; const before = marker.getBoundingClientRect().top; html.style.translate = '0px 0px'; const after = marker.getBoundingClientRect().top; html.getAttribute('style'); html.removeAttribute('style'); return [before, after]; }",
+                "null",
+                2000,
+            ).unwrap()).unwrap();
+            assert_eq!(
+                moved[0], 880,
+                "the marker sits on the viewport's bottom: {moved}"
+            );
+            assert!(
+                moved[1].as_f64().unwrap() > 3000.,
+                "a translate on <html> carries it to the document's bottom: {moved}"
             );
             let hero = shot(DocumentRect {
                 x: 300.,
@@ -859,17 +971,17 @@ fn main() {
             );
             let after: serde_json::Value = serde_json::from_str(&evaluate(
                 &scene,
-                "() => ({ scrollX, scrollY, scrolls: document.body.dataset.scrolls ?? null, hero: !!document.getElementById('hero'), style: document.documentElement.getAttribute('style') })",
+                "() => ({ scrollX, scrollY, scrolls: document.body.dataset.scrolls ?? null, hero: !!document.getElementById('hero'), style: [document.documentElement, document.getElementById('far'), document.getElementById('card')].map((el) => el.getAttribute('style')) })",
                 "null",
                 2000,
             ).unwrap()).unwrap();
             assert_eq!(
                 after,
-                serde_json::json!({ "scrollX": 0, "scrollY": 0, "scrolls": null, "hero": true, "style": null }),
-                "the page never scrolled, its scroll-driven state never ran, and its root's style is restored"
+                serde_json::json!({ "scrollX": 0, "scrollY": 0, "scrolls": null, "hero": true, "style": [null, null, null] }),
+                "the page never scrolled, its scroll-driven state never ran, and every style is restored"
             );
             capture_session::close(&scene);
-            println!("PASS a snapshot below the fold leaves the page unscrolled (no scroll event, scroll-driven hero intact) and keeps transparent corners");
+            println!("PASS a snapshot never scrolls (an off-viewport rect answers nothing; a region shifted under the viewport is photographed as laid out, its overlay and badge in place, in two tiles); no scroll event, scroll-driven hero intact, transparent corners");
         }
         assert_eq!(open("/missing", Duration::from_secs(60)).unwrap_err(), "navigation-failed:404");
         assert_eq!(capture_session::open_count(), 1, "a failed open has released its slot when it answers");
