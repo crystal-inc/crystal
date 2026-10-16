@@ -15,6 +15,7 @@
  * against, not a bless-time copy that could drift — hashes the raw `captureSnapshot().update`
  * bytes, and rewrites `sceneManifest.ts`.
  */
+import { parseArgs } from 'node:util';
 import { writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,10 @@ import { fileURLToPath } from 'node:url';
 import { sha256 } from '@repo/shared';
 import { generateScene } from '../src/scene/generateScene';
 import { SCENE_CATALOG } from '../src/scene/sceneCatalog';
-import { SCENE_MANIFEST, type SceneManifestEntry } from '../src/scene/sceneManifest';
+import {
+  SCENE_MANIFEST,
+  type SceneManifestEntry,
+} from '../src/scene/sceneManifest';
 
 const MANIFEST_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -61,7 +65,11 @@ function renderManifestModule(
   entries: ReadonlyMap<string, SceneManifestEntry>,
 ): string {
   const rows = SCENE_CATALOG.map(({ id }) => {
-    const entry = entries.get(id)!;
+    const entry = entries.get(id);
+    if (!entry)
+      throw new Error(
+        `No generated manifest entry for ${id}; include it with --scene`,
+      );
     return `  '${id}': {\n    nodeCount: ${entry.nodeCount},\n    sha256:\n      '${entry.sha256}',\n  },`;
   }).join('\n');
 
@@ -69,8 +77,20 @@ function renderManifestModule(
 }
 
 async function main(): Promise<void> {
-  const nextEntries = new Map<string, SceneManifestEntry>();
+  const { values } = parseArgs({
+    options: { scene: { type: 'string', multiple: true } },
+    strict: true,
+  });
+  const requested = new Set(values.scene ?? []);
+  for (const id of requested) {
+    if (!SCENE_CATALOG.some((scene) => scene.id === id))
+      throw new Error(`Unknown scene: ${id}`);
+  }
+  const nextEntries = new Map<string, SceneManifestEntry>(
+    Object.entries(SCENE_MANIFEST),
+  );
   for (const spec of SCENE_CATALOG) {
+    if (requested.size && !requested.has(spec.id)) continue;
     const generated = await generateScene(spec.id);
     try {
       const hash = sha256(generated.update);
@@ -79,7 +99,10 @@ async function main(): Promise<void> {
       console.log(
         `${spec.id}: ${generated.nodeCount} nodes, sha256 ${hash}${changed ? `  (was: ${before ? before.sha256 : '<none>'})` : '  (unchanged)'}`,
       );
-      nextEntries.set(spec.id, { nodeCount: generated.nodeCount, sha256: hash });
+      nextEntries.set(spec.id, {
+        nodeCount: generated.nodeCount,
+        sha256: hash,
+      });
     } finally {
       await generated.doc.destroy();
     }

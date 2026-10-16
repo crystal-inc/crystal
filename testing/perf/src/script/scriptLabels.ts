@@ -1,3 +1,4 @@
+import { SELECTION_SCENES } from '../scene/selectionScenes';
 /**
  * Plain-language label per committed script id — the scenario-side half of the same rule
  * `metrics/labels.ts`'s `METRIC_LABELS` states for metrics: say what USER ACTION (or, where
@@ -14,6 +15,14 @@
  * and other tests key off them by name); the label corrects the reading instead.
  */
 export const SCRIPT_LABELS: Record<string, string> = {
+  ...Object.fromEntries(
+    SELECTION_SCENES.flatMap((scene) =>
+      ['all', 'small'].map((footprint) => [
+        `marquee-${scene.id}-${footprint}`,
+        `${footprint === 'all' ? 'selecting the full scene' : 'selecting a fixed small region'} with marquee in ${scene.profile} content (${scene.nodeCount} nodes)`,
+      ]),
+    ),
+  ),
   'delete-one': 'Delete selected element',
   'drag-all': 'dragging every top-level element in the mixed 10k scene at once',
   'drag-many': 'dragging many selected elements at once',

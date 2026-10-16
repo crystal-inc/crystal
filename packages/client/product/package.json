@@ -6,6 +6,7 @@
   "exports": {
     "./ProductApp": "./src/ProductApp.tsx",
     "./bench": "./src/features/editor/bench/buildBenchScene.ts",
+    "./bench/selection": "./src/features/editor/bench/buildSelectionBenchScene.ts",
     "./composition": "./src/composition.ts",
     "./createLocalProductServices": "./src/createLocalProductServices.ts",
     "./editor-engine": "./src/features/editor/core/engine/index.ts",

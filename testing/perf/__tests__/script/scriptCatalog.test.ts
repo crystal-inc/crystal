@@ -21,7 +21,7 @@ describe('listScriptIds', () => {
         'zoom',
       ]),
     );
-    expect(ids).toHaveLength(12);
+    expect(ids).toHaveLength(22);
   });
 });
 
