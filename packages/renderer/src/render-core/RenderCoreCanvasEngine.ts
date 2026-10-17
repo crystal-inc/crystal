@@ -156,8 +156,29 @@ const RENDER_FULL = 0;
 /** The wasm `Partial` render code: 1 = the frame timesliced and needs draining. */
 const RENDER_PARTIAL = 1;
 
-/** Per-frame render budget (ms) handed to the timesliced core render. */
+/**
+ * Render budget (ms) for a drive that has no frame to share: `settleToFull`'s
+ * capture loop, which renders back to back until the schedule drains.
+ */
 const RENDER_BUDGET_MS = 16;
+
+/**
+ * The live frame's budget (ms) for everything this engine does in one tick:
+ * dirty poll, systems, delta, chrome AND the timesliced render. Rendering takes
+ * what the earlier phases left. Handing render the whole 16.7 ms display
+ * interval on top of them made every frame with pending tiles (pan, zoom, a
+ * drag over artwork) run 20-33 ms; what remains of the interval belongs to
+ * input handlers, React and the browser's compositor.
+ */
+export const LIVE_FRAME_BUDGET_MS = 10;
+
+/** The least a live frame renders, so pending tiles always advance. */
+export const MIN_RENDER_SLICE_MS = 2;
+
+/** What the timesliced render may spend after `elapsedMs` of this frame's work. */
+export function liveRenderBudgetMs(elapsedMs: number): number {
+  return Math.max(MIN_RENDER_SLICE_MS, LIVE_FRAME_BUDGET_MS - elapsedMs);
+}
 
 /**
  * Default cap on `settleToFull`'s bounded drive loop. Comfortably larger than the
@@ -649,6 +670,8 @@ export class RenderCoreCanvasEngine {
     const timing = this.frameDriver.isMetricsEnabled();
     const mark = (): number => (timing ? performance.now() : 0);
     const tFrameStart = mark();
+    // Unconditional: the render budget is what this frame's work leaves.
+    const frameStartedAt = performance.now();
 
     // PAGE-SWITCH HANDSHAKE: the active graph reference changed (the scene-store
     // shim re-pointed). Rebind the serializer/bridge to the new graph + arm a
@@ -731,6 +754,7 @@ export class RenderCoreCanvasEngine {
       changedNodeIds,
       dirty,
       prelude,
+      frameStartedAt,
     );
     const partial = result.code === RENDER_PARTIAL;
     if (partial) {
@@ -879,6 +903,8 @@ export class RenderCoreCanvasEngine {
     changedNodeIds?: ReadonlySet<string>,
     dirty?: DirtyFlags,
     prelude?: TsFramePrelude,
+    /** The live frame's start; absent on a drive with no display frame. */
+    frameStartedAt?: number,
   ): { code: number; tsEngine?: TsEngineTiming } {
     const core = this.core;
     if (!core || !this.graphBinding.isReady() || !this.context) {
@@ -987,7 +1013,11 @@ export class RenderCoreCanvasEngine {
     }
 
     // ── Render ───────────────────────────────────────────────────────────────
-    const code = core.render(now, RENDER_BUDGET_MS);
+    const budgetMs =
+      frameStartedAt === undefined
+        ? RENDER_BUDGET_MS
+        : liveRenderBudgetMs(performance.now() - frameStartedAt);
+    const code = core.render(now, budgetMs);
     if (code >= 0 && core.textLayoutSnapshotAvailability !== 'async-cache') {
       notifyTextLayoutSnapshotGeneration();
     }
