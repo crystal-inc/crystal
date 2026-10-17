@@ -3,6 +3,10 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createTestNode } from '@repo/engine/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import {
+  mainCanvasViewState,
+  type CanvasStateBinding,
+} from '@/features/editor/core/engine/canvasStateBinding';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
 
@@ -68,6 +72,30 @@ describe('CanvasStateProvider: focus mode without a scene', () => {
   it('reports no focused frame instead of throwing when no graph is bound', () => {
     const provider = createStateProvider();
     useFocusModeStore.getState().enter('f');
+    expect(() => provider.getFocusFrameId?.()).not.toThrow();
+    expect(provider.getFocusFrameId?.()).toBeNull();
+  });
+
+  it('reports no focused frame instead of throwing once its view binding is released', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `focus-released-${crypto.randomUUID()}`,
+    });
+    const controller = new AbortController();
+    const binding: CanvasStateBinding = {
+      document: doc,
+      state: mainCanvasViewState,
+      signal: controller.signal,
+      isCurrent: () => !controller.signal.aborted,
+      getGraph: () => {
+        throw new Error('released view has no graph');
+      },
+      getPage: () => {
+        throw new Error('released view has no page');
+      },
+    };
+    const provider = createStateProvider(binding);
+    useFocusModeStore.getState().enter('f');
+    controller.abort();
     expect(() => provider.getFocusFrameId?.()).not.toThrow();
     expect(provider.getFocusFrameId?.()).toBeNull();
   });

@@ -634,10 +634,14 @@ export function createStateProvider(
     getFocusFrameId: () => {
       const frameId = useFocusModeStore.getState().frameId;
       if (frameId === null) return null;
-      // No bound graph (startup, teardown) means nothing to focus, not an error.
-      const graph =
-        binding || (owner && !('state' in owner) && owner.getGraph)
-          ? getGraph()
+      // No bound graph (startup, teardown, a released view) means nothing to
+      // focus, not an error — read the graph the way `currentPage` does.
+      const graph = binding
+        ? binding.signal.aborted
+          ? undefined
+          : binding.getGraph()
+        : owner && !('state' in owner) && owner.getGraph
+          ? owner.getGraph()
           : state.scene.getState().graph;
       return graph?.getNode(frameId) ? frameId : null;
     },
