@@ -205,6 +205,27 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
     expect(mocks.createWorkspace).toHaveBeenCalledTimes(1);
   });
 
+  it('opens a personal draft fixture without requiring or creating a team', async () => {
+    mocks.getCurrentTeam.mockResolvedValue(null);
+    mocks.openWorkspaceDoc.mockResolvedValueOnce(makeDoc());
+    renderLauncher().click();
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
+    expect(mocks.listProjects).not.toHaveBeenCalled();
+    expect(mocks.createProject).not.toHaveBeenCalled();
+    expect(mocks.listWorkspaces).toHaveBeenCalledWith({
+      kind: 'drafts',
+      userId: 'e2e-user',
+    });
+    expect(mocks.createWorkspace).toHaveBeenCalledWith({
+      id: 'e2e-workspace',
+      name: 'E2E workspace',
+      location: { kind: 'draft', userId: 'e2e-user' },
+      actorId: 'e2e-user',
+      at: expect.any(Number),
+    });
+  });
+
   it('deletes an incompatible persisted fixture before opening the replacement document', async () => {
     const replacement = makeDoc();
     let deletionCompleted = false;

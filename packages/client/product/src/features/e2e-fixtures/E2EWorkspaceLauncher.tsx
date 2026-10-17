@@ -7,6 +7,8 @@ import {
   type ProjectId,
   type WorkspaceCatalog,
   type WorkspaceId,
+  type WorkspaceLocation,
+  type WorkspaceQuery,
 } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -130,9 +132,7 @@ function deleteWorkspaceDatabase(operation: WorkspaceOperation): Promise<void> {
   });
 }
 
-async function releaseDoc(
-  resources: WorkspaceResources,
-): Promise<void> {
+async function releaseDoc(resources: WorkspaceResources): Promise<void> {
   const doc = resources.doc;
   resources.doc = null;
   await doc?.destroy();
@@ -167,37 +167,41 @@ async function ensureCatalogEntry(
   operation: WorkspaceOperation,
 ): Promise<void> {
   const team = await operation.catalog.getCurrentTeam();
-  if (!team) throw new Error('E2E fixture requires a selected team');
   assertActiveOwner(operation);
-  const projects = await operation.catalog.listProjects(team.id);
-  assertActiveOwner(operation);
-  if (!projects.some((project) => project.id === E2E_PROJECT.id)) {
-    await operation.catalog.createProject({
-      id: E2E_PROJECT.id as ProjectId,
-      teamId: team.id,
-      name: E2E_PROJECT.name,
-      actorId: operation.userId,
-      at: Date.now(),
-    });
+  if (team) {
+    const projects = await operation.catalog.listProjects(team.id);
     assertActiveOwner(operation);
+    if (!projects.some((project) => project.id === E2E_PROJECT.id)) {
+      await operation.catalog.createProject({
+        id: E2E_PROJECT.id as ProjectId,
+        teamId: team.id,
+        name: E2E_PROJECT.name,
+        actorId: operation.userId,
+        at: Date.now(),
+      });
+      assertActiveOwner(operation);
+    }
   }
 
-  const existing = await operation.catalog.listWorkspaces({
-    kind: 'project',
-    teamId: team.id,
-    projectId: E2E_PROJECT.id as ProjectId,
-  });
+  const location: WorkspaceLocation = team
+    ? {
+        kind: 'project',
+        teamId: team.id,
+        projectId: E2E_PROJECT.id as ProjectId,
+      }
+    : { kind: 'draft', userId: operation.userId };
+  const query: WorkspaceQuery =
+    location.kind === 'project'
+      ? location
+      : { kind: 'drafts', userId: location.userId };
+  const existing = await operation.catalog.listWorkspaces(query);
   assertActiveOwner(operation);
   if (existing.some((workspace) => workspace.id === E2E_WORKSPACE.id)) return;
 
   await operation.catalog.createWorkspace({
     id: E2E_WORKSPACE.id as WorkspaceId,
     name: E2E_WORKSPACE.name,
-    location: {
-      kind: 'project',
-      teamId: team.id,
-      projectId: E2E_PROJECT.id as ProjectId,
-    },
+    location,
     actorId: operation.userId,
     at: Date.now(),
   });
