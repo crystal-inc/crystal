@@ -57,6 +57,10 @@ const ENTRY_KEYS: ReadonlySet<string> = new Set([
 
 const CODE_FIELDS = ['css', 'js', 'html'] as const;
 
+type MutableBehaviorEntry = {
+  -readonly [K in keyof BehaviorEntry]: BehaviorEntry[K];
+};
+
 const utf8 = new TextEncoder();
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -94,9 +98,19 @@ function validateNavigate(value: unknown): { frameId: string } | null {
 /**
  * Total, closed-shape validation of one untrusted behavior entry. Returns a
  * fresh copy holding only the present fields, or `null` when the value must be
- * dropped. A key whose value is `undefined` counts as absent.
+ * dropped. A key whose value is `undefined` counts as absent. Never throws.
  */
 export function validateBehaviorEntry(value: unknown): BehaviorEntry | null {
+  // Untrusted input can carry throwing getters or Proxy traps; any throw while
+  // inspecting it means the entry cannot be trusted, so it is dropped.
+  try {
+    return readBehaviorEntry(value);
+  } catch {
+    return null;
+  }
+}
+
+function readBehaviorEntry(value: unknown): BehaviorEntry | null {
   if (!isPlainObject(value)) return null;
   for (const key of Object.keys(value)) {
     if (value[key] !== undefined && !ENTRY_KEYS.has(key)) return null;
@@ -110,9 +124,7 @@ export function validateBehaviorEntry(value: unknown): BehaviorEntry | null {
   }
   if (typeof enabled !== 'boolean') return null;
 
-  const entry: {
-    -readonly [K in keyof BehaviorEntry]: BehaviorEntry[K];
-  } = { id, kind, title, enabled };
+  const entry: MutableBehaviorEntry = { id, kind, title, enabled };
 
   for (const field of CODE_FIELDS) {
     const code = value[field];
@@ -134,9 +146,7 @@ export function validateBehaviorEntry(value: unknown): BehaviorEntry | null {
 export function createBehaviorEntry(
   init: Partial<Omit<BehaviorEntry, 'id'>> & { kind: BehaviorKind },
 ): BehaviorEntry {
-  const entry: {
-    -readonly [K in keyof BehaviorEntry]: BehaviorEntry[K];
-  } = {
+  const entry: MutableBehaviorEntry = {
     id: generateId(),
     kind: init.kind,
     title: init.title ?? '',
