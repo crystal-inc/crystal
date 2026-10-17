@@ -250,24 +250,27 @@ fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut Evicti
         return 0;
     }
     let live = state.content_viewport();
-    let mut entries: Vec<(Tile, usize, bool)> = state
+    let mut entries: Vec<(f32, Tile, usize, bool)> = state
         .retained_prev
-        .iter()
-        .map(|(&tile, rt)| {
-            let px = (rt.image.width() as usize) * (rt.image.height() as usize) * 4;
-            (tile, px, tile_on_screen(tile, rt.factor, &live))
+        .entries()
+        .map(|(factor, tile, image)| {
+            let px = (image.width() as usize) * (image.height() as usize) * 4;
+            (factor, tile, px, tile_on_screen(tile, factor, &live))
         })
         .collect();
     // Off-screen first (zero visible cost), on-screen after (momentary blank at
     // the settle periphery — acceptable under genuine pressure). `false < true`.
-    entries.sort_by_key(|&(_, _, on_screen)| on_screen);
+    // Within each, the OLDEST generation goes first (`entries` is oldest first and
+    // the sort is stable): it is the one newer generations are most likely to
+    // cover already.
+    entries.sort_by_key(|&(_, _, _, on_screen)| on_screen);
 
     let mut freed = 0;
-    for (tile, px, _) in entries {
+    for (factor, tile, px, _) in entries {
         if freed >= need {
             break;
         }
-        state.retained_prev.remove(&tile);
+        state.retained_prev.remove(factor, tile);
         freed += px;
         report.retained += 1;
         crate::metrics::bump_evictions();

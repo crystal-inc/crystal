@@ -282,8 +282,8 @@ impl RenderState {
         // eviction decides on. Zero at rest (the coverage-drain empties the map).
         let retained_est: usize = self
             .retained_prev
-            .values()
-            .map(|rt| (rt.image.width() as usize) * (rt.image.height() as usize) * 4)
+            .entries()
+            .map(|(_, _, image)| (image.width() as usize) * (image.height() as usize) * 4)
             .sum();
 
         // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the known

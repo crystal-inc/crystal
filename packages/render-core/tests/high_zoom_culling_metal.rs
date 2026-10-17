@@ -1052,3 +1052,76 @@ fn retina_zoom_settle_never_flashes_edge_tiles() {
          un-baked → the corner blanks for a frame (needs tile-factor coexistence / #28)."
     );
 }
+
+/// BACK-TO-BACK SETTLES — a zoom that settles again before the previous settle
+/// finished re-baking (a mouse wheel lands a notch every ~50 ms, and each notch
+/// settles) must keep showing what the OLDER generations covered. Keeping only the
+/// newest retained generation threw that coverage away: the second settle replaced
+/// a fully baked under-layer with the few tiles the first re-bake had reached, and
+/// the rest of the screen showed the page background.
+#[test]
+fn back_to_back_zoom_settles_never_blank_the_screen() {
+    let Some(mut state) = fresh_state_sized(4096) else {
+        eprintln!("back-to-back-settles: no system-default Metal device — skipping");
+        return;
+    };
+    let mask = SECTION_BIT_FILLS;
+    let mut scene = bulk_header(1);
+    write_upsert(
+        &mut scene,
+        &core_bytes(1, 0, KIND_RECT, 0.0, 0.0, 16000.0, 16000.0, mask),
+        &fills_section(GREEN),
+    );
+    state.apply_deltas(&scene);
+    state.set_viewport(0.0, 0.0, 1.0, 4096.0, 4096.0, 1.0);
+    for _ in 0..20 {
+        render(&mut state);
+    }
+
+    // A starved frame paints at most one batch, so no settle can finish its
+    // re-bake before the next one starts.
+    let starved = |state: &mut RenderState| {
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
+        state.render(0.0, &clock);
+    };
+    let is_green = |px: (u8, u8, u8, u8)| px.1 > 150 && px.0 < 120 && px.2 < 120;
+    let probes = [
+        (40, 40),
+        (4050, 40),
+        (40, 4050),
+        (4050, 4050),
+        (2048, 2048),
+        (1000, 3000),
+    ];
+    let mut blank_frames = 0;
+    for scale in [1.25_f32, 1.6, 2.0, 2.5] {
+        state.set_viewport(0.0, 0.0, scale, 4096.0, 4096.0, 1.0);
+        for _ in 0..4 {
+            starved(&mut state);
+            let buf = state.read_screen_rgba_for_test();
+            if buf.is_empty() {
+                continue;
+            }
+            if probes
+                .iter()
+                .any(|&(x, y)| !is_green(pixel_at_sized(&buf, 4096, x, y)))
+            {
+                blank_frames += 1;
+            }
+            assert_eq!(
+                frame_metrics().blank_visible_tiles,
+                0,
+                "a visible tile was reported blank at scale {scale} while the retained \
+                 generations still cover it"
+            );
+        }
+    }
+    assert_eq!(
+        blank_frames, 0,
+        "{blank_frames} frame(s) showed the page background through back-to-back zoom \
+         settles: an older retained generation was discarded while it was still the \
+         only thing covering part of the screen"
+    );
+}
