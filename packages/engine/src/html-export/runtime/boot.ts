@@ -1,0 +1,106 @@
+import { BEHAVIOR_MANIFEST_ELEMENT_ID } from '../emitBehavior';
+import { installResponsiveHtmlPreview } from '../responsiveRuntime';
+import type { ResponsiveDocument } from '../responsiveModel';
+import type { TwinBehaviorEntry } from '../twin/types';
+import { createBehaviorRuntime, type BehaviorRuntime } from './behaviorRuntime';
+import { errorMessage, type BehaviorHostAdapter } from './types';
+
+export interface CrystalDocumentRuntime {
+  readonly behavior: BehaviorRuntime | null;
+  dispose(): void;
+}
+
+/** The host when none is given: diagnostics go to the console, navigation is unavailable. */
+function createConsoleHost(): BehaviorHostAdapter {
+  return {
+    navigate: (frameId, entryId) =>
+      console.warn(
+        '[crystal]',
+        entryId,
+        `navigate(${JSON.stringify(frameId)}) is not available here`,
+      ),
+    back: () => console.warn('[crystal]', '', 'back() is not available here'),
+    report: ({ entryId, message }) =>
+      console.warn('[crystal]', entryId, message),
+    patchFailed: (message) => console.error('[crystal] patch-failed', message),
+    ready: () => {},
+    dispose: () => {},
+  };
+}
+
+function parseJson(element: Element | null): unknown {
+  if (!element) return undefined;
+  try {
+    return JSON.parse(element.textContent ?? '');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Entries of a parsed manifest, or null when it is not one; malformed entries are dropped. */
+function manifestEntries(value: unknown): TwinBehaviorEntry[] | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const raw: unknown = (value as { entries?: unknown }).entries;
+  if (!Array.isArray(raw)) return null;
+  const entries: TwinBehaviorEntry[] = [];
+  for (const item of raw as unknown[]) {
+    if (typeof item !== 'object' || item === null) continue;
+    const { entryId, nodeId, js, enabled } = item as Record<string, unknown>;
+    if (
+      typeof entryId === 'string' &&
+      typeof nodeId === 'string' &&
+      typeof js === 'string' &&
+      typeof enabled === 'boolean'
+    )
+      entries.push({ entryId, nodeId, js, enabled });
+  }
+  return entries;
+}
+
+/**
+ * The single entry of the exported document's runtime script: lays out the
+ * responsive model when there is one and runs the behavior manifest when there
+ * is one. Either may be absent — a standalone export with JS has no model.
+ */
+export function bootCrystalDocument(env: {
+  readonly window: Window;
+  readonly document: Document;
+  readonly host?: BehaviorHostAdapter;
+}): CrystalDocumentRuntime {
+  const { window: win, document: doc } = env;
+  const host = env.host ?? createConsoleHost();
+  const layout = doc.getElementById('crystal-layout');
+  if (layout) {
+    const model = parseJson(layout);
+    if (model !== undefined)
+      try {
+        installResponsiveHtmlPreview(model as ResponsiveDocument);
+      } catch (error) {
+        host.report({
+          entryId: '',
+          nodeId: '',
+          message: `layout failed: ${errorMessage(error)}`,
+        });
+      }
+  }
+  const entries = manifestEntries(
+    parseJson(doc.getElementById(BEHAVIOR_MANIFEST_ELEMENT_ID)),
+  );
+  let behavior: BehaviorRuntime | null = null;
+  const slots = win as unknown as { crystal?: unknown };
+  if (entries) {
+    const runtime = createBehaviorRuntime({ window: win, root: doc, host });
+    behavior = runtime;
+    slots.crystal = runtime.crystal;
+    runtime.setEntries(entries);
+    host.ready();
+  }
+  return {
+    behavior,
+    dispose() {
+      behavior?.dispose();
+      if (behavior) delete slots.crystal;
+      host.dispose();
+    },
+  };
+}
