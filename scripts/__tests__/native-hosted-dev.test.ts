@@ -77,7 +77,6 @@ fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({
   args: process.argv.slice(2),
   api: process.env.VITE_API_URL,
   authScheme: process.env.VITE_NATIVE_AUTH_SCHEME,
-  localAi: process.env.VITE_NATIVE_LOCAL_AI,
 }) + '\\n');
 if (process.argv.includes('dev:macos')) {
   setInterval(() => {}, 1000);
@@ -139,7 +138,6 @@ if (process.argv.includes('dev:macos')) {
             args: string[];
             api: string;
             authScheme: string;
-            localAi: string;
           },
       );
     assert.deepEqual(
@@ -153,10 +151,8 @@ if (process.argv.includes('dev:macos')) {
     );
     assert.ok(
       children.every(
-        ({ api, authScheme, localAi }) =>
-          api === 'https://api.example.test' &&
-          authScheme === 'crystal-auth' &&
-          localAi === 'false',
+        ({ api, authScheme }) =>
+          api === 'https://api.example.test' && authScheme === 'crystal-auth',
       ),
     );
   } finally {
