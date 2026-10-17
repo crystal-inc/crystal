@@ -8,6 +8,7 @@ import type {
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   type GeometryReadView,
+  type GeometryStageContext,
   isCurrentFlexFractionalTransform,
   markCurrentFlexFractionalTransform,
   type SceneGeometryPlan,
@@ -292,6 +293,28 @@ export function createGeometryDepthReader(
       depths.set(path[index]!, (base += 1));
     return depths.get(id)!;
   };
+}
+
+/**
+ * A stage's affected ids in hierarchy order. The projection computes each
+ * order once and hands it to every stage of every fixpoint pass — the
+ * hierarchy does not change while it runs — instead of each stage sorting
+ * the whole set again (a whole-scene projection sorts every node). A context
+ * without it (a stage run on its own) sorts here, with the same comparator.
+ */
+export function orderedAffectedIds(
+  context: GeometryStageContext,
+  direction: 'top-down' | 'bottom-up',
+): readonly string[] {
+  return (
+    context.orderedAffectedIds?.(direction) ??
+    orderedGeometryIds(
+      context.read,
+      context.affectedIds,
+      direction,
+      context.environment?.compareCodeUnits,
+    )
+  );
 }
 
 export function orderedGeometryIds(

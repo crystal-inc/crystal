@@ -189,6 +189,11 @@ export interface GeometryStageContext {
   readonly baseRead: GeometryReadView;
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
+  /**
+   * `affectedIds` in hierarchy order (depth, then the environment's id order),
+   * computed once per projection. Read it through `orderedAffectedIds`.
+   */
+  readonly orderedAffectedIds?: (direction: 'top-down' | 'bottom-up') => readonly string[];
   readonly constraintBaselines?: ConstraintBaselines;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
   readonly environment?: GeometryProjectionEnvironment;
