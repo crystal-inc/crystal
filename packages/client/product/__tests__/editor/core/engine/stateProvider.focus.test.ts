@@ -59,3 +59,16 @@ describe('CanvasStateProvider: focus mode', () => {
     stop();
   });
 });
+
+describe('CanvasStateProvider: focus mode without a scene', () => {
+  afterEach(() => {
+    useFocusModeStore.setState(useFocusModeStore.getInitialState(), true);
+  });
+
+  it('reports no focused frame instead of throwing when no graph is bound', () => {
+    const provider = createStateProvider();
+    useFocusModeStore.getState().enter('f');
+    expect(() => provider.getFocusFrameId?.()).not.toThrow();
+    expect(provider.getFocusFrameId?.()).toBeNull();
+  });
+});
