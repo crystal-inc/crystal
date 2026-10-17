@@ -1,7 +1,7 @@
 import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
 import type { TokenSetStatus } from '@repo/engine/tokens';
-import { ATTR_BY_NAME, REPAIRABLE_SPECS, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
+import { ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
 import { nodeParentKey } from '../model/document';
 import { canonicalizeValue } from '../model/numbers';
 import { nodeTypeForTag } from '../model/tags';
@@ -114,6 +114,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     const attrs: Record<string, CrystalAttrValue> = {};
     for (const [key, value] of Object.entries(tag.attrs)) {
       if (key === 'id') continue;
+      if (SUMMARY_ATTRS.has(key)) continue; // a collapsed line's summary: accepted, never stored
       if (key !== 'name' && !ATTR_BY_NAME.has(key)) {
         report('unknown-attr', `unknown attribute "${key}"`, tag.start, { nodeId: id, attr: key });
         continue;
