@@ -98,6 +98,11 @@ function codeFreeShape(value: unknown): {
 }
 
 const NEWLINE = /[\n\r\f]/;
+const BLOCK_CLOSERS: Readonly<Record<string, string>> = {
+  '{': '}',
+  '(': ')',
+  '[': ']',
+};
 const HEX = /[\da-f]/i;
 const IDENT_CHAR = /[\w\-\u0080-￿]/;
 
@@ -153,13 +158,14 @@ function skipUnquotedUrl(css: string, i: number): number {
  * trailing backslash.
  */
 function staysScoped(css: string): boolean {
-  let depth = 0;
+  // Expected closers of the open `{`, `(` and `[` blocks, innermost last.
+  const closers: string[] = [];
   let i = 0;
   while (i < css.length) {
     const char = css[i]!;
     const identStart =
       (IDENT_CHAR.test(char) || char === '\\') &&
-      (i === 0 || !IDENT_CHAR.test(css[i - 1]!));
+      (i === 0 || !/[\w\-\u0080-\uffff#@]/.test(css[i - 1]!));
     if (char === '\\' && !identStart) {
       const escape = readEscape(css, i);
       if (!escape) return false;
@@ -210,12 +216,17 @@ function staysScoped(css: string): boolean {
         }
       }
     } else {
-      if (char === '{') depth++;
-      else if (char === '}' && --depth < 0) return false;
+      const closer = BLOCK_CLOSERS[char];
+      if (closer) closers.push(closer);
+      else if (
+        (char === '}' || char === ')' || char === ']') &&
+        closers.pop() !== char
+      )
+        return false;
       i++;
     }
   }
-  return depth === 0;
+  return closers.length === 0;
 }
 
 /** One body-scoped rule for authored CSS, or null when it cannot stay scoped. */
@@ -261,6 +272,9 @@ export function behaviorHtmlIsSafe(html: string): boolean {
     if (!match) return false;
     const [, closing, rawName, , selfClosing] = match;
     const name = rawName!.toLowerCase();
+    // A breakout tag pops svg/math and is reparsed as HTML, so foreign
+    // content would no longer be where the balance pass thinks it is.
+    if (BREAKOUT_TAGS.has(name) && inForeignContent(open)) return false;
     if (closing) {
       if (selfClosing || open.pop() !== name) return false;
     } else if (selfClosing) {
@@ -272,6 +286,54 @@ export function behaviorHtmlIsSafe(html: string): boolean {
   }
   return open.length === 0;
 }
+
+/** Tags the HTML parser breaks out of svg/math for (`font` with any attribute). */
+const BREAKOUT_TAGS = new Set([
+  'b',
+  'big',
+  'blockquote',
+  'br',
+  'center',
+  'code',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'em',
+  'embed',
+  'font',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'head',
+  'hr',
+  'i',
+  'img',
+  'li',
+  'listing',
+  'menu',
+  'meta',
+  'nobr',
+  'ol',
+  'p',
+  'pre',
+  'ruby',
+  's',
+  'small',
+  'span',
+  'strong',
+  'strike',
+  'sub',
+  'sup',
+  'table',
+  'tt',
+  'u',
+  'ul',
+  'var',
+]);
 
 /** HTML integration points: their content is parsed as HTML again. */
 const HTML_INTEGRATION_POINTS = new Set([
