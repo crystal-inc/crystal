@@ -733,10 +733,10 @@ export function summaryAttrs(specs: readonly AttrSpec[], attrByName: ReadonlyMap
   return new Set(names);
 }
 
-/** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
 /** Specs with an `absentWhen` normalization. */
 export const ABSENT_WHEN_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).absentWhen !== undefined) as readonly AttrSpec[];
 
+/** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
 export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).repair !== undefined) as readonly AttrSpec[];
 
 // ── defaults ────────────────────────────────────────────────────
