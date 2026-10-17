@@ -2125,6 +2125,8 @@ export function createWorkspaceRealtimeClient(
     }
   };
 
+  let connectionAttempts = 0;
+
   const attachDocument = (): void => {
     if (attached) return;
     cachedStateAtAttach =
@@ -2354,23 +2356,26 @@ export function createWorkspaceRealtimeClient(
         error instanceof Error ? error : new Error(String(error)),
       );
     };
+    // The first connection opens on the access the caller just read to open
+    // the document, and the server authorizes the hello and answers with the
+    // access it grants. Re-reading it first only put an HTTP round trip — and
+    // whatever the main thread was busy with when it returned — between the
+    // document load and the hello. A reconnect re-reads it: time has passed.
+    const refresh = connectionAttempts++ > 0 ? options.refreshAccess : undefined;
     try {
       if (typeof options.webSocketProtocols === 'function') {
         void options
           .webSocketProtocols()
           .then((protocols) =>
-            options.refreshAccess
-              ? options
-                  .refreshAccess('reconnect')
-                  .then(() => openSocket(protocols))
+            refresh
+              ? refresh('reconnect').then(() => openSocket(protocols))
               : openSocket(protocols),
           )
           .catch(failConnection);
       } else {
         const protocols = options.webSocketProtocols;
-        if (options.refreshAccess)
-          void options
-            .refreshAccess('reconnect')
+        if (refresh)
+          void refresh('reconnect')
             .then(() => openSocket(protocols))
             .catch(failConnection);
         else openSocket(protocols);
