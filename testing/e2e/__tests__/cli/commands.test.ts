@@ -345,6 +345,21 @@ test('builds invoke pnpm.cjs through Node and require npm_execpath', async () =>
   );
 });
 
+test('standalone pnpm builds run as executables for both artifacts', async () => {
+  const npmExecPath = '/tools/pnpm';
+  for (const target of ['web', 'macos'] as const) {
+    const plan = compileE2ECommandPlan(await parseE2ECliOptions(target, []), {
+      env: { npm_execpath: npmExecPath, CRYSTAL_E2E_RUN_ID: 'standalone-pnpm' },
+    });
+    assert.equal(plan.build?.executable, npmExecPath);
+    assert.deepEqual(plan.build?.args, ['run', `e2e:build:${target}`]);
+    for (const prerequisite of plan.prerequisiteBuilds ?? []) {
+      assert.equal(prerequisite.executable, npmExecPath);
+      assert.deepEqual(prerequisite.args, ['run', 'e2e:build:web']);
+    }
+  }
+});
+
 test('artifact validation requires the reusable web artifact to be a regular file', () => {
   const path = webAppArtifactPath();
 
