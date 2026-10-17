@@ -48,19 +48,19 @@ describe('native lifecycle', () => {
     );
   });
 
-  it('registers the hosted server callback on a separate dev app', async () => {
+  it('registers the hosted server callback on a separate dev app with local AI bundled', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
+    const refreshed: string[] = [];
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
-      refreshLocalAiManifest: async () => {
-        throw new Error('Hosted dev has no local AI runtime');
+      refreshLocalAiManifest: async (app) => {
+        refreshed.push(app);
       },
       readFile: readNativeFile,
       env: {
         ...devStackEnv(devStack(0)),
         VITE_NATIVE_AUTH_SCHEME: 'crystal-auth',
-        VITE_NATIVE_LOCAL_AI: 'false',
       },
       worktreeLabel: () => 'hosted',
       waitForDevServer: async () => {},
@@ -74,28 +74,31 @@ describe('native lifecycle', () => {
       copy: () => {},
       rename: () => {},
       run: async (step) => {
-        if (
-          step.args.includes('build:local-ai') ||
-          step.args.includes('prepare:local-ai')
-        )
-          throw new Error('Hosted dev must not build the local AI helper');
         steps.push(step);
       },
     });
+    expect(steps.some((step) => step.args.includes('build:local-ai'))).toBe(
+      true,
+    );
+    expect(steps.some((step) => step.args.includes('prepare:local-ai'))).toBe(
+      true,
+    );
     const build = steps.find(
       (step) => step.command === 'cargo' && step.args.includes('build'),
     );
     expect(build).toBeDefined();
-    expect(JSON.parse(build!.args.at(-1)!)).toMatchObject({
+    const overlay = JSON.parse(build!.args.at(-1)!);
+    expect(overlay).toMatchObject({
       identifier: 'com.crystal.design.dev.s0',
-      bundle: { resources: { 'resources/local-ai': null } },
       plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth'] } } },
     });
+    expect(overlay.bundle.resources).toBeUndefined();
     expect(
       steps.some((step) =>
         step.args.some((arg) => arg.endsWith('/local-ai/bin/node')),
       ),
-    ).toBe(false);
+    ).toBe(true);
+    expect(refreshed).toHaveLength(1);
     expect(
       files.some(
         (file) =>

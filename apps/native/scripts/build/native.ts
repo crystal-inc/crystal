@@ -445,8 +445,6 @@ export async function runNativeLifecycle(
     throw new Error(`Unsupported native lifecycle mode: ${mode}`);
   }
   const stack = currentDevStack(deps.env ?? process.env);
-  const includeLocalAi =
-    (deps.env ?? process.env).VITE_NATIVE_LOCAL_AI !== 'false';
   const tauriConfig = readNativeTauriConfig(repoRoot, readFile);
   const profile = createNativeDevProfile(
     stack,
@@ -503,7 +501,7 @@ export async function runNativeLifecycle(
       stack.nativeOrigin,
     ),
   );
-  if (includeLocalAi) await prepareLocalAi();
+  await prepareLocalAi();
   remove(sourceBundlePath);
   await deps.run({
     command: 'cargo',
@@ -521,10 +519,6 @@ export async function runNativeLifecycle(
         ...(windows === undefined ? {} : { app: { windows } }),
         bundle: {
           macOS: { infoPlist: infoPlistPath },
-          // JSON Merge Patch removes the macOS resource from tauri.macos.conf.json.
-          ...(!includeLocalAi
-            ? { resources: { 'resources/local-ai': null } }
-            : {}),
         },
         plugins: {
           'deep-link': { desktop: { schemes: [authScheme] } },
@@ -552,7 +546,6 @@ export async function runNativeLifecycle(
       repoRoot,
       run: deps.run,
       signing: { kind: 'development', identity: DEV_SIGNING_IDENTITY },
-      includeLocalAi,
       refreshManifest: deps.refreshLocalAiManifest,
     });
     await deps.run({
