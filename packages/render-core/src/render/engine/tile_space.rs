@@ -1,10 +1,7 @@
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::Viewport;
-use crate::tiles::grid::{
-    tile_baked_world_rect, world_to_tiles, Tile, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
-    TILE_SIZE,
-};
+use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 
 /// Relative-scale dead-band for "the baked tiles are stale enough to re-tile". The
 /// stale-scale blit STRETCHES tiles baked at `bake_scale` to the live scale; once
@@ -193,11 +190,12 @@ pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> s
 /// between `bake_factor` and `CANONICAL_INDEX_FACTOR`; under-covering would
 /// reproduce the same bug in a subtler form. Over-covering by a tile is
 /// harmless (an extra re-bake, never a missed one).
-pub(super) fn mark_bake_tile_dirty(grid: &mut TileGrid, tile: Tile, bake_factor: f32) {
-    let world = tile_baked_world_rect(tile, bake_factor);
-    for ctile in world_to_tiles(&world, CANONICAL_INDEX_FACTOR, 1.0).tiles() {
-        grid.mark_tile_dirty(ctile);
-    }
+pub(super) fn mark_bake_tile_dirty(
+    rebake: &mut std::collections::HashMap<Tile, f32>,
+    tile: Tile,
+    bake_factor: f32,
+) {
+    rebake.insert(tile, bake_factor);
 }
 
 
