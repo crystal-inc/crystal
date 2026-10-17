@@ -1,22 +1,13 @@
 import { TOKEN_DOMAIN, type TokenType, type TokenValue } from '@repo/engine/tokens';
 import { canonicalString } from '../model/canonical';
 import type { CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../model/types';
-import { printAttrValue } from './values';
+import { inertJson, printAttrValue } from './values';
 
 /** Every Token type the engine's registry defines — derived, never hand-maintained. */
 const TOKEN_TYPES: ReadonlySet<string> = new Set<TokenType>(TOKEN_DOMAIN.types.map((summary) => summary.type));
 
 const LINE = /^(.+?):\s*([A-Za-z]+)\s*=\s*(.*)$/;
 const DESCRIPTION = /\s--\s("(?:[^"\\]|\\.)*")$/;
-
-/**
- * A `<Tokens>` body ends at the first literal `</Tokens>`, so a token's JSON must never
- * contain one. Escaping every `<` as the JSON escape `\u003c` keeps the text inert there
- * while `JSON.parse` still reads the identical string back.
- */
-function inertJson(json: string): string {
-  return json.replace(/</g, '\\u003c');
-}
 
 export function printTokenLine(token: CrystalToken): string {
   const { type: _type, ...rest } = token.value as TokenValue & { source?: string; modifier?: unknown; parts?: unknown };

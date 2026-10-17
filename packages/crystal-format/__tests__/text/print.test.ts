@@ -94,4 +94,17 @@ describe('print', () => {
       '<Rect id="a" name="N" x={1} w={2} aaa="q" zzz={1}',
     );
   });
+
+  it('prints markup inside behavior with every < escaped, and reads it back unchanged', () => {
+    const entries = [{ id: 'e', kind: 'custom', title: '<b>', enabled: true, html: '</Text></Crystal><div>x</div>' }];
+    const doc = withNode(
+      { ...emptyDocument(), pages: [{ id: 'p', name: 'P' }] },
+      { id: 'r', type: 'rect', pageId: 'p', parentId: null, attrs: { name: 'r', x: 0, y: 0, w: 1, h: 1, behavior: entries }, text: null },
+    );
+    const text = print(doc);
+    const line = text.split('\n').find((l) => l.includes('behavior='))!;
+    expect(line).not.toMatch(/<(?!Rect)/);
+    expect(line).toContain('\\u003c/Text>');
+    expect(parse(text, { mode: 'strict' }).doc.nodes.get('r')?.attrs.behavior).toEqual(entries);
+  });
 });

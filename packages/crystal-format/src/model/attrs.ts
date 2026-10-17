@@ -1,4 +1,5 @@
 import {
+  canNodeTypeCarryComponent,
   createNode,
   createInstanceNode,
   createStandaloneTextFragment,
@@ -24,15 +25,19 @@ import {
   type Stroke,
 } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
+import { behaviorSpec } from './behaviorAttr';
 import { canonicalString } from './canonical';
 import { BLEND_MODE_NAMES, effectError, fillError, listError, strokeError } from './paintShape';
 import { canonicalNumber, canonicalizeValue } from './numbers';
+import { NODE_TAGS } from './tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
 
 export interface AttrDiagnostic {
   readonly code: 'unknown-attr' | 'invalid-attr';
   readonly attr: string;
   readonly message: string;
+  /** Which part of the value the diagnostic is about (e.g. `entry 2 "id"`), when the attribute has parts. */
+  readonly detail?: string;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -52,6 +57,26 @@ export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents>
    * (a singleton group), so ungrouped specs keep their independent decision.
    */
   readonly group?: string;
+  /** The value carries markup: print every `<` as `\u003c` so it can never close a tag or section. */
+  readonly printInert?: boolean;
+  /**
+   * How a collapsed window line prints this attribute: under `attr` (a name of its
+   * own, so the summary can never be mistaken for the value) as `summarize(value)`.
+   * Parsing accepts and ignores every summary name — a collapsed line still parses.
+   */
+  readonly collapsedSummary?: {
+    readonly attr: string;
+    summarize(value: CrystalAttrValue): CrystalAttrValue;
+  };
+  /**
+   * Lenient-only repair, run before validation: returns the value with its
+   * invalid parts dropped or fixed (`undefined` drops the whole attribute) and
+   * one problem per change. Strict parsing never calls it.
+   */
+  readonly repair?: (value: CrystalAttrValue) => {
+    readonly value: CrystalAttrValue | undefined;
+    readonly problems: readonly AttrDiagnostic[];
+  };
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
   /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
@@ -678,6 +703,7 @@ export const ATTR_SPECS = [
   } satisfies AttrSpec<'componentPropertyRefs'>,
   field('props', 'componentProperties', 'values', isObj, seeds.componentProperties),
   field('bind', 'valueSources', 'sources', isObj, seeds.valueSources),
+  behaviorSpec,
   field('themes', 'themeOverrides', 'overrides', isObj, seeds.themeOverrides),
 ] as const satisfies readonly AttrSpec[];
 
@@ -687,6 +713,14 @@ function textSeed(): never {
 }
 
 export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(ATTR_SPECS.map((spec) => [spec.attr, spec as AttrSpec]));
+
+/** Summary attribute names printed on collapsed lines; parsing accepts and ignores them. */
+export const SUMMARY_ATTRS: ReadonlySet<string> = new Set(
+  (ATTR_SPECS as readonly AttrSpec[]).flatMap((spec) => (spec.collapsedSummary ? [spec.collapsedSummary.attr] : [])),
+);
+
+/** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
+export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).repair !== undefined) as readonly AttrSpec[];
 
 // ── defaults ────────────────────────────────────────────────────
 
@@ -753,6 +787,9 @@ export function attrsFromComponents(type: NodeType, name: string, components: No
   return out;
 }
 
+/** Components whose attributes are refused up front on a node type that cannot carry them. */
+const SUPPORT_CHECKED = new Set<keyof NodeComponents>(['text', 'behavior']);
+
 export function componentsFromAttrs(
   type: NodeType,
   attrs: CrystalAttrs,
@@ -767,15 +804,19 @@ export function componentsFromAttrs(
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const value = attrs[spec.attr];
     if (value === undefined) continue;
-    if (spec.component === 'text' && type !== 'text') {
-      diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: `${spec.attr}: only valid on Text nodes` });
+    if (SUPPORT_CHECKED.has(spec.component) && !canNodeTypeCarryComponent(type, spec.component)) {
+      const message =
+        spec.component === 'text'
+          ? `${spec.attr}: only valid on Text nodes`
+          : `${spec.attr}: not supported on ${NODE_TAGS[type]} nodes`;
+      diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message });
       continue;
     }
     const error = spec.write(value, draft, attrs);
     if (error) diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: error });
   }
   for (const key of Object.keys(attrs)) {
-    if (key !== 'name' && !ATTR_BY_NAME.has(key)) {
+    if (key !== 'name' && !ATTR_BY_NAME.has(key) && !SUMMARY_ATTRS.has(key)) {
       diagnostics.push({ code: 'unknown-attr', attr: key, message: `unknown attribute "${key}"` });
     }
   }

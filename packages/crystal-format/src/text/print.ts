@@ -1,13 +1,13 @@
-import { ATTR_SPECS } from '../model/attrs';
+import { ATTR_BY_NAME, ATTR_SPECS } from '../model/attrs';
 import { childrenOf, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { printRichText } from './richText';
 import { printThemes, printTokenSets } from './tokensSection';
-import { printAttrValue } from './values';
+import { inertJson, printAttrValue } from './values';
 
 export interface PrintOptions {
-  /** Print this node as a self-closing tag followed by a "n children" JSX comment instead of its subtree. */
+  /** Print this node collapsed: attributes with a `collapsedSummary` print their summary, and a container prints as a self-closing tag followed by a "n children" JSX comment instead of its subtree. */
   readonly collapse?: (node: CrystalNode) => boolean;
   /** Restrict to these pages, printed in the given order (default: all, in document order). */
   readonly pageIds?: readonly string[];
@@ -22,11 +22,23 @@ function orderedAttrKeys(node: CrystalNode): string[] {
   return [...known, ...unknown];
 }
 
-/** `<Tag id="…" name="…" x={…} …` — no closing `>`; attribute order is `ATTR_SPECS` order. */
-export function printOpenTag(node: CrystalNode): string {
+/**
+ * `<Tag id="…" name="…" x={…} …` — no closing `>`; attribute order is `ATTR_SPECS` order.
+ * `collapsed`: an attribute with a `collapsedSummary` prints its summary in the same position.
+ */
+export function printOpenTag(node: CrystalNode, options: { readonly collapsed?: boolean } = {}): string {
   const parts = [`<${tagForNode(node)} id=${printAttrValue(node.id)}`];
   if (node.attrs.name !== undefined) parts.push(`name=${printAttrValue(node.attrs.name)}`);
-  for (const key of orderedAttrKeys(node)) parts.push(`${key}=${printAttrValue(node.attrs[key]!)}`);
+  for (const key of orderedAttrKeys(node)) {
+    const spec = ATTR_BY_NAME.get(key);
+    const summary = options.collapsed ? spec?.collapsedSummary : undefined;
+    if (summary) {
+      parts.push(`${summary.attr}=${printAttrValue(summary.summarize(node.attrs[key]!))}`);
+      continue;
+    }
+    const value = printAttrValue(node.attrs[key]!);
+    parts.push(`${key}=${spec?.printInert ? inertJson(value) : value}`);
+  }
   return parts.join(' ');
 }
 
@@ -34,14 +46,15 @@ export function printOpenTag(node: CrystalNode): string {
 export function printSubtree(doc: CrystalDocument, id: string, indent: string, options: PrintOptions = {}): string {
   const node = doc.nodes.get(id);
   if (!node) return '';
-  const open = `${indent}${printOpenTag(node)}`;
+  const collapsed = options.collapse?.(node) === true;
+  const open = `${indent}${printOpenTag(node, { collapsed })}`;
   const tag = tagForNode(node);
   if (node.type === 'text') {
     return `${open}>${node.text ? printRichText(node.text) : ''}</${tag}>\n`;
   }
   const children = childrenOf(doc, parentKey(node.pageId, node.id));
   if (children.length === 0) return `${open} />\n`;
-  if (options.collapse?.(node)) return `${open} />{/* ${children.length} children */}\n`;
+  if (collapsed) return `${open} />{/* ${children.length} children */}\n`;
   let out = `${open}>\n`;
   for (const child of children) out += printSubtree(doc, child, `${indent}  `, options);
   out += `${indent}</${tag}>\n`;

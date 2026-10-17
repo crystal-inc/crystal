@@ -220,5 +220,33 @@ describe('readWindow', () => {
       for (const id of short.includedIds) expect(short.text).toContain(`id="${id}"`);
     });
   });
-});
 
+  describe('behavior on collapsed lines', () => {
+    const code = { id: 'e', kind: 'load', title: 'Fade', enabled: true, js: '(el)=>{el.animate([{opacity:0},{opacity:1}],300)}' };
+
+    it('summarizes behavior on collapsed nodes and never prints their code', () => {
+      let doc = build();
+      doc = withNode(doc, node('f2', 'p1', null, 5000, 5000, { behavior: [code, { ...code, id: 'e2' }] }));
+      doc = withNode(doc, node('far', 'p1', 'f1', 1000, 0, { behavior: [code] }));
+      const { text, collapsedIds } = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
+      expect(collapsedIds.has('f2')).toBe(true);
+      const f2Line = text.split('\n').find((l) => l.includes('id="f2"'))!;
+      expect(f2Line).toContain('behaviors="2"');
+      expect(text).not.toContain('el.animate');
+      const parsed = parse(text, { mode: 'strict' });
+      expect(parsed.diagnostics).toEqual([]);
+      expect(parsed.doc.nodes.get('f2')?.attrs).not.toHaveProperty('behaviors');
+      expect(parsed.doc.nodes.get('f2')?.attrs).not.toHaveProperty('behavior');
+    });
+
+    it('prints the full behavior array on included nodes', () => {
+      const doc = withNode(build(), node('focus', 'p1', 'f1', 0, 0, { behavior: [code] }));
+      expect(readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 }).text).toContain('el.animate');
+    });
+
+    it('accepts behaviors in lenient parse without a diagnostic', () => {
+      const { diagnostics } = parse('<Crystal version="1" baseFontSize={16}>\n  <Page id="p" name="P">\n    <Rect id="r" x={0} y={0} w={1} h={1} behaviors="3" />\n  </Page>\n</Crystal>\n', { mode: 'lenient' });
+      expect(diagnostics).toEqual([]);
+    });
+  });
+});
