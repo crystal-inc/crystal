@@ -14,7 +14,10 @@ import { LocalScene } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import { findCanvasInsertionTarget } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { effectiveSceneGraph } from '../../../src/rendering/helpers/effectiveSceneGraph';
-import { reconcileInsertionIndex } from '../../../src/systems/SpatialIndexSystem';
+import {
+  reconcileInsertionIndex,
+  settledSceneGraph,
+} from '../../../src/systems/SpatialIndexSystem';
 
 function fixture() {
   const graph = createStandaloneSceneGraph();
@@ -179,6 +182,45 @@ describe('indexed canvas insertion', () => {
     reconcileInsertionIndex(setup.graph, setup.context.insertionIndex, new Set(['__all__']));
     setup.context.insertionIndexVersion = setup.graph.getVersion();
     const projected = effectiveSceneGraph(setup.graph, setup.localScene);
+    let reads = 0;
+    const counted = Object.assign(Object.create(projected) as typeof projected, {
+      getNode: (id: string) => {
+        reads++;
+        return projected.getNode(id);
+      },
+    });
+    expect(findCanvasInsertionTarget(setup.context, counted, { x: 100, y: 60 }))
+      .toBe(setup.nested.id);
+    expect(reads).toBeLessThan(20);
+  });
+
+  it('searches derived background geometry through the index, not per move', () => {
+    const setup = fixture();
+    const frames = Array.from({ length: 100 }, (_, i) => {
+      const frame = createTestNode('frame', {
+        transform: { x: 2_000 + i * 30, y: 0, width: 20, height: 20 },
+      });
+      setup.graph.addNode(frame);
+      return frame;
+    });
+    // Derived geometry settles every one of them somewhere new, as a large
+    // imported file does on open; the pointer is far away from all of them.
+    const geometry = setup.localScene.forOwner('geometry', {
+      role: 'derived-background',
+    });
+    for (const frame of frames)
+      geometry.replaceOverride(frame.id, { transform: { y: 400 } });
+    geometry.replaceOverride(setup.layout.id, { transform: { x: 1_000 } });
+    const settled = settledSceneGraph(setup.graph, setup.localScene);
+    reconcileInsertionIndex(settled, setup.context.insertionIndex, new Set(['__all__']));
+    setup.context.insertionIndexVersion = setup.graph.getVersion();
+    expectParity(setup);
+    const projected = effectiveSceneGraph(setup.graph, setup.localScene);
+    // A container moved only by derived geometry is found where it settled.
+    expect(findCanvasInsertionTarget(setup.context, projected, { x: 1_010, y: 30 }))
+      .toBe(setup.layout.id);
+    expect(findCanvasInsertionTarget(setup.context, projected, { x: 2_010, y: 410 }))
+      .toBe(frames[0]!.id);
     let reads = 0;
     const counted = Object.assign(Object.create(projected) as typeof projected, {
       getNode: (id: string) => {
