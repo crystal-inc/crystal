@@ -1,6 +1,11 @@
 import type { BaseNode, NodeId } from '../nodes/types';
 import type { SceneGraphLike } from './SceneGraphLike';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  createCacheScope,
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+} from '@repo/shared';
 import type {
   LocalSceneChange,
   LocalSceneChangeKind,
@@ -83,6 +88,29 @@ export class LocalScene implements LocalSceneView {
   private readonly subscribers = new Set<(change: LocalSceneChange) => void>();
   private mainScene: SceneGraphLike;
   private revision = 0;
+  /**
+   * Merged effective nodes for the unfiltered read. Owner: this projection.
+   * Valid while no overlay state changed (every mutation clears it through
+   * `record` / `emit`) and while the canonical node it was merged from is
+   * still the graph's node. Capacity: one entry per node read since the last
+   * overlay change. A permanent derived-background layer made every read of
+   * a derived node re-merge its patch, and chrome and geometry read the whole
+   * page that way on every edit.
+   */
+  private readonly readScope = createCacheScope();
+  private readonly effectiveReads = this.readScope.map<
+    NodeId,
+    { readonly real: BaseNode | undefined; readonly node: BaseNode | undefined }
+  >();
+  /** Effective parents, on the same terms: valid while the overlay and the
+   * canonical node they were read under are unchanged. */
+  private readonly effectiveParents = this.readScope.map<
+    NodeId,
+    {
+      readonly real: BaseNode | undefined;
+      readonly parentId: NodeId | null | undefined;
+    }
+  >();
 
   /** Closed owner fact; foreign/subclass/overridden reads decline without getters. */
   static readNativeEmptyBase(value: LocalSceneView, graph: object): boolean {
@@ -253,6 +281,7 @@ export class LocalScene implements LocalSceneView {
     kind: LocalSceneChangeKind,
     affectedIds: readonly NodeId[],
   ): void {
+    this.readScope.clear();
     const pending = this.batches.get(owner);
     if (pending) {
       for (const id of affectedIds) pending.affectedIds.add(id);
@@ -266,6 +295,7 @@ export class LocalScene implements LocalSceneView {
     kind: LocalSceneChangeKind,
     affectedIds: readonly NodeId[],
   ): void {
+    this.readScope.clear();
     const change: LocalSceneChange = Object.freeze({
       revision: ++this.revision,
       owner,
@@ -533,7 +563,12 @@ export class LocalScene implements LocalSceneView {
   }
 
   getEffectiveNode(id: NodeId): BaseNode | undefined {
-    return this.getEffectiveNodeInternal(id);
+    const real = this.mainScene.getNode(id);
+    const cached = this.effectiveReads.get(id);
+    if (cached && cached.real === real) return cached.node;
+    const node = this.getEffectiveNodeInternal(id);
+    this.effectiveReads.set(id, { real, node });
+    return node;
   }
 
   getEffectiveNodeExcluding(
@@ -545,7 +580,12 @@ export class LocalScene implements LocalSceneView {
   }
 
   getEffectiveParent(id: NodeId): NodeId | null | undefined {
-    return this.getEffectiveParentInternal(id);
+    const real = this.mainScene.getNode(id);
+    const cached = this.effectiveParents.get(id);
+    if (cached && cached.real === real) return cached.parentId;
+    const parentId = this.getEffectiveParentInternal(id);
+    this.effectiveParents.set(id, { real, parentId });
+    return parentId;
   }
 
   getEffectiveParentExcluding(
