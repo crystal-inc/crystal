@@ -10,7 +10,10 @@ import { publishCurrentCanvasEngine } from '@/features/editor/core/engine/curren
 import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  inspectRawWorkspaceUpdateProtection,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { sha256 } from '@repo/shared';
 import * as Y from 'yjs';
 import {
@@ -33,6 +36,16 @@ import { createMemorySessionCarrier } from '../../../features/auth/_memorySessio
 vi.mock('@/shared/stores/theme', () => ({
   useAppThemeStore: { getState: () => ({ theme: 'light' }) },
 }));
+
+vi.mock('@repo/workspace', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/workspace')>();
+  return {
+    ...actual,
+    inspectRawWorkspaceUpdateProtection: vi.fn(
+      actual.inspectRawWorkspaceUpdateProtection,
+    ),
+  };
+});
 
 vi.mock('@repo/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@repo/shared')>();
@@ -3050,6 +3063,19 @@ describe('canonical head reconciliation', () => {
         connectivity: 'online',
       }),
     );
+    await client.dispose();
+  });
+
+  it('judges a local edit by its own transaction, never by cloning the document', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({ doc });
+    vi.mocked(inspectRawWorkspaceUpdateProtection).mockClear();
+    // On a large file the clone was a full encode and re-apply per edit.
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 1), doc);
+    expect(
+      socket.sent.filter((frame) => JSON.parse(frame).kind === 'update'),
+    ).toHaveLength(1);
+    expect(inspectRawWorkspaceUpdateProtection).not.toHaveBeenCalled();
     await client.dispose();
   });
 

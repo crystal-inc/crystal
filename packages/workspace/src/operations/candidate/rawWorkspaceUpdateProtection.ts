@@ -255,6 +255,47 @@ function inspectDecodedUpdateRoots(
 }
 
 /**
+ * The same guard for a transaction this document just committed itself. Its
+ * changed parent types already name every root it wrote or deleted in, so no
+ * clone is needed: re-applying a local update to a copy of the document is
+ * O(document) per edit and decides nothing the transaction does not say.
+ * Bytes whose origin is not this document's own transaction — anything
+ * received or restored — still go through
+ * {@link inspectRawWorkspaceUpdateProtection}.
+ */
+export function inspectLocalWorkspaceTransaction(
+  transaction: Y.Transaction,
+): RawWorkspaceUpdateProtectionResultV1 {
+  const roots = new Set<string>();
+  for (const type of transaction.changedParentTypes.keys()) {
+    const rootName = rootNameOfType(type as Y.AbstractType<unknown>);
+    if (rootName === null)
+      return Object.freeze({
+        ok: false,
+        code: 'INVALID_WORKSPACE_UPDATE' as const,
+        protectedRoots: Object.freeze([]),
+      });
+    roots.add(rootName);
+  }
+  const protectedRoots = SERVER_WRITE_ONLY_WORKSPACE_ROOTS.filter((rootName) =>
+    roots.has(rootName),
+  );
+  if (protectedRoots.length > 0)
+    return Object.freeze({
+      ok: false,
+      code: 'PROTECTED_ROOT_MUTATION' as const,
+      protectedRoots: Object.freeze([...protectedRoots]),
+    });
+  if ([...roots].some((rootName) => !KNOWN_ROOTS.has(rootName)))
+    return Object.freeze({
+      ok: false,
+      code: 'UNKNOWN_WORKSPACE_ROOT' as const,
+      protectedRoots: Object.freeze([]),
+    });
+  return Object.freeze({ ok: true as const });
+}
+
+/**
  * Pure pre-persistence guard for raw browser updates. The bytes are applied
  * only to an isolated clone and never reach the authoritative WorkspaceDoc.
  * The server document runtime must call this before op-log append/publication.
