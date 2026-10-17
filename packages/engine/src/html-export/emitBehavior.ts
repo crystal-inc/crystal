@@ -6,7 +6,7 @@ import {
   type BehaviorEntry,
 } from '../nodes/behavior';
 import type { Warn } from './emitPaint';
-import { cssString, scriptJson, styleText } from './format';
+import { cssString, escapeHtml, scriptJson, styleText } from './format';
 import type { TwinBehaviorEntry } from './twin/types';
 
 /** What the behavior runtime reads from `#crystal-behavior`. */
@@ -45,7 +45,8 @@ export function admitNodeBehavior(
     const field = CODE_FIELDS.find((key) => {
       const code = shape.code[key];
       return (
-        code !== undefined && utf8.encode(code).byteLength > MAX_BEHAVIOR_CODE_BYTES
+        code !== undefined &&
+        utf8.encode(code).byteLength > MAX_BEHAVIOR_CODE_BYTES
       );
     });
     if (field) {
@@ -96,42 +97,137 @@ function codeFreeShape(value: unknown): {
   }
 }
 
+const NEWLINE = /[\n\r\f]/;
+const HEX = /[\da-f]/i;
+const IDENT_CHAR = /[\w\-\u0080-￿]/;
+
 /**
- * Whether `css` keeps its braces balanced outside comments and strings: false
- * when a brace closes the scope, a block stays open, or a string or comment is
- * unterminated (it would swallow the scope's closing brace).
+ * Read one escape at `i` (a backslash). Returns the index after it and the
+ * code point it decodes to, or null for an escaped newline or a trailing
+ * backslash, which outside a string are not escapes at all.
  */
-function bracesBalanced(css: string): boolean {
-  let depth = 0;
-  for (let i = 0; i < css.length; i++) {
+function readEscape(
+  css: string,
+  i: number,
+): { end: number; char: string } | null {
+  const next = css[i + 1];
+  if (next === undefined || NEWLINE.test(next)) return null;
+  if (!HEX.test(next)) return { end: i + 2, char: next };
+  let end = i + 1;
+  while (end < css.length && end - i < 7 && HEX.test(css[end]!)) end++;
+  const code = parseInt(css.slice(i + 1, end), 16);
+  if (/[ \t\n\r\f]/.test(css[end] ?? ''))
+    end += css.startsWith('\r\n', end) ? 2 : 1;
+  return {
+    end,
+    char: code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '�',
+  };
+}
+
+/** Index after an unquoted url body starting at `i`, or -1 for a bad url. */
+function skipUnquotedUrl(css: string, i: number): number {
+  while (i < css.length) {
     const char = css[i]!;
+    if (char === ')') return i + 1;
+    if (/[ \t\n\r\f]/.test(char)) {
+      while (i < css.length && /[ \t\n\r\f]/.test(css[i]!)) i++;
+      return css[i] === ')' ? i + 1 : -1;
+    }
+    if (char === '"' || char === "'" || char === '(') return -1;
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(char)) return -1;
     if (char === '\\') {
-      i++;
+      const escape = readEscape(css, i);
+      if (!escape) return -1;
+      i = escape.end;
+    } else i++;
+  }
+  return -1;
+}
+
+/**
+ * Whether `css`, tokenized the way a CSS parser does, keeps its blocks inside
+ * the scope rule: no `}` closes the scope, every block closes, and nothing is
+ * left that would reach past the scope's own closing brace — an unterminated
+ * comment or string, a newline ending a string early, a bad `url(` or a
+ * trailing backslash.
+ */
+function staysScoped(css: string): boolean {
+  let depth = 0;
+  let i = 0;
+  while (i < css.length) {
+    const char = css[i]!;
+    const identStart =
+      (IDENT_CHAR.test(char) || char === '\\') &&
+      (i === 0 || !IDENT_CHAR.test(css[i - 1]!));
+    if (char === '\\' && !identStart) {
+      const escape = readEscape(css, i);
+      if (!escape) return false;
+      i = escape.end;
     } else if (char === '/' && css[i + 1] === '*') {
       const end = css.indexOf('*/', i + 2);
       if (end < 0) return false;
-      i = end + 1;
+      i = end + 2;
     } else if (char === '"' || char === "'") {
       let j = i + 1;
-      while (j < css.length && css[j] !== char) j += css[j] === '\\' ? 2 : 1;
-      if (j >= css.length) return false;
+      for (;;) {
+        if (j >= css.length) return false;
+        const c = css[j]!;
+        if (c === char) break;
+        if (NEWLINE.test(c)) return false;
+        if (c === '\\') {
+          // An escaped newline continues the string; a trailing one is EOF.
+          if (j + 1 >= css.length) return false;
+          j += css.startsWith('\r\n', j + 1) ? 3 : 2;
+        } else j++;
+      }
+      i = j + 1;
+    } else if (identStart) {
+      // An ident-like token, escapes decoded: `url(` without a quote is one
+      // url token whose braces do not count.
+      let name = '';
+      let j = i;
+      while (j < css.length) {
+        const c = css[j]!;
+        if (IDENT_CHAR.test(c)) {
+          name += c;
+          j++;
+        } else if (c === '\\') {
+          const escape = readEscape(css, j);
+          if (!escape) break;
+          name += escape.char;
+          j = escape.end;
+        } else break;
+      }
+      if (j === i) return false; // a lone backslash: not an escape
       i = j;
-    } else if (char === '{') depth++;
-    else if (char === '}' && --depth < 0) return false;
+      if (name.toLowerCase() === 'url' && css[i] === '(') {
+        let k = i + 1;
+        while (k < css.length && /[ \t\n\r\f]/.test(css[k]!)) k++;
+        if (css[k] !== '"' && css[k] !== "'") {
+          i = skipUnquotedUrl(css, k);
+          if (i < 0) return false;
+        }
+      }
+    } else {
+      if (char === '{') depth++;
+      else if (char === '}' && --depth < 0) return false;
+      i++;
+    }
   }
   return depth === 0;
 }
 
 /** One body-scoped rule for authored CSS, or null when it cannot stay scoped. */
 export function behaviorCssRule(nodeId: string, css: string): string | null {
-  if (!bracesBalanced(css)) return null;
+  if (!staysScoped(css)) return null;
   return styleText(
     `[data-crystal-id=${cssString(nodeId)}]>.crystal-body{${css}}`,
   );
 }
 
 const FORBIDDEN_TAG =
-  /<\/?(?:script|style|template|textarea|title|xmp|plaintext|noscript|iframe|object|embed|frameset|frame|html|head|body|main|meta|base|link)(?![\w-])/i;
+  /<\/?(?:script|style|template|textarea|title|xmp|plaintext|noscript|noembed|noframes|iframe|object|embed|frameset|frame|html|head|body|main|meta|base|link)(?![\w-])/i;
 const VOID_TAGS = new Set([
   'area',
   'base',
@@ -167,10 +263,127 @@ export function behaviorHtmlIsSafe(html: string): boolean {
     const name = rawName!.toLowerCase();
     if (closing) {
       if (selfClosing || open.pop() !== name) return false;
-    } else if (!selfClosing && !VOID_TAGS.has(name)) open.push(name);
+    } else if (selfClosing) {
+      // The HTML parser ignores `/>` on a non-void element outside foreign
+      // content, leaving it open.
+      if (!VOID_TAGS.has(name) && !inForeignContent(open)) return false;
+    } else if (!VOID_TAGS.has(name)) open.push(name);
     index = html.indexOf('<', TAG.lastIndex);
   }
   return open.length === 0;
+}
+
+/** HTML integration points: their content is parsed as HTML again. */
+const HTML_INTEGRATION_POINTS = new Set([
+  'foreignobject',
+  'desc',
+  'title',
+  'mi',
+  'mo',
+  'mn',
+  'ms',
+  'mtext',
+  'annotation-xml',
+]);
+
+/** Whether the innermost open element puts its content in svg or math. */
+function inForeignContent(open: readonly string[]): boolean {
+  for (let i = open.length - 1; i >= 0; i--) {
+    const name = open[i]!;
+    if (name === 'svg' || name === 'math') return true;
+    if (HTML_INTEGRATION_POINTS.has(name)) return false;
+  }
+  return false;
+}
+
+/** One admitted entry and its emittable HTML (null when absent or rejected). */
+interface EmittedBehavior {
+  readonly entry: BehaviorEntry;
+  readonly html: string | null;
+}
+
+/** Accumulates one document's behavior output as its occurrences are visited. */
+export interface BehaviorCollector {
+  /** Behavior HTML for one occurrence; admits the node's entries on first sight. */
+  occurrenceHtml(node: BaseNode): string;
+  /** Manifest entries in admission order, disabled ones included. */
+  readonly entries: readonly TwinBehaviorEntry[];
+  /** Whether an admitted enabled entry carries script. */
+  hasScript(): boolean;
+}
+
+/**
+ * Admission is per node id — every occurrence of a node shares one entry set
+ * and one CSS rule each — while HTML is emitted for every occurrence. An entry
+ * id already owned by another node is dropped (`behavior-entry-duplicate`).
+ */
+export function createBehaviorCollector(
+  warn: (nodeId: string, code: string, detail: string) => void,
+  appendCss: (rule: string) => void,
+): BehaviorCollector {
+  const byNode = new Map<string, readonly EmittedBehavior[]>();
+  const owners = new Map<string, string>();
+  const entries: TwinBehaviorEntry[] = [];
+  let script = false;
+  const admit = (node: BaseNode): readonly EmittedBehavior[] => {
+    const cached = byNode.get(node.id);
+    if (cached) return cached;
+    const warnNode: Warn = (code, detail) => warn(node.id, code, detail);
+    const emitted: EmittedBehavior[] = [];
+    for (const entry of admitNodeBehavior(node, warnNode)) {
+      const owner = owners.get(entry.id);
+      if (owner !== undefined) {
+        warnNode(
+          'behavior-entry-duplicate',
+          `Behavior entry ${entry.id} already belongs to node ${owner}`,
+        );
+        continue;
+      }
+      owners.set(entry.id, node.id);
+      entries.push({
+        entryId: entry.id,
+        nodeId: node.id,
+        js: entry.js ?? '',
+        enabled: entry.enabled,
+      });
+      let html: string | null = null;
+      if (entry.enabled) {
+        if (entry.js) script = true;
+        if (entry.css) {
+          const rule = behaviorCssRule(node.id, entry.css);
+          if (rule === null)
+            warnNode(
+              'behavior-css-rejected',
+              `Behavior entry ${entry.id} CSS escapes its scope`,
+            );
+          else appendCss(rule);
+        }
+        if (entry.html !== undefined) {
+          if (behaviorHtmlIsSafe(entry.html)) html = entry.html;
+          else
+            warnNode(
+              'behavior-html-rejected',
+              `Behavior entry ${entry.id} HTML is not a safe balanced fragment`,
+            );
+        }
+      }
+      emitted.push({ entry, html });
+    }
+    byNode.set(node.id, emitted);
+    return emitted;
+  };
+  return {
+    occurrenceHtml(node) {
+      if (!node.components.behavior) return '';
+      let out = '';
+      for (const { entry, html } of admit(node))
+        if (html !== null)
+          out += `<div data-crystal-behavior="${escapeHtml(entry.id)}">${html}</div>`;
+      return out;
+    },
+    entries,
+    hasScript: () => script,
+  };
 }
 
 /** Manifest JSON safe as `<script type="application/json">` text. */

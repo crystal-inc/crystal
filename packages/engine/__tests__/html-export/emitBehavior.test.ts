@@ -38,6 +38,23 @@ describe('behavior CSS rules', () => {
     expect(behaviorCssRule('n1', 'content:"x')).toBeNull();
     expect(behaviorCssRule('n1', 'color:red /* x')).toBeNull();
   });
+
+  it.each([
+    ['a raw newline ending a string', 'content:"a\n} body{display:none} x{"'],
+    ['a raw carriage return ending a string', "content:'a\r} body{x:y} x{'"],
+    ['braces inside an unquoted url', 'x:url({)} y{z:w}'],
+    ['braces inside an escaped url name', 'x:\\75rl({)} y{z:w}'],
+    ['a bad unquoted url', 'x:url(a b)'],
+    ['a trailing backslash', 'color:red\\'],
+  ])('rejects %s', (_, css) => expect(behaviorCssRule('n1', css)).toBeNull());
+
+  it.each([
+    'background:url(data:image/png;base64,AA==)',
+    'background:url( "a{" )',
+    'content:"a\\\nb"',
+    '.a\\:b{color:red}',
+    'myurl(x){color:red}',
+  ])('accepts %s', (css) => expect(behaviorCssRule('n1', css)).not.toBeNull());
 });
 
 describe('behavior HTML safety', () => {
@@ -54,6 +71,11 @@ describe('behavior HTML safety', () => {
     '<span title="x',
     'a < b',
     '<b><i></b></i>',
+    '<div/>',
+    '<b/>',
+    '<svg><foreignObject><div/></foreignObject></svg>',
+    '<noembed><p title="</noembed><div>"></p></noembed>',
+    '<noframes></noframes>',
   ])('rejects unsafe or unbalanced behavior HTML %s', (html) =>
     expect(behaviorHtmlIsSafe(html)).toBe(false),
   );
@@ -62,6 +84,8 @@ describe('behavior HTML safety', () => {
     '<button class="x">Go</button>',
     '<img src="data:image/png;base64,AA=="><br>',
     '<svg><path d="M0 0"/></svg>',
+    '<svg><path/></svg>',
+    '<math><mi/></math>',
     '<p>a &lt; b</p>',
     '<span title="a > b">x</span>',
     '',
@@ -105,7 +129,10 @@ describe('admitNodeBehavior', () => {
       throw new Error('unexpected warning');
     };
     expect(
-      admitNodeBehavior(createNode('rect', { behavior: { entries: [entry] } }), warn),
+      admitNodeBehavior(
+        createNode('rect', { behavior: { entries: [entry] } }),
+        warn,
+      ),
     ).toEqual([entry]);
     expect(admitNodeBehavior(createNode('rect'), warn)).toEqual([]);
   });
