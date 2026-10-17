@@ -284,7 +284,11 @@ export class SpatialIndexSystem implements EngineSystem {
           getNodeRotatedVisualBounds(settled, id, fold?.geometry),
         ),
       );
-      reconcileInsertionIndex(graph, this.context.insertionIndex, dirty.nodes);
+      reconcileInsertionIndex(
+        settled,
+        this.context.insertionIndex,
+        dirty.nodes,
+      );
       this.context.insertionIndexGraph = graph;
       this.context.insertionIndexVersion = graph.getVersion();
       fold?.finish();
