@@ -303,6 +303,11 @@ pub struct RenderState {
     /// A continuation `PendingTiles` carried across `Partial` frames. `None` when
     /// the last frame returned `Full` (the next frame rebuilds the schedule).
     pending: Option<PendingTiles>,
+    /// Cached BAKE tiles to re-bake in place, with the bake factor each was
+    /// marked under. Kept in bake space: routing a bake tile through the
+    /// canonical index dirtied every canonical cell it covers, which at a far
+    /// zoom is ~10k cells per tile, only for the schedule to map them back.
+    rebake_tiles: std::collections::HashMap<Tile, f32>,
     /// Registered image assets (C.5). Bytes arrive via `register_asset` on the
     /// separate asset channel; the `render()` pre-pass lazily decodes any
     /// referenced-but-undecoded entry before the tile walk.
@@ -624,6 +629,7 @@ impl RenderState {
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             pending: None,
+            rebake_tiles: std::collections::HashMap::new(),
             assets: AssetStore::with_pin_registry(pin_registry),
             snapshot_pool: SnapshotPool::new(),
             compositor_translation: None,

@@ -99,7 +99,7 @@ fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
             // pool (no `update_subtree_tiles` re-dirty) still re-bakes here. `tile`
             // is BAKE-space (keyed off `bake_factors`) — convert to canonical space
             // before dirtying (see `mark_bake_tile_dirty`).
-            mark_bake_tile_dirty(&mut state.grid, tile, bf);
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bf);
         } else {
             drop_tile(state, tile);
         }
