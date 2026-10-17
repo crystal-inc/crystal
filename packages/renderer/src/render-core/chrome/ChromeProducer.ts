@@ -38,6 +38,7 @@ import { serializeChrome } from './encodeChrome';
 import { buildChromeState, type MarqueeDragWorld } from './ChromeStateBuilder';
 import { collectSelectionChrome } from './collectSelectionChrome';
 import { collectHoverChrome } from './collectHoverChrome';
+import { collectFocusDimChrome } from './collectFocusDimChrome';
 import { selectionUsesAggregateOutline } from './selectionOutlinePolicy';
 import {
   resolvedTargetHoverChrome,
@@ -492,6 +493,15 @@ export class ChromeProducer {
             worldTransformCache: chromeTransformCache,
           });
 
+    // Focus mode's clear region: one node read per frame, the same cost class
+    // as hover, so it is not cached. Same geometry inputs as hover.
+    const focus = collectFocusDimChrome({
+      focusFrameId: ctx.state.getFocusFrameId?.() ?? null,
+      graph: useLocalGeometry ? resolvedGraph : graph,
+      presence,
+      worldTransformCache: chromeTransformCache,
+    });
+
     const resolvedCornerTarget =
       sceneSelection.targets.size === 1 &&
       resolvedTargets.length === 1 &&
@@ -749,6 +759,7 @@ export class ChromeProducer {
       componentSetOutlines,
       containerLabels: this.cachedLabels ?? [],
       marquee,
+      focusDim: focus?.dim ?? null,
       snapLines,
       theme,
       selectionColor,

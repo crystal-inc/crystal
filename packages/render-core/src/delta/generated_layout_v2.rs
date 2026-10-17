@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 12;
+pub const DELTA_V2_VERSION: u16 = 13;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -256,7 +256,8 @@ pub const CHROME_LABEL_ALIGN_END: u8 = 2;
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
+// optional marquee rect (flags.hasMarquee), an optional focus-dim record
+// (flags.hasFocusDim), hoverVertexCount hover-CONTOUR
 // vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
@@ -293,6 +294,7 @@ pub const CHROME_SELECTION_RECORD_SIZE: usize = 28;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 16;
 pub const CHROME_SNAP_CONTACT_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
+pub const CHROME_FOCUS_DIM_RECORD_SIZE: usize = 28;
 pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = 28;
 pub const CHROME_LABEL_RECORD_SIZE: usize = 44;
 pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
@@ -347,6 +349,14 @@ pub const CHROME_MARQUEE_OFFSET_X: usize = 0;
 pub const CHROME_MARQUEE_OFFSET_Y: usize = 4;
 pub const CHROME_MARQUEE_OFFSET_W: usize = 8;
 pub const CHROME_MARQUEE_OFFSET_H: usize = 12;
+
+pub const CHROME_FOCUS_DIM_OFFSET_X: usize = 0;
+pub const CHROME_FOCUS_DIM_OFFSET_Y: usize = 4;
+pub const CHROME_FOCUS_DIM_OFFSET_W: usize = 8;
+pub const CHROME_FOCUS_DIM_OFFSET_H: usize = 12;
+pub const CHROME_FOCUS_DIM_OFFSET_ROTATION: usize = 16;
+pub const CHROME_FOCUS_DIM_OFFSET_SKEW: usize = 20;
+pub const CHROME_FOCUS_DIM_OFFSET_ALPHA: usize = 24;
 
 pub const CHROME_HOVER_VERTEX_OFFSET_AX: usize = 0;
 pub const CHROME_HOVER_VERTEX_OFFSET_AY: usize = 4;
@@ -435,6 +445,7 @@ pub const CHROME_COMPONENT_SET_OUTLINE_OFFSET_H: usize = 12;
 pub const CHROME_HEADER_FLAG_HAS_MARQUEE: u16 = 0x01;
 pub const CHROME_HEADER_FLAG_HAS_HOVER: u16 = 0x02;
 pub const CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT: u16 = 0x04;
+pub const CHROME_HEADER_FLAG_HAS_FOCUS_DIM: u16 = 0x08;
 pub const CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT: u8 = 0x01;
 pub const CHROME_SELECTION_FLAG_IS_PRIMARY: u8 = 0x02;
 pub const CHROME_SELECTION_FLAG_SHOW_HANDLES: u8 = 0x04;
@@ -496,7 +507,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 12);
+        assert_eq!(DELTA_V2_VERSION, 13);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -642,6 +653,11 @@ mod tests {
         assert_eq!(SNAP_AXIS_Y, 1);
         assert_eq!(CHROME_HEADER_FLAG_HAS_MARQUEE, 0x01);
         assert_eq!(CHROME_HEADER_FLAG_HAS_HOVER, 0x02);
+        // Focus mode's clear region: an optional world-space box + dim alpha,
+        // gated on its own header bit so a frame without focus is unchanged.
+        assert_eq!(CHROME_HEADER_FLAG_HAS_FOCUS_DIM, 0x08);
+        assert_eq!(CHROME_FOCUS_DIM_RECORD_SIZE, 28);
+        assert_eq!(CHROME_FOCUS_DIM_OFFSET_ALPHA, 24);
         assert_eq!(CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT, 0x01);
         assert_eq!(CHROME_SELECTION_FLAG_IS_DROP_TARGET, 0x08);
         assert_eq!(STROKE_POSITION_CENTER, 0);

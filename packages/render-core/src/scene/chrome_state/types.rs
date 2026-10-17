@@ -269,6 +269,16 @@ pub struct ChromeAutoLayoutMark {
     pub emphasized: bool,
 }
 
+/// Focus mode's clear region: the focused frame's world box (a parallelogram,
+/// exactly a selection box's meaning, so it projects through the same corners)
+/// and the opacity of the black wash laid over everything outside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeFocusDim {
+    pub rect: ChromeBox,
+    /// Opacity of the wash, clamped to `0.0..=1.0` at decode.
+    pub alpha: f32,
+}
+
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -279,6 +289,9 @@ pub struct ChromeState {
     pub snap_lines: Vec<SnapLine>,
     /// Marquee selection rectangle (axis-aligned, rotation 0). `None` = no marquee.
     pub marquee: Option<ChromeBox>,
+    /// Focus mode's clear region in world space; everything else is dimmed by
+    /// `alpha` black. `None` = no focus.
+    pub focus_dim: Option<ChromeFocusDim>,
     /// The hover outline's CONTOUR, in world space. Empty = nothing hovered.
     ///
     /// A contour rather than a box because hover promises "this is what one

@@ -224,6 +224,7 @@ interface SchemaV2 {
     snapLineRecord: Field[];
     snapContactRecord: Field[];
     marqueeRect: Field[];
+    focusDimRecord: Field[];
     hoverVertexRecord: Field[];
     labelRecord: Field[];
     cursorRecord: Field[];
@@ -289,6 +290,7 @@ const chromeSelectionRecord = layout(schemaV2.chromeLayout.selectionRecord);
 const chromeSnapLineRecord = layout(schemaV2.chromeLayout.snapLineRecord);
 const chromeSnapContactRecord = layout(schemaV2.chromeLayout.snapContactRecord);
 const chromeMarqueeRect = layout(schemaV2.chromeLayout.marqueeRect);
+const chromeFocusDimRecord = layout(schemaV2.chromeLayout.focusDimRecord);
 const chromeHoverVertexRecord = layout(schemaV2.chromeLayout.hoverVertexRecord);
 const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
 const chromeCursorRecord = layout(schemaV2.chromeLayout.cursorRecord);
@@ -312,6 +314,7 @@ const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
 const CHROME_SNAP_LINE_RECORD_SIZE = chromeSnapLineRecord.size;
 const CHROME_SNAP_CONTACT_RECORD_SIZE = chromeSnapContactRecord.size;
 const CHROME_MARQUEE_RECT_SIZE = chromeMarqueeRect.size;
+const CHROME_FOCUS_DIM_RECORD_SIZE = chromeFocusDimRecord.size;
 const CHROME_HOVER_VERTEX_RECORD_SIZE = chromeHoverVertexRecord.size;
 const CHROME_LABEL_RECORD_SIZE = chromeLabelRecord.size;
 const CHROME_CURSOR_RECORD_SIZE = chromeCursorRecord.size;
@@ -419,6 +422,7 @@ function emitTsV2(): string {
   const chromeSnapLineOffsets = chromeOffsetsBlock(chromeSnapLineRecord);
   const chromeSnapContactOffsets = chromeOffsetsBlock(chromeSnapContactRecord);
   const chromeMarqueeOffsets = chromeOffsetsBlock(chromeMarqueeRect);
+  const chromeFocusDimOffsets = chromeOffsetsBlock(chromeFocusDimRecord);
   const chromeHoverVertexOffsets = chromeOffsetsBlock(chromeHoverVertexRecord);
   const chromeLabelOffsets = chromeOffsetsBlock(chromeLabelRecord);
   const chromeCursorOffsets = chromeOffsetsBlock(chromeCursorRecord);
@@ -625,7 +629,8 @@ ${tsDictEntries(schemaV2.chromeLabelAlign)}
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
+// optional marquee rect (flags.hasMarquee), an optional focus-dim record
+// (flags.hasFocusDim), hoverVertexCount hover-CONTOUR
 // vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
@@ -652,6 +657,7 @@ export const CHROME_SELECTION_RECORD_SIZE = ${CHROME_SELECTION_RECORD_SIZE};
 export const CHROME_SNAP_LINE_RECORD_SIZE = ${CHROME_SNAP_LINE_RECORD_SIZE};
 export const CHROME_SNAP_CONTACT_RECORD_SIZE = ${CHROME_SNAP_CONTACT_RECORD_SIZE};
 export const CHROME_MARQUEE_RECT_SIZE = ${CHROME_MARQUEE_RECT_SIZE};
+export const CHROME_FOCUS_DIM_RECORD_SIZE = ${CHROME_FOCUS_DIM_RECORD_SIZE};
 export const CHROME_HOVER_VERTEX_RECORD_SIZE = ${CHROME_HOVER_VERTEX_RECORD_SIZE};
 export const CHROME_LABEL_RECORD_SIZE = ${CHROME_LABEL_RECORD_SIZE};
 export const CHROME_CURSOR_RECORD_SIZE = ${CHROME_CURSOR_RECORD_SIZE};
@@ -681,6 +687,10 @@ ${chromeSnapLineOffsets}
 
 export const CHROME_MARQUEE_OFFSETS = {
 ${chromeMarqueeOffsets}
+} as const;
+
+export const CHROME_FOCUS_DIM_OFFSETS = {
+${chromeFocusDimOffsets}
 } as const;
 
 export const CHROME_HOVER_VERTEX_OFFSETS = {
@@ -840,6 +850,7 @@ function emitRustV2(): string {
     chromeSnapLineRecord,
   );
   const chromeMarqueeOffsetConsts = chromeOffsetConsts("MARQUEE", chromeMarqueeRect);
+  const chromeFocusDimOffsetConsts = chromeOffsetConsts("FOCUS_DIM", chromeFocusDimRecord);
   const chromeHoverVertexOffsetConsts = chromeOffsetConsts(
     "HOVER_VERTEX",
     chromeHoverVertexRecord,
@@ -1007,7 +1018,8 @@ ${rustDictConsts("CHROME_LABEL_ALIGN", schemaV2.chromeLabelAlign, "u8")}
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
+// optional marquee rect (flags.hasMarquee), an optional focus-dim record
+// (flags.hasFocusDim), hoverVertexCount hover-CONTOUR
 // vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
@@ -1026,6 +1038,7 @@ pub const CHROME_SELECTION_RECORD_SIZE: usize = ${CHROME_SELECTION_RECORD_SIZE};
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = ${CHROME_SNAP_LINE_RECORD_SIZE};
 pub const CHROME_SNAP_CONTACT_RECORD_SIZE: usize = ${CHROME_SNAP_CONTACT_RECORD_SIZE};
 pub const CHROME_MARQUEE_RECT_SIZE: usize = ${CHROME_MARQUEE_RECT_SIZE};
+pub const CHROME_FOCUS_DIM_RECORD_SIZE: usize = ${CHROME_FOCUS_DIM_RECORD_SIZE};
 pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = ${CHROME_HOVER_VERTEX_RECORD_SIZE};
 pub const CHROME_LABEL_RECORD_SIZE: usize = ${CHROME_LABEL_RECORD_SIZE};
 pub const CHROME_CURSOR_RECORD_SIZE: usize = ${CHROME_CURSOR_RECORD_SIZE};
@@ -1045,6 +1058,8 @@ ${chromeSnapLineOffsetConsts}
 ${chromeSnapContactOffsetConsts}
 
 ${chromeMarqueeOffsetConsts}
+
+${chromeFocusDimOffsetConsts}
 
 ${chromeHoverVertexOffsetConsts}
 
@@ -1245,6 +1260,11 @@ mod tests {
         assert_eq!(SNAP_AXIS_Y, 1);
         assert_eq!(CHROME_HEADER_FLAG_HAS_MARQUEE, 0x01);
         assert_eq!(CHROME_HEADER_FLAG_HAS_HOVER, 0x02);
+        // Focus mode's clear region: an optional world-space box + dim alpha,
+        // gated on its own header bit so a frame without focus is unchanged.
+        assert_eq!(CHROME_HEADER_FLAG_HAS_FOCUS_DIM, 0x08);
+        assert_eq!(CHROME_FOCUS_DIM_RECORD_SIZE, 28);
+        assert_eq!(CHROME_FOCUS_DIM_OFFSET_ALPHA, 24);
         assert_eq!(CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT, 0x01);
         assert_eq!(CHROME_SELECTION_FLAG_IS_DROP_TARGET, 0x08);
         assert_eq!(STROKE_POSITION_CENTER, 0);

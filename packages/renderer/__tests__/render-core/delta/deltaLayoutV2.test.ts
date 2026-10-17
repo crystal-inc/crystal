@@ -41,6 +41,8 @@ import {
   CHROME_SELECTION_RECORD_SIZE,
   CHROME_SNAP_LINE_RECORD_SIZE,
   CHROME_MARQUEE_RECT_SIZE,
+  CHROME_FOCUS_DIM_OFFSETS,
+  CHROME_FOCUS_DIM_RECORD_SIZE,
   CHROME_HOVER_VERTEX_RECORD_SIZE,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_CURSOR_RECORD_SIZE,
@@ -88,7 +90,7 @@ import {
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(12);
+    expect(DELTA_V2_VERSION).toBe(13);
     expect(OPS.POSITION).toBe(4);
     expect(POSITION_RECORD_SIZE).toBe(12);
     expect(POSITION_OFFSETS).toEqual({ id: 0, x: 4, y: 8 });
@@ -217,6 +219,11 @@ describe('delta layout v2', () => {
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(16);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
+    // Focus mode's clear region: a world box plus the wash alpha.
+    expect(CHROME_FOCUS_DIM_RECORD_SIZE).toBe(28);
+    expect(CHROME_FOCUS_DIM_OFFSETS.rotation).toBe(16);
+    expect(CHROME_FOCUS_DIM_OFFSETS.skew).toBe(20);
+    expect(CHROME_FOCUS_DIM_OFFSETS.alpha).toBe(24);
     expect(CHROME_HOVER_VERTEX_RECORD_SIZE).toBe(28);
     expect(CHROME_LABEL_RECORD_SIZE).toBe(44);
     expect(CHROME_CURSOR_RECORD_SIZE).toBe(16);
@@ -291,6 +298,7 @@ describe('delta layout v2', () => {
       HAS_MARQUEE: 0x01,
       HAS_HOVER: 0x02,
       HOVER_USES_COMPONENT_ACCENT: 0x04,
+      HAS_FOCUS_DIM: 0x08,
     });
     expect(CHROME_SELECTION_FLAGS).toEqual({
       USES_COMPONENT_ACCENT: 0x01,
