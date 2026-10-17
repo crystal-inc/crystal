@@ -5,6 +5,19 @@
  * peers editing, adding or moving different entries concurrently keep every
  * change. Rows are untrusted on read: each one is re-validated through
  * `validateBehaviorEntry` and dropped when it fails.
+ *
+ * Why not `writeKeyedRows` (keyedRows.ts): that helper invents synthetic row
+ * ids and stores numeric positional orders, so two peers appending at once
+ * both write order `n`, and any reorder rewrites every order key. Behavior
+ * entries carry their own stable ids, and fractional order keys let a move or
+ * an append touch only the keys of the entries it actually moved.
+ *
+ * Every write validates and plans completely (entries, keys, new order keys)
+ * before its first Yjs write, so a refused call leaves the node untouched.
+ * Only canonically encoded keys (`behaviorRowKey(id)` / `behaviorOrderKey(id)`)
+ * are read; anything else under the prefixes is a stray that writes remove.
+ * The per-node entry cap (`MAX_BEHAVIOR_ENTRIES_PER_NODE`) is enforced by the
+ * component writer (A4), not here.
  */
 
 import type * as Y from 'yjs';
@@ -36,8 +49,18 @@ function decodeId(encoded: string): string | null {
   }
 }
 
-/** Validate the whole list before any write; returns fresh, closed copies. */
-function prepareEntries(entries: readonly BehaviorEntry[]): BehaviorEntry[] {
+interface PreparedEntry {
+  readonly entry: BehaviorEntry;
+  readonly rowKey: string;
+  readonly orderKey: string;
+}
+
+/**
+ * Validate the whole list and compute every key before any write; returns
+ * fresh, closed copies. An id that cannot be URI-encoded (a lone surrogate)
+ * is refused here rather than mid-write.
+ */
+function prepareEntries(entries: readonly BehaviorEntry[]): PreparedEntry[] {
   const seen = new Set<string>();
   return entries.map((candidate) => {
     const entry = validateBehaviorEntry(candidate);
@@ -47,8 +70,39 @@ function prepareEntries(entries: readonly BehaviorEntry[]): BehaviorEntry[] {
     }
     if (seen.has(entry.id)) throw new Error(`behavior: duplicate entry id "${entry.id}"`);
     seen.add(entry.id);
-    return entry;
+    let rowKey: string;
+    let orderKey: string;
+    try {
+      rowKey = behaviorRowKey(entry.id);
+      orderKey = behaviorOrderKey(entry.id);
+    } catch {
+      throw new Error(`behavior: invalid entry id "${entry.id}"`);
+    }
+    return { entry, rowKey, orderKey };
   });
+}
+
+/** A stored order string is usable only if it is a valid fractional index that can be extended both ways. */
+function usableOrder(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    indexBetween(value, null);
+    indexBetween(null, value);
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The id a key stores under `prefix`, or null when the key is not canonically encoded. */
+function canonicalId(key: string, prefix: string, keyOf: (id: string) => string): string | null {
+  const id = decodeId(key.slice(prefix.length));
+  if (id === null) return null;
+  try {
+    return keyOf(id) === key ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 function rowOf(entry: BehaviorEntry): BehaviorRow {
@@ -65,20 +119,17 @@ function sameRow(stored: unknown, next: BehaviorRow): boolean {
   }
 }
 
-/** Ids of every row or order key present, including malformed ones. */
-function storedIds(yNode: Y.Map<unknown>): Set<string> {
-  const ids = new Set<string>();
+/** Keys under the behavior prefixes that must go: undesired ids and non-canonical strays. */
+function staleKeys(yNode: Y.Map<unknown>, desiredIds: ReadonlySet<string>): string[] {
+  const stale: string[] = [];
   for (const key of yNode.keys()) {
-    const prefix = key.startsWith(BEHAVIOR_ROW_PREFIX)
-      ? BEHAVIOR_ROW_PREFIX
-      : key.startsWith(BEHAVIOR_ORDER_PREFIX)
-        ? BEHAVIOR_ORDER_PREFIX
-        : null;
-    if (prefix === null) continue;
-    const id = decodeId(key.slice(prefix.length));
-    if (id !== null) ids.add(id);
+    let id: string | null;
+    if (key.startsWith(BEHAVIOR_ROW_PREFIX)) id = canonicalId(key, BEHAVIOR_ROW_PREFIX, behaviorRowKey);
+    else if (key.startsWith(BEHAVIOR_ORDER_PREFIX)) id = canonicalId(key, BEHAVIOR_ORDER_PREFIX, behaviorOrderKey);
+    else continue;
+    if (id === null || !desiredIds.has(id)) stale.push(key);
   }
-  return ids;
+  return stale;
 }
 
 /** Initial detached-shell writer: no reads from the unattached Y.Map. */
@@ -89,9 +140,9 @@ export function writeInitialBehaviorRows(
   const prepared = prepareEntries(entries);
   if (prepared.length === 0) return;
   const orders = indicesBetween(null, null, prepared.length);
-  prepared.forEach((entry, i) => {
-    yNode.set(behaviorRowKey(entry.id), rowOf(entry));
-    yNode.set(behaviorOrderKey(entry.id), orders[i]!);
+  prepared.forEach(({ entry, rowKey, orderKey }, i) => {
+    yNode.set(rowKey, rowOf(entry));
+    yNode.set(orderKey, orders[i]!);
   });
   yNode.set(BEHAVIOR_PRESENT, true);
 }
@@ -112,42 +163,49 @@ export function writeBehaviorRows(
     return;
   }
 
-  const desiredIds = new Set(prepared.map((entry) => entry.id));
-  for (const id of storedIds(yNode)) {
-    if (desiredIds.has(id)) continue;
-    yNode.delete(behaviorRowKey(id));
-    yNode.delete(behaviorOrderKey(id));
-  }
+  // Plan everything that can throw before the first write.
+  const current = prepared.map(({ orderKey }) => usableOrder(yNode.get(orderKey)));
+  const nextOrders = planOrders(current);
+  const stale = staleKeys(yNode, new Set(prepared.map(({ entry }) => entry.id)));
 
-  for (const entry of prepared) {
-    const key = behaviorRowKey(entry.id);
+  for (const key of stale) yNode.delete(key);
+  for (const { entry, rowKey } of prepared) {
     const row = rowOf(entry);
-    if (!sameRow(yNode.get(key), row)) yNode.set(key, row);
+    if (!sameRow(yNode.get(rowKey), row)) yNode.set(rowKey, row);
   }
   if (yNode.get(BEHAVIOR_PRESENT) !== true) yNode.set(BEHAVIOR_PRESENT, true);
-
-  const current = prepared.map((entry) => {
-    const order = yNode.get(behaviorOrderKey(entry.id));
-    return typeof order === 'string' ? order : undefined;
+  nextOrders.forEach((order, i) => {
+    if (order !== undefined) yNode.set(prepared[i]!.orderKey, order);
   });
+}
+
+/**
+ * New order keys for the desired list: positions in the longest already
+ * increasing run keep their key (`undefined` in the result); every other
+ * position gets a key between its neighbours.
+ */
+function planOrders(current: readonly (string | undefined)[]): Array<string | undefined> {
   const keep = longestIncreasingRun(current);
+  const out: Array<string | undefined> = [];
   let prev: string | null = null;
-  prepared.forEach((entry, i) => {
+  current.forEach((existing, i) => {
     if (keep.has(i)) {
-      prev = current[i]!;
+      prev = existing!;
+      out.push(undefined);
       return;
     }
     let next: string | null = null;
-    for (let j = i + 1; j < prepared.length; j++) {
+    for (let j = i + 1; j < current.length; j++) {
       if (keep.has(j)) {
         next = current[j]!;
         break;
       }
     }
     const order = indexBetween(prev, next);
-    yNode.set(behaviorOrderKey(entry.id), order);
+    out.push(order);
     prev = order;
   });
+  return out;
 }
 
 /** Positions of a longest strictly increasing subsequence; missing keys never join it. */
@@ -179,11 +237,13 @@ export function readBehaviorRows(yNode: Y.Map<unknown>): BehaviorEntry[] {
   const rows: Array<{ entry: BehaviorEntry; order: string | undefined }> = [];
   for (const [key, value] of yNode) {
     if (!key.startsWith(BEHAVIOR_ROW_PREFIX) || !isPlainObject(value)) continue;
-    const id = decodeId(key.slice(BEHAVIOR_ROW_PREFIX.length));
+    const id = canonicalId(key, BEHAVIOR_ROW_PREFIX, behaviorRowKey);
     if (id === null) continue;
     // The key owns the id; a stray `id` inside the row never overrides it.
     const entry = validateBehaviorEntry({ ...value, id });
     if (entry === null) continue;
+    // Read stays a plain string compare (deterministic, cannot throw); the next
+    // write re-keys any order string that is not a usable fractional index.
     const order = yNode.get(behaviorOrderKey(id));
     rows.push({ entry, order: typeof order === 'string' ? order : undefined });
   }
