@@ -226,12 +226,13 @@ maxSize)` handles async image creation.
 `behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries — each a
 `BehaviorEntry { id, kind, title, enabled, css?, js?, html?, navigate? }` that an
 agent authors and the HTML twin renders. It is pure data: the canvas never
-executes any of it, and `COMPONENT_CONFIG.behavior` is an inert carrier with no
-parenting, hit-test or hover effect. Every node type may carry it except
+executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
+`inertContainer`, parenting, hit-test or hover effect). Every node type may carry it except
 `slice`. `validateBehaviorEntry` checks one entry (`MAX_BEHAVIOR_CODE_BYTES` =
 16 384 UTF-8 bytes per `css` / `js` / `html` field, `MAX_BEHAVIOR_TITLE_LENGTH` =
-120); the snapshot validator owns the list-level rules — at most
-`MAX_BEHAVIOR_ENTRIES_PER_NODE` = 32 entries and no duplicate ids.
+120). For the list, the component writer (`nodeWrites`) refuses more than 32
+entries (`MAX_BEHAVIOR_ENTRIES_PER_NODE`) and the row helpers refuse duplicate
+ids; the native snapshot validator enforces both again at its boundary.
 `createBehaviorEntry` mints an entry with a fresh id.
 
 In Yjs each entry is its OWN keyed row — `behavior:row:<id>` plus a fractional
