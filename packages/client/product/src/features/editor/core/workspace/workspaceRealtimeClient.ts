@@ -121,7 +121,12 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
       generation: sequenceSchema,
       currentServerSeq: sequenceSchema,
       stateHash: digestSchema,
-      snapshotUpdateDigest: digestSchema,
+      /**
+       * Nothing reads it: an accepted frame carries the missing diff, not a
+       * snapshot to verify. Servers stopped computing it (a full encode and
+       * hash of the document per hello); older ones still send one.
+       */
+      snapshotUpdateDigest: digestSchema.optional(),
       stateVector: stateVectorSchema,
       sync: documentBinarySchema,
     })
