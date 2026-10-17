@@ -36,6 +36,8 @@ export interface AttrDiagnostic {
   readonly code: 'unknown-attr' | 'invalid-attr';
   readonly attr: string;
   readonly message: string;
+  /** Which part of the value the diagnostic is about (e.g. `entry 2 "id"`), when the attribute has parts. */
+  readonly detail?: string;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -57,6 +59,15 @@ export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents>
   readonly group?: string;
   /** The value carries markup: print every `<` as `\u003c` so it can never close a tag or section. */
   readonly printInert?: boolean;
+  /**
+   * Lenient-only repair, run before validation: returns the value with its
+   * invalid parts dropped or fixed (`undefined` drops the whole attribute) and
+   * one problem per change. Strict parsing never calls it.
+   */
+  readonly repair?: (value: CrystalAttrValue) => {
+    readonly value: CrystalAttrValue | undefined;
+    readonly problems: readonly AttrDiagnostic[];
+  };
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
   /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
@@ -693,6 +704,9 @@ function textSeed(): never {
 }
 
 export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(ATTR_SPECS.map((spec) => [spec.attr, spec as AttrSpec]));
+
+/** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
+export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).repair !== undefined) as readonly AttrSpec[];
 
 // ── defaults ────────────────────────────────────────────────────
 

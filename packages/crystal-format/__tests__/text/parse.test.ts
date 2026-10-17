@@ -178,6 +178,50 @@ describe('lenient repair re-validates after dropping', () => {
     expect(attrs).not.toHaveProperty('gap');
     expect(attrs).not.toHaveProperty('padding');
   });
+
+  const big = 'x'.repeat(200_000);
+  const line = (behavior: unknown) => wrap(`    <Rect id="r" x={0} y={0} w={10} h={10} behavior={${JSON.stringify(behavior)}} />`);
+
+  it('drops only the bad behavior entries, keeps the node and reports each', () => {
+    const good = { id: 'ok', kind: 'hover', title: 'Lift', enabled: true };
+    const { doc, diagnostics } = parse(line([good, { id: 'boom', kind: 'explode', title: '', enabled: true }, { id: 'huge', kind: 'load', title: '', enabled: true, js: big }]), { mode: 'lenient' });
+    expect(doc.nodes.get('r')?.attrs.behavior).toEqual([good]);
+    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr, d.detail])).toEqual([
+      ['invalid-attr', 'r', 'behavior', 'entry 1 "boom"'],
+      ['invalid-attr', 'r', 'behavior', 'entry 2 "huge"'],
+    ]);
+  });
+  it('generates a missing entry id', () => {
+    const { doc, diagnostics } = parse(line([{ kind: 'press', title: 'Tap', enabled: true }]), { mode: 'lenient' });
+    const [entry] = doc.nodes.get('r')!.attrs.behavior as { id: string }[];
+    expect(entry!.id).not.toBe('');
+    expect(diagnostics.map((d) => d.detail)).toEqual(['entry 0']);
+  });
+  it('drops a non-array behavior and keeps the node', () => {
+    const { doc, diagnostics } = parse(line({ id: 'x' }), { mode: 'lenient' });
+    expect(doc.nodes.get('r')?.attrs).not.toHaveProperty('behavior');
+    expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([['behavior', undefined]]);
+  });
+  it('regenerates a duplicate entry id', () => {
+    const e = { id: 'd', kind: 'hover', title: '', enabled: true };
+    const ids = (parse(line([e, e]), { mode: 'lenient' }).doc.nodes.get('r')!.attrs.behavior as { id: string }[]).map((x) => x.id);
+    expect(ids[0]).toBe('d');
+    expect(ids[1]).not.toBe('d');
+  });
+  it('still rejects a bad entry in strict mode', () => {
+    expect(parse(line([{ id: 'boom', kind: 'explode', title: '', enabled: true }]), { mode: 'strict' }).ok).toBe(false);
+  });
+  it('keeps at most 32 behavior entries, reporting each dropped one', () => {
+    const entries = Array.from({ length: 34 }, (_, i) => ({ id: `e${i}`, kind: 'hover', title: '', enabled: true }));
+    const { doc, diagnostics } = parse(line(entries), { mode: 'lenient' });
+    expect((doc.nodes.get('r')!.attrs.behavior as unknown[]).length).toBe(32);
+    expect(diagnostics.map((d) => d.detail)).toEqual(['entry 32 "e32"', 'entry 33 "e33"']);
+  });
+  it('removes an all-invalid behavior list with one diagnostic per entry', () => {
+    const { doc, diagnostics } = parse(line([{ id: 'a', kind: 'explode', title: '', enabled: true }]), { mode: 'lenient' });
+    expect(doc.nodes.get('r')?.attrs).not.toHaveProperty('behavior');
+    expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([['behavior', 'entry 0 "a"']]);
+  });
 });
 
 describe('parse scales linearly', () => {

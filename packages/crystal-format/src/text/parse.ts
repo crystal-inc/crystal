@@ -1,7 +1,7 @@
 import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
 import type { TokenSetStatus } from '@repo/engine/tokens';
-import { ATTR_BY_NAME, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
+import { ATTR_BY_NAME, REPAIRABLE_SPECS, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
 import { nodeParentKey } from '../model/document';
 import { canonicalizeValue } from '../model/numbers';
 import { nodeTypeForTag } from '../model/tags';
@@ -15,6 +15,8 @@ export interface ParseDiagnostic {
   readonly message: string;
   readonly nodeId?: string;
   readonly attr?: string;
+  /** Which part of the attribute's value the diagnostic is about, e.g. `entry 2 "id"`. */
+  readonly detail?: string;
   readonly line: number;
   readonly column: number;
 }
@@ -64,7 +66,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   // closing tag may pop it, and nothing above it may be treated as "still open" at EOF.
   const floor = inFragment ? 1 : 0;
 
-  const report = (code: ParseDiagnostic['code'], message: string, pos: number, extra: { nodeId?: string; attr?: string } = {}): void => {
+  const report = (code: ParseDiagnostic['code'], message: string, pos: number, extra: { nodeId?: string; attr?: string; detail?: string } = {}): void => {
     diagnostics.push({ code, message, ...extra, ...lineColumn(text, pos) });
   };
   const str = (tag: TagToken, attr: string): string | undefined => (typeof tag.attrs[attr] === 'string' ? (tag.attrs[attr] as string) : undefined);
@@ -119,6 +121,19 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       attrs[key] = canonicalizeValue(value);
     }
     if (tag.name === 'Instance' && typeof attrs.of !== 'string') report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, { nodeId: id, attr: 'of' });
+    // Lenient part-by-part repair first: a repairable attribute keeps its valid parts
+    // instead of being dropped whole by the validation below.
+    if (lenient) {
+      for (const spec of REPAIRABLE_SPECS) {
+        if (!(spec.attr in attrs)) continue;
+        const repaired = spec.repair!(attrs[spec.attr]!);
+        for (const p of repaired.problems) {
+          report('invalid-attr', p.message, tag.start, { nodeId: id, attr: p.attr, ...(p.detail === undefined ? {} : { detail: p.detail }) });
+        }
+        if (repaired.value === undefined) delete attrs[spec.attr];
+        else attrs[spec.attr] = repaired.value;
+      }
+    }
     // Validation only: build components so every invalid value is reported (and dropped when lenient).
     const { diagnostics: attrDiagnostics, name } = componentsFromAttrs(type, attrs, null);
     const reportedAttrs = new Set<string>();
