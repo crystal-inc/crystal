@@ -1,7 +1,7 @@
 import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
 import type { TokenSetStatus } from '@repo/engine/tokens';
-import { ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
+import { ABSENT_WHEN_SPECS, ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
 import { nodeParentKey } from '../model/document';
 import { canonicalizeValue } from '../model/numbers';
 import { nodeTypeForTag } from '../model/tags';
@@ -122,6 +122,10 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       attrs[key] = canonicalizeValue(value);
     }
     if (tag.name === 'Instance' && typeof attrs.of !== 'string') report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, { nodeId: id, attr: 'of' });
+    // A value the format treats as absent (e.g. `behavior={[]}`) is no attribute at all.
+    for (const spec of ABSENT_WHEN_SPECS) {
+      if (spec.attr in attrs && spec.absentWhen!(attrs[spec.attr]!)) delete attrs[spec.attr];
+    }
     // Lenient part-by-part repair first: a repairable attribute keeps its valid parts
     // instead of being dropped whole by the validation below.
     if (lenient) {

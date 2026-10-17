@@ -193,10 +193,11 @@ describe('lenient repair re-validates after dropping', () => {
       ['invalid-attr', 'r', 'behavior', 'entry 2 "huge"'],
     ]);
   });
-  it('accepts a strict behavior={[]} that builds no component, and parse(print(doc)) stays doc', () => {
-    const { doc, diagnostics } = parse(line([]), { mode: 'strict' });
+  it.each(['strict', 'lenient'] as const)('normalizes behavior={[]} to no attribute (%s), matching fromWorkspace', (mode) => {
+    const { doc, diagnostics } = parse(line([]), { mode });
     expect(diagnostics).toEqual([]);
     const r = doc.nodes.get('r')!;
+    expect(r.attrs).not.toHaveProperty('behavior');
     expect(componentsFromAttrs(r.type, r.attrs, null).components.behavior).toBeUndefined();
     const again = parse(print(doc), { mode: 'strict' });
     expect(again.diagnostics).toEqual([]);
