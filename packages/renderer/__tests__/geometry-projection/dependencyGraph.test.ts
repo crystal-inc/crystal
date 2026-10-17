@@ -20,6 +20,50 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 describe('geometry quantity dependency graph', () => {
+  it('replans siblings only for a container that reads its children', () => {
+    const graph = createStandaloneSceneGraph();
+    const add = (
+      id: string,
+      type: 'frame' | 'rect' | 'group',
+      parentId?: string,
+      init: Parameters<typeof createNode>[1] = {},
+    ) => {
+      const node = createNode(type, init);
+      node.id = id;
+      graph.addNode(node, parentId);
+    };
+    const containers = {
+      fixed: {},
+      flex: { children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT } },
+    } as const;
+    for (const [name, init] of Object.entries(containers)) {
+      add(name, 'frame', undefined, init);
+      for (let i = 0; i < 20; i++) {
+        add(`${name}-${i}`, 'frame', name);
+        add(`${name}-${i}-leaf`, 'rect', `${name}-${i}`);
+      }
+    }
+    add('group', 'group');
+    add('group-a', 'rect', 'group');
+    add('group-b', 'rect', 'group');
+    const index = buildGeometryDependencyGraph(graphGeometryRead(graph), compareCodeUnits);
+    const touched = (nodeId: string) =>
+      new Set(
+        planGeometryWorklist(
+          index,
+          [{ nodeId, quantity: 'reservation-inline', reason: 'child-size' }],
+          compareCodeUnits,
+        ).map((task) => task.nodeId),
+      );
+    // A fixed frame hands its size down only: one child's edit stays its own.
+    expect(touched('fixed-3')).toEqual(new Set(['fixed-3']));
+    // Flex flow places every sibling from each reservation.
+    expect(touched('flex-3')).toContain('flex-12');
+    expect(touched('flex-3')).toContain('flex');
+    // An auto-fitting group refits to its children.
+    expect(touched('group-a')).toContain('group');
+  });
+
   it('plans the same work from the unsorted index as from the full graph', () => {
     const graph = createStandaloneSceneGraph();
     const add = (

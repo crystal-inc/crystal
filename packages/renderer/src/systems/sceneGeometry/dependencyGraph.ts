@@ -1,5 +1,6 @@
 import {
   hasComponent,
+  isAutoFittingContainer,
   type BaseNode,
   type NodeComponents,
 } from '@repo/engine/nodes';
@@ -246,6 +247,14 @@ function collectGeometryDependencies(
         );
       }
     }
+    // Only a container that sizes or places itself from its children reads a
+    // child's reservation: Flex flow, and an auto-fitting group or component
+    // set. A fixed-size frame only hands its size down (constraints), so an
+    // edge back up would replan every sibling subtree for one child's edit.
+    const readsChildren =
+      parent.components.children.flexLayout != null ||
+      isAutoFittingContainer(parent);
+    const flow = parent.components.children.flexLayout != null;
     for (const childId of read.getChildIds(parentId)) {
       const child = read.getNode(childId);
       if (!child) continue;
@@ -290,12 +299,13 @@ function collectGeometryDependencies(
           { nodeId: childId, quantity: `reservation-${axis}` },
           'reservation-finalization',
         );
-        addEdge(
-          { nodeId: childId, quantity: `reservation-${axis}` },
-          { nodeId: parentId, quantity: `allocated-${axis}` },
-          'container-allocation',
-          true,
-        );
+        if (readsChildren)
+          addEdge(
+            { nodeId: childId, quantity: `reservation-${axis}` },
+            { nodeId: parentId, quantity: `allocated-${axis}` },
+            'container-allocation',
+            true,
+          );
         if (axisSizing(read, parentId, axis) === 'hug') {
           addEdge(
             { nodeId: childId, quantity: `intrinsic-${axis}` },
@@ -324,12 +334,14 @@ function collectGeometryDependencies(
           'baseline-measurement',
           true,
         );
-        addEdge(
-          { nodeId: childId, quantity: 'baseline' },
-          { nodeId: parentId, quantity: 'allocated-block' },
-          'baseline-measurement',
-          true,
-        );
+        // Baseline alignment belongs to Flex flow.
+        if (flow)
+          addEdge(
+            { nodeId: childId, quantity: 'baseline' },
+            { nodeId: parentId, quantity: 'allocated-block' },
+            'baseline-measurement',
+            true,
+          );
       }
     }
   }
@@ -398,7 +410,8 @@ export function buildGeometryDependencyGraph(
 /**
  * The container whose flow a node took part in when `index` was built: the
  * parent its reservation is allocated into. `null` when no parent quantity
- * depended on it (a page root, an absolute child); `undefined` when the index
+ * depended on it (a page root, an absolute child, a child of a container that
+ * does not read its children); `undefined` when the index
  * never held the node. Read for a node that has since been deleted, which the
  * graph can no longer place.
  */
