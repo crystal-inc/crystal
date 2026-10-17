@@ -1,5 +1,5 @@
 import type { ResponsiveDocument } from './responsiveModel';
-import { RESPONSIVE_HTML_RUNTIME } from './responsiveRuntime.generated';
+import { CRYSTAL_HTML_RUNTIME } from './runtime.generated';
 import { escapeHtml, scriptJson } from './format';
 
 /** One exported page: its root occurrence, its `<main>` and optional layout model. */
@@ -61,7 +61,7 @@ export function assembleHtmlDocument(parts: HtmlDocumentParts): string {
     out.push(
       `<script type="application/json" id="crystal-behavior">${parts.behaviorManifest}</script>`,
     );
-  if (parts.runtime) out.push(`<script>${RESPONSIVE_HTML_RUNTIME}</script>`);
+  if (parts.runtime) out.push(`<script>${CRYSTAL_HTML_RUNTIME}</script>`);
   out.push('</body></html>');
   return out.join('');
 }
