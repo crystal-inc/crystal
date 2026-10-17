@@ -7,6 +7,18 @@ import {
 import { installInputForwarding } from './inputForwarding';
 import { errorMessage, type BehaviorHostAdapter } from './types';
 
+/** Everything that follows a URL when activated: HTML and SVG links, image-map areas. */
+const LINK_SELECTOR = 'a[href],area[href],a[*|href]';
+
+/** A link's target as authored; SVG links may carry it as `xlink:href`. */
+function linkHref(link: Element): string {
+  return (
+    link.getAttribute('href') ??
+    link.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ??
+    ''
+  );
+}
+
 function clip(text: string, max: number): string {
   return text.length > max ? text.slice(0, max) : text;
 }
@@ -33,14 +45,19 @@ export function createTwinHostAdapter(
     });
   const removeInput = installInputForwarding(win, post);
   const onClick = (event: MouseEvent): void => {
-    const target = event.target as Partial<Element> | null;
-    const anchor =
-      typeof target?.closest === 'function' ? target.closest('a[href]') : null;
-    if (!anchor) return;
-    if ((anchor.getAttribute('href') ?? '').startsWith('#')) return;
+    const target = (event.composedPath()[0] ??
+      event.target) as Partial<Element> | null;
+    const link =
+      typeof target?.closest === 'function'
+        ? target.closest(LINK_SELECTOR)
+        : null;
+    if (!link) return;
+    if (linkHref(link).startsWith('#')) return;
     event.preventDefault();
   };
+  // `auxclick` covers a middle click, which would open the link elsewhere.
   win.addEventListener('click', onClick, true);
+  win.addEventListener('auxclick', onClick, true);
   let disposed = false;
   return {
     navigate(frameId, entryId) {
@@ -64,13 +81,22 @@ export function createTwinHostAdapter(
       disposed = true;
       removeInput();
       win.removeEventListener('click', onClick, true);
+      win.removeEventListener('auxclick', onClick, true);
     },
   };
 }
 
+/** Pages `back` can return through; the oldest is dropped past this. */
+export const MAX_STANDALONE_HISTORY = 50;
+
 /** One page of a standalone document: a frame rendered as its own `<main>`. */
 export interface StandalonePage {
   readonly rootKey: string;
+  /**
+   * The node id `crystal.navigate` names for this page; defaults to
+   * `rootKey`, which differs from it only for a component-instance root.
+   */
+  readonly nodeId?: string;
   readonly main: HTMLElement;
   readonly model: ResponsiveDocument | null;
 }
@@ -88,6 +114,10 @@ export function createStandaloneHostAdapter(
 ): BehaviorHostAdapter {
   // Owned by this adapter for the document's lifetime; keyed by page root.
   const byKey = new Map(pages.map((page) => [page.rootKey, page]));
+  // What a navigation names (a node id) → the page root key it shows.
+  const byNode = new Map(
+    pages.map((page) => [page.nodeId ?? page.rootKey, page.rootKey]),
+  );
   const start = pages.find((page) => !page.main.hidden) ?? pages[0];
   const laidOut = new Set<string>(start ? [start.rootKey] : []);
   const history: string[] = start ? [start.rootKey] : [];
@@ -112,16 +142,18 @@ export function createStandaloneHostAdapter(
   };
   return {
     navigate(frameId, entryId) {
-      if (!byKey.has(frameId)) {
+      const key = byNode.get(frameId) ?? (byKey.has(frameId) ? frameId : null);
+      if (key === null) {
         warn(
           entryId,
           `navigate(${JSON.stringify(frameId)}): frame is not part of this document`,
         );
         return;
       }
-      if (history[history.length - 1] === frameId) return;
-      history.push(frameId);
-      show(frameId);
+      if (history[history.length - 1] === key) return;
+      history.push(key);
+      if (history.length > MAX_STANDALONE_HISTORY) history.shift();
+      show(key);
     },
     back() {
       if (history.length < 2) return;

@@ -6,6 +6,8 @@ import { escapeHtml, scriptJson } from './format';
 export interface HtmlPageParts {
   /** Occurrence key of the page root. */
   readonly rootKey: string;
+  /** Node id of the page root (the first root of a multi-root page). */
+  readonly nodeId: string;
   /** Inline style of `<main>`. */
   readonly mainStyle: string;
   /** Exactly the markup between `<main …>` and `</main>`. */

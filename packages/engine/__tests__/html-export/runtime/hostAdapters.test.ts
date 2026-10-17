@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createStandaloneHostAdapter,
   createTwinHostAdapter,
+  MAX_STANDALONE_HISTORY,
   type StandalonePage,
 } from '../../../src/html-export/runtime/hostAdapters';
 import { installResponsiveHtmlPreview } from '../../../src/html-export/responsiveRuntime';
@@ -65,6 +66,35 @@ describe('createTwinHostAdapter', () => {
       type: 'crystal:diagnostic',
       entryId: 'e1',
     });
+  });
+
+  it.each([
+    [
+      'an SVG link',
+      '<svg><a id="link" href="https://example.com"><rect width="5" height="5"/></a></svg>',
+      'click',
+    ],
+    [
+      'an SVG xlink',
+      '<svg xmlns:xlink="http://www.w3.org/1999/xlink"><a id="link" xlink:href="https://example.com"><rect width="5" height="5"/></a></svg>',
+      'click',
+    ],
+    [
+      'an image-map area',
+      '<map name="m"><area id="link" href="https://example.com" shape="rect" coords="0,0,5,5"></map>',
+      'click',
+    ],
+    [
+      'a middle click',
+      '<a id="link" href="https://example.com">go</a>',
+      'auxclick',
+    ],
+  ])('keeps the twin in place for %s', (_label, markup, type) => {
+    host = createTwinHostAdapter(window, () => {});
+    document.body.innerHTML = markup;
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+    document.getElementById('link')!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('keeps the twin from navigating itself away on a link click', () => {
@@ -162,6 +192,30 @@ describe('createStandaloneHostAdapter', () => {
       model,
       list[1]!.main,
     );
+  });
+
+  it('resolves a navigation by the node id a page stands for', () => {
+    const list = pages().map((page, index) =>
+      index === 1 ? { ...page, nodeId: 'instance-node' } : page,
+    );
+    host = createStandaloneHostAdapter(window, list);
+    host.navigate('instance-node', 'e1');
+    expect(list[1]!.main.hidden).toBe(false);
+    expect(list[0]!.main.hidden).toBe(true);
+  });
+
+  it('does not grow history when navigating to the current page, and caps it', () => {
+    const list = pages();
+    host = createStandaloneHostAdapter(window, list);
+    host.navigate('B', 'e1');
+    host.navigate('B', 'e1');
+    host.back();
+    expect(list[0]!.main.hidden).toBe(false);
+    for (let i = 0; i < MAX_STANDALONE_HISTORY * 2; i++)
+      host.navigate(i % 2 ? 'B' : 'C', 'e1');
+    for (let i = 0; i < MAX_STANDALONE_HISTORY * 2; i++) host.back();
+    // The oldest entries (including the start page A) were dropped.
+    expect(list[0]!.main.hidden).toBe(true);
   });
 
   it('reports diagnostics to the console', () => {

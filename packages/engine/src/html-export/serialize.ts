@@ -428,7 +428,12 @@ export function buildHtmlDocument(
      */
     const renderPage = (
       pageRoots: readonly Occurrence[],
-      page: { width: number; height: number; hidden: boolean },
+      page: {
+        nodeId: string;
+        width: number;
+        height: number;
+        hidden: boolean;
+      },
     ): HtmlPageParts => {
       const tokens: string[] = [];
       const responsiveNodes: ResponsiveNode[] = [];
@@ -543,6 +548,7 @@ export function buildHtmlDocument(
         : null;
       return {
         rootKey: rootKeys[0]!,
+        nodeId: page.nodeId,
         mainStyle: `width:${reflows ? '100%' : `${number(page.width)}px`};height:${number(page.height)}px;overflow:${reflows ? 'visible' : 'hidden'}`,
         bodyHtml: tokens.join(''),
         model,
@@ -560,12 +566,13 @@ export function buildHtmlDocument(
             ),
           ),
         ),
-        { width, height, hidden: false },
+        { nodeId: roots[0]!.id, width, height, hidden: false },
       ),
     ];
     for (const page of standalonePageRoots(roots))
       pages.push(
         renderPage([physical(page, IDENTITY_AFFINE)], {
+          nodeId: page.id,
           width: page.components.transform.width,
           height: page.components.transform.height,
           hidden: true,
@@ -587,6 +594,7 @@ export function buildHtmlDocument(
           host: behaviorOptions.host,
           entries: behavior.entries,
           roots: pages.map((entry) => entry.rootKey),
+          pageNodes: pages.map((entry) => entry.nodeId),
         }),
         manifestTokens,
       );

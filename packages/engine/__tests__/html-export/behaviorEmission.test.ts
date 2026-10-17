@@ -98,6 +98,7 @@ describe('HTML behavior emission', () => {
     expect(manifestOf(html)).toEqual({
       host: 'standalone',
       roots: [F.id],
+      pageNodes: [F.id],
       entries: [
         { entryId: e1.id, nodeId: F.id, js: 'el.dataset.x="</script>"', enabled: true },
         { entryId: off.id, nodeId: F.id, js: '', enabled: false },
@@ -120,7 +121,7 @@ describe('HTML behavior emission', () => {
   it('emits an empty behavior style and the runtime for the twin host', () => {
     const { html, F } = exportHtml([], { behavior: { host: 'twin' } });
     expect(html).toContain('<style data-crystal-behavior></style>');
-    expect(manifestOf(html)).toEqual({ host: 'twin', roots: [F.id], entries: [] });
+    expect(manifestOf(html)).toEqual({ host: 'twin', roots: [F.id], pageNodes: [F.id], entries: [] });
     expect(html).toContain('<script>');
     expect(html).toContain("script-src 'unsafe-inline'");
   });

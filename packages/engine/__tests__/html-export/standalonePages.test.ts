@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph } from '../../src/testing';
-import { createNode } from '../../src/nodes/factory';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+} from '../../src/testing';
+import { createInstanceNode, createNode } from '../../src/nodes/factory';
 import { createBehaviorEntry } from '../../src/nodes/behavior';
 import type { BaseNode } from '../../src/nodes/types';
 import {
@@ -215,5 +218,41 @@ describe('standalone pages', () => {
       ok: false,
       error: { kind: 'resource-limit', limit: 'bytes' },
     });
+  });
+
+  it('records the node id each page stands for, so an instance page is reachable by its node id', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createNode('frame', { componentVariant: { coordinates: {} } }),
+      id: 'variant',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    const A = frame(graph);
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 400, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(instance);
+    const manifest = manifestOf(
+      ok(
+        serializeNodesToHtml(graph, [A.id], {
+          scene: {
+            pageId: 'page',
+            components: createTestComponentIndex(graph),
+          },
+          behavior: { host: 'standalone', additionalRoots: [instance.id] },
+        }),
+      ).html,
+    );
+    expect(manifest.roots[1]).not.toBe(instance.id);
+    expect(manifest.pageNodes).toEqual([A.id, instance.id]);
   });
 });

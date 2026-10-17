@@ -163,6 +163,40 @@ describe('bootCrystalDocument', () => {
     }
   });
 
+  it('resolves standalone navigation through the manifest page node ids', () => {
+    const graph = createStandaloneSceneGraph();
+    const A = createNode('frame', {
+      behavior: { entries: [createBehaviorEntry({ kind: 'load', js: '' })] },
+    });
+    const B = createNode('frame');
+    graph.addNode(A);
+    graph.addNode(B);
+    const result = serializeNodesToHtml(graph, [A.id], {
+      behavior: { host: 'standalone', additionalRoots: [B.id] },
+    });
+    if (!result.ok) throw new Error(result.error.kind);
+    loadDocument(result.html);
+    // Stand in for an instance page, whose root key is not its node id.
+    const script = document.getElementById('crystal-behavior')!;
+    const manifest = JSON.parse(script.textContent!);
+    manifest.pageNodes[1] = 'instance-node';
+    script.textContent = JSON.stringify(manifest);
+    const scrollTo = win.scrollTo;
+    win.scrollTo = () => {};
+    try {
+      const booted = bootCrystalDocument({ window: win, document });
+      dispose = () => booted.dispose();
+      win.crystal!.navigate('instance-node');
+      expect(
+        document.querySelector<HTMLElement>(
+          `main[data-crystal-root="${B.id}"]`,
+        )!.hidden,
+      ).toBe(false);
+    } finally {
+      win.scrollTo = scrollTo;
+    }
+  });
+
   it('takes its host from the manifest: a twin document posts to its parent', () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('frame', {
