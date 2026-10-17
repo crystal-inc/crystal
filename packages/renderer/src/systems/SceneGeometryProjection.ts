@@ -655,6 +655,13 @@ export class SceneGeometryProjection {
               compareIds,
             );
     const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
+    // How far an invalidation spread: the work every later stage scales with.
+    devTrace('scene-geometry.worklist', () => ({
+      invalidations: options.invalidations?.length ?? null,
+      tasks: worklist.length,
+      nodes: affectedIds.size,
+      graphNodes: dependencyGraph.depthByNodeId.size,
+    }));
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
     const sourceRevision = read.getRevision?.();
     let patches: SceneGeometryPlan = new Map();
@@ -961,11 +968,23 @@ export class SceneGeometryProjection {
  * action. Destructive transitions such as removing layout call this before
  * stripping the source semantics, keeping every derived write on this seam.
  */
+const NOTHING_MATERIALIZED: GeometryProjectionResult = {
+  patches: new Map(),
+  passes: 0,
+  diagnostics: [],
+  stageDurations: NO_STAGE_TIMINGS,
+};
+
 export function materializeSceneGeometry(
   graph: SceneGraphLike,
   invalidatedIds: readonly string[],
   projection: SceneGeometryProjection = new SceneGeometryProjection(),
 ): GeometryProjectionResult {
+  // A commit names what it changed. Naming nothing (deleting a page root has
+  // no surviving ancestor) changed no surviving geometry; `project` reads an
+  // empty list as "everything", which re-projected the whole page in the
+  // commit's transaction.
+  if (invalidatedIds.length === 0) return NOTHING_MATERIALIZED;
   const result = projection.project(graphGeometryRead(graph), {
     invalidatedIds,
   });
