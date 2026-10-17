@@ -14,10 +14,16 @@ import {
   SceneGeometrySystem,
 } from '../../src/systems/SceneGeometryProjection';
 import {
+  allDirty,
   drain,
   projectConservatively,
   withGeometryPair,
 } from './invariants/_fixedFreeGeometryFixture';
+import { geometryInvalidationsForDirty } from '../../src/systems/SceneGeometryProjection';
+import {
+  buildGeometryDependencyIndex,
+  indexedFlowParent,
+} from '../../src/systems/sceneGeometry/dependencyGraph';
 
 import { geometryTestScene } from './_geometryTestScene';
 import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
@@ -95,6 +101,88 @@ function geometry(graph: Graph) {
     ...effectiveSceneGraph(graph, geometryTestScene(graph)).getAllNodes(),
   ].map(([id, node]) => [id, node.parentId, node.components.transform]);
 }
+
+function hugRow() {
+  const graph = createStandaloneSceneGraph();
+  const row = createNode('frame', {
+    transform: { x: 0, y: 0, width: 10, height: 10 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+      },
+    },
+  });
+  row.id = 'row';
+  graph.addNode(row);
+  for (const id of ['a', 'b', 'c']) {
+    const item = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 20 },
+    });
+    item.id = id;
+    graph.addNode(item, row.id);
+  }
+  const lone = createNode('frame', {
+    transform: { x: 500, y: 0, width: 50, height: 50 },
+  });
+  lone.id = 'lone';
+  graph.addNode(lone);
+  const system = new SceneGeometrySystem();
+  system.init(context(graph));
+  system.update();
+  drain(graph);
+  return {
+    graph,
+    system,
+    close() {
+      system.destroy();
+      graph.destroy();
+    },
+  };
+}
+
+describe('SceneGeometrySystem deletion', () => {
+  it('reflows only the container a deleted node left', () => {
+    const { graph, close } = hugRow();
+    try {
+      const index = buildGeometryDependencyIndex(graphGeometryRead(graph));
+      graph.removeNode('b');
+      graph.removeNode('lone');
+      const dirty = drain(graph);
+      const lookup = (id: string) => indexedFlowParent(index, id);
+      // Deleting used to be unclassified, which projected the whole page.
+      expect(geometryInvalidationsForDirty(graph, dirty)).toBeUndefined();
+      const facts = geometryInvalidationsForDirty(graph, dirty, false, lookup);
+      expect(new Set(facts?.map(({ nodeId }) => nodeId))).toEqual(
+        new Set(['row']),
+      );
+      expect(facts?.every(({ reason }) => reason === 'delete')).toBe(true);
+      expect(geometryInvalidationsForDirty(graph, {
+        ...dirty,
+        nodes: new Set(['never-indexed']),
+      }, false, lookup)).toBeUndefined();
+    } finally {
+      close();
+    }
+  });
+
+  it('settles a deletion exactly as a whole-scene projection does', () => {
+    withGeometryPair(hugRow, (optimized, reference) => {
+      const rowWidth = () =>
+        effectiveSceneGraph(optimized.graph, geometryTestScene(optimized.graph))
+          .getNode('row')!.components.transform.width;
+      const before = rowWidth();
+      for (const owner of [optimized, reference]) owner.graph.removeNode('b');
+      optimized.system.update(drain(optimized.graph));
+      drain(reference.graph);
+      reference.system.update(allDirty());
+      expect(geometry(optimized.graph)).toEqual(geometry(reference.graph));
+      // The hugging row lost one 40-wide item and the gap beside it.
+      expect(rowWidth()).toBeLessThan(before - 40);
+    });
+  });
+});
 
 describe('SceneGeometrySystem semantic invalidation', () => {
   it.each([

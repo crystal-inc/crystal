@@ -207,35 +207,25 @@ export function touchesPreserveGeometryDependencies(
   return true;
 }
 
-export function buildGeometryDependencyGraph(
+/** Every node in document order plus the edges between their quantities. */
+function collectGeometryDependencies(
   read: GeometryReadView,
-  compareCodeUnits: (left: string, right: string) => number,
-  rootIds: readonly string[] = read.getRootIds(),
-): GeometryDependencyGraph {
+  rootIds: readonly string[],
+) {
   const { nodeIds, depthByNodeId, documentOrderByNodeId } = collectNodeOrder(
     read,
     rootIds,
   );
-  const tasks = nodeIds.flatMap((nodeId) =>
-    GEOMETRY_QUANTITIES.map((quantity) => ({ nodeId, quantity })),
-  );
   const edges: GeometryDependencyEdge[] = [];
-  const edgeKeys = new Set<string>();
+  // Each node is visited once and each child has one parent, so every edge is
+  // added exactly once; the arguments are fresh literals owned by the edge.
   const addEdge = (
     from: GeometryQuantityRef,
     to: GeometryQuantityRef,
     reason: GeometryDependencyEdge['reason'],
     backEdge = false,
   ): void => {
-    const key = `${taskKey(from)}\u0000${taskKey(to)}\u0000${reason}`;
-    if (edgeKeys.has(key)) return;
-    edgeKeys.add(key);
-    edges.push({
-      from: { ...from },
-      to: { ...to },
-      reason,
-      backEdge,
-    });
+    edges.push({ from, to, reason, backEdge });
   };
 
   for (const parentId of nodeIds) {
@@ -344,6 +334,48 @@ export function buildGeometryDependencyGraph(
     }
   }
 
+  return { nodeIds, depthByNodeId, documentOrderByNodeId, edges };
+}
+
+function outgoingEdges(
+  edges: readonly GeometryDependencyEdge[],
+): Map<string, GeometryDependencyEdge[]> {
+  const outgoing = new Map<string, GeometryDependencyEdge[]>();
+  for (const edge of edges) {
+    const key = taskKey(edge.from);
+    const list = outgoing.get(key);
+    if (list) list.push(edge);
+    else outgoing.set(key, [edge]);
+  }
+  return outgoing;
+}
+
+/**
+ * The same dependencies as {@link buildGeometryDependencyGraph}, without the
+ * ordered task and edge vectors only a whole-scene projection walks. Every
+ * reader of the index is insensitive to the order of an outgoing list, so the
+ * two page-sized sorts are skipped: an incremental frame that changed topology
+ * (a drag lifting one layer out of its parent) rebuilds only what it plans with.
+ */
+export function buildGeometryDependencyIndex(
+  read: GeometryReadView,
+  rootIds: readonly string[] = read.getRootIds(),
+): GeometryDependencyIndex {
+  const { depthByNodeId, documentOrderByNodeId, edges } =
+    collectGeometryDependencies(read, rootIds);
+  return { outgoing: outgoingEdges(edges), depthByNodeId, documentOrderByNodeId };
+}
+
+export function buildGeometryDependencyGraph(
+  read: GeometryReadView,
+  compareCodeUnits: (left: string, right: string) => number,
+  rootIds: readonly string[] = read.getRootIds(),
+): GeometryDependencyGraph {
+  const { nodeIds, depthByNodeId, documentOrderByNodeId, edges } =
+    collectGeometryDependencies(read, rootIds);
+  const tasks = nodeIds.flatMap((nodeId) =>
+    GEOMETRY_QUANTITIES.map((quantity) => ({ nodeId, quantity })),
+  );
   const graphShape = { depthByNodeId, documentOrderByNodeId };
   tasks.sort((left, right) =>
     compareTasks(left, right, graphShape, compareCodeUnits),
@@ -354,20 +386,36 @@ export function buildGeometryDependencyGraph(
       compareTasks(left.to, right.to, graphShape, compareCodeUnits) ||
       compareCodeUnits(left.reason, right.reason),
   );
-  const outgoing = new Map<string, GeometryDependencyEdge[]>();
-  for (const edge of edges) {
-    const key = taskKey(edge.from);
-    const list = outgoing.get(key);
-    if (list) list.push(edge);
-    else outgoing.set(key, [edge]);
-  }
   return {
     tasks,
     edges,
-    outgoing,
+    outgoing: outgoingEdges(edges),
     depthByNodeId,
     documentOrderByNodeId,
   };
+}
+
+/**
+ * The container whose flow a node took part in when `index` was built: the
+ * parent its reservation is allocated into. `null` when no parent quantity
+ * depended on it (a page root, an absolute child); `undefined` when the index
+ * never held the node. Read for a node that has since been deleted, which the
+ * graph can no longer place.
+ */
+export function indexedFlowParent(
+  index: GeometryDependencyIndex,
+  nodeId: string,
+): string | null | undefined {
+  if (!index.depthByNodeId.has(nodeId)) return undefined;
+  for (const edge of index.outgoing.get(
+    taskKey({ nodeId, quantity: 'reservation-inline' }),
+  ) ?? [])
+    if (
+      edge.reason === 'container-allocation' &&
+      edge.to.quantity === 'allocated-inline'
+    )
+      return edge.to.nodeId;
+  return null;
 }
 
 export function planGeometryWorklist(
