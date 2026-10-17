@@ -102,55 +102,85 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
       const after = incoming.get(entry.entryId);
       return after !== undefined && sameEntry(entry, after);
     });
-    const dirty = kept.length !== entries.length;
-    if (dirty) behavior.setEntries(kept);
-    // 2. Morph the body by key; elements leaving release their bindings.
-    let result;
+    if (kept.length !== entries.length) behavior.setEntries(kept);
+    let morphed = false;
     try {
-      result = morphByKey(main, previous, next, {
+      // 2. Morph the body by key. Elements leaving release their bindings,
+      //    and a body whose parts (layers, behavior HTML) are replaced
+      //    releases the bindings on it, so its entries run again on the new
+      //    markup instead of holding listeners on detached elements.
+      const result = morphByKey(main, previous, next, {
         beforeRemove: (element) => behavior.releaseWithin(element),
+        beforePartsChange: (body) => behavior.releaseAt(body),
         syncOuterStyle: patch.model === null,
       });
-    } catch (error) {
-      // Put the previous entries back on whatever the DOM now is.
+      // The live DOM now holds `next`: it is the baseline of the next patch
+      // whatever fails below, so a later patch reverting it is not skipped.
+      previous = next;
+      morphed = true;
+      // 3. Style sheets, only when their text changed.
+      if (swapStyle('data-crystal-look', patch.lookCss)) stats.lookSwaps++;
+      if (swapStyle('data-crystal-behavior', patch.behaviorCss))
+        stats.behaviorCssSwaps++;
+      // 4. Layout model. Recorded only once applied, so a failed replacement
+      //    is attempted again by the next patch.
+      const json = JSON.stringify(patch.model);
+      if (responsive && patch.model && json !== modelJson) {
+        responsive.replaceModel(patch.model);
+        stats.modelReplacements++;
+      } else if (
+        responsive &&
+        (result.changed.length > 0 ||
+          result.added.length > 0 ||
+          result.removed.length > 0)
+      ) {
+        responsive.relayout();
+        stats.relayouts++;
+      }
+      modelJson = json;
+    } finally {
+      // 5. Whatever happened, run entries against the DOM as it now is: the
+      //    patch's entries once its body landed, the previous ones otherwise.
+      //    Released bindings and new targets are bound again here.
       behavior.reconcileTargets();
-      if (dirty) behavior.setEntries(entries);
-      throw error;
+      if (morphed) entries = patch.entries;
+      behavior.setEntries(entries);
     }
-    // 3. Style sheets, only when their text changed.
-    if (swapStyle('data-crystal-look', patch.lookCss)) stats.lookSwaps++;
-    if (swapStyle('data-crystal-behavior', patch.behaviorCss))
-      stats.behaviorCssSwaps++;
-    // 4. Layout model.
-    const json = JSON.stringify(patch.model);
-    if (responsive && patch.model && json !== modelJson) {
-      responsive.replaceModel(patch.model);
-      stats.modelReplacements++;
-    } else if (
-      responsive &&
-      (result.changed.length > 0 ||
-        result.added.length > 0 ||
-        result.removed.length > 0)
-    ) {
-      responsive.relayout();
-      stats.relayouts++;
+  }
+
+  /** A patch that arrived while one was applying; only the latest is kept. */
+  let queued: TwinPatch | null = null;
+  let applying = false;
+
+  function applyNow(patch: TwinPatch): void {
+    stats.patches++;
+    try {
+      apply(patch);
+    } catch (error) {
+      host.patchFailed(errorMessage(error));
     }
-    modelJson = json;
-    // 5. Rebind entries to replaced elements, then run new and changed ones.
-    behavior.reconcileTargets();
-    behavior.setEntries(patch.entries);
-    entries = patch.entries;
-    previous = next;
   }
 
   const runtime: TwinRuntime = {
     applyPatch(patch) {
       if (disposed) return;
-      stats.patches++;
+      // An entry or a layout callback can post a message that delivers a
+      // patch synchronously; never interleave two applies.
+      if (applying) {
+        queued = patch;
+        return;
+      }
+      applying = true;
       try {
-        apply(patch);
-      } catch (error) {
-        host.patchFailed(errorMessage(error));
+        let current: TwinPatch | null = patch;
+        while (current && !disposed) {
+          queued = null;
+          applyNow(current);
+          current = queued;
+        }
+      } finally {
+        applying = false;
+        queued = null;
       }
     },
     setViewport(width, height) {

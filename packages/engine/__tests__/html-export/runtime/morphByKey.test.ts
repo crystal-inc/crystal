@@ -249,4 +249,63 @@ describe('morphByKey', () => {
       /structure/,
     );
   });
+
+  it('reports replaced parts and calls beforePartsChange with the kept body first', () => {
+    const { graph, root, a } = fixture();
+    const previous = body(graph, root);
+    mount(previous);
+    const liveBody = keyed(a.id).querySelector('.crystal-body')!;
+    const oldPaint = liveBody.querySelector('.crystal-paint')!;
+    recolor(graph, a.id, 0.5);
+    const seen: boolean[] = [];
+    const result = morphByKey(live, previous, body(graph, root), {
+      beforeRemove: () => {},
+      beforePartsChange: (changed) => {
+        expect(changed).toBe(liveBody);
+        seen.push(oldPaint.isConnected);
+      },
+      syncOuterStyle: false,
+    });
+    expect(seen).toEqual([true]);
+    expect(result.partsReplaced).toEqual([a.id]);
+  });
+
+  it('does not report parts for an attribute-only change', () => {
+    const { graph, root, a } = fixture();
+    const previous = body(graph, root);
+    mount(previous);
+    graph.updateNode(a.id, { name: 'Renamed' });
+    const beforePartsChange = vi.fn();
+    const result = morphByKey(live, previous, body(graph, root), {
+      beforeRemove: () => {},
+      beforePartsChange,
+      syncOuterStyle: false,
+    });
+    expect(result.changed).toEqual([a.id]);
+    expect(result.partsReplaced).toEqual([]);
+    expect(beforePartsChange).not.toHaveBeenCalled();
+    expect(keyed(a.id).dataset.crystalName).toBe('Renamed');
+  });
+
+  it('re-creates a key that moves to another parent (identity is kept per container)', () => {
+    const { graph, root, a } = fixture();
+    const group = createNode('frame');
+    graph.addNode(group, root.id);
+    const previous = body(graph, root);
+    mount(previous);
+    const element = keyed(a.id);
+    graph.moveNode(a.id, group.id);
+    const next = body(graph, root);
+    const h = hooks();
+    const result = morphByKey(live, previous, next, h);
+    expect(keyed(a.id)).not.toBe(element);
+    expect(element.isConnected).toBe(false);
+    expect(h.beforeRemove).toHaveBeenCalledWith(element);
+    expect(result.added).toContain(a.id);
+    expect(result.removed).toContain(a.id);
+    expect(keyed(a.id).parentElement!.closest('[data-crystal-key]')).toBe(
+      keyed(group.id),
+    );
+    expect(live.innerHTML).toBe(next.innerHTML);
+  });
 });

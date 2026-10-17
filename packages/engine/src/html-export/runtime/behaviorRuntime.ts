@@ -26,6 +26,12 @@ export interface BehaviorRuntime {
   reconcileTargets(): void;
   /** Run cleanups for bindings inside a subtree about to leave. */
   releaseWithin(removed: Element): void;
+  /**
+   * Run cleanups for bindings on exactly `element` — not its descendants'
+   * occurrences — because markup inside it is about to be replaced. The next
+   * `reconcileTargets` runs those entries again on it.
+   */
+  releaseAt(element: Element): void;
   /** The unbound facade (`window.crystal`): shares this runtime's index and entries. */
   readonly crystal: CrystalApi;
   readonly stats: {
@@ -229,6 +235,13 @@ export function createBehaviorRuntime(
       for (const state of entries.values())
         for (const bound of [...state.bindings.values()])
           if (removed.contains(bound.binding.element)) clean(state, bound);
+    },
+    releaseAt(element) {
+      if (disposed) return;
+      for (const state of entries.values()) {
+        const bound = state.bindings.get(element as HTMLElement);
+        if (bound) clean(state, bound);
+      }
     },
     crystal: reporter,
     get stats() {
