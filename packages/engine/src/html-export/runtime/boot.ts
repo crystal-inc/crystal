@@ -1,5 +1,8 @@
 import { BEHAVIOR_MANIFEST_ELEMENT_ID } from '../emitBehavior';
-import { installResponsiveHtmlPreview } from '../responsiveRuntime';
+import {
+  createResponsivePreview,
+  type ResponsivePreview,
+} from '../responsiveRuntime';
 import type { ResponsiveDocument } from '../responsiveModel';
 import type { TwinBehaviorEntry } from '../twin/types';
 import { createBehaviorRuntime, type BehaviorRuntime } from './behaviorRuntime';
@@ -8,9 +11,12 @@ import {
   createTwinHostAdapter,
   type StandalonePage,
 } from './hostAdapters';
+import { installTwinRuntime, type TwinRuntime } from './twinRuntime';
 import { errorMessage, type BehaviorHostAdapter } from './types';
 export interface CrystalDocumentRuntime {
   readonly behavior: BehaviorRuntime | null;
+  /** The patch applier of a live twin (`host: 'twin'` manifest), else null. */
+  readonly twin: TwinRuntime | null;
   dispose(): void;
 }
 
@@ -175,9 +181,16 @@ export function bootCrystalDocument(env: {
         ? createStandaloneHostAdapter(win, pages)
         : createConsoleHost());
   const visible = pages.find((page) => !page.main.hidden) ?? pages[0];
+  // The twin morphs from the markup as exported, before layout or any entry
+  // touched it.
+  const exported =
+    named === 'twin' && visible
+      ? (visible.main.cloneNode(true) as HTMLElement)
+      : null;
+  let responsive: ResponsivePreview | null = null;
   if (visible?.model)
     try {
-      installResponsiveHtmlPreview(visible.model, visible.main);
+      responsive = createResponsivePreview(win, visible.main, visible.model);
     } catch (error) {
       host.report({
         entryId: '',
@@ -186,20 +199,43 @@ export function bootCrystalDocument(env: {
       });
     }
   let behavior: BehaviorRuntime | null = null;
+  let twin: TwinRuntime | null = null;
   const slots = win as unknown as { crystal?: unknown };
   if (entries) {
     const runtime = createBehaviorRuntime({ window: win, root: doc, host });
     behavior = runtime;
     slots.crystal = runtime.crystal;
     runtime.setEntries(entries);
+    if (exported && visible)
+      twin = installTwinRuntime({
+        window: win,
+        document: doc,
+        main: visible.main,
+        responsive,
+        behavior: runtime,
+        host,
+        initial: {
+          lookCss:
+            doc.querySelector('style[data-crystal-look]')?.textContent ?? '',
+          behaviorCss:
+            doc.querySelector('style[data-crystal-behavior]')?.textContent ??
+            '',
+          model: visible.model,
+          entries,
+        },
+        previous: exported,
+      });
     host.ready();
   }
   let disposed = false;
   const runtime: CrystalDocumentRuntime = {
     behavior,
+    twin,
     dispose() {
       if (disposed) return;
       disposed = true;
+      twin?.dispose();
+      responsive?.dispose();
       behavior?.dispose();
       if (behavior) delete slots.crystal;
       host.dispose();

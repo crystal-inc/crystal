@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { IDENTITY_AFFINE } from '../../../src/geometry/affine';
-import { installResponsiveHtmlPreview } from '../../../src/html-export/responsiveRuntime';
+import {
+  createResponsivePreview,
+  installResponsiveHtmlPreview,
+} from '../../../src/html-export/responsiveRuntime';
 import { serializeNodesToHtml } from '../../../src/html-export';
 import { createNode, createInstanceNode } from '../../../src/nodes/factory';
 import {
@@ -104,6 +107,68 @@ describe('responsive HTML preview runtime', () => {
   });
 });
 
+describe('responsive preview controller', () => {
+  const markup =
+    '<main><div class="crystal-node" data-crystal-key="root"><div class="crystal-body"><div class="crystal-children">' +
+    '<div class="crystal-node" data-crystal-key="child"><div class="crystal-body"><div class="crystal-paint"></div><div class="crystal-children"></div></div></div>' +
+    '</div></div></div></main>';
+  const model = (childWidth: number): ResponsiveDocument => ({
+    roots: ['root'],
+    width: 300,
+    height: 100,
+    nodes: [
+      {
+        ...node('root', ['child'], 0),
+        source: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
+      },
+      {
+        ...node('child', [], 0),
+        source: { x: 0, y: 0, width: childWidth, height: 50, rotation: 0 },
+      },
+    ],
+  });
+  const keyed = (key: string) =>
+    document.querySelector<HTMLElement>(`[data-crystal-key="${key}"]`)!;
+
+  it('replaceModel rebinds by key and re-solves once', () => {
+    document.body.innerHTML = markup;
+    const main = document.querySelector('main')!;
+    const preview = createResponsivePreview(window, main, model(100));
+    expect(keyed('child').style.width).toBe('100px');
+    const layouts = preview.stats.layouts;
+    preview.replaceModel(model(200));
+    expect(preview.stats.layouts).toBe(layouts + 1);
+    expect(keyed('child').style.width).toBe('200px');
+    preview.dispose();
+  });
+
+  it('relayout picks up an element that replaced a keyed one', () => {
+    document.body.innerHTML = markup;
+    const main = document.querySelector('main')!;
+    const preview = createResponsivePreview(window, main, model(120));
+    const replacement = keyed('child').cloneNode(true) as HTMLElement;
+    replacement.removeAttribute('style');
+    keyed('child').replaceWith(replacement);
+    preview.relayout();
+    expect(replacement.style.width).toBe('120px');
+    preview.dispose();
+  });
+
+  it('dispose removes the measuring host and stops laying out', () => {
+    document.body.innerHTML = markup;
+    const main = document.querySelector('main')!;
+    const before = document.body.children.length;
+    const preview = createResponsivePreview(window, main, model(100));
+    expect(document.body.children.length).toBe(before + 1);
+    preview.dispose();
+    expect(document.body.children.length).toBe(before);
+    const layouts = preview.stats.layouts;
+    preview.relayout();
+    preview.replaceModel(model(50));
+    expect(preview.stats.layouts).toBe(layouts);
+  });
+});
+
 describe('look stylesheet selectors', () => {
   it('match their keyed nodes, including escaped virtual occurrence keys', () => {
     const graph = createStandaloneSceneGraph();
@@ -143,8 +208,9 @@ describe('look stylesheet selectors', () => {
     });
     if (!result.ok) throw new Error(result.error.kind);
     const exported = new DOMParser().parseFromString(result.html, 'text/html');
-    const sheet = exported.querySelector('style[data-crystal-look]')!
-      .textContent!;
+    const sheet = exported.querySelector(
+      'style[data-crystal-look]',
+    )!.textContent!;
     const selectors = [...sheet.matchAll(/([^{}]+)\{[^{}]*\}/g)].map(
       (match) => match[1]!,
     );

@@ -1,3 +1,6 @@
+import { parseResponsiveDocument } from './parseResponsiveDocument';
+import type { TwinBehaviorEntry, TwinPatch } from './types';
+
 /**
  * Messages between the live twin (an exported document in a sandboxed iframe)
  * and the editor that hosts it. Everything arriving from the twin crosses a
@@ -157,6 +160,80 @@ export function parseTwinToHostMessage(
       }
       case 'crystal:input':
         return { type, input: parseInput(message.input) };
+      default:
+        return null;
+    }
+  } catch {
+    return null;
+  }
+}
+
+export type HostToTwinMessage =
+  | { type: 'crystal:patch'; patch: TwinPatch }
+  | { type: 'crystal:viewport'; width: number; height: number };
+
+/** UTF-16 cap for every string field of a patch. */
+export const MAX_TWIN_PATCH_CHARS = 33_554_432;
+/** Largest viewport side, in CSS px. */
+export const MAX_TWIN_VIEWPORT = 16_384;
+
+function patchText(value: unknown): string {
+  return text(value, MAX_TWIN_PATCH_CHARS, true);
+}
+
+function viewportSide(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value <= 0 ||
+    value > MAX_TWIN_VIEWPORT
+  )
+    throw INVALID;
+  return value;
+}
+
+function parseEntry(value: unknown): TwinBehaviorEntry {
+  const entry = record(value);
+  const entryId = text(entry.entryId, MAX_TWIN_PATCH_CHARS, false);
+  const nodeId = patchText(entry.nodeId);
+  const js = patchText(entry.js);
+  const enabled = flag(entry.enabled);
+  return { entryId, nodeId, js, enabled };
+}
+
+function parsePatch(value: unknown): TwinPatch {
+  const patch = record(value);
+  const bodyHtml = patchText(patch.bodyHtml);
+  const lookCss = patchText(patch.lookCss);
+  const behaviorCss = patchText(patch.behaviorCss);
+  const rawModel = patch.model;
+  const model = rawModel === null ? null : parseResponsiveDocument(rawModel);
+  if (rawModel !== null && model === null) throw INVALID;
+  const rawEntries = patch.entries;
+  if (!Array.isArray(rawEntries)) throw INVALID;
+  const entries = (rawEntries as unknown[]).map(parseEntry);
+  return { bodyHtml, lookCss, behaviorCss, model, entries };
+}
+
+/**
+ * A fresh message holding only the known fields of `data`, or null when it is
+ * not exactly one valid host → twin message. Total: never throws, whatever
+ * `data` is. The twin calls it only for messages from its parent window.
+ */
+export function parseHostToTwinMessage(
+  data: unknown,
+): HostToTwinMessage | null {
+  try {
+    const message = record(data);
+    const type = message.type;
+    switch (type) {
+      case 'crystal:patch':
+        return { type, patch: parsePatch(message.patch) };
+      case 'crystal:viewport': {
+        const width = viewportSide(message.width);
+        const height = viewportSide(message.height);
+        return { type, width, height };
+      }
       default:
         return null;
     }
