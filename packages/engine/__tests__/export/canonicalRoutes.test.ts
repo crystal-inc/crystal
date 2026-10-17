@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import ts from 'typescript';
 import { serializeNodeToSvg } from '../../src/svg-export';
 
 /**
@@ -65,19 +66,153 @@ const SCANNED_SRC_DIRS = [
 // needle during the scan.
 const SVG_DOC_NAMESPACE = ['http://www.w3.org', '2000', 'svg'].join('/');
 
+// Namespace use alone also describes live UI artwork. Exempt only direct DOM
+// construction; mixed DOM/export code and unknown uses remain emitters.
+function emitsSvgDocument(source: string): boolean {
+  const hasNamespace = source.includes(SVG_DOC_NAMESPACE);
+  if (
+    !hasNamespace &&
+    !/\b(XMLSerializer|serializeToString|outerHTML|innerHTML)\b/.test(source)
+  )
+    return false;
+  const file = ts.createSourceFile(
+    'source.tsx',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const namespaceNames = new Map<string, number>();
+  let foundNamespace = false;
+  let domOnly = true;
+  let hasSerializationSink = false;
+  const isDomArgument = (node: ts.Node): boolean => {
+    const call = node.parent;
+    return (
+      ts.isCallExpression(call) &&
+      call.arguments[0] === node &&
+      ts.isPropertyAccessExpression(call.expression) &&
+      ts.isIdentifier(call.expression.expression) &&
+      call.expression.expression.text === 'document' &&
+      call.expression.name.text === 'createElementNS'
+    );
+  };
+  const collect = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node) && node.text === SVG_DOC_NAMESPACE) {
+      foundNamespace = true;
+      const declaration = node.parent;
+      if (
+        ts.isVariableDeclaration(declaration) &&
+        ts.isIdentifier(declaration.name) &&
+        declaration.initializer === node
+      ) {
+        namespaceNames.set(declaration.name.text, 0);
+        if (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export)
+          domOnly = false;
+      } else if (!isDomArgument(node)) domOnly = false;
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(file);
+  const inspect = (node: ts.Node): void => {
+    if (
+      (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) &&
+      ['XMLSerializer', 'serializeToString', 'outerHTML', 'innerHTML'].includes(
+        node.text,
+      )
+    ) {
+      domOnly = false;
+      hasSerializationSink = true;
+    }
+    if (ts.isIdentifier(node) && namespaceNames.has(node.text)) {
+      const declaration = node.parent;
+      if (
+        !(ts.isVariableDeclaration(declaration) && declaration.name === node)
+      ) {
+        if (isDomArgument(node))
+          namespaceNames.set(node.text, namespaceNames.get(node.text)! + 1);
+        else domOnly = false;
+      }
+    }
+    ts.forEachChild(node, inspect);
+  };
+  inspect(file);
+  return (
+    hasSerializationSink ||
+    (hasNamespace &&
+      (!foundNamespace ||
+        !domOnly ||
+        [...namespaceNames.values()].some((uses) => uses === 0)))
+  );
+}
+
 describe('canonical SVG serializer route', () => {
+  it.each([
+    {
+      name: 'live DOM chrome',
+      tail: "document.createElementNS(NS, 'svg');",
+      emits: false,
+    },
+    {
+      name: 'a string document',
+      tail: 'const svg = `<svg xmlns="${NS}"/>`;',
+      emits: true,
+    },
+    {
+      name: 'mixed DOM and string output',
+      tail: 'document.createElementNS(NS, "svg"); const svg = `<svg xmlns="${NS}"/>`;',
+      emits: true,
+    },
+    {
+      name: 'DOM serialized to XML',
+      tail: 'const svg = document.createElementNS(NS, "svg"); new XMLSerializer().serializeToString(svg);',
+      emits: true,
+    },
+    {
+      name: 'DOM read as markup',
+      tail: 'const svg = document.createElementNS(NS, "svg"); const output = svg.outerHTML;',
+      emits: true,
+    },
+    {
+      name: 'exported namespace indirection',
+      tail: 'export { NS }; document.createElementNS(NS, "svg");',
+      emits: true,
+    },
+  ])(
+    'classifies $name without hiding another serializer',
+    ({ tail, emits }) => {
+      expect(
+        emitsSvgDocument(`const NS = '${SVG_DOC_NAMESPACE}'; ${tail}`),
+      ).toBe(emits);
+    },
+  );
+
+  it('detects serialization in a module that imports its DOM builder', () => {
+    const imported = "import { make } from './ui';";
+    expect(
+      emitsSvgDocument(
+        `${imported} new XMLSerializer().serializeToString(make());`,
+      ),
+    ).toBe(true);
+    expect(
+      emitsSvgDocument(`${imported} const output = make().outerHTML;`),
+    ).toBe(true);
+    expect(emitsSvgDocument(`${imported} document.body.append(make());`)).toBe(
+      false,
+    );
+  });
+
   it('exposes exactly one serializer entry (serializeNodeToSvg)', () => {
     expect(typeof serializeNodeToSvg).toBe('function');
   });
 
   it('keeps runtime SVG document markup in the canonical serializer', () => {
     const emitters = SCANNED_SRC_DIRS.flatMap(sourceFiles)
-      .filter((file) => readFileSync(file, 'utf8').includes(SVG_DOC_NAMESPACE))
+      .filter((file) => emitsSvgDocument(readFileSync(file, 'utf8')))
       .map((file) => relative(REPO_ROOT, file).replaceAll('\\', '/'));
 
     // Cursor artwork is imported from static SVG assets. React's inline SVG
-    // icons do not emit serialized documents. Any TS namespace emitter must
-    // remain the one canonical document serializer.
+    // icons and direct live DOM artwork do not emit serialized documents.
     expect(emitters).toEqual(['packages/engine/src/svg-export/serialize.ts']);
   });
 
