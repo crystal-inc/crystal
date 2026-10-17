@@ -64,6 +64,8 @@ function wrappingSections(measuredHeight: number) {
   }
   const scene = new LocalScene(graph);
   const pending = new Set(['__all__']);
+  let geometryPending = false;
+  let projectionEnabled = true;
   // Match useCanvasEngine: a LocalScene change requests a whole-scene resync.
   const unsubscribe = scene.subscribe(() => pending.add('__all__'));
   let measuredBytes = 0;
@@ -83,21 +85,30 @@ function wrappingSections(measuredHeight: number) {
   system.init({
     state: {
       getGraph: () => graph,
+      canProjectDerivedGeometry: () => projectionEnabled,
       getEditingState: () => ({ nodeId: null }),
       commitEphemeral: (write: () => void) => graph.batchUpdate(write),
     },
     localScene: scene,
-    dirtyTracker: { markNode: (id: string) => pending.add(id) },
+    dirtyTracker: {
+      markNode: (id: string) => pending.add(id),
+      markGeometryPending: () => {
+        geometryPending = true;
+      },
+    },
   } as never);
   const frame = () => {
     const { nodes: changed, nodeTouches } = drainNodeChanges(graph);
     const nodes = new Set([...pending, ...changed]);
     pending.clear();
-    if (nodes.size === 0) return false;
+    const owedGeometry = geometryPending;
+    geometryPending = false;
+    if (nodes.size === 0 && !owedGeometry) return false;
     measuredBytes = 0;
     system.update({
       nodes,
       nodeTouches,
+      geometryPending: owedGeometry,
       isEmpty: false,
       viewport: false,
       selection: false,
@@ -116,6 +127,9 @@ function wrappingSections(measuredHeight: number) {
     system,
     textIds,
     frame,
+    setProjectionEnabled(enabled: boolean) {
+      projectionEnabled = enabled;
+    },
     destroy() {
       unsubscribe();
       system.destroy();
@@ -259,5 +273,31 @@ it('uses a changed component source on another page when resuming private geomet
   } finally {
     system.destroy();
     scene.clearAll();
+  }
+});
+
+it('keeps fractional derived sizes through a projection pause and resume', () => {
+  const fixture = wrappingSections(20.25);
+  try {
+    settle(fixture.frame);
+    const id = 'section-04';
+    expect(
+      fixture.scene.getEffectiveNode(id)!.components.transform,
+    ).toMatchObject({
+      y: 81,
+      height: 20.25,
+    });
+    fixture.setProjectionEnabled(false);
+    fixture.graph.updateComponent(id, 'transform', { y: 81 });
+    fixture.frame();
+    fixture.setProjectionEnabled(true);
+    fixture.system.update();
+    expect(fixture.system.getDiagnostics()).toEqual([]);
+    expect(
+      fixture.scene.getEffectiveNode(id)!.components.transform.height,
+    ).toBe(20.25);
+    expect(fixture.graph.getNode(id)!.components.transform.height).toBe(7);
+  } finally {
+    fixture.destroy();
   }
 });

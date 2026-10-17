@@ -631,3 +631,91 @@ describe('whole-scope semantic geometry frontier', () => {
     }
   });
 });
+
+it('preserves caller component patches when default stages add auto-fit geometry', () => {
+  const graph = createStandaloneSceneGraph();
+  try {
+    const group = createNode('group', {
+      transform: { width: 100, height: 100 },
+    });
+    graph.addNode(group);
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 20, y: 30, width: 12, height: 12 },
+      }),
+      group.id,
+    );
+    const result = new SceneGeometryProjection().project(
+      graphGeometryRead(graph),
+      {
+        initialPatches: new Map([
+          [
+            group.id,
+            {
+              appearance: { ...group.components.appearance, opacity: 0.5 },
+            },
+          ],
+        ]),
+      },
+    );
+    expect(result.diagnostics).toEqual([]);
+    expect(result.patches.get(group.id)).toMatchObject({
+      appearance: { opacity: 0.5 },
+      transform: { width: 12, height: 12 },
+    });
+    expect(graph.getNode(group.id)?.components.appearance.opacity).toBe(1);
+    expect(graph.getNode(group.id)?.components.transform.width).toBe(100);
+  } finally {
+    graph.destroy();
+  }
+});
+
+it('discovers layout introduced by a caller initial component patch', () => {
+  const graph = createStandaloneSceneGraph();
+  try {
+    const parent = createNode('frame', {
+      transform: { width: 200, height: 80 },
+    });
+    graph.addNode(parent);
+    const child = createNode('rect', {
+      transform: { x: 99, y: 11, width: 12, height: 12 },
+    });
+    graph.addNode(child, parent.id);
+    const result = new SceneGeometryProjection().project(
+      graphGeometryRead(graph),
+      {
+        initialPatches: new Map([
+          [
+            parent.id,
+            {
+              children: {
+                ...parent.components.children,
+                flexLayout: {
+                  ...DEFAULT_FLEX_LAYOUT,
+                  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                  distribution: { mode: 'packed', gap: 0 },
+                  padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                },
+              },
+            },
+          ],
+        ]),
+      },
+    );
+    expect(result.diagnostics).toEqual([]);
+    expect(result.patches.get(child.id)?.transform).toMatchObject({
+      x: 0,
+      y: 0,
+    });
+    expect(result.patches.get(parent.id)?.children?.flexLayout).toBeDefined();
+    expect(graph.getNode(child.id)?.components.transform).toMatchObject({
+      x: 99,
+      y: 11,
+    });
+    expect(
+      graph.getNode(parent.id)?.components.children?.flexLayout,
+    ).toBeUndefined();
+  } finally {
+    graph.destroy();
+  }
+});

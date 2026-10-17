@@ -679,23 +679,25 @@ export class SceneGeometryProjection {
       | ReturnType<typeof prepareDefaultGeometryStageCandidates>
       | undefined;
     // Discover only when a canonical stage asks, inside its diagnostic boundary.
-    const getDefaultStageCandidates = canUseNodeFrontier && options.initialPatches === undefined
-      ? () =>
-          (defaultStageCandidates ??= prepareDefaultGeometryStageCandidates(
-            read,
-            affectedIds,
-            this.environment,
-          ))
-      : undefined;
+    const getDefaultStageCandidates =
+      canUseNodeFrontier && options.initialPatches === undefined
+        ? () =>
+            (defaultStageCandidates ??= prepareDefaultGeometryStageCandidates(
+              read,
+              affectedIds,
+              this.environment,
+            ))
+        : undefined;
     let patches: SceneGeometryPlan = options.initialPatches ?? new Map();
     // A caller-owned initial plan can contain components beyond transforms.
-    let ownsTransformPlan = canUseNodeFrontier && options.initialPatches === undefined;
+    let ownsTransformPlan =
+      canUseNodeFrontier && options.initialPatches === undefined;
     let passes = 0;
     let executedTaskCount = 0;
     let changingStages: string[] = [];
     const repeatedPlanAtPass = createGeometryPlanCycleDetector(
       compareIds,
-      canUseNodeFrontier,
+      ownsTransformPlan,
     );
     repeatedPlanAtPass(patches, 0);
     let passDiagnostics: GeometryProjectionDiagnostic[] = [];
@@ -1518,9 +1520,10 @@ export class SceneGeometrySystem implements EngineSystem {
       previousContainerSizes: previousSizes,
       // Continue the last private derived boxes on the same canonical revision;
       // otherwise admitted text would rewrap and starve the deferred tail.
-      initialPatches: versionChanged || this.privatePatches.size === 0
-        ? undefined
-        : resumeGeometryPlan(projectionRead, this.privatePatches),
+      initialPatches:
+        versionChanged || this.privatePatches.size === 0
+          ? undefined
+          : resumeGeometryPlan(projectionRead, this.privatePatches),
       outputTracking: outputs,
       constraintBaselines: this.pendingConstraints.read(),
       measureStages: this.measureStages,
@@ -1671,7 +1674,11 @@ export class SceneGeometrySystem implements EngineSystem {
           if (keys.has(`transform:${field}`) || fixedTransition)
             delete transform[field];
         }
-        const next = Object.keys(transform).length ? { transform } : {};
+        const next = Object.keys(transform).length
+          ? isCurrentFlexFractionalTransform(patch)
+            ? markCurrentFlexFractionalTransform({ transform })
+            : { transform }
+          : {};
         if (!geometryValueEqual(patch, next)) {
           if (Object.keys(transform).length) this.privatePatches.set(id, next);
           else this.privatePatches.delete(id);

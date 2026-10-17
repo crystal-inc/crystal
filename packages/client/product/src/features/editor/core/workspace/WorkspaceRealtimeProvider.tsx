@@ -121,20 +121,51 @@ type AwaitingAuthority = Readonly<{
   retry: () => void;
 }>;
 
+const subscribeNothing = () => () => undefined;
+
 /** The fallback while a document waits for its first head, unless the socket is offline. */
 function AwaitingAuthorityFallback({
+  documentId,
+  failed,
   awaiting,
   fallback,
   offline,
 }: {
+  readonly documentId: string;
+  readonly failed: WorkspaceRealtimeProviderProps['failed'];
   readonly awaiting: AwaitingAuthority;
   readonly fallback: ReactNode;
   readonly offline: WorkspaceRealtimeProviderProps['offline'];
 }) {
+  const sync = useDocumentSync();
+  const syncStatus = useSyncExternalStore(
+    sync?.subscribeStatus ?? subscribeNothing,
+    () => sync?.getStatus?.(documentId) ?? null,
+  );
   const connectivity = useSyncExternalStore(
     awaiting.head.subscribe,
     () => awaiting.head.getSnapshot().connectivity,
   );
+  if (syncStatus?.status === 'unsynced' && syncStatus.error) {
+    const error = new Error(syncStatus.error);
+    const retryWorkspace = sync?.retryWorkspace;
+    const retry = retryWorkspace
+      ? () => {
+          void retryWorkspace(documentId).catch(() => undefined);
+        }
+      : null;
+    if (failed) return failed(error, retry);
+    return (
+      <main>
+        <p role='alert'>{error.message}</p>
+        {retry && (
+          <button type='button' onClick={retry}>
+            Retry connection
+          </button>
+        )}
+      </main>
+    );
+  }
   if (connectivity !== 'offline') return fallback;
   if (offline) return offline(awaiting.retry);
   return (
@@ -645,6 +676,8 @@ function ResourceView({
   if (!snapshot.hydrated)
     return (
       <AwaitingAuthorityFallback
+        documentId={documentId}
+        failed={failed}
         awaiting={{
           head: resource.head.store,
           retry: resource.connection.retry,

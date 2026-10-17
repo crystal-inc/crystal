@@ -9,7 +9,9 @@ import {
 } from '../../doc/workspaceRoots';
 
 const MAX_RAW_WORKSPACE_UPDATE_BYTES = 8 * 1024 * 1024;
-const MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS = 250_000;
+// Only the extra proof for rootless collected edits is bounded. Dense updates
+// remain limited by bytes, and seed inspection limits trigger a full fallback.
+const MAX_COLLECTED_ITEM_INSPECTIONS = 250_000;
 
 export type RawWorkspaceUpdateProtectionResultV1 =
   | Readonly<{ ok: true }>
@@ -60,9 +62,14 @@ interface DecodedUpdateRoots {
   readonly missingDeletionCoverage: boolean;
 }
 
+interface DecodedClientItems {
+  readonly items: readonly Y.Item[];
+  readonly monotoneEnds: boolean;
+}
+
 function decodedItemsByClient(
   structs: readonly Y.AbstractStruct[],
-): ReadonlyMap<number, readonly Y.Item[]> {
+): ReadonlyMap<number, DecodedClientItems> {
   const byClient = new Map<number, Y.Item[]>();
   for (const struct of structs) {
     if (!(struct instanceof Y.Item)) continue;
@@ -70,10 +77,12 @@ function decodedItemsByClient(
     items.push(struct);
     byClient.set(struct.id.client, items);
   }
-  for (const items of byClient.values()) {
+  const indexed = new Map<number, DecodedClientItems>();
+  for (const [client, items] of byClient) {
     items.sort((left, right) => left.id.clock - right.id.clock);
+    indexed.set(client, { items, monotoneEnds: hasMonotoneEnds(items) });
   }
-  return byClient;
+  return indexed;
 }
 
 function decodedStructsByClient(
@@ -93,15 +102,19 @@ function decodedStructsByClient(
 
 function itemAtId(
   doc: Y.Doc,
-  decodedItems: ReadonlyMap<number, readonly Y.Item[]>,
+  decodedItems: ReadonlyMap<number, DecodedClientItems>,
   id: Y.ID,
 ): Y.Item | null {
-  const decoded = decodedItems.get(id.client);
-  if (decoded) {
-    for (const item of decoded) {
-      if (id.clock >= item.id.clock && id.clock < item.id.clock + item.length) {
-        return item;
-      }
+  const group = decodedItems.get(id.client);
+  if (group) {
+    const first = group.monotoneEnds
+      ? firstStructEndingAfter(group.items, id.clock)
+      : 0;
+    // Preserve first-match semantics even for overlapping hostile client blocks.
+    for (let i = first; i < group.items.length; i++) {
+      const item = group.items[i]!;
+      if (item.id.clock > id.clock) break;
+      if (id.clock < item.id.clock + item.length) return item;
     }
   }
   const integrated = doc.store.clients.get(id.client);
@@ -115,7 +128,7 @@ function itemAtId(
 
 function rootNameOfItem(
   doc: Y.Doc,
-  decodedItems: ReadonlyMap<number, readonly Y.Item[]>,
+  decodedItems: ReadonlyMap<number, DecodedClientItems>,
   item: Y.Item,
   visited: Set<Y.Item> = new Set(),
 ): string | null {
@@ -171,32 +184,21 @@ function inspectDecodedUpdateRoots(
   decoded: ReturnType<typeof Y.decodeUpdate>,
 ): DecodedUpdateRoots {
   const decodedItems = decodedItemsByClient(decoded.structs);
-  const itemCount = [...decodedItems.values()].reduce(
-    (count, items) => count + items.length,
-    0,
-  );
-  if (itemCount > MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS)
-    throw new Error('raw workspace update exceeds inspection bound');
   const decodedStructs = decodedStructsByClient(decoded.structs);
   const roots = new Set<string>();
   const unresolvedItems: Y.Item[] = [];
   let missingDeletionCoverage = false;
-  let inspections = 0;
   const inspectItem = (item: Y.Item): void => {
-    inspections += 1;
-    if (inspections > MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS) {
-      throw new Error('raw workspace update exceeds inspection bound');
-    }
     const rootName = rootNameOfItem(doc, decodedItems, item);
     if (rootName) roots.add(rootName);
     else unresolvedItems.push(item);
   };
-  for (const items of decodedItems.values()) {
+  for (const { items } of decodedItems.values()) {
     for (const item of items) inspectItem(item);
   }
   decoded.ds.clients.forEach((deletions, clientId) => {
     const integrated = doc.store.clients.get(clientId) ?? [];
-    const incomingItems = decodedItems.get(clientId) ?? [];
+    const incomingItems = decodedItems.get(clientId)?.items ?? [];
     const incomingStructs = decodedStructs.get(clientId) ?? [];
     const itemsCanSeek = hasMonotoneEnds(incomingItems);
     const structsCanSeek = hasMonotoneEnds(incomingStructs);
@@ -268,7 +270,7 @@ function hasOnlyCollectedItemRanges(
       i++
     ) {
       const struct = structs[i]!;
-      if (++inspections > MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS) return false;
+      if (++inspections > MAX_COLLECTED_ITEM_INSPECTIONS) return false;
       if (!(struct instanceof Y.GC) || struct.id.clock > covered) return false;
       covered = struct.id.clock + struct.length;
     }
