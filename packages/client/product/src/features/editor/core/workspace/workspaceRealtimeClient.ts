@@ -9,7 +9,9 @@ import {
 } from '@repo/api-contracts';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
+  inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
+  type RawWorkspaceUpdateProtectionResultV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import {
@@ -946,12 +948,17 @@ export function createWorkspaceRealtimeClient(
     update: Uint8Array,
     placement: 'front' | 'back' = 'back',
     capturedGeneration = options.head.store.getSnapshot().generation,
+    // A transaction this document committed is judged by its own changed
+    // types; bytes from anywhere else are inspected against a clone.
+    transaction?: Y.Transaction,
   ): string => {
-    const protection = inspectRawWorkspaceUpdateProtection(
-      options.document,
-      update,
-      MAX_DOCUMENT_FRAME_BYTES,
-    );
+    const protection: RawWorkspaceUpdateProtectionResultV1 = transaction
+      ? inspectLocalWorkspaceTransaction(transaction)
+      : inspectRawWorkspaceUpdateProtection(
+          options.document,
+          update,
+          MAX_DOCUMENT_FRAME_BYTES,
+        );
     if (!protection.ok) {
       throw new WorkspaceRealtimeProtocolError(
         `LOCAL_UPDATE_REJECTED:${protection.code}`,
@@ -2075,7 +2082,12 @@ export function createWorkspaceRealtimeClient(
     };
   };
 
-  const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
+  const onLocalUpdate = (
+    update: Uint8Array,
+    origin: unknown,
+    _doc: Y.Doc,
+    transaction: Y.Transaction,
+  ): void => {
     // A canonical row, agent-authored included, is already on the server.
     if (
       origin === REMOTE_WORKSPACE_ORIGIN ||
@@ -2085,7 +2097,12 @@ export function createWorkspaceRealtimeClient(
     )
       return;
     try {
-      const updateId = enqueueLocalUpdate(update);
+      const updateId = enqueueLocalUpdate(
+        update,
+        'back',
+        undefined,
+        transaction,
+      );
       if (
         collaborationProtocol &&
         (origin === options.document ||
