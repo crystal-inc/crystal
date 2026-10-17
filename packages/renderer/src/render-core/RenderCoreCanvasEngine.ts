@@ -1265,9 +1265,10 @@ export class RenderCoreCanvasEngine {
    */
   public invalidateLocalSceneChange(change: LocalSceneChange): void {
     if (this.geometrySystem()?.refeedsLocalSceneChange(change)) return;
-    if (change.affectedIds.length > 0)
-      this.markNodesDirty(change.affectedIds, 'local-scene');
-    else this.markDirty('local-scene');
+    if (change.affectedIds.length > 0 && this.dirtyTracker) {
+      for (const id of change.affectedIds) this.dirtyTracker.markOverlayNode(id);
+      this.frameDriver.signalStateChange('local-scene');
+    } else this.markDirty('local-scene');
   }
 
   /**

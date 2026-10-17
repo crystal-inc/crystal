@@ -106,6 +106,34 @@ function compareTasks(
   );
 }
 
+/**
+ * Whether a container sizes or places itself from its children: Flex flow,
+ * and an auto-fitting group or component set. A fixed-size frame only hands
+ * its size down (constraints), so a child's edit, arrival or departure never
+ * reaches it.
+ */
+export function containerReadsChildren(node: BaseNode): boolean {
+  return (
+    node.components.children?.flexLayout != null ||
+    isAutoFittingContainer(node)
+  );
+}
+
+/** What a container that reads its children re-solves when one leaves. */
+export function departureInvalidations(
+  parentId: string,
+): readonly GeometryInvalidationFact[] {
+  return (
+    [
+      'intrinsic-inline',
+      'intrinsic-block',
+      'allocated-inline',
+      'allocated-block',
+      'final-transform',
+    ] as const
+  ).map((quantity) => ({ nodeId: parentId, quantity, reason: 'delete' }));
+}
+
 function collectNodeOrder(
   read: GeometryReadView,
   rootIds: readonly string[],
@@ -247,13 +275,7 @@ function collectGeometryDependencies(
         );
       }
     }
-    // Only a container that sizes or places itself from its children reads a
-    // child's reservation: Flex flow, and an auto-fitting group or component
-    // set. A fixed-size frame only hands its size down (constraints), so an
-    // edge back up would replan every sibling subtree for one child's edit.
-    const readsChildren =
-      parent.components.children.flexLayout != null ||
-      isAutoFittingContainer(parent);
+    const readsChildren = containerReadsChildren(parent);
     const flow = parent.components.children.flexLayout != null;
     for (const childId of read.getChildIds(parentId)) {
       const child = read.getNode(childId);

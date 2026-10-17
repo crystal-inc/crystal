@@ -100,6 +100,21 @@ describe('DirtyTracker', () => {
     expect(flags.selection).toBe(true);
   });
 
+  it('names the ids an overlay alone made dirty', () => {
+    const dt = new DirtyTracker(mockProvider());
+    dt.markOverlayNode('preview-only');
+    dt.markOverlayNode('both');
+    dt.markNode('both');
+    dt.markNodeComponents('touched', ['fills']);
+    dt.markOverlayNode('touched');
+    const flags = dt.flush();
+    expect([...flags.nodes].sort()).toEqual(['both', 'preview-only', 'touched']);
+    // An overlay mark is still a full update for every effective-scene reader.
+    expect(flags.nodeTouches.has('preview-only')).toBe(false);
+    expect([...(flags.overlayOnlyNodes ?? [])]).toEqual(['preview-only']);
+    expect(dt.flush().overlayOnlyNodes).toBeUndefined();
+  });
+
   it('flush resets flags', () => {
     const dt = new DirtyTracker(mockProvider());
     dt.markAll();
