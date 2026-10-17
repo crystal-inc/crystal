@@ -387,6 +387,27 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     );
   });
 
+  it('accepts a bootstrap that carries no snapshot digest', async () => {
+    // An accepted frame carries the missing diff, not a snapshot to verify;
+    // servers no longer encode and hash the whole document to fill the field.
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://server',
+      webSocketProtocols: ['proof'],
+      head,
+      webSocketFactory: () => socket,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message(accepted(doc, { snapshotUpdateDigest: undefined }));
+    await expect(started).resolves.toBeUndefined();
+    expect(head.store.getSnapshot().serverSequence).toBe(5);
+    await client.dispose();
+  });
+
   it('retries rejected staging with the same pending bytes and update ID', async () => {
     const doc = await openDoc();
     const enqueueLargeUpdate = vi
