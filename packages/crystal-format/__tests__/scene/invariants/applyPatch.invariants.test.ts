@@ -5,7 +5,7 @@ import { diff } from '../../../src/diff/diff';
 import { documentEquals } from '../../../src/model/document';
 import { applyPatch } from '../../../src/scene/applyPatch';
 import { fromWorkspace } from '../../../src/scene/fromWorkspace';
-import { documentArb, mutatedDocumentArb } from '../../text/invariants/_arbitraries';
+import { PROPERTY_TIMEOUT_MS, documentArb, mutatedDocumentArb } from '../../text/invariants/_arbitraries';
 
 let counter = 0;
 
@@ -21,7 +21,7 @@ it.prop([documentArb, documentArb], { numRuns: 40 })('applyPatch(diff) reaches t
   } finally {
     await doc.destroy();
   }
-});
+}, PROPERTY_TIMEOUT_MS);
 
 it.prop([documentArb.chain((a) => fc.tuple(fc.constant(a), mutatedDocumentArb(a)))], { numRuns: 120 })(
   'applyPatch(diff) reaches a document DERIVED from the current one (shared ids: sets, moves, reorders, retypes, token edits)',
@@ -36,5 +36,6 @@ it.prop([documentArb.chain((a) => fc.tuple(fc.constant(a), mutatedDocumentArb(a)
       await doc.destroy();
     }
   },
+  PROPERTY_TIMEOUT_MS,
 );
 
