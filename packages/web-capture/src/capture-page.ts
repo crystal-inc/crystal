@@ -1,0 +1,342 @@
+import type { CaptureWarning } from '@repo/api-contracts';
+import {
+  CaptureFailedError,
+  CaptureLimitError,
+  CaptureRootNotFoundError,
+  CaptureTimeoutError,
+  type CaptureHost,
+} from './capture-host';
+import { raceAbort, withinMs } from './capture-deadline';
+import { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from './capture-limits';
+import type {
+  CapturePageOptions,
+  CaptureResult,
+  CaptureRoot,
+  PreparedPageCapture,
+  PreparePageCaptureOptions,
+} from './capture-options';
+import { extractPageLayers } from './extract-page-layers';
+import { captureSourceFonts } from './fonts/capture-source-fonts';
+import { releaseCaptureState } from './in-page/release-state';
+import { captureEditableScrollStates } from './pipeline/editable-scroll-states';
+import { assertCapturePixelBudget } from './pipeline/pixel-budget';
+import { preparePageForCapture } from './pipeline/prepare-page';
+import { resolveCaptureRoot } from './pipeline/resolve-root';
+
+/**
+ * The one capture step sequence, for any host: pixel budget → start from the top → prepare the
+ * page (fonts, images, stability, the full-height lazy-content pass, animations settled) →
+ * resolve the element root → extract the layer tree → unfold scroll states → embed the page's
+ * own fonts. Everything runs under ONE `maxCaptureMs` deadline that `options.signal` can also
+ * end; the abandoned work is the host's to tear down with its page.
+ *
+ * Launching, navigating, screenshots and network policy stay with the host.
+ *
+ * An element capture (`options.root`) prepares the whole page the same way but does not unfold
+ * scroll states: those are composed into the page's own sections, which an element capture
+ * does not have.
+ *
+ * It is exactly `preparePageCapture` followed by one capture of the prepared page, both under
+ * that single deadline.
+ */
+export async function capturePage(
+  host: CaptureHost,
+  options: CapturePageOptions,
+): Promise<CaptureResult> {
+  const startedAt = Date.now();
+  const limits = resolveLimits(options);
+  return underDeadline(limits, options.signal, options.log, async (deadline) => {
+    const preparation = await prepare(host, options.viewport, limits);
+    return captureContent(host, preparation, options.root, {
+      limits,
+      startedAt,
+      deadline,
+      ...(options.log ? { log: options.log } : {}),
+    });
+  });
+}
+
+/**
+ * Prepare a loaded page once — start from the top, then fonts, images, stability, the
+ * full-height lazy-content pass and settled animations, which are page-wide and do not depend
+ * on any element — and capture element roots from it as often as the caller asks.
+ *
+ * Preparation runs under its own `maxCaptureMs` deadline (and `options.signal`); each
+ * `captureRoot` under another one (and its own signal). Roots are captured one at a time, in
+ * call order, whatever their callers' timing: they share the page, its scroll and its in-page
+ * state. Each root is released when its capture ends, so the next one finds the page as
+ * preparation left it.
+ *
+ * `capturePage(host, { …, root })` is this preparation and one `captureRoot(root)`, so a
+ * prepared root captures what a fresh element capture of the same loaded page would. What a
+ * long-lived handle cannot promise is that the PAGE has not moved on in the meantime: script
+ * that changes the DOM after preparation (a carousel, a live feed) is captured as it stands
+ * when the root is captured.
+ */
+export async function preparePageCapture(
+  host: CaptureHost,
+  options: PreparePageCaptureOptions,
+): Promise<PreparedPageCapture> {
+  const limits = resolveLimits(options);
+  const preparation = await underDeadline(
+    limits,
+    options.signal,
+    options.log,
+    () => prepare(host, options.viewport, limits),
+  );
+  // Roots share one page: the next one starts when the last one has released its state.
+  let queue: Promise<void> = Promise.resolve();
+  return {
+    warnings: preparation.warnings,
+    captureRoot(root, rootOptions = {}) {
+      const startedAt = Date.now();
+      const { signal } = rootOptions;
+      const turn = queue;
+      let free = (): void => {};
+      queue = new Promise<void>((resolve) => (free = resolve));
+      // The capture itself, once it has started — distinct from what its caller is answered.
+      let work: Promise<CaptureResult> | undefined;
+      // A root cancelled while it waits is answered at once; it never reaches the page.
+      const waited = signal ? raceAbort(turn, signal) : turn;
+      const result = waited.then(() =>
+        underDeadline(limits, signal, options.log, (deadline) => {
+          work = (async () => {
+            // The page may have scrolled itself since it was prepared.
+            await withinMs(
+              host.evaluate(scrollToTop, undefined),
+              limits.maxEvaluateMs,
+              'scroll to the top',
+            );
+            return captureContent(host, preparation, root, {
+              limits,
+              startedAt,
+              deadline,
+              ...(options.log ? { log: options.log } : {}),
+            });
+          })();
+          return work;
+        }),
+      );
+      // A deadline or signal stops the caller waiting, not the work: the page is free only once
+      // this root's own capture has ended and released its state.
+      void turn
+        .then(() => result.catch(() => undefined))
+        .then(() => work?.catch(() => undefined))
+        .then(free);
+      return result;
+    },
+  };
+}
+
+interface Preparation {
+  readonly viewport: CapturePageOptions['viewport'];
+  /** The document's height when it was prepared, in CSS px. */
+  readonly height: number;
+  readonly warnings: readonly CaptureWarning[];
+}
+
+function resolveLimits(options: {
+  viewport: CapturePageOptions['viewport'];
+  limits?: Partial<CaptureLimits>;
+}): CaptureLimits {
+  const limits: CaptureLimits = { ...DEFAULT_CAPTURE_LIMITS, ...options.limits };
+  const { viewport } = options;
+  assertCapturePixelBudget(
+    viewport.width,
+    viewport.height,
+    viewport.pixelRatio,
+    limits,
+  );
+  return limits;
+}
+
+/** Self-contained: serialized into the page. A page restored mid-scroll would place fixed elements wherever the viewport sat. */
+function scrollToTop(): void {
+  scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
+
+async function prepare(
+  host: CaptureHost,
+  viewport: CapturePageOptions['viewport'],
+  limits: CaptureLimits,
+): Promise<Preparation> {
+  await withinMs(
+    host.evaluate(scrollToTop, undefined),
+    limits.maxEvaluateMs,
+    'scroll to the top',
+  );
+  const { height, warnings } = await preparePageForCapture(
+    host,
+    viewport.fullHeight,
+    limits,
+  );
+  return { viewport, height, warnings };
+}
+
+/** One capture of a prepared page: the whole page when `root` is absent, else that element. */
+async function captureContent(
+  host: CaptureHost,
+  preparation: Preparation,
+  root: CaptureRoot | undefined,
+  {
+    limits,
+    startedAt,
+    deadline,
+    log,
+  }: {
+    limits: CaptureLimits;
+    startedAt: number;
+    /** Aborts when the capture's deadline passes or its caller cancels it. */
+    deadline: AbortSignal;
+    log?: CapturePageOptions['log'];
+  },
+): Promise<CaptureResult> {
+  const step = <T>(label: string, work: Promise<T>) =>
+    withinMs(work, limits.maxEvaluateMs, label);
+  const { viewport } = preparation;
+  const captureWarnings: CaptureWarning[] = [...preparation.warnings];
+  let pageHeight = viewport.height;
+  // An element's own box bounds its capture; only a page capture is clamped to a page height.
+  if (viewport.fullHeight && !root) {
+    pageHeight = Math.max(viewport.height, preparation.height);
+    if (pageHeight > limits.maxPageHeight) {
+      captureWarnings.push({
+        code: 'PAGE_TRUNCATED',
+        severity: 'warning',
+        message: `page height ${pageHeight}px exceeds cap ${limits.maxPageHeight}px; truncated`,
+      });
+      pageHeight = limits.maxPageHeight;
+    }
+  }
+
+  const rootKey = root ? host.newStateKey() : undefined;
+  // Font jobs outlive nothing that wants them: the font step timing out, the capture's deadline
+  // or signal, and the capture ending (a job started ahead that the font step never consumed)
+  // each stop the jobs that have not started and tell the host about the running ones.
+  const fontJobs = new AbortController();
+  const stopFonts = (): void => fontJobs.abort(deadline.reason);
+  deadline.addEventListener('abort', stopFonts, { once: true });
+  try {
+    if (root && rootKey) {
+      const found = await step(
+        'resolve the capture root',
+        host.evaluate(resolveCaptureRoot, {
+          path: root.path,
+          key: rootKey,
+          ...(root.tag !== undefined ? { tag: root.tag } : {}),
+        }),
+      );
+      if (!found)
+        throw new CaptureRootNotFoundError(
+          `no element matches the capture root "${root.path}"`,
+        );
+    }
+    const deps = {
+      limits,
+      // An element's own box bounds its capture; the page height bounds a page capture.
+      ...(rootKey ? { rootKey } : { pageHeight }),
+      ...(log ? { log } : {}),
+    };
+    let extraction = await extractPageLayers(host, deps);
+    if (viewport.fullHeight && !rootKey)
+      extraction = await captureEditableScrollStates(host, extraction, deps);
+    const { layerTree, warnings: normalizeWarnings } = extraction;
+    // Embedding the page's fonts improves fidelity but is not the capture: when it outlives its
+    // step, the tree keeps its CSS families and the capture says so.
+    const sourceFonts = await step(
+      'capture exact source fonts',
+      captureSourceFonts(host, layerTree, limits, { signal: fontJobs.signal }),
+    ).catch((error: unknown) => {
+      if (!(error instanceof CaptureTimeoutError)) throw error;
+      fontJobs.abort(error);
+      return null;
+    });
+    if (sourceFonts) {
+      sourceFonts.apply();
+      normalizeWarnings.push(...sourceFonts.warnings);
+    } else
+      normalizeWarnings.push({
+        code: 'EXTRACTOR_PARTIAL',
+        severity: 'warning',
+        message:
+          'Source font capture exceeded its time budget; editable text keeps its CSS font families',
+      });
+    return {
+      layerTree,
+      warnings: [...captureWarnings, ...normalizeWarnings],
+      metrics: {
+        layerNodes: extraction.nodeCount,
+        assets: layerTree.assets.length,
+        fonts: layerTree.fonts?.length ?? 0,
+        pageHeight: rootKey ? layerTree.root.rect.height : pageHeight,
+        elapsedMs: Date.now() - startedAt,
+      },
+    };
+  } finally {
+    deadline.removeEventListener('abort', stopFonts);
+    fontJobs.abort();
+    if (rootKey)
+      await step(
+        'release the capture root',
+        host.evaluate(releaseCaptureState, rootKey),
+      ).catch(() => undefined);
+  }
+}
+
+/**
+ * Runs `work` under one `maxCaptureMs` deadline that `signal` can also end, and maps what it
+ * throws onto the capture's error vocabulary.
+ */
+async function underDeadline<T>(
+  limits: CaptureLimits,
+  signal: AbortSignal | undefined,
+  log: CapturePageOptions['log'] | undefined,
+  work: (deadline: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () =>
+      deadline.abort(
+        new CaptureTimeoutError(
+          `capture exceeded its ${limits.maxCaptureMs}ms deadline`,
+        ),
+      ),
+    limits.maxCaptureMs,
+  );
+  const onCallerAbort = (): void => deadline.abort(signal?.reason);
+  signal?.addEventListener('abort', onCallerAbort, { once: true });
+  if (signal?.aborted) onCallerAbort();
+  try {
+    // Cancelled before it began: no host call is issued.
+    if (deadline.signal.aborted) throw deadline.signal.reason;
+    return await raceAbort(work(deadline.signal), deadline.signal);
+  } catch (thrown) {
+    // The deadline (or the caller) ended the capture: its reason is the answer, whatever the
+    // host happened to surface first.
+    if (deadline.signal.aborted) throw deadline.signal.reason;
+    if (
+      thrown instanceof Error &&
+      thrown.message.includes('CRYSTAL_CAPTURE_ROOT_DETACHED')
+    )
+      throw new CaptureRootNotFoundError(
+        'the capture root left the page during capture',
+      );
+    if (
+      thrown instanceof CaptureLimitError ||
+      thrown instanceof CaptureTimeoutError ||
+      thrown instanceof CaptureFailedError ||
+      thrown instanceof CaptureRootNotFoundError
+    )
+      throw thrown;
+    // Anything else is the host failing to drive the page (an evaluation error, a crashed
+    // renderer, the extractor tripping on a hostile DOM).
+    log?.('capture: unexpected failure', { err: thrown });
+    throw new CaptureFailedError(
+      'capture failed: the page could not be rendered',
+      { cause: thrown },
+    );
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onCallerAbort);
+  }
+}

@@ -81,6 +81,7 @@ import {
   mergeGeometryPlans,
   patchedGeometryRead,
   ownedTransformGeometryRead,
+  resumeGeometryPlan,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
@@ -678,7 +679,7 @@ export class SceneGeometryProjection {
       | ReturnType<typeof prepareDefaultGeometryStageCandidates>
       | undefined;
     // Discover only when a canonical stage asks, inside its diagnostic boundary.
-    const getDefaultStageCandidates = canUseNodeFrontier
+    const getDefaultStageCandidates = canUseNodeFrontier && options.initialPatches === undefined
       ? () =>
           (defaultStageCandidates ??= prepareDefaultGeometryStageCandidates(
             read,
@@ -686,8 +687,9 @@ export class SceneGeometryProjection {
             this.environment,
           ))
       : undefined;
-    let patches: SceneGeometryPlan = new Map();
-    let ownsTransformPlan = canUseNodeFrontier;
+    let patches: SceneGeometryPlan = options.initialPatches ?? new Map();
+    // A caller-owned initial plan can contain components beyond transforms.
+    let ownsTransformPlan = canUseNodeFrontier && options.initialPatches === undefined;
     let passes = 0;
     let executedTaskCount = 0;
     let changingStages: string[] = [];
@@ -1514,6 +1516,11 @@ export class SceneGeometrySystem implements EngineSystem {
     const projectionOptions = {
       ...(invalidations === undefined ? {} : { invalidations }),
       previousContainerSizes: previousSizes,
+      // Continue the last private derived boxes on the same canonical revision;
+      // otherwise admitted text would rewrap and starve the deferred tail.
+      initialPatches: versionChanged || this.privatePatches.size === 0
+        ? undefined
+        : resumeGeometryPlan(projectionRead, this.privatePatches),
       outputTracking: outputs,
       constraintBaselines: this.pendingConstraints.read(),
       measureStages: this.measureStages,
@@ -1711,8 +1718,15 @@ export class SceneGeometrySystem implements EngineSystem {
             this.inputLedger.acknowledge(id, field);
         }
       }
-      if (Object.keys(transform).length) next.set(id, { transform });
-      else next.delete(id);
+      if (Object.keys(transform).length) {
+        const retained = { transform };
+        next.set(
+          id,
+          isCurrentFlexFractionalTransform(patch)
+            ? markCurrentFlexFractionalTransform(retained)
+            : retained,
+        );
+      } else next.delete(id);
     }
     // An evaluated zero-diff field also supersedes the previous private value.
     for (const key of outputs.evaluatedFields()) {
@@ -1721,8 +1735,15 @@ export class SceneGeometrySystem implements EngineSystem {
       if (!previous?.transform) continue;
       const transform = { ...previous.transform };
       delete transform[field];
-      if (Object.keys(transform).length) next.set(id, { transform });
-      else next.delete(id);
+      if (Object.keys(transform).length) {
+        const retained = { transform };
+        next.set(
+          id,
+          isCurrentFlexFractionalTransform(previous)
+            ? markCurrentFlexFractionalTransform(retained)
+            : retained,
+        );
+      } else next.delete(id);
     }
     for (const [id, patch] of result.patches) {
       const node = graph.getNode(id);
@@ -1757,9 +1778,15 @@ export class SceneGeometrySystem implements EngineSystem {
             : ownedPatch,
         );
       }
-      if (Object.keys(privateTransform).length)
-        next.set(id, { transform: privateTransform });
-      else next.delete(id);
+      if (Object.keys(privateTransform).length) {
+        const retained = { transform: privateTransform };
+        next.set(
+          id,
+          isCurrentFlexFractionalTransform(patch)
+            ? markCurrentFlexFractionalTransform(retained)
+            : retained,
+        );
+      } else next.delete(id);
     }
     if (publish.size) {
       this.publishing = true;

@@ -89,6 +89,9 @@ function ownBrowserContent(
     notice: null,
     focused: false,
     profilePersistent: false,
+    documentId: 0,
+    picking: false,
+    selection: null,
   };
   let runtime: BrowserRuntimeSnapshot = { session: null, sessionId: '' };
   let requestedUrl = state.requestedUrl ?? initial.url;

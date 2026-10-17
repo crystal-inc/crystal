@@ -2,6 +2,13 @@ import type { WebImportLayerNode, WebImportTextRun } from '@repo/api-contracts';
 
 type Frame = Extract<WebImportLayerNode, { kind: 'frame' }>;
 type Text = Extract<WebImportLayerNode, { kind: 'text' }>;
+/**
+ * How far a one-line paragraph may fall short of its column and still be the
+ * thing that sized it. Measured on crystal.design (Chromium and WebKit, 44
+ * one-line paragraphs): shrink-to-fit columns sit 0–1/64 px from their line,
+ * constrained ones at least 20 px away. Half a pixel keeps both clear.
+ */
+const CONTENT_WIDTH_SLACK = 0.5;
 /** Reflow a captured logical paragraph, preserving its column and inline styles. */
 export function coalesceCapturedText(
   frame: Frame,
@@ -123,6 +130,31 @@ export function coalesceCapturedText(
     if (rows > 0 && Math.abs(used - firstLine.value) <= 1 / 32)
       usedLineHeight = { unit: 'px', value: used };
   }
+  // The browser's line count is in the fragments: one line when there is no
+  // forced break, no fragment spans more than one line box, and every fragment
+  // sits on the first one's line. When that one line also reaches its column,
+  // the column was sized BY the line (shrink-to-fit labels and chips meet it to
+  // the 1/64 px layout quantum; a constraining column leaves real slack), so
+  // the width belongs to the content. Filling it would hand Crystal's layout a
+  // wrap width it can exceed by a trailing letter spacing, a few hundredths of
+  // shaping, or a substituted font, and wrap a one-line label.
+  const centre = (leaf: Text) => leaf.rect.y + leaf.rect.height / 2;
+  const oneLine =
+    !paragraph.characters.includes('\n') &&
+    painted.every(
+      (leaf) =>
+        leaf.rect.height < lineHeight(leaf) * 1.5 &&
+        Math.abs(centre(leaf) - centre(first)) < lineHeight(first) / 2,
+    );
+  // Only a start-aligned line: a centred or end-aligned one is placed by its
+  // column, and Crystal's line can come out NARROWER than the browser's too
+  // (WebKit's synthesized bold is wider), which a content-sized box would
+  // push off centre.
+  const contentSized =
+    paragraph.wrap &&
+    paragraph.textAlign === 'left' &&
+    oneLine &&
+    maxX - minX >= width - CONTENT_WIDTH_SLACK;
   return [
     {
       ...first,
@@ -136,10 +168,12 @@ export function coalesceCapturedText(
       flow: {
         participation: 'flow',
         sizing: {
-          horizontal: paragraph.wrap ? 'fill' : 'hug',
+          horizontal: paragraph.wrap && !contentSized ? 'fill' : 'hug',
           vertical: 'hug',
         },
-        ...(anonymous && paragraph.wrap ? { maxWidth: width } : {}),
+        ...(anonymous && paragraph.wrap && !contentSized
+          ? { maxWidth: width }
+          : {}),
       },
       text: {
         ...first.text,

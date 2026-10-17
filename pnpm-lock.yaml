@@ -167,6 +167,9 @@ overrides:
   esbuild: 0.27.4
 
 patchedDependencies:
+  wawoff2@2.0.1:
+    hash: evfcp5w4efxfdgmcvdksfzeuta
+    path: patches/wawoff2@2.0.1.patch
   yjs@13.6.30:
     hash: y4j4pv4sbvvh42ahzttwzzv4au
     path: patches/yjs@13.6.30.patch
@@ -351,6 +354,9 @@ importers:
       '@repo/ui-kit':
         specifier: workspace:^
         version: link:../../packages/client/ui-kit
+      '@repo/web-capture':
+        specifier: workspace:*
+        version: link:../../packages/web-capture
       '@tauri-apps/api':
         specifier: ^2.11.1
         version: 2.11.1
@@ -436,6 +442,9 @@ importers:
       jsdom:
         specifier: catalog:testing
         version: 29.0.1
+      playwright:
+        specifier: 1.60.0
+        version: 1.60.0
       tailwindcss:
         specifier: catalog:tailwind-4
         version: 4.2.1
@@ -520,6 +529,9 @@ importers:
       '@repo/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@repo/web-capture':
+        specifier: workspace:*
+        version: link:../../packages/web-capture
       '@repo/workspace':
         specifier: workspace:*
         version: link:../../packages/workspace
@@ -585,7 +597,7 @@ importers:
         version: 4.22.3
       wawoff2:
         specifier: 2.0.1
-        version: 2.0.1
+        version: 2.0.1(patch_hash=evfcp5w4efxfdgmcvdksfzeuta)
       y-protocols:
         specifier: 1.0.7
         version: 1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
@@ -798,6 +810,9 @@ importers:
       '@repo/ui-kit':
         specifier: workspace:*
         version: link:../ui-kit
+      '@repo/web-capture':
+        specifier: workspace:*
+        version: link:../../web-capture
       '@repo/workspace':
         specifier: workspace:*
         version: link:../../workspace
@@ -1429,6 +1444,52 @@ importers:
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
 
   packages/tooling/typescript-config: {}
+
+  packages/web-capture:
+    dependencies:
+      '@repo/api-contracts':
+        specifier: workspace:*
+        version: link:../server/api-contracts
+      '@repo/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../paint
+      harfbuzzjs:
+        specifier: ^1.2.0
+        version: 1.2.0
+      wawoff2:
+        specifier: 2.0.1
+        version: 2.0.1(patch_hash=evfcp5w4efxfdgmcvdksfzeuta)
+    devDependencies:
+      '@fast-check/vitest':
+        specifier: catalog:testing
+        version: 0.3.0(vitest@3.2.4)
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../tooling/eslint-config
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../tooling/typescript-config
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.4(jiti@2.7.0)
+      jsdom:
+        specifier: catalog:testing
+        version: 29.0.1
+      playwright:
+        specifier: 1.60.0
+        version: 1.60.0
+      typescript:
+        specifier: catalog:typescript-5
+        version: 5.9.3
+      vite:
+        specifier: catalog:vite-8
+        version: 8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
+      vitest:
+        specifier: catalog:testing
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
 
   packages/workspace:
     dependencies:
@@ -8969,10 +9030,6 @@ packages:
     resolution: {integrity: sha512-YmfV3YnEDzXRC5lZ2jWtWWHKGUm1zIt8AhesR1tens+HTNv+YZlN/dp6G727LOvMJ8xjP9Be7Y2Sdr96LDm+pg==}
     engines: {node: '>=18.17'}
 
-  undici@7.24.5:
-    resolution: {integrity: sha512-3IWdCpjgxp15CbJnsi/Y9TCDE7HWVN19j1hmzVhoAkY/+CJx449tVxT5wZc1Gwg8J+P0LWvzlBzxYRnHJ+1i7Q==}
-    engines: {node: '>=20.18.1'}
-
   undici@7.29.0:
     resolution: {integrity: sha512-IDxfleLmmbSskfWSUATiN1nfn2rDuvnMOqb5CWR92iIfojA0Ud+ulOAAEQ57LPr9rWmsreUyf5lwyao+7GNNVw==}
     engines: {node: '>=20.18.1'}
@@ -15363,7 +15420,7 @@ snapshots:
       saxes: 6.0.0
       symbol-tree: 3.2.4
       tough-cookie: 6.0.1
-      undici: 7.24.5
+      undici: 7.29.0
       w3c-xmlserializer: 5.0.0
       webidl-conversions: 8.0.1
       whatwg-mimetype: 5.0.0
@@ -18116,8 +18173,6 @@ snapshots:
 
   undici@6.27.0: {}
 
-  undici@7.24.5: {}
-
   undici@7.29.0: {}
 
   undici@8.10.2: {}
@@ -18671,7 +18726,7 @@ snapshots:
     dependencies:
       graceful-fs: 4.2.11
 
-  wawoff2@2.0.1:
+  wawoff2@2.0.1(patch_hash=evfcp5w4efxfdgmcvdksfzeuta):
     dependencies:
       argparse: 2.0.1
 

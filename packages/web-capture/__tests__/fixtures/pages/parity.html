@@ -1,0 +1,148 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+      /* A page webfont under its own family; Inter's bytes stand in for a commercial face. */
+      @font-face {
+        font-family: 'Satoshi';
+        src: url('/fonts/Inter-Regular.woff2') format('woff2');
+        font-weight: 400;
+      }
+      @font-face {
+        font-family: 'Satoshi';
+        src: url('/fonts/InterVariable.ttf') format('truetype');
+        font-weight: 500;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: 'Satoshi', system-ui, sans-serif;
+        color: #111;
+        font-optical-sizing: none;
+      }
+      header {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 64px;
+        background: #fff;
+        border-bottom: 1px solid #ddd;
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        padding: 0 24px;
+        z-index: 10;
+      }
+      header nav a {
+        color: #333;
+        text-decoration: none;
+        font-weight: 500;
+      }
+      .hero {
+        height: 100vh;
+        background: linear-gradient(135deg, #4f46e5, #06b6d4);
+        color: #fff;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 0 48px;
+      }
+      .hero h1 {
+        font-size: clamp(32px, 6vw, 72px);
+        margin: 0;
+        font-weight: 500;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 24px;
+        padding: 48px;
+      }
+      .card {
+        background: #f4f4f5;
+        border-radius: 12px;
+        padding: 24px;
+      }
+      /* Only declared weights: a synthesized bold differs per engine. */
+      .card h3,
+      header strong {
+        font-weight: 500;
+      }
+      /* A paint the extractor cannot express: its background is captured as pixels. */
+      .swatch {
+        width: 160px;
+        height: 80px;
+        margin: 0 48px 24px;
+        background: conic-gradient(#4f46e5, #06b6d4, #4f46e5);
+      }
+      img {
+        display: block;
+        width: 40px;
+        height: 40px;
+        margin: 0 48px;
+      }
+      p.long {
+        font-size: 18px;
+        line-height: 1.6;
+        max-width: 720px;
+        margin: 48px auto;
+        padding: 0 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Fixture Co</strong>
+      <nav>
+        <a href="#">Product</a><a href="#">Pricing</a><a href="#">Docs</a>
+      </nav>
+    </header>
+    <section class="hero">
+      <h1>Design captured, not redrawn</h1>
+      <p>A 100vh hero with a responsive clamp() headline.</p>
+    </section>
+    <div class="cols">
+      <div class="card">
+        <h3>Card one</h3>
+        <p>Short text in a card.</p>
+      </div>
+      <div class="card">
+        <h3>Card two</h3>
+        <p>Another card with slightly longer text to wrap.</p>
+      </div>
+      <div class="card">
+        <h3>Card three</h3>
+        <p>Third.</p>
+      </div>
+    </div>
+    <div class="swatch"></div>
+    <img data-src="/pixel.png" alt="lazy" />
+    <p class="long">
+      Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod
+      tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim
+      veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea
+      commodo consequat. Duis aute irure dolor in reprehenderit in voluptate
+      velit esse cillum dolore eu fugiat nulla pariatur. The quick brown fox
+      jumps over the lazy dog, again and again, so that this paragraph wraps
+      across many lines at every viewport width.
+    </p>
+    <script>
+      // Loads only once it is scrolled near the viewport.
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries)
+          if (entry.isIntersecting) {
+            entry.target.src = entry.target.dataset.src;
+            observer.unobserve(entry.target);
+          }
+      });
+      document
+        .querySelectorAll('img[data-src]')
+        .forEach((img) => observer.observe(img));
+    </script>
+  </body>
+</html>
