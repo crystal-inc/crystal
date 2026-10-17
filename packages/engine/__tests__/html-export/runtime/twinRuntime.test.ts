@@ -6,6 +6,9 @@ import {
   type CrystalDocumentRuntime,
 } from '../../../src/html-export/runtime/boot';
 import type { TwinPatch } from '../../../src/html-export/twin/types';
+import type { ResponsivePreview } from '../../../src/html-export/responsiveRuntime';
+import { createBehaviorRuntime } from '../../../src/html-export/runtime/behaviorRuntime';
+import { installTwinRuntime } from '../../../src/html-export/runtime/twinRuntime';
 import { createBehaviorEntry } from '../../../src/nodes/behavior';
 import { createNode } from '../../../src/nodes/factory';
 import type { BaseNode } from '../../../src/nodes/types';
@@ -14,6 +17,7 @@ import { createStandaloneSceneGraph } from '../../../src/testing';
 import {
   fakePageTimers,
   loadDocument,
+  manifestEntries,
   pageWindow,
   recordingHost,
   type RecordingHost,
@@ -233,5 +237,152 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
       }),
     );
     expect(twinRuntime.stats.relayouts).toBe(0);
+  });
+
+  it('rebinds an entry whose behavior HTML alone changed, and leaves other nodes alone', () => {
+    win.__log = [];
+    const { graph, root } = fixture();
+    const js =
+      'const b = el.querySelector("button"); const on = () => window.__log.push("click:" + b.textContent); b.addEventListener("click", on); return () => b.removeEventListener("click", on);';
+    const entry = createBehaviorEntry({
+      kind: 'load',
+      html: '<button>one</button>',
+      js,
+    });
+    const b = createNode('rect', { behavior: { entries: [entry] } });
+    const c = createNode('rect', {
+      behavior: {
+        entries: [
+          createBehaviorEntry({
+            kind: 'load',
+            js: 'window.__log.push("c-run")',
+          }),
+        ],
+      },
+    });
+    graph.addNode(b, root.id);
+    graph.addNode(c, root.id);
+    const host = boot(graph, root);
+    graph.updateComponent(b.id, 'behavior', {
+      entries: [{ ...entry, html: '<button>two</button>' }],
+    });
+    runtime!.twin!.applyPatch(patchOf(graph, root));
+    keyed(b.id).querySelector('button')!.click();
+    expect(win.__log).toEqual(['c-run', 'click:two']);
+    // A colour-only change of b re-runs b's entries only.
+    graph.updateCollectionItem(b.id, 'fills', 0, {
+      visible: true,
+      opacity: 1,
+      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+    });
+    runtime!.twin!.applyPatch(patchOf(graph, root));
+    keyed(b.id).querySelector('button')!.click();
+    expect(win.__log).toEqual(['c-run', 'click:two', 'click:two']);
+    expect(host.diagnostics).toEqual([]);
+  });
+
+  it('keeps going after a patch that fails past the morph: the next patch reverting it lands and entries run', () => {
+    win.__log = [];
+    const { graph, root, a } = fixture('window.__log.push("v1")');
+    const original = twin(graph, root);
+    loadDocument(original.html);
+    const host = recordingHost();
+    const behavior = createBehaviorRuntime({
+      window: win,
+      root: document,
+      host,
+    });
+    const main = document.querySelector('main')!;
+    const previous = main.cloneNode(true) as HTMLElement;
+    behavior.setEntries(manifestEntries());
+    let failures = 1;
+    const responsive = {
+      replaceModel: vi.fn(() => {
+        if (failures-- > 0) throw new Error('layout broke');
+      }),
+      relayout: vi.fn(),
+      stats: { layouts: 0 },
+      dispose: vi.fn(),
+    } as unknown as ResponsivePreview;
+    const twinRuntime = installTwinRuntime({
+      window: win,
+      document,
+      main,
+      responsive,
+      behavior,
+      host,
+      initial: {
+        lookCss: original.patch.lookCss,
+        behaviorCss: original.patch.behaviorCss,
+        model: original.patch.model,
+        entries: original.patch.entries,
+      },
+      previous,
+    });
+    const paintOf = () =>
+      keyed(a.id).querySelector('.crystal-paint')!.outerHTML;
+    const originalPaint = paintOf();
+    const [entry] = graph.getNode(a.id)!.components.behavior!.entries;
+    const originalFill = graph.getNode(a.id)!.components.fills!.fills[0]!;
+    // A colour, a size (new model) and new entry code at once.
+    graph.updateCollectionItem(a.id, 'fills', 0, {
+      visible: true,
+      opacity: 1,
+      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+    });
+    graph.updateComponent(a.id, 'transform', { width: 150 });
+    graph.updateComponent(a.id, 'behavior', {
+      entries: [{ ...entry!, js: 'window.__log.push("v2")' }],
+    });
+    twinRuntime.applyPatch(patchOf(graph, root));
+    expect(host.patchFailures).toEqual(['layout broke']);
+    expect(paintOf()).not.toBe(originalPaint);
+    expect(win.__log).toEqual(['v1', 'v2']);
+    // Revert everything: the baseline is the failed patch, so it all lands.
+    graph.updateCollectionItem(a.id, 'fills', 0, originalFill);
+    graph.updateComponent(a.id, 'transform', { width: 100 });
+    graph.updateComponent(a.id, 'behavior', { entries: [entry!] });
+    const reverted = patchOf(graph, root);
+    twinRuntime.applyPatch(reverted);
+    expect(host.patchFailures).toHaveLength(1);
+    expect(paintOf()).toBe(originalPaint);
+    expect(win.__log.at(-1)).toBe('v1');
+    // The reverted model is the one last applied, so it relays out instead.
+    expect(responsive.replaceModel).toHaveBeenCalledTimes(1);
+    expect(responsive.relayout).toHaveBeenCalled();
+    expect(host.diagnostics).toEqual([]);
+    twinRuntime.dispose();
+    behavior.dispose();
+  });
+
+  it('queues a patch delivered while one is applying and keeps only the latest', () => {
+    const { graph, root, a } = fixture();
+    boot(graph, root);
+    graph.updateComponent(a.id, 'behavior', {
+      entries: [
+        createBehaviorEntry({
+          kind: 'load',
+          js: 'window.__reenter && window.__reenter()',
+        }),
+      ],
+    });
+    const reentrant = patchOf(graph, root);
+    graph.updateComponent(a.id, 'appearance', { opacity: 0.5 });
+    const third = patchOf(graph, root);
+    graph.updateComponent(a.id, 'appearance', { opacity: 0.25 });
+    const fourth = patchOf(graph, root);
+    const slots = win as unknown as { __reenter?: () => void };
+    slots.__reenter = () => {
+      slots.__reenter = undefined;
+      runtime!.twin!.applyPatch(third);
+      runtime!.twin!.applyPatch(fourth);
+      // Nothing of the queued patches has landed while this entry runs.
+      expect(runtime!.twin!.stats.patches).toBe(1);
+    };
+    runtime!.twin!.applyPatch(reentrant);
+    expect(runtime!.twin!.stats.patches).toBe(2);
+    expect(
+      document.querySelector('style[data-crystal-look]')!.textContent,
+    ).toBe(fourth.lookCss);
   });
 });

@@ -100,7 +100,12 @@ describe('HTML behavior emission', () => {
       roots: [F.id],
       pageNodes: [F.id],
       entries: [
-        { entryId: e1.id, nodeId: F.id, js: 'el.dataset.x="</script>"', enabled: true },
+        {
+          entryId: e1.id,
+          nodeId: F.id,
+          js: 'el.dataset.x="</script>"',
+          enabled: true,
+        },
         { entryId: off.id, nodeId: F.id, js: '', enabled: false },
       ],
     });
@@ -112,7 +117,11 @@ describe('HTML behavior emission', () => {
 
   it('keeps a CSS/HTML-only standalone export script-free', () => {
     const { html } = exportHtml([
-      createBehaviorEntry({ kind: 'hover', css: 'color:red', html: '<i>a</i>' }),
+      createBehaviorEntry({
+        kind: 'hover',
+        css: 'color:red',
+        html: '<i>a</i>',
+      }),
     ]);
     expect(html).not.toContain('<script');
     expect(html).not.toContain('script-src');
@@ -121,19 +130,57 @@ describe('HTML behavior emission', () => {
   it('emits an empty behavior style and the runtime for the twin host', () => {
     const { html, F } = exportHtml([], { behavior: { host: 'twin' } });
     expect(html).toContain('<style data-crystal-behavior></style>');
-    expect(manifestOf(html)).toEqual({ host: 'twin', roots: [F.id], pageNodes: [F.id], entries: [] });
+    expect(manifestOf(html)).toEqual({
+      host: 'twin',
+      roots: [F.id],
+      pageNodes: [F.id],
+      entries: [],
+    });
     expect(html).toContain('<script>');
     expect(html).toContain("script-src 'unsafe-inline'");
   });
 
-  it('emits nothing behavioral when behavior.enabled is false', () => {
+  it('emits nothing behavioral for a standalone export when behavior.enabled is false', () => {
     const { html } = exportHtml(
-      [createBehaviorEntry({ kind: 'load', css: 'color:red', html: '<i>a</i>', js: 'x()' })],
-      { behavior: { host: 'twin', enabled: false } },
+      [
+        createBehaviorEntry({
+          kind: 'load',
+          css: 'color:red',
+          html: '<i>a</i>',
+          js: 'x()',
+        }),
+      ],
+      { behavior: { host: 'standalone', enabled: false } },
     );
     expect(html).not.toContain('data-crystal-behavior');
     expect(html).not.toContain('crystal-behavior');
     expect(html).not.toContain('<script');
+  });
+
+  it('gives a disabled twin only an empty twin manifest and the runtime, so it can still take patches', () => {
+    const { html, F } = exportHtml(
+      [
+        createBehaviorEntry({
+          kind: 'load',
+          css: 'color:red',
+          html: '<i>a</i>',
+          js: 'x()',
+        }),
+      ],
+      { behavior: { host: 'twin', enabled: false } },
+    );
+    // The runtime script names these selectors itself; the markup must not.
+    expect(html).not.toContain('<div data-crystal-behavior=');
+    expect(html).not.toContain('<style data-crystal-behavior');
+    expect(html).not.toContain('color:red');
+    expect(html).not.toContain('<i>a</i>');
+    expect(manifestOf(html)).toEqual({
+      host: 'twin',
+      entries: [],
+      roots: [F.id],
+      pageNodes: [F.id],
+    });
+    expect(html).toContain('<script>');
   });
 
   it('warns and omits rejected CSS and unsafe HTML', () => {
@@ -152,11 +199,20 @@ describe('HTML behavior emission', () => {
   });
 
   it('charges behavior output against the byte budget', () => {
-    const big = createBehaviorEntry({ kind: 'hover', css: `color:red;${'a:b;'.repeat(3000)}` });
+    const big = createBehaviorEntry({
+      kind: 'hover',
+      css: `color:red;${'a:b;'.repeat(3000)}`,
+    });
     const { graph, F } = fixture([big]);
-    const plain = ok(serializeNodesToHtml(graph, [F.id], { behavior: { host: 'standalone', enabled: false } }));
+    const plain = ok(
+      serializeNodesToHtml(graph, [F.id], {
+        behavior: { host: 'standalone', enabled: false },
+      }),
+    );
     const size = new TextEncoder().encode(plain.html).byteLength;
-    const result = serializeNodesToHtml(graph, [F.id], { maxBytes: size + 1000 });
+    const result = serializeNodesToHtml(graph, [F.id], {
+      maxBytes: size + 1000,
+    });
     expect(result.ok).toBe(false);
   });
 
@@ -203,16 +259,24 @@ describe('HTML behavior emission', () => {
       }),
     );
     const layerId = layer.id;
-    expect(html.split(`[data-crystal-id="${layerId}"]>.crystal-body{`)).toHaveLength(2);
+    expect(
+      html.split(`[data-crystal-id="${layerId}"]>.crystal-body{`),
+    ).toHaveLength(2);
     expect(html.split(`data-crystal-behavior="${entry.id}"`)).toHaveLength(3);
     const manifest = manifestOf(html);
     expect(
-      manifest.entries.filter((e: { entryId: string }) => e.entryId === entry.id),
+      manifest.entries.filter(
+        (e: { entryId: string }) => e.entryId === entry.id,
+      ),
     ).toHaveLength(1);
   });
 
   it('drops a duplicate entry id seen on a second node', () => {
-    const entry = createBehaviorEntry({ kind: 'hover', css: 'color:red', js: 'a()' });
+    const entry = createBehaviorEntry({
+      kind: 'hover',
+      css: 'color:red',
+      js: 'a()',
+    });
     const graph = createStandaloneSceneGraph();
     const F = createNode('frame', { behavior: { entries: [entry] } });
     graph.addNode(F);
@@ -222,7 +286,9 @@ describe('HTML behavior emission', () => {
     expect(result.warnings.map((w) => [w.nodeId, w.code])).toEqual([
       [R.id, 'behavior-entry-duplicate'],
     ]);
-    expect(result.html).not.toContain(`[data-crystal-id="${R.id}"]>.crystal-body{`);
+    expect(result.html).not.toContain(
+      `[data-crystal-id="${R.id}"]>.crystal-body{`,
+    );
     expect(manifestOf(result.html).entries).toHaveLength(1);
   });
 });

@@ -581,21 +581,24 @@ export function buildHtmlDocument(
           hidden: true,
         }),
       );
-    const twin = behaviorOn && behaviorOptions.host === 'twin';
+    // A live twin always carries its runtime and a manifest naming the twin
+    // host — with no entries when behavior is off — so it can take patches.
+    const twin = behaviorOptions.host === 'twin';
     const runtime =
       reflows ||
       twin ||
       (behaviorOn && behavior.hasScript()) ||
       pages.length > 1;
     if (
-      behaviorOn &&
-      runtime &&
-      (twin || behavior.entries.length > 0 || pages.length > 1)
+      twin ||
+      (behaviorOn &&
+        runtime &&
+        (behavior.entries.length > 0 || pages.length > 1))
     )
       append(
         serializeBehaviorManifest({
           host: behaviorOptions.host,
-          entries: behavior.entries,
+          entries: behaviorOn ? behavior.entries : [],
           roots: pages.map((entry) => entry.rootKey),
           pageNodes: pages.map((entry) => entry.nodeId),
         }),
@@ -605,7 +608,10 @@ export function buildHtmlDocument(
       title: options.title ?? roots[0]!.name,
       fontCss: fontCss.join(''),
       lookCss: lookCss.join(''),
-      behaviorCss: behaviorCss.length > 0 || twin ? behaviorCss.join('') : null,
+      behaviorCss:
+        behaviorCss.length > 0 || (twin && behaviorOn)
+          ? behaviorCss.join('')
+          : null,
       behaviorManifest: manifestTokens.length ? manifestTokens.join('') : null,
       pages,
       runtime,

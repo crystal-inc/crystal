@@ -4,6 +4,16 @@
  * recreating what did not change: a kept key keeps its element (identity,
  * listeners and page-script state survive), and only the parts of its own
  * markup Crystal changed are written.
+ *
+ * Two limits are part of the contract:
+ * - Identity is kept per container. A key that moves to ANOTHER parent is
+ *   removed from the old one and re-created in the new one (reported in both
+ *   `removed` and `added`); only a reorder within one parent moves the
+ *   element itself.
+ * - A node's non-keyed layers (paint layers, `.crystal-text`, the
+ *   inner-shadow layer) carry no identity, so they are matched by POSITION on
+ *   each side of `.crystal-children`. An element a page script inserts in
+ *   front of them shifts that matching; appended elements do not.
  */
 
 export interface MorphResult {
@@ -15,11 +25,22 @@ export interface MorphResult {
   readonly changed: readonly string[];
   /** The subset of `changed` whose `.crystal-text` was replaced. */
   readonly textChanged: readonly string[];
+  /**
+   * The subset of `changed` whose kept body had a part (a layer or a behavior
+   * wrapper) replaced, inserted or removed — what an entry bound to that body
+   * may have attached itself to.
+   */
+  readonly partsReplaced: readonly string[];
 }
 
 export interface MorphHooks {
   /** Called with an element (keyed node or behavior wrapper) right before it leaves the document. */
   readonly beforeRemove: (element: HTMLElement) => void;
+  /**
+   * Called once per kept node, with its `.crystal-body`, right before the
+   * first of its parts is replaced, inserted or removed.
+   */
+  readonly beforePartsChange?: (body: HTMLElement) => void;
   /** Sync the keyed element's own `style` (snapshot documents; a responsive preview owns it otherwise). */
   readonly syncOuterStyle: boolean;
 }
@@ -92,10 +113,20 @@ export function validateMorphTarget(next: HTMLElement): void {
  * order the keyed reconciliation owns (and whose own markup is their own).
  */
 function ownMarkup(node: HTMLElement, syncOuterStyle: boolean): HTMLElement {
-  const copy = node.cloneNode(true) as HTMLElement;
+  // Built without ever cloning a child node's subtree, so comparing one node
+  // costs its own markup rather than everything beneath it.
+  const reduce = (source: Node): Node => {
+    const copy = source.cloneNode(false);
+    const containsNodes =
+      isElement(source) && source.classList.contains('crystal-children');
+    for (const child of source.childNodes) {
+      if (containsNodes && isElement(child) && keyOf(child) !== null) continue;
+      copy.appendChild(reduce(child));
+    }
+    return copy;
+  };
+  const copy = reduce(node) as HTMLElement;
   if (!syncOuterStyle) copy.removeAttribute('style');
-  const parts = partsOf(copy);
-  if (parts) for (const child of keyedChildren(parts.children)) child.remove();
   return copy;
 }
 
@@ -126,6 +157,7 @@ interface Context {
   readonly removed: string[];
   readonly changed: string[];
   readonly textChanged: string[];
+  readonly partsReplaced: string[];
 }
 
 const fresh = (ctx: Context, element: HTMLElement): HTMLElement =>
@@ -169,6 +201,7 @@ function syncLayers(
   previous: HTMLElement[],
   next: HTMLElement[],
   insert: (element: HTMLElement, at: HTMLElement | undefined) => void,
+  touch: () => void,
 ): void {
   const count = Math.max(previous.length, next.length);
   for (let index = 0; index < count; index++) {
@@ -176,9 +209,11 @@ function syncLayers(
     const after = next[index];
     const current = live[index];
     if (before && after && before.isEqualNode(after) && current) continue;
+    if (!after && !(current && before)) continue;
+    touch();
     if (after?.classList.contains('crystal-text')) ctx.textChanged.push(key);
     if (!after) {
-      if (current && before) remove(ctx, current);
+      remove(ctx, current!);
       continue;
     }
     const replacement = fresh(ctx, after);
@@ -250,6 +285,13 @@ function syncNode(
       nextParts.children,
       none,
     );
+    let touched = false;
+    const touch = (): void => {
+      if (touched) return;
+      touched = true;
+      ctx.partsReplaced.push(key);
+      ctx.hooks.beforePartsChange?.(liveParts.body);
+    };
     const liveLayers = split(liveParts.holder, liveParts.children);
     const previousLayers = split(previousParts.holder, previousParts.children);
     const nextLayers = split(nextParts.holder, nextParts.children);
@@ -260,6 +302,7 @@ function syncNode(
       previousLayers.before,
       nextLayers.before,
       (element) => liveParts.holder.insertBefore(element, liveParts.children),
+      touch,
     );
     syncLayers(
       ctx,
@@ -269,12 +312,14 @@ function syncNode(
       nextLayers.after,
       (element, at) =>
         liveParts.holder.insertBefore(element, at?.nextSibling ?? null),
+      touch,
     );
     syncWrappers(
       ctx,
       liveParts.children,
       previousParts.children,
       nextParts.children,
+      touch,
     );
   }
   reconcile(
@@ -291,6 +336,7 @@ function syncWrappers(
   live: HTMLElement,
   previous: HTMLElement,
   next: HTMLElement,
+  touch: () => void,
 ): void {
   const idOf = (element: Element) => element.getAttribute(WRAPPER)!;
   const liveById = new Map(wrappers(live).map((w) => [idOf(w), w]));
@@ -306,6 +352,7 @@ function syncWrappers(
       desired.push(current);
       continue;
     }
+    touch();
     const replacement = fresh(ctx, wrapper);
     if (current) {
       ctx.hooks.beforeRemove(current);
@@ -314,7 +361,10 @@ function syncWrappers(
     desired.push(replacement);
   }
   for (const [id, wrapper] of liveById)
-    if (!nextIds.has(id)) remove(ctx, wrapper);
+    if (!nextIds.has(id)) {
+      touch();
+      remove(ctx, wrapper);
+    }
   order(live, wrappers(live), desired, () => null);
 }
 
@@ -374,6 +424,7 @@ export function morphByKey(
     removed: [],
     changed: [],
     textChanged: [],
+    partsReplaced: [],
   };
   reconcile(ctx, live, previous, next);
   return {
@@ -381,5 +432,6 @@ export function morphByKey(
     removed: ctx.removed,
     changed: ctx.changed,
     textChanged: [...new Set(ctx.textChanged)],
+    partsReplaced: ctx.partsReplaced,
   };
 }
