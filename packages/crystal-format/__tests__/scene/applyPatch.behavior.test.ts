@@ -44,7 +44,7 @@ describe('applyPatch with behavior', () => {
   });
 
   it('normalizes behavior={[]} to absent: an add creates no component and a set removes it', async () => {
-    const { page, model } = await open('ap-behavior-empty');
+    const { page } = await open('ap-behavior-empty');
     const added = await applyPatch(doc, [{ op: 'add', node: node('r', page, null, 'rect', { behavior: [] }), index: 0 }], { label: 't' });
     expect(added.rejected).toEqual([]);
     const graph = doc.getPage(page)!.sceneGraph;
@@ -57,7 +57,6 @@ describe('applyPatch with behavior', () => {
     const cleared = await applyPatch(doc, [{ op: 'set', id: 'r', attrs: { behavior: [] }, unset: [] }], { label: 't' });
     expect(cleared.rejected).toEqual([]);
     expect(graph.getNode('r')?.components.behavior).toBeUndefined();
-    void model;
   });
 
   it('rejects behavior on a slice as invalid attrs', async () => {

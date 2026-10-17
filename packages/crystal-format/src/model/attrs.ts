@@ -69,6 +69,12 @@ export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents>
     summarize(value: CrystalAttrValue): CrystalAttrValue;
   };
   /**
+   * A value the format treats as no attribute at all: parsing (strict and lenient)
+   * drops it silently before validation, so the parsed model matches what `read`
+   * prints and what `fromWorkspace` produces for the same component.
+   */
+  readonly absentWhen?: (value: CrystalAttrValue) => boolean;
+  /**
    * Lenient-only repair, run before validation: returns the value with its
    * invalid parts dropped or fixed (`undefined` drops the whole attribute) and
    * one problem per change. Strict parsing never calls it.
@@ -728,6 +734,9 @@ export function summaryAttrs(specs: readonly AttrSpec[], attrByName: ReadonlyMap
 }
 
 /** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
+/** Specs with an `absentWhen` normalization. */
+export const ABSENT_WHEN_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).absentWhen !== undefined) as readonly AttrSpec[];
+
 export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).repair !== undefined) as readonly AttrSpec[];
 
 // ── defaults ────────────────────────────────────────────────────
