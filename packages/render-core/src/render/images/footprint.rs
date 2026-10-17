@@ -115,6 +115,30 @@ pub fn node_downscales_asset(device_w: f32, device_h: f32, native_w: f32, native
     device_w < native_w || device_h < native_h
 }
 
+/// Whether a RESIDENT texture of `resident` device pixels (`mipmapped` or not)
+/// can draw an asset whose upload target is now `target`, so no re-upload is
+/// needed. It can when it has at least the target's resolution on both axes and
+/// samples down cleanly: a mip chain, or no downscale at all (exactly the
+/// target).
+///
+/// A texture LARGER than the target is kept rather than replaced by a smaller
+/// upload. Zooming out shrinks every image's footprint by a power-of-two step
+/// after another; re-uploading each image at every step — a full CPU resample
+/// of the native raster plus a GPU upload — was hundreds of uploads per zoom
+/// on an image-heavy page, throttled into the frames after the gesture. The
+/// larger mipmapped texture draws the smaller footprint at least as well (the
+/// mip chain is box-filtered, the resample was a single bilinear pass), and
+/// zooming back in finds it already resident. What it costs is VRAM, which the
+/// cross-pool eviction reclaims under pressure: an evicted texture re-uploads
+/// at the then-current target.
+pub fn resident_texture_serves(
+    resident: (u32, u32),
+    mipmapped: bool,
+    target: (u32, u32),
+) -> bool {
+    resident.0 >= target.0 && resident.1 >= target.1 && (mipmapped || resident == target)
+}
+
 /// Hard ceiling on an UPLOADED image texture's longest edge in device pixels
 /// (8e.2 footprint-downscale). A node drawn larger than this still uploads at
 /// most a `MAX_IMAGE_UPLOAD_PX`-edge texture — the cap protects VRAM against a

@@ -995,3 +995,18 @@ fn adjust_crop_tile_scene_matches_golden() {
     let expected = std::fs::read(&path).expect("read golden");
     assert_image_close(&png, &expected, 2, 0.01);
 }
+
+#[test]
+fn a_resident_texture_serves_any_target_it_covers_and_samples_down_cleanly() {
+    use super::resident_texture_serves;
+    // The exact target always serves, mipmapped or not.
+    assert!(resident_texture_serves((256, 128), false, (256, 128)));
+    assert!(resident_texture_serves((256, 128), true, (256, 128)));
+    // Zooming out: a larger MIPMAPPED texture serves the smaller footprint.
+    assert!(resident_texture_serves((512, 256), true, (128, 64)));
+    // …but a larger plain one would alias, so it is replaced.
+    assert!(!resident_texture_serves((512, 256), false, (128, 64)));
+    // Zooming in past the resident resolution needs a sharper upload.
+    assert!(!resident_texture_serves((128, 64), true, (256, 128)));
+    assert!(!resident_texture_serves((256, 64), true, (256, 128)));
+}

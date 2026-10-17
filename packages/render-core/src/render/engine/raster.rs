@@ -67,6 +67,41 @@ fn resize_raster(src: &Image, target_w: u32, target_h: u32) -> Option<Image> {
 }
 
 
+/// Replace a resident texture LARGER than the asset's current target with one
+/// at the target, when VRAM is short. A zoom-out keeps the larger texture
+/// (`resident_texture_serves`); this is where the bytes it holds come back.
+/// Returns the estimated bytes freed, `None` when the texture already fits or
+/// has no CPU source to resample from.
+pub(super) fn shrink_to_target(entry: &mut AssetEntry, ctx: &mut gpu::DirectContext) -> Option<usize> {
+    let (target_w, target_h) = entry.target_px;
+    let (upload_w, upload_h) = (entry.upload_px.0.max(0) as u32, entry.upload_px.1.max(0) as u32);
+    if entry.gpu_texture.is_none()
+        || target_w == 0
+        || target_h == 0
+        || (upload_w <= target_w && upload_h <= target_h)
+    {
+        return None;
+    }
+    let src = entry.cpu_source.clone()?;
+    let resized = resize_raster(&src, target_w, target_h);
+    let upload_src = resized.as_ref().unwrap_or(&src);
+    // The smaller texture still draws the footprint it was sized for, and a
+    // second, smaller footprint is exactly why it had a mip chain.
+    let (texture, mipped) = upload_raster(upload_src, ctx, entry.mipmapped);
+    let texture = texture?;
+    let bytes = |w: u32, h: u32, mip: bool| {
+        let px = (w as usize) * (h as usize) * 4;
+        if mip { px + px / 3 } else { px }
+    };
+    let before = bytes(upload_w, upload_h, entry.mipmapped);
+    let after = bytes(upload_src.width() as u32, upload_src.height() as u32, mipped);
+    entry.upload_px = (upload_src.width(), upload_src.height());
+    entry.gpu_texture = Some(texture);
+    entry.mipmapped = mipped;
+    crate::metrics::bump_image_uploads();
+    Some(before.saturating_sub(after))
+}
+
 /// Ensure an asset's GPU texture is resident at the SIZE + mip mode this frame's
 /// footprint wants (8e.2 footprint-downscale + 8e.1 gated mipmaps), decoding +
 /// uploading the minimum work (phase 8b.2 keep-CPU-source contract).
@@ -178,12 +213,20 @@ pub(super) fn ensure_asset_uploaded(
     // FIX #6: the mip gate reads the MIN footprint (ANY referencing node
     // downscales), not the MAX one `upload_target_dim` just used for sizing.
     let want_mip = footprint.wants_mipmaps(native_w as f32, native_h as f32);
+    entry.target_px = (target_w, target_h);
 
-    // Hot texture whose uploaded SIZE and mip mode already match the target →
-    // nothing to do (the steady-state: pan / within-band zoom never re-uploads).
+    // A hot texture that already serves the target → nothing to do (the
+    // steady state: pan / within-band zoom never re-uploads, and neither does a
+    // zoom-out — see `resident_texture_serves`). A texture drawn below its
+    // size needs a mip chain to sample down cleanly, so the plain one an
+    // at-native draw uploaded is replaced once the footprint shrinks.
     if entry.gpu_texture.is_some()
-        && entry.upload_px == (target_w as i32, target_h as i32)
-        && entry.mipmapped == want_mip
+        && crate::render::images::resident_texture_serves(
+            (entry.upload_px.0.max(0) as u32, entry.upload_px.1.max(0) as u32),
+            entry.mipmapped,
+            (target_w, target_h),
+        )
+        && (entry.mipmapped || !want_mip)
     {
         return UploadOutcome::Skipped;
     }

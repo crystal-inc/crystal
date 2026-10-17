@@ -136,6 +136,7 @@ mod tests {
                 gpu_texture: Some(gpu),
                 mipmapped: true,
                 upload_px: (40, 30),
+                target_px: (40, 30),
                 last_used: 0,
             },
         );
