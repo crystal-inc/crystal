@@ -46,6 +46,9 @@ describe('behavior CSS rules', () => {
     ['braces inside an escaped url name', 'x:\\75rl({)} y{z:w}'],
     ['a bad unquoted url', 'x:url(a b)'],
     ['a trailing backslash', 'color:red\\'],
+    ['an unclosed parenthesis', 'x:a('],
+    ['an unclosed bracket', 'x:a['],
+    ['braces after a hash named url', 'x:#url({)'],
   ])('rejects %s', (_, css) => expect(behaviorCssRule('n1', css)).toBeNull());
 
   it.each([
@@ -54,6 +57,8 @@ describe('behavior CSS rules', () => {
     'content:"a\\\nb"',
     '.a\\:b{color:red}',
     'myurl(x){color:red}',
+    'background:image-set(url(a.png) 1x)',
+    '[data-x="}"]{color:red}',
   ])('accepts %s', (css) => expect(behaviorCssRule('n1', css)).not.toBeNull());
 });
 
@@ -76,6 +81,12 @@ describe('behavior HTML safety', () => {
     '<svg><foreignObject><div/></foreignObject></svg>',
     '<noembed><p title="</noembed><div>"></p></noembed>',
     '<noframes></noframes>',
+    '<svg><div/></svg>',
+    '<svg><b/></svg>',
+    '<math><span/></math>',
+    '<svg><font size="3"/></svg>',
+    '<svg><p></p><div/></svg>',
+    '<svg><table/></svg>',
   ])('rejects unsafe or unbalanced behavior HTML %s', (html) =>
     expect(behaviorHtmlIsSafe(html)).toBe(false),
   );
