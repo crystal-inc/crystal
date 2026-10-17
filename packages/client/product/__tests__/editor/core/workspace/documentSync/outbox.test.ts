@@ -601,3 +601,19 @@ it('retains concurrent reservation order across outbox instances during Blob com
     add.mockRestore();
   }
 });
+
+it('reports pending work for a workspace across accounts until it is removed', async () => {
+  const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
+  expect(await outbox.hasPendingForWorkspace('w')).toBe(false);
+  const record = await outbox.freezeUpdate({
+    accountId: 'other-account',
+    workspaceId: 'w',
+    generation: 1,
+    bytes: new Uint8Array([1]),
+    updateId: 'pending',
+  });
+  expect(await outbox.hasPendingForWorkspace('w')).toBe(true);
+  expect(await outbox.hasPendingForWorkspace('elsewhere')).toBe(false);
+  await outbox.remove(record.operationId);
+  expect(await outbox.hasPendingForWorkspace('w')).toBe(false);
+});

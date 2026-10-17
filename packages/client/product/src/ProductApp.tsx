@@ -109,6 +109,7 @@ import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/Workspac
 import { restoreBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
+import { useStaleDocumentCacheCollection } from '@/features/workspace-catalog/documentCaches/useStaleDocumentCacheCollection';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
@@ -365,6 +366,15 @@ function ProductEditorLifetime({
 }) {
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   const session = useSession();
+  useStaleDocumentCacheCollection(
+    session.status === 'authenticated'
+      ? {
+          endpoint: new URL(env.VITE_API_URL).href,
+          accountId: session.principal.userId,
+          sessionId: session.principal.sessionId,
+        }
+      : null,
+  );
   if (session.status !== 'authenticated') return null;
   return (
     <WorkspaceRealtimeScope
