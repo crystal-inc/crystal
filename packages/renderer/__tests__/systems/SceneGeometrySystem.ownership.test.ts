@@ -145,9 +145,10 @@ function fixture(
       size = next;
       clearTextIntrinsicMetricsCache(provider);
     },
+    // Like the DirtyTracker, every node the graph changed is dirty too.
     frame: (ids = ['text']) =>
       system.update({
-        nodes: new Set(ids),
+        nodes: new Set([...ids, ...graph.getRecentNodeChanges().keys()]),
         nodeTouches: new Map(),
         editing: false,
       } as never),
