@@ -15,6 +15,7 @@ import type { CrystalAttrValue } from './types';
 export const behaviorSpec: AttrSpec<'behavior'> = {
   attr: 'behavior',
   component: 'behavior',
+  printInert: true,
   read(components) {
     const entries = components.behavior?.entries;
     if (entries === undefined || entries.length === 0) return undefined;
