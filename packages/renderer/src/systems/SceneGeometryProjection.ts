@@ -84,7 +84,8 @@ import {
 import {
   GEOMETRY_QUANTITIES,
   buildGeometryDependencyGraph,
-  buildGeometryDependencyIndex,
+  GeometryDependencyForest,
+  geometryRootOf,
   indexedFlowParent,
   containerReadsChildren,
   departureInvalidations,
@@ -1181,6 +1182,8 @@ export class SceneGeometrySystem implements EngineSystem {
     | GeometryDependencyGraph
     | GeometryDependencyIndex
     | null = null;
+  /** Per-root index an incremental frame updates in place; see the class. */
+  private dependencyForest: GeometryDependencyForest | null = null;
   private dependencyStructuralVersion: number | undefined;
   private previousContainerSizes = new Map<string, GeometrySize>();
   /**
@@ -1229,6 +1232,7 @@ export class SceneGeometrySystem implements EngineSystem {
       this.staleSizeIds.clear();
       this.constraintTokens.clear();
       this.dependencyGraph = null;
+      this.dependencyForest = null;
       this.dependencyStructuralVersion = undefined;
     });
   }
@@ -1446,14 +1450,29 @@ export class SceneGeometrySystem implements EngineSystem {
       }
     }
     if (!preservesDependencies) {
-      // Only a whole-scene projection walks the ordered task vector.
-      this.dependencyGraph =
-        invalidations === undefined
-          ? buildGeometryDependencyGraph(
-              graphGeometryRead(readGraph),
-              compareCodeUnits,
-            )
-          : buildGeometryDependencyIndex(graphGeometryRead(readGraph));
+      const read = graphGeometryRead(readGraph);
+      if (invalidations === undefined) {
+        // Only a whole-scene projection walks the ordered task vector.
+        this.dependencyGraph = buildGeometryDependencyGraph(
+          read,
+          compareCodeUnits,
+        );
+        this.dependencyForest = null;
+      } else {
+        const forest = this.dependencyForest;
+        if (forest && dirty && !dirty.nodes.has(ALL_SENTINEL)) {
+          // Re-index the page roots the frame's changes left or entered.
+          const roots = new Set<string>();
+          for (const id of dirty.nodes) {
+            const before = forest.rootOf(id);
+            if (before !== undefined) roots.add(before);
+            const after = geometryRootOf(read, id);
+            if (after !== undefined) roots.add(after);
+          }
+          forest.replaceRoots(read, roots);
+        } else this.dependencyForest = GeometryDependencyForest.build(read);
+        this.dependencyGraph = this.dependencyForest!.index;
+      }
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
@@ -1944,6 +1963,7 @@ export class SceneGeometrySystem implements EngineSystem {
     this.graph = graph;
     this.deferredTextIds = new Set();
     this.dependencyGraph = null;
+    this.dependencyForest = null;
     this.dependencyStructuralVersion = undefined;
     this.containerSizes = this.captureContainerSizes(
       this.geometryReadGraph(graph),

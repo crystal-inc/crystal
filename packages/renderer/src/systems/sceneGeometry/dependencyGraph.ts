@@ -400,6 +400,108 @@ export function buildGeometryDependencyIndex(
   return { outgoing: outgoingEdges(edges), depthByNodeId, documentOrderByNodeId };
 }
 
+/** Document order is a page root's ordinal times this, plus the node's place in it. */
+const ROOT_ORDER_STRIDE = 2 ** 24;
+
+/**
+ * The dependency index kept per page root. Every edge joins a parent and its
+ * child, so none leaves a page root's subtree, and a structural change (a drag
+ * dropping into another frame, an undo, a delete) rebuilds only the subtrees it
+ * touched rather than the page. Owner: the geometry system, which drops it with
+ * its graph binding.
+ *
+ * Document order is `rootOrdinal * ROOT_ORDER_STRIDE + place`: a rebuilt
+ * subtree keeps its root's ordinal, and a new root takes the next one. It is
+ * a deterministic tie-break between tasks; tasks of different roots share no
+ * edge, so their relative order never changes a result.
+ */
+export class GeometryDependencyForest {
+  private readonly outgoing = new Map<string, GeometryDependencyEdge[]>();
+  private readonly depthByNodeId = new Map<string, number>();
+  private readonly documentOrderByNodeId = new Map<string, number>();
+  private readonly rootByNodeId = new Map<string, string>();
+  private readonly membersByRoot = new Map<string, readonly string[]>();
+  private readonly ordinalByRoot = new Map<string, number>();
+  private nextOrdinal = 0;
+  readonly index: GeometryDependencyIndex = {
+    outgoing: this.outgoing,
+    depthByNodeId: this.depthByNodeId,
+    documentOrderByNodeId: this.documentOrderByNodeId,
+  };
+
+  static build(read: GeometryReadView): GeometryDependencyForest {
+    const forest = new GeometryDependencyForest();
+    forest.replaceRoots(read, read.getRootIds());
+    return forest;
+  }
+
+  /** The page root whose subtree held `nodeId` when it was last indexed. */
+  rootOf(nodeId: string): string | undefined {
+    return this.rootByNodeId.get(nodeId);
+  }
+
+  /**
+   * Re-index these page roots from `read`. Pass every root a change left or
+   * entered: a node that moved between roots is removed from its old one and
+   * added to its new one. A root that is no longer a page root is dropped.
+   */
+  replaceRoots(read: GeometryReadView, rootIds: Iterable<string>): void {
+    const roots = [...new Set(rootIds)];
+    // Remove every touched subtree first, so a node moving between two of
+    // them is not deleted again after its new subtree added it.
+    for (const rootId of roots) {
+      for (const nodeId of this.membersByRoot.get(rootId) ?? []) {
+        for (const quantity of GEOMETRY_QUANTITIES)
+          this.outgoing.delete(taskKey({ nodeId, quantity }));
+        this.depthByNodeId.delete(nodeId);
+        this.documentOrderByNodeId.delete(nodeId);
+        this.rootByNodeId.delete(nodeId);
+      }
+      this.membersByRoot.delete(rootId);
+    }
+    for (const rootId of roots) {
+      if (!read.getNode(rootId) || read.getParentId(rootId) != null) {
+        this.ordinalByRoot.delete(rootId);
+        continue;
+      }
+      let ordinal = this.ordinalByRoot.get(rootId);
+      if (ordinal === undefined) {
+        ordinal = this.nextOrdinal++;
+        this.ordinalByRoot.set(rootId, ordinal);
+      }
+      const { nodeIds, depthByNodeId, documentOrderByNodeId, edges } =
+        collectGeometryDependencies(read, [rootId]);
+      for (const nodeId of nodeIds) {
+        this.depthByNodeId.set(nodeId, depthByNodeId.get(nodeId)!);
+        this.documentOrderByNodeId.set(
+          nodeId,
+          ordinal * ROOT_ORDER_STRIDE + documentOrderByNodeId.get(nodeId)!,
+        );
+        this.rootByNodeId.set(nodeId, rootId);
+      }
+      for (const [key, list] of outgoingEdges(edges)) this.outgoing.set(key, list);
+      this.membersByRoot.set(rootId, nodeIds);
+    }
+  }
+}
+
+/** The page root above `nodeId` in `read`, or `undefined` when it is gone. */
+export function geometryRootOf(
+  read: GeometryReadView,
+  nodeId: string,
+): string | undefined {
+  if (!read.getNode(nodeId)) return undefined;
+  const seen = new Set<string>();
+  let current = nodeId;
+  for (;;) {
+    const parentId = read.getParentId(current);
+    if (parentId == null || seen.has(parentId) || !read.getNode(parentId))
+      return current;
+    seen.add(current);
+    current = parentId;
+  }
+}
+
 export function buildGeometryDependencyGraph(
   read: GeometryReadView,
   compareCodeUnits: (left: string, right: string) => number,
