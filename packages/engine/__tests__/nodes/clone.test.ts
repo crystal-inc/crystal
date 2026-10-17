@@ -500,3 +500,38 @@ describe('cloneNode — image adjustments / crop / tile', () => {
     expect(cloned.components.image!.tileScale).toBeUndefined();
   });
 });
+
+describe('cloneNode — behavior component', () => {
+  const entries = [
+    {
+      id: 'e1',
+      kind: 'navigate',
+      title: 'Go',
+      enabled: true,
+      navigate: { frameId: 'f2' },
+    },
+    { id: 'e2', kind: 'hover', title: 'Lift', enabled: false, css: '&{}' },
+  ] as const;
+  it.each(['independent', 'variant'] as const)(
+    'gives every copied entry a fresh id (%s)',
+    (mode) => {
+      const source = createNode('rect', {
+        behavior: { entries: entries.map((e) => ({ ...e })) },
+      });
+      const copy = cloneNode(source, mode).components.behavior!.entries;
+      expect(copy.map(({ id: _id, ...rest }) => rest)).toEqual(
+        entries.map(({ id: _id, ...rest }) => rest),
+      );
+      expect(copy.map((e) => e.id)).not.toEqual(['e1', 'e2']);
+      expect(new Set(copy.map((e) => e.id)).size).toBe(2);
+      expect(copy[0]!.navigate).not.toBe(
+        source.components.behavior!.entries[0]!.navigate,
+      );
+    },
+  );
+  it('omits behavior when the source has none', () => {
+    expect(
+      cloneNode(createNode('rect'), 'independent').components,
+    ).not.toHaveProperty('behavior');
+  });
+});
