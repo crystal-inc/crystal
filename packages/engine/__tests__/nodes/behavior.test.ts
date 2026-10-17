@@ -99,6 +99,48 @@ describe('behavior entries', () => {
     expect(validateBehaviorEntry(value)).toBeNull();
   });
 
+  it('drops an object whose getter throws instead of throwing', () => {
+    const hostile = {
+      id: 'e',
+      kind: 'hover',
+      title: '',
+      enabled: true,
+      get js(): string {
+        throw new Error('boom');
+      },
+    };
+    expect(validateBehaviorEntry(hostile)).toBeNull();
+  });
+
+  it.each([
+    [
+      'getPrototypeOf',
+      {
+        getPrototypeOf: () => {
+          throw new Error('boom');
+        },
+      },
+    ],
+    [
+      'ownKeys',
+      {
+        ownKeys: () => {
+          throw new Error('boom');
+        },
+      },
+    ],
+    [
+      'get',
+      {
+        get: () => {
+          throw new Error('boom');
+        },
+      },
+    ],
+  ])('drops a Proxy whose %s trap throws', (_label, handler) => {
+    expect(validateBehaviorEntry(new Proxy({ ...ok }, handler))).toBeNull();
+  });
+
   it('treats an undefined optional field as absent', () => {
     const out = validateBehaviorEntry({ ...ok, js: undefined });
     expect(out).toEqual(ok);
