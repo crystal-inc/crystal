@@ -3749,6 +3749,100 @@ describe('ChromeProducer — focus dim', () => {
     expect(chrome.hover).toBeNull();
     expect(chrome.cornerHandles).toEqual([]);
     expect(chrome.labels.map((l) => l.text)).toEqual(['Home']); // no size badge
+    // The focused name reads in the default colour, not the selection or
+    // hover accent: compare with the same frame neither selected nor hovered.
+    const idle = new ChromeProducer(
+      makeContext({}, { graph }),
+      focusMeasure,
+    ).build(emptyDirty());
+    expect(unfocused.labels.find((l) => l.text === 'Home')?.color).not.toBe(
+      idle.labels[0]!.color,
+    );
+    expect(chrome.labels[0]!.color).toBe(idle.labels[0]!.color);
+  });
+
+  it('emits no auto-layout spacing or path-edit chrome for a focused auto-layout frame', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 240, height: 60 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          distribution: { mode: 'packed', gap: 20 },
+        },
+      },
+    });
+    frame.name = 'Home';
+    graph.addNode(frame);
+    const first = createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 60, height: 40 },
+    });
+    const hovered = createTestNode('rect', {
+      transform: { x: 90, y: 10, width: 60, height: 40 },
+    });
+    const path = createTestNode('path', {
+      transform: { x: 170, y: 10, width: 40, height: 40, rotation: 0 },
+      path: {
+        fillRule: 'nonzero',
+        subPaths: [
+          {
+            closed: false,
+            vertices: [
+              {
+                x: 0,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    graph.addNode(first, frame.id);
+    graph.addNode(hovered, frame.id);
+    graph.addNode(path, frame.id);
+    // Auto-layout spacing and path editing are mutually exclusive (the
+    // spacing chrome stands down while a path is edited), so each is checked
+    // in its own scene state. The frame is selected and the pointer rests on
+    // a hovered flex child, the case that draws gap/padding handles.
+    const spacingPlugins = {
+      autoLayoutPointer: { worldPoint: { x: 120, y: 30 }, target: null },
+    };
+    const spacingOpts = {
+      graph,
+      selectedIds: new Set([frame.id]),
+      hoveredId: hovered.id,
+    };
+    const pathOpts = { graph, editingPathId: path.id };
+    const build = (
+      plugins: Plugins,
+      opts: ContextOptions,
+      focusFrameId: string | null,
+    ) =>
+      new ChromeProducer(
+        makeContext(plugins, { ...opts, focusFrameId }),
+        focusMeasure,
+      ).build(emptyDirty());
+
+    // Controls: unfocused, both kinds of chrome exist.
+    expect(
+      build(spacingPlugins, spacingOpts, null).autoLayoutMarks.length,
+    ).toBeGreaterThan(0);
+    expect(build({}, pathOpts, null).pathVertices.length).toBeGreaterThan(0);
+
+    const spacing = build(spacingPlugins, spacingOpts, frame.id);
+    expect(spacing.focusDim).not.toBeNull();
+    expect(spacing.autoLayoutMarks).toEqual([]);
+    expect(spacing.labels.map((l) => l.text)).toEqual(['Home']);
+    const chrome = build({}, pathOpts, frame.id);
+    expect(chrome.focusDim).not.toBeNull();
+    expect(chrome.pathVertices).toEqual([]);
+    expect(chrome.labels.map((l) => l.text)).toEqual(['Home']);
   });
 
   it('a focus id naming a missing node emits no record and changes nothing', () => {

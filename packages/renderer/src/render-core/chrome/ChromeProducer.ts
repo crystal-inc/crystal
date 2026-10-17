@@ -556,12 +556,16 @@ export class ChromeProducer {
             })
           : null;
 
-    const pathEditVertices = collectPathEditChrome({
-      editingPathId,
-      graph: resolvedGraph,
-      presence,
-      worldTransformCache: wtc,
-    });
+    // Focus mode hides the path-edit overlay with the rest of the editing
+    // chrome, through the same `focused` gate.
+    const pathEditVertices = focused
+      ? []
+      : collectPathEditChrome({
+          editingPathId,
+          graph: resolvedGraph,
+          presence,
+          worldTransformCache: wtc,
+        });
 
     // Layout-grid overlay bands (L2b) — the SECOND O(scene) collector (#6). EVERY
     // frame-with-grids in the scene, not just the selection (the reference tool
@@ -689,6 +693,7 @@ export class ChromeProducer {
       hoverHit:
         visualTarget === undefined ? spacingPointer?.target : visualTarget,
       pointer: spacingPointer?.worldPoint ?? null,
+      focused,
       occupiedLabels: [
         ...(selection?.sizeBadges ?? []),
         ...(this.cachedLabels ?? []),
@@ -797,8 +802,14 @@ export class ChromeProducer {
   ): CollectContainerLabelsChromeInputs {
     const ctx = this.context;
     const selection = ctx.state.getSelection();
-    const selectedIds = selectedNodeIds(selection);
-    const hoveredId = hoveredNodeId(selection);
+    // While focused, the focused frame's name is the only label and it reads
+    // in the default colour: it is neither selected nor hovered for colour,
+    // just as no selection or hover chrome is drawn for it.
+    const focused = focusFrameId !== null;
+    const selectedIds = focused
+      ? new Set<string>()
+      : selectedNodeIds(selection);
+    const hoveredId = focused ? null : hoveredNodeId(selection);
     const { theme } = ctx.state.getTheme();
     const graph =
       preparedGraph ??
