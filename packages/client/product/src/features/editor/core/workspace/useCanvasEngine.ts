@@ -54,6 +54,7 @@ import {
   registerProfilerCanvasViewport,
   setProfilerBackend,
   registerDebugTilesHandler,
+  registerFrameMetricsHandler,
   registerPhantomCheckHandler,
 } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
@@ -270,6 +271,7 @@ export function useCanvasEngine(
           import.meta.env.DEV &&
           (!session || getCurrentCanvasEngine() === resetPort)
         ) {
+          registerFrameMetricsHandler(null);
           registerDebugTilesHandler(null);
           registerPhantomCheckHandler(null);
         }
@@ -443,8 +445,13 @@ export function useCanvasEngine(
               );
               setProfilerBackend('render-core');
               publishProfilerViewport(canvas);
-              renderEngine.setFrameMetricsSink((sample) =>
-                publishFrameMetrics(profilerFrameFromSample(sample)),
+              registerFrameMetricsHandler((watching) =>
+                renderEngine.setFrameMetricsSink(
+                  watching
+                    ? (sample) =>
+                        publishFrameMetrics(profilerFrameFromSample(sample))
+                    : null,
+                ),
               );
               registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
               registerPhantomCheckHandler((on) =>
@@ -609,8 +616,13 @@ export function useCanvasEngine(
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
           publishProfilerViewport(canvas);
-          renderEngine.setFrameMetricsSink((sample) =>
-            publishFrameMetrics(profilerFrameFromSample(sample)),
+          registerFrameMetricsHandler((watching) =>
+            renderEngine.setFrameMetricsSink(
+              watching
+                ? (sample) =>
+                    publishFrameMetrics(profilerFrameFromSample(sample))
+                : null,
+            ),
           );
           registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
           registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
