@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, act, cleanup, fireEvent } from '@testing-library/react';
 import type { FrameMetricsSnapshot } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
+import { useMountEffect } from '@repo/shared/react';
 import { PerformanceTab } from '@/features/editor/devtools/tabs/performance/PerformanceTab';
 import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
 import {
@@ -147,6 +148,8 @@ function PerformanceTabHarness({
   isVisible?: () => boolean;
 }) {
   const state = usePerformanceTab(isVisible);
+  // The harness stands for open devtools; the owner reports that state.
+  useMountEffect(() => state.watchFrames(true));
   return <PerformanceTab state={state} />;
 }
 
