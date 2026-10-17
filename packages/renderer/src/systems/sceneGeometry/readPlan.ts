@@ -113,8 +113,21 @@ export function mergeGeometryPlans(
   return result;
 }
 
-/** Geometry plans carry graph-local component values, never presence/world transforms. */
+/**
+ * Geometry plans carry graph-local component values, never presence/world
+ * transforms. A plan is written as one transaction: a relayout touches every
+ * node it moved, and each separate write is its own document update to queue,
+ * inspect and send.
+ */
 export function writeGeometryPlan(
+  graph: SceneGraphLike,
+  plan: ReadonlyMap<string, LocalSceneComponentPatch>,
+): void {
+  if (plan.size === 0) return;
+  graph.batchUpdate(() => writePlanEntries(graph, plan));
+}
+
+function writePlanEntries(
   graph: SceneGraphLike,
   plan: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): void {
