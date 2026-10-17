@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { childrenOf } from '../../src/model/document';
+import { componentsFromAttrs } from '../../src/model/attrs';
+import { childrenOf, documentEquals } from '../../src/model/document';
 import { parse } from '../../src/text/parse';
+import { print } from '../../src/text/print';
 
 const FULL = `<Crystal version="1" baseFontSize={16}>
   <Tokens id="core" name="Core">
@@ -190,6 +192,15 @@ describe('lenient repair re-validates after dropping', () => {
       ['invalid-attr', 'r', 'behavior', 'entry 1 "boom"'],
       ['invalid-attr', 'r', 'behavior', 'entry 2 "huge"'],
     ]);
+  });
+  it('accepts a strict behavior={[]} that builds no component, and parse(print(doc)) stays doc', () => {
+    const { doc, diagnostics } = parse(line([]), { mode: 'strict' });
+    expect(diagnostics).toEqual([]);
+    const r = doc.nodes.get('r')!;
+    expect(componentsFromAttrs(r.type, r.attrs, null).components.behavior).toBeUndefined();
+    const again = parse(print(doc), { mode: 'strict' });
+    expect(again.diagnostics).toEqual([]);
+    expect(documentEquals(again.doc, doc)).toBe(true);
   });
   it('generates a missing entry id', () => {
     const { doc, diagnostics } = parse(line([{ kind: 'press', title: 'Tap', enabled: true }]), { mode: 'lenient' });

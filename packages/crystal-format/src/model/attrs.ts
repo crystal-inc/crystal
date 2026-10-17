@@ -714,10 +714,18 @@ function textSeed(): never {
 
 export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(ATTR_SPECS.map((spec) => [spec.attr, spec as AttrSpec]));
 
-/** Summary attribute names printed on collapsed lines; parsing accepts and ignores them. */
-export const SUMMARY_ATTRS: ReadonlySet<string> = new Set(
-  (ATTR_SPECS as readonly AttrSpec[]).flatMap((spec) => (spec.collapsedSummary ? [spec.collapsedSummary.attr] : [])),
-);
+/**
+ * Summary attribute names printed on collapsed lines; parsing accepts and ignores them.
+ * A summary name must never shadow a real attribute, or parsing would discard that attribute.
+ */
+export const SUMMARY_ATTRS: ReadonlySet<string> = summaryAttrs(ATTR_SPECS as readonly AttrSpec[], ATTR_BY_NAME);
+
+/** The `collapsedSummary` names of `specs`; throws when one collides with a key of `attrByName`. */
+export function summaryAttrs(specs: readonly AttrSpec[], attrByName: ReadonlyMap<string, AttrSpec>): ReadonlySet<string> {
+  const names = specs.flatMap((spec) => (spec.collapsedSummary ? [spec.collapsedSummary.attr] : []));
+  for (const name of names) if (attrByName.has(name)) throw new Error(`collapsed summary "${name}" collides with an attribute name`);
+  return new Set(names);
+}
 
 /** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
 export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).repair !== undefined) as readonly AttrSpec[];
