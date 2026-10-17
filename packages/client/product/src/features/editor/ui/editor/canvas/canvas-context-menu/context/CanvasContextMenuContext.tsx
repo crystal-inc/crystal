@@ -1,6 +1,5 @@
 import { createContext, use, type ReactNode } from 'react';
 import { useOpenBrowserBeside } from '@/features/editor/ui/editor/components/useOpenBrowserBeside';
-import { getClientHost } from '@/platform/clientHostRegistry';
 import { canConvertNodeType } from '@repo/engine/operations';
 import { getParentingConfig, hasComponent } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -10,6 +9,12 @@ import { wrapInContainerFromSelection } from '@/features/editor/core/operations/
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
 import { openSelectionInBrowser } from '@/features/editor/core/operations/interactive/openSelectionInBrowser';
+import { openSelectionInFocus } from '@/features/editor/core/operations/interactive/openSelectionInFocus';
+import { canOpenInBrowser as canOpenNodesInBrowser } from '@/features/editor/core/operations/canOpenInBrowser';
+import {
+  focusAnchorIds,
+  resolveFocusFrame,
+} from '@/features/focus-mode/core/resolveFocusFrame';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import {
@@ -42,6 +47,7 @@ interface Actions {
   selectAllWithSameType: () => void;
   export: () => void;
   openInBrowser: () => void;
+  openInFocus: () => void;
 }
 
 interface Meta {
@@ -66,6 +72,8 @@ interface Meta {
    *  exportable — SVG always, PNG/JPG via render-core). */
   canExport: boolean;
   canOpenInBrowser: boolean;
+  /** True when the selection resolves to one top-level frame. Gates "Focus". */
+  canFocus: boolean;
   /** True when at least one of the action items is eligible. Read by
    *  `Trigger` (capture-phase gate) and `Content` (conditional render). */
   hasAnyAction: boolean;
@@ -156,11 +164,14 @@ export function CanvasContextMenuProvider({
     focused.components.strokes.strokes.length > 0;
 
   const canExport = hasSelection;
-  const canOpenInBrowser =
-    !!getClientHost().browser &&
-    hasSelection &&
-    ids.length === selection.targets.size &&
-    nodes.every((node) => node.type !== 'slice');
+  const canOpenInBrowser = canOpenNodesInBrowser({
+    nodes,
+    targetCount: selection.targets.size,
+  });
+  const canFocus =
+    graph != null &&
+    resolveFocusFrame(focusAnchorIds(selection.targets.values()), graph) !==
+      null;
 
   const hasAnyAction =
     canWrap ||
@@ -206,6 +217,7 @@ export function CanvasContextMenuProvider({
         (document) => openBrowser(null, document),
         canvas ?? undefined,
       ),
+    openInFocus: () => void openSelectionInFocus(canvas ?? undefined),
   };
 
   const value: ContextValue = {
@@ -223,6 +235,7 @@ export function CanvasContextMenuProvider({
       canSelectSameType,
       canExport,
       canOpenInBrowser,
+      canFocus,
       hasAnyAction,
     },
   };

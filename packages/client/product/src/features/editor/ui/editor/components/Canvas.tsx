@@ -24,6 +24,7 @@ export function EditorCanvas() {
         <CanvasContextMenu.ConvertToFrameItem />
         <CanvasContextMenu.UngroupItem />
         <CanvasContextMenu.AutoLayoutItem />
+        <CanvasContextMenu.OpenInFocusItem />
         <CanvasContextMenu.OpenInBrowserItem />
         <CanvasContextMenu.ExportItem />
         <CanvasContextMenu.SelectSameSeparator />
