@@ -12,7 +12,10 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
+  LIVE_FRAME_BUDGET_MS,
+  MIN_RENDER_SLICE_MS,
   RenderCoreCanvasEngine,
+  liveRenderBudgetMs,
   type FrameMetricsSample,
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
@@ -1115,6 +1118,46 @@ describe('RenderCoreCanvasEngine', () => {
     expect(calls).toContainEqual(expect.objectContaining({ kind: 'render' }));
     expect(rafQueue).toHaveLength(0);
     engine.destroy();
+  });
+
+  it('renders with what the live frame left of its budget', () => {
+    let clock = 1_000;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    let systemMs = 0;
+    const { core, calls } = recordingCore();
+    const state = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    // Stands for this frame's geometry/index work before the render.
+    const slowSystem: EngineSystem = {
+      name: 'slow-test-system',
+      init: () => {},
+      update: () => {
+        clock += systemMs;
+      },
+      destroy: () => {},
+    };
+    engine.systems.register(slowSystem);
+    try {
+      engine.init(document.createElement('div'), state.provider, makePresence());
+      flushFrames(2);
+      const budgets = () =>
+        calls.flatMap((call) => (call.kind === 'render' ? [call.budget] : []));
+      for (const [ms, expected] of [
+        [7, LIVE_FRAME_BUDGET_MS - 7],
+        [20, MIN_RENDER_SLICE_MS],
+      ] as const) {
+        calls.length = 0;
+        systemMs = ms;
+        state.provider.setViewport({ scale: 1 + ms / 100 });
+        state.fire();
+        flushFrames(1);
+        expect(budgets()).toEqual([expected]);
+      }
+      expect(liveRenderBudgetMs(0)).toBe(LIVE_FRAME_BUDGET_MS);
+    } finally {
+      engine.destroy();
+      now.mockRestore();
+    }
   });
 
   it('page-switch handshake: a new graph reference triggers a BULK re-seed', () => {
