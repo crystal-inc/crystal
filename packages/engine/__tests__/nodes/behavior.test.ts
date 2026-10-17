@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BEHAVIOR_KINDS,
+  MAX_BEHAVIOR_CODE_BYTES,
+  MAX_BEHAVIOR_TITLE_LENGTH,
+  createBehaviorEntry,
+  validateBehaviorEntry,
+} from '../../src/nodes';
+
+const ok = {
+  id: 'e1',
+  kind: 'hover',
+  title: 'Scale 1.08, 150 ms',
+  enabled: true,
+  css: '&:hover{scale:1.08}',
+};
+
+describe('behavior entries', () => {
+  it('lists the seven kinds in contract order', () => {
+    expect(BEHAVIOR_KINDS).toEqual([
+      'hover',
+      'press',
+      'scroll',
+      'load',
+      'always',
+      'navigate',
+      'custom',
+    ]);
+  });
+
+  it('accepts a well-formed entry and returns a copy', () => {
+    const out = validateBehaviorEntry(ok);
+    expect(out).toEqual(ok);
+    expect(out).not.toBe(ok);
+  });
+
+  it('accepts navigate and the optional code fields', () => {
+    const input = {
+      ...ok,
+      kind: 'navigate',
+      navigate: { frameId: 'f2' },
+      js: 'x',
+      html: '<b>a</b>',
+    };
+    const out = validateBehaviorEntry(input);
+    expect(out).toEqual(input);
+    expect(out?.navigate).not.toBe(input.navigate);
+  });
+
+  it('accepts code fields exactly at the UTF-8 byte cap', () => {
+    expect(
+      validateBehaviorEntry({ ...ok, js: 'x'.repeat(MAX_BEHAVIOR_CODE_BYTES) }),
+    ).not.toBeNull();
+    expect(
+      validateBehaviorEntry({
+        ...ok,
+        css: 'ł'.repeat(MAX_BEHAVIOR_CODE_BYTES / 2),
+      }),
+    ).not.toBeNull();
+  });
+
+  it('accepts a title at exactly the length cap', () => {
+    expect(
+      validateBehaviorEntry({
+        ...ok,
+        title: 'x'.repeat(MAX_BEHAVIOR_TITLE_LENGTH),
+      }),
+    ).not.toBeNull();
+  });
+
+  it.each([
+    ['non-object', 'x'],
+    ['array', []],
+    ['null', null],
+    ['unknown kind', { ...ok, kind: 'explode' }],
+    ['empty id', { ...ok, id: '' }],
+    ['missing id', { kind: 'hover', title: '', enabled: true }],
+    ['non-boolean enabled', { ...ok, enabled: 'yes' }],
+    ['non-string title', { ...ok, title: 1 }],
+    [
+      'title too long',
+      { ...ok, title: 'x'.repeat(MAX_BEHAVIOR_TITLE_LENGTH + 1) },
+    ],
+    [
+      'js over the byte cap',
+      { ...ok, js: 'x'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1) },
+    ],
+    [
+      'css over the byte cap in UTF-8, under it in code units',
+      { ...ok, css: 'ł'.repeat(MAX_BEHAVIOR_CODE_BYTES / 2 + 1) },
+    ],
+    ['non-string html', { ...ok, html: 3 }],
+    ['navigate without frameId', { ...ok, navigate: {} }],
+    ['navigate with empty frameId', { ...ok, navigate: { frameId: '' } }],
+    ['navigate with extra key', { ...ok, navigate: { frameId: 'f', x: 1 } }],
+    ['navigate as an array', { ...ok, navigate: [] }],
+    ['unknown top-level key', { ...ok, extra: true }],
+  ])('rejects %s', (_label, value) => {
+    expect(validateBehaviorEntry(value)).toBeNull();
+  });
+
+  it('treats an undefined optional field as absent', () => {
+    const out = validateBehaviorEntry({ ...ok, js: undefined });
+    expect(out).toEqual(ok);
+    expect(out && 'js' in out).toBe(false);
+  });
+
+  it('creates an entry with a fresh id, enabled and an empty title by default', () => {
+    const a = createBehaviorEntry({ kind: 'press' });
+    const b = createBehaviorEntry({ kind: 'press' });
+    expect(a).toMatchObject({ kind: 'press', title: '', enabled: true });
+    expect(a.id).not.toBe(b.id);
+    expect(validateBehaviorEntry(a)).toEqual(a);
+    expect(
+      createBehaviorEntry({ kind: 'load', enabled: false, js: 'x' }),
+    ).toMatchObject({ enabled: false, js: 'x' });
+  });
+});
