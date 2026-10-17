@@ -7,6 +7,7 @@ import type {
   FlatChromeRect,
   FlatChromeState,
   FlatCornerHandles,
+  FlatFocusDim,
   FlatLayoutGrid,
   FlatMeasureLine,
   FlatPathVertex,
@@ -127,6 +128,11 @@ export interface ChromeStateInputs {
   remoteSelections?: readonly FlatRemoteSelection[];
   /** Active marquee drag (world corners), or null when not marqueeing. */
   marquee: MarqueeDragWorld | null;
+  /**
+   * Focus mode's clear region (`collectFocusDimChrome`), or null when nothing
+   * is focused. Omitted defaults to null.
+   */
+  focusDim?: FlatFocusDim | null;
   /** Active snap guides (world-space), from the live transform/drag gesture. */
   snapLines: readonly SnapLine[];
   theme: 'light' | 'dark';
@@ -163,6 +169,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
             h: Math.abs(inputs.marquee.currentY - inputs.marquee.startY),
           }
         : null,
+    focusDim: inputs.focusDim ?? null,
     hover: inputs.hover,
     labels,
     cursors: inputs.remoteCursors ? [...inputs.remoteCursors] : [],

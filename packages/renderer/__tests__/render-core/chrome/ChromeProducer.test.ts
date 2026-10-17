@@ -134,6 +134,8 @@ interface ContextOptions {
   /** A complete selection, for the targets `nodeSelection` cannot express. */
   selection?: RendererSceneSelection;
   editingPathId?: string | null;
+  /** The frame Focus mode isolates, as the state provider reports it. */
+  focusFrameId?: string | null;
 }
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
@@ -176,6 +178,7 @@ function makeContext(
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
     getEditingPathId: () => opts.editingPathId ?? null,
     getEditingState: () => ({ nodeId: null }),
+    getFocusFrameId: () => opts.focusFrameId ?? null,
   } as unknown as CanvasStateProvider;
 
   // The fork's plugin set: 'selection' is the SelectionHandler (marquee getter),
@@ -3619,4 +3622,20 @@ describe('ChromeProducer terminal cleanup', () => {
       }
     },
   );
+});
+
+describe('ChromeProducer — focus dim', () => {
+  it('emits focusDim for the focused frame and null when focus is off', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Home', { x: 0, y: 0, width: 300, height: 150 });
+    expect(
+      new ChromeProducer(makeContext({}, { graph, focusFrameId: id })).build(
+        emptyDirty(),
+      ).focusDim,
+    ).toMatchObject({ x: 0, y: 0, w: 300, h: 150, alpha: 0.55 });
+    expect(
+      new ChromeProducer(makeContext({}, { graph })).build(emptyDirty())
+        .focusDim ?? null,
+    ).toBeNull();
+  });
 });

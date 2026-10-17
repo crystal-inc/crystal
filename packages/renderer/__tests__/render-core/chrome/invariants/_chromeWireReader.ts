@@ -28,6 +28,7 @@ import {
   CHROME_CORNER_HANDLE_RECORD_SIZE,
   CHROME_CURSOR_OFFSETS,
   CHROME_CURSOR_RECORD_SIZE,
+  CHROME_FOCUS_DIM_RECORD_SIZE,
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
   CHROME_HEADER_SIZE,
@@ -118,6 +119,9 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
   if ((flags & CHROME_HEADER_FLAGS.HAS_MARQUEE) !== 0) {
     off += CHROME_MARQUEE_RECT_SIZE;
   }
+  if ((flags & CHROME_HEADER_FLAGS.HAS_FOCUS_DIM) !== 0) {
+    off += CHROME_FOCUS_DIM_RECORD_SIZE;
+  }
   off += u16('hoverVertexCount') * CHROME_HOVER_VERTEX_RECORD_SIZE;
   const labelsAt = off;
 
@@ -193,7 +197,10 @@ export function readAutoLayoutMarks(bytes: Uint8Array) {
       view.getUint16(off + CHROME_SNAP_LINE_OFFSETS.contactCount, true) *
         CHROME_SNAP_CONTACT_RECORD_SIZE;
   }
-  off += (u16(8) & 1 ? 16 : 0) + u16(34) * 28;
+  off += u16(8) & CHROME_HEADER_FLAGS.HAS_MARQUEE ? CHROME_MARQUEE_RECT_SIZE : 0;
+  off +=
+    u16(8) & CHROME_HEADER_FLAGS.HAS_FOCUS_DIM ? CHROME_FOCUS_DIM_RECORD_SIZE : 0;
+  off += u16(34) * 28;
   off += u16(4) * 44 + u16(6) * 16 + u16(20) * 40;
   off += u16(22) * 28 + u16(24) * 20 + u16(26) * 24;
   off += u16(28) * 20 + u16(30) * 20 + u16(32) * 16;
