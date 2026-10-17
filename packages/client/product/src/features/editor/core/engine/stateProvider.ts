@@ -634,7 +634,12 @@ export function createStateProvider(
     getFocusFrameId: () => {
       const frameId = useFocusModeStore.getState().frameId;
       if (frameId === null) return null;
-      return getGraph().getNode(frameId) ? frameId : null;
+      // No bound graph (startup, teardown) means nothing to focus, not an error.
+      const graph =
+        binding || (owner && !('state' in owner) && owner.getGraph)
+          ? getGraph()
+          : state.scene.getState().graph;
+      return graph?.getNode(frameId) ? frameId : null;
     },
 
     // Observation — re-run whenever any contributing store mutates.
