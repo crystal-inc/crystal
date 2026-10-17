@@ -1,6 +1,6 @@
 import type { ResponsiveDocument } from './responsiveModel';
 import { RESPONSIVE_HTML_RUNTIME } from './responsiveRuntime.generated';
-import { escapeHtml } from './format';
+import { escapeHtml, scriptJson } from './format';
 
 /** One exported page: its root occurrence, its `<main>` and optional layout model. */
 export interface HtmlPageParts {
@@ -33,14 +33,6 @@ export const BASE_HTML_CSS =
 
 export function documentCsp(scripts: boolean): string {
   return `default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'${scripts ? "; script-src 'unsafe-inline'" : ''}; base-uri 'none'; form-action 'none'`;
-}
-
-/** Script-safe JSON: no `</script>` and no line terminators JavaScript rejects. */
-function scriptJson(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
 }
 
 export function assembleHtmlDocument(parts: HtmlDocumentParts): string {

@@ -24,6 +24,15 @@ export interface HtmlExportWarning {
   readonly detail: string;
 }
 
+/** Interaction entries authored on nodes (`NodeComponents.behavior`). */
+export interface HtmlBehaviorOptions {
+  /** Default true; false emits nothing behavioral. */
+  readonly enabled?: boolean;
+  /** The live twin always carries a behavior style, manifest and runtime. */
+  readonly host: 'twin' | 'standalone';
+  readonly additionalRoots?: readonly string[];
+}
+
 export interface SerializeHtmlOptions {
   /** Snapshot preserves captured geometry; responsive reflows with the native layout solver. */
   readonly layout?: 'snapshot' | 'responsive';
@@ -37,6 +46,8 @@ export interface SerializeHtmlOptions {
   readonly maxBytes?: number;
   /** Visible physical/virtual nodes. Default 100,000. */
   readonly maxNodes?: number;
+  /** Absent behaves as `{ host: 'standalone' }`. */
+  readonly behavior?: HtmlBehaviorOptions;
 }
 
 export type HtmlSerializationResult =
