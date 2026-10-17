@@ -44,3 +44,28 @@ export function workspaceDbName(
     ? `designer-workspace-${workspaceId}`
     : `designer-acquisition-${JSON.stringify([workspaceId, cacheKey])}`;
 }
+
+const ACQUISITION_DB_PREFIX = 'designer-acquisition-';
+
+/**
+ * The workspace and cache key an acquired (server-backed) document's database was named for, or
+ * `null` for any other database. The inverse of `workspaceDbName(workspaceId, cacheKey)`.
+ */
+export function parseAcquisitionDbName(
+  name: string,
+): { readonly workspaceId: string; readonly cacheKey: string } | null {
+  if (!name.startsWith(ACQUISITION_DB_PREFIX)) return null;
+  try {
+    const parsed: unknown = JSON.parse(name.slice(ACQUISITION_DB_PREFIX.length));
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === 'string' &&
+      typeof parsed[1] === 'string'
+    )
+      return { workspaceId: parsed[0], cacheKey: parsed[1] };
+  } catch {
+    // Not a name this module wrote.
+  }
+  return null;
+}

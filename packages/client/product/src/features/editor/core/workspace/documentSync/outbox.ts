@@ -247,6 +247,24 @@ export class DocumentSyncOutbox {
     });
   }
 
+  /**
+   * Whether any account has anything pending for the workspace: a seed or an update, under any
+   * origin. Reads schedule metadata only. A cached copy of the document is never discarded while
+   * this holds — whatever recovery those bytes need, it should find the copy where it was.
+   */
+  hasPendingForWorkspace(workspaceId: string): Promise<boolean> {
+    return this.transaction('readonly', (store, done) => {
+      const request = store.transaction.objectStore('schedule').openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) done(false);
+        else if ((cursor.value as { workspaceId?: string }).workspaceId === workspaceId)
+          done(true);
+        else cursor.continue();
+      };
+    });
+  }
+
   /** Scan only index keys: recovery must not load large pending byte blobs. */
   hasUpdate(accountId: string, workspaceId: string): Promise<boolean> {
     const prefix =
