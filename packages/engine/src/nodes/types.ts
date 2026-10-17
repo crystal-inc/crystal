@@ -12,6 +12,7 @@ import type { ExportResourceLimits } from '../export/ExportPlan';
 import type { ColorModifier } from '../tokens/types';
 import type { CornerValue } from '@repo/shared';
 import type { RadialShapeComponent } from './radialShape';
+import type { BehaviorComponent } from './behavior';
 import type {
   ComponentLayerId,
   InstanceOverridesComponent,
@@ -444,6 +445,9 @@ export interface NodeComponents {
 
   // ── Export ────────────────────────────
   exportSettings?: ExportSettingsComponent;
+
+  // ── Behavior ──────────────────────────
+  behavior?: BehaviorComponent;
 
   // ── Component system ──────────────────
   componentSet?: ComponentSetComponent;

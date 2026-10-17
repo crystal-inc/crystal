@@ -18,6 +18,10 @@ import {
   RADIAL_MAX_INNER_RATIO,
   RADIAL_MIN_INNER_RATIO,
 } from '../nodes/radialShape';
+import {
+  MAX_BEHAVIOR_ENTRIES_PER_NODE,
+  validateBehaviorEntry,
+} from '../nodes/behavior';
 import { BLEND_MODES, EFFECT_TYPES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
@@ -254,6 +258,7 @@ const COMPONENT_FIELD_KEYS: Record<
   image: new Set(['src', 'fit', 'adjustments', 'cropTransform', 'tileScale']),
   path: new Set(['subPaths', 'fillRule']),
   exportSettings: new Set(['settings']),
+  behavior: new Set(['entries']),
   componentSet: new Set(['defaultVariantId', 'variantAxes']),
   componentVariant: new Set(['coordinates']),
   componentLayer: new Set(['id']),
@@ -596,6 +601,49 @@ function validateEffect(value: unknown, label: string): void {
   if (value.spread !== undefined) assertNumber(value.spread, `${label}.spread`);
   if (value.blendMode !== undefined)
     assertEnum(value.blendMode, BLEND_MODES, `${label}.blendMode`);
+}
+
+/**
+ * The `behavior` component's payload at the native snapshot boundary. This
+ * boundary owns the per-node entry cap and entry-id uniqueness (the Yjs row
+ * helpers deliberately do not). An entry is accepted only when
+ * `validateBehaviorEntry` would return it unchanged: anything it would drop or
+ * normalize (an unknown key, an explicitly `undefined` field) is rejected.
+ * `navigate.frameId` is deliberately not a referenced node id — a dangling
+ * target is allowed and reported by the panel.
+ */
+export function validateBehaviorPayload(
+  value: Record<string, unknown>,
+  label: string,
+): void {
+  const entries = value.entries;
+  assertArray(entries, `${label}.entries`);
+  if (entries.length > MAX_BEHAVIOR_ENTRIES_PER_NODE) {
+    throw new Error(
+      `${label}.entries has too many entries (${entries.length} > ${MAX_BEHAVIOR_ENTRIES_PER_NODE})`,
+    );
+  }
+  const seen = new Set<string>();
+  entries.forEach((raw, index) => {
+    const entryLabel = `${label}.entries[${index}]`;
+    const entry = validateBehaviorEntry(raw);
+    if (entry === null || !isUnnormalizedBehaviorEntry(raw, entry)) {
+      throw new Error(`${entryLabel} is not a valid behavior entry`);
+    }
+    if (seen.has(entry.id)) {
+      throw new Error(`${label}.entries has duplicate id "${entry.id}"`);
+    }
+    seen.add(entry.id);
+  });
+}
+
+/** True when the validated entry kept every own key of the raw value. */
+function isUnnormalizedBehaviorEntry(raw: unknown, entry: object): boolean {
+  try {
+    return Object.keys(raw as object).length === Object.keys(entry).length;
+  } catch {
+    return false;
+  }
 }
 
 function validateComponentPayload(
@@ -1074,6 +1122,9 @@ function validateComponentPayload(
           }
         }
       });
+      return;
+    case 'behavior':
+      validateBehaviorPayload(value, label);
       return;
     case 'componentSet': {
       assertNonEmptyString(value.defaultVariantId, `${label}.defaultVariantId`);
