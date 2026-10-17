@@ -128,7 +128,7 @@ fn update_lod_flags(state: &mut RenderState) {
         if tile_on_screen(tile, bf, &vp) {
             // `tile` is BAKE-space (keyed off `bake_factors`) — convert to canonical
             // space before dirtying (see `mark_bake_tile_dirty`).
-            mark_bake_tile_dirty(&mut state.grid, tile, bf); // re-bake in place; keep the texture
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bf); // re-bake in place; keep the texture
         } else {
             drop_tile(state, tile);
         }
@@ -145,7 +145,7 @@ fn update_lod_flags(state: &mut RenderState) {
 pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
     if let Some(job) = state.inflight_metatile.take() {
         for tile in job.batch().tiles() {
-            mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, job.bake_factor());
         }
     }
 }
@@ -477,7 +477,7 @@ impl RenderState {
             let bake_factor = bake_vp.factor();
             for tile in visible.tiles() {
                 if state.textures.contains(tile) {
-                    mark_bake_tile_dirty(&mut state.grid, tile, bake_factor);
+                    mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
                 }
             }
         }
@@ -551,6 +551,14 @@ impl RenderState {
                 // computed every frame ABOVE — not here — so a carried `Partial`
                 // continuation, which skips this rebuild branch, still reports the true
                 // blank window.
+                // In-place re-bakes marked at this factor. One marked at an
+                // older factor is a stale-factor tile now, scheduled above when
+                // in range and dropped otherwise.
+                for (tile, factor) in state.rebake_tiles.drain() {
+                    if (factor - current_bake_factor).abs() <= 1e-3 {
+                        dirty.insert(tile);
+                    }
+                }
                 for tile in visible.tiles() {
                     if !state.textures.contains(tile) || is_stale_factor(tile) {
                         dirty.insert(tile);
