@@ -1,1 +1,5 @@
-export { inspectRawWorkspaceUpdateProtection } from './rawWorkspaceUpdateProtection';
+export {
+  inspectLocalWorkspaceTransaction,
+  inspectRawWorkspaceUpdateProtection,
+  type RawWorkspaceUpdateProtectionResultV1,
+} from './rawWorkspaceUpdateProtection';
