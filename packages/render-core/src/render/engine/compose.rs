@@ -1234,64 +1234,82 @@ fn blit_visible(
     } = &mut *state;
     let canvas = screen.canvas();
 
-    // RETAIN UNDER-LAYER (coverage-aware retain). Draw the PREVIOUS generation's tile
-    // snapshots (taken at the settle bump) UNDER the fresh tiles, stretched to the
-    // current viewport by the SAME projection. The fresh current-factor tiles
-    // over-paint them where baked; they only show through the gap the >48-cap re-bake
-    // hasn't filled yet, so the periphery is never blank during a settle — it just
-    // sharpens. EMPTY at rest, so a static (golden) frame skips this entirely. The
-    // per-frame coverage-drain (frame.rs) drops each once a current-factor tile covers
-    // its region.
-    for (tile, rt) in retained_prev.iter() {
-        // ZOOM-END DOUBLE-COMPOSITE GUARD (backlog 17 — the one-frame "shadow got
-        // stronger" flash when a zoom stops). The retained entry is a snapshot OF
-        // the live tile taken at the settle bump; until that tile re-bakes at the
-        // new factor the live pool still holds the SAME pixels and the staged loop
-        // below draws them at the SAME projection — drawing the retained copy too
-        // composites every SEMI-TRANSPARENT pixel (shadow tails, blur halos, AA
-        // edges) twice. Skip while the identical live copy exists; once the live
-        // tile re-bakes (factor flips to current), the retained copy becomes the
-        // only old-content source for the uncovered periphery and draws again.
-        if textures.contains(*tile)
-            && bake_factors
-                .get(tile)
-                .is_some_and(|&bf| (bf - rt.factor).abs() <= 1e-3)
-        {
-            continue;
-        }
-        let dest = translated(tile_device_rect(*tile, rt.factor, &vp));
-        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h
-        {
-            continue;
-        }
-        // SHARPENING-FRONTIER GUARD (same flash, second half): while the drain is
-        // in flight a retained tile is only PARTIALLY covered by fresh
-        // current-factor tiles — its covered part would composite under the fresh
-        // content (old shadow + new shadow = double darkening along the moving
-        // frontier). Clip the covered sub-rects OUT of the retained draw: each
-        // screen region then shows exactly ONE source (fresh where baked, retained
-        // where not — the cc coverage-iterator rule, applied at draw time).
-        canvas.save();
-        let world = crate::tiles::grid::tile_baked_world_rect(*tile, rt.factor);
-        let current_bake_factor = bake_scale * vp.dpr;
-        for t in crate::tiles::grid::world_to_tiles(&world, bake_scale, vp.dpr).tiles() {
-            let covered = textures.contains(t)
+    // RETAIN UNDER-LAYER (coverage-aware retain). Draw the PREVIOUS generations'
+    // tile snapshots (taken at each settle bump), oldest first, UNDER the fresh
+    // tiles, stretched to the current viewport by the SAME projection. The fresh
+    // current-factor tiles over-paint them where baked; they only show through the
+    // gap the re-bake hasn't filled yet, so the periphery is never blank during a
+    // settle — it just sharpens. EMPTY at rest, so a static (golden) frame skips
+    // this entirely. The per-frame coverage-drain (frame.rs) drops each once
+    // something newer covers its region.
+    let generations = retained_prev.generations();
+    for (index, generation) in generations.iter().enumerate() {
+        let factor = generation.factor;
+        let newer = &generations[index + 1..];
+        for (tile, image) in &generation.tiles {
+            // ZOOM-END DOUBLE-COMPOSITE GUARD (backlog 17 — the one-frame "shadow
+            // got stronger" flash when a zoom stops). The newest retained entry is
+            // a snapshot OF the live tile taken at the settle bump; until that tile
+            // re-bakes at the new factor the live pool still holds the SAME pixels
+            // and the staged loop below draws them at the SAME projection —
+            // drawing the retained copy too composites every SEMI-TRANSPARENT
+            // pixel (shadow tails, blur halos, AA edges) twice. Skip while the
+            // identical live copy exists; once the live tile re-bakes (factor
+            // flips to current), the retained copy becomes the only old-content
+            // source for the uncovered periphery and draws again.
+            if textures.contains(*tile)
                 && bake_factors
-                    .get(&t)
-                    .is_some_and(|&bf| (bf - current_bake_factor).abs() <= 1e-3);
-            if covered {
-                let cover_dest = translated(tile_device_rect(t, current_bake_factor, &vp));
-                canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
+                    .get(tile)
+                    .is_some_and(|&bf| (bf - factor).abs() <= 1e-3)
+            {
+                continue;
             }
+            let dest = translated(tile_device_rect(*tile, factor, &vp));
+            if dest.right <= 0.0
+                || dest.bottom <= 0.0
+                || dest.left >= screen_w
+                || dest.top >= screen_h
+            {
+                continue;
+            }
+            // SHARPENING-FRONTIER GUARD (same flash, second half): while the
+            // drain is in flight a retained tile is only PARTIALLY covered by
+            // something newer — fresh current-factor tiles or a newer retained
+            // generation. Its covered part would composite under that content
+            // (old shadow + new shadow = double darkening along the moving
+            // frontier). Clip the covered sub-rects OUT of the retained draw: each
+            // screen region then shows exactly ONE source (the newest that has it —
+            // the cc coverage-iterator rule, applied at draw time).
+            canvas.save();
+            let world = crate::tiles::grid::tile_baked_world_rect(*tile, factor);
+            let current_bake_factor = bake_scale * vp.dpr;
+            for t in crate::tiles::grid::world_to_tiles(&world, bake_scale, vp.dpr).tiles() {
+                let covered = textures.contains(t)
+                    && bake_factors
+                        .get(&t)
+                        .is_some_and(|&bf| (bf - current_bake_factor).abs() <= 1e-3);
+                if covered {
+                    let cover_dest = translated(tile_device_rect(t, current_bake_factor, &vp));
+                    canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
+                }
+            }
+            for later in newer {
+                for t in crate::tiles::grid::world_to_tiles(&world, later.factor, 1.0).tiles() {
+                    if later.tiles.contains_key(&t) {
+                        let cover_dest = translated(tile_device_rect(t, later.factor, &vp));
+                        canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
+                    }
+                }
+            }
+            canvas.draw_image_rect_with_sampling_options(
+                image,
+                None,
+                dest,
+                sampling,
+                &Paint::default(),
+            );
+            canvas.restore();
         }
-        canvas.draw_image_rect_with_sampling_options(
-            &rt.image,
-            None,
-            dest,
-            sampling,
-            &Paint::default(),
-        );
-        canvas.restore();
     }
 
     for (tile, bf) in staged {
