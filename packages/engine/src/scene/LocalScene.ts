@@ -664,6 +664,39 @@ export class LocalScene implements LocalSceneView {
       : real;
   }
 
+  /**
+   * The committed node with only derived-background overrides applied: where
+   * the document's geometry settles, without any gesture, preview or remote
+   * edit layered on top. The committed node itself when nothing derived it.
+   */
+  getSettledNode(id: NodeId): BaseNode | undefined {
+    const real = this.mainScene.getNode(id);
+    if (!real) return undefined;
+    let components: LocalSceneComponentPatch = real.components;
+    let changed = false;
+    for (const [owner, state] of this.owners) {
+      if (this.ownerRoles.get(owner) !== 'derived-background') continue;
+      const patch = state.overrides.get(id);
+      if (!patch) continue;
+      components = mergeComponentPatches(components, patch);
+      changed = true;
+    }
+    return changed
+      ? { ...real, components: components as BaseNode['components'] }
+      : real;
+  }
+
+  /** Whether any derived-background owner currently holds an override. */
+  hasDerivedBackground(): boolean {
+    for (const [owner, state] of this.owners)
+      if (
+        this.ownerRoles.get(owner) === 'derived-background' &&
+        state.overrides.size > 0
+      )
+        return true;
+    return false;
+  }
+
   getNode(id: NodeId): BaseNode | undefined {
     return this.effectiveGhost(id);
   }
@@ -691,9 +724,9 @@ export class LocalScene implements LocalSceneView {
     return false;
   }
 
-  reparentedIds(): IterableIterator<NodeId> {
+  reparentedIds(options?: LocalSceneReadOptions): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.statesExcluding()) {
+    for (const state of this.statesExcluding(undefined, options?.normalOnly)) {
       for (const id of state.reparents.keys()) ids.add(id);
     }
     return ids.values();
@@ -706,9 +739,9 @@ export class LocalScene implements LocalSceneView {
     return false;
   }
 
-  overriddenIds(): IterableIterator<NodeId> {
+  overriddenIds(options?: LocalSceneReadOptions): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.statesExcluding()) {
+    for (const state of this.statesExcluding(undefined, options?.normalOnly)) {
       for (const id of state.overrides.keys()) ids.add(id);
     }
     return ids.values();

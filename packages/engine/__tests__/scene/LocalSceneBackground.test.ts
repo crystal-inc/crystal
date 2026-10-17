@@ -212,4 +212,33 @@ describe('LocalScene background ownership', () => {
     owner.replaceOverride(node.id, {});
     expect(owner.isEmpty()).toBe(true);
   });
+  it('settles a node with background geometry alone, and names normal previews apart', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    const other = createTestNode('rect');
+    graph.addNode(node);
+    graph.addNode(other);
+    const scene = new LocalScene(graph);
+    expect(scene.getSettledNode(node.id)).toBe(graph.getNode(node.id));
+    scene
+      .forOwner('geometry', { role: 'derived-background' })
+      .overrideNode(node.id, { transform: { height: 444 } });
+    scene
+      .forOwner('drag')
+      .overrideNode(node.id, { transform: { width: 222 } });
+    scene.forOwner('drag').reparent(other.id, node.id);
+    // The settled node is the committed one with only derived geometry: a
+    // gesture or remote preview is not where the document has settled.
+    expect(scene.getSettledNode(node.id)?.components.transform).toMatchObject({
+      width: node.components.transform.width,
+      height: 444,
+    });
+    expect(scene.getSettledNode(other.id)).toBe(graph.getNode(other.id));
+    expect([...scene.overriddenIds({ normalOnly: true })]).toEqual([node.id]);
+    expect([...scene.reparentedIds({ normalOnly: true })]).toEqual([other.id]);
+    scene.releaseOwner('drag');
+    expect([...scene.overriddenIds({ normalOnly: true })]).toEqual([]);
+    expect([...scene.overriddenIds()]).toEqual([node.id]);
+    expect(scene.hasDerivedBackground()).toBe(true);
+  });
 });
