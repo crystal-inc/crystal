@@ -387,6 +387,36 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     );
   });
 
+  it('opens the first socket on the access just read and re-reads it to reconnect', async () => {
+    const doc = await openDoc();
+    const sockets: FakeSocket[] = [];
+    const refreshAccess = vi.fn(async () => undefined);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://server',
+      webSocketProtocols: ['proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      refreshAccess,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    expect(sockets).toHaveLength(1);
+    expect(refreshAccess).not.toHaveBeenCalled();
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+
+    const reconnected = client.retryConnection().catch(() => undefined);
+    expect(refreshAccess).toHaveBeenCalledWith('reconnect');
+    await client.dispose();
+    await reconnected;
+  });
+
   it('accepts a bootstrap that carries no snapshot digest', async () => {
     // An accepted frame carries the missing diff, not a snapshot to verify;
     // servers no longer encode and hash the whole document to fill the field.
