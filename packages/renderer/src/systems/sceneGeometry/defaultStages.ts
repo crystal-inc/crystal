@@ -27,7 +27,7 @@ import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
   createGeometryDepthReader,
   geometryValueEqual,
-  orderedGeometryIds,
+  orderedAffectedIds,
   patchedGeometryRead,
 } from './readPlan';
 import { projectAutoFitContainer } from '../../rendering/helpers/autoFit';
@@ -145,7 +145,6 @@ const textIntrinsicStage: GeometryStage = {
       read,
       affectedIds,
       activeTextCreationProperties,
-      environment,
       textLayoutMetrics,
     } = context;
     const plan = new Map<string, NodeComponentOverride>();
@@ -157,12 +156,7 @@ const textIntrinsicStage: GeometryStage = {
         }
       return plan;
     }
-    for (const id of orderedGeometryIds(
-      read,
-      affectedIds,
-      'bottom-up',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of orderedAffectedIds(context, 'bottom-up')) {
       const node = read.getNode(id);
       if (
         !node ||
@@ -483,16 +477,11 @@ export function projectAutoLayout(
 const autoLayoutStage: GeometryStage = {
   name: 'auto-layout',
   project(context) {
-    const { read, affectedIds, environment, activeTextCreationProperties } =
+    const { read, environment, activeTextCreationProperties } =
       context;
     return projectAutoLayout(
       read,
-      orderedGeometryIds(
-        read,
-        affectedIds,
-        'bottom-up',
-        environment?.compareCodeUnits,
-      ),
+      orderedAffectedIds(context, 'bottom-up'),
       environment,
       context.textLayoutMetrics,
       activeTextCreationProperties,
@@ -507,14 +496,9 @@ const autoLayoutStage: GeometryStage = {
 const groupResizeStage: GeometryStage = {
   name: 'group-resize',
   project(context) {
-    const { baseRead, read, affectedIds, environment } = context;
+    const { baseRead, read } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
-      read,
-      affectedIds,
-      'top-down',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of orderedAffectedIds(context, 'top-down')) {
       const group = read.getNode(id);
       const baseGroup = baseRead.getNode(id);
       if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
@@ -580,15 +564,10 @@ const groupResizeStage: GeometryStage = {
 const constraintsStage: GeometryStage = {
   name: 'constraints',
   project(context) {
-    const { baseRead, read, affectedIds, previousContainerSizes, environment } =
+    const { baseRead, read, previousContainerSizes } =
       context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
-      read,
-      affectedIds,
-      'top-down',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of orderedAffectedIds(context, 'top-down')) {
       const frame = read.getNode(id);
       if (!frame || !getParentingConfig(frame).acceptsChildren) continue;
       if (!getParentingConfig(frame).constrainsChildren) continue;
@@ -684,14 +663,9 @@ const constraintsStage: GeometryStage = {
 const autoFitStage: GeometryStage = {
   name: 'auto-fit',
   project(context) {
-    const { read, affectedIds, environment } = context;
+    const { read } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
-      read,
-      affectedIds,
-      'bottom-up',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of orderedAffectedIds(context, 'bottom-up')) {
       const node = read.getNode(id);
       if (!node) continue;
       const childIds = read.getChildIds(id);
