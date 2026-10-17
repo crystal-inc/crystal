@@ -351,7 +351,11 @@ layer for private derived geometry. Registration survives empty-state pruning
 until the capability is released; omitted options preserve its role and an
 explicit conflicting role rejects. Normal owners retain first state-creating
 write order. Excluding reads support `{ normalOnly: true }` so remote preview
-conflict detection ignores background derivation. `replaceOverride(id, patch)`
+conflict detection ignores background derivation. `overriddenIds` / `reparentedIds` take the
+same option. `getSettledNode(id)` is the committed node with only
+derived-background overrides applied — where derived geometry settles it,
+without any preview — and is what the renderer's spatial index measures, so
+pointing searches derived geometry through the index rather than linearly. `replaceOverride(id, patch)`
 replaces one owner's complete sparse patch, removes it when empty, and avoids
 notifications for equal patches; canonical catch-up can retain only unresolved
 fields without clearing and reapplying the owner.
