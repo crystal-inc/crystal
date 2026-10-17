@@ -21,9 +21,15 @@ function affine(geometry: FlexGeometry): Affine2D {
   return transformAffine({ ...geometry, rotation: geometry.rotation ?? 0 });
 }
 
-/** Explicit browser entry. Importing or serializing this module has no DOM effects. */
-export function installResponsiveHtmlPreview(model: ResponsiveDocument): void {
-  const main = document.querySelector('main');
+/**
+ * Explicit browser entry. Importing or serializing this module has no DOM
+ * effects. Lays out `main` (default: the document's first `<main>`) — one
+ * exported page — against its own model.
+ */
+export function installResponsiveHtmlPreview(
+  model: ResponsiveDocument,
+  main: HTMLElement | null = document.querySelector('main'),
+): void {
   if (!main) return;
   if (model.roots.length !== 1) {
     main.style.width = `${model.width}px`;

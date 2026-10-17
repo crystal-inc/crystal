@@ -85,13 +85,24 @@ describe('bootCrystalDocument', () => {
     const host = recordingHost();
     const first = bootCrystalDocument({ window: win, document, host });
     const patched = win.setTimeout;
+    const otherHost = recordingHost();
     const second = bootCrystalDocument({
       window: win,
       document,
-      host: recordingHost(),
+      host: otherHost,
     });
     dispose = () => first.dispose();
     expect(second).toBe(first);
+    // A different host is refused, loudly, rather than silently dropped.
+    expect(otherHost.diagnostics).toEqual([
+      expect.objectContaining({ entryId: '', nodeId: '' }),
+    ]);
+    expect(otherHost.diagnostics[0]!.message).toContain('another host');
+    expect(otherHost.readies).toBe(0);
+    // The same host, or none (the bundle evaluated twice), is answered silently.
+    expect(bootCrystalDocument({ window: win, document, host })).toBe(first);
+    expect(bootCrystalDocument({ window: win, document })).toBe(first);
+    expect(host.diagnostics).toEqual([]);
     expect(win.__log).toEqual(['run']);
     expect(win.setTimeout).toBe(patched);
     first.dispose();
@@ -102,5 +113,84 @@ describe('bootCrystalDocument', () => {
     dispose = () => third.dispose();
     expect(third).not.toBe(first);
     expect(win.__log).toEqual(['run', 'run']);
+  });
+
+  it('takes its host from the manifest: a standalone document navigates between its pages', () => {
+    const graph = createStandaloneSceneGraph();
+    const A = createNode('frame');
+    const B = createNode('frame');
+    graph.addNode(A);
+    graph.addNode(B);
+    const go = (frameId: string) =>
+      createNode('rect', {
+        behavior: {
+          entries: [
+            createBehaviorEntry({
+              kind: 'navigate',
+              navigate: { frameId },
+              js: `el.addEventListener('click', () => crystal.navigate(${JSON.stringify(frameId)}))`,
+            }),
+          ],
+        },
+      });
+    const toB = go(B.id);
+    const toA = go(A.id);
+    graph.addNode(toB, A.id);
+    graph.addNode(toA, B.id);
+    const result = serializeNodesToHtml(graph, [A.id], {
+      behavior: { host: 'standalone', additionalRoots: [B.id] },
+    });
+    if (!result.ok) throw new Error(result.error.kind);
+    loadDocument(result.html);
+    const scrollTo = win.scrollTo;
+    win.scrollTo = () => {};
+    try {
+      const booted = bootCrystalDocument({ window: win, document });
+      dispose = () => booted.dispose();
+      const pageOf = (id: string) =>
+        document.querySelector<HTMLElement>(`main[data-crystal-root="${id}"]`)!;
+      expect([pageOf(A.id).hidden, pageOf(B.id).hidden]).toEqual([false, true]);
+      document
+        .querySelector<HTMLElement>(
+          `[data-crystal-id="${toB.id}"] > .crystal-body`,
+        )!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect([pageOf(A.id).hidden, pageOf(B.id).hidden]).toEqual([true, false]);
+      win.crystal!.back();
+      expect([pageOf(A.id).hidden, pageOf(B.id).hidden]).toEqual([false, true]);
+    } finally {
+      win.scrollTo = scrollTo;
+    }
+  });
+
+  it('takes its host from the manifest: a twin document posts to its parent', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('frame', {
+      behavior: {
+        entries: [
+          createBehaviorEntry({ kind: 'load', js: 'crystal.navigate("next")' }),
+        ],
+      },
+    });
+    graph.addNode(root);
+    const result = serializeNodesToHtml(graph, [root.id], {
+      behavior: { host: 'twin' },
+    });
+    if (!result.ok) throw new Error(result.error.kind);
+    loadDocument(result.html);
+    const posted: unknown[] = [];
+    const postMessage = win.parent.postMessage;
+    win.parent.postMessage = ((message: unknown) =>
+      posted.push(message)) as typeof postMessage;
+    try {
+      const booted = bootCrystalDocument({ window: win, document });
+      dispose = () => booted.dispose();
+      expect(posted).toEqual([
+        expect.objectContaining({ type: 'crystal:navigate', frameId: 'next' }),
+        { type: 'crystal:ready' },
+      ]);
+    } finally {
+      win.parent.postMessage = postMessage;
+    }
   });
 });

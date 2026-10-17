@@ -3,8 +3,12 @@ import { installResponsiveHtmlPreview } from '../responsiveRuntime';
 import type { ResponsiveDocument } from '../responsiveModel';
 import type { TwinBehaviorEntry } from '../twin/types';
 import { createBehaviorRuntime, type BehaviorRuntime } from './behaviorRuntime';
+import {
+  createStandaloneHostAdapter,
+  createTwinHostAdapter,
+  type StandalonePage,
+} from './hostAdapters';
 import { errorMessage, type BehaviorHostAdapter } from './types';
-
 export interface CrystalDocumentRuntime {
   readonly behavior: BehaviorRuntime | null;
   dispose(): void;
@@ -57,6 +61,47 @@ function manifestEntries(value: unknown): TwinBehaviorEntry[] | null {
   return entries;
 }
 
+/** The host a manifest names, or null when it names none. */
+function manifestHost(value: unknown): 'twin' | 'standalone' | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const host: unknown = (value as { host?: unknown }).host;
+  return host === 'twin' || host === 'standalone' ? host : null;
+}
+
+/** Every `<main data-crystal-root>` page with its layout model, in document order. */
+function readPages(doc: Document): StandalonePage[] {
+  const scripts = [
+    ...doc.querySelectorAll<HTMLElement>('script[data-crystal-layout-root]'),
+  ];
+  return [...doc.querySelectorAll<HTMLElement>('main[data-crystal-root]')].map(
+    (main, index) => {
+      const rootKey = main.getAttribute('data-crystal-root') ?? '';
+      const layout =
+        index === 0
+          ? doc.getElementById('crystal-layout')
+          : (scripts.find(
+              (script) =>
+                script.getAttribute('data-crystal-layout-root') === rootKey,
+            ) ?? null);
+      const model = parseJson(layout);
+      return {
+        rootKey,
+        main,
+        model:
+          typeof model === 'object' && model !== null
+            ? (model as ResponsiveDocument)
+            : null,
+      };
+    },
+  );
+}
+
+/** What a window keeps of its booted runtime. */
+interface BootedDocument {
+  readonly runtime: CrystalDocumentRuntime;
+  readonly host: BehaviorHostAdapter;
+}
+
 /**
  * Where a window keeps its booted runtime. A registered symbol, so a second
  * copy of the runtime bundle in the same window (a separately evaluated
@@ -65,13 +110,19 @@ function manifestEntries(value: unknown): TwinBehaviorEntry[] | null {
 const BOOTED = Symbol.for('crystal.document-runtime');
 
 /**
- * The single entry of the exported document's runtime script: lays out the
- * responsive model when there is one and runs the behavior manifest when there
- * is one. Either may be absent — a standalone export with JS has no model.
+ * The single entry of the exported document's runtime script: picks the host
+ * the behavior manifest names (`env.host` overrides it), lays out the visible
+ * page's responsive model when there is one and runs the behavior manifest
+ * when there is one. Either may be absent — a standalone export with JS has
+ * no model, a snapshot export has no manifest.
  *
  * Idempotent per window: booting a window that already runs a document
- * runtime returns that runtime unchanged (its host included) instead of
- * stacking a second set of global patches and running every entry twice.
+ * runtime returns that runtime instead of stacking a second set of global
+ * patches and running every entry twice. A second boot that names a
+ * DIFFERENT host is refused — that host receives a diagnostic and the running
+ * runtime keeps its own; dispose the running runtime to boot with another.
+ * Without `env.host` a second boot reads the same manifest, so it would pick
+ * the same host and is answered silently.
  */
 export function bootCrystalDocument(env: {
   readonly window: Window;
@@ -79,29 +130,40 @@ export function bootCrystalDocument(env: {
   readonly host?: BehaviorHostAdapter;
 }): CrystalDocumentRuntime {
   const { window: win, document: doc } = env;
-  const booted = win as unknown as {
-    [BOOTED]?: CrystalDocumentRuntime;
-  };
+  const booted = win as unknown as { [BOOTED]?: BootedDocument };
   const existing = booted[BOOTED];
-  if (existing) return existing;
-  const host = env.host ?? createConsoleHost();
-  const layout = doc.getElementById('crystal-layout');
-  if (layout) {
-    const model = parseJson(layout);
-    if (model !== undefined)
-      try {
-        installResponsiveHtmlPreview(model as ResponsiveDocument);
-      } catch (error) {
-        host.report({
-          entryId: '',
-          nodeId: '',
-          message: `layout failed: ${errorMessage(error)}`,
-        });
-      }
+  if (existing) {
+    if (env.host && env.host !== existing.host)
+      env.host.report({
+        entryId: '',
+        nodeId: '',
+        message:
+          'a document runtime already runs in this window with another host; dispose it before booting with a new one',
+      });
+    return existing.runtime;
   }
-  const entries = manifestEntries(
-    parseJson(doc.getElementById(BEHAVIOR_MANIFEST_ELEMENT_ID)),
-  );
+  const manifest = parseJson(doc.getElementById(BEHAVIOR_MANIFEST_ELEMENT_ID));
+  const entries = manifestEntries(manifest);
+  const pages = readPages(doc);
+  const named = entries ? manifestHost(manifest) : null;
+  const host =
+    env.host ??
+    (named === 'twin'
+      ? createTwinHostAdapter(win)
+      : named === 'standalone'
+        ? createStandaloneHostAdapter(win, pages)
+        : createConsoleHost());
+  const visible = pages.find((page) => !page.main.hidden) ?? pages[0];
+  if (visible?.model)
+    try {
+      installResponsiveHtmlPreview(visible.model, visible.main);
+    } catch (error) {
+      host.report({
+        entryId: '',
+        nodeId: '',
+        message: `layout failed: ${errorMessage(error)}`,
+      });
+    }
   let behavior: BehaviorRuntime | null = null;
   const slots = win as unknown as { crystal?: unknown };
   if (entries) {
@@ -120,9 +182,9 @@ export function bootCrystalDocument(env: {
       behavior?.dispose();
       if (behavior) delete slots.crystal;
       host.dispose();
-      if (booted[BOOTED] === runtime) delete booted[BOOTED];
+      if (booted[BOOTED]?.runtime === runtime) delete booted[BOOTED];
     },
   };
-  booted[BOOTED] = runtime;
+  booted[BOOTED] = { runtime, host };
   return runtime;
 }

@@ -15,3 +15,10 @@ export type {
   TwinPatch,
   TwinSerializationResult,
 } from './twin/types';
+export {
+  parseTwinToHostMessage,
+  TWIN_MESSAGE_LIMITS,
+  type TwinKeyInput,
+  type TwinToHostMessage,
+  type TwinWheelInput,
+} from './twin/bridgeMessages';
