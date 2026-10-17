@@ -207,3 +207,53 @@ describe('behavior keyed rows — empty list', () => {
     expect(detached.size).toBe(0);
   });
 });
+
+describe('behavior keyed rows — hostile stored state', () => {
+  it.each(['!!!', '', 'zzzz', 'a'])(
+    're-keys a peer order key %j that is not a valid fractional index',
+    (bad) => {
+      const doc = new Y.Doc();
+      const yNode = attachedNode(doc);
+      writeBehaviorRows(yNode, [a]);
+      yNode.set(behaviorOrderKey('a'), bad);
+      writeBehaviorRows(yNode, [a, c]);
+      expect(readBehaviorRows(yNode).map((e) => e.id)).toEqual(['a', 'c']);
+      expect(yNode.get(behaviorOrderKey('a'))).not.toBe(bad);
+      expect(typeof yNode.get(behaviorOrderKey('c'))).toBe('string');
+      writeBehaviorRows(yNode, [a, c, d]);
+      expect(readBehaviorRows(yNode).map((e) => e.id)).toEqual(['a', 'c', 'd']);
+    },
+  );
+
+  it('refuses an id that cannot be URI-encoded before writing anything', () => {
+    const doc = new Y.Doc();
+    const yNode = attachedNode(doc);
+    writeBehaviorRows(yNode, [a, b]);
+    const before = new Map(yNode.entries());
+    expect(() => writeBehaviorRows(yNode, [{ ...a, id: '\uD800' }])).toThrow(/behavior: invalid entry id/);
+    expect(new Map(yNode.entries())).toEqual(before);
+    expect(readBehaviorRows(yNode)).toEqual([a, b]);
+
+    const detached = new Y.Map<unknown>();
+    expect(() => writeInitialBehaviorRows(detached, [b, { ...a, id: '\uD800' }])).toThrow(
+      /behavior: invalid entry id/,
+    );
+    doc.getMap('nodes').set('m', detached);
+    expect(detached.size).toBe(0);
+  });
+
+  it('ignores non-canonically encoded keys and removes them on write', () => {
+    const doc = new Y.Doc();
+    const yNode = attachedNode(doc);
+    writeBehaviorRows(yNode, [a]);
+    yNode.set('behavior:row:%61', { kind: 'press', title: 'dup', enabled: true });
+    yNode.set('behavior:order:%61', 'a0');
+    yNode.set('behavior:row:%E0%A4%A', { kind: 'press', title: 'broken', enabled: true });
+    expect(readBehaviorRows(yNode)).toEqual([a]);
+    writeBehaviorRows(yNode, [a, b]);
+    expect(yNode.has('behavior:row:%61')).toBe(false);
+    expect(yNode.has('behavior:order:%61')).toBe(false);
+    expect(yNode.has('behavior:row:%E0%A4%A')).toBe(false);
+    expect(readBehaviorRows(yNode)).toEqual([a, b]);
+  });
+});
