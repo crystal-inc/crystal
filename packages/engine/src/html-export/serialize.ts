@@ -32,6 +32,14 @@ import {
 import { emitHtmlPaint, innerShadowMarkup } from './emitPaint';
 import { lookRules } from './emitLook';
 import {
+  admitNodeBehavior,
+  behaviorCssRule,
+  behaviorHtmlIsSafe,
+  serializeBehaviorManifest,
+} from './emitBehavior';
+import type { TwinBehaviorEntry } from './twin/types';
+import type { BehaviorEntry } from '../nodes/behavior';
+import {
   assembleHtmlDocument,
   type HtmlDocumentParts,
   type HtmlPageParts,
@@ -50,6 +58,12 @@ import type {
   HtmlSerializationResult,
   SerializeHtmlOptions,
 } from './types';
+
+/** One admitted entry and its emittable HTML (null when absent or rejected). */
+interface EmittedBehavior {
+  readonly entry: BehaviorEntry;
+  readonly html: string | null;
+}
 
 interface Occurrence {
   readonly key: string;
@@ -109,7 +123,16 @@ export function buildHtmlDocument(
     nodes = 0;
   const tokens: string[] = [],
     fontCss: string[] = [],
-    lookCss: string[] = [];
+    lookCss: string[] = [],
+    behaviorCss: string[] = [],
+    manifestTokens: string[] = [];
+  const behaviorOptions = options.behavior ?? { host: 'standalone' };
+  const behaviorOn = behaviorOptions.enabled !== false;
+  // Admission is per node id: every occurrence of a node shares one entry set.
+  const behaviorByNode = new Map<string, readonly EmittedBehavior[]>();
+  const entryOwners = new Map<string, string>();
+  const manifestEntries: TwinBehaviorEntry[] = [];
+  let behaviorScript = false;
   const append = (value: string, target = tokens): void => {
     bytes += encoder.encode(value).byteLength;
     if (bytes > maxBytes) throw new HtmlExportLimitError('bytes');
@@ -121,6 +144,54 @@ export function buildHtmlDocument(
   };
   const warn = (nodeId: string, code: string, detail: string): void => {
     warnings.push({ nodeId, code, detail });
+  };
+  const admitBehavior = (node: BaseNode): readonly EmittedBehavior[] => {
+    const cached = behaviorByNode.get(node.id);
+    if (cached) return cached;
+    const warnNode = (code: string, detail: string): void =>
+      warn(node.id, code, detail);
+    const emitted: EmittedBehavior[] = [];
+    for (const entry of admitNodeBehavior(node, warnNode)) {
+      const owner = entryOwners.get(entry.id);
+      if (owner !== undefined) {
+        warnNode(
+          'behavior-entry-duplicate',
+          `Behavior entry ${entry.id} already belongs to node ${owner}`,
+        );
+        continue;
+      }
+      entryOwners.set(entry.id, node.id);
+      manifestEntries.push({
+        entryId: entry.id,
+        nodeId: node.id,
+        js: entry.js ?? '',
+        enabled: entry.enabled,
+      });
+      let html: string | null = null;
+      if (entry.enabled) {
+        if (entry.js) behaviorScript = true;
+        if (entry.css) {
+          const rule = behaviorCssRule(node.id, entry.css);
+          if (rule === null)
+            warnNode(
+              'behavior-css-rejected',
+              `Behavior entry ${entry.id} CSS escapes its scope`,
+            );
+          else append(rule, behaviorCss);
+        }
+        if (entry.html !== undefined) {
+          if (behaviorHtmlIsSafe(entry.html)) html = entry.html;
+          else
+            warnNode(
+              'behavior-html-rejected',
+              `Behavior entry ${entry.id} HTML is not a safe balanced fragment`,
+            );
+        }
+      }
+      emitted.push({ entry, html });
+    }
+    behaviorByNode.set(node.id, emitted);
+    return emitted;
   };
   const usedFonts = new Set<string>();
   const imageUrls = new Map<string, string | null>();
@@ -424,9 +495,14 @@ export function buildHtmlDocument(
       if (node.components.text)
         append(emitHtmlText(node, (tuple) => useFont(node.id, tuple)));
       append('<div class="crystal-children">');
+      let behaviorHtml = '';
+      if (behaviorOn && node.components.behavior)
+        for (const { entry, html } of admitBehavior(node))
+          if (html !== null)
+            behaviorHtml += `<div data-crystal-behavior="${escapeHtml(entry.id)}">${html}</div>`;
       stack.push({
         occurrence,
-        close: `</div>${innerShadowMarkup(node)}${occurrence.wrapper ? '</div>' : ''}</div></div>`,
+        close: `${behaviorHtml}</div>${innerShadowMarkup(node)}${occurrence.wrapper ? '</div>' : ''}</div></div>`,
       });
       const children = occurrence.children();
       if (responsive) {
@@ -471,14 +547,28 @@ export function buildHtmlDocument(
       model,
       hidden: false,
     };
+    const pages = [page];
+    const twin = behaviorOn && behaviorOptions.host === 'twin';
+    const runtime =
+      reflows || twin || (behaviorOn && behaviorScript) || pages.length > 1;
+    if (behaviorOn && runtime && (twin || manifestEntries.length > 0))
+      append(
+        serializeBehaviorManifest({
+          host: behaviorOptions.host,
+          entries: manifestEntries,
+          roots: pages.map((entry) => entry.rootKey),
+        }),
+        manifestTokens,
+      );
     const parts: HtmlDocumentParts = {
       title: options.title ?? roots[0]!.name,
       fontCss: fontCss.join(''),
       lookCss: lookCss.join(''),
-      behaviorCss: null,
-      behaviorManifest: null,
-      pages: [page],
-      runtime: reflows,
+      behaviorCss:
+        behaviorCss.length > 0 || twin ? behaviorCss.join('') : null,
+      behaviorManifest: manifestTokens.length ? manifestTokens.join('') : null,
+      pages,
+      runtime,
     };
     // Exact charge: the pieces were counted as they were appended; the shell
     // is everything else the assembled document contains.
@@ -486,6 +576,8 @@ export function buildHtmlDocument(
       ...parts,
       fontCss: '',
       lookCss: '',
+      behaviorCss: parts.behaviorCss === null ? null : '',
+      behaviorManifest: parts.behaviorManifest === null ? null : '',
       pages: parts.pages.map((entry) => ({ ...entry, bodyHtml: '' })),
     });
     if (bytes + encoder.encode(shell).byteLength > maxBytes)

@@ -1,5 +1,7 @@
 export { serializeNodesToHtml } from './serialize';
+export { collectNavigateClosure } from './navigateClosure';
 export type {
+  HtmlBehaviorOptions,
   HtmlExportResources,
   HtmlExportWarning,
   HtmlFontSource,
@@ -8,3 +10,8 @@ export type {
   SerializeHtmlOptions,
 } from './types';
 export { HtmlExportLimitError } from './limits';
+export type {
+  TwinBehaviorEntry,
+  TwinPatch,
+  TwinSerializationResult,
+} from './twin/types';
