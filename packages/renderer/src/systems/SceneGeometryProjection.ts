@@ -63,6 +63,7 @@ import {
   geometryValueEqual,
   mergeDesiredGeometry,
   mergeGeometryPlans,
+  orderedGeometryIds,
   patchedGeometryRead,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
@@ -656,6 +657,22 @@ export class SceneGeometryProjection {
       graphNodes: dependencyGraph.depthByNodeId.size,
     }));
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
+    // The hierarchy is fixed for the whole projection, so each order is sorted
+    // once and shared by every stage of every pass.
+    const orders = new Map<'top-down' | 'bottom-up', readonly string[]>();
+    const orderedAffected = (direction: 'top-down' | 'bottom-up') => {
+      let order = orders.get(direction);
+      if (!order) {
+        order = orderedGeometryIds(
+          read,
+          affectedIds,
+          direction,
+          this.environment?.compareCodeUnits,
+        );
+        orders.set(direction, order);
+      }
+      return order;
+    };
     const sourceRevision = read.getRevision?.();
     let patches: SceneGeometryPlan = new Map();
     let passes = 0;
@@ -773,6 +790,7 @@ export class SceneGeometryProjection {
             baseRead: read,
             read: patchedGeometryRead(read, patches),
             affectedIds,
+            orderedAffectedIds: orderedAffected,
             previousContainerSizes,
             constraintBaselines: options.constraintBaselines,
             environment: this.environment,
