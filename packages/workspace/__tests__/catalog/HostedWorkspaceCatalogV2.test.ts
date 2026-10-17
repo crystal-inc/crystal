@@ -185,4 +185,24 @@ describe('HostedWorkspaceCatalogV2', () => {
     await workspace.destroy();
     expect(close).toHaveBeenCalledOnce();
   });
+
+  it('notifies once for a burst of stream events, not once per event', async () => {
+    const f = fixture();
+    const burst = Array.from({ length: 50 }, (_, index) => ({
+      seq: index + 1,
+      kind: 'changed' as const,
+      resource: { kind: 'workspace' as const, id: 'w1' },
+    }));
+    f.api.catalog.events = vi.fn(async function* () {
+      yield* burst;
+      await new Promise(() => {});
+    }) as unknown as typeof f.api.catalog.events;
+    const workspace = await catalog.createHostedWorkspaceCatalog(f);
+    const listener = vi.fn();
+    workspace.subscribe(listener);
+    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(listener).toHaveBeenCalledTimes(1);
+    await workspace.destroy();
+  });
 });
