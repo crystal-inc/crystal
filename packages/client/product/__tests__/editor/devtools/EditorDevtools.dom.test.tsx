@@ -3,7 +3,10 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
-import { setProfilerBackend } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
+import {
+  registerFrameMetricsHandler,
+  setProfilerBackend,
+} from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { DEFAULT_CANVAS_PREFERENCES, useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import type { ProfileRecordingHost } from '@/platform';
 
@@ -48,6 +51,22 @@ afterEach(() => {
 });
 
 describe('EditorDevtools', () => {
+  it('measures frames only while the devtools are open', () => {
+    const watching: boolean[] = [];
+    registerFrameMetricsHandler((next) => watching.push(next));
+    try {
+      render(<EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />);
+      // Mounted but closed: nothing arms the engine's frame sampling.
+      expect(watching).toEqual([false]);
+      openDevtools();
+      expect(watching).toEqual([false, true]);
+      toggleDevtools();
+      expect(watching).toEqual([false, true, false]);
+    } finally {
+      registerFrameMetricsHandler(null);
+    }
+  });
+
   it('is hidden until Cmd+Shift+P opens it and Ctrl+Shift+P closes it', () => {
     render(<EditorDevtools />);
 
