@@ -305,8 +305,11 @@ describe('HTML paint contracts', () => {
     graph.addNode(rect, root.id);
     const result = serializeNodesToHtml(graph, [root.id]);
     if (!result.ok) throw new Error(result.error.kind);
-    expect(result.html).toContain(
-      'border-radius:50px 50px 9.090909px 9.090909px',
+    const look = result.html.match(
+      /<style data-crystal-look>([^]*?)<\/style>/,
+    )![1]!;
+    expect(look).toContain(
+      'border-radius:var(--crystal-radius,50px 50px 9.090909px 9.090909px)',
     );
   });
 

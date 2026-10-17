@@ -8,17 +8,16 @@ import { colorCss, cssString, escapeHtml, number } from './format';
 
 export type Warn = (code: string, detail: string) => void;
 
+/** The drawn corner radii as a CSS value; `'0'` when every corner is square. */
 export function cornerCss(node: BaseNode): string {
   const corner = node.components.cornerRadius?.cornerRadius;
-  return corner
-    ? Object.values(
-        drawnCornerRadii(node.components.transform, expandCornerValue(corner)),
-      )
-        .map((value) => `${number(value)}px`)
-        .join(' ')
-    : node.type === 'ellipse'
-      ? '50%'
-      : '0';
+  if (!corner) return node.type === 'ellipse' ? '50%' : '0';
+  const radii = Object.values(
+    drawnCornerRadii(node.components.transform, expandCornerValue(corner)),
+  ).map(number);
+  return radii.every((value) => value === '0')
+    ? '0'
+    : radii.map((value) => `${value}px`).join(' ');
 }
 
 export function blendCss(mode: string | undefined, warn: Warn): string {

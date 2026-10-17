@@ -137,10 +137,9 @@ export function installResponsiveHtmlPreview(model: ResponsiveDocument): void {
         : Object.values(corners)
             .map((value) => `${value}px`)
             .join(' ');
-    element.style.borderRadius = radius;
-    for (const child of own<HTMLElement>(
-      '.crystal-paint,.crystal-children,.crystal-node',
-    ))
+    // The look sheet reads the radius for the body, variant and clip region.
+    element.style.setProperty('--crystal-radius', radius);
+    for (const child of own<HTMLElement>('.crystal-paint'))
       child.style.borderRadius = radius;
     for (const svg of own<SVGSVGElement>('svg.crystal-paint')) {
       svg.setAttribute('width', String(box.width));
@@ -233,18 +232,21 @@ export function installResponsiveHtmlPreview(model: ResponsiveDocument): void {
       layout();
     });
   };
-  const observer = new ResizeObserver(schedule);
-  observer.observe(main);
+  const observer =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(schedule)
+      : undefined;
+  observer?.observe(main);
   window.addEventListener('resize', schedule);
-  document.fonts.ready.then(schedule);
-  document.fonts.addEventListener('loadingdone', schedule);
+  document.fonts?.ready.then(schedule);
+  document.fonts?.addEventListener('loadingdone', schedule);
   window.addEventListener(
     'pagehide',
     (event) => {
       if (event.persisted) return;
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener('resize', schedule);
-      document.fonts.removeEventListener('loadingdone', schedule);
+      document.fonts?.removeEventListener('loadingdone', schedule);
       measureHost.remove();
     },
     { once: true },

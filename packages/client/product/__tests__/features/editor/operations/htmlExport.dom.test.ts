@@ -65,7 +65,8 @@ describe('HTML document semantics', () => {
       expect(doc.querySelector('.crystal-text')!.textContent).toBe(value);
       expect(doc.title).toBe(value.replace(/\s+/g, ' ').trim());
       expect(doc.querySelectorAll('script,img,link')).toHaveLength(0);
-      expect(doc.querySelectorAll('style')).toHaveLength(1);
+      expect(doc.querySelectorAll('style')).toHaveLength(2);
+      expect(doc.querySelector('style[data-crystal-look]')).not.toBeNull();
       expect(
         doc
           .querySelector('[data-crystal-name]')!
