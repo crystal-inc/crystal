@@ -3,6 +3,7 @@ export type { InstanceOverridesComponent } from '../scene/componentIdentity';
 export * from './aliases';
 export * from './radialShape';
 export * from './guards';
+export * from './behavior';
 export * from './presets';
 export * from './shapeDefaults';
 export * from './typeConfig';

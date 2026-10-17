@@ -49,6 +49,7 @@ src/
 │   ├── clone.ts               — cloneNode, clonePaint
 │   ├── guards.ts              — hasComponent (the only generic runtime guard)
 │   ├── radialShape.ts          — polygon/star component and authoring validation
+│   ├── behavior.ts            — BehaviorComponent/BehaviorEntry, entry validation, createBehaviorEntry, per-node limits
 │   └── typeConfig/            — declarative per-type + per-component behavior
 │       ├── types.ts               — NodeTypeDefinition behavior groups + ComponentConfig
 │       ├── baseDefinition.ts      — inherited behavior and component-config baselines
@@ -194,6 +195,9 @@ interface NodeComponents {
 
   // auto-layout
   layoutChild?: LayoutChildComponent; // per-child overrides when the parent has layout
+
+  // behavior
+  behavior?: BehaviorComponent; // per-node HTML behavior entries (css/js/html/navigate), inert data carrier
 }
 ```
 
@@ -223,6 +227,32 @@ Tests whose geometry is irrelevant may instead import `createTestNode` from
 `@repo/engine/testing`; it supplies the same neutral 100×100 transform and must
 not be used by production code. `createImageNode(src, naturalW, naturalH, x, y,
 maxSize)` handles async image creation.
+
+### Behavior
+
+`behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries — each a
+`BehaviorEntry { id, kind, title, enabled, css?, js?, html?, navigate? }` that an
+agent authors and the HTML twin renders. It is pure data: the canvas never
+executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
+`inertContainer`, parenting, hit-test or hover effect). Every node type may carry it except
+`slice`. `validateBehaviorEntry` checks one entry (`MAX_BEHAVIOR_CODE_BYTES` =
+16 384 UTF-8 bytes per `css` / `js` / `html` field, `MAX_BEHAVIOR_TITLE_LENGTH` =
+120). For the list, the component writer (`nodeWrites`) refuses more than 32
+entries (`MAX_BEHAVIOR_ENTRIES_PER_NODE`) and the row helpers refuse duplicate
+ids; the native snapshot validator enforces both again at its boundary.
+`createBehaviorEntry` mints an entry with a fresh id.
+
+In Yjs each entry is its OWN keyed row — `behavior:row:<id>` plus a fractional
+`behavior:order:<id>`, ids `encodeURIComponent`-encoded, under a
+`behavior:present` marker — rather than one array value, so concurrent edits to
+DIFFERENT entries merge instead of one overwriting the other. An empty list
+(`{ entries: [] }`) means no component: it is stored as absent, and a client
+older than the component reads the keys as absent too. `cloneNode` gives every
+copied entry a fresh id; an instance occurrence keeps the source's entries and
+their ids. The property target is `componentFieldTarget('behavior', ['entries'])`
+behind the `'behavior'` edit capability, which is read-only on instance layers.
+`navigate.frameId` is a SOFT reference: nothing removes or rewrites it when the
+target frame goes away, so a reader must tolerate a missing frame.
 
 `CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural
 corner operations are owned by `@repo/shared`; the engine stores the value and

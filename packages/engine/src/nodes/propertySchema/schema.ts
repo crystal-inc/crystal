@@ -31,6 +31,7 @@ import type {
   TokenThemeOverridesComponent,
   ArrowheadComponent,
 } from '../types';
+import type { BehaviorComponent } from '../behavior';
 import type { InstanceOverridesComponent } from '../../scene/componentIdentity';
 import type { RadialShapeComponent } from '../radialShape';
 import type {
@@ -237,6 +238,9 @@ export const NODE_PROPERTY_SCHEMA = {
     create: () => ({ settings: [] }),
   })({
     settings: property(['export']),
+  }),
+  behavior: fields<BehaviorComponent>({ create: () => ({ entries: [] }) })({
+    entries: property(['behavior']),
   }),
   componentSet: fields<ComponentSetComponent>()({
     defaultVariantId: internal(),
