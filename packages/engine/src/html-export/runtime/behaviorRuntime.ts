@@ -44,6 +44,12 @@ interface Bound {
 interface EntryState {
   entry: TwinBehaviorEntry;
   compiled: CompiledEntry | null;
+  /**
+   * The binding compilation ran under: top-level code of a body that escapes
+   * its function wrapper is attributed to the entry and released with its
+   * compiled code.
+   */
+  compileBinding: EntryBinding | null;
   readonly bindings: Map<HTMLElement, Bound>;
   /** `no element` was reported and no target has appeared since. */
   missingReported: boolean;
@@ -120,6 +126,26 @@ export function createBehaviorRuntime(
     for (const bound of [...state.bindings.values()]) clean(state, bound);
   };
 
+  /** Drops the compiled code and releases whatever its compilation registered. */
+  function discardCompiled(state: EntryState): void {
+    if (state.compileBinding) scope.release(state.compileBinding);
+    state.compileBinding = null;
+    state.compiled = null;
+  }
+
+  function compileState(state: EntryState): void {
+    const { entry } = state;
+    const binding: EntryBinding = {
+      entryId: entry.entryId,
+      nodeId: entry.nodeId,
+      element: win.document.documentElement,
+    };
+    state.compileBinding = binding;
+    stats.compiles++;
+    state.compiled = scope.run(binding, () => compile(entry.js));
+    if (!state.compiled.ok) report(entry.entryId, state.compiled.message);
+  }
+
   function runTargets(state: EntryState): void {
     if (!active(state)) return;
     for (const body of index.bodies(state.entry.nodeId))
@@ -143,6 +169,8 @@ export function createBehaviorRuntime(
         )
           continue;
         cleanAll(state);
+        // Disabled or gone: nothing of the entry may keep running.
+        if (!entry || !entry.enabled) discardCompiled(state);
         if (!entry) entries.delete(entryId);
       }
       for (const entry of incoming.values()) {
@@ -157,23 +185,20 @@ export function createBehaviorRuntime(
         const fresh: EntryState = state ?? {
           entry,
           compiled: null,
+          compileBinding: null,
           bindings: new Map(),
           missingReported: false,
         };
         const codeChanged = !state || state.entry.js !== entry.js;
         fresh.entry = entry;
-        if (codeChanged) fresh.compiled = null;
+        if (codeChanged) discardCompiled(fresh);
         entries.set(entry.entryId, fresh);
         changed.push(fresh);
       }
       for (const state of changed) {
         const { entry } = state;
         if (!entry.enabled || entry.js === '') continue;
-        if (state.compiled === null) {
-          stats.compiles++;
-          state.compiled = compile(entry.js);
-          if (!state.compiled.ok) report(entry.entryId, state.compiled.message);
-        }
+        if (state.compiled === null) compileState(state);
         runTargets(state);
       }
       for (const state of entries.values()) {
@@ -211,7 +236,10 @@ export function createBehaviorRuntime(
     },
     dispose() {
       if (disposed) return;
-      for (const state of entries.values()) cleanAll(state);
+      for (const state of entries.values()) {
+        cleanAll(state);
+        discardCompiled(state);
+      }
       entries.clear();
       scope.dispose();
       disposed = true;
