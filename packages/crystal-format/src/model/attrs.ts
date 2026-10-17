@@ -1,4 +1,5 @@
 import {
+  canNodeTypeCarryComponent,
   createNode,
   createInstanceNode,
   createStandaloneTextFragment,
@@ -24,9 +25,11 @@ import {
   type Stroke,
 } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
+import { behaviorSpec } from './behaviorAttr';
 import { canonicalString } from './canonical';
 import { BLEND_MODE_NAMES, effectError, fillError, listError, strokeError } from './paintShape';
 import { canonicalNumber, canonicalizeValue } from './numbers';
+import { NODE_TAGS } from './tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
 
 export interface AttrDiagnostic {
@@ -678,6 +681,7 @@ export const ATTR_SPECS = [
   } satisfies AttrSpec<'componentPropertyRefs'>,
   field('props', 'componentProperties', 'values', isObj, seeds.componentProperties),
   field('bind', 'valueSources', 'sources', isObj, seeds.valueSources),
+  behaviorSpec,
   field('themes', 'themeOverrides', 'overrides', isObj, seeds.themeOverrides),
 ] as const satisfies readonly AttrSpec[];
 
@@ -753,6 +757,9 @@ export function attrsFromComponents(type: NodeType, name: string, components: No
   return out;
 }
 
+/** Components whose attributes are refused up front on a node type that cannot carry them. */
+const SUPPORT_CHECKED = new Set<keyof NodeComponents>(['text', 'behavior']);
+
 export function componentsFromAttrs(
   type: NodeType,
   attrs: CrystalAttrs,
@@ -767,8 +774,12 @@ export function componentsFromAttrs(
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const value = attrs[spec.attr];
     if (value === undefined) continue;
-    if (spec.component === 'text' && type !== 'text') {
-      diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: `${spec.attr}: only valid on Text nodes` });
+    if (SUPPORT_CHECKED.has(spec.component) && !canNodeTypeCarryComponent(type, spec.component)) {
+      const message =
+        spec.component === 'text'
+          ? `${spec.attr}: only valid on Text nodes`
+          : `${spec.attr}: not supported on ${NODE_TAGS[type]} nodes`;
+      diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message });
       continue;
     }
     const error = spec.write(value, draft, attrs);
