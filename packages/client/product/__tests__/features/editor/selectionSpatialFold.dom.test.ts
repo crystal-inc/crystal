@@ -183,6 +183,19 @@ async function fixture(
   };
 }
 
+// A foreign reader may expose accessors; canonical scene snapshots cannot be mutated.
+// Replacing getNode deliberately revokes native provenance for these fallback cases.
+function foreignTransform(f: Awaited<ReturnType<typeof fixture>>) {
+  const nativeGetNode = f.graph.getNode.bind(f.graph);
+  const node = nativeGetNode(f.ids[0]!)!;
+  const transform = { ...node.components.transform };
+  const projected = { ...node, components: { ...node.components, transform } };
+  vi.spyOn(f.graph, 'getNode').mockImplementation((id) =>
+    id === node.id ? projected : nativeGetNode(id),
+  );
+  return transform;
+}
+
 describe('canonical selection spatial fold at actual product provider', () => {
   it('preserves the canonical fold through a real Page canvas session', async () => {
     const f = await fixture(2001, false, 'session');
@@ -366,9 +379,14 @@ describe('canonical selection spatial fold at actual product provider', () => {
     const f = await fixture();
     f.hold();
     await f.move();
+    const originalUpdateMany = f.ctx.spatialIndex.updateMany.bind(
+      f.ctx.spatialIndex,
+    );
     const update = vi
-      .spyOn(f.ctx.spatialIndex, 'update')
-      .mockImplementationOnce(() => {
+      .spyOn(f.ctx.spatialIndex, 'updateMany')
+      .mockImplementationOnce((entries) => {
+        // Exercise a real partial publication before the fault.
+        originalUpdateMany(new Map([entries.entries().next().value!]));
         throw new Error('index-fault');
       });
     expect(() => f.dirty()).toThrow('index-fault');
@@ -460,11 +478,11 @@ describe('canonical selection spatial fold at actual product provider', () => {
     expect(f.owner.read().selectionChrome).toEqual(expected);
     expect(matrix.mock.calls.length).toBe(0);
   });
-  it('initial metadata accessors decline with no additional original getter calls', async () => {
+  it('foreign initial metadata accessors decline with no additional original getter calls', async () => {
     const f = await fixture();
     f.state.clearSelection();
     f.state.select(f.ids.map(nodeSceneTarget));
-    const t = f.graph.getNode(f.ids[0]!)!.components.transform;
+    const t = foreignTransform(f);
     const width = t.width;
     let reads = 0;
     Object.defineProperty(t, 'width', {
@@ -496,11 +514,11 @@ describe('canonical selection spatial fold at actual product provider', () => {
       value: width,
     });
   });
-  it('initial throwing metadata getter retains exact legacy error identity and count', async () => {
+  it('foreign initial throwing getter retains exact legacy error identity and count', async () => {
     const f = await fixture();
     f.state.clearSelection();
     f.state.select(f.ids.map(nodeSceneTarget));
-    const t = f.graph.getNode(f.ids[0]!)!.components.transform;
+    const t = foreignTransform(f);
     const error = new Error('initial-width'),
       width = t.width;
     let reads = 0;
@@ -527,11 +545,11 @@ describe('canonical selection spatial fold at actual product provider', () => {
       });
     }
   });
-  it('current XY accessor retains generic spatial reads and cannot publish a fold', async () => {
+  it('foreign current XY accessor retains generic spatial reads and cannot publish a fold', async () => {
     const f = await fixture();
     f.hold();
     await f.move();
-    const t = f.graph.getNode(f.ids[0]!)!.components.transform,
+    const t = foreignTransform(f),
       x = t.x;
     let reads = 0;
     Object.defineProperty(t, 'x', {
