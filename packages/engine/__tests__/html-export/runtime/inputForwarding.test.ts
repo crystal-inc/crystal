@@ -269,6 +269,88 @@ describe('installInputForwarding', () => {
     ]);
   });
 
+  it.each([
+    ['an input', '<input id="field">'],
+    ['a textarea', '<textarea id="field"></textarea>'],
+    ['a select', '<select id="field"><option>a</option></select>'],
+    [
+      'editable content',
+      '<div contenteditable="true"><span id="field">x</span></div>',
+    ],
+  ])(
+    'leaves typing in %s to the page, except Cmd/Ctrl zoom',
+    (_label, markup) => {
+      const posted = install();
+      document.body.innerHTML = markup;
+      const field = document.getElementById('field')!;
+      const bang = new KeyboardEvent('keydown', {
+        key: '!',
+        code: 'Digit1',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      field.dispatchEvent(bang);
+      const escape = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      field.dispatchEvent(escape);
+      expect(posted).toEqual([]);
+      expect(bang.defaultPrevented).toBe(false);
+      expect(escape.defaultPrevented).toBe(false);
+      const zoom = new KeyboardEvent('keydown', {
+        key: '=',
+        code: 'Equal',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      field.dispatchEvent(zoom);
+      expect(posted).toHaveLength(1);
+      expect(zoom.defaultPrevented).toBe(true);
+    },
+  );
+
+  it('forwards Shift+digit outside a field, and nothing mid-composition', () => {
+    const posted = install();
+    document.body.innerHTML =
+      '<div contenteditable="false"><span id="plain">x</span></div>';
+    document
+      .getElementById('plain')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: '!',
+          code: 'Digit1',
+          shiftKey: true,
+          bubbles: true,
+        }),
+      );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        isComposing: true,
+      }),
+    );
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ input: { code: 'Digit1' } });
+  });
+
+  it('posts only the dominant wheel axis', () => {
+    const posted = install();
+    document.body.dispatchEvent(
+      new WheelEvent('wheel', { deltaX: 2, deltaY: 9, bubbles: true }),
+    );
+    document.body.dispatchEvent(
+      new WheelEvent('wheel', { deltaX: -9, deltaY: 2, bubbles: true }),
+    );
+    expect(posted[0]).toMatchObject({ input: { deltaX: 0, deltaY: 9 } });
+    expect(posted[1]).toMatchObject({ input: { deltaX: -9, deltaY: 0 } });
+  });
+
   it('turns a WebKit pinch into a prevented ctrl-wheel', () => {
     const posted = install();
     const start = Object.assign(

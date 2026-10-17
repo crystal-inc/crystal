@@ -15,7 +15,13 @@ export type TwinKeyInput = {
   shiftKey: boolean;
 };
 
-/** `clientX`/`clientY` are in the twin's own CSS px. */
+/**
+ * One wheel (or WebKit pinch, as a ctrl-wheel) the twin did not keep for
+ * itself alone. `clientX`/`clientY` are in the twin's own CSS px. Only the
+ * dominant axis carries a delta — the other is always 0 — so the host never
+ * pans sideways while the page scrolls the other way; `canScrollX/Y` still
+ * report the page's capacity on both axes.
+ */
 export type TwinWheelInput = {
   kind: 'wheel';
   deltaX: number;

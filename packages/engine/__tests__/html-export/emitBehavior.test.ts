@@ -154,6 +154,7 @@ describe('behavior manifest', () => {
     const text = serializeBehaviorManifest({
       host: 'standalone',
       roots: ['r'],
+      pageNodes: ['r'],
       entries: [
         {
           entryId: 'e',

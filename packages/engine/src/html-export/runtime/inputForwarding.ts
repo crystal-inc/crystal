@@ -87,6 +87,19 @@ function deltaModeOf(value: number): 0 | 1 | 2 {
   return value === 1 ? 1 : value === 2 ? 2 : 0;
 }
 
+/** Fields that take typing: inputs, text areas, selects and editable content. */
+const EDITABLE_SELECTOR =
+  'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+
+function isEditableTarget(event: Event): boolean {
+  const target = (event.composedPath()[0] ??
+    event.target) as Partial<Element> | null;
+  return (
+    typeof target?.closest === 'function' &&
+    target.closest(EDITABLE_SELECTOR) !== null
+  );
+}
+
 /** WebKit's pinch events; not in the DOM typings. */
 interface GestureLike extends Event {
   readonly scale: number;
@@ -108,6 +121,13 @@ export function installInputForwarding(
   const onKeyDown = (event: KeyboardEvent): void => {
     if (!isForwardedKey(event)) return;
     if (event.key.length > TWIN_MESSAGE_LIMITS.key) return;
+    // Typing belongs to the page: Escape and Shift+digit inside a field (or
+    // mid-composition) stay there. Cmd/Ctrl zoom has no meaning in a field.
+    if (
+      !isModifiedZoom(event) &&
+      (event.isComposing || isEditableTarget(event))
+    )
+      return;
     post({
       type: 'crystal:input',
       input: {
@@ -136,12 +156,15 @@ export function installInputForwarding(
       event.deltaY,
       (el) => win.getComputedStyle(el),
     );
+    // Only the dominant axis is posted, so the host never pans sideways
+    // while the page scrolls vertically (or the reverse).
+    const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
     post({
       type: 'crystal:input',
       input: {
         kind: 'wheel',
-        deltaX: bounded(event.deltaX),
-        deltaY: bounded(event.deltaY),
+        deltaX: horizontal ? bounded(event.deltaX) : 0,
+        deltaY: horizontal ? 0 : bounded(event.deltaY),
         deltaMode: deltaModeOf(event.deltaMode),
         clientX: bounded(event.clientX),
         clientY: bounded(event.clientY),
@@ -151,7 +174,6 @@ export function installInputForwarding(
         canScrollY,
       },
     });
-    const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
     const canTake = horizontal ? canScrollX : canScrollY;
     if (event.ctrlKey || event.metaKey || !canTake) event.preventDefault();
   };

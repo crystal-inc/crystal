@@ -16,6 +16,12 @@ export interface BehaviorManifest {
   readonly entries: readonly TwinBehaviorEntry[];
   /** Page root keys, primary first. */
   readonly roots: readonly string[];
+  /**
+   * The node id each page stands for, parallel to `roots`: what
+   * `crystal.navigate(frameId)` names. It differs from the root key when the
+   * page root is a component instance (whose key is its occurrence key).
+   */
+  readonly pageNodes: readonly string[];
 }
 
 export const BEHAVIOR_MANIFEST_ELEMENT_ID = 'crystal-behavior';

@@ -68,8 +68,28 @@ function manifestHost(value: unknown): 'twin' | 'standalone' | null {
   return host === 'twin' || host === 'standalone' ? host : null;
 }
 
+/** Page root key → the node id it stands for, from the manifest's parallel lists. */
+function manifestPageNodes(value: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  if (typeof value !== 'object' || value === null) return out;
+  const { roots, pageNodes } = value as {
+    roots?: unknown;
+    pageNodes?: unknown;
+  };
+  if (!Array.isArray(roots) || !Array.isArray(pageNodes)) return out;
+  roots.forEach((root: unknown, index) => {
+    const node: unknown = pageNodes[index];
+    if (typeof root === 'string' && typeof node === 'string')
+      out.set(root, node);
+  });
+  return out;
+}
+
 /** Every `<main data-crystal-root>` page with its layout model, in document order. */
-function readPages(doc: Document): StandalonePage[] {
+function readPages(
+  doc: Document,
+  pageNodes: ReadonlyMap<string, string>,
+): StandalonePage[] {
   const scripts = [
     ...doc.querySelectorAll<HTMLElement>('script[data-crystal-layout-root]'),
   ];
@@ -86,6 +106,7 @@ function readPages(doc: Document): StandalonePage[] {
       const model = parseJson(layout);
       return {
         rootKey,
+        nodeId: pageNodes.get(rootKey) ?? rootKey,
         main,
         model:
           typeof model === 'object' && model !== null
@@ -144,7 +165,7 @@ export function bootCrystalDocument(env: {
   }
   const manifest = parseJson(doc.getElementById(BEHAVIOR_MANIFEST_ELEMENT_ID));
   const entries = manifestEntries(manifest);
-  const pages = readPages(doc);
+  const pages = readPages(doc, manifestPageNodes(manifest));
   const named = entries ? manifestHost(manifest) : null;
   const host =
     env.host ??
