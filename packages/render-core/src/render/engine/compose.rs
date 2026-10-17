@@ -617,6 +617,13 @@ pub(super) struct PaintRegion {
     bucket: i32,
 }
 
+impl PaintRegion {
+    /// The bleed bucket (device px) the region's candidates were padded by.
+    pub(super) fn bucket(&self) -> i32 {
+        self.bucket
+    }
+}
+
 /// Candidates and ancestor context for the pixels a paint region samples.
 /// Resource preparation uses the same expanded query as tile painting so blur
 /// margins cannot paint resources that the preparation pass never admitted.
