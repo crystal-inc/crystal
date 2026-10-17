@@ -252,7 +252,9 @@ describe('SceneGeometrySystem semantic invalidation', () => {
         (graph: Graph) =>
           graph.batchUpdate(() => {
             graph.updateComponent('root', 'transform', { x: -50, y: 110 });
-            graph.updateComponent('child', 'transform', { width: 90 });
+            // A direct child: a fixed nested frame does not read its own
+            // children, so a grandchild's size reaches no container above it.
+            graph.updateComponent('nested', 'transform', { width: 90 });
           }),
         (graph: Graph) => graph.moveNode('child', 'root'),
       ];
@@ -348,3 +350,4 @@ describe('SceneGeometrySystem semantic invalidation', () => {
     }
   });
 });
+
