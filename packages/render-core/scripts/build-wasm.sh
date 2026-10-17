@@ -71,9 +71,19 @@ if [ "${RENDER_CORE_WASM_INPUT_RUSTFLAGS+x}" = x ]; then
 else
   export RENDER_CORE_WASM_INPUT_RUSTFLAGS="${RUSTFLAGS:-}"
 fi
-export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no"
-# Rebuild std/panic_unwind in the same EH mode (prebuilt libstd is wasm-EH and can't be reused).
-BUILD_STD=(-Z build-std=std,panic_unwind)
+export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no -Cpanic=abort"
+# Rebuild std in the same EH mode (prebuilt libstd is wasm-EH and can't be reused).
+#
+# PANIC=ABORT. Emscripten-style EH routes every call that has a landing pad
+# through a JavaScript `invoke_*` trampoline, and under `panic=unwind` that is
+# nearly every Rust call: a profile of a zoomed-out canvas spent a large share
+# of its render time in `invoke_*` / `getWasmTableEntry` around plain
+# `ShapesPool::get` lookups. Nothing in the module catches a Rust panic — every
+# entry point is `extern "C"`, where a panic aborts regardless — so aborting at
+# the panic site is the behaviour the product already has, without paying for
+# the unwinding machinery on every call. C++ exceptions inside Skia's codec are
+# unaffected: they keep the emscripten EH settings below.
+BUILD_STD=(-Z build-std=std,panic_abort)
 
 TARGET=wasm32-unknown-emscripten
 # Keep the array nonempty for stock macOS Bash under nounset.
