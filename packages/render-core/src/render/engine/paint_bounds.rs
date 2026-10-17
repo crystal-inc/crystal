@@ -87,7 +87,10 @@ impl<'a> PaintBoundsWalk<'a> {
 
     /// Traverse only a region's ancestor-closed projection, never siblings that
     /// cannot contribute. Seed boundary roots once so shared ancestor chains
-    /// are composed once rather than once per candidate.
+    /// are composed once rather than once per candidate. Tests only: the bleed
+    /// query projects just the nodes carrying effects (`ContextMemo`), and this
+    /// full projection is the reference it is held to.
+    #[cfg(test)]
     pub fn relevant(
         pool: &'a dyn ShapeSource,
         modifiers: &'a Modifiers,
@@ -166,6 +169,87 @@ impl Iterator for PaintBoundsWalk<'_> {
             });
         }
         None
+    }
+}
+
+/// One node's paint context: its world matrix, the filter support its
+/// ancestors apply to its pixels, and the support it passes to its children.
+pub(super) struct NodeContext {
+    pub world: Affine,
+    pub parent_filter_support: [f32; 2],
+    pub filter_support: [f32; 2],
+}
+
+/// Paint contexts for chosen nodes, composing each shared ancestor chain once.
+/// A query that only needs the nodes carrying effects asks for those, instead
+/// of projecting every node of a region the way [`PaintBoundsWalk`] does. Lives
+/// for one query: the memo is not invalidated, so it must not outlast the pool
+/// or modifiers it read.
+pub(super) struct ContextMemo<'a> {
+    pool: &'a dyn ShapeSource,
+    modifiers: &'a Modifiers,
+    after: HashMap<u32, Option<Context>>,
+}
+
+impl<'a> ContextMemo<'a> {
+    pub fn new(pool: &'a dyn ShapeSource, modifiers: &'a Modifiers) -> Self {
+        Self {
+            pool,
+            modifiers,
+            after: HashMap::new(),
+        }
+    }
+
+    /// The context `id` paints in, or `None` when it is missing or its
+    /// ancestor chain is longer than the walk's cycle guard allows. A missing
+    /// parent is treated as the root, as the walk treats it.
+    pub fn context(&mut self, id: u32) -> Option<NodeContext> {
+        let shape = self.pool.get(id)?;
+        let parent = if shape.parent == ROOT_PARENT || self.pool.get(shape.parent).is_none() {
+            Context::ROOT
+        } else {
+            self.after(shape.parent)?
+        };
+        let own = self.after(id)?;
+        Some(NodeContext {
+            world: own.world,
+            parent_filter_support: parent.filter_support,
+            filter_support: own.filter_support,
+        })
+    }
+
+    /// The context below `id` — what its children inherit.
+    fn after(&mut self, id: u32) -> Option<Context> {
+        if let Some(&memo) = self.after.get(&id) {
+            return memo;
+        }
+        let mut chain = Vec::new();
+        let mut current = self.pool.get(id)?;
+        let mut base = Some(Context::ROOT);
+        loop {
+            chain.push(current);
+            if chain.len() > 10_000 {
+                base = None;
+                break;
+            }
+            if current.parent == ROOT_PARENT {
+                break;
+            }
+            if let Some(&memo) = self.after.get(&current.parent) {
+                base = memo;
+                break;
+            }
+            match self.pool.get(current.parent) {
+                Some(parent) => current = parent,
+                None => break,
+            }
+        }
+        let mut context = base;
+        for shape in chain.into_iter().rev() {
+            context = context.map(|c| c.descend(shape, &self.modifiers.effective_local(shape)));
+            self.after.insert(shape.id, context);
+        }
+        context
     }
 }
 
