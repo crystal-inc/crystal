@@ -78,18 +78,46 @@ function setDesiredTransform(
   );
 }
 
-function isEffectivelyVisible(read: GeometryReadView, id: string): boolean {
-  const visited = new Set<string>();
-  let currentId: string | null | undefined = id;
-  while (currentId) {
-    const current = read.getNode(currentId);
-    if (!current) return false;
-    if (!current.components.appearance.visible) return false;
-    if (visited.has(currentId)) return false;
-    visited.add(currentId);
-    currentId = read.getParentId(currentId);
-  }
-  return currentId === null;
+/**
+ * Whether a node and every ancestor up to a page root are visible, memoized for
+ * one read. Geometry stages never write `appearance`, so within a projection
+ * the answer is fixed: each ancestor chain is walked once and shared by every
+ * node under it, instead of once per node. A missing node, a cycle or a chain
+ * that never reaches a root is not visible.
+ */
+function createVisibilityReader(read: GeometryReadView): (id: string) => boolean {
+  const known = new Map<string, boolean>();
+  return (id) => {
+    const path: string[] = [];
+    const onPath = new Set<string>();
+    let currentId: string | null | undefined = id;
+    let result: boolean | undefined;
+    while (result === undefined) {
+      if (currentId === null) {
+        result = true;
+        break;
+      }
+      if (currentId === undefined) {
+        result = false;
+        break;
+      }
+      const memo = known.get(currentId);
+      if (memo !== undefined) {
+        result = memo;
+        break;
+      }
+      const current = read.getNode(currentId);
+      if (!current || !current.components.appearance.visible || onPath.has(currentId)) {
+        result = false;
+        break;
+      }
+      onPath.add(currentId);
+      path.push(currentId);
+      currentId = read.getParentId(currentId);
+    }
+    for (const visited of path) known.set(visited, result);
+    return result;
+  };
 }
 
 /**
@@ -268,6 +296,7 @@ export function projectAutoLayout(
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
+  const isEffectivelyVisible = createVisibilityReader(effective);
   const depth = createGeometryDepthReader(read);
   const frames = [...new Set(frameIds)].sort(
     (left, right) =>
@@ -280,10 +309,10 @@ export function projectAutoLayout(
 
   for (const frameId of frames) {
     const frame = effective.getNode(frameId);
-    if (!frame || !isEffectivelyVisible(effective, frameId)) continue;
+    if (!frame || !isEffectivelyVisible(frameId)) continue;
     const flexLayout = frame?.components.children?.flexLayout;
     if (frame && flexLayout) {
-      const effectiveFrameVisible = isEffectivelyVisible(effective, frameId);
+      const effectiveFrameVisible = isEffectivelyVisible(frameId);
       const children = [];
       for (const childId of effective.getChildIds(frameId)) {
         const child = effective.getNode(childId);
