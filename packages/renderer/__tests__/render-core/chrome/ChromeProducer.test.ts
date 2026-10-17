@@ -136,6 +136,8 @@ interface ContextOptions {
   editingPathId?: string | null;
   /** The frame Focus mode isolates, as the state provider reports it. */
   focusFrameId?: string | null;
+  /** A live focus getter, preferred over `focusFrameId`, so one producer sees a change. */
+  getFocusFrameId?: () => string | null;
 }
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
@@ -178,7 +180,7 @@ function makeContext(
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
     getEditingPathId: () => opts.editingPathId ?? null,
     getEditingState: () => ({ nodeId: null }),
-    getFocusFrameId: () => opts.focusFrameId ?? null,
+    getFocusFrameId: opts.getFocusFrameId ?? (() => opts.focusFrameId ?? null),
   } as unknown as CanvasStateProvider;
 
   // The fork's plugin set: 'selection' is the SelectionHandler (marquee getter),
@@ -3637,5 +3639,172 @@ describe('ChromeProducer — focus dim', () => {
       new ChromeProducer(makeContext({}, { graph })).build(emptyDirty())
         .focusDim ?? null,
     ).toBeNull();
+  });
+
+  // Deterministic measurer so label quads have a real extent off-DOM.
+  const focusMeasure = (text: string, fontSize: number) => ({
+    width: text.length * 8,
+    height: fontSize,
+  });
+
+  it('drops other frames labels when focus starts and restores them when it ends', () => {
+    let focus: string | null = null;
+    const graph = createStandaloneSceneGraph();
+    const home = addFrame(graph, 'Home', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
+    const settings = addFrame(graph, 'Settings', {
+      x: 400,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, getFocusFrameId: () => focus }),
+      focusMeasure,
+    );
+    expect(
+      producer
+        .build(emptyDirty())
+        .labels.map((l) => l.text)
+        .sort(),
+    ).toEqual(['Home', 'Settings']);
+    // Control: a point on the Settings name selects it while unfocused.
+    expect(producer.hitTestLabel(410, -10)).toBe(settings);
+
+    focus = home;
+    expect(
+      producer
+        .build({ ...emptyDirty(), isEmpty: false, focus: true })
+        .labels.map((l) => l.text),
+    ).toEqual(['Home']);
+    // A label that is not drawn cannot be clicked.
+    expect(producer.hitTestLabel(410, -10)).toBeNull();
+
+    focus = null;
+    expect(
+      producer.build({ ...emptyDirty(), isEmpty: false, focus: true }).labels,
+    ).toHaveLength(2);
+    expect(producer.hitTestLabel(410, -10)).toBe(settings);
+  });
+
+  it('rebuilds the label layout when the focus id changes even without a focus dirty flag', () => {
+    let focus: string | null = null;
+    const graph = createStandaloneSceneGraph();
+    const home = addFrame(graph, 'Home', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
+    addFrame(graph, 'Settings', { x: 400, y: 0, width: 300, height: 150 });
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, getFocusFrameId: () => focus }),
+      focusMeasure,
+    );
+    expect(producer.build(emptyDirty()).labels).toHaveLength(2);
+    focus = home;
+    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
+      'Home',
+    ]);
+  });
+
+  it('emits no selection or hover chrome for a focused frame that is selected and hovered', () => {
+    const graph = createStandaloneSceneGraph();
+    const home = addFrame(graph, 'Home', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
+    const opts = {
+      graph,
+      selectedIds: new Set([home]),
+      hoveredId: home,
+    };
+    // Control: the same scene unfocused carries selection, hover and a badge.
+    const unfocused = new ChromeProducer(
+      makeContext({}, opts),
+      focusMeasure,
+    ).build(emptyDirty());
+    expect(unfocused.selection.length).toBeGreaterThan(0);
+    expect(unfocused.hover).not.toBeNull();
+    expect(unfocused.labels.length).toBeGreaterThan(1);
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { ...opts, focusFrameId: home }),
+      focusMeasure,
+    ).build(emptyDirty());
+    expect(chrome.focusDim).toMatchObject({
+      x: 0,
+      y: 0,
+      w: 300,
+      h: 150,
+      alpha: 0.55,
+    });
+    expect(chrome.selection).toEqual([]);
+    expect(chrome.hover).toBeNull();
+    expect(chrome.cornerHandles).toEqual([]);
+    expect(chrome.labels.map((l) => l.text)).toEqual(['Home']); // no size badge
+  });
+
+  it('a focus id naming a missing node emits no record and changes nothing', () => {
+    const graph = createStandaloneSceneGraph();
+    const home = addFrame(graph, 'Home', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
+    addFrame(graph, 'Settings', { x: 400, y: 0, width: 300, height: 150 });
+    const opts = { graph, selectedIds: new Set([home]), hoveredId: home };
+    const unfocusedProducer = new ChromeProducer(
+      makeContext({}, opts),
+      focusMeasure,
+    );
+    const staleProducer = new ChromeProducer(
+      makeContext({}, { ...opts, focusFrameId: 'gone' }),
+      focusMeasure,
+    );
+    expect(staleProducer.build(emptyDirty()).focusDim ?? null).toBeNull();
+    expect(staleProducer.serialize(emptyDirty())).toEqual(
+      unfocusedProducer.serialize(emptyDirty()),
+    );
+  });
+
+  it('does not re-run label source preparation for a focus-only change', () => {
+    let focus: string | null = null;
+    const graph = createStandaloneSceneGraph();
+    const home = addFrame(graph, 'Home', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
+    addFrame(graph, 'Settings', { x: 400, y: 0, width: 300, height: 150 });
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, getFocusFrameId: () => focus }),
+      focusMeasure,
+    );
+    producer.build(emptyDirty());
+    const invalidate = vi.spyOn(
+      ContainerLabelPreparation.prototype,
+      'invalidate',
+    );
+    try {
+      focus = home;
+      const chrome = producer.build({
+        ...emptyDirty(),
+        isEmpty: false,
+        focus: true,
+      });
+      expect(chrome.labels.map((l) => l.text)).toEqual(['Home']);
+      expect(invalidate).not.toHaveBeenCalled();
+    } finally {
+      invalidate.mockRestore();
+    }
   });
 });
