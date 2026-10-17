@@ -16,9 +16,14 @@ export type {
   TwinSerializationResult,
 } from './twin/types';
 export {
+  MAX_TWIN_PATCH_CHARS,
+  MAX_TWIN_VIEWPORT,
+  parseHostToTwinMessage,
   parseTwinToHostMessage,
   TWIN_MESSAGE_LIMITS,
+  type HostToTwinMessage,
   type TwinKeyInput,
   type TwinToHostMessage,
   type TwinWheelInput,
 } from './twin/bridgeMessages';
+export { serializeTwin } from './twin/serializeTwin';

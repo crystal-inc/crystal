@@ -48,6 +48,7 @@ import {
   matrixCss,
   number,
 } from './format';
+import type { TwinBehaviorEntry } from './twin/types';
 import type { ExportError } from '../export';
 import type {
   HtmlExportWarning,
@@ -68,6 +69,8 @@ export type HtmlDocumentBuild =
   | {
       readonly ok: true;
       readonly parts: HtmlDocumentParts;
+      /** Every admitted behavior entry, disabled ones included; empty when behavior is off. */
+      readonly entries: readonly TwinBehaviorEntry[];
       readonly warnings: readonly HtmlExportWarning[];
     }
   | {
@@ -619,7 +622,12 @@ export function buildHtmlDocument(
     });
     if (bytes + encoder.encode(shell).byteLength > maxBytes)
       throw new HtmlExportLimitError('bytes');
-    return { ok: true, parts, warnings };
+    return {
+      ok: true,
+      parts,
+      entries: behaviorOn ? [...behavior.entries] : [],
+      warnings,
+    };
   } catch (error) {
     return {
       ok: false,

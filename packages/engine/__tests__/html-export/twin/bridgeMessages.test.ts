@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_TWIN_PATCH_CHARS,
+  MAX_TWIN_VIEWPORT,
+  parseHostToTwinMessage,
   parseTwinToHostMessage,
   TWIN_MESSAGE_LIMITS,
 } from '../../../src/html-export/twin/bridgeMessages';
+import { parseResponsiveDocument } from '../../../src/html-export/twin/parseResponsiveDocument';
+import type { TwinPatch } from '../../../src/html-export/twin/types';
 
 const wheel = {
   kind: 'wheel',
@@ -203,4 +208,154 @@ describe('parseTwinToHostMessage', () => {
     expect(parseTwinToHostMessage(message)).toEqual({ type: 'crystal:back' });
     expect(reads).toBe(1);
   });
+});
+
+const model = {
+  roots: ['r'],
+  width: 100,
+  height: 80,
+  nodes: [
+    {
+      key: 'r',
+      source: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      affine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
+      children: [],
+      constraints: { horizontal: 'min', vertical: 'min' },
+      constrainsChildren: true,
+      paint: { primitive: 'rect', corners: {}, borders: [] },
+    },
+  ],
+};
+
+const twinPatch: TwinPatch = {
+  bodyHtml: '<div class="crystal-node" data-crystal-key="r"></div>',
+  lookCss: '',
+  behaviorCss: '[data-crystal-id="r"]>.crystal-body{color:red}',
+  model: model as unknown as TwinPatch['model'],
+  entries: [{ entryId: 'e', nodeId: 'r', js: 'x()', enabled: true }],
+};
+
+describe('parseHostToTwinMessage', () => {
+  it('accepts a patch and a viewport', () => {
+    expect(
+      parseHostToTwinMessage({ type: 'crystal:patch', patch: twinPatch }),
+    ).toEqual({ type: 'crystal:patch', patch: twinPatch });
+    expect(
+      parseHostToTwinMessage({
+        type: 'crystal:viewport',
+        width: 393,
+        height: 852,
+      }),
+    ).toEqual({ type: 'crystal:viewport', width: 393, height: 852 });
+  });
+
+  it('accepts a patch without a model and limits exactly at the caps', () => {
+    expect(
+      parseHostToTwinMessage({
+        type: 'crystal:patch',
+        patch: { ...twinPatch, model: null },
+      }),
+    ).toEqual({ type: 'crystal:patch', patch: { ...twinPatch, model: null } });
+    expect(
+      parseHostToTwinMessage({
+        type: 'crystal:viewport',
+        width: MAX_TWIN_VIEWPORT,
+        height: 0.5,
+      }),
+    ).not.toBeNull();
+  });
+
+  it('returns a fresh message without unknown fields', () => {
+    const data = {
+      type: 'crystal:viewport',
+      width: 10,
+      height: 10,
+      extra: 1,
+    };
+    const parsed = parseHostToTwinMessage(data);
+    expect(parsed).toEqual({ type: 'crystal:viewport', width: 10, height: 10 });
+    expect(parsed).not.toBe(data);
+  });
+
+  it.each([
+    { type: 'crystal:viewport', width: 0, height: 10 },
+    { type: 'crystal:viewport', width: 16_385, height: 10 },
+    { type: 'crystal:viewport', width: Number.NaN, height: 10 },
+    { type: 'crystal:viewport', width: 10, height: Infinity },
+    { type: 'crystal:viewport', width: '10', height: 10 },
+    { type: 'crystal:patch', patch: { ...twinPatch, lookCss: 1 } },
+    {
+      type: 'crystal:patch',
+      patch: {
+        ...twinPatch,
+        entries: [{ entryId: 'e', nodeId: 'n', js: 'x' }],
+      },
+    },
+    {
+      type: 'crystal:patch',
+      patch: {
+        ...twinPatch,
+        entries: [{ entryId: '', nodeId: 'n', js: 'x', enabled: true }],
+      },
+    },
+    { type: 'crystal:patch', patch: { ...twinPatch, entries: {} } },
+    {
+      type: 'crystal:patch',
+      patch: {
+        ...twinPatch,
+        model: { roots: ['r'], width: 1, height: 1, nodes: [{ key: 'r' }] },
+      },
+    },
+    { type: 'crystal:patch', patch: { ...twinPatch, model: undefined } },
+    { type: 'crystal:patch' },
+    { type: 'crystal:ready' },
+    null,
+    'crystal:patch',
+  ])('rejects %j', (data) => expect(parseHostToTwinMessage(data)).toBeNull());
+
+  it('rejects a patch string past the cap', () => {
+    expect(
+      parseHostToTwinMessage({
+        type: 'crystal:patch',
+        patch: { ...twinPatch, bodyHtml: 'x'.repeat(MAX_TWIN_PATCH_CHARS + 1) },
+      }),
+    ).toBeNull();
+  });
+
+  it('returns null instead of throwing on hostile getters', () => {
+    expect(
+      parseHostToTwinMessage({
+        type: 'crystal:patch',
+        get patch() {
+          throw new Error('x');
+        },
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('parseResponsiveDocument', () => {
+  it('returns the model itself when it is solvable', () => {
+    expect(parseResponsiveDocument(model)).toBe(model);
+  });
+
+  it.each([
+    { ...model, width: Infinity },
+    { ...model, roots: [1] },
+    { ...model, nodes: [{ ...model.nodes[0], affine: { a: 1 } }] },
+    {
+      ...model,
+      nodes: [
+        {
+          ...model.nodes[0],
+          source: { ...model.nodes[0]!.source, rotation: Number.NaN },
+        },
+      ],
+    },
+    { ...model, nodes: [{ ...model.nodes[0], constrainsChildren: 'yes' }] },
+    { ...model, nodes: [{ ...model.nodes[0], flex: 1 }] },
+    [],
+  ])('rejects %j', (value) =>
+    expect(parseResponsiveDocument(value)).toBeNull(),
+  );
 });
