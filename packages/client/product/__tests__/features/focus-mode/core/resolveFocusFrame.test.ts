@@ -11,7 +11,8 @@ import {
 
 /**
  * Top-level frames 'page' (child 'card' → grandchild 'label') and 'other';
- * a top-level slice; a top-level section 's' holding a frame 'inner'.
+ * a top-level slice; a top-level section 's' holding a frame 'inner'; a
+ * top-level group 'g' holding a rect 'g-child'.
  */
 let graph: SceneGraph;
 
@@ -24,6 +25,8 @@ beforeAll(() => {
   graph.addNode({ ...createTestNode('slice'), id: 'slice' });
   graph.addNode({ ...createTestNode('section'), id: 's' });
   graph.addNode({ ...createTestNode('frame'), id: 'inner' }, 's');
+  graph.addNode({ ...createTestNode('group'), id: 'g' });
+  graph.addNode({ ...createTestNode('rect'), id: 'g-child' }, 'g');
 });
 
 describe('resolveFocusFrame', () => {
@@ -41,6 +44,7 @@ describe('resolveFocusFrame', () => {
     [['label', 'other']],
     [['slice']],
     [['inner']], // top-level ancestor is a section, not a frame
+    [['g-child']], // top-level ancestor is a group, not a frame
     [['missing']],
   ])('refuses %j', (ids) => {
     expect(resolveFocusFrame(ids, graph)).toBeNull();

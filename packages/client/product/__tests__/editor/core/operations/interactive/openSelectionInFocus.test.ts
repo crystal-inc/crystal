@@ -1,7 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
-import { createTestNode } from '@repo/engine/testing';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  createSelectionStore,
+  useSelectionStore,
+} from '@/features/editor/core/stores/selection';
+import {
+  attachSceneGraph,
+  createSceneStore,
+} from '@/features/editor/core/stores/scene';
+import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
+import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { openSelectionInFocus } from '@/features/editor/core/operations/interactive/openSelectionInFocus';
@@ -57,5 +69,36 @@ describe('openSelectionInFocus', () => {
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual(['page', 'other']);
+  });
+
+  it("reads a non-main view's own selection and graph", () => {
+    const viewGraph = createStandaloneSceneGraph();
+    viewGraph.addNode({ ...createTestNode('frame'), id: 'view-root' });
+    viewGraph.addNode(
+      { ...createTestNode('rect'), id: 'view-leaf' },
+      'view-root',
+    );
+    const scene = createSceneStore();
+    const detachView = attachSceneGraph(viewGraph, scene);
+    const selection = createSelectionStore(
+      () => scene.getState().graph,
+      undefined,
+      scene,
+    );
+    selection.getState().setSelection([nodeSceneTarget('view-leaf')]);
+    const canvas = {
+      binding: { state: { ...mainCanvasViewState, scene, selection } },
+    } as unknown as CanvasSession;
+
+    expect(openSelectionInFocus(canvas)).toBe(true);
+    expect(useFocusModeStore.getState().frameId).toBe('view-root');
+    expect([...sceneSelectionNodeIds(selection.getState().selection)]).toEqual([
+      'view-root',
+    ]);
+    // The main view's selection is untouched.
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual(['label']);
+    detachView();
   });
 });
