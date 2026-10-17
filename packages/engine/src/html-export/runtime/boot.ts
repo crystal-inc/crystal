@@ -58,9 +58,20 @@ function manifestEntries(value: unknown): TwinBehaviorEntry[] | null {
 }
 
 /**
+ * Where a window keeps its booted runtime. A registered symbol, so a second
+ * copy of the runtime bundle in the same window (a separately evaluated
+ * script) finds it too.
+ */
+const BOOTED = Symbol.for('crystal.document-runtime');
+
+/**
  * The single entry of the exported document's runtime script: lays out the
  * responsive model when there is one and runs the behavior manifest when there
  * is one. Either may be absent — a standalone export with JS has no model.
+ *
+ * Idempotent per window: booting a window that already runs a document
+ * runtime returns that runtime unchanged (its host included) instead of
+ * stacking a second set of global patches and running every entry twice.
  */
 export function bootCrystalDocument(env: {
   readonly window: Window;
@@ -68,6 +79,11 @@ export function bootCrystalDocument(env: {
   readonly host?: BehaviorHostAdapter;
 }): CrystalDocumentRuntime {
   const { window: win, document: doc } = env;
+  const booted = win as unknown as {
+    [BOOTED]?: CrystalDocumentRuntime;
+  };
+  const existing = booted[BOOTED];
+  if (existing) return existing;
   const host = env.host ?? createConsoleHost();
   const layout = doc.getElementById('crystal-layout');
   if (layout) {
@@ -95,12 +111,18 @@ export function bootCrystalDocument(env: {
     runtime.setEntries(entries);
     host.ready();
   }
-  return {
+  let disposed = false;
+  const runtime: CrystalDocumentRuntime = {
     behavior,
     dispose() {
+      if (disposed) return;
+      disposed = true;
       behavior?.dispose();
       if (behavior) delete slots.crystal;
       host.dispose();
+      if (booted[BOOTED] === runtime) delete booted[BOOTED];
     },
   };
+  booted[BOOTED] = runtime;
+  return runtime;
 }

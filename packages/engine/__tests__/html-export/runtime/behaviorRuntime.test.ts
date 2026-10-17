@@ -251,6 +251,28 @@ describe('behavior runtime', () => {
     expect(win.__log).toEqual([]);
   });
 
+  it('attributes and releases top-level code of a body that escapes its wrapper', () => {
+    restoreTimers = fakePageTimers();
+    // Closes the function literal, runs at compile time, reopens a function.
+    const e1 = load(
+      '});\nsetInterval(() => { window.__log.push("tick"); throw new Error("escaped"); }, 10);\n(() => {',
+    );
+    plain([e1]);
+    const rt = start();
+    vi.advanceTimersByTime(10);
+    expect(win.__log).toEqual(['tick']);
+    expect(host.diagnostics).toContainEqual(
+      expect.objectContaining({
+        entryId: e1.id,
+        message: expect.stringContaining('escaped'),
+      }),
+    );
+    rt.setEntries([]);
+    win.__log.length = 0;
+    vi.advanceTimersByTime(100);
+    expect(win.__log).toEqual([]);
+  });
+
   it('removes the listeners of a binding that leaves', () => {
     const e1 = load(
       'document.addEventListener("keydown", () => window.__log.push("key"))',

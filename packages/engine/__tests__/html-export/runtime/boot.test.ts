@@ -77,4 +77,30 @@ describe('bootCrystalDocument', () => {
     dispose = () => booted.dispose();
     expect(booted.behavior).toBeNull();
   });
+
+  it('boots a window once: a second boot returns the running runtime without re-running entries', () => {
+    win.__log = [];
+    loadDocument(exportDocument('window.__log.push("run")'));
+    const originalSetTimeout = win.setTimeout;
+    const host = recordingHost();
+    const first = bootCrystalDocument({ window: win, document, host });
+    const patched = win.setTimeout;
+    const second = bootCrystalDocument({
+      window: win,
+      document,
+      host: recordingHost(),
+    });
+    dispose = () => first.dispose();
+    expect(second).toBe(first);
+    expect(win.__log).toEqual(['run']);
+    expect(win.setTimeout).toBe(patched);
+    first.dispose();
+    dispose = null;
+    expect(win.setTimeout).toBe(originalSetTimeout);
+    // Disposed: a later boot starts afresh.
+    const third = bootCrystalDocument({ window: win, document, host });
+    dispose = () => third.dispose();
+    expect(third).not.toBe(first);
+    expect(win.__log).toEqual(['run', 'run']);
+  });
 });

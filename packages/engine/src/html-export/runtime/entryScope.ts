@@ -15,16 +15,26 @@ export interface EntryBinding {
 export interface EntryScope {
   /** Runs `fn` as `binding`, tracking registrations made during it. */
   run<T>(binding: EntryBinding, fn: () => T): T;
-  /** Clears tracked timers/frames and removes tracked listeners. */
+  /**
+   * Clears tracked timers/frames and removes tracked listeners. A released
+   * binding stays released: nothing registered under it afterwards is tracked
+   * or run.
+   */
   release(binding: EntryBinding): void;
   /** Restores the patched globals. */
   dispose(): void;
 }
 
-type TimerKind = 'timeout' | 'interval' | 'frame';
+/**
+ * Timer id namespaces. Timeout and interval ids share one (browsers make
+ * `clearTimeout` and `clearInterval` interchangeable); animation-frame ids are
+ * their own and may equal a timer id.
+ */
+type TimerSpace = 'timer' | 'frame';
 type AnyFn = (...args: unknown[]) => unknown;
 
 interface ListenerRecord {
+  readonly binding: EntryBinding;
   readonly target: EventTarget;
   readonly type: string;
   readonly capture: boolean;
@@ -32,10 +42,12 @@ interface ListenerRecord {
   readonly wrapper: EventListener;
   /** The unpatched remover this listener was added past. */
   readonly remove: EventTarget['removeEventListener'];
+  /** Drops the record when the listener's `signal` aborts. */
+  readonly onAbort: { signal: AbortSignal; handler: () => void } | null;
 }
 
 interface BindingState {
-  readonly timers: Map<unknown, TimerKind>;
+  readonly timers: Record<TimerSpace, Set<unknown>>;
   readonly listeners: Set<ListenerRecord>;
 }
 
@@ -74,17 +86,29 @@ export function installEntryScope(
   // Lifetime state of this scope: bindings are released by the runtime that
   // owns them, and everything is dropped on dispose.
   const states = new Map<EntryBinding, BindingState>();
-  const timerOwner = new Map<unknown, EntryBinding>();
+  // Released bindings never come back: a late callback or registration made
+  // under one is dropped instead of recreating its state. Weak, so a released
+  // binding is collected with its last reference.
+  const released = new WeakSet<EntryBinding>();
+  const timerOwner: Record<TimerSpace, Map<unknown, EntryBinding>> = {
+    timer: new Map(),
+    frame: new Map(),
+  };
   const wrappers = new WeakMap<
     EventTarget,
     Map<string, Map<EventListenerOrEventListenerObject, ListenerRecord>>
   >();
   let current: EntryBinding | null = null;
 
-  const stateOf = (binding: EntryBinding): BindingState => {
+  /** The live state of a binding; null once it has been released. */
+  const stateOf = (binding: EntryBinding): BindingState | null => {
+    if (released.has(binding)) return null;
     let state = states.get(binding);
     if (!state) {
-      state = { timers: new Map(), listeners: new Set() };
+      state = {
+        timers: { timer: new Set(), frame: new Set() },
+        listeners: new Set(),
+      };
       states.set(binding, state);
     }
     return state;
@@ -100,8 +124,12 @@ export function installEntryScope(
     }
   }
 
-  /** Runs a registered callback as its binding; a throw is reported, not rethrown. */
+  /**
+   * Runs a registered callback as its binding; a throw is reported, not
+   * rethrown. A callback of a released binding does not run.
+   */
   function guarded(binding: EntryBinding, fn: () => unknown): unknown {
+    if (released.has(binding)) return undefined;
     try {
       return enter(binding, fn);
     } catch (error) {
@@ -123,6 +151,13 @@ export function installEntryScope(
       const binding = current;
       if (!binding || listener === null)
         return add.call(this, type, listener, options);
+      const state = stateOf(binding);
+      if (!state) return;
+      const signal =
+        typeof options === 'object' ? (options.signal ?? null) : null;
+      // An aborted signal adds nothing natively; there is nothing to track.
+      if (signal?.aborted) return;
+      const once = typeof options === 'object' && Boolean(options.once);
       const capture = captureOf(options);
       const slot = `${capture ? 1 : 0}:${type}`;
       let byType = wrappers.get(this);
@@ -137,31 +172,51 @@ export function installEntryScope(
       }
       if (byListener.has(listener)) return;
       const wrapper: EventListener = function (this: unknown, event: Event) {
+        // The platform has already dropped a `once` listener; forget it first
+        // so the entry can add the same listener again from inside it.
+        if (once) forget(record);
         guarded(binding, () =>
           typeof listener === 'function'
             ? listener.call(this, event)
             : listener.handleEvent(event),
         );
       };
+      let onAbort: ListenerRecord['onAbort'] = null;
+      if (signal) {
+        // Added past the patch: the scope's own bookkeeping is not the entry's.
+        const handler = () => forget(record);
+        original.addEventListener.call(signal, 'abort', handler);
+        onAbort = { signal, handler };
+      }
       const record: ListenerRecord = {
+        binding,
         target: this,
         type,
         capture,
         listener,
         wrapper,
         remove,
+        onAbort,
       };
       byListener.set(listener, record);
-      stateOf(binding).listeners.add(record);
+      state.listeners.add(record);
       add.call(this, type, wrapper, options);
     };
 
+  /** Drops the bookkeeping of a listener the platform no longer holds. */
   function forget(record: ListenerRecord): void {
-    wrappers
+    const byListener = wrappers
       .get(record.target)
-      ?.get(`${record.capture ? 1 : 0}:${record.type}`)
-      ?.delete(record.listener);
-    for (const state of states.values()) state.listeners.delete(record);
+      ?.get(`${record.capture ? 1 : 0}:${record.type}`);
+    if (byListener?.get(record.listener) === record)
+      byListener.delete(record.listener);
+    states.get(record.binding)?.listeners.delete(record);
+    if (record.onAbort)
+      original.removeEventListener.call(
+        record.onAbort.signal,
+        'abort',
+        record.onAbort.handler,
+      );
   }
 
   const patchedRemove = (remove: EventTarget['removeEventListener']) =>
@@ -183,41 +238,54 @@ export function installEntryScope(
       record.remove.call(this, type, record.wrapper, options);
     };
 
-  function trackTimer(register: AnyFn, kind: TimerKind, once: boolean): AnyFn {
+  function forgetTimer(space: TimerSpace, id: unknown): void {
+    const binding = timerOwner[space].get(id);
+    if (!binding) return;
+    timerOwner[space].delete(id);
+    states.get(binding)?.timers[space].delete(id);
+  }
+
+  function trackTimer(
+    register: AnyFn,
+    space: TimerSpace,
+    once: boolean,
+  ): AnyFn {
+    const frame = space === 'frame';
     return function (this: unknown, callback: unknown, ...rest: unknown[]) {
       const binding = current;
       if (!binding || typeof callback !== 'function')
         return register.call(win, callback, ...rest);
-      const args = kind === 'frame' ? [] : rest.slice(1);
+      const state = stateOf(binding);
+      // Registered under a released binding: never scheduled. 0 is an id no
+      // timer or frame ever has, so cancelling it is a no-op.
+      if (!state) return 0;
+      const args = frame ? [] : rest.slice(1);
       const wrapped = (...callArgs: unknown[]) => {
-        if (once) {
-          timerOwner.delete(id);
-          states.get(binding)?.timers.delete(id);
-        }
+        if (once && timerOwner[space].get(id) === binding)
+          forgetTimer(space, id);
         guarded(binding, () =>
-          (callback as AnyFn).apply(win, kind === 'frame' ? callArgs : args),
+          (callback as AnyFn).apply(win, frame ? callArgs : args),
         );
       };
       // Read by `wrapped` only once the timer fires, after this assignment.
       const id: unknown = register.call(
         win,
         wrapped,
-        ...(kind === 'frame' ? [] : rest.slice(0, 1)),
+        ...(frame ? [] : rest.slice(0, 1)),
       );
-      timerOwner.set(id, binding);
-      stateOf(binding).timers.set(id, kind);
+      timerOwner[space].set(id, binding);
+      state.timers[space].add(id);
       return id;
     };
   }
 
-  function untrack(cancel: AnyFn | undefined): AnyFn | undefined {
+  function untrack(
+    cancel: AnyFn | undefined,
+    space: TimerSpace,
+  ): AnyFn | undefined {
     if (!cancel) return undefined;
     return function (this: unknown, id: unknown) {
-      const binding = timerOwner.get(id);
-      if (binding) {
-        timerOwner.delete(id);
-        states.get(binding)?.timers.delete(id);
-      }
+      forgetTimer(space, id);
       return cancel.call(win, id);
     };
   }
@@ -238,10 +306,10 @@ export function installEntryScope(
     win.addEventListener = patchedAdd(windowAdd, windowRemove);
     win.removeEventListener = patchedRemove(windowRemove);
   }
-  w.setTimeout = trackTimer(original.setTimeout, 'timeout', true);
-  w.setInterval = trackTimer(original.setInterval, 'interval', false);
-  w.clearTimeout = untrack(original.clearTimeout)!;
-  w.clearInterval = untrack(original.clearInterval)!;
+  w.setTimeout = trackTimer(original.setTimeout, 'timer', true);
+  w.setInterval = trackTimer(original.setInterval, 'timer', false);
+  w.clearTimeout = untrack(original.clearTimeout, 'timer')!;
+  w.clearInterval = untrack(original.clearInterval, 'timer')!;
   if (original.requestAnimationFrame)
     w.requestAnimationFrame = trackTimer(
       original.requestAnimationFrame,
@@ -249,17 +317,16 @@ export function installEntryScope(
       true,
     );
   if (original.cancelAnimationFrame)
-    w.cancelAnimationFrame = untrack(original.cancelAnimationFrame);
+    w.cancelAnimationFrame = untrack(original.cancelAnimationFrame, 'frame');
   if (original.queueMicrotask) {
     const queue = original.queueMicrotask;
     w.queueMicrotask = function (this: unknown, callback: unknown) {
       const binding = current;
       if (!binding || typeof callback !== 'function')
         return queue.call(win, callback);
-      return queue.call(win, () => {
-        if (states.has(binding) || current === binding)
-          guarded(binding, callback as AnyFn);
-      });
+      if (released.has(binding)) return undefined;
+      // `guarded` skips the callback if the binding is released meanwhile.
+      return queue.call(win, () => guarded(binding, callback as AnyFn));
     };
   }
 
@@ -274,20 +341,20 @@ export function installEntryScope(
   windowAdd.call(win, 'unhandledrejection', onRejection);
 
   function release(binding: EntryBinding): void {
+    released.add(binding);
     const state = states.get(binding);
     if (!state) return;
-    states.delete(binding);
-    for (const [id, kind] of state.timers) {
-      timerOwner.delete(id);
-      if (kind === 'timeout') original.clearTimeout.call(win, id);
-      else if (kind === 'interval') original.clearInterval.call(win, id);
-      else original.cancelAnimationFrame?.call(win, id);
+    for (const id of state.timers.timer) {
+      timerOwner.timer.delete(id);
+      // Either clear function cancels either kind of timer id.
+      original.clearTimeout.call(win, id);
     }
-    for (const record of state.listeners) {
-      wrappers
-        .get(record.target)
-        ?.get(`${record.capture ? 1 : 0}:${record.type}`)
-        ?.delete(record.listener);
+    for (const id of state.timers.frame) {
+      timerOwner.frame.delete(id);
+      original.cancelAnimationFrame?.call(win, id);
+    }
+    for (const record of [...state.listeners]) {
+      forget(record);
       record.remove.call(
         record.target,
         record.type,
@@ -295,6 +362,7 @@ export function installEntryScope(
         record.capture,
       );
     }
+    states.delete(binding);
   }
 
   return {
