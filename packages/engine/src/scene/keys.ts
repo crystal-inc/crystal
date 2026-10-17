@@ -178,6 +178,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'path',
   'radialShape',
   'exportSettings',
+  'behavior',
   'componentSet',
   'componentVariant',
   'componentLayer',

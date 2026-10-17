@@ -1722,3 +1722,42 @@ it.each(['balance', 'pretty'])(
     );
   },
 );
+
+describe('NativeSceneSnapshotV4 — behavior', () => {
+  const hover = {
+    id: 'h',
+    kind: 'hover',
+    title: 'Lift',
+    enabled: true,
+    css: '&:hover{translate:0 -2px}',
+  } as const;
+  const tap = {
+    id: 't',
+    kind: 'press',
+    title: 'Tap',
+    enabled: true,
+    js: '(el)=>{}',
+  } as const;
+
+  it('round-trips behavior entries and rejects an invalid one at the boundary', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('rect', 'root', {
+        behavior: { entries: [hover, { ...tap, html: '<i>x</i>' }] },
+      }),
+    );
+    const encoded = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    expect(
+      decodeNativeSceneSnapshot(encoded).getNode('root')?.components.behavior
+        ?.entries,
+    ).toEqual([hover, { ...tap, html: '<i>x</i>' }]);
+    encoded.nodes[0].components.behavior.entries[0].kind = 'explode';
+    expect(() => decodeNativeSceneSnapshot(encoded)).toThrow(
+      /behavior\.entries\[0\]/,
+    );
+    encoded.nodes[0].components.behavior = { entries: [], extra: 1 };
+    expect(() => decodeNativeSceneSnapshot(encoded)).toThrow(/extra/);
+  });
+});

@@ -258,6 +258,7 @@ const COMPONENT_FIELD_KEYS: Record<
   image: new Set(['src', 'fit', 'adjustments', 'cropTransform', 'tileScale']),
   path: new Set(['subPaths', 'fillRule']),
   exportSettings: new Set(['settings']),
+  behavior: new Set(['entries']),
   componentSet: new Set(['defaultVariantId', 'variantAxes']),
   componentVariant: new Set(['coordinates']),
   componentLayer: new Set(['id']),
@@ -1121,6 +1122,9 @@ function validateComponentPayload(
           }
         }
       });
+      return;
+    case 'behavior':
+      validateBehaviorPayload(value, label);
       return;
     case 'componentSet': {
       assertNonEmptyString(value.defaultVariantId, `${label}.defaultVariantId`);
