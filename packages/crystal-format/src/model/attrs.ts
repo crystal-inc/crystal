@@ -60,6 +60,15 @@ export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents>
   /** The value carries markup: print every `<` as `\u003c` so it can never close a tag or section. */
   readonly printInert?: boolean;
   /**
+   * How a collapsed window line prints this attribute: under `attr` (a name of its
+   * own, so the summary can never be mistaken for the value) as `summarize(value)`.
+   * Parsing accepts and ignores every summary name — a collapsed line still parses.
+   */
+  readonly collapsedSummary?: {
+    readonly attr: string;
+    summarize(value: CrystalAttrValue): CrystalAttrValue;
+  };
+  /**
    * Lenient-only repair, run before validation: returns the value with its
    * invalid parts dropped or fixed (`undefined` drops the whole attribute) and
    * one problem per change. Strict parsing never calls it.
@@ -705,6 +714,11 @@ function textSeed(): never {
 
 export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(ATTR_SPECS.map((spec) => [spec.attr, spec as AttrSpec]));
 
+/** Summary attribute names printed on collapsed lines; parsing accepts and ignores them. */
+export const SUMMARY_ATTRS: ReadonlySet<string> = new Set(
+  (ATTR_SPECS as readonly AttrSpec[]).flatMap((spec) => (spec.collapsedSummary ? [spec.collapsedSummary.attr] : [])),
+);
+
 /** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
 export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).repair !== undefined) as readonly AttrSpec[];
 
@@ -802,7 +816,7 @@ export function componentsFromAttrs(
     if (error) diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: error });
   }
   for (const key of Object.keys(attrs)) {
-    if (key !== 'name' && !ATTR_BY_NAME.has(key)) {
+    if (key !== 'name' && !ATTR_BY_NAME.has(key) && !SUMMARY_ATTRS.has(key)) {
       diagnostics.push({ code: 'unknown-attr', attr: key, message: `unknown attribute "${key}"` });
     }
   }

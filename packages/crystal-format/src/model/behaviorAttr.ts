@@ -24,11 +24,13 @@ const entryDetail = (index: number, raw: unknown): string => {
  * Lenient: `repair` works entry by entry — it drops only invalid entries,
  * generates a missing id, regenerates a duplicate one and keeps at most the
  * cap, reporting each change; a non-array value drops the whole attribute.
+ * A collapsed window line prints only `behaviors="<n>"` — never code bodies.
  */
 export const behaviorSpec: AttrSpec<'behavior'> = {
   attr: 'behavior',
   component: 'behavior',
   printInert: true,
+  collapsedSummary: { attr: 'behaviors', summarize: (value) => String((value as readonly unknown[]).length) },
   repair(value) {
     const problems: AttrDiagnostic[] = [];
     const problem = (message: string, detail?: string): void => {
