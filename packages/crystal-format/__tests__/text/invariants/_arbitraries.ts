@@ -1,5 +1,5 @@
 import { fc } from '@fast-check/vitest';
-import { createNode, normalizeTransformForWrite, type NodeComponents, type NodeType } from '@repo/engine/nodes';
+import { BEHAVIOR_KINDS, createNode, normalizeTransformForWrite, type BehaviorEntry, type NodeComponents, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createDefaultStroke, solidFill, type Effect, type RGBA } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
@@ -86,6 +86,30 @@ const subPathArb = fc
     })),
   );
 
+/**
+ * Behavior code is markup, so it is drawn mostly from the characters that could
+ * break the text format if printed raw — `<`, `>`, `/`, quotes, backslashes,
+ * braces — plus a few ordinary letters, so `</Text>`, `</Crystal>` and `{…}`
+ * sequences appear routinely.
+ */
+const codeArb = fc.string({ unit: fc.constantFrom('<', '>', '/', '"', "'", '\\', '{', '}', ' ', '\n', 'a', 'T', 'e', 'x', 't', '=', ';'), maxLength: 40 });
+const behaviorEntryArb: fc.Arbitrary<Omit<BehaviorEntry, 'id'>> = fc.record(
+  {
+    kind: fc.constantFrom(...BEHAVIOR_KINDS),
+    title: codeArb,
+    enabled: fc.boolean(),
+    css: codeArb,
+    js: codeArb,
+    html: codeArb,
+    navigate: idArb.map((frameId) => ({ frameId })),
+  },
+  { requiredKeys: ['kind', 'title', 'enabled'] },
+);
+/** At least one entry: an empty list prints nothing and reads back as no component. */
+const behaviorArb: fc.Arbitrary<readonly BehaviorEntry[]> = fc
+  .uniqueArray(idArb, { minLength: 1, maxLength: 3 })
+  .chain((ids) => fc.tuple(...ids.map(() => behaviorEntryArb)).map((entries) => entries.map((entry, index) => ({ ...entry, id: ids[index]! }))));
+
 /** Attributes are derived from a real engine node so every generated value is one the engine accepts. */
 const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
   const type = KIND_TYPE[kind];
@@ -107,8 +131,9 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
       subPaths: fc.array(subPathArb, { minLength: 1, maxLength: 2 }),
       fillRule: fc.constantFrom('nonzero', 'evenodd') as fc.Arbitrary<'nonzero' | 'evenodd'>,
       ref: idArb,
+      behavior: fc.option(behaviorArb, { nil: undefined }),
     })
-    .map(({ x, y, width, height, rotation, opacity, fills, strokes, effects, radius, layoutChild, flexLayout, fit, subPaths, fillRule, ref }) => {
+    .map(({ x, y, width, height, rotation, opacity, fills, strokes, effects, radius, layoutChild, flexLayout, fit, subPaths, fillRule, ref, behavior }) => {
       const extra: Partial<NodeComponents> = {};
       if (fills !== undefined) extra.fills = { fills: fills.map((c) => solidFill(c)) };
       if (strokes !== undefined) {
@@ -143,6 +168,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
           },
         };
       }
+      if (behavior !== undefined) extra.behavior = { entries: behavior };
       if (kind === 'image') extra.image = { src: `https://img.test/${ref}.png`, fit };
       if (kind === 'path') extra.path = { subPaths, fillRule };
       if (kind === 'instance') extra.instance = { componentSetId: `set-${ref}`, variantId: `variant-${ref}` };

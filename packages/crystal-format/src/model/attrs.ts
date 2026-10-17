@@ -55,6 +55,8 @@ export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents>
    * (a singleton group), so ungrouped specs keep their independent decision.
    */
   readonly group?: string;
+  /** The value carries markup: print every `<` as `\u003c` so it can never close a tag or section. */
+  readonly printInert?: boolean;
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
   /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */

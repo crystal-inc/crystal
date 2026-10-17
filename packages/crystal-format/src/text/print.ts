@@ -1,10 +1,10 @@
-import { ATTR_SPECS } from '../model/attrs';
+import { ATTR_BY_NAME, ATTR_SPECS } from '../model/attrs';
 import { childrenOf, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { printRichText } from './richText';
 import { printThemes, printTokenSets } from './tokensSection';
-import { printAttrValue } from './values';
+import { inertJson, printAttrValue } from './values';
 
 export interface PrintOptions {
   /** Print this node as a self-closing tag followed by a "n children" JSX comment instead of its subtree. */
@@ -26,7 +26,10 @@ function orderedAttrKeys(node: CrystalNode): string[] {
 export function printOpenTag(node: CrystalNode): string {
   const parts = [`<${tagForNode(node)} id=${printAttrValue(node.id)}`];
   if (node.attrs.name !== undefined) parts.push(`name=${printAttrValue(node.attrs.name)}`);
-  for (const key of orderedAttrKeys(node)) parts.push(`${key}=${printAttrValue(node.attrs[key]!)}`);
+  for (const key of orderedAttrKeys(node)) {
+    const value = printAttrValue(node.attrs[key]!);
+    parts.push(`${key}=${ATTR_BY_NAME.get(key)?.printInert ? inertJson(value) : value}`);
+  }
   return parts.join(' ');
 }
 
