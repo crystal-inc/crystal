@@ -84,6 +84,8 @@ import {
 import {
   GEOMETRY_QUANTITIES,
   buildGeometryDependencyGraph,
+  buildGeometryDependencyIndex,
+  indexedFlowParent,
   planGeometryWorklist,
   stableCyclePath,
   touchesPreserveGeometryDependencies,
@@ -232,6 +234,8 @@ export function geometryInvalidationsForDirty(
   graph: SceneGraphLike,
   dirty: DirtyFlags | undefined,
   allowTranslation = false,
+  /** Where a deleted node used to take part in layout; see `indexedFlowParent`. */
+  formerFlowParent?: (nodeId: string) => string | null | undefined,
 ): readonly GeometryInvalidationFact[] | undefined {
   if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return undefined;
   if (dirty.nodes.size === 0) return undefined;
@@ -244,7 +248,25 @@ export function geometryInvalidationsForDirty(
     for (const quantity of quantities) facts.push({ nodeId, quantity, reason });
   };
   for (const nodeId of dirty.nodes) {
-    if (!graph.getNode(nodeId)) return undefined;
+    if (!graph.getNode(nodeId)) {
+      // A deleted node has no quantities left; what changes is the flow of
+      // the container it left. A node no index ever placed stays unknown.
+      const parentId = formerFlowParent?.(nodeId);
+      if (parentId === undefined) return undefined;
+      if (parentId !== null && graph.getNode(parentId))
+        add(
+          parentId,
+          [
+            'intrinsic-inline',
+            'intrinsic-block',
+            'allocated-inline',
+            'allocated-block',
+            'final-transform',
+          ],
+          'delete',
+        );
+      continue;
+    }
     const touched = dirty.nodeTouches.get(nodeId);
     if (!touched || touched.size === 0) {
       add(nodeId, GEOMETRY_QUANTITIES, 'node-change');
@@ -1208,6 +1230,11 @@ export class SceneGeometrySystem implements EngineSystem {
               this.dependencyStructuralVersion !== undefined &&
               this.dependencyStructuralVersion ===
                 graph.getStructuralVersion?.(),
+            // The retained index was built before this frame's deletions
+            // (every topology change rebuilds it), so it still places them.
+            this.dependencyGraph
+              ? (nodeId) => indexedFlowParent(this.dependencyGraph!, nodeId)
+              : undefined,
           );
     // A full projection already covers the owed tail. An incremental one must
     // reopen text quantities before considering a translation-only shortcut.
@@ -1292,10 +1319,14 @@ export class SceneGeometrySystem implements EngineSystem {
       }
     }
     if (!preservesDependencies) {
-      this.dependencyGraph = buildGeometryDependencyGraph(
-        graphGeometryRead(readGraph),
-        compareCodeUnits,
-      );
+      // Only a whole-scene projection walks the ordered task vector.
+      this.dependencyGraph =
+        invalidations === undefined
+          ? buildGeometryDependencyGraph(
+              graphGeometryRead(readGraph),
+              compareCodeUnits,
+            )
+          : buildGeometryDependencyIndex(graphGeometryRead(readGraph));
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
@@ -1351,6 +1382,14 @@ export class SceneGeometrySystem implements EngineSystem {
                     ? 'empty-dirty'
                     : 'dirty-node-missing-or-unclassified',
       dirtyNodes: dirty ? dirty.nodes.size : null,
+      // What the first few dirty rows touched: why a frame kept or rebuilt
+      // its dependency graph. `null` is a full (unclassified) update.
+      dirtyTouches: dirty
+        ? [...dirty.nodes].slice(0, 8).map((id) => {
+            const touches = dirty.nodeTouches.get(id);
+            return touches ? [...touches].sort() : null;
+          })
+        : null,
       invalidations: invalidations?.length ?? null,
       owedText: owedTextIds.length,
       deferredText:
