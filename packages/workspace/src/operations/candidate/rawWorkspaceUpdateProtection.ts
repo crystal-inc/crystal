@@ -1,8 +1,6 @@
-import { hashCanonicalJsonValue } from '@repo/shared';
 import * as Y from 'yjs';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import {
-  inspectHydratedRootTypes,
   KNOWN_ROOTS,
   SERVER_WRITE_ONLY_WORKSPACE_ROOTS,
 } from '../../doc/workspaceRoots';
@@ -97,17 +95,11 @@ function rootNameOfType(type: Y.AbstractType<unknown>): string | null {
   return null;
 }
 
-function protectedRootHash(doc: Y.Doc, rootName: string): string {
-  const root = doc.getMap<unknown>(rootName);
-  return hashCanonicalJsonValue({
-    rootName,
-    value: root.toJSON(),
-  });
-}
-
 interface DecodedUpdateRoots {
   readonly roots: ReadonlySet<string>;
   readonly unresolved: boolean;
+  /** An inserted item lands as sequence content directly in a root. */
+  readonly rootSequence: boolean;
 }
 
 function decodedItemsByClient(
@@ -186,6 +178,33 @@ function rootNameOfItem(
   return null;
 }
 
+/**
+ * Whether an inserted item becomes sequence content of a root, decided the way
+ * Yjs integrates it: an item without parent info takes its left neighbour's
+ * parent and key, else its right neighbour's. A root holds only keyed (map)
+ * content, so sequence content there is an incompatible root.
+ */
+function insertsRootSequence(
+  doc: Y.Doc,
+  decodedItems: ReadonlyMap<number, readonly Y.Item[]>,
+  item: Y.Item,
+  visited: Set<Y.Item> = new Set(),
+): boolean {
+  if (visited.has(item)) return false;
+  visited.add(item);
+  if (typeof item.parent === 'string') return item.parentSub === null;
+  if (item.parent instanceof Y.AbstractType)
+    return item.parent._item === null && item.parentSub === null;
+  if (item.parent instanceof Y.ID) return false;
+  const left = item.origin ? itemAtId(doc, decodedItems, item.origin) : null;
+  const neighbor =
+    left ??
+    (item.rightOrigin ? itemAtId(doc, decodedItems, item.rightOrigin) : null);
+  return neighbor
+    ? insertsRootSequence(doc, decodedItems, neighbor, visited)
+    : false;
+}
+
 function inspectDecodedUpdateRoots(
   doc: Y.Doc,
   rawUpdate: Uint8Array,
@@ -202,6 +221,7 @@ function inspectDecodedUpdateRoots(
   const decodedStructs = decodedStructsByClient(decoded.structs);
   const roots = new Set<string>();
   let unresolved = false;
+  let rootSequence = false;
   let inspections = 0;
   const inspectItem = (item: Y.Item): void => {
     inspections += 1;
@@ -215,6 +235,22 @@ function inspectDecodedUpdateRoots(
   for (const items of decodedItems.values()) {
     for (const item of items) inspectItem(item);
   }
+  // Root placement is judged only for structs Yjs would integrate now: a
+  // client's structs integrate contiguously from the clock the document
+  // already holds, and anything past a gap waits as pending.
+  decodedStructs.forEach((structs, clientId) => {
+    let next = Y.getState(doc.store, clientId);
+    for (const struct of structs) {
+      if (struct.id.clock > next) break;
+      next = Math.max(next, structEnd(struct));
+      if (
+        !rootSequence &&
+        struct instanceof Y.Item &&
+        insertsRootSequence(doc, decodedItems, struct)
+      )
+        rootSequence = true;
+    }
+  });
   decoded.ds.clients.forEach((deletions, clientId) => {
     const inspectDeletedStructs = (
       structs: readonly (Y.Item | Y.GC)[] | undefined,
@@ -236,9 +272,12 @@ function inspectDecodedUpdateRoots(
     inspectDeletedStructs(doc.store.clients.get(clientId));
     inspectDeletedStructs(decodedItems.get(clientId));
     // A deletion is resolved when the structs either side already holds cover
-    // its whole range; merged intervals answer that with one lookup each.
+    // its whole range. A document's store holds each client's structs
+    // contiguously from clock 0, so it is one interval up to its state; only
+    // the update's own structs need merging, keeping this the update's cost.
+    const stored = Y.getState(doc.store, clientId);
     const covered = mergedClockIntervals(
-      doc.store.clients.get(clientId),
+      stored > 0 ? [{ id: Y.createID(clientId, 0), length: stored }] : [],
       decodedStructs.get(clientId),
     );
     for (const deletion of deletions) {
@@ -251,7 +290,7 @@ function inspectDecodedUpdateRoots(
         unresolved = true;
     }
   });
-  return Object.freeze({ roots, unresolved });
+  return Object.freeze({ roots, unresolved, rootSequence });
 }
 
 /**
@@ -296,15 +335,27 @@ export function inspectLocalWorkspaceTransaction(
 }
 
 /**
- * Pure pre-persistence guard for raw browser updates. The bytes are applied
- * only to an isolated clone and never reach the authoritative WorkspaceDoc.
- * The server document runtime must call this before op-log append/publication.
+ * Pure pre-persistence guard for raw browser updates, run before op-log
+ * append/publication. It reads the authoritative document in place and never
+ * changes it: every struct and deletion the update carries is resolved to the
+ * root it lands in, through the update itself or the authority's store. Its
+ * cost is the update's, not the document's — copying the document to apply the
+ * update to a probe made validating a 38-byte edit of a 90 MB file take seconds.
  */
 export function inspectRawWorkspaceUpdateProtection(
   workspace: WorkspaceDoc,
   rawUpdate: Uint8Array,
   maxUpdateBytes = MAX_RAW_WORKSPACE_UPDATE_BYTES,
 ): RawWorkspaceUpdateProtectionResultV1 {
+  const refuse = (
+    code: Exclude<RawWorkspaceUpdateProtectionResultV1, { ok: true }>['code'],
+    protectedRoots: readonly string[] = [],
+  ): RawWorkspaceUpdateProtectionResultV1 =>
+    Object.freeze({
+      ok: false as const,
+      code,
+      protectedRoots: Object.freeze([...protectedRoots]),
+    });
   if (
     !(rawUpdate instanceof Uint8Array) ||
     rawUpdate.byteLength === 0 ||
@@ -312,106 +363,28 @@ export function inspectRawWorkspaceUpdateProtection(
     maxUpdateBytes <= 0 ||
     rawUpdate.byteLength > maxUpdateBytes
   ) {
-    return Object.freeze({
-      ok: false,
-      code: 'INVALID_WORKSPACE_UPDATE',
-      protectedRoots: Object.freeze([]),
-    });
+    return refuse('INVALID_WORKSPACE_UPDATE');
   }
-  const clone = new Y.Doc({ gc: false });
+  let decodedRoots: DecodedUpdateRoots;
   try {
-    Y.applyUpdate(clone, Y.encodeStateAsUpdate(workspace.ydoc));
-    let decodedRoots: DecodedUpdateRoots;
-    try {
-      decodedRoots = inspectDecodedUpdateRoots(
-        clone,
-        rawUpdate,
-        maxStructInspections(maxUpdateBytes),
-      );
-    } catch {
-      return Object.freeze({
-        ok: false,
-        code: 'INVALID_WORKSPACE_UPDATE' as const,
-        protectedRoots: Object.freeze([]),
-      });
-    }
-    const structurallyProtectedRoots = SERVER_WRITE_ONLY_WORKSPACE_ROOTS.filter(
-      (rootName) => decodedRoots.roots.has(rootName),
+    decodedRoots = inspectDecodedUpdateRoots(
+      workspace.ydoc,
+      rawUpdate,
+      maxStructInspections(maxUpdateBytes),
     );
-    if (structurallyProtectedRoots.length > 0) {
-      return Object.freeze({
-        ok: false,
-        code: 'PROTECTED_ROOT_MUTATION' as const,
-        protectedRoots: Object.freeze([...structurallyProtectedRoots]),
-      });
-    }
-    if (
-      [...decodedRoots.roots].some((rootName) => !KNOWN_ROOTS.has(rootName))
-    ) {
-      return Object.freeze({
-        ok: false,
-        code: 'UNKNOWN_WORKSPACE_ROOT' as const,
-        protectedRoots: Object.freeze([]),
-      });
-    }
-    if (decodedRoots.unresolved) {
-      return Object.freeze({
-        ok: false,
-        code: 'INVALID_WORKSPACE_UPDATE' as const,
-        protectedRoots: Object.freeze([]),
-      });
-    }
-    const before = new Map(
-      SERVER_WRITE_ONLY_WORKSPACE_ROOTS.map((rootName) => [
-        rootName,
-        protectedRootHash(clone, rootName),
-      ]),
-    );
-    const changedRoots = new Set<string>();
-    const afterTransaction = (transaction: Y.Transaction) => {
-      for (const type of transaction.changedParentTypes.keys()) {
-        const rootName = rootNameOfType(type as Y.AbstractType<unknown>);
-        if (rootName) changedRoots.add(rootName);
-      }
-    };
-    clone.on('afterTransaction', afterTransaction);
-    try {
-      Y.applyUpdate(clone, rawUpdate, 'raw-browser-update-probe');
-    } catch {
-      return Object.freeze({
-        ok: false,
-        code: 'INVALID_WORKSPACE_UPDATE' as const,
-        protectedRoots: Object.freeze([]),
-      });
-    } finally {
-      clone.off('afterTransaction', afterTransaction);
-    }
-    try {
-      inspectHydratedRootTypes(clone);
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '';
-      return Object.freeze({
-        ok: false,
-        code: message.includes('unknown root')
-          ? ('UNKNOWN_WORKSPACE_ROOT' as const)
-          : ('INCOMPATIBLE_WORKSPACE_ROOT' as const),
-        protectedRoots: Object.freeze([]),
-      });
-    }
-    const protectedRoots = SERVER_WRITE_ONLY_WORKSPACE_ROOTS.filter(
-      (rootName) =>
-        changedRoots.has(rootName) ||
-        before.get(rootName) !== protectedRootHash(clone, rootName),
-    );
-    if (protectedRoots.length > 0) {
-      return Object.freeze({
-        ok: false,
-        code: 'PROTECTED_ROOT_MUTATION' as const,
-        protectedRoots: Object.freeze([...protectedRoots]),
-      });
-    }
-    return Object.freeze({ ok: true as const });
-  } finally {
-    clone.destroy();
+  } catch {
+    return refuse('INVALID_WORKSPACE_UPDATE');
   }
+  const protectedRoots = SERVER_WRITE_ONLY_WORKSPACE_ROOTS.filter((rootName) =>
+    decodedRoots.roots.has(rootName),
+  );
+  if (protectedRoots.length > 0)
+    return refuse('PROTECTED_ROOT_MUTATION', protectedRoots);
+  if ([...decodedRoots.roots].some((rootName) => !KNOWN_ROOTS.has(rootName)))
+    return refuse('UNKNOWN_WORKSPACE_ROOT');
+  // Every struct and deletion must resolve against the update or the store;
+  // anything else depends on state the authority does not have.
+  if (decodedRoots.unresolved) return refuse('INVALID_WORKSPACE_UPDATE');
+  if (decodedRoots.rootSequence) return refuse('INCOMPATIBLE_WORKSPACE_ROOT');
+  return Object.freeze({ ok: true as const });
 }
