@@ -79,6 +79,7 @@ export {
   type WorkspaceImageResource,
 } from './doc/WorkspaceDoc';
 export {
+  parseAcquisitionDbName,
   workspaceDbName,
   WorkspacePersistenceError,
   type WorkspacePersistenceFactory,
@@ -130,6 +131,12 @@ export {
   type HistoryReceipt,
 } from './undo/Undo';
 export { Persistence } from './persistence/Persistence';
+export {
+  deleteWorkspaceDatabaseIfUnused,
+  holdWorkspaceDatabase,
+  workspaceDatabaseLockName,
+  type WorkspaceDatabaseDeletion,
+} from './persistence/databaseLock';
 export { AtomicError } from './atomic/AtomicError';
 export { atomicWithBinaryResources } from './atomic/atomicWithBinaryResources';
 export {
