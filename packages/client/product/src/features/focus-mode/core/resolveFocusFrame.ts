@@ -1,19 +1,17 @@
-import {
-  getGeometryConfig,
-  getParentingConfig,
-  type BaseNode,
-} from '@repo/engine/nodes';
+import { getParentingConfig, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike, SceneTarget } from '@repo/engine/scene';
 
 /**
- * A frame that can hold children: a container that snaps as a frame. Read off
- * the type config rather than `node.type`, so a slice (holds nothing) and a
- * section (an organizational container, not a frame) both fall out.
+ * A boxed container whose content scales with it — read off the parenting
+ * config rather than `node.type`: a frame qualifies; a group (boxless), a
+ * section (does not scale its content) and a slice (holds nothing) do not.
  */
 function isFocusableFrame(node: BaseNode): boolean {
+  const parenting = getParentingConfig(node);
   return (
-    getParentingConfig(node).acceptsChildren &&
-    getGeometryConfig(node).snapFrameCorners
+    parenting.acceptsChildren &&
+    !parenting.boxless &&
+    parenting.scalesDescendants
   );
 }
 
