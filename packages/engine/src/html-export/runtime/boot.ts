@@ -13,6 +13,7 @@ import {
 } from './hostAdapters';
 import { installTwinRuntime, type TwinRuntime } from './twinRuntime';
 import { errorMessage, type BehaviorHostAdapter } from './types';
+import { withholdWebRtc } from './withholdWebRtc';
 export interface CrystalDocumentRuntime {
   readonly behavior: BehaviorRuntime | null;
   /** The patch applier of a live twin (`host: 'twin'` manifest), else null. */
@@ -201,7 +202,9 @@ export function bootCrystalDocument(env: {
   let behavior: BehaviorRuntime | null = null;
   let twin: TwinRuntime | null = null;
   const slots = win as unknown as { crystal?: unknown };
+  let restoreWebRtc: (() => void) | null = null;
   if (entries) {
+    restoreWebRtc = withholdWebRtc(win);
     const runtime = createBehaviorRuntime({ window: win, root: doc, host });
     behavior = runtime;
     slots.crystal = runtime.crystal;
@@ -238,6 +241,7 @@ export function bootCrystalDocument(env: {
       responsive?.dispose();
       behavior?.dispose();
       if (behavior) delete slots.crystal;
+      restoreWebRtc?.();
       host.dispose();
       if (booted[BOOTED]?.runtime === runtime) delete booted[BOOTED];
     },
