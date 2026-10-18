@@ -216,6 +216,12 @@ export class DeltaSerializerV2 {
    * pass-through. See `serializeOverlayIncremental`.
    */
   private overlayPrev = new Map<string, OverlayEmitState>();
+  /**
+   * Whether `overlayPrev` is exact for the current LocalScene up to the ids
+   * collected since it was taken, so the next diff can carry it forward. A
+   * rebind swaps the scene every effective node merges with.
+   */
+  private overlayPrevCarriable = false;
 
   /**
    * Whether the previous `serialize*` saw an ACTIVE overlay. Drives the
@@ -256,17 +262,17 @@ export class DeltaSerializerV2 {
     this.cacheScope.own(() => {
       this.registry.dispose();
       this.overlayPrev.clear();
+      this.overlayPrevCarriable = false;
       this.needsBulkReseed = false;
       this.overlayWasActive = false;
     });
-    // The overlay diff recomputes the overlay-affected set directly each frame,
-    // so it does NOT need a change flag. The subscription is retained only so
-    // `dispose()` has something to release (and to keep the serializer in the
-    // overlay's subscriber set, matching the page-switch leak contract — see
-    // `dispose`). Exact changed ids also drive component-source invalidation;
-    // unlike the overlay snapshot, this includes nodes reparented out of a set.
+    // Exact changed ids carry the overlay snapshot forward (only they are
+    // re-keyed) and drive component-source invalidation; they include nodes
+    // reparented out of a set. `dispose()` releases the subscription — see
+    // its page-switch leak contract.
     this.unsubscribeOverlay = localScene.subscribe((change) => {
       for (const id of change.affectedIds) this.invalidatedOverlayIds.add(id);
+      if (change.kind === 'rebind') this.overlayPrevCarriable = false;
       devTrace('delta-serializer.overlay-change', () => ({
         serializerId: this.debugId,
         revision: change.revision,
@@ -509,6 +515,7 @@ export class DeltaSerializerV2 {
     // state (not a stale prior frame) — and record whether the bulk emitted an
     // active overlay so the clear transition fires exactly once.
     this.overlayPrev = snapshotOverlayEmit(this.localScene);
+    this.overlayPrevCarriable = true;
     this.overlayWasActive = overlayActive(this.localScene);
 
     // Every node type maps to a wire kind (text is kind 10 since phase 5), so
@@ -937,10 +944,14 @@ export class DeltaSerializerV2 {
         localScene: this.localScene,
         overlayPrev: this.overlayPrev,
         committedChanged: effectiveChanged,
+        ...(this.overlayPrevCarriable && this.overlayPrev.size > 0
+          ? { overlayChanged: effectiveChanged }
+          : {}),
         hasForeignRoots:
           this.installedDependencies.size > 0 && this.hasLiveForeignRoots(),
       });
       this.overlayPrev = result.overlayPrev;
+      this.overlayPrevCarriable = true;
       this.overlayWasActive = result.overlayWasActive;
       this.invalidatedOverlayIds.clear();
       for (const id of result.affectedIds) {
@@ -1298,6 +1309,7 @@ export class DeltaSerializerV2 {
     // snapshot is stale — clear it so a later activate diffs from empty.
     this.overlayWasActive = false;
     if (this.overlayPrev.size > 0) this.overlayPrev.clear();
+    this.overlayPrevCarriable = false;
 
     const buffer = encodeRecords(records, 0, this.encodeCtx());
     this.recordTextLayoutUpserts(records);

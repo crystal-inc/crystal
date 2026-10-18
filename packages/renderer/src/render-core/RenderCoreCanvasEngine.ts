@@ -18,7 +18,11 @@ import {
 import type { DirtyFlags } from '../types';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
-import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import type {
+  LocalScene,
+  LocalSceneChange,
+  SceneGraph,
+} from '@repo/engine/scene';
 import { devTrace } from '@repo/shared';
 import {
   createExportChannel,
@@ -152,8 +156,29 @@ const RENDER_FULL = 0;
 /** The wasm `Partial` render code: 1 = the frame timesliced and needs draining. */
 const RENDER_PARTIAL = 1;
 
-/** Per-frame render budget (ms) handed to the timesliced core render. */
+/**
+ * Render budget (ms) for a drive that has no frame to share: `settleToFull`'s
+ * capture loop, which renders back to back until the schedule drains.
+ */
 const RENDER_BUDGET_MS = 16;
+
+/**
+ * The live frame's budget (ms) for everything this engine does in one tick:
+ * dirty poll, systems, delta, chrome AND the timesliced render. Rendering takes
+ * what the earlier phases left. Handing render the whole 16.7 ms display
+ * interval on top of them made every frame with pending tiles (pan, zoom, a
+ * drag over artwork) run 20-33 ms; what remains of the interval belongs to
+ * input handlers, React and the browser's compositor.
+ */
+export const LIVE_FRAME_BUDGET_MS = 10;
+
+/** The least a live frame renders, so pending tiles always advance. */
+export const MIN_RENDER_SLICE_MS = 2;
+
+/** What the timesliced render may spend after `elapsedMs` of this frame's work. */
+export function liveRenderBudgetMs(elapsedMs: number): number {
+  return Math.max(MIN_RENDER_SLICE_MS, LIVE_FRAME_BUDGET_MS - elapsedMs);
+}
 
 /**
  * Default cap on `settleToFull`'s bounded drive loop. Comfortably larger than the
@@ -322,11 +347,12 @@ export class RenderCoreCanvasEngine {
     publishLegacyTextSources: () => this.publishLegacyTextSources,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
-    // One literal for the binding's four `markDirty` call sites — the font push,
-    // the asset push, the delta-apply recovery wake and the serializer's own.
-    // They share this single dep, so splitting them further is a change in
+    // One literal for the binding's `markDirty` call sites — the delta-apply
+    // recovery wake, the serializer's own and scene reveals — and for the asset
+    // push's render-only wake. Splitting the attribution further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
+    requestRender: () => this.frameDriver.signalStateChange('resource-push'),
     markNodesDirty: (nodeIds, source) =>
       this.markNodesDirty(nodeIds, source ?? 'fonts'),
     resetPushMemory: () => this.viewportPublisher.reset(),
@@ -644,6 +670,8 @@ export class RenderCoreCanvasEngine {
     const timing = this.frameDriver.isMetricsEnabled();
     const mark = (): number => (timing ? performance.now() : 0);
     const tFrameStart = mark();
+    // Unconditional: the render budget is what this frame's work leaves.
+    const frameStartedAt = performance.now();
 
     // PAGE-SWITCH HANDSHAKE: the active graph reference changed (the scene-store
     // shim re-pointed). Rebind the serializer/bridge to the new graph + arm a
@@ -726,6 +754,7 @@ export class RenderCoreCanvasEngine {
       changedNodeIds,
       dirty,
       prelude,
+      frameStartedAt,
     );
     const partial = result.code === RENDER_PARTIAL;
     if (partial) {
@@ -874,6 +903,8 @@ export class RenderCoreCanvasEngine {
     changedNodeIds?: ReadonlySet<string>,
     dirty?: DirtyFlags,
     prelude?: TsFramePrelude,
+    /** The live frame's start; absent on a drive with no display frame. */
+    frameStartedAt?: number,
   ): { code: number; tsEngine?: TsEngineTiming } {
     const core = this.core;
     if (!core || !this.graphBinding.isReady() || !this.context) {
@@ -982,7 +1013,11 @@ export class RenderCoreCanvasEngine {
     }
 
     // ── Render ───────────────────────────────────────────────────────────────
-    const code = core.render(now, RENDER_BUDGET_MS);
+    const budgetMs =
+      frameStartedAt === undefined
+        ? RENDER_BUDGET_MS
+        : liveRenderBudgetMs(performance.now() - frameStartedAt);
+    const code = core.render(now, budgetMs);
     if (code >= 0 && core.textLayoutSnapshotAvailability !== 'async-cache') {
       notifyTextLayoutSnapshotGeneration();
     }
@@ -1219,6 +1254,21 @@ export class RenderCoreCanvasEngine {
     if (!this.dirtyTracker || nodeIds.length === 0) return;
     for (const nodeId of nodeIds) this.dirtyTracker.markNode(nodeId);
     this.frameDriver.signalStateChange(source);
+  }
+
+  /**
+   * Invalidate what a LocalScene change touched. Scene Geometry's own
+   * derived-background writes are skipped: they land inside a frame that
+   * already carries their exact touches to every later consumer, and echoing
+   * them as full node updates made each projection re-invalidate the previous
+   * one's output.
+   */
+  public invalidateLocalSceneChange(change: LocalSceneChange): void {
+    if (this.geometrySystem()?.refeedsLocalSceneChange(change)) return;
+    if (change.affectedIds.length > 0 && this.dirtyTracker) {
+      for (const id of change.affectedIds) this.dirtyTracker.markOverlayNode(id);
+      this.frameDriver.signalStateChange('local-scene');
+    } else this.markDirty('local-scene');
   }
 
   /**

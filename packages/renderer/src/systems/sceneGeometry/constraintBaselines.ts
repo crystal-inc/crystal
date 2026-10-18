@@ -120,12 +120,22 @@ export class PendingConstraintBaselines {
     projected: GeometryReadView,
     privatePatches: ReadonlyMap<string, LocalSceneComponentPatch>,
     previous: ReadonlyMap<string, GeometrySize>,
+    /**
+     * The only containers whose axes can have changed: every other container
+     * keeps its size, its children and their private patches, so recapturing
+     * an axis that is already open would write the values it holds. Omitted
+     * on a whole-scene frame, which visits every container.
+     */
+    candidates?: ReadonlySet<string>,
   ): void {
     if (privatePatches.size === 0) {
       this.axes.clear();
       return;
     }
-    for (const [parentId, old] of previous) {
+    const parents = candidates ?? previous.keys();
+    for (const parentId of parents) {
+      const old = previous.get(parentId);
+      if (!old) continue;
       const parent = projected.getNode(parentId);
       if (!parent || !getParentingConfig(parent).constrainsChildren) continue;
       for (const dimension of ['width', 'height'] as const) {

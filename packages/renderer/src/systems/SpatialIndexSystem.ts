@@ -10,6 +10,7 @@ import {
   componentIndexChangeInstances,
   isComponentIndexChangeSource,
   type ComponentIndexReader,
+  type LocalScene,
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../core/EnginePlugin';
@@ -17,6 +18,7 @@ import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
 import { instanceAwareNodeBounds } from '../selection/projectSceneSelection';
 import { insertionIndexBounds } from '../rendering/helpers/insertionTargetBounds';
+import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 
 const ALL_SENTINEL = '__all__';
 
@@ -157,6 +159,30 @@ export function reconcileSpatialIndex(
   }
 }
 
+/**
+ * The committed graph as its derived geometry settles it: canonical nodes
+ * with only derived-background overrides (a hug frame's measured size, text
+ * that grew to fit), never a gesture or remote preview. The spatial index
+ * holds THESE bounds, so pointing can search them through the index instead
+ * of scanning every derived node linearly; previews stay with the drawn
+ * scene's own search. The committed graph itself when nothing is derived.
+ */
+export function settledSceneGraph(
+  graph: SceneGraphLike,
+  localScene: LocalScene | undefined,
+): SceneGraphLike {
+  if (
+    !localScene ||
+    !localScene.isBasedOn(graph) ||
+    !localScene.hasDerivedBackground()
+  )
+    return graph;
+  // Membership stays canonical: derived geometry adds and removes no node.
+  return projectedSceneGraph(graph, (id) => localScene.getSettledNode(id), {
+    getAllNodes: () => graph.getAllNodes(),
+  });
+}
+
 function canBeInsertionTarget(graph: SceneGraphLike, id: string): boolean {
   const node = graph.getNode(id);
   return !!node && getParentingConfig(node).acceptsChildren;
@@ -180,7 +206,9 @@ export function reconcileInsertionIndex(
  * Maintains the `SpatialIndex` from scene changes each frame. Hit-test
  * consumers (SelectionHandler / NodeDragInteraction candidate pre-filtering)
  * read it at pointer-event time, so it only needs to be current as of the last
- * completed frame — there is no intra-frame ordering dependency.
+ * completed frame. It does have to run after Scene Geometry: the index holds
+ * settled (derived) bounds, and that system refeeds the ids it derived into
+ * the same frame's dirty flags.
  */
 export class SpatialIndexSystem implements EngineSystem {
   readonly name = 'spatialIndex';
@@ -245,16 +273,22 @@ export class SpatialIndexSystem implements EngineSystem {
             pageId,
             components,
           );
+    // Runs after Scene Geometry, which refeeds the ids it derived this frame.
+    const settled = settledSceneGraph(graph, this.context.localScene);
     try {
       reconcileSpatialIndex(
-        graph,
+        settled,
         this.context.spatialIndex,
         expandComponentGeometryDirtyIds(graph, pageId, components, dirty.nodes),
-        instanceAwareNodeBounds({ pageId, graph, components }, (id) =>
-          getNodeRotatedVisualBounds(graph, id, fold?.geometry),
+        instanceAwareNodeBounds({ pageId, graph: settled, components }, (id) =>
+          getNodeRotatedVisualBounds(settled, id, fold?.geometry),
         ),
       );
-      reconcileInsertionIndex(graph, this.context.insertionIndex, dirty.nodes);
+      reconcileInsertionIndex(
+        settled,
+        this.context.insertionIndex,
+        dirty.nodes,
+      );
       this.context.insertionIndexGraph = graph;
       this.context.insertionIndexVersion = graph.getVersion();
       fold?.finish();

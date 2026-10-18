@@ -13,7 +13,6 @@ export async function signMacosApp(
     app: string;
     repoRoot: string;
     signing: MacosAppSigning;
-    includeLocalAi?: boolean;
     run: (step: NativeProcessStep) => Promise<void>;
     refreshManifest?: (app: string) => Promise<void>;
   }>,
@@ -43,19 +42,14 @@ export async function signMacosApp(
     ),
     pluginHost,
   ]);
-  if (input.includeLocalAi !== false) {
-    await execute('codesign', [
-      ...signingArgs,
-      ...(signing.kind === 'developer-id'
-        ? [
-            '--entitlements',
-            join(nativeRoot, 'src-tauri/entitlements/node.plist'),
-          ]
-        : []),
-      join(app, 'Contents/Resources/local-ai/bin/node'),
-    ]);
-    await (input.refreshManifest ?? refreshLocalAiManifest)(app);
-  }
+  await execute('codesign', [
+    ...signingArgs,
+    ...(signing.kind === 'developer-id'
+      ? ['--entitlements', join(nativeRoot, 'src-tauri/entitlements/node.plist')]
+      : []),
+    join(app, 'Contents/Resources/local-ai/bin/node'),
+  ]);
+  await (input.refreshManifest ?? refreshLocalAiManifest)(app);
   await execute('codesign', [...signingArgs, app]);
   await execute('codesign', [
     '--verify',

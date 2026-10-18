@@ -56,18 +56,3 @@ it('stops before signing the containing app when its runtime digest cannot be re
   ).rejects.toThrow('invalid manifest');
   expect(signed).not.toContain('/tmp/Crystal.app');
 });
-
-it('does not sign or refresh an absent runtime in hosted development mode', async () => {
-  await signMacosApp({
-    app: '/tmp/Crystal.app',
-    repoRoot: '/workspace/crystal',
-    signing: { kind: 'adhoc' },
-    includeLocalAi: false,
-    run: async (step) => {
-      expect(step.args.join(' ')).not.toContain('local-ai');
-    },
-    refreshManifest: async () => {
-      throw new Error('must not refresh absent runtime');
-    },
-  });
-});

@@ -44,10 +44,11 @@ export interface AssetPushChannelDeps {
 
 export interface AssetPushChannel {
   awaitPending(): Promise<void>;
-  /** Push every currently-registered asset under the live serializer's ids. */
+  /** Push every currently-registered asset again (a restored context lost them). */
   pushAll(): void;
   /**
-   * Push every already-loaded asset now, then keep pushing as more assets load.
+   * Push every loaded asset the core does not already hold, then keep pushing
+   * as more assets load.
    * Returns a disposer detaching the engine-owned registry listener.
    */
   install(): () => void;
@@ -75,6 +76,12 @@ export function createAssetPushChannel(
 ): AssetPushChannel {
   /** Permits held by active decodes or handed directly to queued acquirers. */
   let decodeInFlight = 0;
+  /**
+   * The bytes the current core holds per source. Asset ids are engine-wide, so
+   * a page switch reuses them; only a new source, replaced bytes or a restored
+   * context (`pushAll`) needs another decode.
+   */
+  const onCore = new Map<string, Uint8Array>();
   const pending = new Set<Promise<void>>();
   /** FIFO grant (true) or teardown cancellation (false), never a fake permit. */
   const decodeWaiters: Array<(granted: boolean) => void> = [];
@@ -125,6 +132,7 @@ export function createAssetPushChannel(
           decoded.rgba.byteLength,
         );
         core.registerAssetRgba(assetId, rgba, decoded.width, decoded.height);
+        onCore.set(src, bytes);
         deps.markDirty();
         return;
       }
@@ -135,6 +143,7 @@ export function createAssetPushChannel(
     // Encoded fallback (native, jsdom tests, or a failed off-thread decode):
     // render-core decodes the bytes on its render thread (the original C.5 path).
     core.registerAsset(assetId, bytes);
+    onCore.set(src, bytes);
     deps.markDirty();
   };
 
@@ -192,9 +201,10 @@ export function createAssetPushChannel(
     void task.catch(() => undefined);
   };
 
-  /** Push every asset currently in the asset registry under `serializer`'s ids. */
-  const pushAllAssets = (serializer: DeltaSerializerV2): void => {
+  /** Push the registry's assets the core does not already hold. */
+  const pushMissingAssets = (serializer: DeltaSerializerV2): void => {
     for (const entry of deps.assets.all()) {
+      if (onCore.get(entry.src) === entry.bytes) continue;
       enqueue(serializer, entry.src, entry.bytes);
     }
   };
@@ -204,13 +214,14 @@ export function createAssetPushChannel(
       while (pending.size > 0) await Promise.all([...pending]);
     },
     pushAll(): void {
+      onCore.clear();
       const serializer = deps.getSerializer();
       if (!serializer) return;
-      pushAllAssets(serializer);
+      pushMissingAssets(serializer);
     },
     install(): () => void {
       const serializer = deps.getSerializer();
-      if (serializer) pushAllAssets(serializer);
+      if (serializer) pushMissingAssets(serializer);
       return deps.assets.subscribe((entry) => {
         // The bytes arrived outside a frame — `pushAsset` markDirty()s once the
         // pixels are registered (synchronously for the encoded fallback, after the

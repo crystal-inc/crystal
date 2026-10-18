@@ -69,6 +69,12 @@ pub enum EvictPool {
     ColdInstances,
     /// (3) Cold image textures — drop the GPU texture, keep the CPU source.
     ColdImages,
+    /// (3b) On-screen image textures LARGER than their current footprint needs —
+    /// a zoom-out keeps the resident texture rather than re-uploading at every
+    /// step, so under pressure it is resampled down to the current target. No
+    /// visible loss (the target is what the footprint asks for); the cost is a
+    /// CPU resample and an upload, so it runs after the free cold drops.
+    OversizedImages,
     /// (4) Off-screen cold EFFECT-LEAF snapshots (8d.1) — re-bakeable on next
     /// reference, shed LRU-oldest first. Future 8d.2a level-2 layers share this
     /// slot, hence the name.
@@ -80,11 +86,12 @@ pub enum EvictPool {
 
 impl EvictPool {
     /// The priority-ordered list the driver walks (lowest value → highest).
-    pub const ORDER: [EvictPool; 6] = [
+    pub const ORDER: [EvictPool; 7] = [
         EvictPool::RetainedPrev,
         EvictPool::ColdTiles,
         EvictPool::ColdInstances,
         EvictPool::ColdImages,
+        EvictPool::OversizedImages,
         EvictPool::Level2Layers,
         EvictPool::NearStatics,
     ];
@@ -100,6 +107,8 @@ pub struct EvictionReport {
     pub tiles: u32,
     pub instances: u32,
     pub images: u32,
+    /// On-screen image textures resampled down to their current target.
+    pub oversized_images: u32,
     /// Effect-leaf snapshots dropped at the `Level2Layers` slot (8d.1). Previously
     /// the slot's dropped count was discarded — invisible in diagnostics and
     /// untestable for pool order; now tallied like every other slot.
@@ -110,7 +119,13 @@ pub struct EvictionReport {
 impl EvictionReport {
     /// Total entries evicted across every pool this pass.
     pub fn total(&self) -> u32 {
-        self.retained + self.tiles + self.instances + self.images + self.leaves + self.statics
+        self.retained
+            + self.tiles
+            + self.instances
+            + self.images
+            + self.oversized_images
+            + self.leaves
+            + self.statics
     }
 }
 
@@ -155,6 +170,7 @@ mod tests {
                 EvictPool::ColdTiles,
                 EvictPool::ColdInstances,
                 EvictPool::ColdImages,
+                EvictPool::OversizedImages,
                 EvictPool::Level2Layers,
                 EvictPool::NearStatics,
             ]
@@ -170,9 +186,10 @@ mod tests {
             tiles: 3,
             instances: 2,
             images: 4,
+            oversized_images: 7,
             leaves: 6,
             statics: 1,
         };
-        assert_eq!(r.total(), 21);
+        assert_eq!(r.total(), 28);
     }
 }

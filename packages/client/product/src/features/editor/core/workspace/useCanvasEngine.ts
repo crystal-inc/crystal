@@ -54,6 +54,7 @@ import {
   registerProfilerCanvasViewport,
   setProfilerBackend,
   registerDebugTilesHandler,
+  registerFrameMetricsHandler,
   registerPhantomCheckHandler,
 } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
@@ -80,6 +81,7 @@ interface LiveEngine {
   >;
   readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
   markDirty(source?: WakeSource): void;
+  invalidateLocalSceneChange: RenderCoreCanvasEngine['invalidateLocalSceneChange'];
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
   beginReset(): Promise<void>;
@@ -250,7 +252,11 @@ export function useCanvasEngine(
       // renderer merges. Cleared on teardown below.
       const localScene = live.getLocalScene();
       const releaseLocalScene = publishCurrentLocalScene(localScene, presence);
-      const offLocalScene = localScene?.subscribe(() => live.markDirty());
+      // An overlay change invalidates only the nodes it names; the engine
+      // decides which changes its own systems already carried into the frame.
+      const offLocalScene = localScene?.subscribe((change) =>
+        live.invalidateLocalSceneChange(change),
+      );
 
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
@@ -265,6 +271,7 @@ export function useCanvasEngine(
           import.meta.env.DEV &&
           (!session || getCurrentCanvasEngine() === resetPort)
         ) {
+          registerFrameMetricsHandler(null);
           registerDebugTilesHandler(null);
           registerPhantomCheckHandler(null);
         }
@@ -438,8 +445,13 @@ export function useCanvasEngine(
               );
               setProfilerBackend('render-core');
               publishProfilerViewport(canvas);
-              renderEngine.setFrameMetricsSink((sample) =>
-                publishFrameMetrics(profilerFrameFromSample(sample)),
+              registerFrameMetricsHandler((watching) =>
+                renderEngine.setFrameMetricsSink(
+                  watching
+                    ? (sample) =>
+                        publishFrameMetrics(profilerFrameFromSample(sample))
+                    : null,
+                ),
               );
               registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
               registerPhantomCheckHandler((on) =>
@@ -604,8 +616,13 @@ export function useCanvasEngine(
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
           publishProfilerViewport(canvas);
-          renderEngine.setFrameMetricsSink((sample) =>
-            publishFrameMetrics(profilerFrameFromSample(sample)),
+          registerFrameMetricsHandler((watching) =>
+            renderEngine.setFrameMetricsSink(
+              watching
+                ? (sample) =>
+                    publishFrameMetrics(profilerFrameFromSample(sample))
+                : null,
+            ),
           );
           registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
           registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));

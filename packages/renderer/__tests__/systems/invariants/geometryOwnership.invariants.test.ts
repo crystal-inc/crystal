@@ -115,13 +115,13 @@ it.prop([fc.boolean()])(
     };
     const first = new GeometryOutputCollector(ledger, graph);
     measure(first, resource);
-    first.settle(new Set(['parent\0height']), new Set());
+    first.settle((key) => key === 'parent\0height', new Set());
     const nextResource = resourceChanged ? {} : resource;
     for (let frame = 0; frame < 3; frame += 1) {
       const next = new GeometryOutputCollector(ledger, graph);
       measure(next, nextResource);
       expect(next.canPublish('parent', 'height')).toBe(!resourceChanged);
-      next.settle(new Set(['parent\0height']), new Set());
+      next.settle((key) => key === 'parent\0height', new Set());
     }
   },
 );

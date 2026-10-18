@@ -22,6 +22,7 @@ import {
   waitFor,
   act,
   fireEvent,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -2446,3 +2447,74 @@ function ProjectCreationControl({
     <ProjectFileButton projectId={route.projectId} linkId={route.linkId} />
   );
 }
+
+it('Drafts imports a file as a personal draft and other personal collections offer no import', async () => {
+  vi.stubGlobal('File', NodeFile);
+  const { pickFiles } = await import('../../_setup/clientHost');
+  const { PersonalCollectionPage } =
+    await import('@/features/workspace-dashboard/personal/PersonalCollectionPage');
+  function Collections() {
+    const [kind, setKind] = useState<'drafts' | 'shared-with-me'>('drafts');
+    return (
+      <>
+        <button onClick={() => setKind('shared-with-me')}>Show shared</button>
+        <PersonalCollectionPage kind={kind} />
+      </>
+    );
+  }
+  const f = fixture(
+    <RouterProvider>
+      <Collections />
+    </RouterProvider>,
+  );
+  const childId = 'drafts-imported-child';
+  const metadata = {
+    id: childId,
+    name: 'Imported',
+    location: { kind: 'draft', userId: fakeUserId },
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    sortKey: 'a',
+    capabilities,
+  };
+  f.handlers.set('catalog/workspaces/create', () => metadata);
+  f.handlers.set('catalog/workspaces/get', () => metadata);
+  const collection = await screen.findByRole('region', {
+    name: 'Drafts file collection',
+  });
+  for (const name of [
+    'Import .fig',
+    'Import .penpot',
+    'Import .crystal',
+    'Import from web',
+  ])
+    expect(within(collection).getByRole('button', { name })).toBeTruthy();
+  const file = new NodeFile(
+    [new Uint8Array(await seededBundleBytes())],
+    'Imported.crystal',
+  );
+  pickFiles.mockResolvedValueOnce({
+    status: 'selected',
+    files: [{ name: file.name, toFile: async () => file as unknown as File }],
+  });
+  await f.user.click(screen.getByRole('button', { name: 'Import .crystal' }));
+  await waitFor(() =>
+    expect(window.location.pathname).toBe(`/editor/${childId}`),
+  );
+  expect(
+    f.calls.find((c) => c.path === 'catalog/workspaces/create')?.input.location,
+  ).toEqual({ kind: 'draft' });
+  claimImportHandoff(
+    childId,
+    hostedWorkspaceCacheKey(
+      f.hosted.links.capture({ kind: 'workspace', id: childId }),
+    ),
+  );
+  f.handlers.set('catalog/projects/list', () => ({ items: [], next: null }));
+  await f.user.click(screen.getByRole('button', { name: 'Show shared' }));
+  await screen.findByRole('region', { name: 'Shared with me file collection' });
+  expect(screen.queryByRole('button', { name: /^Import/ })).toBeNull();
+});

@@ -3,7 +3,11 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { SpatialIndex, type Bounds } from '@repo/engine/geometry';
 import { setIdGenerator } from '@repo/shared';
-import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import { LocalScene } from '@repo/engine/scene';
+import {
+  reconcileSpatialIndex,
+  settledSceneGraph,
+} from '../../src/systems/SpatialIndexSystem';
 
 let counter = 0;
 beforeEach(() => {
@@ -104,5 +108,28 @@ describe('reconcileSpatialIndex', () => {
     expect(index.has(child.id)).toBe(false);
     expect(index.has(grandchild.id)).toBe(false);
     expect(index.size).toBe(0);
+  });
+
+  it('indexes derived geometry at its settled bounds, never at previews', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    g.addNode(frame);
+    const child = createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 } });
+    g.addNode(child, frame.id);
+    const local = new LocalScene(g);
+    local
+      .forOwner('geometry', { role: 'derived-background' })
+      .overrideNode(frame.id, { transform: { width: 400, x: 1000 } });
+    local.forOwner('drag').overrideNode(child.id, { transform: { x: 5000 } });
+
+    const index = new SpatialIndex();
+    reconcileSpatialIndex(settledSceneGraph(g, local), index, new Set(['__all__']));
+
+    // The frame is where derived geometry settled it, and its child moved with it.
+    expect(index.search(pointRect(1350, 50))).toEqual([frame.id]);
+    expect(index.search(pointRect(1015, 15)).sort()).toEqual([frame.id, child.id].sort());
+    // A gesture preview is not part of the index: drawn-scene search covers it.
+    expect(index.search(pointRect(6015, 15))).toEqual([]);
+    expect(settledSceneGraph(g, new LocalScene(g))).toBe(g);
   });
 });

@@ -44,7 +44,7 @@ fn presentation_lod_changes_preserve_cached_tiles_and_keep_flags_current() {
             update_lod_flags(&mut state);
             assert_eq!(state.lod_flags, lod_flags_for(to));
             assert!(
-                state.grid.take_dirty().is_empty(),
+                state.grid.take_dirty().is_empty() && state.rebake_tiles.is_empty(),
                 "unrelated LOD dirtied tiles: {from}->{to}, DPR{dpr}"
             );
             assert_eq!(
@@ -64,7 +64,8 @@ fn content_lod_changes_still_repaint_visible_and_drop_offscreen_tiles() {
             state.viewport.scale = to;
             update_lod_flags(&mut state);
             assert_eq!(state.lod_flags, lod_flags_for(to));
-            assert!(!state.grid.take_dirty().is_empty());
+            // The visible tile re-bakes in place, at the factor it was baked at.
+            assert!(state.rebake_tiles.contains_key(&(0, 0)));
             assert!(
                 state.textures.contains((0, 0)),
                 "keep visible pixels until refreshed"

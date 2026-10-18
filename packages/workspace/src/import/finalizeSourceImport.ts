@@ -38,24 +38,17 @@
  * insert that needs it. A single-page import (svg / web) therefore reuses the
  * default page and writes nothing outside the atomic → exactly one undo step.
  *
- * ## Image NODES (`imageNodeAssets`) — the honest current state
+ * ## Image NODES (`imageNodeAssets`)
  *
  * The IR carries each image NODE's asset in `page.imageNodeAssets` (`nodeId →
  * hash`) and the validator proves those hashes resolve in `ir.assets`, so step 2
- * stages an image node's bytes exactly like an image fill's. The one thing
- * finalize does NOT do is rewrite the node to reference the registry by hash:
- * `ImageComponent` still addresses its bytes through `src` (a data-URL), and the
- * render-core resolves an image node purely from that `src` — there is no
- * getImage-by-hash path for an image NODE yet (that channel serves only image
- * FILLS via `ImagePaint.imageHash`). So the node keeps the `src` the importer
- * set as its render channel; the registry copy is staged + deduped now, ready for
- * the flip.
- *
- * TODO(ImageComponent.imageHash): once `ImageComponent` grows an `imageHash`
- * field (and the render-core resolves an image node's bytes from the doc image
- * registry), finalize writes the `imageNodeAssets` hash onto the node here and
- * the importer stops carrying the inline `src` data-URL — at which point the
- * registry becomes the SOLE image store and the base64 leaves the nodes for good.
+ * stages an image node's bytes exactly like an image fill's. Step 3 then writes
+ * that hash into the node's `ImageComponent.src`, replacing the importer's inline
+ * data-URL: the doc image registry becomes the image's only store, which every
+ * consumer of `src` already reads first (the renderer's asset resolver, previews,
+ * clipboard). Leaving the data-URL on the node stored each image twice, once as
+ * ~4/3-size base64 inside the CRDT — enough to push an image-heavy `.fig` past
+ * the document sync ceiling.
  */
 import {
   describeSourceIRProblem,
@@ -64,6 +57,7 @@ import {
   type SourceImportIR,
   type SourceIRProblem,
 } from '@repo/engine/import';
+import type { BaseNode } from '@repo/engine/nodes';
 import { insertNodeForest } from '../operations/insertNodeForest';
 import { AtomicError } from '../atomic/AtomicError';
 import { WorkspaceActionRunner } from '../mutations';
@@ -153,7 +147,10 @@ export async function finalizeSourceImport(
     for (let i = 0; i < ir.pages.length; i += 1) {
       const irPage = ir.pages[i]!;
       const pageId = pageIds[i]!;
-      insertNodeForest(mutation.scene(pageId), irPage.nodes);
+      insertNodeForest(
+        mutation.scene(pageId),
+        referenceStagedImages(irPage.nodes, irPage.imageNodeAssets),
+      );
       doc.renamePage(pageId, irPage.meta.name);
       rootIdsByPage.set(pageId, irPage.rootIds);
     }
@@ -168,4 +165,21 @@ export async function finalizeSourceImport(
   }
 
   return { warnings: ir.warnings, rootIdsByPage };
+}
+
+/** Point each staged image node at its registry hash instead of inline bytes. */
+function referenceStagedImages(
+  nodes: readonly BaseNode[],
+  imageNodeAssets: ReadonlyMap<string, string>,
+): readonly BaseNode[] {
+  if (imageNodeAssets.size === 0) return nodes;
+  return nodes.map((node) => {
+    const hash = imageNodeAssets.get(node.id);
+    const image = node.components.image;
+    if (!hash || !image || image.src === hash) return node;
+    return {
+      ...node,
+      components: { ...node.components, image: { ...image, src: hash } },
+    };
+  });
 }

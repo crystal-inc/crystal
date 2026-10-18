@@ -326,6 +326,13 @@ export interface DirtyFlags {
    * position witness when it adds size/basis fields later in the systems pass.
    */
   readonly transformPositionOnly?: Map<string, boolean>;
+  /**
+   * Dirty ids whose only change this flush was a LocalScene overlay (a
+   * gesture or edit preview): the committed node did not change. Consumers of
+   * the effective scene treat them like any dirty id; a consumer that reads
+   * only the committed scene has nothing to redo for them.
+   */
+  readonly overlayOnlyNodes?: ReadonlySet<string>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

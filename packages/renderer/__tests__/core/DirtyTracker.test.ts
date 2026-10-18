@@ -100,6 +100,21 @@ describe('DirtyTracker', () => {
     expect(flags.selection).toBe(true);
   });
 
+  it('names the ids an overlay alone made dirty', () => {
+    const dt = new DirtyTracker(mockProvider());
+    dt.markOverlayNode('preview-only');
+    dt.markOverlayNode('both');
+    dt.markNode('both');
+    dt.markNodeComponents('touched', ['fills']);
+    dt.markOverlayNode('touched');
+    const flags = dt.flush();
+    expect([...flags.nodes].sort()).toEqual(['both', 'preview-only', 'touched']);
+    // An overlay mark is still a full update for every effective-scene reader.
+    expect(flags.nodeTouches.has('preview-only')).toBe(false);
+    expect([...(flags.overlayOnlyNodes ?? [])]).toEqual(['preview-only']);
+    expect(dt.flush().overlayOnlyNodes).toBeUndefined();
+  });
+
   it('flush resets flags', () => {
     const dt = new DirtyTracker(mockProvider());
     dt.markAll();
@@ -168,6 +183,21 @@ describe('DirtyTracker', () => {
     expect(flags.isEmpty).toBe(false);
     expect(flags.nodes.has('node_1')).toBe(true);
     expect(flags.nodes.has('__all__')).toBe(false);
+  });
+
+  it('markNodeComponents queues exact touches that a full update dominates', () => {
+    const dt = new DirtyTracker(mockProvider());
+    dt.markNodeComponents('text', ['text']);
+    dt.markNodeComponents('text', ['appearance']);
+    dt.markNodeComponents('full', ['text']);
+    dt.markNode('full');
+    dt.markNodeComponents('full', ['fills']);
+    const flags = dt.flush();
+    expect(flags.nodes).toEqual(new Set(['text', 'full']));
+    expect(flags.nodeTouches.get('text')).toEqual(
+      new Set(['text', 'appearance']),
+    );
+    expect(flags.nodeTouches.has('full')).toBe(false);
   });
 
   it('detects viewport change via poll', () => {

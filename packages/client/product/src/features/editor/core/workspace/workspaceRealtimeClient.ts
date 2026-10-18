@@ -9,7 +9,9 @@ import {
 } from '@repo/api-contracts';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
+  inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
+  type RawWorkspaceUpdateProtectionResultV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import {
@@ -18,7 +20,7 @@ import {
   type RealtimeAuthor,
 } from '@repo/api-contracts';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
-import { sha256, sha256Async } from '@repo/shared';
+import { devTrace, sha256, sha256Async } from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import type {
@@ -38,6 +40,7 @@ import {
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
 import { MAX_RETRY_AFTER_MS, parseRetryAfter } from './documentSync/retryAfter';
+import { updateCoversServerStateVector } from './documentSync/bootstrapCoverage';
 import {
   agentOriginFor,
   isAgentOrigin,
@@ -118,7 +121,12 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
       generation: sequenceSchema,
       currentServerSeq: sequenceSchema,
       stateHash: digestSchema,
-      snapshotUpdateDigest: digestSchema,
+      /**
+       * Nothing reads it: an accepted frame carries the missing diff, not a
+       * snapshot to verify. Servers stopped computing it (a full encode and
+       * hash of the document per hello); older ones still send one.
+       */
+      snapshotUpdateDigest: digestSchema.optional(),
       stateVector: stateVectorSchema,
       sync: documentBinarySchema,
     })
@@ -567,6 +575,20 @@ function assertBootstrapUpdateCoversServerStateVector(
   update: Uint8Array,
   encodedServerStateVector: Uint8Array,
 ): void {
+  // Proven from the update alone, the check needs no copy of the document —
+  // which for a large file is a full encode and re-integration on every connect.
+  try {
+    if (
+      updateCoversServerStateVector(
+        Y.decodeStateVector(Y.encodeStateVector(document.ydoc)),
+        update,
+        Y.decodeStateVector(encodedServerStateVector),
+      )
+    )
+      return;
+  } catch {
+    // Malformed input is the exact check's to reject.
+  }
   const verificationDocument = new Y.Doc();
   try {
     Y.applyUpdate(verificationDocument, Y.encodeStateAsUpdate(document.ydoc));
@@ -931,12 +953,17 @@ export function createWorkspaceRealtimeClient(
     update: Uint8Array,
     placement: 'front' | 'back' = 'back',
     capturedGeneration = options.head.store.getSnapshot().generation,
+    // A transaction this document committed is judged by its own changed
+    // types; bytes from anywhere else are inspected against a clone.
+    transaction?: Y.Transaction,
   ): string => {
-    const protection = inspectRawWorkspaceUpdateProtection(
-      options.document,
-      update,
-      MAX_DOCUMENT_FRAME_BYTES,
-    );
+    const protection: RawWorkspaceUpdateProtectionResultV1 = transaction
+      ? inspectLocalWorkspaceTransaction(transaction)
+      : inspectRawWorkspaceUpdateProtection(
+          options.document,
+          update,
+          MAX_DOCUMENT_FRAME_BYTES,
+        );
     if (!protection.ok) {
       throw new WorkspaceRealtimeProtocolError(
         `LOCAL_UPDATE_REJECTED:${protection.code}`,
@@ -994,18 +1021,14 @@ export function createWorkspaceRealtimeClient(
       return;
     }
     if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
-    const cachedDocument = new Y.Doc();
-    try {
-      Y.applyUpdate(cachedDocument, cachedStateAtAttach);
-      const missing = Y.encodeStateAsUpdate(cachedDocument, serverStateVector);
-      if (!hasUpdateContent(missing, serverUpdate)) {
-        cachedStateAtAttach = null;
-        return;
-      }
-      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front', generation);
-    } finally {
-      cachedDocument.destroy();
+    // Diffed on the encoded state: integrating it into a document first costs
+    // a full decode and re-encode of every struct the server already has.
+    const missing = Y.diffUpdate(cachedStateAtAttach, serverStateVector);
+    if (!hasUpdateContent(missing, serverUpdate)) {
+      cachedStateAtAttach = null;
+      return;
     }
+    cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front', generation);
   };
 
   /**
@@ -1559,6 +1582,10 @@ export function createWorkspaceRealtimeClient(
       );
     inFlightUpdateId = update.updateId;
     stagedUpdates.add(update.updateId);
+    devTrace('workspace.realtime-large-update', () => ({
+      documentId,
+      bytes: update.update.byteLength,
+    }));
     void options
       .enqueueLargeUpdate({
         workspaceId: documentId,
@@ -1606,6 +1633,11 @@ export function createWorkspaceRealtimeClient(
       { kind: 'accepted' | 'needsFullSnapshot' | 'missingUpdates' }
     >,
   ): void => {
+    devTrace('workspace.realtime-bootstrap', () => ({
+      documentId,
+      kind: frame.kind,
+      outgoingReady,
+    }));
     const existing = options.head.store.getSnapshot();
     if (!outgoingReady) bootstrapWhileWaiting = true;
     assertDocumentFence(frame, documentId, existing.generation);
@@ -1789,6 +1821,7 @@ export function createWorkspaceRealtimeClient(
   };
 
   const retryFromServer = (): void => {
+    devTrace('workspace.realtime-retry', () => ({ documentId }));
     // Supersede even a still-pending bootstrap: it may describe the head from
     // before an application-owned update committed. Preserve the start caller.
     const resolve = resolveConnection;
@@ -2054,7 +2087,12 @@ export function createWorkspaceRealtimeClient(
     };
   };
 
-  const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
+  const onLocalUpdate = (
+    update: Uint8Array,
+    origin: unknown,
+    _doc: Y.Doc,
+    transaction: Y.Transaction,
+  ): void => {
     // A canonical row, agent-authored included, is already on the server.
     if (
       origin === REMOTE_WORKSPACE_ORIGIN ||
@@ -2064,7 +2102,12 @@ export function createWorkspaceRealtimeClient(
     )
       return;
     try {
-      const updateId = enqueueLocalUpdate(update);
+      const updateId = enqueueLocalUpdate(
+        update,
+        'back',
+        undefined,
+        transaction,
+      );
       if (
         collaborationProtocol &&
         (origin === options.document ||
@@ -2081,6 +2124,8 @@ export function createWorkspaceRealtimeClient(
       failProtocol(error);
     }
   };
+
+  let connectionAttempts = 0;
 
   const attachDocument = (): void => {
     if (attached) return;
@@ -2250,6 +2295,11 @@ export function createWorkspaceRealtimeClient(
         clearSocketListeners();
         releaseSocketInFlight();
         const code = socketCloseCode(event);
+        devTrace('workspace.realtime-closed', () => ({
+          documentId,
+          code,
+          accepted: wasAccepted,
+        }));
         if (
           collaborationProtocol &&
           !legacyFallback &&
@@ -2306,23 +2356,26 @@ export function createWorkspaceRealtimeClient(
         error instanceof Error ? error : new Error(String(error)),
       );
     };
+    // The first connection opens on the access the caller just read to open
+    // the document, and the server authorizes the hello and answers with the
+    // access it grants. Re-reading it first only put an HTTP round trip — and
+    // whatever the main thread was busy with when it returned — between the
+    // document load and the hello. A reconnect re-reads it: time has passed.
+    const refresh = connectionAttempts++ > 0 ? options.refreshAccess : undefined;
     try {
       if (typeof options.webSocketProtocols === 'function') {
         void options
           .webSocketProtocols()
           .then((protocols) =>
-            options.refreshAccess
-              ? options
-                  .refreshAccess('reconnect')
-                  .then(() => openSocket(protocols))
+            refresh
+              ? refresh('reconnect').then(() => openSocket(protocols))
               : openSocket(protocols),
           )
           .catch(failConnection);
       } else {
         const protocols = options.webSocketProtocols;
-        if (options.refreshAccess)
-          void options
-            .refreshAccess('reconnect')
+        if (refresh)
+          void refresh('reconnect')
             .then(() => openSocket(protocols))
             .catch(failConnection);
         else openSocket(protocols);

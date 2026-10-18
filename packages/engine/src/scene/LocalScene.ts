@@ -1,6 +1,11 @@
 import type { BaseNode, NodeId } from '../nodes/types';
 import type { SceneGraphLike } from './SceneGraphLike';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  createCacheScope,
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+} from '@repo/shared';
 import type {
   LocalSceneChange,
   LocalSceneChangeKind,
@@ -83,6 +88,29 @@ export class LocalScene implements LocalSceneView {
   private readonly subscribers = new Set<(change: LocalSceneChange) => void>();
   private mainScene: SceneGraphLike;
   private revision = 0;
+  /**
+   * Merged effective nodes for the unfiltered read. Owner: this projection.
+   * Valid while no overlay state changed (every mutation clears it through
+   * `record` / `emit`) and while the canonical node it was merged from is
+   * still the graph's node. Capacity: one entry per node read since the last
+   * overlay change. A permanent derived-background layer made every read of
+   * a derived node re-merge its patch, and chrome and geometry read the whole
+   * page that way on every edit.
+   */
+  private readonly readScope = createCacheScope();
+  private readonly effectiveReads = this.readScope.map<
+    NodeId,
+    { readonly real: BaseNode | undefined; readonly node: BaseNode | undefined }
+  >();
+  /** Effective parents, on the same terms: valid while the overlay and the
+   * canonical node they were read under are unchanged. */
+  private readonly effectiveParents = this.readScope.map<
+    NodeId,
+    {
+      readonly real: BaseNode | undefined;
+      readonly parentId: NodeId | null | undefined;
+    }
+  >();
 
   /** Closed owner fact; foreign/subclass/overridden reads decline without getters. */
   static readNativeEmptyBase(value: LocalSceneView, graph: object): boolean {
@@ -253,6 +281,7 @@ export class LocalScene implements LocalSceneView {
     kind: LocalSceneChangeKind,
     affectedIds: readonly NodeId[],
   ): void {
+    this.readScope.clear();
     const pending = this.batches.get(owner);
     if (pending) {
       for (const id of affectedIds) pending.affectedIds.add(id);
@@ -266,6 +295,7 @@ export class LocalScene implements LocalSceneView {
     kind: LocalSceneChangeKind,
     affectedIds: readonly NodeId[],
   ): void {
+    this.readScope.clear();
     const change: LocalSceneChange = Object.freeze({
       revision: ++this.revision,
       owner,
@@ -533,7 +563,12 @@ export class LocalScene implements LocalSceneView {
   }
 
   getEffectiveNode(id: NodeId): BaseNode | undefined {
-    return this.getEffectiveNodeInternal(id);
+    const real = this.mainScene.getNode(id);
+    const cached = this.effectiveReads.get(id);
+    if (cached && cached.real === real) return cached.node;
+    const node = this.getEffectiveNodeInternal(id);
+    this.effectiveReads.set(id, { real, node });
+    return node;
   }
 
   getEffectiveNodeExcluding(
@@ -545,7 +580,12 @@ export class LocalScene implements LocalSceneView {
   }
 
   getEffectiveParent(id: NodeId): NodeId | null | undefined {
-    return this.getEffectiveParentInternal(id);
+    const real = this.mainScene.getNode(id);
+    const cached = this.effectiveParents.get(id);
+    if (cached && cached.real === real) return cached.parentId;
+    const parentId = this.getEffectiveParentInternal(id);
+    this.effectiveParents.set(id, { real, parentId });
+    return parentId;
   }
 
   getEffectiveParentExcluding(
@@ -664,6 +704,39 @@ export class LocalScene implements LocalSceneView {
       : real;
   }
 
+  /**
+   * The committed node with only derived-background overrides applied: where
+   * the document's geometry settles, without any gesture, preview or remote
+   * edit layered on top. The committed node itself when nothing derived it.
+   */
+  getSettledNode(id: NodeId): BaseNode | undefined {
+    const real = this.mainScene.getNode(id);
+    if (!real) return undefined;
+    let components: LocalSceneComponentPatch = real.components;
+    let changed = false;
+    for (const [owner, state] of this.owners) {
+      if (this.ownerRoles.get(owner) !== 'derived-background') continue;
+      const patch = state.overrides.get(id);
+      if (!patch) continue;
+      components = mergeComponentPatches(components, patch);
+      changed = true;
+    }
+    return changed
+      ? { ...real, components: components as BaseNode['components'] }
+      : real;
+  }
+
+  /** Whether any derived-background owner currently holds an override. */
+  hasDerivedBackground(): boolean {
+    for (const [owner, state] of this.owners)
+      if (
+        this.ownerRoles.get(owner) === 'derived-background' &&
+        state.overrides.size > 0
+      )
+        return true;
+    return false;
+  }
+
   getNode(id: NodeId): BaseNode | undefined {
     return this.effectiveGhost(id);
   }
@@ -691,9 +764,9 @@ export class LocalScene implements LocalSceneView {
     return false;
   }
 
-  reparentedIds(): IterableIterator<NodeId> {
+  reparentedIds(options?: LocalSceneReadOptions): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.statesExcluding()) {
+    for (const state of this.statesExcluding(undefined, options?.normalOnly)) {
       for (const id of state.reparents.keys()) ids.add(id);
     }
     return ids.values();
@@ -706,9 +779,9 @@ export class LocalScene implements LocalSceneView {
     return false;
   }
 
-  overriddenIds(): IterableIterator<NodeId> {
+  overriddenIds(options?: LocalSceneReadOptions): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.statesExcluding()) {
+    for (const state of this.statesExcluding(undefined, options?.normalOnly)) {
       for (const id of state.overrides.keys()) ids.add(id);
     }
     return ids.values();

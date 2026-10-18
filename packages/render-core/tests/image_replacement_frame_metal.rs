@@ -120,7 +120,18 @@ fn changed_pixels(a: &[u8], b: &[u8]) -> usize {
         .count()
 }
 
-fn assert_shared_image_replacement(initial_other: f32, updated_other: f32) {
+/// How the shared texture reacts to the second user's new size.
+#[derive(PartialEq)]
+enum Replacement {
+    /// The texture is re-uploaded at the new size.
+    Resized,
+    /// The resident texture still serves the smaller footprint and is kept.
+    Kept,
+    /// It is kept, then VRAM pressure resamples it down to the new size.
+    ShrunkUnderPressure,
+}
+
+fn assert_shared_image_replacement(initial_other: f32, updated_other: f32, expected: Replacement) {
     let mut state = make_state();
     state.register_asset(1, patterned_png());
     assert_eq!(
@@ -145,6 +156,10 @@ fn assert_shared_image_replacement(initial_other: f32, updated_other: f32) {
         0
     );
     settle(&mut state);
+    if expected == Replacement::ShrunkUnderPressure {
+        assert_eq!(state.shrink_oversized_images_for_test(), 1);
+        settle(&mut state);
+    }
     let cached = state.sample_pixels(20, 20, 93, 93);
     let new_upload = state.asset_upload_px(1);
     let new_mip = state.asset_mipmapped(1);
@@ -168,14 +183,21 @@ fn assert_shared_image_replacement(initial_other: f32, updated_other: f32) {
         (true, true),
         "size replacement is isolated from mip-mode changes"
     );
-    assert_ne!(
-        old_upload, new_upload,
-        "the shared resident texture must actually change size"
-    );
-    assert!(
-        changed_pixels(&before, &fresh) > 0,
-        "the fixture must distinguish the two sampled textures"
-    );
+    if expected == Replacement::Kept {
+        assert_eq!(
+            old_upload, new_upload,
+            "a smaller footprint is drawn from the resident texture, not re-uploaded"
+        );
+    } else {
+        assert_ne!(
+            old_upload, new_upload,
+            "the shared resident texture must actually change size"
+        );
+        assert!(
+            changed_pixels(&before, &fresh) > 0,
+            "the fixture must distinguish the two sampled textures"
+        );
+    }
     assert_eq!(
         changed_pixels(&cached, &fresh),
         0,
@@ -196,12 +218,17 @@ fn assert_shared_image_replacement(initial_other: f32, updated_other: f32) {
 
 #[test]
 fn increasing_shared_image_resolution_refreshes_unchanged_cached_users() {
-    assert_shared_image_replacement(80.0, 300.0);
+    assert_shared_image_replacement(80.0, 300.0, Replacement::Resized);
 }
 
 #[test]
-fn decreasing_shared_image_resolution_refreshes_unchanged_cached_users() {
-    assert_shared_image_replacement(300.0, 80.0);
+fn decreasing_shared_image_footprint_keeps_the_resident_texture() {
+    assert_shared_image_replacement(300.0, 80.0, Replacement::Kept);
+}
+
+#[test]
+fn shrinking_an_oversized_shared_texture_refreshes_unchanged_cached_users() {
+    assert_shared_image_replacement(300.0, 80.0, Replacement::ShrunkUnderPressure);
 }
 
 #[test]
