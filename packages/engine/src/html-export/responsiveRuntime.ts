@@ -26,6 +26,20 @@ export interface ResponsivePreview {
   replaceModel(model: ResponsiveDocument): void;
   /** Re-read elements by key, re-measure and re-solve with the current model. */
   relayout(): void;
+  /**
+   * Adopts `next` without a solve when it differs from the current model
+   * only in node paint (corners, borders) — nothing the solver reads.
+   * Returns the keys whose paint changed, or null (and keeps the current
+   * model) when anything else differs; the caller then replaces the model.
+   */
+  replacePaint(next: ResponsiveDocument): string[] | null;
+  /**
+   * Re-applies the paint of `keys` (sizes of their paint layers, radius)
+   * from the geometry already solved: no measurement, no solve, no writes to
+   * other nodes. For paint layers that were swapped while the model stayed
+   * valid.
+   */
+  repaint(keys: Iterable<string>): void;
   /** Completed `layout()` calls. */
   readonly stats: { readonly layouts: number };
   dispose(): void;
@@ -306,6 +320,43 @@ export function createResponsivePreview(
       if (disposed || staticSize) return;
       bindElements();
       layout();
+    },
+    replacePaint(next) {
+      if (disposed) return null;
+      if (
+        next.nodes.length !== current.nodes.length ||
+        next.width !== current.width ||
+        next.height !== current.height ||
+        JSON.stringify(next.roots) !== JSON.stringify(current.roots)
+      )
+        return null;
+      // Compared as JSON: both models come from the same serializer
+      // (`captureResponsiveNode`) and `JSON.parse`, so equal nodes list
+      // their keys in the same order. A model built another way could
+      // compare unequal while equal and fall back to `replaceModel` — slower,
+      // never wrong.
+      const keys: string[] = [];
+      for (let index = 0; index < next.nodes.length; index++) {
+        const { paint: before, ...restBefore } = current.nodes[index]!;
+        const { paint: after, ...restAfter } = next.nodes[index]!;
+        if (JSON.stringify(restBefore) !== JSON.stringify(restAfter))
+          return null;
+        if (JSON.stringify(before) !== JSON.stringify(after))
+          keys.push(restAfter.key);
+      }
+      current = next;
+      return keys;
+    },
+    repaint(keys) {
+      if (disposed || staticSize) return;
+      bindElements();
+      const byKey = new Map(current.nodes.map((node) => [node.key, node]));
+      for (const key of new Set(keys)) {
+        const node = byKey.get(key);
+        const element = elements.get(key);
+        const box = geometry.get(key);
+        if (node && element && box) paint(node, element, box);
+      }
     },
     get stats() {
       return { layouts };
