@@ -1,6 +1,6 @@
 import {
   MAX_BEHAVIOR_ENTRIES_PER_NODE,
-  validateBehaviorEntry,
+  repairBehaviorEntry,
   type BehaviorEntry,
 } from '@repo/engine/nodes';
 import { generateId } from '@repo/shared';
@@ -18,13 +18,18 @@ const entryDetail = (index: number, raw: unknown): string => {
 
 /**
  * `behavior={[…]}` — the node's behavior entries as one JSON array, printed
- * only when the component carries at least one entry. Strict: the whole value
- * is rejected when it is not an array, holds more than the engine's per-node
- * cap, holds any entry the engine's validator drops, or repeats an entry id;
- * an empty array is accepted and normalized to no attribute (and no component).
- * Lenient: `repair` works entry by entry — it drops only invalid entries,
- * generates a missing id, regenerates a duplicate one and keeps at most the
- * cap, reporting each change; a non-array value drops the whole attribute.
+ * only when the component carries at least one entry. Each entry may carry a
+ * `description` and `params` (the engine's `BehaviorParam`s); they print as
+ * part of the entry's JSON, numbers at the format's 4 decimals. Strict: the
+ * whole value is rejected when it is not an array, holds more than the
+ * engine's per-node cap, holds any entry the engine's validator drops or would
+ * repair (an invalid description, a dropped or clamped param), or repeats an
+ * entry id; an empty array is accepted and normalized to no attribute (and no
+ * component). Lenient: `repair` works entry by entry — it drops only invalid
+ * entries, generates a missing id, regenerates a duplicate one and keeps at
+ * most the cap; inside a kept entry it drops an invalid description and each
+ * invalid param on its own and clamps an out-of-range number, reporting each
+ * change; a non-array value drops the whole attribute.
  * A collapsed window line prints only `behaviors="<n>"` — never code bodies.
  */
 export const behaviorSpec: AttrSpec<'behavior'> = {
@@ -51,11 +56,13 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
         continue;
       }
       const missingId = isPlainObject(raw) && (raw.id === undefined || raw.id === '');
-      const entry = validateBehaviorEntry(missingId ? { ...raw, id: generateId() } : raw);
-      if (entry === null) {
+      const repaired = repairBehaviorEntry(missingId ? { ...raw, id: generateId() } : raw);
+      if (repaired === null) {
         problem(`behavior: ${detail} is not a valid behavior entry and was dropped`, detail);
         continue;
       }
+      const { entry } = repaired;
+      for (const repair of repaired.repairs) problem(`behavior: ${detail} ${repair.message}`, detail);
       if (missingId) problem(`behavior: ${detail} had no id; generated "${entry.id}"`, detail);
       if (ids.has(entry.id)) {
         let id = generateId();
@@ -83,8 +90,11 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
     const entries: BehaviorEntry[] = [];
     const ids = new Set<string>();
     for (const [index, raw] of value.entries()) {
-      const entry = validateBehaviorEntry(raw);
-      if (entry === null) return `behavior: entry ${index} is not a valid behavior entry`;
+      const repaired = repairBehaviorEntry(raw);
+      if (repaired === null) return `behavior: entry ${index} is not a valid behavior entry`;
+      const [repair] = repaired.repairs;
+      if (repair !== undefined) return `behavior: entry ${index} ${repair.message}`;
+      const { entry } = repaired;
       if (ids.has(entry.id)) return `behavior: duplicate entry id "${entry.id}"`;
       ids.add(entry.id);
       entries.push(entry);

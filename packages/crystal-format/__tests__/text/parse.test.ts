@@ -229,6 +229,44 @@ describe('lenient repair re-validates after dropping', () => {
     expect((doc.nodes.get('r')!.attrs.behavior as unknown[]).length).toBe(32);
     expect(diagnostics.map((d) => d.detail)).toEqual(['entry 32 "e32"', 'entry 33 "e33"']);
   });
+  const lift = { key: 'lift', label: 'Lift', type: 'number', value: 2, unit: 'px', min: 0, max: 16 };
+  const easing = { key: 'easing', label: 'Easing', type: 'select', value: 'ease-out', options: ['ease-out', 'linear'] };
+  const described = { id: 'p', kind: 'hover', title: 'Lift', enabled: true, description: 'Card lifts on hover', params: [lift, easing] };
+  it('round-trips a description and params strictly', () => {
+    const { doc, diagnostics } = parse(line([described]), { mode: 'strict' });
+    expect(diagnostics).toEqual([]);
+    expect(doc.nodes.get('r')!.attrs.behavior).toEqual([described]);
+    const again = parse(print(doc), { mode: 'strict' });
+    expect(again.diagnostics).toEqual([]);
+    expect(documentEquals(again.doc, doc)).toBe(true);
+    expect(print(again.doc)).toBe(print(doc));
+  });
+  it('drops each invalid param and an invalid description on its own in lenient mode, keeping the entry', () => {
+    const entry = {
+      ...described,
+      description: '   ',
+      params: [lift, { ...lift, key: 'Bad' }, { ...easing, value: 'nope' }, { ...lift, key: 'big', value: 99 }],
+    };
+    const { doc, diagnostics } = parse(line([entry]), { mode: 'lenient' });
+    const [kept] = doc.nodes.get('r')!.attrs.behavior as unknown as { description?: string; params: unknown[] }[];
+    expect(kept!.description).toBeUndefined();
+    expect(kept!.params).toEqual([lift, { ...lift, key: 'big', value: 16 }]);
+    expect(diagnostics.map((d) => [d.attr, d.detail])).toEqual([
+      ['behavior', 'entry 0 "p"'],
+      ['behavior', 'entry 0 "p"'],
+      ['behavior', 'entry 0 "p"'],
+      ['behavior', 'entry 0 "p"'],
+    ]);
+    expect(diagnostics.map((d) => d.message).join('\n')).toMatch(/param 1 "Bad" dropped[^]*param 2 "easing" dropped[^]*clamped/);
+  });
+  it('rejects a param the validator would repair in strict mode', () => {
+    expect(parse(line([{ ...described, params: [{ ...lift, value: 99 }] }]), { mode: 'strict' }).ok).toBe(false);
+    expect(parse(line([{ ...described, params: [{ ...lift, key: 'Bad' }] }]), { mode: 'strict' }).ok).toBe(false);
+  });
+  it('prints the description inside the entry JSON', () => {
+    const { doc } = parse(line([described]), { mode: 'strict' });
+    expect(print(doc)).toContain('"description":"Card lifts on hover"');
+  });
   it('removes an all-invalid behavior list with one diagnostic per entry', () => {
     const { doc, diagnostics } = parse(line([{ id: 'a', kind: 'explode', title: '', enabled: true }]), { mode: 'lenient' });
     expect(doc.nodes.get('r')?.attrs).not.toHaveProperty('behavior');
