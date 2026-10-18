@@ -42,6 +42,16 @@ const BAR_INSET_PX = 8;
 
 type Point = { readonly x: number; readonly y: number };
 
+export interface FocusBarPlacement {
+  readonly at: Point;
+  readonly box: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  } | null;
+}
+
 export interface FocusWheelInput {
   readonly deltaX: number;
   readonly deltaY: number;
@@ -58,8 +68,13 @@ export interface FocusOverlayModel {
     readonly name: string;
     /** `null` while the frame is missing — the twin then exits on its next flush. */
     readonly rect: FocusOverlayRect | null;
-    /** Where the bar's top-left sits, in the same containing block as `rect`. */
-    readonly bar: Point | null;
+    /**
+     * The bar's placement, in the same containing block as `rect`: it wants its
+     * top-left at `at`, and stays inside `box` (the visible canvas inset by
+     * 8 px) on all four sides. `box` is `null` while the canvas is unmeasured;
+     * `at` is then only kept off the top-left edges.
+     */
+    readonly bar: FocusBarPlacement | null;
     readonly positioning: 'absolute' | 'fixed';
     readonly device: FocusDeviceId;
     readonly report: FocusTwinReport;
@@ -93,6 +108,34 @@ function containingOrigin(
   originY: number,
 ): Point {
   return hasSession ? { x: 0, y: 0 } : { x: -originX, y: -originY };
+}
+
+/** Where the bar goes: above the twin's top-left, inside the visible canvas. */
+function barPlacement(
+  rect: FocusOverlayRect,
+  origin: Point,
+  visible: { x: number; y: number; width: number; height: number },
+): FocusBarPlacement {
+  const want = {
+    x: rect.left + origin.x,
+    y: rect.top + origin.y - BAR_OFFSET_PX,
+  };
+  const width = visible.width - 2 * BAR_INSET_PX;
+  const height = visible.height - 2 * BAR_INSET_PX;
+  if (width <= 0 || height <= 0)
+    return {
+      box: null,
+      at: {
+        x: Math.max(BAR_INSET_PX, want.x) - origin.x,
+        y: Math.max(BAR_INSET_PX, want.y) - origin.y,
+      },
+    };
+  const left = visible.x + BAR_INSET_PX;
+  const top = visible.y + BAR_INSET_PX;
+  return {
+    box: { left: left - origin.x, top: top - origin.y, width, height },
+    at: { x: want.x - left, y: want.y - top },
+  };
 }
 
 /** The rect over the frame as it is drawn (the effective scene), or `null` when it is gone. */
@@ -173,6 +216,11 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
   const scale = useStore(ports.viewport, (state) => state.scale);
   const originX = useStore(ports.viewportSize, (state) => state.originX);
   const originY = useStore(ports.viewportSize, (state) => state.originY);
+  const visible = useStore(ports.viewportSize, (state) =>
+    state.visible.width > 0 && state.visible.height > 0 ? state.visible : null,
+  );
+  const canvasWidth = useStore(ports.viewportSize, (state) => state.width);
+  const canvasHeight = useStore(ports.viewportSize, (state) => state.height);
   useFocusKeyboardGuard(true, exit);
 
   const origin = containingOrigin(hasSession, originX, originY);
@@ -180,12 +228,11 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
     ? computeRect(doc, graph, frameId, device, { x, y, scale }, origin)
     : null;
   const bar = rect
-    ? {
-        x: Math.max(BAR_INSET_PX, rect.left + origin.x) - origin.x,
-        y:
-          Math.max(BAR_INSET_PX, rect.top + origin.y - BAR_OFFSET_PX) -
-          origin.y,
-      }
+    ? barPlacement(
+        rect,
+        origin,
+        visible ?? { x: 0, y: 0, width: canvasWidth, height: canvasHeight },
+      )
     : null;
 
   const binding = session?.binding;

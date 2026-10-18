@@ -4,6 +4,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { AlertTriangle, X } from '@repo/ui-kit/icons';
 import { FOCUS_DEVICES, isFocusDeviceId } from '../core/focusDevices';
+import { isFocusGlobalKey } from '../core/hooks/useFocusKeyboardGuard';
 import { useFocusOverlayContext } from './FocusOverlayContext';
 
 const DEVICE_OPTIONS = FOCUS_DEVICES.map((device) => ({
@@ -11,11 +12,20 @@ const DEVICE_OPTIONS = FOCUS_DEVICES.map((device) => ({
   label: device.label,
 }));
 
+/**
+ * The bar's controls handle their own keys (Enter, Space, arrows, Escape in a
+ * menu …) on the way down; nothing they receive bubbles on to the editor's
+ * window shortcuts. React's stopPropagation also stops the native event at the
+ * root, and portaled menus bubble through here in the React tree.
+ */
 function Root({ children }: { children: ReactNode }) {
   return (
     <div
       role='toolbar'
       aria-label='Focus'
+      onKeyDown={(event) => {
+        if (!isFocusGlobalKey(event)) event.stopPropagation();
+      }}
       className='flex h-8 items-center gap-1 rounded-xl bg-app-surface px-1.5 text-label text-foreground shadow-tight'
     >
       {children}

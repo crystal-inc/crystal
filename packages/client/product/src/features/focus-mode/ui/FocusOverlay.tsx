@@ -1,5 +1,6 @@
 import { useCallback, useRef, type ReactNode } from 'react';
 import { hasMod } from '@repo/shared';
+import { useWindowEvent } from '@repo/shared/react';
 import type { ViewportState } from '@repo/engine/geometry';
 import { useFocusMode } from '../core/hooks/useFocusMode';
 import { useFocusOverlay } from '../core/hooks/useFocusOverlay';
@@ -34,12 +35,28 @@ interface Press {
 
 /**
  * The transparent layer over the dimmed canvas (render-core paints the dim):
- * a click exits Focus, a drag pans and the wheel pans or zooms, so the canvas
+ * a click exits Focus, a drag pans (with or without Space held, as on the
+ * canvas) and the wheel pans or zooms, so the canvas
  * stays navigable while no editor tool can act on it.
  */
 function Catcher() {
   const { actions } = useFocusOverlayContext();
   const press = useRef<Press | null>(null);
+  // Space held is the canvas's pan modifier: a drag pans either way, and a
+  // Space-held click is a pan that did not move, not an exit.
+  const spaceHeld = useRef(false);
+  const onSpaceDown = useCallback((event: KeyboardEvent) => {
+    if (event.key === ' ') spaceHeld.current = true;
+  }, []);
+  const onSpaceUp = useCallback((event: KeyboardEvent) => {
+    if (event.key === ' ') spaceHeld.current = false;
+  }, []);
+  const onBlur = useCallback(() => {
+    spaceHeld.current = false;
+  }, []);
+  useWindowEvent('keydown', onSpaceDown);
+  useWindowEvent('keyup', onSpaceUp);
+  useWindowEvent('blur', onBlur);
 
   // Native, non-passive: the wheel must not also scroll or zoom the page.
   const attachWheel = useCallback(
@@ -110,7 +127,8 @@ function Catcher() {
         const current = press.current;
         if (!current || current.pointerId !== event.pointerId) return;
         press.current = null;
-        if (!current.panning && current.button === 0) actions.exit();
+        if (!current.panning && current.button === 0 && !spaceHeld.current)
+          actions.exit();
       }}
       onPointerCancel={() => {
         press.current = null;
@@ -156,20 +174,60 @@ function Twin() {
   );
 }
 
-/** Places the bar above the twin's top-left. */
+/**
+ * Places the bar above the twin's top-left, kept inside the visible canvas on
+ * all four sides without measuring it: inside the clamp box, a shrinkable
+ * spacer of the wanted offset precedes the bar on each axis, so when the bar
+ * would overflow the far edge the spacer gives way and the bar stops at it.
+ */
 function Bar({ children }: { children: ReactNode }) {
   const { state } = useFocusOverlayContext();
-  if (!state.bar) return null;
+  const { bar } = state;
+  if (!bar) return null;
+  if (!bar.box)
+    return (
+      <div
+        style={{
+          position: state.positioning,
+          left: bar.at.x,
+          top: bar.at.y,
+          zIndex: Z_BAR,
+        }}
+      >
+        {children}
+      </div>
+    );
   return (
     <div
       style={{
         position: state.positioning,
-        left: state.bar.x,
-        top: state.bar.y,
+        left: bar.box.left,
+        top: bar.box.top,
+        width: bar.box.width,
+        height: bar.box.height,
+        display: 'flex',
+        flexDirection: 'column',
+        pointerEvents: 'none',
         zIndex: Z_BAR,
       }}
     >
-      {children}
+      <div
+        style={{
+          flex: '0 1 auto',
+          minHeight: 0,
+          height: Math.max(0, bar.at.y),
+        }}
+      />
+      <div style={{ display: 'flex', flexShrink: 0 }}>
+        <div
+          style={{
+            flex: '0 1 auto',
+            minWidth: 0,
+            width: Math.max(0, bar.at.x),
+          }}
+        />
+        <div style={{ flexShrink: 0, pointerEvents: 'auto' }}>{children}</div>
+      </div>
     </div>
   );
 }
