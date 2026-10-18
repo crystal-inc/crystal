@@ -96,6 +96,7 @@ Barrel exports from `./src/index.ts`:
 | `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`    | native snapshot hydration and Token Set resource mapping                                  |
 | `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources` | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
 | `inspectRawWorkspaceUpdateProtection`                                                   | checks raw updates before document persistence                                            |
+| `inspectWorkspaceSnapshot`                                                              | checks a complete state before it becomes a stored document, without building it          |
 
 `SceneGraph`, `TokenStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/tokens` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
