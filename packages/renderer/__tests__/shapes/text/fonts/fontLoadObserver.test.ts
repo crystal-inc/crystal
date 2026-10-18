@@ -109,13 +109,19 @@ function makeTextNode(
 
 function makeScene() {
   const nodes = new Map<string, FakeNode>();
-  type Listener = (dirtyIds: ReadonlySet<string>) => void;
+  type Listener = (
+    dirtyIds: ReadonlySet<string>,
+    batch?: { readonly transformOnly: boolean },
+  ) => void;
   const listeners = new Set<Listener>();
   return {
     nodes,
-    fire(dirtyIds: Iterable<string>) {
+    fire(
+      dirtyIds: Iterable<string>,
+      batch?: { readonly transformOnly: boolean },
+    ) {
       const ids = new Set(dirtyIds);
-      for (const cb of listeners) cb(ids);
+      for (const cb of listeners) cb(ids, batch);
     },
     addNode(node: FakeNode) {
       nodes.set(node.id, node);
@@ -387,6 +393,39 @@ describe('attachFontLoadObserver', () => {
     clearFontRegistry();
     scene.fire(['t1']);
     expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads only the text a batch changed, and none for a batch that only moved nodes', () => {
+    const scene = makeScene();
+    const reads = new Map<string, number>();
+    for (const id of ['t1', 't2', 't3']) {
+      const node = makeTextNode(id, 'Pacifico', 400, false);
+      const text = node.components.text!;
+      const doc = text.doc;
+      Object.defineProperty(text, 'doc', {
+        get: () => {
+          reads.set(id, (reads.get(id) ?? 0) + 1);
+          return doc;
+        },
+      });
+      scene.addNode(node);
+    }
+    attachFontLoadObserver({
+      scene: scene as unknown as Parameters<
+        typeof attachFontLoadObserver
+      >[0]['scene'],
+      loader: makeLoader(),
+    });
+    expect([...reads.keys()].sort()).toEqual(['t1', 't2', 't3']);
+    reads.clear();
+
+    // Dropping a dragged selection: every node is dirty, nothing but transforms changed.
+    scene.fire(['t1', 't2', 't3'], { transformOnly: true });
+    expect(reads.size).toBe(0);
+
+    // An edit to one text reads that text alone, not the whole document.
+    scene.fire(['t2'], { transformOnly: false });
+    expect([...reads.keys()]).toEqual(['t2']);
   });
 
   it('unsubscribe stops the observer from firing on subsequent batches', () => {

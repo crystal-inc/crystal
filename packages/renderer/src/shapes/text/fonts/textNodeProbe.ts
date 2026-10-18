@@ -1,43 +1,61 @@
 /**
  * Shared observer shell for per-document font loading.
  *
- * The loader runs a `probe()` once at attach, then subscribes to scene mutations
- * and re-runs only when a dirty batch touched a text node. This module owns the
- * minimal `SceneLike` interface, the `hasTextNodeIn` gate, and the attach helper.
+ * The loader probes every node once at attach, then subscribes to scene
+ * mutations and probes only the text nodes a batch changed. This module owns
+ * the minimal `SceneLike` interface, the `changedTextNodes` gate, and the
+ * attach helper.
  */
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 
 /** Minimal scene surface the observers + extractor read. */
 export interface SceneLike {
   getAllNodes(): ReadonlyMap<string, BaseNode>;
-  subscribeAll(cb: (dirtyIds: ReadonlySet<string>) => void): () => void;
+  subscribeAll(
+    cb: (
+      dirtyIds: ReadonlySet<string>,
+      batch?: { readonly transformOnly: boolean },
+    ) => void,
+  ): () => void;
 }
 
 /**
- * Quick predicate: do any of the dirty ids reference a node that currently
- * carries a `text` component? Bulk of mutations on a typical edit session are
- * non-text (selection, viewport, etc.) — this short-circuits cheaply before
- * the caller does its full doc rescan.
+ * The text nodes among a batch's dirty ids. A batch that changed nothing but
+ * transforms has none worth reading: moving text cannot change the fonts or
+ * the characters it uses.
  */
-export function hasTextNodeIn(scene: SceneLike, dirtyIds: ReadonlySet<string>): boolean {
+export function changedTextNodes(
+  scene: SceneLike,
+  dirtyIds: ReadonlySet<string>,
+  batch?: { readonly transformOnly: boolean },
+): BaseNode[] {
+  if (batch?.transformOnly) return [];
   const all = scene.getAllNodes();
+  const changed: BaseNode[] = [];
   for (const id of dirtyIds) {
     const node = all.get(id);
-    if (node && hasComponent(node, 'text')) return true;
+    if (node && hasComponent(node, 'text')) changed.push(node);
   }
-  return false;
+  return changed;
 }
 
 /**
- * Run `probe()` once immediately (covers the freshly-opened / page-switched
+ * Probe every node once immediately (covers the freshly-opened / page-switched
  * doc that already references the relevant fonts/codepoints with no subsequent
- * mutation), then subscribe to scene mutations and re-run `probe()` only when a
- * dirty batch touched a text node. Returns the unsubscribe function.
+ * mutation), then probe just the text nodes each later batch changed.
+ *
+ * Only the changed nodes: a probe reads each node's whole text document, and
+ * re-reading every text in the document whenever any one of them changed made
+ * dropping a dragged selection on a large page cost one full-document scan
+ * (18 s on modern-100k) for text that had only moved.
  */
-export function attachTextNodeProbe(scene: SceneLike, probe: () => void): () => void {
-  probe();
-  return scene.subscribeAll((dirtyIds) => {
-    if (!hasTextNodeIn(scene, dirtyIds)) return;
-    probe();
+export function attachTextNodeProbe(
+  scene: SceneLike,
+  probe: (nodes: Iterable<BaseNode>) => void,
+): () => void {
+  probe(scene.getAllNodes().values());
+  return scene.subscribeAll((dirtyIds, batch) => {
+    const changed = changedTextNodes(scene, dirtyIds, batch);
+    if (changed.length > 0) probe(changed);
   });
 }
