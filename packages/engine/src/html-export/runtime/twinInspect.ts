@@ -95,6 +95,19 @@ export function occurrenceQuad(
   return quad as TwinOccurrenceQuad['quad'];
 }
 
+/**
+ * What an occurrence PAINTS: its `.crystal-body`, which fills the node's box
+ * but carries behavior CSS — a hover lift, a press scale — as its own
+ * transform. Measuring the outer `.crystal-node` would outline where the
+ * element sits unlifted, a lift away from what the user sees. A node without
+ * a body (none is emitted that way today) is measured itself.
+ */
+function paintedBox(occurrence: Element): Element {
+  for (const child of occurrence.children)
+    if (child.classList.contains('crystal-body')) return child;
+  return occurrence;
+}
+
 function occurrenceOf(
   element: Element,
   style: (el: Element) => Pick<CSSStyleDeclaration, 'transform'>,
@@ -108,7 +121,7 @@ function occurrenceOf(
     nodeId.length > TWIN_MESSAGE_LIMITS.id
   )
     return null;
-  const quad = occurrenceQuad(element, style);
+  const quad = occurrenceQuad(paintedBox(element), style);
   return quad ? { key, nodeId, quad } : null;
 }
 

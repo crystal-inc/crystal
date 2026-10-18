@@ -430,6 +430,29 @@ describe('inspect mode', () => {
     expect(screen.queryByLabelText('Inspect outlines')).toBeNull();
   });
 
+  it('lines the outlines up with the twin when the canvas is offset in the window', async () => {
+    const { user } = await renderFocus();
+    act(() => {
+      useCanvasViewportSizeStore.setState({ originX: 100, originY: 50 });
+      useViewportStore.getState().setViewport({ x: 30, y: 40, scale: 0.5 });
+    });
+    const frame = twin();
+    fromTwin(frame, { type: 'crystal:ready' });
+    await user.keyboard('{Control>}');
+    fromTwin(frame, {
+      type: 'crystal:inspect-geometry',
+      hover: { key: 'f', nodeId: 'f', quad: [0, 0, 800, 0, 800, 600, 0, 600] },
+      selection: [],
+    });
+    // The twin's own corner (0, 0) is drawn exactly where the iframe sits.
+    const left = parseFloat(frame.style.left);
+    const top = parseFloat(frame.style.top);
+    expect([left, top]).toEqual([130, 90]);
+    expect(screen.getByLabelText('Hover outline').getAttribute('points')).toBe(
+      `${left},${top} ${left + 400},${top} ${left + 400},${top + 300} ${left},${top + 300}`,
+    );
+  });
+
   it('draws nothing while no modifier is held', async () => {
     await renderFocus();
     const frame = twin();
