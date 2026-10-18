@@ -106,7 +106,7 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
     let morphed = false;
     try {
       // 2. Morph the body by key. Elements leaving release their bindings,
-      //    and a body whose parts (layers, behavior HTML) are replaced
+      //    and a body whose behavior HTML or text block is replaced
       //    releases the bindings on it, so its entries run again on the new
       //    markup instead of holding listeners on detached elements.
       const result = morphByKey(main, previous, next, {

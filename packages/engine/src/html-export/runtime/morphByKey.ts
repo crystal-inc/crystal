@@ -26,9 +26,10 @@ export interface MorphResult {
   /** The subset of `changed` whose `.crystal-text` was replaced. */
   readonly textChanged: readonly string[];
   /**
-   * The subset of `changed` whose kept body had a part (a layer or a behavior
-   * wrapper) replaced, inserted or removed — what an entry bound to that body
-   * may have attached itself to.
+   * The subset of `changed` whose kept body had a part an entry may hold —
+   * a behavior wrapper or its `.crystal-text` — replaced, inserted or
+   * removed. Paint layers are Crystal's look: replacing one (a colour edit)
+   * is never reported here, so entries on that node keep running.
    */
   readonly partsReplaced: readonly string[];
 }
@@ -38,7 +39,8 @@ export interface MorphHooks {
   readonly beforeRemove: (element: HTMLElement) => void;
   /**
    * Called once per kept node, with its `.crystal-body`, right before the
-   * first of its parts is replaced, inserted or removed.
+   * first of its behavior wrappers or its `.crystal-text` is replaced,
+   * inserted or removed. Paint and inner-shadow layers never call it.
    */
   readonly beforePartsChange?: (body: HTMLElement) => void;
   /** Sync the keyed element's own `style` (snapshot documents; a responsive preview owns it otherwise). */
@@ -210,7 +212,10 @@ function syncLayers(
     const current = live[index];
     if (before && after && before.isEqualNode(after) && current) continue;
     if (!after && !(current && before)) continue;
-    touch();
+    const isText =
+      after?.classList.contains('crystal-text') ||
+      before?.classList.contains('crystal-text') === true;
+    if (isText) touch();
     if (after?.classList.contains('crystal-text')) ctx.textChanged.push(key);
     if (!after) {
       remove(ctx, current!);
