@@ -362,3 +362,83 @@ describe('behavior runtime', () => {
     expect(win.setTimeout).toBe(before);
   });
 });
+
+/** A component whose variant ROOT carries `entries`, placed twice. */
+function variantRootInstances(entries: BehaviorEntry[]) {
+  const graph = createStandaloneSceneGraph();
+  const set = {
+    ...createNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }),
+    id: 'set',
+  };
+  const variant = {
+    ...createNode('frame', {
+      componentVariant: { coordinates: {} },
+      behavior: { entries },
+    }),
+    id: 'variant',
+  };
+  graph.addNode(set);
+  graph.addNode(variant, set.id);
+  const root = createNode('frame');
+  graph.addNode(root);
+  const instances = [0, 120].map((x) => {
+    const instance = createInstanceNode({
+      transform: { x, y: 0, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(instance, root.id);
+    return instance;
+  });
+  const result = serializeNodesToHtml(graph, [root.id], {
+    scene: { pageId: 'page', components: createTestComponentIndex(graph) },
+    behavior: { host: 'standalone' },
+  });
+  if (!result.ok) throw new Error(result.error.kind);
+  loadDocument(result.html);
+  return instances.map((instance) => keysOf(instance.id)[0]!);
+}
+
+describe('behavior runtime — a variant root on every instance', () => {
+  it('runs and cleans up the entry once per instance root, each with its own body', () => {
+    const [key1, key2] = variantRootInstances([
+      load(
+        'const key = el.parentElement.dataset.crystalKey; window.__log.push(key); return () => window.__log.push("clean " + key);',
+      ),
+    ]);
+    const rt = start();
+    expect(win.__log).toEqual([key1, key2]);
+    rt.dispose();
+    runtime = null;
+    expect(win.__log).toEqual([key1, key2, `clean ${key1}`, `clean ${key2}`]);
+    expect(host.diagnostics).toEqual([]);
+  });
+
+  it('resolves crystal.el(variant) to the calling instance root', () => {
+    const [key1, key2] = variantRootInstances([
+      load(
+        'window.__log.push(crystal.el("variant") === el, crystal.els("variant").length)',
+      ),
+    ]);
+    expect(key1).not.toBe(key2);
+    start();
+    expect(win.__log).toEqual([true, 2, true, 2]);
+  });
+
+  it('matches every instance body with the scope selector of the variant CSS', () => {
+    variantRootInstances([
+      createBehaviorEntry({ kind: 'hover', css: '&:hover{scale:1.05}' }),
+    ]);
+    const sheet = document.querySelector(
+      'style[data-crystal-behavior]',
+    )!.textContent!;
+    const selector = sheet.slice(0, sheet.indexOf('{'));
+    expect(
+      [...document.querySelectorAll(selector)].map(
+        (body) => (body.parentElement as HTMLElement).dataset.crystalKey,
+      ),
+    ).toHaveLength(2);
+  });
+});

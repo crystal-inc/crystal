@@ -1,6 +1,20 @@
 import type { Affine2D } from '../geometry/affine';
 import type { RGBA } from '@repo/paint';
 
+/**
+ * Custom property behavior CSS sets on a node's `.crystal-body` to recolour
+ * that node's topmost solid box fill. Every `.crystal-node` resets it, so it
+ * reaches only the node's own paint, never a descendant's.
+ */
+export const FILL_COLOR_VARIABLE = '--crystal-fill';
+
+/**
+ * Custom property behavior CSS sets on a node's `.crystal-body` to recolour a
+ * text node's glyphs — its fill colour, every run's colour mark, and the
+ * default black. Reset on every `.crystal-node`, like `FILL_COLOR_VARIABLE`.
+ */
+export const TEXT_COLOR_VARIABLE = '--crystal-text-color';
+
 export function escapeHtml(value: string): string {
   return value.replace(
     /[&<>"']/g,

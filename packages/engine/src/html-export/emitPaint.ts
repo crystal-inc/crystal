@@ -9,7 +9,13 @@ import type { BaseNode, ImageCropTransform } from '../nodes/types';
 import { serializeNodeToSvg } from '../svg-export/serialize';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { drawnCornerRadii } from '../geometry/borderGeometry';
-import { colorCss, cssString, escapeHtml, number } from './format';
+import {
+  colorCss,
+  cssString,
+  escapeHtml,
+  number,
+  FILL_COLOR_VARIABLE,
+} from './format';
 
 export type Warn = (code: string, detail: string) => void;
 
@@ -236,7 +242,16 @@ export function emitHtmlPaint(
       'text-fill-unsupported',
       'Gradient and image fills on text are omitted, as on the canvas',
     );
-  for (const fill of boxFills) {
+  // The topmost solid box fill reads `--crystal-fill` first, so behavior CSS
+  // can recolour the node (`&:hover{--crystal-fill:#222}`); the authored
+  // colour is the fallback, and every `.crystal-node` resets the variable so
+  // it never reaches a descendant's paint.
+  let overridableFill = -1;
+  if (rectangular)
+    boxFills.forEach((fill, index) => {
+      if (fill.visible && fill.paint.type === 'solid') overridableFill = index;
+    });
+  for (const [index, fill] of boxFills.entries()) {
     if (!fill.visible) continue;
     if (fill.paint.type === 'image') {
       const src = image(fill.paint.imageHash);
@@ -272,8 +287,9 @@ export function emitHtmlPaint(
           `<div class="crystal-paint" style="${style}background-image:url(${escapeHtml(cssString(src))});background-position:center;background-size:${fit};background-repeat:${paint.scaleMode === 'tile' ? 'repeat' : 'no-repeat'};"></div>`,
       );
     } else if (fill.paint.type === 'solid' && rectangular) {
+      const color = colorCss(fill.paint.color, fill.opacity);
       parts.push(
-        `<div class="crystal-paint" style="border-radius:${radius};background:${colorCss(fill.paint.color, fill.opacity)};${blendCss(fill.blendMode, warn)}"></div>`,
+        `<div class="crystal-paint" style="border-radius:${radius};background:${index === overridableFill ? `var(${FILL_COLOR_VARIABLE},${color})` : color};${blendCss(fill.blendMode, warn)}"></div>`,
       );
     } else {
       if ('transform' in fill.paint && fill.paint.transform)

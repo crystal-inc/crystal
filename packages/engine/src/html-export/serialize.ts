@@ -35,6 +35,7 @@ import { lookRules } from './emitLook';
 import {
   createBehaviorCollector,
   serializeBehaviorManifest,
+  BEHAVIOR_OWNER_ATTRIBUTE,
 } from './emitBehavior';
 import {
   assembleHtmlDocument,
@@ -62,6 +63,12 @@ interface Occurrence {
   readonly node: BaseNode;
   readonly transform: Affine2D;
   readonly wrapper?: BaseNode;
+  /**
+   * The node whose behavior this occurrence runs when it is not `node`'s own:
+   * the active variant of an instance occurrence that carries no behavior of
+   * its own and so inherits the variant's.
+   */
+  readonly behaviorOwner?: BaseNode;
   children(): readonly Occurrence[];
 }
 
@@ -130,9 +137,7 @@ export function buildHtmlDocument(
   const warn = (nodeId: string, code: string, detail: string): void => {
     warnings.push({ nodeId, code, detail });
   };
-  const behavior = createBehaviorCollector(warn, (rule) =>
-    append(rule, behaviorCss),
-  );
+  const behavior = createBehaviorCollector(warn);
   const usedFonts = new Set<string>();
   const imageUrls = new Map<string, string | null>();
   const image = (nodeId: string, source: string): string | null => {
@@ -357,8 +362,14 @@ export function buildHtmlDocument(
               target.parentKey === null
                 ? undefined
                 : world.get(target.parentKey);
+            const variant = target.activeVariant;
             const occurrence: Occurrence = {
               key: JSON.stringify([node.id, target.key]),
+              ...(variant &&
+              target.node.components.behavior === undefined &&
+              variant.components.behavior !== undefined
+                ? { behaviorOwner: variant }
+                : {}),
               node: resolveEffectiveInstanceBody(
                 target.node,
                 target.activeVariant,
@@ -474,8 +485,12 @@ export function buildHtmlDocument(
         const warnNode = (code: string, detail: string): void =>
           warn(node.id, code, detail);
         const t = node.components.transform;
+        const behaviorOwner =
+          behaviorOn && occurrence.behaviorOwner?.id !== node.id
+            ? occurrence.behaviorOwner
+            : undefined;
         append(
-          `<div class="crystal-node" data-crystal-id="${escapeHtml(node.id)}" data-crystal-name="${escapeHtml(node.name)}" data-crystal-key="${escapeHtml(occurrence.key)}" style="width:${number(t.width)}px;height:${number(t.height)}px;transform:${matrixCss(occurrence.transform)}"><div class="crystal-body">${occurrence.wrapper ? '<div class="crystal-variant">' : ''}`,
+          `<div class="crystal-node" data-crystal-id="${escapeHtml(node.id)}"${behaviorOwner ? ` ${BEHAVIOR_OWNER_ATTRIBUTE}="${escapeHtml(behaviorOwner.id)}"` : ''} data-crystal-name="${escapeHtml(node.name)}" data-crystal-key="${escapeHtml(occurrence.key)}" style="width:${number(t.width)}px;height:${number(t.height)}px;transform:${matrixCss(occurrence.transform)}"><div class="crystal-body">${occurrence.wrapper ? '<div class="crystal-variant">' : ''}`,
           tokens,
         );
         append(
@@ -508,7 +523,9 @@ export function buildHtmlDocument(
             tokens,
           );
         append('<div class="crystal-children">', tokens);
-        const behaviorHtml = behaviorOn ? behavior.occurrenceHtml(node) : '';
+        const behaviorHtml = behaviorOn
+          ? behavior.occurrenceHtml(node, behaviorOwner)
+          : '';
         stack.push({
           occurrence,
           close: `${behaviorHtml}</div>${innerShadowMarkup(node)}${occurrence.wrapper ? '</div>' : ''}</div></div>`,
@@ -581,6 +598,7 @@ export function buildHtmlDocument(
           hidden: true,
         }),
       );
+    for (const rule of behavior.rules()) append(rule, behaviorCss);
     // A live twin always carries its runtime and a manifest naming the twin
     // host — with no entries when behavior is off — so it can take patches.
     const twin = behaviorOptions.host === 'twin';
