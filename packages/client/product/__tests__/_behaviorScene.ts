@@ -98,3 +98,101 @@ export function seedBehaviorScene(graph: SceneGraph) {
     bounceEntryId: bounce.id,
   };
 }
+
+/**
+ * A component A whose variant holds an instance of component B, and an
+ * instance of A inside the frame `nested-page` — so the layers of `ia` come
+ * from TWO component sets.
+ */
+export function seedNestedSourceScene(graph: SceneGraph) {
+  graph.addNode({
+    ...createTestNode('frame', {
+      transform: { ...BOX, x: 2000 },
+      componentSet: { defaultVariantId: 'varB', variantAxes: [] },
+    }),
+    id: 'setB',
+    name: 'Inner',
+  });
+  graph.addNode(
+    {
+      ...createTestNode('frame', {
+        transform: { ...BOX },
+        componentVariant: { coordinates: {} },
+        children: { clipContent: false },
+      }),
+      id: 'varB',
+      name: 'Default',
+    },
+    'setB',
+  );
+  graph.addNode({
+    ...createTestNode('frame', {
+      transform: { ...BOX, x: 3000 },
+      componentSet: { defaultVariantId: 'varA', variantAxes: [] },
+    }),
+    id: 'setA',
+    name: 'Outer',
+  });
+  graph.addNode(
+    {
+      ...createTestNode('frame', {
+        transform: { ...BOX },
+        componentVariant: { coordinates: {} },
+        children: { clipContent: false },
+      }),
+      id: 'varA',
+      name: 'Default',
+    },
+    'setA',
+  );
+  graph.addNode(
+    {
+      ...createInstanceNode({
+        transform: { ...BOX },
+        componentSetId: 'setB',
+        variantId: 'varB',
+      }),
+      components: {
+        ...createInstanceNode({
+          transform: { ...BOX },
+          componentSetId: 'setB',
+          variantId: 'varB',
+        }).components,
+        componentLayer: { id: componentLayerId('nested-b') },
+      },
+      id: 'nestedB',
+      name: 'Inner',
+    },
+    'varA',
+  );
+  graph.addNode({
+    ...createTestNode('frame', { transform: { ...BOX, y: 4000 } }),
+    id: 'nested-page',
+    name: 'nested-page',
+  });
+  graph.addNode(
+    {
+      ...createInstanceNode({
+        transform: { ...BOX },
+        componentSetId: 'setA',
+        variantId: 'varA',
+      }),
+      id: 'ia',
+      name: 'Outer',
+    },
+    'nested-page',
+  );
+}
+
+/** A behavior layer added inside component B's variant. */
+export function behaviorLayerUnderInnerSource(title: string) {
+  return {
+    ...createTestNode('rect', {
+      transform: { ...BOX },
+      componentLayer: { id: componentLayerId(`inner-${title}`) },
+      ...behavior(createBehaviorEntry({ kind: 'press', title })),
+    }),
+    id: `inner-${title}`,
+    name: title,
+  };
+}

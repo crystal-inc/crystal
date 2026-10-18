@@ -9,6 +9,7 @@ import {
   resolveInstanceTree,
   sceneTargetKey,
   type ComponentIndexReader,
+  type ResolvedInstanceLayerTarget,
   type ResolvedSceneTarget,
   type SceneGraphLike,
   type SceneTarget,
@@ -133,11 +134,10 @@ function contributeInstanceLayers(
   const { dependencies } = input;
   dependencies?.subtreeRoots.add(instanceId);
   dependencies?.instances.add(instanceId);
-  const setId = input.graph.getNode(instanceId)?.components.instance?.componentSetId;
-  if (setId) {
-    dependencies?.subtreeRoots.add(setId);
-    dependencies?.componentSets.add(setId);
-  }
+  recordComponentSource(
+    dependencies,
+    input.graph.getNode(instanceId)?.components.instance?.componentSetId,
+  );
   const tree = resolveInstanceTree({
     pageId: input.pageId,
     graph: input.graph,
@@ -145,6 +145,18 @@ function contributeInstanceLayers(
     instanceId,
   });
   for (const layer of tree?.layers ?? []) {
+    // Every set the resolved tree renders — an instance nested in the source
+    // renders another set, whose own edits change these layers too.
+    dependencies?.nodes.add(layer.sourceNode.id);
+    recordComponentSource(
+      dependencies,
+      layer.sourceNode.components.instance?.componentSetId,
+    );
+    const activeVariant =
+      'activeVariant' in layer
+        ? (layer as ResolvedInstanceLayerTarget).activeVariant
+        : undefined;
+    recordComponentSource(dependencies, activeVariant?.parentId ?? undefined);
     if (within && !isLayerWithin(layer.target, within)) continue;
     contribute(
       out,
@@ -154,6 +166,15 @@ function contributeInstanceLayers(
       dependencies,
     );
   }
+}
+
+function recordComponentSource(
+  dependencies: BehaviorDependencies | undefined,
+  setId: string | undefined,
+): void {
+  if (!dependencies || !setId) return;
+  dependencies.subtreeRoots.add(setId);
+  dependencies.componentSets.add(setId);
 }
 
 /** A layer strictly inside `ancestor` (an instance layer of the same instance). */
