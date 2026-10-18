@@ -3410,3 +3410,72 @@ describe('acknowledged canonical position updates', () => {
     }
   });
 });
+
+describe('first painted frame of a scene binding', () => {
+  function mount(codes?: number[]) {
+    const { core } = recordingCore(codes);
+    const sp = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const painted = vi.fn();
+    const unsubscribe = engine.subscribeFirstFrame(painted);
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    return { engine, sp, painted, unsubscribe };
+  }
+
+  it('fires once, on the first Full frame after the graph is bound', () => {
+    const { engine, painted } = mount();
+    expect(painted).not.toHaveBeenCalled();
+
+    flushFrames(1);
+    expect(painted).toHaveBeenCalledTimes(1);
+
+    engine.markDirty();
+    flushFrames(3);
+    expect(painted).toHaveBeenCalledTimes(1);
+    engine.destroy();
+  });
+
+  it('does not fire while the visible tile schedule is still Partial', () => {
+    const { engine, painted } = mount([RENDER_PARTIAL, RENDER_PARTIAL]);
+
+    flushFrames(2);
+    expect(painted).not.toHaveBeenCalled();
+
+    flushFrames(1);
+    expect(painted).toHaveBeenCalledTimes(1);
+    engine.destroy();
+  });
+
+  it('does not fire while the bulk seed was rejected', () => {
+    const { core } = recordingCore(undefined, [1, 1]);
+    const sp = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const painted = vi.fn();
+    engine.subscribeFirstFrame(painted);
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+
+    flushFrames(1);
+    expect(painted).not.toHaveBeenCalled();
+    engine.destroy();
+  });
+
+  it('re-arms when the engine binds a new graph', () => {
+    const { engine, sp, painted } = mount();
+    flushFrames(1);
+    expect(painted).toHaveBeenCalledTimes(1);
+
+    sp.setGraph(seedGraph());
+    engine.markDirty();
+    flushFrames(1);
+    expect(painted).toHaveBeenCalledTimes(2);
+    engine.destroy();
+  });
+
+  it('stops notifying an unsubscribed listener', () => {
+    const { engine, painted, unsubscribe } = mount();
+    unsubscribe();
+    flushFrames(1);
+    expect(painted).not.toHaveBeenCalled();
+    engine.destroy();
+  });
+});

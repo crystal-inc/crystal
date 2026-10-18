@@ -114,6 +114,7 @@ import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpac
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
+import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
 
 import { type BrowserAuthSession } from '@/features/auth/authSession';
 import {
@@ -145,11 +146,14 @@ function EditorOrigin({
   workspaceId,
   linkId,
   session,
+  pending,
   children,
 }: {
   workspaceId: string;
   linkId?: string;
   session: BrowserAuthSession;
+  /** Shown for the commit before the origin is captured. */
+  pending: ReactNode;
   children(
     origin: ReturnType<typeof createResourceOriginTransport> &
       Pick<
@@ -188,7 +192,7 @@ function EditorOrigin({
       captured.releaseOrigin();
     };
   });
-  return origin ? children(origin) : null;
+  return origin ? children(origin) : pending;
 }
 
 function AppRoutes({
@@ -248,6 +252,7 @@ function AppRoutes({
           workspaceId={route.workspaceId}
           linkId={route.linkId}
           session={auth.session}
+          pending={<EditorLoadingSurface onBack={backToDashboard} />}
         >
           {(origin) => (
             <WorkspaceRealtimeProvider
@@ -295,7 +300,7 @@ function AppRoutes({
                   action={{ label: 'Retry connection', onClick: retry }}
                 />
               )}
-              fallback={<EditorLoadingScreen onBack={backToDashboard} />}
+              fallback={<EditorLoadingSurface onBack={backToDashboard} />}
             >
               <EditorScreen
                 workspaceId={route.workspaceId}
