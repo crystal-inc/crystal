@@ -22,3 +22,4 @@ export { LayoutSection } from './LayoutSection';
 export { SizeInputs } from './SizeInputs';
 export { AlignDistributeSection } from './AlignDistributeSection';
 export { ExportSection } from './ExportSection';
+export { BehaviorSection } from './BehaviorSection';

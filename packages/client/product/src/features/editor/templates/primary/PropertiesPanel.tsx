@@ -27,6 +27,7 @@ import {
   EffectsInputs,
   AppearanceInputs,
   ArrowheadInputs,
+  BehaviorSection,
   ImageInputs,
   PageSection,
   PreferencesSection,
@@ -259,6 +260,11 @@ function SelectionInspector({
             />
           </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
+      )}
+      {has('behavior') && (
+        <ReactProfilerBoundary id='inspector-behavior'>
+          <BehaviorSection selection={selection} />
+        </ReactProfilerBoundary>
       )}
       {has('arrowheads') && (
         <PropertyDecisionBoundary
