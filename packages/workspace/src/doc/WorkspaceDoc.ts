@@ -48,20 +48,15 @@ import {
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
+import { assertCurrentWorkspaceSchemaVersion } from './workspaceSchema';
 import {
-  assertCurrentWorkspaceSchemaVersion,
-  WorkspaceSchemaVersionError,
-} from './workspaceSchema';
-import {
-  META,
   META_STORE_VERSION,
-  PLUGIN_DATA,
   bindWorkspaceRoots,
   inspectHydratedRootTypes,
-  isMapCompatibleHydratedRoot,
   type WorkspaceRoots,
 } from './workspaceRoots';
 import { seedFreshWorkspace } from './seedWorkspace';
+import { assertHydratedWorkspaceSchema } from './hydratedWorkspaceSchema';
 import {
   deleteLocalEditingSlot,
   readLocalEditingNodeId,
@@ -1534,28 +1529,7 @@ export class WorkspaceDoc {
     hydrationKind: 'fresh' | 'persisted',
   ): Promise<void> {
     if (this.destroyed) return;
-    if (hydrationKind === 'persisted') {
-      const rawMeta = this.ydoc.share.get(META);
-      if (!rawMeta)
-        throw new WorkspaceSchemaVersionError(`missing root ${META}`);
-      if (!isMapCompatibleHydratedRoot(rawMeta))
-        throw new WorkspaceSchemaVersionError(`invalid root type ${META}`);
-      const hydratedMeta =
-        rawMeta instanceof Y.Map ? rawMeta : this.ydoc.getMap<unknown>(META);
-      assertCurrentWorkspaceSchemaVersion(hydratedMeta.get(META_STORE_VERSION));
-      const rawPluginData = this.ydoc.share.get(PLUGIN_DATA);
-      if (!rawPluginData)
-        throw new WorkspaceSchemaVersionError(`missing root ${PLUGIN_DATA}`);
-      if (!isMapCompatibleHydratedRoot(rawPluginData))
-        throw new WorkspaceSchemaVersionError(
-          `invalid root type ${PLUGIN_DATA}`,
-        );
-      const hydratedPluginData =
-        rawPluginData instanceof Y.Map
-          ? rawPluginData
-          : this.ydoc.getMap<unknown>(PLUGIN_DATA);
-      assertPluginDataRoot(hydratedPluginData);
-    }
+    if (hydrationKind === 'persisted') assertHydratedWorkspaceSchema(this.ydoc);
     this.bindCanonicalRoots();
     if (hydrationKind === 'fresh') this.bootstrapFreshWorkspace();
     assertCurrentWorkspaceSchemaVersion(this.yMeta.get(META_STORE_VERSION));
