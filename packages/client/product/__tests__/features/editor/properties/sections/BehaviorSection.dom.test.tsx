@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { createTestNode } from '@repo/engine/testing';
 import {
   createBehaviorEntry,
@@ -51,6 +52,13 @@ async function renderSection(
   };
 }
 
+/** Open entry `n`'s row disclosure, then (optionally) its quiet "Code" one. */
+async function openEntry(user: UserEvent, n: number, { code = false } = {}) {
+  const group = await screen.findByRole('group', { name: `Behavior ${n}` });
+  await user.click(within(group).getByRole('button', { expanded: false }));
+  if (code) await user.click(within(group).getByRole('button', { name: 'Code' }));
+}
+
 afterEach(() => {
   cleanup();
   clearLiveTestScene();
@@ -70,7 +78,7 @@ describe('BehaviorSection', () => {
     await waitFor(() => expect(readEntries()).toHaveLength(1));
     const afterAdd = doc.undo.undoStackLength;
 
-    await user.click(screen.getByRole('button', { name: 'Behavior 1 details' }));
+    await openEntry(user, 1, { code: true });
     await user.type(screen.getByLabelText('Behavior 1 title'), 'Lift{Enter}');
     await waitFor(() => expect(readEntries()[0]!.title).toBe('Lift'));
     await user.click(screen.getByRole('combobox', { name: 'Behavior 1 kind' }));
@@ -92,9 +100,7 @@ describe('BehaviorSection', () => {
   it('shows a frame picker only for navigate', async () => {
     const { user, readEntries } = await renderSection(['r']);
     await user.click(screen.getByRole('button', { name: 'Add behavior' }));
-    await user.click(
-      await screen.findByRole('button', { name: 'Behavior 1 details' }),
-    );
+    await openEntry(user, 1, { code: true });
     expect(
       screen.queryByRole('combobox', { name: 'Behavior 1 target frame' }),
     ).toBeNull();
@@ -211,7 +217,7 @@ describe('BehaviorSection', () => {
         entries: [createBehaviorEntry({ kind: 'custom', css: 'a{}' })],
       }),
     );
-    await user.click(screen.getByRole('button', { name: 'Behavior 1 details' }));
+    await openEntry(user, 1, { code: true });
     expect(screen.getByText('3 / 16,384 bytes')).toBeTruthy();
 
     const css = screen.getByLabelText('Behavior 1 CSS') as HTMLTextAreaElement;

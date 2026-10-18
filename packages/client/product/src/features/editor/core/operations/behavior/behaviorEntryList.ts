@@ -1,7 +1,11 @@
 import {
+  clampBehaviorNumber,
   MAX_BEHAVIOR_ENTRIES_PER_NODE,
   validateBehaviorEntry,
+  validateBehaviorParam,
   type BehaviorEntry,
+  type BehaviorParam,
+  type BehaviorParamValue,
 } from '@repo/engine/nodes';
 
 /** Fields of one entry an edit may change; the id is the entry's identity. */
@@ -43,4 +47,34 @@ export function withBehaviorEntryRemoved(
   entryId: string,
 ): readonly BehaviorEntry[] {
   return entries.filter((entry) => entry.id !== entryId);
+}
+
+/**
+ * Set the value of param `key` on the entry `entryId`. A number is clamped into
+ * the param's own range first, so what is written is what the field shows.
+ * `null` when the entry or param is missing, or the value does not fit the
+ * param's type (a colour that is not hex, an option the select does not offer).
+ */
+export function withBehaviorParamValue(
+  entries: readonly BehaviorEntry[],
+  entryId: string,
+  key: string,
+  value: BehaviorParamValue,
+): readonly BehaviorEntry[] | null {
+  const entry = entries.find((candidate) => candidate.id === entryId);
+  const params = entry?.params;
+  const index = params?.findIndex((param) => param.key === key) ?? -1;
+  if (!params || index < 0) return null;
+  const current = params[index]!;
+  if (typeof value !== typeof current.value) return null;
+  const next =
+    current.type === 'number'
+      ? { ...current, value: clampBehaviorNumber(current, value as number) }
+      : { ...current, value };
+  const checked = validateBehaviorParam(next);
+  if (!checked.ok) return null;
+  const nextParams: BehaviorParam[] = params.map((param, i) =>
+    i === index ? checked.param : param,
+  );
+  return withBehaviorEntryUpdated(entries, entryId, { params: nextParams });
 }

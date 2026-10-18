@@ -62,3 +62,4 @@ export {
   type BehaviorTargetFrame,
 } from './useBehaviorEntries';
 export { useAggregatedBehavior } from './useAggregatedBehavior';
+export { useBehaviorRewrite } from './useBehaviorRewrite';
