@@ -233,6 +233,9 @@ export function serverEnv(
     // server has moved to catalog v2 lists its Drafts and Teams through it.
     TEAMS_CATALOG_V2: 'true',
     INVITATION_DELIVERY_KEY: LOCAL_INVITATION_DELIVERY_KEY,
+    // Every stack shares one database and so one agent turn queue: a stack's
+    // worker runs only the turns its own API created, and no other stack's.
+    AGENT_WORKER_SCOPE: `dev-${stack.apiPort}`,
   };
   if (mode === 'native') {
     values.AUTH_NATIVE_ORIGINS = 'tauri://localhost';
