@@ -1,5 +1,8 @@
 import { create } from 'zustand';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  getCurrentDoc,
+  subscribeCurrentDoc,
+} from '@/features/editor/core/engine/currentDoc';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { isFocusDeviceId, type FocusDeviceId } from '../focusDevices';
 
@@ -51,3 +54,10 @@ export const useFocusModeStore = create<FocusModeState & FocusModeActions>()(
     },
   }),
 );
+
+// Focus belongs to one document: publishing another one (or none) ends it. The
+// FocusTwin owner ends it for a removed page or a deleted focused frame.
+subscribeCurrentDoc(() => {
+  if (useFocusModeStore.getState().frameId !== null)
+    useFocusModeStore.getState().exit();
+});
