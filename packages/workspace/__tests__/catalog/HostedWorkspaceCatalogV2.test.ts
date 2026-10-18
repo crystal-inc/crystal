@@ -186,6 +186,40 @@ describe('HostedWorkspaceCatalogV2', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('follows the event feed from the position its bootstrap read, not from the start', async () => {
+    const f = fixture();
+    f.bootstrap.mockResolvedValue({
+      userId,
+      selectedTeamId: null,
+      capabilities: { catalog: 2 as const, teamsEnabled: true },
+      eventSeq: 1031,
+    } as Awaited<ReturnType<typeof f.bootstrap>>);
+    const events = vi.fn(async function* (_input: { sinceSeq?: number }) {
+      yield* [];
+      await new Promise(() => {});
+    });
+    f.api.catalog.events = events as unknown as typeof f.api.catalog.events;
+    const workspace = await catalog.createHostedWorkspaceCatalog(f);
+    workspace.subscribe(() => {});
+    await vi.waitFor(() => expect(events).toHaveBeenCalled());
+    expect(events.mock.calls[0]![0]).toEqual({ sinceSeq: 1031 });
+    await workspace.destroy();
+  });
+
+  it('replays from the start when the server reports no feed position', async () => {
+    const f = fixture();
+    const events = vi.fn(async function* (_input: { sinceSeq?: number }) {
+      yield* [];
+      await new Promise(() => {});
+    });
+    f.api.catalog.events = events as unknown as typeof f.api.catalog.events;
+    const workspace = await catalog.createHostedWorkspaceCatalog(f);
+    workspace.subscribe(() => {});
+    await vi.waitFor(() => expect(events).toHaveBeenCalled());
+    expect(events.mock.calls[0]![0]).toEqual({ sinceSeq: 0 });
+    await workspace.destroy();
+  });
+
   it('notifies once for a burst of stream events, not once per event', async () => {
     const f = fixture();
     const burst = Array.from({ length: 50 }, (_, index) => ({

@@ -66,10 +66,7 @@ export async function createHostedWorkspaceCatalog(input: {
     for (const listener of listeners) listener();
   };
   // Listeners only learn that something changed, so a burst of stream events
-  // needs one notification, not one each. The stream opens at sequence 0 and
-  // replays the account's whole history: every replayed event used to
-  // invalidate every catalog query again — 144 refetches of
-  // `workspaces.get` while one editor opened. Events delivered together are
+  // needs one notification, not one each. Events delivered together are
   // processed within one task; the notification follows that task.
   let batchScheduled = false;
   const emitAfterBatch = () => {
@@ -85,6 +82,10 @@ export async function createHostedWorkspaceCatalog(input: {
   let streamController: AbortController | null = null;
   let stream: AsyncIterator<ResourceCatalogEvent> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  // Set from the bootstrap: everything the catalog reads afterwards is newer
+  // than that position, so the feed resumes there. From 0 it replayed the
+  // tenant's whole history on every open — the server walked every event,
+  // and each one of this account's refetched the whole catalog again.
   let sinceSeq = 0;
   const closeStream = () => {
     streamController?.abort();
@@ -171,6 +172,8 @@ export async function createHostedWorkspaceCatalog(input: {
     );
     if (bootstrap.userId !== identity.userId)
       throw new Error('The hosted catalog account changed.');
+    // A server that predates the field replays from the start, as before.
+    sinceSeq = bootstrap.eventSeq ?? 0;
     const api = input.api.catalog;
     const pages = async <T>(
       fetch: (page: {
