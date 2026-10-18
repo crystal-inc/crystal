@@ -414,6 +414,11 @@ browser**, so web shows Focus only — or from the canvas context menu.
 contains, the whole selection (an instance layer anchors through its instance),
 judged by parenting config, so a section, slice or group root offers nothing.
 
+Behavior code in the twin has no `fetch`, XHR, WebSocket or WebRTC, but it can
+still navigate its own frame, and that request cannot be prevented from inside
+an iframe; Focus restores the twin when the frame loads something it did not
+ask for.
+
 The `focusMode` store holds `{ frameId, device, history }`. `history` is the
 frames navigated away from in this session: a twin's `crystal.navigate` pushes,
 `crystal.back` pops, and a navigate target that is not a focusable top-level

@@ -1415,6 +1415,17 @@ occurrence body of a node (same instance first), `crystal.els(id)` all of them;
 `crystal.navigate(frameId)`, `crystal.back()` and `crystal.report(entryId,
 message)` go to the host adapter, which decides what they mean.
 
+**What behavior code cannot reach.** The CSP's `default-src 'none'` refuses
+`fetch`, XHR, WebSocket, EventSource and every remote resource, and the runtime
+deletes `RTCPeerConnection` (with its `webkit` / `moz` aliases) and
+`RTCDataChannel` from the page window before the first entry runs, since no
+shipped CSP directive governs WebRTC. A same-origin child frame an entry
+creates still carries its own WebRTC globals. Navigation is the limit that
+remains: a page can navigate its own frame (`location.href = …`), and that
+request cannot be prevented from inside an iframe — a sandbox stops only
+top-level navigation and CSP has no directive for a frame's own navigation.
+Focus restores the twin when its frame loads something it did not ask for.
+
 **Standalone pages.** With `behavior: { host: 'standalone', additionalRoots }`
 and one selected root, each additional root (an existing node-subtree frame,
 not selected, not an ancestor of the selection, not nested in another page)
