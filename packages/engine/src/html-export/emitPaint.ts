@@ -1,5 +1,10 @@
 import { expandCornerValue } from '@repo/shared';
-import { imageAdjustmentsAreNeutral, type Fill } from '@repo/paint';
+import {
+  BLEND_MODES,
+  imageAdjustmentsAreNeutral,
+  type BlendMode,
+  type Fill,
+} from '@repo/paint';
 import type { BaseNode, ImageCropTransform } from '../nodes/types';
 import { serializeNodeToSvg } from '../svg-export/serialize';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
@@ -20,8 +25,25 @@ export function cornerCss(node: BaseNode): string {
     : radii.map((value) => `${value}px`).join(' ');
 }
 
-export function blendCss(mode: string | undefined, warn: Warn): string {
+const KNOWN_BLEND_MODES: ReadonlySet<string> = new Set(BLEND_MODES);
+
+/**
+ * The stored blend mode as a CSS declaration. The value is document data any
+ * Yjs writer can set, and it lands inside a `<style>` element or a `style`
+ * attribute, so anything outside the `BlendMode` union is dropped with a
+ * warning rather than written — the closed enumeration is the escaping.
+ */
+export function blendCss(mode: unknown, warn: Warn): string {
   if (!mode || mode === 'normal') return '';
+  if (typeof mode !== 'string' || !KNOWN_BLEND_MODES.has(mode)) {
+    warn('blend-mode-invalid', 'Unknown blend mode is omitted');
+    return '';
+  }
+  return knownBlendCss(mode as BlendMode, warn);
+}
+
+function knownBlendCss(mode: BlendMode, warn: Warn): string {
+  if (mode === 'normal') return '';
   if (mode === 'linear-burn' || mode === 'linear-dodge') {
     warn('blend-mode-unsupported', `Blend mode ${mode} has no CSS equivalent`);
     return '';

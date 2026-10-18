@@ -129,6 +129,39 @@ describe('HTML node markup: geometry shell and stylesheet-styled body', () => {
     expect(html).not.toMatch(/<div class="crystal-children" style=/);
   });
 
+  it('drops a stored blend mode outside the BlendMode union instead of writing it', () => {
+    const hostile = 'x}</style><img src=x onerror=alert(1)>"';
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('frame');
+    graph.addNode(root);
+    const rect = createNode('rect', {
+      appearance: { opacity: 1, blendMode: hostile as never },
+      fills: {
+        fills: [
+          {
+            paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+            opacity: 1,
+            visible: true,
+            blendMode: hostile as never,
+          },
+        ],
+      },
+    });
+    graph.addNode(rect, root.id);
+    const result = serializeNodesToHtml(graph, [root.id]);
+    const { html } = ok(result);
+    expect(html).not.toContain('onerror');
+    expect(html).not.toContain('mix-blend-mode');
+    expect(lookSheet(html)).not.toContain('</style');
+    expect(html).toMatch(/<div class="crystal-paint" style="[^"]*background:/);
+    expect(
+      result.warnings.filter((w) => w.code === 'blend-mode-invalid'),
+    ).toEqual([
+      expect.objectContaining({ nodeId: rect.id }),
+      expect.objectContaining({ nodeId: rect.id }),
+    ]);
+  });
+
   it('omits default look declarations and rules that would be empty', () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('frame');
