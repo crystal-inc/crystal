@@ -14,5 +14,7 @@ for (const mode of ['native', 'web'] as const) {
       env.LOCAL_BENCH_WORKSPACES_DIR ?? '',
       /node_modules\/\.cache\/crystal-bench-workspaces\/current$/,
     );
+    // modern-100k (~136 MiB) must fit under the document limit.
+    assert.equal(env.DOCUMENT_MAX_MIB, '256');
   });
 }
