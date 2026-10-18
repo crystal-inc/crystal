@@ -1872,6 +1872,12 @@ fn paint_filtered_batch(
     TileBatchPaint::Complete
 }
 
+impl DirectPaintPlan {
+    pub(super) fn invalidate_bodies(&self, ids: impl IntoIterator<Item = u32>) {
+        self.paint.invalidate_bodies(ids);
+    }
+}
+
 #[cfg(test)]
 impl DirectPaintPlan {
     pub(super) fn retained_bytes_for_test(&self) -> usize {
