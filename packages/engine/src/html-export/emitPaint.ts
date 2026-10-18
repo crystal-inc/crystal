@@ -141,14 +141,9 @@ export function emitHtmlPaint(
 ): string {
   const parts: string[] = [];
   const radius = cornerCss(node);
-  const rectangular = [
-    'rect',
-    'frame',
-    'section',
-    'group',
-    'image',
-    'text',
-  ].includes(node.type);
+  const rectangular = ['rect', 'frame', 'section', 'group', 'image'].includes(
+    node.type,
+  );
   const vector = (fills: Fill[], strokes = false): void => {
     const projected: BaseNode = {
       ...node,
@@ -226,7 +221,22 @@ export function emitHtmlPaint(
       }
     }
   }
-  for (const fill of node.components.fills?.fills ?? []) {
+  // A text node draws no box: its fills are glyph paint, applied by
+  // `emitHtmlText` through `textGlyphColor`, so none of them paints here.
+  const boxFills = node.components.text
+    ? []
+    : (node.components.fills?.fills ?? []);
+  if (
+    node.components.text &&
+    node.components.fills?.fills.some(
+      (fill) => fill.visible && fill.paint.type !== 'solid',
+    )
+  )
+    warn(
+      'text-fill-unsupported',
+      'Gradient and image fills on text are omitted, as on the canvas',
+    );
+  for (const fill of boxFills) {
     if (!fill.visible) continue;
     if (fill.paint.type === 'image') {
       const src = image(fill.paint.imageHash);

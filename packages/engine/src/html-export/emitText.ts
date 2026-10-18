@@ -9,6 +9,7 @@ import {
   resolveLeafFontTuple,
 } from '../nodes/text/fontDefaults';
 import { DEFAULT_TEXT_FONT_SIZE } from '../nodes/text/textCreationProperties';
+import { textGlyphColor } from '../nodes/text/textGlyphColor';
 import { colorCss, cssString, escapeHtml, number, safeLink } from './format';
 import type { HtmlFontTuple } from './types';
 
@@ -19,6 +20,9 @@ export function emitHtmlText(
   const text = node.components.text;
   if (!text) return '';
   const doc = textSchema.nodeFromJSON(textFragmentToPmJson(text.doc));
+  // The node's own fill paints the glyphs and overrides every run's colour
+  // mark, exactly as the canvas resolves it; `colorOpacity` still applies.
+  const glyph = textGlyphColor(node);
   const tokens: string[] = [];
   const stack: Array<{ node: PMNode; close?: string }> = [{ node: doc }];
   while (stack.length) {
@@ -54,7 +58,11 @@ export function emitHtmlText(
             if (typeof v === 'number') style.push(`font-size:${number(v)}px`);
             break;
           case 'color':
-            if (typeof v === 'string' && /^#[a-f\d]{3,8}$/i.test(v))
+            if (
+              glyph === undefined &&
+              typeof v === 'string' &&
+              /^#[a-f\d]{3,8}$/i.test(v)
+            )
               style.push(`color:${v}`);
             break;
           case 'colorOpacity':
@@ -224,5 +232,6 @@ export function emitHtmlText(
     text.textTruncation === 'ending' && text.maxLines !== null
       ? `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${number(text.maxLines)};overflow:hidden;`
       : '';
-  return `<div class="crystal-text" style="justify-content:${align};white-space:${wrap}"><div style="${clamp}">${tokens.join('')}</div></div>`;
+  const color = glyph === undefined ? '' : `color:${colorCss(glyph)};`;
+  return `<div class="crystal-text" style="${color}justify-content:${align};white-space:${wrap}"><div style="${clamp}">${tokens.join('')}</div></div>`;
 }
