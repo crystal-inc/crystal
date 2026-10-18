@@ -3,7 +3,11 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { seedBehaviorScene } from '@test/_behaviorScene';
+import {
+  behaviorLayerUnderInnerSource,
+  seedBehaviorScene,
+  seedNestedSourceScene,
+} from '@test/_behaviorScene';
 import {
   collectAggregatedBehavior,
   collectInstanceLayerBehavior,
@@ -207,4 +211,22 @@ describe('collectAggregatedBehavior', () => {
     expect(dependencies.componentSets).toEqual(new Set(['set']));
     expect(dependencies.nodes).toEqual(new Set(['c1', 'c2', 'c3', 'cta', 'gone', 'i', 'bounce-layer']));
   });
+
+  it('records every component set the resolved tree renders, nested ones included', () => {
+    seedNestedSourceScene(graph);
+    graph.addNode(behaviorLayerUnderInnerSource('Pulse'), 'varB');
+    const dependencies = createBehaviorDependencies();
+    const rows = collectAggregatedBehavior({
+      pageId: doc.getPages()[0]!.id,
+      graph,
+      components: doc.componentIndex,
+      rootIds: ['nested-page'],
+      includeRoots: false,
+      diagnostics: [],
+      dependencies,
+    });
+    expect(rows).toMatchObject([{ title: 'Pulse', inherited: true }]);
+    expect(dependencies.componentSets).toEqual(new Set(['setA', 'setB']));
+  });
 });
+

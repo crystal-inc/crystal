@@ -7,7 +7,11 @@ import {
   attachLiveTestScene,
   clearLiveTestScene,
 } from '@test/_sceneTargetTestUtils';
-import { seedBehaviorScene } from '@test/_behaviorScene';
+import {
+  behaviorLayerUnderInnerSource,
+  seedBehaviorScene,
+  seedNestedSourceScene,
+} from '@test/_behaviorScene';
 import { renderWithDoc } from '../../../../_test-utils';
 import { BehaviorSection } from '@/features/editor/ui/properties/sections/BehaviorSection';
 import * as collector from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
@@ -75,4 +79,28 @@ describe('BehaviorSection — scoped recomputation', () => {
     act(() => graph.updateNode('bounce-layer', { name: 'Surface 2' }));
     expect(collect.mock.calls.length).toBeGreaterThan(afterAdd);
   });
+
+  it('recomputes when a source nested inside the rendered component changes', async () => {
+    const { doc } = await renderWithDoc(
+      <PropertyPanelSelectionHarness
+        ids={['nested-page']}
+        component={BehaviorSection}
+      />,
+      {
+        setup: (doc) => {
+          const graph = attachLiveTestScene(doc).sceneGraph;
+          seedNestedSourceScene(graph);
+        },
+      },
+    );
+    const graph = doc.getPages()[0]!.sceneGraph;
+    expect(screen.getByText('—')).toBeTruthy();
+    const settled = collect.mock.calls.length;
+
+    act(() => graph.addNode(behaviorLayerUnderInnerSource('Pulse'), 'varB'));
+
+    expect(collect.mock.calls.length).toBeGreaterThan(settled);
+    expect(screen.getByRole('group', { name: 'Pulse' })).toBeTruthy();
+  });
 });
+

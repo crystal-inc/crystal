@@ -59,7 +59,7 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
   update(entryId: string, patch: BehaviorEntryPatch): void;
   remove(entryId: string): void;
 } {
-  const command = useBehaviorCommand();
+  const command = useBehaviorCommand(selection.key);
   const graph = useSceneGraph();
   const { version } = useSceneWithVersion();
   const { diagnostics } = useFocusTwinReport();

@@ -255,5 +255,21 @@ describe('BehaviorSection', () => {
     );
     expect(readEntries('cta')).toHaveLength(1);
   });
+
+  it('drops a shown failure when the selection changes', async () => {
+    const { user, rerender } = await renderSection(['page'], (graph) =>
+      graph.updateComponent('cta', 'appearance', { locked: true }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
+    );
+    expect(await screen.findByRole('alert')).toBeTruthy();
+
+    rerender(
+      <PropertyPanelSelectionHarness ids={['r']} component={BehaviorSection} />,
+    );
+    expect(await screen.findByRole('button', { name: 'Add behavior' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 

@@ -8,7 +8,10 @@ import { useWorkspaceCommand } from './useWorkspaceOperation';
  * the last failure for the panel to show — a refused write is never silent.
  * A later success clears it.
  */
-export function useBehaviorCommand(): {
+export function useBehaviorCommand(
+  /** The selection the failure belongs to; a new one starts with none. */
+  scopeKey: string,
+): {
   readonly failure: string | null;
   run(
     operation: (context?: WorkspaceSceneContext) => Promise<OperationResult<unknown>>,
@@ -16,9 +19,14 @@ export function useBehaviorCommand(): {
   dismiss(): void;
 } {
   const command = useWorkspaceCommand();
-  const [failure, setFailure] = useState<string | null>(null);
+  const [state, setState] = useState<{
+    scopeKey: string;
+    message: string;
+  } | null>(null);
+  const setFailure = (message: string | null) =>
+    setState(message === null ? null : { scopeKey, message });
   return {
-    failure,
+    failure: state?.scopeKey === scopeKey ? state.message : null,
     run(operation) {
       return command(operation).then(
         (result) => {
@@ -35,6 +43,6 @@ export function useBehaviorCommand(): {
         },
       );
     },
-    dismiss: () => setFailure(null),
+    dismiss: () => setState(null),
   };
 }
