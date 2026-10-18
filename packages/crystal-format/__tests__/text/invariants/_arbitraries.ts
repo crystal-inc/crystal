@@ -1,5 +1,5 @@
 import { fc } from '@fast-check/vitest';
-import { BEHAVIOR_KINDS, createNode, normalizeTransformForWrite, type BehaviorEntry, type NodeComponents, type NodeType } from '@repo/engine/nodes';
+import { BEHAVIOR_KINDS, createNode, normalizeTransformForWrite, type BehaviorEntry, type BehaviorParam, type BehaviorParamUnit, type NodeComponents, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createDefaultStroke, solidFill, type Effect, type RGBA } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
@@ -103,11 +103,57 @@ const codeArb = fc.oneof(
   { weight: 4, arbitrary: fc.string({ unit: fc.constantFrom('<', '>', '/', '"', "'", '\\', '{', '}', ' ', '\n', 'a', 'T', 'e', 'x', 't', '=', ';', '&'), maxLength: 40 }) },
   { weight: 1, arbitrary: fc.constantFrom('</Text>', '<div class="a">b</div>', 'a\n"b"\\c', '</Crystal>', '&lt;') },
 );
+/** A finite number the format prints exactly (at most 4 decimals). */
+const paramNumberArb = fc.integer({ min: -1_000_000, max: 1_000_000 }).map((n) => n / 100);
+const paramKeyArb = fc.stringMatching(/^[a-z][a-z0-9-]{0,6}$/);
+const paramLabelArb = codeArb.filter((label) => label.trim().length > 0 && label.length <= 40);
+const selectOptionArb = fc.constantFrom('ease-out', 'linear', 'cubic-bezier(0.2, 0, 0, 1)', 'spring', '50%');
+const behaviorParamArb = (key: string): fc.Arbitrary<BehaviorParam> =>
+  fc.oneof(
+    fc
+      .record(
+        {
+          label: paramLabelArb,
+          bounds: fc.tuple(paramNumberArb, paramNumberArb, paramNumberArb).map((n) => [...n].sort((x, y) => x - y)),
+          unit: fc.constantFrom('px', 'ms', 's', '%', 'deg', ''),
+          bounded: fc.boolean(),
+          step: fc.integer({ min: 1, max: 100 }).map((n) => n / 10),
+        },
+        { requiredKeys: ['label', 'bounds', 'bounded'] },
+      )
+      .map(({ label, bounds, unit, bounded, step }): BehaviorParam => ({
+        key,
+        label,
+        type: 'number',
+        value: bounds[1]!,
+        ...(unit === undefined ? {} : { unit: unit as BehaviorParamUnit }),
+        ...(bounded ? { min: bounds[0]!, max: bounds[2]! } : {}),
+        ...(step === undefined ? {} : { step }),
+      })),
+    fc.record({ label: paramLabelArb, value: fc.constantFrom('#FF8800', '#00000080', '#abcdef') }).map(
+      ({ label, value }): BehaviorParam => ({ key, label, type: 'color', value }),
+    ),
+    fc
+      .record({ label: paramLabelArb, options: fc.uniqueArray(selectOptionArb, { minLength: 1, maxLength: 4 }) })
+      .chain(({ label, options }) =>
+        fc.constantFrom(...options).map((value): BehaviorParam => ({ key, label, type: 'select', value, options })),
+      ),
+    fc.record({ label: paramLabelArb, value: fc.boolean() }).map(
+      ({ label, value }): BehaviorParam => ({ key, label, type: 'toggle', value }),
+    ),
+  );
+const behaviorParamsArb: fc.Arbitrary<readonly BehaviorParam[]> = fc
+  .uniqueArray(paramKeyArb, { maxLength: 3 })
+  .chain((keys) => fc.tuple(...keys.map(behaviorParamArb)));
+const descriptionArb = codeArb.filter((text) => text.length > 0 && text.trim() === text);
+
 const behaviorEntryArb: fc.Arbitrary<Omit<BehaviorEntry, 'id'>> = fc.record(
   {
     kind: fc.constantFrom(...BEHAVIOR_KINDS),
     title: codeArb,
     enabled: fc.boolean(),
+    description: descriptionArb,
+    params: behaviorParamsArb,
     css: codeArb,
     js: codeArb,
     html: codeArb,

@@ -222,7 +222,15 @@ describe('readWindow', () => {
   });
 
   describe('behavior on collapsed lines', () => {
-    const code = { id: 'e', kind: 'load', title: 'Fade', enabled: true, js: '(el)=>{el.animate([{opacity:0},{opacity:1}],300)}' };
+    const code = {
+      id: 'e',
+      kind: 'load',
+      title: 'Fade',
+      enabled: true,
+      js: '(el)=>{el.animate([{opacity:0},{opacity:1}],300)}',
+      description: 'Fades the card in',
+      params: [{ key: 'duration', label: 'Duration', type: 'number', value: 300, unit: 'ms' }],
+    };
 
     it('summarizes behavior on collapsed nodes and never prints their code', () => {
       let doc = build();
@@ -233,6 +241,8 @@ describe('readWindow', () => {
       const f2Line = text.split('\n').find((l) => l.includes('id="f2"'))!;
       expect(f2Line).toContain('behaviors="2"');
       expect(text).not.toContain('el.animate');
+      expect(f2Line).not.toContain('Fades the card in');
+      expect(f2Line).not.toContain('duration');
       const parsed = parse(text, { mode: 'strict' });
       expect(parsed.diagnostics).toEqual([]);
       expect(parsed.doc.nodes.get('f2')?.attrs).not.toHaveProperty('behaviors');
