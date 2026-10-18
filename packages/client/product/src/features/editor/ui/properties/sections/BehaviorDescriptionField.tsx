@@ -96,6 +96,10 @@ export function BehaviorDescriptionField({
             <div className='flex justify-end'>
               <button
                 type='button'
+                // WebKit does not focus a clicked button, so the field's blur
+                // would see no relatedTarget and drop the draft before this
+                // click lands; keeping focus in the field preserves it.
+                onPointerDown={(event) => event.preventDefault()}
                 onClick={apply}
                 className='cursor-pointer rounded-md px-2 py-0.5 text-caption text-foreground transition-colors hover:text-foreground'
                 style={{ background: 'var(--panel-input-bg)' }}
