@@ -239,7 +239,10 @@ executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
 16 384 UTF-8 bytes per `css` / `js` / `html` field, `MAX_BEHAVIOR_TITLE_LENGTH` =
 120). For the list, the component writer (`nodeWrites`) refuses more than 32
 entries (`MAX_BEHAVIOR_ENTRIES_PER_NODE`) and the row helpers refuse duplicate
-ids; the native snapshot validator enforces both again at its boundary.
+ids; the native snapshot validator enforces both again at its boundary. The
+cap holds for one writer only: concurrent peers each adding entries under it
+can merge into a node with more than 32 rows. Reads do not cap; HTML export
+emits the first 32 and warns `behavior-limit-exceeded`.
 `createBehaviorEntry` mints an entry with a fresh id.
 
 In Yjs each entry is its OWN keyed row — `behavior:row:<id>` plus a fractional
