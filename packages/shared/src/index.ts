@@ -7,6 +7,8 @@ export {
 } from './utils/dataUrl';
 export {
   computeImageHash,
+  decodeStoredImageRef,
+  encodeStoredImageRef,
   isLegacyImageHash,
   isStoredImageKey,
 } from './utils/imageHash';

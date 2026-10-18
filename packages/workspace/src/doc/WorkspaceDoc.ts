@@ -40,6 +40,7 @@ import {
 import {
   createCacheScope,
   createRefCountedPool,
+  decodeStoredImageRef,
   isStoredImageKey,
   sha256,
 } from '@repo/shared';
@@ -1120,7 +1121,8 @@ export class WorkspaceDoc {
     }
     for (const image of stagedImages) {
       if (!priorImages.has(image.id)) {
-        priorImages.set(image.id, this.getImage(image.id));
+        // The raw entry: a moved image's marker must come back as the marker.
+        priorImages.set(image.id, this.yImages.get(image.id)?.slice() ?? null);
       }
     }
 
@@ -1320,11 +1322,28 @@ export class WorkspaceDoc {
    * place, behind the CRDT's back.
    */
   getImage(hash: string): Uint8Array | null {
-    return (
-      this.yImages.get(hash)?.slice() ??
-      this.imageStore?.peek(hash)?.slice() ??
-      null
-    );
+    const held = this.yImages.get(hash);
+    if (held === undefined) return this.imageStore?.peek(hash)?.slice() ?? null;
+    // An entry whose bytes moved to the image store holds a marker naming them.
+    const moved = decodeStoredImageRef(held);
+    if (moved === null) return held.slice();
+    return this.imageStore?.peek(moved)?.slice() ?? null;
+  }
+
+  /**
+   * Whether the document already references bytes under `hash`, held or moved
+   * to the image store. Producers dedup on this rather than on `getImage`,
+   * which answers only bytes in memory.
+   */
+  hasImage(hash: string): boolean {
+    return this.yImages.has(hash) || this.imageStore?.peek(hash) != null;
+  }
+
+  /** The store key an entry's bytes live under, when they are not in the document. */
+  private storedKeyFor(hash: string): string | null {
+    const held = this.yImages.get(hash);
+    if (held !== undefined) return decodeStoredImageRef(held);
+    return isStoredImageKey(hash) ? hash : null;
   }
 
   /**
@@ -1333,9 +1352,10 @@ export class WorkspaceDoc {
    */
   async loadImage(hash: string): Promise<Uint8Array | null> {
     const held = this.getImage(hash);
-    if (held !== null || this.imageStore === null || !isStoredImageKey(hash))
+    const stored = this.storedKeyFor(hash);
+    if (held !== null || this.imageStore === null || stored === null)
       return held;
-    return (await this.imageStore.load(hash))?.slice() ?? null;
+    return (await this.imageStore.load(stored))?.slice() ?? null;
   }
 
   // --- Font registry (resource id → bytes) ---
