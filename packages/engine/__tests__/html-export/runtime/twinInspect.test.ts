@@ -46,7 +46,10 @@ function setup() {
   const card = document.getElementById('card')!;
   const leaf = document.getElementById('leaf')!;
   layout(frame, { left: 0, top: 0, width: 400, height: 300 });
+  layout(frame.firstElementChild!, { left: 0, top: 0, width: 400, height: 300 });
   layout(card, { left: 20, top: 30, width: 100, height: 40 });
+  // A behavior's hover lift: the card's body is painted 15 px above its box.
+  layout(card.firstElementChild!, { left: 20, top: 15, width: 100, height: 40 });
   const posted: TwinToHostMessage[] = [];
   const frames: (() => void)[] = [];
   uninstall = installTwinInspect(window, (m) => posted.push(m), {
@@ -111,7 +114,8 @@ describe('installTwinInspect', () => {
         hover: {
           key: '["inst",3]',
           nodeId: 'src-7',
-          quad: [20, 30, 120, 30, 120, 70, 20, 70],
+          // The painted body, lift included — not the node's own box.
+          quad: [20, 15, 120, 15, 120, 55, 20, 55],
         },
         selection: [],
       },

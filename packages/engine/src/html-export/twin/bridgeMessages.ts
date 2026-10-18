@@ -41,9 +41,10 @@ export type TwinWheelInput = {
 
 /**
  * Where one occurrence is drawn in the twin: its `.crystal-node`'s
- * `data-crystal-key` / `data-crystal-id`, and `quad` — the four corners of its
- * border box (top-left, top-right, bottom-right, bottom-left, each `x, y`) in
- * the twin's own CSS px, its own and every ancestor's transform included.
+ * `data-crystal-key` / `data-crystal-id`, and `quad` — the four corners of the
+ * box it paints, its `.crystal-body` (top-left, top-right, bottom-right,
+ * bottom-left, each `x, y`) in the twin's own CSS px, with the body's own
+ * transform (a behavior's hover lift) and every ancestor's included.
  */
 export type TwinOccurrenceQuad = {
   key: string;

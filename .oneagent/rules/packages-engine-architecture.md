@@ -1519,8 +1519,10 @@ frame, measures the nearest `.crystal-node` under the pointer and every
 occurrence whose `data-crystal-key` is in `keys`, posting
 `crystal:inspect-geometry` only when that changed — so scrolling, a resize, a
 patch or an animation are followed without a listener for each. Each entry is
-an occurrence's key, node id and `quad`: its border box's four corners in twin
-CSS px with every transform on it and its ancestors applied. `getBoxQuads` is
+an occurrence's key, node id and `quad`: the four corners, in twin CSS px, of
+what it PAINTS — its `.crystal-body`, whose own transform carries a behavior's
+hover lift or press scale — with every ancestor's transform applied, so the
+outline follows the lifted element rather than the box it left. `getBoxQuads` is
 Firefox-only, so the quad is built from the bounding rect: the linear part of a
 chain of 2D transforms is the product of each element's own (origins, offsets
 and scrolling only translate), which carries the untransformed `offsetWidth ×
