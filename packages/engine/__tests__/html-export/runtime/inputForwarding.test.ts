@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   installInputForwarding,
   isForwardedKey,
@@ -422,5 +422,132 @@ describe('installInputForwarding', () => {
       new WheelEvent('wheel', { deltaY: 1, bubbles: true }),
     );
     expect(posted).toEqual([]);
+  });
+});
+
+describe('deep select from the twin', () => {
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15';
+  const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+  const CLICK = [
+    'pointerdown',
+    'mousedown',
+    'pointerup',
+    'mouseup',
+    'click',
+  ] as const;
+
+  afterEach(() => vi.restoreAllMocks());
+
+  function page(userAgent: string): {
+    posted: TwinToHostMessage[];
+    seen: string[];
+    leaf: HTMLElement;
+    link: HTMLAnchorElement;
+  } {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+    document.body.innerHTML =
+      '<div class="crystal-node" data-crystal-id="frame" data-crystal-key="frame"><div class="crystal-body"><div class="crystal-children">' +
+      '<div class="crystal-node" data-crystal-id="src-7" data-crystal-key=\'["inst",3]\'><div class="crystal-body"><span id="leaf">Buy</span><a id="link" href="https://example.com">go</a></div></div>' +
+      '</div></div></div>';
+    const posted = install();
+    // Page script: a behavior's listener on the element and on the window.
+    const seen: string[] = [];
+    const leaf = document.getElementById('leaf')!;
+    const link = document.getElementById('link') as HTMLAnchorElement;
+    for (const type of CLICK) {
+      leaf.addEventListener(type, () => seen.push(`el:${type}`));
+      link.addEventListener(type, () => seen.push(`link:${type}`));
+      window.addEventListener(type, () => seen.push(`win:${type}`), true);
+    }
+    return { posted, seen, leaf, link };
+  }
+
+  function click(
+    target: Element,
+    init: MouseEventInit,
+  ): Record<(typeof CLICK)[number], boolean> {
+    const prevented = {} as Record<(typeof CLICK)[number], boolean>;
+    for (const type of CLICK) {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        ...init,
+      });
+      target.dispatchEvent(event);
+      prevented[type] = event.defaultPrevented;
+    }
+    return prevented;
+  }
+
+  it('swallows a Cmd-click on a Mac and posts the nearest occurrence', () => {
+    const { posted, seen, leaf } = page(MAC);
+    const prevented = click(leaf, { metaKey: true });
+    expect(seen).toEqual([]);
+    expect(Object.values(prevented).every(Boolean)).toBe(true);
+    expect(posted).toEqual([
+      { type: 'crystal:select', key: '["inst",3]', nodeId: 'src-7' },
+    ]);
+  });
+
+  it('keeps a Cmd-click on a link from following it', () => {
+    const { posted, seen, link } = page(MAC);
+    const prevented = click(link, { metaKey: true });
+    expect(seen).toEqual([]);
+    expect(prevented.click).toBe(true);
+    expect(posted).toHaveLength(1);
+  });
+
+  it('reads the modifier as the canvas does: Ctrl off Apple, not Ctrl on a Mac', () => {
+    const windows = page(WINDOWS);
+    click(windows.leaf, { ctrlKey: true });
+    expect(windows.seen).toEqual([]);
+    expect(windows.posted).toEqual([
+      { type: 'crystal:select', key: '["inst",3]', nodeId: 'src-7' },
+    ]);
+    uninstall!();
+    uninstall = null;
+
+    const mac = page(MAC);
+    click(mac.leaf, { ctrlKey: true });
+    expect(mac.posted).toEqual([]);
+    expect(mac.seen).toContain('el:click');
+  });
+
+  it('lets a plain click reach the page and posts nothing', () => {
+    const { posted, seen, leaf } = page(MAC);
+    const prevented = click(leaf, {});
+    expect(posted).toEqual([]);
+    expect(seen).toEqual([
+      'win:pointerdown',
+      'el:pointerdown',
+      'win:mousedown',
+      'el:mousedown',
+      'win:pointerup',
+      'el:pointerup',
+      'win:mouseup',
+      'el:mouseup',
+      'win:click',
+      'el:click',
+    ]);
+    expect(Object.values(prevented).some(Boolean)).toBe(false);
+  });
+
+  it('posts once per click, only for the primary button, and nothing outside an occurrence', () => {
+    const { posted, leaf } = page(MAC);
+    click(leaf, { metaKey: true, button: 2 });
+    click(document.body, { metaKey: true });
+    expect(posted).toEqual([]);
+    click(leaf, { metaKey: true, shiftKey: true });
+    expect(posted).toHaveLength(1);
+  });
+
+  it('stops intercepting once uninstalled', () => {
+    const { seen, leaf, posted } = page(MAC);
+    uninstall!();
+    uninstall = null;
+    click(leaf, { metaKey: true });
+    expect(posted).toEqual([]);
+    expect(seen).toContain('el:click');
   });
 });

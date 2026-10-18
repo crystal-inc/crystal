@@ -278,6 +278,7 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
           useFocusModeStore.getState().navigate(target);
           focusOn(target);
         },
+        onSelect: (target) => setSelection([target]),
         onBack: () => {
           const store = useFocusModeStore.getState();
           if (store.history.length === 0) return;

@@ -1,7 +1,15 @@
 import type { StoreApi } from 'zustand';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { LocalScene, LocalSceneChange } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  resolveInstanceTreeResult,
+  type ComponentIndexReader,
+  type LocalScene,
+  type LocalSceneChange,
+  type SceneGraphLike,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import {
   parseTwinToHostMessage,
   serializeTwin,
@@ -63,6 +71,11 @@ export interface FocusTwinOptions {
   readonly binding?: CanvasStateBinding;
   readonly onNavigate: (frameId: string) => void;
   readonly onBack: () => void;
+  /**
+   * A primary-modifier click in the twin: select this layer, as the same click
+   * on the canvas would. Focus stays open.
+   */
+  readonly onSelect: (target: SceneTarget) => void;
   readonly onExit: () => void;
   /** Default requestAnimationFrame / cancelAnimationFrame. */
   readonly schedule?: (flush: () => void) => () => void;
@@ -102,6 +115,57 @@ function failureDetail(
     (error.kind === 'resource-limit'
       ? `Frame exceeds the ${error.limit} limit`
       : 'Could not build the live preview')
+  );
+}
+
+/**
+ * The selection target a twin occurrence stands for — what the canvas's deep
+ * select (Cmd-click on Apple platforms, Ctrl-click elsewhere) selects at that
+ * layer — or null when the key no longer names anything on the page.
+ *
+ * A node's occurrence key is its own id. A layer rendered by an instance is
+ * keyed `[instanceId, occurrenceKey]`: occurrence 0 is the instance itself,
+ * any other is the logical layer the resolved instance tree numbers so, which
+ * is the instance-layer target the canvas's instance hit test selects.
+ */
+export function twinOccurrenceTarget(
+  key: string,
+  nodeId: string,
+  scene: {
+    readonly pageId: string;
+    readonly graph: SceneGraphLike;
+    readonly components: ComponentIndexReader;
+  },
+): SceneTarget | null {
+  const { graph } = scene;
+  if (key === nodeId) return graph.getNode(key) ? nodeSceneTarget(key) : null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(key);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || parsed.length !== 2) return null;
+  const [instanceId, occurrence] = parsed as unknown[];
+  if (
+    typeof instanceId !== 'string' ||
+    typeof occurrence !== 'number' ||
+    !Number.isSafeInteger(occurrence) ||
+    occurrence < 0 ||
+    !graph.getNode(instanceId)
+  )
+    return null;
+  if (occurrence === 0) return nodeSceneTarget(instanceId);
+  const result = resolveInstanceTreeResult({
+    pageId: scene.pageId,
+    graph,
+    components: scene.components,
+    instanceId,
+  });
+  if (result.status !== 'resolved') return null;
+  return (
+    result.tree.layers.find((layer) => layer.occurrenceKey === occurrence)
+      ?.target ?? null
   );
 }
 
@@ -524,6 +588,15 @@ export class FocusTwin {
       case 'crystal:back':
         options.onBack();
         return;
+      case 'crystal:select': {
+        const target = twinOccurrenceTarget(message.key, message.nodeId, {
+          pageId: options.page.id,
+          graph: options.page.sceneGraph,
+          components: options.doc.componentIndex,
+        });
+        if (target) options.onSelect(target);
+        return;
+      }
       case 'crystal:diagnostic':
         report.addDiagnostic({
           entryId: message.entryId,

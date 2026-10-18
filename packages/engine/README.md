@@ -1487,12 +1487,18 @@ through the total parsers `parseTwinToHostMessage` / `parseHostToTwinMessage`,
 which never throw and return a fresh object of known fields or `null`.
 Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
 `crystal:back`, `crystal:diagnostic { entryId, nodeId, message }`,
-`crystal:patch-failed { message }`, and `crystal:input` — a forwarded key
-(Escape and the editor's zoom shortcuts) or wheel. A wheel carries a delta on
-its DOMINANT axis only, the other always 0, plus `canScrollX/Y` for the page's
-capacity on both axes, so the host never pans sideways while the page scrolls;
-the twin keeps a wheel it can scroll and prevents one it cannot (or a zoom
-wheel or pinch). Host → twin: `crystal:patch` and `crystal:viewport`. Strings
+`crystal:patch-failed { message }`, `crystal:select { key, nodeId }` and
+`crystal:input` — a forwarded key (Escape and the editor's zoom shortcuts) or
+wheel. A wheel carries a delta on its DOMINANT axis only, the other always 0,
+plus `canScrollX/Y` for the page's capacity on both axes, so the host never
+pans sideways while the page scrolls; the twin keeps a wheel it can scroll and
+prevents one it cannot (or a zoom wheel or pinch). A click with the canvas's
+primary modifier (`normalizeCanvasModifiers`: Cmd on Apple platforms, Ctrl
+elsewhere) is the canvas's deep select: every pointer, mouse and click event of
+it is stopped in the capture phase on the page window, so neither behavior code
+nor a link sees it, and its primary-button press posts `crystal:select` with
+the nearest `.crystal-node`'s `data-crystal-key` and `data-crystal-id`. A
+plain click goes to the page as before. Host → twin: `crystal:patch` and `crystal:viewport`. Strings
 are capped (`TWIN_MESSAGE_LIMITS`, `MAX_TWIN_PATCH_CHARS`), viewport sides to
 `MAX_TWIN_VIEWPORT`. The twin adapter never navigates itself away: a link click
 is kept unless it is an in-page `#` anchor.

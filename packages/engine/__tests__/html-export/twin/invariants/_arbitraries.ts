@@ -36,6 +36,11 @@ export const twinToHostMessage: fc.Arbitrary<TwinToHostMessage> = fc.oneof(
     message,
   }),
   fc.record({
+    type: fc.constant('crystal:select' as const),
+    key: fc.string({ minLength: 1, maxLength: TWIN_MESSAGE_LIMITS.occurrence }),
+    nodeId: id,
+  }),
+  fc.record({
     type: fc.constant('crystal:input' as const),
     input: fc.oneof(
       fc.record({
