@@ -42,15 +42,13 @@
  *
  * The IR carries each image NODE's asset in `page.imageNodeAssets` (`nodeId →
  * hash`) and the validator proves those hashes resolve in `ir.assets`, so step 2
- * stages an image node's bytes exactly like an image fill's. Step 3 then writes
- * that hash into the node's `ImageComponent.src`, replacing the importer's inline
- * data-URL: the doc image registry becomes the image's only store, which every
- * consumer of `src` already reads first (the renderer's asset resolver, previews,
- * clipboard). Leaving the data-URL on the node stored each image twice, once as
- * ~4/3-size base64 inside the CRDT — enough to push an image-heavy `.fig` past
- * the document sync ceiling.
+ * stages an image node's bytes exactly like an image fill's, and step 3 points
+ * the node's `src` at that key (`bindImageNodeAssets`). The renderer resolves a
+ * key `src` through the document's images, so the node no longer carries its
+ * bytes a second time as a data URL.
  */
 import {
+  bindImageNodeAssets,
   describeSourceIRProblem,
   validateSourceIR,
   type ImportWarning,
@@ -138,7 +136,7 @@ export async function finalizeSourceImport(
     doc.stageBinaryResourcesForAtomic({
       fonts: ir.fonts ?? [],
       images: [...ir.assets]
-        .filter(([id]) => doc.getImage(id) === null)
+        .filter(([id]) => !doc.hasImage(id))
         .map(([id, bytes]) => ({ id, bytes })),
     });
 
@@ -147,10 +145,7 @@ export async function finalizeSourceImport(
     for (let i = 0; i < ir.pages.length; i += 1) {
       const irPage = ir.pages[i]!;
       const pageId = pageIds[i]!;
-      insertNodeForest(
-        mutation.scene(pageId),
-        referenceStagedImages(irPage.nodes, irPage.imageNodeAssets),
-      );
+      insertNodeForest(mutation.scene(pageId), bindImageNodeAssets(irPage));
       doc.renamePage(pageId, irPage.meta.name);
       rootIdsByPage.set(pageId, irPage.rootIds);
     }
@@ -167,19 +162,3 @@ export async function finalizeSourceImport(
   return { warnings: ir.warnings, rootIdsByPage };
 }
 
-/** Point each staged image node at its registry hash instead of inline bytes. */
-function referenceStagedImages(
-  nodes: readonly BaseNode[],
-  imageNodeAssets: ReadonlyMap<string, string>,
-): readonly BaseNode[] {
-  if (imageNodeAssets.size === 0) return nodes;
-  return nodes.map((node) => {
-    const hash = imageNodeAssets.get(node.id);
-    const image = node.components.image;
-    if (!hash || !image || image.src === hash) return node;
-    return {
-      ...node,
-      components: { ...node.components, image: { ...image, src: hash } },
-    };
-  });
-}

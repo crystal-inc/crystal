@@ -13,7 +13,11 @@ import { fontTupleKey } from '@repo/engine/nodes';
 /** Export-call-owned buffers; exact document fonts take precedence over the catalog. */
 export function createHtmlExportResources(
   doc: WorkspaceDoc | null,
-  options: { maxResourceBytes?: number } = {},
+  options: {
+    maxResourceBytes?: number;
+    /** Bytes read ahead of a synchronous serialization (some live outside the document). */
+    images?: ReadonlyMap<string, Uint8Array>;
+  } = {},
 ): HtmlExportResources {
   const max = options.maxResourceBytes ?? 24 * 1024 * 1024;
   let usedBytes = 0;
@@ -46,7 +50,9 @@ export function createHtmlExportResources(
         const inline = source.startsWith('data:')
           ? decodeDataUrl(source)
           : null;
-        const bytes = inline?.ok ? inline.bytes : doc?.getImage(source);
+        const bytes = inline?.ok
+          ? inline.bytes
+          : (options.images?.get(source) ?? doc?.getImage(source));
         if (bytes) {
           charge(bytes.byteLength);
           imageUrls.set(source, encodeImageDataUrl(bytes));

@@ -16,7 +16,7 @@ describe('imagePort — over the WorkspaceDoc image registry', () => {
   it('add(bytes) writes to the registry and get(hash) round-trips', async () => {
     const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7]);
     const { hash } = await port.add(bytes);
-    expect(hash).toMatch(/^[0-9a-f]{40}$/);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
 
     // Round-trips through the port …
     expect(await port.get(hash)).toEqual(bytes);

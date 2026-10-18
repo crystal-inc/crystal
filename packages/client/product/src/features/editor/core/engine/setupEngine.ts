@@ -18,6 +18,7 @@ import {
 } from '@repo/renderer';
 import { SceneGeometryProjection } from '@repo/renderer';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
+import { stageImage } from '@/features/editor/core/images/stageImage';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from './currentDoc';
 import { createWorkspaceClipboardTransfer } from '../clipboard/createWorkspaceClipboardTransfer';
@@ -46,7 +47,7 @@ export function createRenderCoreEngine(
   const engine = new RenderCoreCanvasEngine(core, canvas, {
     publishLegacyTextSources,
     resolveAssetBytes: (key) =>
-      (document ?? getCurrentDoc())?.getImage(key) ?? null,
+      (document ?? getCurrentDoc())?.loadImage(key) ?? null,
   });
 
   // Systems. LodSystem first so ctx.lodFlags is current before the delta
@@ -89,6 +90,13 @@ export function createRenderCoreEngine(
           throw new Error('Cannot paste an image without an active workspace');
         }
         return stageImagePaint(doc, file);
+      },
+      stageImage: (file) => {
+        const doc = document ?? getCurrentDoc();
+        if (!doc) {
+          throw new Error('Cannot paste an image without an active workspace');
+        }
+        return stageImage(doc, file);
       },
     }),
   );

@@ -169,6 +169,7 @@ async function startConnected(input: {
   socket?: FakeSocket;
   enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
   freezeRealtimeUpdate?: WorkspaceRealtimeClientOptions['freezeRealtimeUpdate'];
+  whenImagesPublished?: WorkspaceRealtimeClientOptions['whenImagesPublished'];
   acknowledgeRealtimeUpdate?: WorkspaceRealtimeClientOptions['acknowledgeRealtimeUpdate'];
   fetch?: WorkspaceRealtimeClientOptions['fetch'];
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
@@ -201,6 +202,7 @@ async function startConnected(input: {
     replayRetryBackoff: input.replayRetryBackoff,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
     freezeRealtimeUpdate: input.freezeRealtimeUpdate,
+    whenImagesPublished: input.whenImagesPublished,
     acknowledgeRealtimeUpdate: input.acknowledgeRealtimeUpdate,
     fetch: input.fetch,
     setTimer: input.setTimer,
@@ -5218,4 +5220,21 @@ describe('negotiated collaboration beside canonical document sync', () => {
       await client.dispose();
     },
   );
+});
+
+it('holds a local update until the images queued before it are published', async () => {
+  const doc = await openDoc();
+  let publish!: () => void;
+  const published = new Promise<void>((resolve) => (publish = resolve));
+  const whenImagesPublished = vi.fn(() => published);
+  const { client, socket } = await startConnected({ doc, whenImagesPublished });
+  doc.ydoc.getMap('meta').set('image-ref', 'f'.repeat(64));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const updates = () =>
+    socket.sent.map((value) => JSON.parse(value)).filter((frame) => frame.kind === 'update');
+  expect(whenImagesPublished).toHaveBeenCalledTimes(1);
+  expect(updates()).toEqual([]);
+  publish();
+  await vi.waitFor(() => expect(updates()).toHaveLength(1));
+  await client.dispose();
 });

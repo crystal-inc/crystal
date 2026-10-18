@@ -58,7 +58,7 @@ export async function seededWorkspace(workspaceId = `cf-${crypto.randomUUID()}`)
 export async function seededBundleBytes(): Promise<Uint8Array> {
   const { doc } = await seededWorkspace();
   const model = fromWorkspace(doc);
-  const assets = collectAssets(doc, model);
+  const assets = await collectAssets(doc, model);
   const bytes = pack({ text: print(model), images: assets.images, fonts: assets.fonts });
   await doc.destroy();
   return bytes;

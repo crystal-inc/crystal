@@ -47,7 +47,7 @@ export interface RenderCoreGraphBindingHost {
   markNodesDirty(nodeIds: readonly string[], source?: WakeSource): void;
   resetPushMemory(): void;
   signalReloadRequired(code: number, reason: string): void;
-  resolveAssetBytes(key: string): Uint8Array | null;
+  resolveAssetBytes(key: string): Uint8Array | null | Promise<Uint8Array | null>;
 }
 
 function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {

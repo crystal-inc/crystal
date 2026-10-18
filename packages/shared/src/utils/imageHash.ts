@@ -1,50 +1,56 @@
+import { sha256 } from '../canonicalJson';
+
 /**
- * Deterministic content hash for image bytes — a 5-lane FNV-1a producing a
- * 40-hex-char digest. The one content-address for image bytes: every producer
- * (plugin `createImage`, importers, candidate resource bundles) hashes through
- * this function, so identical bytes from different producers collide to the same
- * key and the `WorkspaceDoc` image registry dedups them.
+ * The content address of image bytes: their SHA-256, 64 lowercase hex.
  *
- * Hand-rolled rather than Web Crypto because `subtle.digest` is async and a
- * content-address has to be computable synchronously at the call site that is
- * already inside a Yjs transaction.
+ * Every producer (paste, drop, plugin `createImage`, importers, the clipboard)
+ * hashes through this function, so identical bytes always meet under one key.
+ * The key is also where the bytes live outside the document: the server stores
+ * a document's images under exactly this digest and refuses bytes that do not
+ * hash to it, so a key can be shared without trusting whoever minted it.
  *
- * It no longer carries any cross-repository compatibility contract — it used to
- * be pinned byte-for-byte to a second copy in an external render agent, and
- * that agent is gone. Changing the digest now only invalidates existing
- * registry keys, which is still a migration, but nothing outside this repo
- * needs to agree with it.
+ * Synchronous because a content address has to be computable inside a Yjs
+ * transaction; it costs about twice the FNV handle it replaced (~96 ms for
+ * 5 MB in Node).
  */
 export function computeImageHash(data: Uint8Array): string {
-  let h1 = 0x811c9dc5 >>> 0;
-  let h2 = 0x811c9dc5 >>> 0;
-  let h3 = 0x811c9dc5 >>> 0;
-  let h4 = 0x811c9dc5 >>> 0;
-  let h5 = 0x811c9dc5 >>> 0;
-  for (let i = 0; i < data.length; i++) {
-    const b = data[i]!;
-    switch (i % 5) {
-      case 0:
-        h1 ^= b;
-        h1 = Math.imul(h1, 0x01000193) >>> 0;
-        break;
-      case 1:
-        h2 ^= b;
-        h2 = Math.imul(h2, 0x01000193) >>> 0;
-        break;
-      case 2:
-        h3 ^= b;
-        h3 = Math.imul(h3, 0x01000193) >>> 0;
-        break;
-      case 3:
-        h4 ^= b;
-        h4 = Math.imul(h4, 0x01000193) >>> 0;
-        break;
-      case 4:
-        h5 ^= b;
-        h5 = Math.imul(h5, 0x01000193) >>> 0;
-        break;
-    }
-  }
-  return [h1, h2, h3, h4, h5].map((h) => h.toString(16).padStart(8, '0')).join('');
+  return sha256(data);
+}
+
+/** A key minted by {@link computeImageHash}: bytes that may live outside the document. */
+export function isStoredImageKey(key: string): boolean {
+  return /^[a-f0-9]{64}$/.test(key);
+}
+
+/**
+ * The 40-hex FNV-1a handle documents were keyed by before SHA-256. Such keys
+ * stay readable from the document's own `images` map; nothing mints them.
+ */
+export function isLegacyImageHash(key: string): boolean {
+  return /^[a-f0-9]{40}$/.test(key);
+}
+
+const STORED_IMAGE_REF_PREFIX = 'crystal-stored-image:sha256:';
+const REF_ENCODER = new TextEncoder();
+const REF_DECODER = new TextDecoder();
+
+/**
+ * The value a document's `images` entry holds once its bytes moved to the
+ * document's image store: a short marker naming their SHA-256. References to
+ * the entry's key are unchanged, so moving the bytes rewrites no scene node.
+ */
+export function encodeStoredImageRef(sha256Key: string): Uint8Array {
+  if (!isStoredImageKey(sha256Key))
+    throw new Error('A stored image reference names a SHA-256 key');
+  return REF_ENCODER.encode(STORED_IMAGE_REF_PREFIX + sha256Key);
+}
+
+/** The SHA-256 a marker from {@link encodeStoredImageRef} names, or `null` for image bytes. */
+export function decodeStoredImageRef(bytes: Uint8Array): string | null {
+  const length = STORED_IMAGE_REF_PREFIX.length + 64;
+  if (bytes.byteLength !== length || bytes[0] !== 0x63) return null;
+  const text = REF_DECODER.decode(bytes);
+  if (!text.startsWith(STORED_IMAGE_REF_PREFIX)) return null;
+  const key = text.slice(STORED_IMAGE_REF_PREFIX.length);
+  return isStoredImageKey(key) ? key : null;
 }
