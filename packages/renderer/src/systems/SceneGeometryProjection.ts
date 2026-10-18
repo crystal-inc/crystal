@@ -25,6 +25,7 @@ import {
   type SceneGraphLike,
   type SceneGraphCausalSubscription,
   type SceneGraphWriteFact,
+  createInstanceTreeWorkBudget,
 } from '@repo/engine/scene';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
@@ -1080,12 +1081,20 @@ function isWritableGeometry(result: GeometryProjectionResult): boolean {
 function sceneGeometryReadGraph(
   state: CanvasStateProvider,
   graph: SceneGraphLike,
+  instanceWorkLimit?: number,
 ): SceneGraphLike {
   const pageId = state.getActivePageId?.();
   const components = state.getComponentIndex?.();
   return pageId === undefined || components === undefined
     ? graph
-    : resolvedInstanceGeometryGraph({ pageId, graph, components });
+    : resolvedInstanceGeometryGraph({
+        pageId,
+        graph,
+        components,
+        ...(instanceWorkLimit === undefined
+          ? {}
+          : { workBudget: createInstanceTreeWorkBudget(instanceWorkLimit) }),
+      });
 }
 
 /**
@@ -1241,10 +1250,15 @@ export class SceneGeometrySystem implements EngineSystem {
    */
   private measureStages = false;
 
+  /** Instance-walk units one projection may spend; the page default when unset. */
+  private readonly instanceWorkLimit: number | undefined;
+
   constructor(
     projection: SceneGeometryProjection = new SceneGeometryProjection(),
+    options: { readonly instanceWorkLimit?: number } = {},
   ) {
     this.projection = projection;
+    this.instanceWorkLimit = options.instanceWorkLimit;
     this.cacheScope.own(() => {
       this.previousContainerSizes.clear();
       this.containerSizes = null;
@@ -1451,6 +1465,10 @@ export class SceneGeometrySystem implements EngineSystem {
         nonConvergence: 0,
         stages: NO_STAGE_TIMINGS,
       };
+      // The refusal is the answer for this revision: the same graph exhausts
+      // the same budget again. Unrecorded, every later frame — a pan, a zoom —
+      // walked every instance of the page only to be refused once more.
+      this.version = graph.getVersion();
       return;
     }
     const previousSizes = new Map(this.previousContainerSizes);
@@ -2036,7 +2054,11 @@ export class SceneGeometrySystem implements EngineSystem {
    * both methods through CanvasStateProvider.
    */
   private geometryReadGraph(graph: SceneGraphLike): SceneGraphLike {
-    return sceneGeometryReadGraph(this.context.state, graph);
+    return sceneGeometryReadGraph(
+      this.context.state,
+      graph,
+      this.instanceWorkLimit,
+    );
   }
 
   private captureContainerSizes(
