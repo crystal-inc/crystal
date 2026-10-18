@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createNode, readPlainText } from '@repo/engine/nodes';
 import { createDefaultStroke, solidFill } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
-import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../../src/model/attrs';
+import { ATTR_BY_NAME, ATTR_SPECS, SUMMARY_ATTRS, attrsFromComponents, componentsFromAttrs, summaryAttrs, type AttrSpec } from '../../src/model/attrs';
 import { nodeTypeForTag, tagForNode } from '../../src/model/tags';
 
 describe('attrsFromComponents', () => {
@@ -283,6 +283,16 @@ describe('behavior attribute', () => {
     expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'behavior']]);
   });
 
+  it('normalizes behavior={[]} to no component rather than creating an empty one (strict)', () => {
+    const { components, diagnostics } = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 1, h: 1, behavior: [] } as never,
+      null,
+    );
+    expect(diagnostics).toEqual([]);
+    expect(components.behavior).toBeUndefined();
+  });
+
   it('refuses behavior on a slice', () => {
     const { diagnostics } = componentsFromAttrs(
       'slice',
@@ -291,5 +301,17 @@ describe('behavior attribute', () => {
     );
     expect(diagnostics.map((d) => d.attr)).toEqual(['behavior']);
     expect(diagnostics[0]?.message).toBe('behavior: not supported on Slice nodes');
+  });
+});
+
+describe('collapsed summary attributes', () => {
+  it('never collide with a real attribute name', () => {
+    expect(SUMMARY_ATTRS.has('behaviors')).toBe(true);
+    for (const name of SUMMARY_ATTRS) expect(ATTR_BY_NAME.has(name)).toBe(false);
+  });
+
+  it('refuses a summary name that shadows an attribute', () => {
+    const shadowing = { ...(ATTR_BY_NAME.get('behavior') as AttrSpec), collapsedSummary: { attr: 'fill', summarize: () => '1' } };
+    expect(() => summaryAttrs([shadowing], ATTR_BY_NAME)).toThrow('collapsed summary "fill" collides with an attribute name');
   });
 });

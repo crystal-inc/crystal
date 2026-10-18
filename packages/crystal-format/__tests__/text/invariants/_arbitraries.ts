@@ -10,6 +10,13 @@ import { childrenOf, emptyDocument, parentKey, withNode } from '../../../src/mod
 import type { CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../../../src/model/types';
 import { canonicalizeTextDoc } from '../../../src/text/richText';
 
+/**
+ * Vitest timeout for a document-level property: a full run of generated documents
+ * takes seconds and runs alongside every other test file, so vitest's 5 s default is
+ * not a budget these properties can be held to.
+ */
+export const PROPERTY_TIMEOUT_MS = 20_000;
+
 const finite = (min: number, max: number) => fc.double({ min, max, noNaN: true, noDefaultInfinity: true });
 const hex = fc.integer({ min: 0, max: 0xffffff }).map((n) => `#${n.toString(16).padStart(6, '0')}`);
 const rgba = fc.record({ r: finite(0, 1), g: finite(0, 1), b: finite(0, 1), a: fc.constantFrom(1, 0.5, 0.25) });
@@ -92,7 +99,10 @@ const subPathArb = fc
  * braces — plus a few ordinary letters, so `</Text>`, `</Crystal>` and `{…}`
  * sequences appear routinely.
  */
-const codeArb = fc.string({ unit: fc.constantFrom('<', '>', '/', '"', "'", '\\', '{', '}', ' ', '\n', 'a', 'T', 'e', 'x', 't', '=', ';'), maxLength: 40 });
+const codeArb = fc.oneof(
+  { weight: 4, arbitrary: fc.string({ unit: fc.constantFrom('<', '>', '/', '"', "'", '\\', '{', '}', ' ', '\n', 'a', 'T', 'e', 'x', 't', '=', ';', '&'), maxLength: 40 }) },
+  { weight: 1, arbitrary: fc.constantFrom('</Text>', '<div class="a">b</div>', 'a\n"b"\\c', '</Crystal>', '&lt;') },
+);
 const behaviorEntryArb: fc.Arbitrary<Omit<BehaviorEntry, 'id'>> = fc.record(
   {
     kind: fc.constantFrom(...BEHAVIOR_KINDS),
@@ -131,7 +141,9 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
       subPaths: fc.array(subPathArb, { minLength: 1, maxLength: 2 }),
       fillRule: fc.constantFrom('nonzero', 'evenodd') as fc.Arbitrary<'nonzero' | 'evenodd'>,
       ref: idArb,
-      behavior: fc.option(behaviorArb, { nil: undefined }),
+      // Rarer than the other options (1 in 5): behavior entries carry the longest
+      // strings in a node, and the diff / merge3 / applyPatch properties pay for them per run.
+      behavior: fc.option(behaviorArb, { nil: undefined, freq: 4 }),
     })
     .map(({ x, y, width, height, rotation, opacity, fills, strokes, effects, radius, layoutChild, flexLayout, fit, subPaths, fillRule, ref, behavior }) => {
       const extra: Partial<NodeComponents> = {};
@@ -408,7 +420,7 @@ function editAttrs(node: CrystalNode, edit: Edit): CrystalAttrs {
   const { components, name } = componentsFromAttrs(node.type, node.attrs, node.text);
   const draft = components as { -readonly [K in keyof NodeComponents]: NodeComponents[K] };
   const transform = draft.transform;
-  switch (edit.pick2 % 4) {
+  switch (edit.pick2 % 5) {
     case 0:
       draft.transform = normalizeTransformForWrite(node.type, { ...transform, x: transform.x + edit.shift, y: transform.y - edit.shift });
       break;
@@ -418,8 +430,16 @@ function editAttrs(node: CrystalNode, edit: Edit): CrystalAttrs {
     case 2:
       draft.fills = { fills: [solidFill(edit.colour)] };
       break;
-    default:
+    case 3:
       draft.appearance = { ...draft.appearance, opacity: (Math.abs(edit.shift) % 100) / 100, visible: edit.shift % 2 === 0 };
+      break;
+    default: {
+      // Append a behavior entry, or replace the one with the same id in place.
+      const entry: BehaviorEntry = { id: `b${Math.abs(edit.shift) % 7}`, kind: 'hover', title: edit.name.slice(0, 20), enabled: edit.shift % 2 === 0 };
+      const entries = draft.behavior?.entries ?? [];
+      const index = entries.findIndex((e) => e.id === entry.id);
+      draft.behavior = { entries: index === -1 ? [...entries, entry] : entries.map((e, i) => (i === index ? entry : e)) };
+    }
   }
   return attrsFromComponents(node.type, edit.pick3 % 3 === 0 ? edit.name : name, draft);
 }
