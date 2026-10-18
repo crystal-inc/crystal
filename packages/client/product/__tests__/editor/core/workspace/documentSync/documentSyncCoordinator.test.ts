@@ -10,6 +10,7 @@ import {
   createDocumentSyncHttp,
   type DocumentSyncReceipt,
 } from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
+import { DocumentUpdateRejectedError } from '@/features/editor/core/workspace/documentSync/documentUpdateRejected';
 
 function fixture() {
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
@@ -1144,3 +1145,60 @@ it('R169 a held old realtime source fences its own FIFO without holding independ
   ]);
   expect(await f.outbox.get(current.operationId)).toBeNull();
 });
+
+it.each([
+  {
+    failure: { status: 422, code: 'UPDATE_REJECTED' },
+    rejected: true,
+  },
+  {
+    failure: { status: 422, code: 'PROTECTED_WORKSPACE_ROOT_VIOLATION' },
+    rejected: true,
+  },
+  {
+    failure: { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED' },
+    rejected: false,
+  },
+])(
+  'names a refused update as rejected, never as an access answer: %j',
+  async ({ failure, rejected }) => {
+    const f = fixture();
+    const record = await f.outbox.freezeUpdate({
+      accountId: 'a',
+      workspaceId: 'w',
+      generation: 1,
+      updateId: 'refused',
+      bytes: new Uint8Array([1]),
+    });
+    const error = Object.assign(new Error('Document rejected'), failure);
+    const onBlocked = vi.fn();
+    const coordinator = new DocumentSyncCoordinator({
+      outbox: f.outbox,
+      getAccountId: () => 'a',
+      transport: { upload: f.upload },
+      createTicket: f.createTicket,
+      commit: async () => {
+        throw error;
+      },
+      onBlocked,
+    });
+    await expect(coordinator.resume('a')).rejects.toBeDefined();
+    expect(onBlocked).toHaveBeenCalledOnce();
+    const [blockedRecord, reported] = onBlocked.mock.calls[0]!;
+    expect(blockedRecord).toMatchObject({ operationId: record.operationId });
+    if (rejected) {
+      expect(reported).toBeInstanceOf(DocumentUpdateRejectedError);
+      expect(reported).toMatchObject({
+        source: 'server',
+        reason: failure.code,
+        cause: error,
+      });
+    } else {
+      expect(reported).toBe(error);
+    }
+    // The refused bytes stay saved locally for recovery either way.
+    expect(await f.outbox.get(record.operationId)).toMatchObject({
+      updateId: 'refused',
+    });
+  },
+);

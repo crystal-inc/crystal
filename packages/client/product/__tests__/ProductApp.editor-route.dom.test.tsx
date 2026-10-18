@@ -3,7 +3,10 @@ import {
   WorkspaceViewRevokedError,
   type WorkspaceRealtimeProviderProps,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
-import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import {
+  WorkspaceAccessDeniedError,
+  WorkspaceUpdateRejectedError,
+} from '@/features/editor/core/workspace/hydrateFromAuthority';
 import './features/onboarding/_existingAccountRpc';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -352,6 +355,21 @@ describe('ProductApp sanitized editor access failures', () => {
       expect(screen.getByRole('button', { name: 'Back to home' })).toBeTruthy();
     },
   );
+
+  it('presents refused local changes as out of sync rather than an access screen', async () => {
+    editorAuthority.failure = new WorkspaceUpdateRejectedError();
+    renderWithCatalog();
+    expect(
+      await screen.findByText(
+        "Your recent changes to this file couldn't be saved",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: 'This file could not be opened' }),
+    ).toBeNull();
+    expect(screen.queryByText(/you may need permission/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry sync' })).toBeTruthy();
+  });
 });
 
 it('routes actual catalog stream authority events globally while metadata advances the reconnect cursor', async () => {

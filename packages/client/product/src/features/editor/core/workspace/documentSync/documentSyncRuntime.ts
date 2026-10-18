@@ -10,6 +10,7 @@ import {
   type DocumentSyncOrigin,
   type OutboxRecord,
 } from './outbox';
+import { DocumentUpdateRejectedError } from './documentUpdateRejected';
 
 export type LargeUpdateReceipt = Extract<
   DocumentSyncReceipt,
@@ -24,6 +25,12 @@ export type LargeUpdateInput = Readonly<{
 export type DocumentSyncStatus = Readonly<{
   status: 'synced' | 'unsynced' | 'retrying';
   error: string | null;
+  /**
+   * Set when the server refused this document's local changes themselves —
+   * an out-of-sync document, not an access decision. Retrying the same bytes
+   * cannot succeed.
+   */
+  failure?: 'update-rejected';
 }>;
 const SYNCED: DocumentSyncStatus = { status: 'synced', error: null };
 function syncErrorMessage(error: unknown, fallback: string): string {
@@ -234,9 +241,18 @@ export function createDocumentSyncRuntime(input: {
     },
     (record, error) => {
       if (!authorized() || record.accountId !== accountId) return;
+      const rejected = error instanceof DocumentUpdateRejectedError;
+      if (rejected && record.kind === 'update') {
+        // The realtime client awaiting this receipt must learn the update was
+        // refused rather than wait for a receipt that never comes.
+        const key = updateKey(record);
+        waiting.get(key)?.reject(error);
+        waiting.delete(key);
+      }
       publishStatus(record.workspaceId, {
         status: 'unsynced',
         error: syncErrorMessage(error, 'These changes could not be synced.'),
+        ...(rejected ? { failure: 'update-rejected' as const } : {}),
       });
     },
   );
@@ -257,10 +273,13 @@ export function createDocumentSyncRuntime(input: {
         seed ||
         pendingFreezes.has(workspaceId) ||
         preparationError !== undefined
-        ? {
-            status: 'unsynced',
-            error: preparationError ?? statuses.get(workspaceId)?.error ?? null,
-          }
+        ? preparationError !== undefined
+          ? { status: 'unsynced', error: preparationError }
+          : {
+              // A retained failure keeps its kind with its message.
+              ...(statuses.get(workspaceId) ?? SYNCED),
+              status: 'unsynced',
+            }
         : SYNCED,
     );
   }

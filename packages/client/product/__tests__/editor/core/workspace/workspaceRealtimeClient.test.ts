@@ -22,6 +22,7 @@ import {
   type WorkspaceRealtimeClientOptions,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+import { DocumentUpdateRejectedError } from '@/features/editor/core/workspace/documentSync/documentUpdateRejected';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import {
@@ -372,6 +373,71 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     expect(signals.filter((signal) => signal && !signal.aborted)).toHaveLength(
       0,
     );
+  });
+
+  it.each(['malformed', 'protected-root', 'too-large'] as const)(
+    'stops sync as refused local changes, not access or a protocol fault, when the server rejects an update as %s',
+    async (reason) => {
+      const doc = await openDoc();
+      const { client, socket, head } = await startConnected({ doc });
+      doc.ydoc.getMap('meta').set('edit', true);
+      const sent = socket.sent
+        .map((value) => JSON.parse(value))
+        .find((frame) => frame.kind === 'update');
+      socket.message({
+        kind: 'updateRejected',
+        documentId: doc.id,
+        generation: 3,
+        updateId: sent.updateId,
+        reason,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot()).toMatchObject({
+          connectivity: 'failed',
+          syncFailure: 'update-rejected',
+        }),
+      );
+      expect(socket.closeCalls).toEqual([[1000, 'update rejected']]);
+      await client.dispose();
+    },
+  );
+
+  it('keeps a forbidden update an access answer rather than refused changes', async () => {
+    const doc = await openDoc();
+    const { client, socket, head } = await startConnected({ doc });
+    doc.ydoc.getMap('meta').set('edit', true);
+    const sent = socket.sent
+      .map((value) => JSON.parse(value))
+      .find((frame) => frame.kind === 'update');
+    socket.message({
+      kind: 'updateRejected',
+      documentId: doc.id,
+      generation: 3,
+      updateId: sent.updateId,
+      reason: 'forbidden',
+    });
+    await Promise.resolve();
+    expect(head.store.getSnapshot().syncFailure).toBeNull();
+    expect(head.store.getSnapshot().connectivity).not.toBe('failed');
+    await client.dispose();
+  });
+
+  it('stops sync as refused local changes when the staged upload is rejected', async () => {
+    const doc = await openDoc();
+    const enqueueLargeUpdate = vi
+      .fn()
+      .mockRejectedValue(
+        new DocumentUpdateRejectedError('server', 'UPDATE_REJECTED'),
+      );
+    const { client, head } = await startConnected({ doc, enqueueLargeUpdate });
+    doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001));
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'update-rejected',
+      }),
+    );
+    await client.dispose();
   });
 
   it('retries rejected staging with the same pending bytes and update ID', async () => {
