@@ -31,6 +31,12 @@ const NATIVE_PORT = 5172;
 const WEB_PORT = 5173;
 const SLOT_STRIDE = 100;
 const LOCAL_TENANT_ID = 'tenant-local-1';
+/**
+ * Signs invitation links of a loopback-only dev server. Not a secret: it
+ * protects nothing beyond this machine's own development database.
+ */
+const LOCAL_INVITATION_DELIVERY_KEY =
+  '6c6f63616c2d6465762d696e7669746174696f6e2d64656c69766572792d6b31';
 
 const origin = (port: number): string => `http://localhost:${port}`;
 
@@ -198,6 +204,17 @@ export function describeDevStack(stack: DevStack, mode: DevStackMode): string {
   return parts.join(' · ');
 }
 
+/**
+ * How every development client reads the dev server: its catalog and its
+ * document sync. The hosted release and the Teams E2E builds use the same pair;
+ * a client on a local catalog cannot open its own files once the server has
+ * moved the account to catalog v2.
+ */
+export const DEV_CLIENT_CATALOG_ENV = {
+  VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+  VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+} as const;
+
 /** The server process env for one stack; the frontend origin feeds CORS and mailed links. */
 export function serverEnv(
   stack: DevStack,
@@ -212,6 +229,10 @@ export function serverEnv(
     AUTH_APP_RESET_URL: `${frontend}/auth/reset`,
     AUTH_ACCOUNT_ACTION_URL: `${stack.apiOrigin}/auth/account/action`,
     LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: LOCAL_TENANT_ID,
+    // The development clients read the server catalog, and an account the
+    // server has moved to catalog v2 lists its Drafts and Teams through it.
+    TEAMS_CATALOG_V2: 'true',
+    INVITATION_DELIVERY_KEY: LOCAL_INVITATION_DELIVERY_KEY,
   };
   if (mode === 'native') {
     values.AUTH_NATIVE_ORIGINS = 'tauri://localhost';
