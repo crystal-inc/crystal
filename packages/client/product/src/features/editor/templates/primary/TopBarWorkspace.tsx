@@ -31,6 +31,10 @@ import {
   EDITOR_BACK_BUTTON_LEADING_OFFSET,
   EditorBackButton,
 } from '@/features/editor/ui/status/EditorBackButton';
+import {
+  LoadingBar,
+  useLoadingPulsePhase,
+} from '@/features/editor/ui/status/LoadingBar';
 
 /**
  * The name shares the page tabs' quiet metrics but one step up in weight —
@@ -94,29 +98,47 @@ export function TopBarWorkspace({
 /**
  * The catalog names the workspace, lists its siblings and performs the rename,
  * and the editor deliberately opens without one (private browsing, storage
- * exhausted). Until it is ready there is nothing true to write here — a wrong
- * name flashing right before the real one is worse than a beat of quiet bar —
- * and if it never becomes ready there is nothing to offer, so both states
- * render nothing rather than a dead control.
+ * exhausted). Until it has answered there is nothing true to write here — a
+ * wrong name ("Untitled") flashing right before the real one is worse than a
+ * placeholder — so the bar holds the same placeholder the loading surface
+ * showed. If the catalog never becomes ready there is nothing to offer, and
+ * the bar renders nothing rather than a dead control.
  */
 function WorkspaceName() {
   const availability = useWorkspaceNameAvailability();
   const doc = useOptionalWorkspaceDoc();
   // No open document — a bar rendered outside the booted editor tree — means
   // there is no workspace to name; degrade to quiet bar, don't throw.
-  if (availability !== 'ready' || !doc) return null;
+  if (!doc || availability === 'unavailable') return null;
+  if (availability === 'loading') return <WorkspaceNamePlaceholder />;
   return <WorkspaceCrumbs doc={doc} />;
+}
+
+/** Stands where the crumb will be, at the crumb's own height and inset. */
+function WorkspaceNamePlaceholder() {
+  const phase = useLoadingPulsePhase();
+  return (
+    <span
+      role='status'
+      aria-label='Loading file name'
+      className='flex h-[30px] translate-y-px items-center px-1.5'
+      style={phase}
+    >
+      <LoadingBar className='h-2.5 w-28' />
+    </span>
+  );
 }
 
 function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const { navigate } = useNavigation();
   const docId = doc.id;
-  const { name, rename, project } = useWorkspaceName(docId);
+  const { name, rename, project, pending } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
   const openBeside = useOpenWorkspaceBeside();
   const [renaming, setRenaming] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
+  if (pending) return <WorkspaceNamePlaceholder />;
   return (
     <div className='flex min-w-0 items-center'>
       {renaming ? (

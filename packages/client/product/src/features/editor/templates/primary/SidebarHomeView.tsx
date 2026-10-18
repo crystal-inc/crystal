@@ -258,7 +258,7 @@ const MODULE_MIN_HEIGHT = 68;
  * Stated once and used twice, as the column's `bottom` and as the origin of
  * that bound, so the two cannot be edited apart.
  */
-const COLUMN_BOTTOM_INSET = 80;
+export const COLUMN_BOTTOM_INSET = 80;
 
 /**
  * What each drag starts from before its region has reported its own height —

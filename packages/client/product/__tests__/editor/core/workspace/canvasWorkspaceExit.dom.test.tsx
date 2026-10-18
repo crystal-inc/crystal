@@ -38,6 +38,7 @@ vi.mock('@/features/editor/core/engine/setupEngine', () => ({
       },
       getLocalScene: () => null,
       getExportChannel: () => null,
+      subscribeFirstFrame: () => () => {},
       setFrameMetricsSink() {},
       setDebugTiles() {},
       setPhantomCheck() {},

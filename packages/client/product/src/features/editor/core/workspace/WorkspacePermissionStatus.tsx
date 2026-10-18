@@ -7,10 +7,13 @@ const SYNCED: DocumentSyncStatus = { status: 'synced', error: null };
 export function WorkspacePermissionStatus({
   authority,
   permissionError,
+  accessPending = false,
   documentId,
 }: {
   readonly authority: WorkspaceEditAuthority;
   readonly permissionError: string | null;
+  /** Access is still being read: editing is paused, but not because the file is view-only. */
+  readonly accessPending?: boolean;
   readonly documentId: string;
 }) {
   const snapshot = useWorkspacePermissionStatus(authority);
@@ -20,8 +23,9 @@ export function WorkspacePermissionStatus({
     () => sync?.getStatus?.(documentId) ?? SYNCED,
   );
   if (snapshot.status === 'revoked' && status.status === 'synced') return null;
+  const viewOnly = snapshot.status === 'view' && !accessPending;
   if (
-    snapshot.status === 'edit' &&
+    (snapshot.status === 'edit' || (snapshot.status === 'view' && !viewOnly)) &&
     !permissionError &&
     status.status === 'synced'
   )
@@ -50,7 +54,7 @@ export function WorkspacePermissionStatus({
         </>
       ) : null}
       {permissionError ??
-        (snapshot.status === 'view'
+        (viewOnly
           ? 'View only. You can select, inspect and navigate this file.'
           : null)}
     </aside>
