@@ -122,6 +122,7 @@ export {
   scanDocFontUsages,
   scanTextNodeFonts,
   scanTextNodeFontUsages,
+  scanNodesFontUsages,
   type UsedFont,
   type UsedFontUsage,
 } from './text/scanDocFonts';

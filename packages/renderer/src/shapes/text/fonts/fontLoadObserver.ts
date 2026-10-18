@@ -37,7 +37,8 @@
  */
 import {
   fontTupleKey,
-  scanDocFontUsages,
+  scanNodesFontUsages,
+  type BaseNode,
   type UsedFontUsage,
 } from '@repo/engine/nodes';
 import { createCacheScope } from '@repo/shared';
@@ -109,9 +110,9 @@ export function attachFontLoadObserver(
     }
   };
 
-  const probe = (): void => {
+  const probe = (nodes: Iterable<BaseNode>): void => {
     if (disposed) return;
-    const usages = scanDocFontUsages(scene);
+    const usages = scanNodesFontUsages(nodes);
     for (const font of usages) {
       const key = fontTupleKey(font.family, font.weight, font.italic);
       // The canonical harfbuzzjs font handle is already registered (e.g. a
