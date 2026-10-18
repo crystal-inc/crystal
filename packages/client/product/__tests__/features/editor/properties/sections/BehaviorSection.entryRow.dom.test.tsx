@@ -253,6 +253,17 @@ describe('BehaviorSection — entry row', () => {
     expect(description).toHaveProperty('readOnly', false);
   });
 
+  it('keeps focus in the description when Apply is pressed, as WebKit does not focus a clicked button', async () => {
+    const { user } = await renderEntries();
+    await open(user, 1);
+    const description = screen.getByLabelText('Behavior 1 description');
+    await user.clear(description);
+    await user.type(description, 'Bounce instead');
+    // A pointerdown that is not prevented would move focus off the field in
+    // WebKit with no relatedTarget, dropping the draft before the click lands.
+    expect(fireEvent.pointerDown(screen.getByRole('button', { name: 'Apply' }))).toBe(false);
+  });
+
   it('restores the stored description on blur and on Escape, starting nothing', async () => {
     const { user, fake } = await renderEntries();
     await open(user, 1);
