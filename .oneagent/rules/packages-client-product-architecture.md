@@ -450,6 +450,24 @@ scope.
   `twinOccurrenceTarget` maps it to the node, or to the instance-layer target
   for a layer rendered by an instance; Focus stays open and a stale key is
   ignored. As on the canvas, Shift does not make that click additive.
+- **Inspect.** While that select modifier is held — pressed in the editor
+  window or in the twin (the twin reports `crystal:modifier`) — the twin looks
+  like the canvas: the element under the pointer gets the canvas hover outline
+  (1.5 px) and every selected layer the twin shows gets the selection outline
+  (1 px hairline), in the theme's `--selection` colour or the component accent
+  (`COMPONENT_SELECTION_COLOR`) for a component-family layer, exactly as the
+  canvas chrome picks them. The geometry is the twin's own (`crystal:inspect-
+  geometry`), not the canvas's, so it matches a device viewport, reflowed
+  layout and live page state; `FocusTwin` sends the selection's occurrence keys
+  (`twinOccurrenceKeys`) and the overlay maps each quad through
+  `twinPointToCanvas` into an SVG layer above the twin, clipped to it and never
+  taking the pointer. It follows selection changes (a Cmd-click), scroll,
+  resize, patches and camera moves. There are no resize handles and no labels:
+  inside a frame the canvas shows no container labels either, and the frame's
+  own name is already visible above the twin. Releasing the key, or the editor
+  window losing focus, turns it off at once; off, nothing is drawn and the twin
+  behaves as before. The keyboard guard lets a bare Meta / Control press
+  through so the editor window can see it.
 - **Keyboard guard.** While Focus is open a capture listener suspends editor
   shortcuts. Inputs and open menus keep their keys, the Focus bar keeps its own
   (they never bubble to editor shortcuts), and Space, canvas zoom and the

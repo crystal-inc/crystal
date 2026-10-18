@@ -39,6 +39,18 @@ export type TwinWheelInput = {
   canScrollY: boolean;
 };
 
+/**
+ * Where one occurrence is drawn in the twin: its `.crystal-node`'s
+ * `data-crystal-key` / `data-crystal-id`, and `quad` — the four corners of its
+ * border box (top-left, top-right, bottom-right, bottom-left, each `x, y`) in
+ * the twin's own CSS px, its own and every ancestor's transform included.
+ */
+export type TwinOccurrenceQuad = {
+  key: string;
+  nodeId: string;
+  quad: [number, number, number, number, number, number, number, number];
+};
+
 export type TwinToHostMessage =
   | { type: 'crystal:ready' }
   | { type: 'crystal:navigate'; frameId: string; entryId: string }
@@ -57,7 +69,24 @@ export type TwinToHostMessage =
    * `.crystal-node`'s `data-crystal-key`, `nodeId` its `data-crystal-id`. The
    * page never saw the click.
    */
-  | { type: 'crystal:select'; key: string; nodeId: string };
+  | { type: 'crystal:select'; key: string; nodeId: string }
+  /**
+   * The twin's view of the select modifier (the one `crystal:select` reads)
+   * changed: pressed or released while the twin had focus, seen on a pointer
+   * move, or dropped because the twin lost focus or was hidden.
+   */
+  | { type: 'crystal:modifier'; primary: boolean }
+  /**
+   * While inspecting: the occurrence under the pointer (the nearest
+   * `.crystal-node`, as `crystal:select` would pick it) and every drawn
+   * occurrence of the keys the host asked for. Posted at most once per
+   * animation frame, and only when something moved.
+   */
+  | {
+      type: 'crystal:inspect-geometry';
+      hover: TwinOccurrenceQuad | null;
+      selection: TwinOccurrenceQuad[];
+    };
 
 /** UTF-16 length caps for strings and the magnitude cap for wheel numbers. */
 export const TWIN_MESSAGE_LIMITS = {
@@ -67,6 +96,8 @@ export const TWIN_MESSAGE_LIMITS = {
   /** An occurrence key: a node id, or an instance id plus a layer number. */
   occurrence: 512,
   delta: 1_000_000,
+  /** Occurrence keys one `crystal:inspect` may ask for, and quads one answer may carry. */
+  inspect: 256,
 } as const;
 
 /** Thrown inside the parser only; never escapes it. */
@@ -97,6 +128,22 @@ function bounded(value: unknown): number {
   )
     throw INVALID;
   return value;
+}
+
+function parseQuad(value: unknown): TwinOccurrenceQuad {
+  const occurrence = record(value);
+  const key = text(occurrence.key, TWIN_MESSAGE_LIMITS.occurrence, false);
+  const nodeId = text(occurrence.nodeId, TWIN_MESSAGE_LIMITS.id, false);
+  const raw = occurrence.quad;
+  if (!Array.isArray(raw) || raw.length !== 8) throw INVALID;
+  const quad = (raw as unknown[]).map(bounded) as TwinOccurrenceQuad['quad'];
+  return { key, nodeId, quad };
+}
+
+/** A bounded array, each element read by `item`. */
+function list<T>(value: unknown, max: number, item: (value: unknown) => T): T[] {
+  if (!Array.isArray(value) || value.length > max) throw INVALID;
+  return (value as unknown[]).map(item);
 }
 
 function parseInput(value: unknown): TwinKeyInput | TwinWheelInput {
@@ -175,6 +222,18 @@ export function parseTwinToHostMessage(
         const nodeId = text(message.nodeId, TWIN_MESSAGE_LIMITS.id, false);
         return { type, key, nodeId };
       }
+      case 'crystal:modifier':
+        return { type, primary: flag(message.primary) };
+      case 'crystal:inspect-geometry': {
+        const rawHover = message.hover;
+        const hover = rawHover === null ? null : parseQuad(rawHover);
+        const selection = list(
+          message.selection,
+          TWIN_MESSAGE_LIMITS.inspect,
+          parseQuad,
+        );
+        return { type, hover, selection };
+      }
       default:
         return null;
     }
@@ -185,7 +244,14 @@ export function parseTwinToHostMessage(
 
 export type HostToTwinMessage =
   | { type: 'crystal:patch'; patch: TwinPatch }
-  | { type: 'crystal:viewport'; width: number; height: number };
+  | { type: 'crystal:viewport'; width: number; height: number }
+  /**
+   * Inspect mode: while `on`, the twin reports `crystal:inspect-geometry` for
+   * the occurrence under the pointer and for every occurrence of `keys` (the
+   * host's selection), and shows the default arrow cursor. Off, it reports
+   * nothing and the page looks and behaves as without it.
+   */
+  | { type: 'crystal:inspect'; on: boolean; keys: string[] };
 
 /** UTF-16 cap for every string field of a patch. */
 export const MAX_TWIN_PATCH_CHARS = 33_554_432;
@@ -251,6 +317,13 @@ export function parseHostToTwinMessage(
         const width = viewportSide(message.width);
         const height = viewportSide(message.height);
         return { type, width, height };
+      }
+      case 'crystal:inspect': {
+        const on = flag(message.on);
+        const keys = list(message.keys, TWIN_MESSAGE_LIMITS.inspect, (key) =>
+          text(key, TWIN_MESSAGE_LIMITS.occurrence, false),
+        );
+        return { type, on, keys };
       }
       default:
         return null;

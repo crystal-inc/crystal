@@ -43,7 +43,9 @@ function inFocusBar(target: Element): boolean {
  * - Inputs and open menus keep their keys (editor shortcuts skip inputs).
  * - Keys aimed at the Focus bar reach its controls; the bar's root stops them
  *   from bubbling further, so Backspace on a focused bar button deletes nothing.
- * - Space (canvas pan-hold) and {@link isFocusGlobalKey} pass through.
+ * - Space (canvas pan-hold), {@link isFocusGlobalKey} and a bare Meta /
+ *   Control press pass through — the last is the select modifier, which
+ *   Focus's inspect mode reads on this window.
  *
  * Keys typed inside the twin never reach this window at all — the twin
  * forwards Escape.
@@ -63,7 +65,13 @@ export function useFocusKeyboardGuard(
         return;
       }
       if (target && inFocusBar(target)) return;
-      if (event.key === ' ' || isFocusGlobalKey(event)) return;
+      if (
+        event.key === ' ' ||
+        event.key === 'Meta' ||
+        event.key === 'Control' ||
+        isFocusGlobalKey(event)
+      )
+        return;
       event.stopImmediatePropagation();
     },
     [onExit],

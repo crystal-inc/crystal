@@ -376,3 +376,111 @@ describe('parseResponsiveDocument', () => {
     expect(parseResponsiveDocument(value)).toBeNull(),
   );
 });
+
+describe('inspect messages', () => {
+  const quad = { key: '["i1",3]', nodeId: 'src-7', quad: [0, 0, 10, 0, 10, 5, 0, 5] };
+
+  it('parses the twin modifier and inspect geometry', () => {
+    expect(
+      parseTwinToHostMessage({ type: 'crystal:modifier', primary: true }),
+    ).toEqual({ type: 'crystal:modifier', primary: true });
+    expect(
+      parseTwinToHostMessage({
+        type: 'crystal:inspect-geometry',
+        hover: quad,
+        selection: [quad, { ...quad, key: 'n1', nodeId: 'n1' }],
+      }),
+    ).toEqual({
+      type: 'crystal:inspect-geometry',
+      hover: quad,
+      selection: [quad, { ...quad, key: 'n1', nodeId: 'n1' }],
+    });
+    expect(
+      parseTwinToHostMessage({
+        type: 'crystal:inspect-geometry',
+        hover: null,
+        selection: [],
+      }),
+    ).toEqual({ type: 'crystal:inspect-geometry', hover: null, selection: [] });
+  });
+
+  it.each([
+    { type: 'crystal:modifier' },
+    { type: 'crystal:modifier', primary: 1 },
+    { type: 'crystal:inspect-geometry', hover: null },
+    { type: 'crystal:inspect-geometry', selection: [] },
+    { type: 'crystal:inspect-geometry', hover: undefined, selection: [] },
+    { type: 'crystal:inspect-geometry', hover: null, selection: {} },
+    {
+      type: 'crystal:inspect-geometry',
+      hover: { ...quad, quad: [0, 0, 1, 0, 1, 1, 0] },
+      selection: [],
+    },
+    {
+      type: 'crystal:inspect-geometry',
+      hover: { ...quad, quad: [0, 0, 1, 0, 1, 1, 0, Number.NaN] },
+      selection: [],
+    },
+    {
+      type: 'crystal:inspect-geometry',
+      hover: { ...quad, quad: [0, 0, 1, 0, 1, 1, 0, 2_000_000] },
+      selection: [],
+    },
+    {
+      type: 'crystal:inspect-geometry',
+      hover: { ...quad, key: '' },
+      selection: [],
+    },
+    {
+      type: 'crystal:inspect-geometry',
+      hover: { ...quad, key: 'k'.repeat(513) },
+      selection: [],
+    },
+    {
+      type: 'crystal:inspect-geometry',
+      hover: null,
+      selection: Array.from({ length: 257 }, () => quad),
+    },
+  ])('rejects twin inspect data %j', (data) =>
+    expect(parseTwinToHostMessage(data)).toBeNull(),
+  );
+
+  it('accepts selection at the cap', () => {
+    expect(
+      parseTwinToHostMessage({
+        type: 'crystal:inspect-geometry',
+        hover: null,
+        selection: Array.from({ length: TWIN_MESSAGE_LIMITS.inspect }, () => quad),
+      }),
+    ).not.toBeNull();
+  });
+
+  it('parses the host inspect request', () => {
+    expect(
+      parseHostToTwinMessage({
+        type: 'crystal:inspect',
+        on: true,
+        keys: ['n1', '["i1",3]'],
+        extra: 1,
+      }),
+    ).toEqual({ type: 'crystal:inspect', on: true, keys: ['n1', '["i1",3]'] });
+    expect(
+      parseHostToTwinMessage({ type: 'crystal:inspect', on: false, keys: [] }),
+    ).toEqual({ type: 'crystal:inspect', on: false, keys: [] });
+  });
+
+  it.each([
+    { type: 'crystal:inspect', on: true },
+    { type: 'crystal:inspect', on: 'yes', keys: [] },
+    { type: 'crystal:inspect', on: true, keys: [''] },
+    { type: 'crystal:inspect', on: true, keys: [7] },
+    { type: 'crystal:inspect', on: true, keys: ['k'.repeat(513)] },
+    {
+      type: 'crystal:inspect',
+      on: true,
+      keys: Array.from({ length: 257 }, (_, i) => `n${i}`),
+    },
+  ])('rejects host inspect data %j', (data) =>
+    expect(parseHostToTwinMessage(data)).toBeNull(),
+  );
+});
