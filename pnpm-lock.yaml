@@ -171,7 +171,7 @@ patchedDependencies:
     hash: evfcp5w4efxfdgmcvdksfzeuta
     path: patches/wawoff2@2.0.1.patch
   yjs@13.6.30:
-    hash: y4j4pv4sbvvh42ahzttwzzv4au
+    hash: 3rhcw5fq526l2nmk4chumb7zni
     path: patches/yjs@13.6.30.patch
 
 importers:
@@ -600,10 +600,10 @@ importers:
         version: 2.0.1(patch_hash=evfcp5w4efxfdgmcvdksfzeuta)
       y-protocols:
         specifier: 1.0.7
-        version: 1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 13.6.30
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
       zod:
         specifier: 'catalog:'
         version: 3.25.76
@@ -884,10 +884,10 @@ importers:
         version: 4.3.1
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
       zod:
         specifier: 'catalog:'
         version: 3.25.76
@@ -1063,7 +1063,7 @@ importers:
         version: 0.8.3
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1136,10 +1136,10 @@ importers:
         version: 5.3.1
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1280,10 +1280,10 @@ importers:
         version: 1.2.0
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1510,13 +1510,13 @@ importers:
         version: link:../shared
       y-indexeddb:
         specifier: ^9.0.12
-        version: 9.0.12(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 9.0.12(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1631,7 +1631,7 @@ importers:
         version: 9.29.1
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
 
   testing/perf:
     dependencies:
@@ -18982,24 +18982,24 @@ snapshots:
 
   xtend@4.0.2: {}
 
-  y-indexeddb@9.0.12(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)):
+  y-indexeddb@9.0.12(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)):
     dependencies:
       lib0: 0.2.117
-      yjs: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+      yjs: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
 
-  y-prosemirror@1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)):
+  y-prosemirror@1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)):
     dependencies:
       lib0: 0.2.117
       prosemirror-model: 1.25.7
       prosemirror-state: 1.4.4
       prosemirror-view: 1.41.8
-      y-protocols: 1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
-      yjs: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+      y-protocols: 1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
+      yjs: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
 
-  y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)):
+  y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)):
     dependencies:
       lib0: 0.2.117
-      yjs: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+      yjs: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
 
   y18n@5.0.8: {}
 
@@ -19043,7 +19043,7 @@ snapshots:
       buffer-crc32: 0.2.13
       fd-slicer: 1.1.0
 
-  yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au):
+  yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni):
     dependencies:
       lib0: 0.2.117
 
