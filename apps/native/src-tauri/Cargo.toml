@@ -138,3 +138,10 @@ wry = { path = "vendor/wry" }
 # in native dev without optimizing away debugging in the application itself.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# The canvas renderer runs every frame. Unoptimized, its paint walk, indexes and
+# hashing are far slower than the shipped build: native dev panned modern-100k at
+# a few updates per second while the web build (optimized WASM) did not. Optimize
+# the renderer alone; the app itself stays debuggable.
+[profile.dev.package.render-core]
+opt-level = 3
