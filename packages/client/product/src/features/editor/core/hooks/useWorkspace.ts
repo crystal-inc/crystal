@@ -38,6 +38,13 @@ export function useWorkspaceNameAvailability(): WorkspaceNameAvailability {
  */
 export function useWorkspaceName(workspaceId: string | null): {
   name: string;
+  /**
+   * The catalog has not answered yet — neither the workspace's own record nor,
+   * for a project file, the project that heads its crumb. `name` is then only
+   * the `Untitled` fallback, which a bar must not show: a wrong name flashing
+   * before the real one reads as the file being renamed.
+   */
+  pending: boolean;
   rename: (next: string) => void;
   /** The project the workspace lives in — `null` for Drafts or while loading.
    *  Carries the team too, so a consumer can list the project's other
@@ -62,8 +69,12 @@ export function useWorkspaceName(workspaceId: string | null): {
     [id, renameWorkspace],
   );
 
+  const pending =
+    (id !== null && workspace.isPending) ||
+    (location?.kind === 'project' && projects.isPending);
   return {
     name: workspace.data?.name || 'Untitled',
+    pending,
     rename,
     project:
       location?.kind === 'project' && projectName !== undefined

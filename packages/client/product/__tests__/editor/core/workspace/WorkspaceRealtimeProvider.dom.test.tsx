@@ -1077,3 +1077,101 @@ it('reports a rejected initial sync instead of waiting forever, and exposes retr
   view.unmount();
   expect(listeners.size).toBe(0);
 });
+
+it('does not call an editable file view-only while it re-checks access', async () => {
+  const doc = await createDoc('access-recheck');
+  const session = await authenticatedSession();
+  const edit = {
+    authorizationVersion: 'edit',
+    capabilities: { canView: true, canEdit: true },
+  };
+  let recheck: ((access: typeof edit) => void) | null = null;
+  let refresh!: () => void;
+  render(
+    <DocumentSyncProvider
+      session={session}
+      createDocumentSync={() => connectedSync()}
+    >
+      <WorkspaceRealtimeProvider
+        documentId={doc.id}
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={async () => doc}
+        readAccess={() =>
+          recheck === null && !refresh
+            ? Promise.resolve(edit)
+            : new Promise((resolve) => {
+                recheck = resolve;
+              })
+        }
+        subscribeAccessChanges={(callback) => {
+          refresh = callback;
+          return () => {};
+        }}
+        createClient={(input) => ({
+          start: async () =>
+            input.head.publishApplied({
+              generation: 1,
+              serverSequence: 0,
+              stateHash: `sha256:${'a'.repeat(64)}`,
+            }),
+          dispose: async () => {},
+          retryConnection: async () => {},
+        })}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>
+    </DocumentSyncProvider>,
+  );
+  await screen.findByTestId('doc');
+  await waitFor(() =>
+    expect(getWorkspaceEditAuthority(doc)!.getSnapshot().status).toBe('edit'),
+  );
+
+  act(() => refresh());
+  // Editing pauses while access is re-read — but nothing says "View only".
+  expect(getWorkspaceEditAuthority(doc)!.getSnapshot().status).toBe('view');
+  expect(screen.queryByText(/View only/)).toBeNull();
+
+  await act(async () => recheck!(edit));
+  expect(getWorkspaceEditAuthority(doc)!.getSnapshot().status).toBe('edit');
+  expect(screen.queryByText(/View only/)).toBeNull();
+  session.invalidate();
+});
+
+it('says view-only once the server answers that the file is view-only', async () => {
+  const doc = await createDoc('access-view-only');
+  const session = await authenticatedSession();
+  render(
+    <DocumentSyncProvider
+      session={session}
+      createDocumentSync={() => connectedSync()}
+    >
+      <WorkspaceRealtimeProvider
+        documentId={doc.id}
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={async () => doc}
+        readAccess={async () => ({
+          authorizationVersion: 'view',
+          capabilities: { canView: true, canEdit: false },
+        })}
+        createClient={(input) => ({
+          start: async () =>
+            input.head.publishApplied({
+              generation: 1,
+              serverSequence: 0,
+              stateHash: `sha256:${'a'.repeat(64)}`,
+            }),
+          dispose: async () => {},
+          retryConnection: async () => {},
+        })}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>
+    </DocumentSyncProvider>,
+  );
+  await screen.findByTestId('doc');
+  expect(await screen.findByText(/View only/)).toBeTruthy();
+  session.invalidate();
+});

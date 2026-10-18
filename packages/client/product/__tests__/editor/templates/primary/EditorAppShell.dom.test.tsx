@@ -194,30 +194,30 @@ afterEach(() => {
 });
 
 describe('primary editor AppShell composition', () => {
-  it('shows the editor shell skeleton while the workspace is loading', () => {
+  it('shows the editor loading surface while the workspace is loading', () => {
     bootstrap.current = { state: 'loading' };
 
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const loadingStatus = screen.getByRole('status', {
-      name: 'Loading editor',
+      name: 'Opening file',
     });
     expect(loadingStatus.getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByText('Loading...')).toBeNull();
   });
 
-  it('removes the skeleton as soon as a warm workspace is ready', () => {
+  it('replaces the loading surface as soon as a warm workspace is ready', () => {
     bootstrap.current = { state: 'loading' };
 
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    expect(screen.getByRole('status', { name: 'Loading editor' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Opening file' })).toBeTruthy();
 
     bootstrap.current = { state: 'ready', doc: {}, surface: {} };
     view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
 
     expect(screen.getByRole('region', { name: 'Editor shell' })).toBeTruthy();
-    expect(screen.queryByRole('status', { name: 'Loading editor' })).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Opening file' })).toBeNull();
   });
 
   it('keeps the editor shell transparent for the renderer', () => {

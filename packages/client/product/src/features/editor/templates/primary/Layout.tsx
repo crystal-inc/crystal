@@ -84,7 +84,8 @@ import {
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
-import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
+import { EditorLoadingSurface } from './EditorLoadingSurface';
+import { MainCanvasLoadingPlaceholder } from './MainCanvasLoadingPlaceholder';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import {
@@ -163,7 +164,7 @@ export function PrimaryLayout({
 
   if (boot.state === 'loading') {
     return (
-      <EditorLoadingSkeleton onBack={() => navigate({ screen: 'dashboard' })} />
+      <EditorLoadingSurface onBack={() => navigate({ screen: 'dashboard' })} />
     );
   }
 
@@ -344,7 +345,14 @@ function PrimaryEditorBody({
               native Metal surface stays pinned to the window while the shared
               frame's inner box reports the visible hole left by opaque chrome.
               */}
-          <EditorCanvases main={<Editor.Canvas />} />
+          <EditorCanvases
+            main={
+              <>
+                <Editor.Canvas />
+                <MainCanvasLoadingPlaceholder />
+              </>
+            }
+          />
 
           <AppShell.Main
             className='pointer-events-none'
