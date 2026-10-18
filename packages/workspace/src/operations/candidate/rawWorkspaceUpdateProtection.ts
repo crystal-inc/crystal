@@ -347,6 +347,19 @@ export function inspectRawWorkspaceUpdateProtection(
   rawUpdate: Uint8Array,
   maxUpdateBytes = MAX_RAW_WORKSPACE_UPDATE_BYTES,
 ): RawWorkspaceUpdateProtectionResultV1 {
+  return inspectUpdateAgainstAuthority(workspace.ydoc, rawUpdate, maxUpdateBytes);
+}
+
+/**
+ * The same verdict against any authority's Y.Doc — for a complete snapshot
+ * that is an empty one, so the snapshot is judged exactly like the update that
+ * would create it, without building the document it describes.
+ */
+export function inspectUpdateAgainstAuthority(
+  authority: Y.Doc,
+  rawUpdate: Uint8Array,
+  maxUpdateBytes: number,
+): RawWorkspaceUpdateProtectionResultV1 {
   const refuse = (
     code: Exclude<RawWorkspaceUpdateProtectionResultV1, { ok: true }>['code'],
     protectedRoots: readonly string[] = [],
@@ -368,7 +381,7 @@ export function inspectRawWorkspaceUpdateProtection(
   let decodedRoots: DecodedUpdateRoots;
   try {
     decodedRoots = inspectDecodedUpdateRoots(
-      workspace.ydoc,
+      authority,
       rawUpdate,
       maxStructInspections(maxUpdateBytes),
     );
