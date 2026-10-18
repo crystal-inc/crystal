@@ -30,6 +30,9 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
                             types + resolver + binding + import/export
 @repo/engine/html-export — HTML documents of a node subtree: serializeNodesToHtml, serializeTwin (live twin + patch),
                             twin bridge message parsers, collectNavigateClosure
+@repo/engine/html-export/behavior — the export's pure behavior checks on their own (admitNodeBehavior,
+                            behaviorCssRule, behaviorParamsRule, behaviorHtmlIsSafe), for a writer that
+                            reports what the export would refuse without serializing a document
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/testing     — factories for standalone scene graph / token store (tests only)
 ```
@@ -267,7 +270,10 @@ a param past the cap is dropped, and a number outside its `min` / `max` is
 clamped. `repairBehaviorEntry` returns the entry together with every such
 repair — what a strict boundary refuses (the native snapshot validator, strict
 `.crystal` parse) and a lenient one reports — and `validateBehaviorEntry` is its
-entry alone. `validateBehaviorParam` checks one param; `behaviorParamCssValue`
+entry alone. `diagnoseBehaviorEntry` is the same check answering WHY an entry
+must be dropped (`unknown key "trigger"`, `enabled must be true or false`,
+`css is 17210 bytes (max 16384)`, …), so a lenient reader can say it.
+`validateBehaviorParam` checks one param; `behaviorParamCssValue`
 and `behaviorParamValues` are the CSS value and the typed script value a param
 exports.
 

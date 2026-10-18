@@ -226,28 +226,54 @@ export function validateBehaviorEntry(value: unknown): BehaviorEntry | null {
 export function repairBehaviorEntry(
   value: unknown,
 ): RepairedBehaviorEntry | null {
+  const result = diagnoseBehaviorEntry(value);
+  return result.ok ? { entry: result.entry, repairs: result.repairs } : null;
+}
+
+export type BehaviorEntryValidation =
+  | ({ readonly ok: true } & RepairedBehaviorEntry)
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * `repairBehaviorEntry`, saying WHY an entry must be dropped: an unknown key,
+ * a missing or wrong-typed required field, a title or code field over its cap,
+ * a malformed `navigate`. The reason is a short phrase for an author to act on.
+ */
+export function diagnoseBehaviorEntry(value: unknown): BehaviorEntryValidation {
   // Untrusted input can carry throwing getters or Proxy traps; any throw while
   // inspecting it means the entry cannot be trusted, so it is dropped.
   try {
     return readBehaviorEntry(value);
   } catch {
-    return null;
+    return { ok: false, reason: 'unreadable' };
   }
 }
 
-function readBehaviorEntry(value: unknown): RepairedBehaviorEntry | null {
-  if (!isPlainObject(value)) return null;
+function readBehaviorEntry(value: unknown): BehaviorEntryValidation {
+  const fail = (reason: string): BehaviorEntryValidation => ({ ok: false, reason });
+  if (!isPlainObject(value)) return fail('not an object');
   for (const key of Object.keys(value)) {
-    if (value[key] !== undefined && !ENTRY_KEYS.has(key)) return null;
+    if (value[key] !== undefined && !ENTRY_KEYS.has(key)) {
+      return fail(`unknown key "${key}" (allowed: ${[...ENTRY_KEYS].join(', ')})`);
+    }
   }
 
   const { id, kind, title, enabled } = value;
-  if (typeof id !== 'string' || id.length === 0) return null;
-  if (!isBehaviorKind(kind)) return null;
-  if (typeof title !== 'string' || title.length > MAX_BEHAVIOR_TITLE_LENGTH) {
-    return null;
+  if (typeof id !== 'string' || id.length === 0) {
+    return fail('id must be a non-empty string');
   }
-  if (typeof enabled !== 'boolean') return null;
+  if (!isBehaviorKind(kind)) {
+    return fail(`kind must be one of ${BEHAVIOR_KINDS.join(', ')}`);
+  }
+  if (typeof title !== 'string') return fail('title must be a string');
+  if (title.length > MAX_BEHAVIOR_TITLE_LENGTH) {
+    return fail(
+      `title is ${title.length} characters (max ${MAX_BEHAVIOR_TITLE_LENGTH})`,
+    );
+  }
+  if (typeof enabled !== 'boolean') {
+    return fail('enabled must be true or false');
+  }
 
   const entry: MutableBehaviorEntry = { id, kind, title, enabled };
   const repairs: BehaviorEntryRepair[] = [];
@@ -255,13 +281,20 @@ function readBehaviorEntry(value: unknown): RepairedBehaviorEntry | null {
   for (const field of CODE_FIELDS) {
     const code = value[field];
     if (code === undefined) continue;
-    if (typeof code !== 'string' || !isBehaviorCodeWithinCap(code)) return null;
+    if (typeof code !== 'string') return fail(`${field} must be a string`);
+    if (!isBehaviorCodeWithinCap(code)) {
+      return fail(
+        `${field} is ${behaviorCodeByteLength(code)} bytes (max ${MAX_BEHAVIOR_CODE_BYTES})`,
+      );
+    }
     entry[field] = code;
   }
 
   if (value.navigate !== undefined) {
     const navigate = validateNavigate(value.navigate);
-    if (navigate === null) return null;
+    if (navigate === null) {
+      return fail('navigate must be {"frameId":"<frame id>"}');
+    }
     entry.navigate = navigate;
   }
 
@@ -280,7 +313,7 @@ function readBehaviorEntry(value: unknown): RepairedBehaviorEntry | null {
     if (params !== null) entry.params = params;
   }
 
-  return { entry, repairs };
+  return { ok: true, entry, repairs };
 }
 
 function readDescription(value: unknown): string | { reason: string } {

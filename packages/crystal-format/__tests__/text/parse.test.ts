@@ -193,6 +193,19 @@ describe('lenient repair re-validates after dropping', () => {
       ['invalid-attr', 'r', 'behavior', 'entry 2 "huge"'],
     ]);
   });
+  it('says why an entry was dropped and marks it as a lost part with its id', () => {
+    const { diagnostics } = parse(
+      line([{ id: 'a', kind: 'hover', title: 'x', enabled: true, trigger: 'hover' }, { id: 'b', kind: 'hover', title: 'y' }]),
+      { mode: 'lenient' },
+    );
+    expect(diagnostics.map((d) => [d.message, d.loss, d.partId])).toEqual([
+      [expect.stringContaining('unknown key "trigger"'), 'part', 'a'],
+      [expect.stringContaining('enabled must be true or false'), 'part', 'b'],
+    ]);
+  });
+  it('marks a non-array behavior as a lost value', () => {
+    expect(parse(line({ id: 'x' }), { mode: 'lenient' }).diagnostics.map((d) => d.loss)).toEqual(['value']);
+  });
   it.each(['strict', 'lenient'] as const)('normalizes behavior={[]} to no attribute (%s), matching fromWorkspace', (mode) => {
     const { doc, diagnostics } = parse(line([]), { mode });
     expect(diagnostics).toEqual([]);
