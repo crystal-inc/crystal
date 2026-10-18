@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { BENCH_WORKSPACES_DIR } from './bench-workspaces.ts';
 
 export type DevStackMode = 'native' | 'web';
 
@@ -233,6 +234,8 @@ export function serverEnv(
     // server has moved to catalog v2 lists its Drafts and Teams through it.
     TEAMS_CATALOG_V2: 'true',
     INVITATION_DELIVERY_KEY: LOCAL_INVITATION_DELIVERY_KEY,
+    // Each local account gets the bench scenes as a Performance project.
+    LOCAL_BENCH_WORKSPACES_DIR: BENCH_WORKSPACES_DIR,
   };
   if (mode === 'native') {
     values.AUTH_NATIVE_ORIGINS = 'tauri://localhost';

@@ -19,6 +19,7 @@ import {
   parseSlotArgument,
   resolveLauncherStack,
 } from './dev-stack.ts';
+import { prepareBenchWorkspaces } from './bench-workspaces.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let stopping = false;
@@ -60,6 +61,7 @@ async function main(): Promise<void> {
     parseSlotArgument(process.argv.slice(2)),
   );
   console.log(`${describeDevStack(stack, 'web')}. Ctrl+C stops this session.`);
+  prepareBenchWorkspaces((message) => console.warn(`[web:dev] ${message}`));
   child = spawn('bash', [privateLauncher, '--slot', String(stack.slot)], {
     cwd: root,
     env: { ...process.env, ...devStackEnv(stack) },
