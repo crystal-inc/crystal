@@ -92,7 +92,7 @@ export async function readHostedWorkspace(
     installLocalMutationGuard(document.ydoc, refuseWrite);
     await assertExport();
     const model = fromWorkspace(document);
-    const assets = collectAssets(document, model);
+    const assets = await collectAssets(document, model);
     const bytes = pack({
       text: print(model),
       images: assets.images,

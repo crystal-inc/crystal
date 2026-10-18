@@ -90,6 +90,12 @@ export {
 } from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
 export {
+  installWorkspaceImageStoreProvider,
+  loadWorkspaceImage,
+  type WorkspaceImageStore,
+  type WorkspaceImageStoreProvider,
+} from './doc/workspaceImageStore';
+export {
   parsePageCanvasBackground,
   type PageCanvasBackground,
   type PageCanvasBackgroundPattern,

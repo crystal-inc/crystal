@@ -31,15 +31,18 @@ function referencedImageKeys(doc: CrystalDocument): Set<string> {
  * registered on the workspace — fonts have no scene-graph reference to scan,
  * so all of them travel with the document.
  */
-export function collectAssets(
+export async function collectAssets(
   workspace: WorkspaceDoc,
   doc: CrystalDocument,
-): { images: Map<string, Uint8Array>; fonts: CrystalFontAsset[] } {
+): Promise<{ images: Map<string, Uint8Array>; fonts: CrystalFontAsset[] }> {
+  // Async: an image may live outside the document and have to be fetched.
   const images = new Map<string, Uint8Array>();
-  for (const key of referencedImageKeys(doc)) {
-    const bytes = workspace.getImage(key);
+  const keys = [...referencedImageKeys(doc)];
+  const loaded = await Promise.all(keys.map((key) => workspace.loadImage(key)));
+  keys.forEach((key, index) => {
+    const bytes = loaded[index];
     if (bytes) images.set(key, bytes);
-  }
+  });
   const fonts: CrystalFontAsset[] = workspace
     .getFonts()
     .map((font) => ({ id: font.id, family: font.family, weight: font.weight, italic: font.italic, bytes: font.bytes }));

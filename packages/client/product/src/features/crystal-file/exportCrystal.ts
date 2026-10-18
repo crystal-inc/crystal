@@ -24,7 +24,7 @@ export function crystalFileName(workspaceName: string): string {
 
 export async function exportCrystalDocument(doc: WorkspaceDoc, name: string): Promise<SaveResult> {
   const model = fromWorkspace(doc);
-  const assets = collectAssets(doc, model);
+  const assets = await collectAssets(doc, model);
   const bytes = pack({ text: print(model), images: assets.images, fonts: assets.fonts });
   return saveFile(bytes, crystalFileName(name), 'application/zip');
 }

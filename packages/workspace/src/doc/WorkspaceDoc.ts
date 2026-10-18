@@ -37,7 +37,16 @@ import {
   PluginDataStore,
   assertPluginDataRoot,
 } from '../plugin-data/PluginDataStore';
-import { createCacheScope, createRefCountedPool, sha256 } from '@repo/shared';
+import {
+  createCacheScope,
+  createRefCountedPool,
+  isStoredImageKey,
+  sha256,
+} from '@repo/shared';
+import {
+  resolveWorkspaceImageStore,
+  type WorkspaceImageStore,
+} from './workspaceImageStore';
 import {
   indexAfter,
   indexBetween,
@@ -665,6 +674,9 @@ export class WorkspaceDoc {
    * `pooled` records whether this instance is owned by the shared document
    * pool, which decides how `destroy()` releases it.
    */
+  /** Holds SHA-256-keyed image bytes outside the document, when the host installed one. */
+  private readonly imageStore: WorkspaceImageStore | null;
+
   private constructor(opts: WorkspaceDocOptions, pooled = false) {
     this.pooled = pooled;
     this.ydoc = new Y.Doc();
@@ -677,6 +689,7 @@ export class WorkspaceDoc {
       this.ydoc.clientID = opts.clientId;
     }
     this.workspaceId = opts.workspaceId;
+    this.imageStore = resolveWorkspaceImageStore(opts.workspaceId);
     this.cacheKey = opts.cacheKey;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
     this.onFreshDocument = opts.onFreshDocument;
@@ -1090,10 +1103,12 @@ export class WorkspaceDoc {
     resources: WorkspaceBinaryResourceBundle,
   ): void {
     const stagedFonts = resources.fonts.map(copyFontResource);
-    const stagedImages = resources.images.map(({ id, bytes }) => ({
-      id,
-      bytes: bytes.slice(),
-    }));
+    // Bytes held outside the document need no compensation: they are
+    // content-addressed, so an image a rolled-back action introduced is an
+    // orphan under its own digest, never a wrong answer for another key.
+    const stagedImages = resources.images
+      .filter(({ id, bytes }) => !this.putStoredImage(id, bytes))
+      .map(({ id, bytes }) => ({ id, bytes: bytes.slice() }));
 
     const priorFonts = new Map<string, WorkspaceFontResource | null>();
     const priorImages = new Map<string, Uint8Array | null>();
@@ -1285,9 +1300,17 @@ export class WorkspaceDoc {
    * still reference. Pinned by `__tests__/import/finalizeSourceImport.test.ts`.
    */
   addImage(hash: string, bytes: Uint8Array): void {
+    if (this.putStoredImage(hash, bytes)) return;
     transact(this.ydoc, this, () => {
       this.yImages.set(hash, bytes.slice());
     });
+  }
+
+  /** Hands SHA-256-keyed bytes to the image store; `false` when they stay in the document. */
+  private putStoredImage(key: string, bytes: Uint8Array): boolean {
+    if (this.imageStore === null || !isStoredImageKey(key)) return false;
+    this.imageStore.put(key, bytes.slice());
+    return true;
   }
 
   /**
@@ -1297,7 +1320,22 @@ export class WorkspaceDoc {
    * place, behind the CRDT's back.
    */
   getImage(hash: string): Uint8Array | null {
-    return this.yImages.get(hash)?.slice() ?? null;
+    return (
+      this.yImages.get(hash)?.slice() ??
+      this.imageStore?.peek(hash)?.slice() ??
+      null
+    );
+  }
+
+  /**
+   * Image bytes wherever they are: the document, or the image store, which may
+   * have to fetch them. `null` when neither has them.
+   */
+  async loadImage(hash: string): Promise<Uint8Array | null> {
+    const held = this.getImage(hash);
+    if (held !== null || this.imageStore === null || !isStoredImageKey(hash))
+      return held;
+    return (await this.imageStore.load(hash))?.slice() ?? null;
   }
 
   // --- Font registry (resource id → bytes) ---

@@ -2,6 +2,7 @@ import {
   fontTupleKey,
   scanTextNodeFonts,
   type BaseNode,
+  nodeImageKeys,
 } from '@repo/engine/nodes';
 import {
   getAllRegistered,
@@ -12,6 +13,7 @@ import {
   type RegisteredFont,
 } from '@repo/renderer';
 import {
+  loadWorkspaceImage,
   type WorkspaceDoc,
   type WorkspaceBinaryResourceBundle,
 } from '@repo/workspace';
@@ -78,6 +80,7 @@ export function createWorkspaceClipboardTransfer(
       if (!(captured instanceof WorkspaceClipboardSnapshot))
         throw new Error('Unsupported clipboard snapshot');
       const doc = documentFor(state);
+      await captured.loadStoredImages();
       const { items, resources } = captured.prepareFor(doc.id);
       captured.missingResources(doc, resources);
       // Foreign imports restore captured bodies. Authored paste follows current
@@ -154,6 +157,25 @@ class WorkspaceClipboardSnapshot {
     this.literals = literals;
     this.literalFailure = literalFailure;
     this.resources = resources;
+  }
+  /**
+   * Images the copy could not read synchronously live outside the source
+   * document; fetch them from its image store before they are needed.
+   */
+  async loadStoredImages(): Promise<void> {
+    const { missingImages } = this.resources;
+    if (missingImages.length === 0) return;
+    const loaded = await Promise.all(
+      missingImages.map(async (id) => ({
+        id,
+        bytes: await loadWorkspaceImage(this.workspaceId, id),
+      })),
+    );
+    for (const { id, bytes } of loaded) {
+      if (!bytes) continue;
+      this.resources.images.push({ id, bytes });
+      missingImages.splice(missingImages.indexOf(id), 1);
+    }
   }
   isForeign(doc: WorkspaceDoc): boolean {
     return doc.id !== this.workspaceId;
@@ -379,18 +401,7 @@ function captureResources(doc: WorkspaceDoc, nodes: readonly BaseNode[]) {
   const imageIds = new Set<string>();
   const fontTuples = new Set<string>();
   for (const node of nodes) {
-    const src = node.components.image?.src;
-    if (src && !src.startsWith('data:')) imageIds.add(src);
-    for (const item of [
-      ...(node.components.fills?.fills ?? []),
-      ...(node.components.strokes?.strokes ?? []),
-    ]) {
-      if (
-        item.paint.type === 'image' &&
-        !item.paint.imageHash.startsWith('data:')
-      )
-        imageIds.add(item.paint.imageHash);
-    }
+    for (const key of nodeImageKeys(node)) imageIds.add(key);
     for (const font of scanTextNodeFonts(node))
       fontTuples.add(fontTupleKey(font.family, font.weight, font.italic));
   }
