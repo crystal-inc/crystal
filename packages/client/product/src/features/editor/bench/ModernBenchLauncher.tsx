@@ -1,16 +1,9 @@
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { MODERN_BENCH_SCENES } from './modern/catalog';
 import {
   BENCH_WORKSPACE_SCENES,
   benchWorkspaceId,
 } from './workspaces/benchWorkspaces';
-
-/** Scenes too large to be a stored document; they stay on the local bench route. */
-const LOCAL_ONLY_SCENES = (['modern-100k'] as const).map((sceneId) => ({
-  sceneId,
-  label: `${MODERN_BENCH_SCENES[sceneId].label} (local)`,
-}));
 
 /**
  * Small route-only entry; importing devtools does not eagerly import the
@@ -45,16 +38,6 @@ export function ModernBenchLauncher() {
               {name}
             </button>
           ))}
-        {LOCAL_ONLY_SCENES.map(({ sceneId, label }) => (
-          <button
-            key={sceneId}
-            type='button'
-            className='rounded bg-black/30 px-2 py-1 hover:bg-black/50'
-            onClick={() => navigate({ screen: 'bench', sceneId })}
-          >
-            {label}
-          </button>
-        ))}
       </div>
     </section>
   );

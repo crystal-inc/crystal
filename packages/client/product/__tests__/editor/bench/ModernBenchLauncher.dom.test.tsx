@@ -19,6 +19,7 @@ afterEach(() => {
 it.each([
   ['Modern · 1k', 'modern-1k'],
   ['Modern · 10k', 'modern-10k'],
+  ['Modern · 100k', 'modern-100k'],
   ['Effects · 2k', 'effects-2k'],
   ['Backdrop blur · 500', 'effects-backdrop-500'],
 ])(
@@ -30,12 +31,3 @@ it.each([
     expect(window.location.pathname).toBe(`/editor/bench-${sceneId}-user1`);
   },
 );
-
-it('keeps the scene too large to store on the local bench route', async () => {
-  const user = userEvent.setup();
-  renderWithRouter(<ModernBenchLauncher />);
-  await user.click(
-    screen.getByRole('button', { name: 'Modern · 100k (local)' }),
-  );
-  expect(window.location.pathname).toBe('/bench/modern-100k');
-});
