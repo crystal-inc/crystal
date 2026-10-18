@@ -15,7 +15,7 @@ import {
 import { useDocumentColors } from '@/features/editor/ui/properties/color/useDocumentColors';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
+import { useImagePaintPreviewSrc } from '@/features/editor/core/hooks/useImagePaintPreviewSrc';
 import {
   sampledColorSource,
   type SampledColorSource,
@@ -109,6 +109,7 @@ export function EditorColorPickerPopover({
   const doc = useWorkspaceDoc();
   useMountEffect(registerColorSamplingShortcutScope);
   const documentColors = useDocumentColors();
+  const imagePreviewSrc = useImagePaintPreviewSrc(doc, paint);
   const sidecarBoundaryElement =
     capabilities.placement === 'inspector-sidecar'
       ? anchorElement.closest<HTMLElement>(
@@ -148,7 +149,7 @@ export function EditorColorPickerPopover({
       anchorElement={anchorElement}
       sidecarBoundaryElement={sidecarBoundaryElement}
       paint={paint}
-      imagePreviewSrc={imagePaintPreviewSrc(doc, paint)}
+      imagePreviewSrc={imagePreviewSrc}
       capabilities={capabilities}
       onImagePick={async () => {
         const files = await pickFilesWithFeedback({

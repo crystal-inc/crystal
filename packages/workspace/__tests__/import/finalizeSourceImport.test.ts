@@ -52,6 +52,8 @@ describe('finalizeSourceImport', () => {
 
     expect(doc.getImage(HASH)).toEqual(BYTES);
     expect(page.sceneGraph.getNode('img-1')).toBeDefined();
+    // The node names its staged asset; its bytes are not carried twice.
+    expect(page.sceneGraph.getNode('img-1')!.components.image!.src).toBe(HASH);
     expect(result.rootIdsByPage.get(page.id)).toEqual(['img-1']);
     expect(result.warnings).toEqual([]);
   });

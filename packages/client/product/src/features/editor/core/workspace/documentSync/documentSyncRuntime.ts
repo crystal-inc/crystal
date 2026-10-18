@@ -54,6 +54,13 @@ export interface DocumentSyncRuntime {
     document: WorkspaceDoc,
     input: LargeUpdateInput,
   ): Promise<LargeUpdateReceipt>;
+  /**
+   * Queue image bytes a document now references. Reserved in call order, ahead
+   * of any update frozen after it.
+   */
+  enqueueImage?(workspaceId: string, key: string, bytes: Uint8Array): Promise<void>;
+  /** Resolves when every image this document had pending is on the server. */
+  whenImagesPublished?(workspaceId: string): Promise<void>;
   start(): () => void;
   /** Detach the editor without cancelling the application-owned job. */
   ensureConnected(document: WorkspaceDoc, onConnected: () => void): () => void;
@@ -107,6 +114,8 @@ export function createDocumentSyncRuntime(input: {
         | 'acknowledgeRealtimeUpdate'
         | 'releaseRealtimeUpdate'
         | 'hasPendingRecovery'
+        | 'enqueueImage'
+        | 'whenImagesPublished'
       >
     >;
   openDocument?: typeof WorkspaceDoc.open;
@@ -221,7 +230,7 @@ export function createDocumentSyncRuntime(input: {
         job.preparationError = undefined;
         job.bytes = undefined;
         notify(record.workspaceId, job);
-      } else {
+      } else if ('updateId' in receipt) {
         const key = updateKey({
           ...record,
           generation: receipt.generation,
@@ -515,6 +524,25 @@ export function createDocumentSyncRuntime(input: {
     }
   }
   return {
+    async enqueueImage(workspaceId, key, bytes) {
+      if (!authorized() || accountId === null || !coordinator.enqueueImage)
+        throw new Error('Image upload is unavailable for this account.');
+      const pending = coordinator.enqueueImage({
+        accountId,
+        workspaceId,
+        key,
+        bytes,
+        origin: jobs.get(workspaceId)?.origin ?? input.captureOrigin?.(workspaceId),
+      });
+      publishStatus(workspaceId, { status: 'unsynced', error: null });
+      await pending;
+      requestDrain();
+    },
+    async whenImagesPublished(workspaceId) {
+      if (!authorized() || accountId === null || !coordinator.whenImagesPublished)
+        return;
+      await coordinator.whenImagesPublished(accountId, workspaceId);
+    },
     async freezeRealtimeUpdate(document, update) {
       const frozen = boundInput(document, {
         ...update,

@@ -1,4 +1,8 @@
-import { validateSourceIR, type SourceImportIR } from '@repo/engine/import';
+import {
+  bindImageNodeAssets,
+  validateSourceIR,
+  type SourceImportIR,
+} from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import {
@@ -33,7 +37,7 @@ export async function insertCapturedLayers(
   const roots = page.nodes.filter((node) => node.parentId === null);
   const minX = Math.min(...roots.map((n) => n.components.transform.x));
   const minY = Math.min(...roots.map((n) => n.components.transform.y));
-  const nodes = page.nodes.map(
+  const nodes = bindImageNodeAssets(page).map(
     (node): BaseNode =>
       node.parentId === null
         ? {
@@ -53,7 +57,7 @@ export async function insertCapturedLayers(
     doc.stageBinaryResourcesForAtomic({
       fonts: ir.fonts ?? [],
       images: [...ir.assets]
-        .filter(([id]) => doc.getImage(id) === null)
+        .filter(([id]) => !doc.hasImage(id))
         .map(([id, bytes]) => ({ id, bytes })),
     });
     insertNodeForest(scene, nodes);
