@@ -12,3 +12,19 @@ for (const mode of ['native', 'web'] as const) {
     assert.equal(env.BIND_ADDRESS, '127.0.0.1');
   });
 }
+
+test('each stack scopes its agent worker to its own turns', () => {
+  const scopes = [0, 1, 2].flatMap((slot) =>
+    (['native', 'web'] as const).map(
+      (mode) => serverEnv(devStack(slot), mode).AGENT_WORKER_SCOPE,
+    ),
+  );
+  assert.deepEqual(scopes, [
+    'dev-3011',
+    'dev-3011',
+    'dev-3111',
+    'dev-3111',
+    'dev-3211',
+    'dev-3211',
+  ]);
+});
