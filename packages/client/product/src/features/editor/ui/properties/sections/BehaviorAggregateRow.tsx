@@ -3,11 +3,16 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { AggregatedBehaviorRow } from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
 import { Properties } from '../index';
-import { BehaviorKindTag, behaviorWarningText } from './BehaviorEntryRow';
+import {
+  BEHAVIOR_ROW_CLASS,
+  BehaviorKindIcon,
+  behaviorWarningText,
+} from './BehaviorEntryRow';
 
 /**
  * One listed behavior owned elsewhere — a descendant, a selected member, a
- * component layer. Shows who owns it and how many, and jumps to the owners.
+ * component layer — in the same strip as an own entry, but read-only: it shows
+ * who owns it and how many, and jumps to the owners, where it is edited.
  * A broken one keeps its own row and, when not inherited, can be removed here.
  */
 export function BehaviorAggregateRow({
@@ -47,12 +52,10 @@ export function BehaviorAggregateRow({
           }
         >
           <div
-            className={cn(
-              'flex min-w-0 items-center gap-1.5',
-              !row.enabled && 'opacity-50',
-            )}
+            className={cn(BEHAVIOR_ROW_CLASS, !row.enabled && 'opacity-50')}
+            style={{ background: 'var(--panel-input-bg)' }}
           >
-            <BehaviorKindTag kind={row.kind} />
+            <BehaviorKindIcon kind={row.kind} />
             <span className='min-w-0 flex-1 truncate text-label text-foreground'>
               {title}
             </span>

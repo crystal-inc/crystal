@@ -8,6 +8,7 @@ import {
   withBehaviorEntryAdded,
   withBehaviorEntryRemoved,
   withBehaviorEntryUpdated,
+  withBehaviorParamValue,
 } from '@/features/editor/core/operations/behavior/behaviorEntryList';
 
 describe('behavior entry list edits', () => {
@@ -50,5 +51,26 @@ describe('behavior entry list edits', () => {
     const b = createBehaviorEntry({ kind: 'press' });
     expect(withBehaviorEntryRemoved([a, b], a.id)).toEqual([b]);
     expect(withBehaviorEntryRemoved([a, b], 'missing')).toEqual([a, b]);
+  });
+
+  it('sets a param value, clamping numbers and refusing values that do not fit', () => {
+    const entry = createBehaviorEntry({
+      kind: 'hover',
+      params: [
+        { key: 'lift', label: 'Lift', type: 'number', value: 4, min: 0, max: 24 },
+        { key: 'easing', label: 'Easing', type: 'select', value: 'linear', options: ['linear', 'ease-out'] },
+        { key: 'tint', label: 'Tint', type: 'color', value: '#000000' },
+      ],
+    });
+    const value = (entries: ReturnType<typeof withBehaviorParamValue>, key: string) =>
+      entries?.[0]?.params?.find((param) => param.key === key)?.value;
+
+    expect(value(withBehaviorParamValue([entry], entry.id, 'lift', 99), 'lift')).toBe(24);
+    expect(value(withBehaviorParamValue([entry], entry.id, 'easing', 'ease-out'), 'easing')).toBe('ease-out');
+    expect(withBehaviorParamValue([entry], entry.id, 'easing', 'spring')).toBeNull();
+    expect(withBehaviorParamValue([entry], entry.id, 'tint', 'red')).toBeNull();
+    expect(withBehaviorParamValue([entry], entry.id, 'lift', 'tall')).toBeNull();
+    expect(withBehaviorParamValue([entry], entry.id, 'missing', 1)).toBeNull();
+    expect(withBehaviorParamValue([entry], 'nope', 'lift', 1)).toBeNull();
   });
 });

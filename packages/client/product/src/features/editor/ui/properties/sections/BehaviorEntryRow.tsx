@@ -1,12 +1,20 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ComponentType } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Braces,
+  Cursor,
+  Download,
   Eye,
   EyeOff,
+  Hand,
+  Loader2,
   Minus,
-  SlidersHorizontal,
+  MoveVertical,
+  RotateCw,
 } from '@repo/ui-kit/icons';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
@@ -19,12 +27,15 @@ import {
   isBehaviorCodeWithinCap,
   type BehaviorEntry,
   type BehaviorKind,
+  type BehaviorParamValue,
 } from '@repo/engine/nodes';
 import type { BehaviorEntryPatch } from '@/features/editor/core/operations/behavior/behaviorEntryList';
 import type { BehaviorWarning } from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
 import type { BehaviorTargetFrame } from '@/features/editor/core/hooks/useBehaviorEntries';
+import type { BehaviorRewriteStatus } from '@/features/editor/core/stores/behaviorRewrite';
 import { Properties } from '../index';
-import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
+import { BehaviorDescriptionField } from './BehaviorDescriptionField';
+import { BehaviorParamField } from './BehaviorParamField';
 
 export const BEHAVIOR_KIND_LABELS: Record<BehaviorKind, string> = {
   hover: 'Hover',
@@ -34,6 +45,19 @@ export const BEHAVIOR_KIND_LABELS: Record<BehaviorKind, string> = {
   always: 'Always',
   navigate: 'Navigate',
   custom: 'Custom',
+};
+
+const BEHAVIOR_KIND_ICONS: Record<
+  BehaviorKind,
+  ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>
+> = {
+  hover: Cursor,
+  press: Hand,
+  scroll: MoveVertical,
+  load: Download,
+  always: RotateCw,
+  navigate: ArrowRight,
+  custom: Braces,
 };
 
 const KIND_OPTIONS = BEHAVIOR_KINDS.map((kind) => ({
@@ -54,17 +78,22 @@ export function behaviorWarningText(warning: BehaviorWarning): string {
     : warning.message;
 }
 
-/** The kind as a small tag beside a title. */
-export function BehaviorKindTag({ kind }: { kind: BehaviorKind }) {
+/** The trigger an entry reacts to, as one small muted glyph; its name is the tooltip. */
+export function BehaviorKindIcon({ kind }: { kind: BehaviorKind }) {
+  const Icon = BEHAVIOR_KIND_ICONS[kind];
   return (
     <span
-      className='shrink-0 rounded px-1 text-caption text-foreground-muted'
-      style={{ background: 'var(--panel-input-bg)' }}
+      title={BEHAVIOR_KIND_LABELS[kind]}
+      className='flex shrink-0 items-center text-foreground-muted'
     >
-      {BEHAVIOR_KIND_LABELS[kind]}
+      <Icon size={14} aria-hidden />
     </span>
   );
 }
+
+/** The row body shared by own and aggregated behavior: one input-height strip. */
+export const BEHAVIOR_ROW_CLASS =
+  'flex h-control w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left';
 
 const TEXT_INPUT_CLASS =
   'min-w-0 flex-1 border-none bg-transparent text-control text-foreground outline-none';
@@ -73,37 +102,47 @@ const CODE_CLASS =
   'min-h-16 w-full resize-y rounded-md border-none p-1.5 font-mono text-caption text-foreground outline-none';
 
 /**
- * One behavior entry, laid out like an Effect row: its kind and title in one
- * line, enable / remove in the gutter, and — once opened — the fields
- * underneath. Code fields commit on blur, never on Enter: code is multiline.
+ * One behavior entry, laid out like an Effect layer: the trigger glyph and the
+ * title in one strip, enable / remove in the gutter. The strip is a disclosure:
+ * opened, it shows the description (handed to the agent on Enter or Apply) and
+ * the entry's params as ordinary property fields. Title, kind and code sit one
+ * step further, behind a quiet "Code" disclosure.
  */
 export function BehaviorEntryRow({
   index,
   entry,
+  expanded,
   warning,
   targetFrames,
+  rewrite,
+  onToggleExpanded,
   onUpdate,
+  onSetParam,
+  onRewrite,
   onRemove,
 }: {
   index: number;
   entry: BehaviorEntry;
+  expanded: boolean;
   warning: BehaviorWarning | undefined;
   targetFrames: readonly BehaviorTargetFrame[];
+  /** Where an agent rewrite of this entry stands; `null` when idle. */
+  rewrite: { status: BehaviorRewriteStatus | null; available: boolean };
+  onToggleExpanded: () => void;
   onUpdate: (patch: BehaviorEntryPatch) => void;
+  onSetParam: (key: string, value: BehaviorParamValue) => void;
+  onRewrite: (description: string) => void;
   onRemove: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
   const position = index + 1;
-  const title = useDraftEditor<string>({
-    external: entry.title,
-    onCommit: (next) => {
-      if (next !== entry.title) onUpdate({ title: next });
-    },
-  });
+  const name = entry.title || 'Untitled';
+  const running = rewrite.status?.kind === 'running';
+  const detailsId = useId();
   const frameId = entry.navigate?.frameId;
-  const frameOptions = targetFrames.map(({ id, name }) => ({
+  const frameOptions = targetFrames.map(({ id, name: frameName }) => ({
     value: id,
-    label: name,
+    label: frameName,
   }));
   if (frameId && !targetFrames.some(({ id }) => id === frameId)) {
     frameOptions.push({ value: frameId, label: 'Missing frame' });
@@ -130,32 +169,30 @@ export function BehaviorEntryRow({
             </>
           }
         >
-          <div
+          <button
+            type='button'
+            aria-expanded={expanded}
+            aria-busy={running || undefined}
+            aria-controls={expanded ? detailsId : undefined}
+            onClick={onToggleExpanded}
             className={cn(
-              'flex min-w-0 items-center gap-1.5',
+              BEHAVIOR_ROW_CLASS,
+              'cursor-pointer transition-colors hover:text-foreground',
               !entry.enabled && 'opacity-50',
             )}
+            style={{ background: 'var(--panel-input-bg)' }}
           >
-            <button
-              type='button'
-              aria-label={`Behavior ${position} details`}
-              aria-pressed={expanded}
-              title='Behavior settings'
-              onClick={() => setExpanded((value) => !value)}
-              className={cn(
-                'flex size-control shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:text-foreground',
-                expanded && PANEL_TOGGLE_ACTIVE_CLASS,
-              )}
-              style={
-                expanded ? undefined : { background: 'var(--panel-input-bg)' }
-              }
-            >
-              <SlidersHorizontal size={14} />
-            </button>
-            <BehaviorKindTag kind={entry.kind} />
+            <BehaviorKindIcon kind={entry.kind} />
             <span className='min-w-0 flex-1 truncate text-label text-foreground'>
-              {entry.title || 'Untitled'}
+              {name}
             </span>
+            {running && (
+              <Loader2
+                size={12}
+                aria-hidden
+                className='shrink-0 animate-spin text-foreground-muted motion-reduce:animate-none'
+              />
+            )}
             {warning && (
               <AlertTriangle
                 size={12}
@@ -163,7 +200,7 @@ export function BehaviorEntryRow({
                 className='shrink-0 text-danger'
               />
             )}
-          </div>
+          </button>
         </Properties.Field>
 
         {warning && (
@@ -175,29 +212,27 @@ export function BehaviorEntryRow({
         )}
 
         {expanded && (
-          <>
-            <Properties.Field>
-              <InputRow>
-                <input
-                  {...title.bindings}
-                  aria-label={`Behavior ${position} title`}
-                  placeholder='Title'
-                  maxLength={MAX_BEHAVIOR_TITLE_LENGTH}
-                  className={TEXT_INPUT_CLASS}
-                />
-              </InputRow>
-            </Properties.Field>
-            <Properties.Field>
-              <Select
-                aria-label={`Behavior ${position} kind`}
-                value={entry.kind}
-                onChange={(kind) => {
-                  if (kind !== entry.kind) onUpdate({ kind: kind as BehaviorKind });
-                }}
-                options={KIND_OPTIONS}
-                className='min-w-0 flex-1'
+          <div id={detailsId} className='flex flex-col gap-1.5'>
+            <BehaviorDescriptionField
+              label={`Behavior ${position} description`}
+              stored={entry.description ?? ''}
+              running={running}
+              editable={rewrite.available}
+              onApply={onRewrite}
+            />
+            {rewrite.status?.kind === 'failed' && (
+              <InlineNotice severity='error'>{rewrite.status.message}</InlineNotice>
+            )}
+
+            {entry.params?.map((param) => (
+              <BehaviorParamField
+                key={param.key}
+                label={`Behavior ${position} ${param.label}`}
+                param={param}
+                onChange={(value) => onSetParam(param.key, value)}
               />
-            </Properties.Field>
+            ))}
+
             {entry.kind === 'navigate' && (
               <Properties.Field>
                 <Select
@@ -212,21 +247,84 @@ export function BehaviorEntryRow({
                 />
               </Properties.Field>
             )}
-            {CODE_FIELDS.map(({ field, label }) => (
-              <BehaviorCodeField
-                key={field}
-                label={`Behavior ${position} ${label}`}
-                placeholder={label}
-                stored={entry[field] ?? ''}
-                onCommit={(next) =>
-                  onUpdate({ [field]: next === '' ? undefined : next })
-                }
+
+            <div>
+              <button
+                type='button'
+                aria-expanded={codeOpen}
+                onClick={() => setCodeOpen((open) => !open)}
+                className='flex cursor-pointer items-center gap-1 rounded text-caption text-foreground-muted transition-colors hover:text-foreground'
+              >
+                <Braces size={12} aria-hidden />
+                Code
+              </button>
+            </div>
+            {codeOpen && (
+              <BehaviorCodeEditor
+                position={position}
+                entry={entry}
+                onUpdate={onUpdate}
               />
-            ))}
-          </>
+            )}
+          </div>
         )}
       </Properties.Stack>
     </div>
+  );
+}
+
+/** Title, kind and the raw CSS / JS / HTML — what the agent writes, editable by hand. */
+function BehaviorCodeEditor({
+  position,
+  entry,
+  onUpdate,
+}: {
+  position: number;
+  entry: BehaviorEntry;
+  onUpdate: (patch: BehaviorEntryPatch) => void;
+}) {
+  const title = useDraftEditor<string>({
+    external: entry.title,
+    onCommit: (next) => {
+      if (next !== entry.title) onUpdate({ title: next });
+    },
+  });
+  return (
+    <>
+      <Properties.Field>
+        <InputRow>
+          <input
+            {...title.bindings}
+            aria-label={`Behavior ${position} title`}
+            placeholder='Title'
+            maxLength={MAX_BEHAVIOR_TITLE_LENGTH}
+            className={TEXT_INPUT_CLASS}
+          />
+        </InputRow>
+      </Properties.Field>
+      <Properties.Field>
+        <Select
+          aria-label={`Behavior ${position} kind`}
+          value={entry.kind}
+          onChange={(kind) => {
+            if (kind !== entry.kind) onUpdate({ kind: kind as BehaviorKind });
+          }}
+          options={KIND_OPTIONS}
+          className='min-w-0 flex-1'
+        />
+      </Properties.Field>
+      {CODE_FIELDS.map(({ field, label }) => (
+        <BehaviorCodeField
+          key={field}
+          label={`Behavior ${position} ${label}`}
+          placeholder={label}
+          stored={entry[field] ?? ''}
+          onCommit={(next) =>
+            onUpdate({ [field]: next === '' ? undefined : next })
+          }
+        />
+      ))}
+    </>
   );
 }
 

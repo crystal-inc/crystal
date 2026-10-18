@@ -1,6 +1,11 @@
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
-import { useAggregatedBehavior, useBehaviorEntries } from '@/features/editor/core/hooks';
+import { useState } from 'react';
+import {
+  useAggregatedBehavior,
+  useBehaviorEntries,
+  useBehaviorRewrite,
+} from '@/features/editor/core/hooks';
 import { Properties } from '../index';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
@@ -20,6 +25,9 @@ export function BehaviorSection({
   selection: PropertyPanelSelection;
 }) {
   const own = useBehaviorEntries(selection);
+  const rewrite = useBehaviorRewrite(own.editable ? own.nodeId : undefined);
+  // One entry open at a time, like the layers in an Effects list.
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const aggregate = useAggregatedBehavior(selection);
   const ownEntries = own.editable ? own.entries : [];
   const empty = ownEntries.length === 0 && aggregate.rows.length === 0;
@@ -53,9 +61,19 @@ export function BehaviorSection({
               key={entry.id}
               index={index}
               entry={entry}
+              expanded={expandedId === entry.id}
               warning={own.warnings.get(entry.id)}
               targetFrames={own.targetFrames}
+              rewrite={{
+                status: rewrite.status(entry.id),
+                available: rewrite.available,
+              }}
+              onToggleExpanded={() =>
+                setExpandedId((open) => (open === entry.id ? null : entry.id))
+              }
               onUpdate={(patch) => own.update(entry.id, patch)}
+              onSetParam={(key, value) => own.setParam(entry.id, key, value)}
+              onRewrite={(description) => rewrite.rewrite(entry.id, description)}
               onRemove={() => own.remove(entry.id)}
             />
           ))}

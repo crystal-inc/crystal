@@ -468,6 +468,24 @@ entries come from its component and are read-only — "Behavior is edited on the
 component." The aggregate re-collects only when a change lands inside the
 selected subtrees or a component source they render.
 
+- An entry is one strip like an Effects layer: trigger icon, title, eye,
+  minus. Clicking it opens it (one at a time) to its description and its
+  params; title, kind and the CSS / JS / HTML sit behind a quiet **Code**
+  disclosure inside it. Aggregate rows use the same strip, read-only.
+- Params are ordinary property fields — a number scrubs with its unit and is
+  clamped to its range, a colour opens the colour picker, a select offers its
+  options, a toggle is a checkbox. A scrub previews through the live-edit
+  overlay and commits once on release; every other edit commits at once.
+- Editing the description never writes it. Enter (Shift+Enter for a new line)
+  or **Apply** starts a NEW agent task on the layer
+  (`core/operations/behavior/rewriteBehaviorEntry`, through
+  `AgentSessionService`) asking it to rewrite only that entry — same id and
+  enabled flag, the new description, matching code, params and title — on the
+  document's last-used model, else the first available one. Blur or Escape put
+  the stored text back. While the turn runs the entry shows a spinner and the
+  description is read-only (`useBehaviorRewrite`, state in the
+  `behaviorRewrite` store so it survives reselection); a failed turn's notice
+  shows on the entry for a few seconds.
 - Code fields commit on blur and are measured in the engine's own bytes; a
   draft over the 16 384-byte limit stays on screen, marked, and is never
   written. Adding stops at 32 entries.
