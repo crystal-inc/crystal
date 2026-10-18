@@ -109,8 +109,13 @@ export const listCatalogTrashSchema = catalogPageInputSchema.extend({
 export const catalogResourceInputSchema = z
   .object({ resource: resourceRefSchema })
   .strict();
+/**
+ * `sinceSeq` resumes after a known position. Without it the feed starts at
+ * its current position: only changes from now on, for a subscriber that reads
+ * current state itself once connected.
+ */
 export const catalogEventsInputSchema = z
-  .object({ sinceSeq: resourceTimestampSchema })
+  .object({ sinceSeq: resourceTimestampSchema.optional() })
   .strict();
 
 export const catalogContract = {
