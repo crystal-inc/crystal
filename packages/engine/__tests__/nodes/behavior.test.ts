@@ -5,6 +5,7 @@ import {
   MAX_BEHAVIOR_TITLE_LENGTH,
   behaviorCodeByteLength,
   createBehaviorEntry,
+  diagnoseBehaviorEntry,
   isBehaviorCodeWithinCap,
   validateBehaviorEntry,
 } from '../../src/nodes';
@@ -166,5 +167,19 @@ describe('behavior entries', () => {
     expect(isBehaviorCodeWithinCap('a'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1))).toBe(false);
     expect(isBehaviorCodeWithinCap('€'.repeat(5462))).toBe(false);
     expect(isBehaviorCodeWithinCap('€'.repeat(5461))).toBe(true);
+  });
+
+  it.each([
+    [{ ...ok, trigger: 'x' }, 'unknown key "trigger"'],
+    [{ ...ok, id: '' }, 'id must be a non-empty string'],
+    [{ ...ok, kind: 'explode' }, 'kind must be one of'],
+    [{ ...ok, enabled: undefined }, 'enabled must be true or false'],
+    [{ ...ok, title: 't'.repeat(MAX_BEHAVIOR_TITLE_LENGTH + 1) }, `title is ${MAX_BEHAVIOR_TITLE_LENGTH + 1} characters`],
+    [{ ...ok, css: 'a'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1) }, `css is ${MAX_BEHAVIOR_CODE_BYTES + 1} bytes`],
+    [{ ...ok, navigate: { frame: 'f' } }, 'navigate must be'],
+  ])('says why an entry is invalid (%#)', (value, reason) => {
+    const result = diagnoseBehaviorEntry(value);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.reason).toContain(reason);
   });
 });

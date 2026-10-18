@@ -17,6 +17,9 @@ export interface ParseDiagnostic {
   readonly attr?: string;
   /** Which part of the attribute's value the diagnostic is about, e.g. `entry 2 "id"`. */
   readonly detail?: string;
+  /** A lenient repair removed a whole part (`'part'`) or the whole value (`'value'`); see `AttrDiagnostic.loss`. */
+  readonly loss?: 'part' | 'value';
+  readonly partId?: string;
   readonly line: number;
   readonly column: number;
 }
@@ -66,7 +69,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   // closing tag may pop it, and nothing above it may be treated as "still open" at EOF.
   const floor = inFragment ? 1 : 0;
 
-  const report = (code: ParseDiagnostic['code'], message: string, pos: number, extra: { nodeId?: string; attr?: string; detail?: string } = {}): void => {
+  const report = (code: ParseDiagnostic['code'], message: string, pos: number, extra: { nodeId?: string; attr?: string; detail?: string; loss?: 'part' | 'value'; partId?: string } = {}): void => {
     diagnostics.push({ code, message, ...extra, ...lineColumn(text, pos) });
   };
   const str = (tag: TagToken, attr: string): string | undefined => (typeof tag.attrs[attr] === 'string' ? (tag.attrs[attr] as string) : undefined);
@@ -133,7 +136,13 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         if (!(spec.attr in attrs)) continue;
         const repaired = spec.repair!(attrs[spec.attr]!);
         for (const p of repaired.problems) {
-          report('invalid-attr', p.message, tag.start, { nodeId: id, attr: p.attr, ...(p.detail === undefined ? {} : { detail: p.detail }) });
+          report('invalid-attr', p.message, tag.start, {
+            nodeId: id,
+            attr: p.attr,
+            ...(p.detail === undefined ? {} : { detail: p.detail }),
+            ...(p.loss === undefined ? {} : { loss: p.loss }),
+            ...(p.partId === undefined ? {} : { partId: p.partId }),
+          });
         }
         if (repaired.value === undefined) delete attrs[spec.attr];
         else attrs[spec.attr] = repaired.value;

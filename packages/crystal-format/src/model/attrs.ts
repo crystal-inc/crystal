@@ -38,6 +38,13 @@ export interface AttrDiagnostic {
   readonly message: string;
   /** Which part of the value the diagnostic is about (e.g. `entry 2 "id"`), when the attribute has parts. */
   readonly detail?: string;
+  /**
+   * Set when a lenient repair removed a whole part of the value (`'part'`,
+   * e.g. one behavior entry) or the whole value (`'value'`), rather than
+   * adjusting it. `partId` names the removed part when it carried an id.
+   */
+  readonly loss?: 'part' | 'value';
+  readonly partId?: string;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
