@@ -101,6 +101,13 @@ export interface WorkspaceRealtimeProviderProps {
 type ResourceSnapshot = Readonly<{
   hydrated: boolean;
   permissionError: string | null;
+  /**
+   * The authority's current status is not yet a server answer: access is being
+   * read (first open, or a re-check after an access change), and editing is
+   * paused meanwhile. The pause is real; calling it "View only" is not, until
+   * the server says so.
+   */
+  accessPending: boolean;
   failure: { error: Error; retry: (() => void) | null } | null;
 }>;
 type OpenResource = Readonly<{
@@ -317,6 +324,7 @@ async function openResource(
   let snapshot: ResourceSnapshot = {
     hydrated: false,
     permissionError: null,
+    accessPending: !!readAccess && currentAccess === undefined,
     failure: null,
   };
   const listeners = new Set<() => void>();
@@ -382,6 +390,7 @@ async function openResource(
         currentAccess.capabilities.canEdit && !generationReady
           ? 'Connecting to verify this file. Editing will be available when sync is ready.'
           : null,
+      accessPending: false,
     });
   };
   const exposeHydrated = () => {
@@ -432,11 +441,13 @@ async function openResource(
       reason === 'reconnect' &&
       generationReady &&
       authority.getSnapshot().status === 'edit';
-    if (!keepOfflineEdit)
+    if (!keepOfflineEdit) {
       authority.update({
         capabilities: { canView: true, canEdit: false },
         authorizationVersion: authority.getSnapshot().authorizationVersion,
       });
+      if (!snapshot.accessPending) publish({ accessPending: true });
+    }
     try {
       const access = await readAccess();
       if (disposed || retired || epoch !== refreshEpoch) return;
@@ -465,6 +476,7 @@ async function openResource(
         permissionError: keepOfflineEdit
           ? 'Offline changes cannot sync until access is checked.'
           : 'Access could not be checked. Editing is paused.',
+        accessPending: false,
       });
       throw error;
     }
@@ -650,6 +662,7 @@ function ResourceView({
     <WorkspacePermissionStatus
       authority={resource.authority}
       permissionError={snapshot.permissionError}
+      accessPending={snapshot.accessPending}
       documentId={documentId}
     />
   );

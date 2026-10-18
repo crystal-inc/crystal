@@ -20,7 +20,19 @@ const getLocalScene = vi.fn<
   () => { subscribe(listener: () => void): () => void } | null
 >(() => null);
 const sceneReveal = { set: vi.fn() };
+const firstFrameListeners = new Set<() => void>();
+const subscribeFirstFrame = vi.fn((listener: () => void) => {
+  firstFrameListeners.add(listener);
+  return () => {
+    firstFrameListeners.delete(listener);
+  };
+});
+/** What the real engine does on its first Full frame after the graph binds. */
+function paintFirstFrame(): void {
+  for (const listener of [...firstFrameListeners]) listener();
+}
 const forkEngine = {
+  subscribeFirstFrame,
   sceneReveal,
   init: forkInit,
   destroy: vi.fn(),
@@ -184,6 +196,23 @@ describe('useCanvasEngine — one render-core backend', () => {
         kind: 'ready',
       }),
     );
+  });
+
+  it('records the first painted frame only when the engine reports it', async () => {
+    firstFrameListeners.clear();
+    mountWithContainer();
+    await waitFor(() =>
+      expect(useRendererStatusStore.getState().status.kind).toBe('ready'),
+    );
+    // Ready is engine initialization; nothing has been drawn yet.
+    expect(useRendererStatusStore.getState().firstFramePainted).toBe(false);
+    expect(subscribeFirstFrame).toHaveBeenCalledTimes(1);
+
+    act(() => paintFirstFrame());
+
+    expect(useRendererStatusStore.getState().firstFramePainted).toBe(true);
+    // One mount, one record: the listener releases itself.
+    expect(firstFrameListeners.size).toBe(0);
   });
 
   it.each(['wasm', 'native'] as const)(

@@ -87,6 +87,7 @@ interface LiveEngine {
   settleToFullApplied(): Promise<boolean>;
   awaitPresentedScene(signal: AbortSignal): Promise<boolean>;
   subscribePresentationInvalidation(listener: () => void): () => void;
+  subscribeFirstFrame(listener: () => void): () => void;
   destroy(): void;
 }
 
@@ -319,6 +320,23 @@ export function useCanvasEngine(
       glCanvas = null;
     }
 
+    /**
+     * Record the renderer's first painted frame of this mount. Subscribed
+     * before the first frame can run (frames are scheduled on animation
+     * frames, `init` paints nothing), so the signal cannot be missed. On the
+     * native host the engine reports its frame boundary rather than a drained
+     * tile schedule, so there the canvas counts as painted once that first
+     * frame is shipped AND `onReady` reports Rust applied the first scene.
+     */
+    function watchFirstFrame(live: LiveEngine): () => void {
+      const release = live.subscribeFirstFrame(() => {
+        release();
+        if (!canPublish()) return;
+        state.rendererStatus.getState().markFirstFramePainted();
+      });
+      return release;
+    }
+
     /** Mark render-core ready (clears the pending status). */
     function markReady(): void {
       if (!canPublish()) return;
@@ -410,8 +428,13 @@ export function useCanvasEngine(
             engine = renderEngine;
             // Initialization is synchronous; it pushes fonts/background/text-layout
             // source internally (see RenderCoreCanvasEngine.init).
+            const releaseFirstFrame = watchFirstFrame(renderEngine);
             renderEngine.init(container!, provider, presence);
-            ancillaryTeardown = wireAncillary(renderEngine);
+            const releaseAncillary = wireAncillary(renderEngine);
+            ancillaryTeardown = () => {
+              releaseFirstFrame();
+              releaseAncillary();
+            };
             publishResetPort(renderEngine);
             // Register the render-core raster-export channel into the product export
             // seam so runExport's PNG/JPG path reaches a real channel. `null` when
@@ -546,8 +569,13 @@ export function useCanvasEngine(
         engine = renderEngine;
         // Initialization is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).
+        const releaseFirstFrame = watchFirstFrame(renderEngine);
         renderEngine.init(container!, provider, presence);
-        ancillaryTeardown = wireAncillary(renderEngine);
+        const releaseAncillary = wireAncillary(renderEngine);
+        ancillaryTeardown = () => {
+          releaseFirstFrame();
+          releaseAncillary();
+        };
         publishResetPort(renderEngine);
         // Native supplies the same addressed, cancellable export channel as web.
         publishExportChannel(renderEngine);
