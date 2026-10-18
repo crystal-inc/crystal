@@ -64,4 +64,17 @@ describe('focus mode store', () => {
     useFocusModeStore.getState().enter('a');
     expect(useFocusModeStore.getState().device).toBe('full');
   });
+
+  it('exits when another document becomes current', async () => {
+    useFocusModeStore.getState().enter('a');
+    useFocusModeStore.getState().navigate('b');
+    setCurrentDoc(await WorkspaceTesting.open({ workspaceId: 'w2' }));
+    expect(useFocusModeStore.getState()).toMatchObject({ frameId: null, history: [] });
+  });
+
+  it('exits when the document is unpublished', () => {
+    useFocusModeStore.getState().enter('a');
+    setCurrentDoc(null);
+    expect(useFocusModeStore.getState().frameId).toBeNull();
+  });
 });

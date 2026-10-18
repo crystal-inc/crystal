@@ -42,6 +42,7 @@ import {
 import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
+import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import {
   captureCreationProperties,
@@ -688,6 +689,7 @@ export function createStateProvider(
         state.editing.subscribe(notify),
         useCanvasPreferencesStore.subscribe(notify),
         useFocusModeStore.subscribe(notify),
+        useFocusTwinReportStore.subscribe(notify),
         // A page's own background is document state; a change to it (or an
         // undo of one, or a collaborator's) arrives as a page-list change.
         ...(getDocument() ? [getDocument()!.subscribePages(notify)] : []),
