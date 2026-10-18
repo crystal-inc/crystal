@@ -9,3 +9,7 @@ export {
   resourceShapeFromTokenSet,
   resourceTokensFromSet,
 } from './tokenSetResourceShape';
+export {
+  inspectWorkspaceSnapshot,
+  type WorkspaceSnapshotInspectionV1,
+} from './inspectWorkspaceSnapshot';
