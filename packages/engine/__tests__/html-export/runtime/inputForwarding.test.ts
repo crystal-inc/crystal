@@ -271,6 +271,9 @@ describe('installInputForwarding', () => {
 
   it.each([
     ['an input', '<input id="field">'],
+    ['a search input', '<input id="field" type="search">'],
+    ['a number input', '<input id="field" type="number">'],
+    ['a date input', '<input id="field" type="date">'],
     ['a textarea', '<textarea id="field"></textarea>'],
     ['a select', '<select id="field"><option>a</option></select>'],
     [
@@ -313,6 +316,28 @@ describe('installInputForwarding', () => {
       expect(zoom.defaultPrevented).toBe(true);
     },
   );
+
+  it.each([
+    ['checkbox', '<input id="field" type="checkbox">'],
+    ['radio', '<input id="field" type="radio">'],
+    ['range', '<input id="field" type="range">'],
+    ['button', '<input id="field" type="button">'],
+    ['submit', '<input id="field" type="submit">'],
+    ['color', '<input id="field" type="color">'],
+  ])('forwards Escape from a focused %s input', (_label, markup) => {
+    const posted = install();
+    document.body.innerHTML = markup;
+    document.getElementById('field')!.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ input: { code: 'Escape' } });
+  });
 
   it('forwards Shift+digit outside a field, and nothing mid-composition', () => {
     const posted = install();

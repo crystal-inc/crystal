@@ -87,16 +87,45 @@ function deltaModeOf(value: number): 0 | 1 | 2 {
   return value === 1 ? 1 : value === 2 ? 2 : 0;
 }
 
-/** Fields that take typing: inputs, text areas, selects and editable content. */
-const EDITABLE_SELECTOR =
-  'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+/** Form fields that take typing; an `<input>` only for its text-entry types. */
+const FIELD_SELECTOR = 'input,textarea,select';
+
+/**
+ * `<input>` types a keystroke edits. A checkbox, radio, range, colour, file or
+ * button-like input keeps focus after a click but takes no typing, so the
+ * editor keys (Escape among them) still belong to the host there. `type`
+ * reads back lowercased, and an unknown type as `text`.
+ */
+const TEXT_ENTRY_INPUT_TYPES: ReadonlySet<string> = new Set([
+  'text',
+  'search',
+  'email',
+  'url',
+  'tel',
+  'password',
+  'number',
+  'date',
+  'datetime-local',
+  'month',
+  'time',
+  'week',
+]);
+
+const EDITABLE_CONTENT_SELECTOR =
+  '[contenteditable]:not([contenteditable="false"])';
 
 function isEditableTarget(event: Event): boolean {
   const target = (event.composedPath()[0] ??
-    event.target) as Partial<Element> | null;
+    event.target) as Partial<HTMLElement> | null;
+  if (typeof target?.closest !== 'function') return false;
+  const field = target.closest(FIELD_SELECTOR) as HTMLInputElement | null;
+  if (field !== null)
+    return (
+      field.tagName !== 'INPUT' || TEXT_ENTRY_INPUT_TYPES.has(field.type)
+    );
   return (
-    typeof target?.closest === 'function' &&
-    target.closest(EDITABLE_SELECTOR) !== null
+    target.isContentEditable === true ||
+    target.closest(EDITABLE_CONTENT_SELECTOR) !== null
   );
 }
 
