@@ -78,6 +78,20 @@ export type TwinToHostMessage =
    */
   | { type: 'crystal:modifier'; primary: boolean }
   /**
+   * The canvas's pan modifier (Space) went down or up while the twin had
+   * focus, or was dropped because the twin lost focus or was hidden. Never
+   * posted for a Space typed into a field or pressed on a control Space
+   * activates. While it is held the host lets presses through to the canvas.
+   */
+  | { type: 'crystal:pan-hold'; held: boolean }
+  /**
+   * One step of a middle-button drag that began in the twin: how far the
+   * pointer moved, in screen px (`screenX` / `screenY` deltas, so the twin
+   * moving under a still pointer is no movement). The host pans the canvas
+   * by it, as a middle drag on the canvas does. The page never saw the drag.
+   */
+  | { type: 'crystal:pan'; dx: number; dy: number }
+  /**
    * While inspecting: the occurrence under the pointer (the nearest
    * `.crystal-node`, as `crystal:select` would pick it) and every drawn
    * occurrence of the keys the host asked for. Posted at most once per
@@ -225,6 +239,10 @@ export function parseTwinToHostMessage(
       }
       case 'crystal:modifier':
         return { type, primary: flag(message.primary) };
+      case 'crystal:pan-hold':
+        return { type, held: flag(message.held) };
+      case 'crystal:pan':
+        return { type, dx: bounded(message.dx), dy: bounded(message.dy) };
       case 'crystal:inspect-geometry': {
         const rawHover = message.hover;
         const hover = rawHover === null ? null : parseQuad(rawHover);

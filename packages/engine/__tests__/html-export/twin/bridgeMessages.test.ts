@@ -484,3 +484,24 @@ describe('inspect messages', () => {
     expect(parseHostToTwinMessage(data)).toBeNull(),
   );
 });
+
+describe('pan messages', () => {
+  it('parses the pan hold and a pan step, keeping only known fields', () => {
+    expect(
+      parseTwinToHostMessage({ type: 'crystal:pan-hold', held: true, extra: 1 }),
+    ).toEqual({ type: 'crystal:pan-hold', held: true });
+    expect(
+      parseTwinToHostMessage({ type: 'crystal:pan', dx: -4.5, dy: 12 }),
+    ).toEqual({ type: 'crystal:pan', dx: -4.5, dy: 12 });
+  });
+
+  it.each([
+    { type: 'crystal:pan-hold' },
+    { type: 'crystal:pan-hold', held: 'yes' },
+    { type: 'crystal:pan', dx: 1 },
+    { type: 'crystal:pan', dx: Number.NaN, dy: 0 },
+    { type: 'crystal:pan', dx: 0, dy: 2_000_000 },
+  ])('rejects %j', (value) =>
+    expect(parseTwinToHostMessage(value)).toBeNull(),
+  );
+});

@@ -23,6 +23,8 @@ import { openSelectionInFocus } from '@/features/editor/core/operations/interact
 import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
 import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 import { FocusOverlay } from '@/features/focus-mode/ui/FocusOverlay';
+import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts';
+import { PAN_SPEED } from '@repo/renderer/config';
 
 beforeEach(() => {
   useCanvasViewportSizeStore.setState(
@@ -280,6 +282,171 @@ it('a Space-held click on the dimmed canvas does not exit', async () => {
   expect(useFocusModeStore.getState().frameId).toBe('f');
   await user.click(screen.getByLabelText('Dimmed canvas'));
   expect(useFocusModeStore.getState().frameId).toBeNull();
+});
+
+/** A message as the twin iframe posts it. */
+function fromTwin(data: unknown) {
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', { data, source: twin().contentWindow }),
+    );
+  });
+}
+
+function wheelFromTwin(input: Record<string, unknown>) {
+  fromTwin({
+    type: 'crystal:input',
+    input: {
+      kind: 'wheel',
+      deltaX: 0,
+      deltaY: 0,
+      deltaMode: 0,
+      clientX: 100,
+      clientY: 100,
+      ctrlKey: false,
+      metaKey: false,
+      canScrollX: false,
+      canScrollY: false,
+      ...input,
+    },
+  });
+}
+
+describe('the Focus shortcut', () => {
+  function EditorShortcuts() {
+    useToolShortcuts();
+    return null;
+  }
+
+  it('Shift+F opens the selected frame in Focus, and Shift+F again leaves it', async () => {
+    const { user } = await renderWithDoc(
+      <>
+        <EditorShortcuts />
+        <FocusOverlay />
+      </>,
+      {
+        setup: (doc) => {
+          const graph = doc.getPages()[0]!.sceneGraph;
+          attachSceneGraph(graph);
+          graph.addNode({
+            ...createTestNode('frame', {
+              transform: { x: 0, y: 0, width: 800, height: 600 },
+            }),
+            id: 'f',
+            name: 'Landing',
+          });
+          graph.addNode(
+            { ...createTestNode('rect'), id: 'f-child', name: 'Hero' },
+            'f',
+          );
+        },
+      },
+    );
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget('f-child')]),
+    );
+    await user.keyboard('{Shift>}F{/Shift}');
+    expect(useFocusModeStore.getState().frameId).toBe('f');
+    expect(useToolStore.getState().activeTool).not.toBe('frame');
+    expect(twin()).toBeTruthy();
+    await user.keyboard('{Shift>}F{/Shift}');
+    expect(useFocusModeStore.getState().frameId).toBeNull();
+  });
+
+  it('Shift+F typed into an input stays there', async () => {
+    const { user } = await renderFocus();
+    const input = document.body.appendChild(document.createElement('input'));
+    await user.type(input, '{Shift>}F{/Shift}');
+    expect(useFocusModeStore.getState().frameId).toBe('f');
+    input.remove();
+  });
+
+  it('Shift+F forwarded from the twin leaves Focus', async () => {
+    await renderFocus();
+    fromTwin({
+      type: 'crystal:input',
+      input: {
+        kind: 'key',
+        key: 'F',
+        code: 'KeyF',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: true,
+      },
+    });
+    expect(useFocusModeStore.getState().frameId).toBeNull();
+  });
+});
+
+describe('navigating the canvas over the twin', () => {
+  it('a wheel the twin cannot scroll pans the camera; one it scrolled does not', async () => {
+    await renderFocus();
+    wheelFromTwin({ deltaY: 40 });
+    expect(useViewportStore.getState()).toMatchObject({
+      x: 0,
+      y: -40 * PAN_SPEED,
+    });
+    wheelFromTwin({ deltaX: 30 });
+    expect(useViewportStore.getState()).toMatchObject({
+      x: -30 * PAN_SPEED,
+      y: -40 * PAN_SPEED,
+    });
+    wheelFromTwin({ deltaY: 40, canScrollY: true });
+    expect(useViewportStore.getState().y).toBe(-40 * PAN_SPEED);
+  });
+
+  it('a pinch (ctrl-wheel) over the twin zooms the camera', async () => {
+    await renderFocus();
+    wheelFromTwin({ deltaY: -10, ctrlKey: true });
+    expect(useViewportStore.getState().scale).toBeGreaterThan(1);
+  });
+
+  it('Space held in the twin lets presses through to the canvas until released', async () => {
+    const { user } = await renderFocus();
+    expect(twin().style.pointerEvents).toBe('');
+    fromTwin({ type: 'crystal:pan-hold', held: true });
+    expect(twin().style.pointerEvents).toBe('none');
+    const catcher = screen.getByLabelText('Dimmed canvas');
+    expect(catcher.style.cursor).toBe('grab');
+    // The press lands on the catcher and pans from the first pixel, as a
+    // Space-drag on the canvas does, and does not exit.
+    await user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: catcher,
+        coords: { clientX: 10, clientY: 10 },
+      },
+      { coords: { clientX: 12, clientY: 11 } },
+    ]);
+    expect(catcher.style.cursor).toBe('grabbing');
+    expect(useViewportStore.getState()).toMatchObject({ x: 2, y: 1 });
+    await user.pointer({ keys: '[/MouseLeft]' });
+    expect(useFocusModeStore.getState().frameId).toBe('f');
+    fromTwin({ type: 'crystal:pan-hold', held: false });
+    expect(twin().style.pointerEvents).toBe('');
+    expect(catcher.style.cursor).toBe('');
+  });
+
+  it('Space held in the editor window does the same, and blur releases it', async () => {
+    const { user } = await renderFocus();
+    await user.keyboard('[Space>]');
+    expect(twin().style.pointerEvents).toBe('none');
+    await user.keyboard('[/Space]');
+    expect(twin().style.pointerEvents).toBe('');
+    await user.keyboard('[Space>]');
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(twin().style.pointerEvents).toBe('');
+  });
+
+  it('a middle-button drag from the twin pans the camera by its screen delta', async () => {
+    await renderFocus();
+    fromTwin({ type: 'crystal:pan', dx: 15, dy: -6 });
+    fromTwin({ type: 'crystal:pan', dx: 5, dy: 1 });
+    expect(useViewportStore.getState()).toMatchObject({ x: 20, y: -5, scale: 1 });
+  });
 });
 
 it('places the bar in a clamp box over the visible canvas, on all four sides', async () => {

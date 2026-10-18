@@ -402,7 +402,10 @@ imports through the button only.
 (render-core paints the dim from `getFocusFrameId`). It is entered from the
 **Preview** split button in the properties panel — the main button is Focus,
 the arrow lists Focus and, where the host has an embedded browser, **Open in
-browser**, so web shows Focus only — or from the canvas context menu.
+browser**, so web shows Focus only — from the canvas context menu, or with
+**Shift+F** (`FOCUS_SHORTCUT` in the editor's shortcut table; plain `F` is the
+Frame tool). Shift+F inside Focus leaves it, from the editor window or from the
+twin, which forwards it unless a page text field has focus.
 `resolveFocusFrame` decides the frame: the single top-level frame that is, or
 contains, the whole selection (an instance layer anchors through its instance),
 judged by parenting config, so a section, slice or group root offers nothing.
@@ -433,11 +436,19 @@ same page by root). Encoded images (128, by content hash) and font tuples (64,
 re-resolved each session) come from `focusAssetCache`, a per-document cache
 scope.
 
-- **Input.** A click on the dimmed canvas, Esc or the bar's ✕ exits; a drag or
-  a Space-held click pans; the wheel pans or zooms. The twin forwards Escape,
-  the zoom shortcuts and every wheel; `routeTwinWheel` zooms the canvas on a
-  modifier wheel or pinch and otherwise pans only by the axes the page could
-  not scroll itself. Cmd-click (Ctrl-click off Apple platforms) in the twin
+- **Input.** A click on the dimmed canvas, Esc, Shift+F or the bar's ✕ exits;
+  a drag or a Space-held click pans; the wheel pans or zooms. The twin forwards
+  Escape, Shift+F, the zoom shortcuts and every wheel; `routeTwinWheel` zooms
+  the canvas on a modifier wheel or pinch and otherwise pans only by the axes
+  the page could not scroll itself. Panning works over the twin as over the
+  canvas: while Space is held — in the editor window, or in the twin, which
+  reports `crystal:pan-hold` (never for Space typed into a field or pressed on
+  a button) — the twin takes no pointer events, so the press reaches the
+  catcher beneath it, which pans from the first pixel with a grab cursor and
+  keeps keyboard focus where it was; releasing Space makes the page
+  interactive again at once. A middle-button drag that starts in the twin
+  never reaches the page: the twin posts `crystal:pan` steps in screen px and
+  `FocusTwin` pans the camera by them, as a middle drag on the canvas does. Cmd-click (Ctrl-click off Apple platforms) in the twin
   selects the layer under the pointer, exactly as on the canvas: the twin keeps
   the click from the page and posts its occurrence key, and
   `twinOccurrenceTarget` maps it to the node, or to the instance-layer target

@@ -466,6 +466,38 @@ describe('FocusTwin', () => {
     expect(useViewportStore.getState().y).toBe(-40 * PAN_SPEED);
   });
 
+  it('reports the twin pan hold once per change and releases it when the session ends', () => {
+    const onPanHold = vi.fn();
+    twin.dispose();
+    twin = new FocusTwin({
+      doc,
+      page,
+      frameId: 'f',
+      device: 'full',
+      frame,
+      messages,
+      viewport: useViewportStore,
+      toCanvas: (x, y) => ({ x, y }),
+      onNavigate,
+      onBack,
+      onSelect,
+      onExit,
+      onPanHold,
+      schedule: (flush) => {
+        queue.push(flush);
+        return () => {};
+      },
+    });
+    twin.start();
+    send({ type: 'crystal:pan-hold', held: true });
+    send({ type: 'crystal:pan-hold', held: true });
+    expect(onPanHold.mock.calls).toEqual([[true]]);
+    send({ type: 'crystal:pan', dx: 7, dy: -3 });
+    expect(useViewportStore.getState()).toMatchObject({ x: 7, y: -3 });
+    twin.dispose();
+    expect(onPanHold.mock.calls).toEqual([[true], [false]]);
+  });
+
   it('reloads on a device change with that viewport and keeps the same frame', () => {
     twin.start();
     twin.setDevice('iphone-15-pro');
