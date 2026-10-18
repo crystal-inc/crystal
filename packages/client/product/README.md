@@ -189,6 +189,8 @@ canvas-autocomplete   — the canvas ghost: a .crystal window around the selecti
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
+focus-mode            — Focus: a frame's live, behavior-running HTML twin over the
+                        dimmed canvas, with its bar, devices and report
 ```
 
 **Browser capture** — select / insert / copy from the built-in browser
@@ -391,6 +393,79 @@ loads fonts by family from its cache / CDN and the product never calls
 `addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
 supported — the native host has no read-by-path capability, so the Tauri app
 imports through the button only.
+
+## Focus mode
+
+`features/focus-mode` shows one frame as its live HTML twin — the
+`@repo/engine/html-export` document with behavior running — in a sandboxed
+(`allow-scripts`) iframe laid exactly over the frame on a dimmed canvas
+(render-core paints the dim from `getFocusFrameId`). It is entered from the
+**Preview** split button in the properties panel — the main button is Focus,
+the arrow lists Focus and, where the host has an embedded browser, **Open in
+browser**, so web shows Focus only — or from the canvas context menu.
+`resolveFocusFrame` decides the frame: the single top-level frame that is, or
+contains, the whole selection (an instance layer anchors through its instance),
+judged by parenting config, so a section, slice or group root offers nothing.
+
+The `focusMode` store holds `{ frameId, device, history }`. `history` is the
+frames navigated away from in this session: a twin's `crystal.navigate` pushes,
+`crystal.back` pops, and a navigate target that is not a focusable top-level
+frame on the page becomes a diagnostic instead. The device is one of
+`FOCUS_DEVICES` (`full` follows the frame), remembered per workspace in
+`canvasPreferences.focusDevices`; exit keeps it. Focus exits on a document
+switch through `installFocusModeDocumentScope`, installed by
+`useBootstrapWorkspace`, and on page removal or deletion of the focused frame
+through `FocusTwin`.
+
+`FocusTwin` owns one twin session. The iframe is keyed on doc, page, frame and
+device, so entry, a device change and navigate / back REMOUNT it with a fresh
+`serializeTwin`; every other change reaches it as a keyed patch, coalesced to
+one per animation frame. It serializes the EFFECTIVE scene
+(`effectiveExportReader`), so live gesture previews show, and listens to the
+page graph, the page list, LocalScene and the component sources the frame
+renders (`collectReferencedComponentPages`: other pages wholesale, sets on the
+same page by root). Encoded images (128, by content hash) and font tuples (64,
+re-resolved each session) come from `focusAssetCache`, a per-document cache
+scope.
+
+- **Input.** A click on the dimmed canvas, Esc or the bar's ✕ exits; a drag or
+  a Space-held click pans; the wheel pans or zooms. The twin forwards Escape,
+  the zoom shortcuts and every wheel; `routeTwinWheel` zooms the canvas on a
+  modifier wheel or pinch and otherwise pans only by the axes the page could
+  not scroll itself.
+- **Keyboard guard.** While Focus is open a capture listener suspends editor
+  shortcuts. Inputs and open menus keep their keys, the Focus bar keeps its own
+  (they never bubble to editor shortcuts), and Space, canvas zoom and the
+  devtools toggle pass.
+- **Report.** `focusTwinReport` holds the session's status, export warnings,
+  runtime diagnostics (deduplicated, at most 100) and patch failures. The bar
+  shows the warnings (each selects its node) and a failure; diagnostics mark
+  the entry in the Behavior section. The first patch failure reloads the twin once; a second stops
+  patching until the next session. An iframe load nobody asked for — page
+  script navigating it away — restores the last full serialization.
+
+## Behavior
+
+The **Behavior** section (after Appearance) edits a layer's
+`NodeComponents.behavior` entries. A single concrete layer lists its own
+entries, editable, followed by everything its descendants carry, aggregated
+like Selection colors (siblings with the same kind and title collapse to ×n;
+a dangling navigate target or a twin diagnostic marks a warning row; a row
+selects its owners). A multi-selection lists only the aggregate. An instance's
+entries come from its component and are read-only — "Behavior is edited on the
+component." The aggregate re-collects only when a change lands inside the
+selected subtrees or a component source they render.
+
+- Code fields commit on blur and are measured in the engine's own bytes; a
+  draft over the 16 384-byte limit stays on screen, marked, and is never
+  written. Adding stops at 32 entries.
+- Every add, update and remove (`core/operations/behavior/`) commits the whole
+  list as one `Edit behavior` action through a property intent, so the
+  engine's property decision — slice, instance layer, locked node — is the only
+  editability rule.
+- **Open in browser** exports the selection as a standalone document whose
+  extra pages are `collectNavigateClosure` of it, so navigate entries work
+  there too.
 
 ## The three layers, and the rule that keeps them apart
 
