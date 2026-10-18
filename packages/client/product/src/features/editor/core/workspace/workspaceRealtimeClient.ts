@@ -47,6 +47,7 @@ import {
   releaseAgentOrigins,
 } from './agentOrigins';
 import { rememberPreApplySelection } from './useUndo';
+import { MAX_DOCUMENT_BYTES_CEILING } from './documentSync/documentByteCeiling';
 import type {
   AppliedWorkspaceAuthorityV1,
   WorkspaceConnectivityV1,
@@ -55,8 +56,8 @@ import type {
 
 const SHA_256 = /^sha256:[0-9a-f]{64}$/;
 // Canonical server commits include embedded resources, and bootstrap frames can
-// carry the complete snapshot. Match the server snapshot store's 128 MiB budget.
-const MAX_DOCUMENT_FRAME_BYTES = 128 * 1024 * 1024;
+// carry the complete snapshot.
+const MAX_DOCUMENT_FRAME_BYTES = MAX_DOCUMENT_BYTES_CEILING;
 const MAX_STATE_VECTOR_BYTES = 2_000_000;
 const MAX_WEBSOCKET_UPDATE_CHARACTERS = 2_000_000;
 const MAX_INLINE_HEAD_UPDATE_BYTES = 1_000_000;

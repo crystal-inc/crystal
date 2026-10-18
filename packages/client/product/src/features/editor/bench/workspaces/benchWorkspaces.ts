@@ -6,12 +6,14 @@ import type { ModernBenchSceneId } from '../modern/catalog';
  * "Performance" project. The local development server stores one document per
  * scene and account; the editor opens them like any other workspace.
  *
- * `modern-100k` is not here: its document is larger than the server's
- * document limit, so it stays a local-only scene behind the bench route.
+ * `modern-100k` is about 136 MiB, over the production document limit
+ * (128 MiB); the development stack raises that limit for it (`DOCUMENT_MAX_MIB`
+ * in `scripts/dev-stack.ts`).
  */
 export const BENCH_WORKSPACE_SCENES = [
   { sceneId: 'modern-1k', name: 'Modern · 1k' },
   { sceneId: 'modern-10k', name: 'Modern · 10k' },
+  { sceneId: 'modern-100k', name: 'Modern · 100k' },
   { sceneId: 'effects-2k', name: 'Effects · 2k' },
   { sceneId: 'effects-layered-1k', name: 'Layer blur · 1k' },
   { sceneId: 'effects-backdrop-500', name: 'Backdrop blur · 500' },

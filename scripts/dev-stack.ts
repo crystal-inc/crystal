@@ -236,6 +236,9 @@ export function serverEnv(
     INVITATION_DELIVERY_KEY: LOCAL_INVITATION_DELIVERY_KEY,
     // Each local account gets the bench scenes as a Performance project.
     LOCAL_BENCH_WORKSPACES_DIR: BENCH_WORKSPACES_DIR,
+    // The largest bench scene (modern-100k, ~136 MiB) is over the production
+    // document limit of 128 MiB; a development server stores it anyway.
+    DOCUMENT_MAX_MIB: '256',
   };
   if (mode === 'native') {
     values.AUTH_NATIVE_ORIGINS = 'tauri://localhost';
