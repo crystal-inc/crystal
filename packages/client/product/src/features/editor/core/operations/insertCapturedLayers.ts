@@ -57,7 +57,7 @@ export async function insertCapturedLayers(
     doc.stageBinaryResourcesForAtomic({
       fonts: ir.fonts ?? [],
       images: [...ir.assets]
-        .filter(([id]) => doc.getImage(id) === null)
+        .filter(([id]) => !doc.hasImage(id))
         .map(([id, bytes]) => ({ id, bytes })),
     });
     insertNodeForest(scene, nodes);
