@@ -24,6 +24,7 @@ export {
   TWIN_MESSAGE_LIMITS,
   type HostToTwinMessage,
   type TwinKeyInput,
+  type TwinOccurrenceQuad,
   type TwinToHostMessage,
   type TwinWheelInput,
 } from './twin/bridgeMessages';

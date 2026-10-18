@@ -1494,8 +1494,9 @@ through the total parsers `parseTwinToHostMessage` / `parseHostToTwinMessage`,
 which never throw and return a fresh object of known fields or `null`.
 Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
 `crystal:back`, `crystal:diagnostic { entryId, nodeId, message }`,
-`crystal:patch-failed { message }`, `crystal:select { key, nodeId }` and
-`crystal:input` — a forwarded key (Escape and the editor's zoom shortcuts) or
+`crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
+`crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`
+and `crystal:input` — a forwarded key (Escape and the editor's zoom shortcuts) or
 wheel. A wheel carries a delta on its DOMINANT axis only, the other always 0,
 plus `canScrollX/Y` for the page's capacity on both axes, so the host never
 pans sideways while the page scrolls; the twin keeps a wheel it can scroll and
@@ -1505,8 +1506,31 @@ elsewhere) is the canvas's deep select: every pointer, mouse and click event of
 it is stopped in the capture phase on the page window, so neither behavior code
 nor a link sees it, and its primary-button press posts `crystal:select` with
 the nearest `.crystal-node`'s `data-crystal-key` and `data-crystal-id`. A
-plain click goes to the page as before. Host → twin: `crystal:patch` and `crystal:viewport`. Strings
-are capped (`TWIN_MESSAGE_LIMITS`, `MAX_TWIN_PATCH_CHARS`), viewport sides to
+plain click goes to the page as before. Host → twin: `crystal:patch`,
+`crystal:viewport` and `crystal:inspect { on, keys }`.
+
+**Inspect mode** (`runtime/twinInspect.ts`, twin host adapter only — never in a
+standalone export). The twin posts `crystal:modifier` whenever its view of that
+same select modifier changes: a key pressed or released with focus in the twin,
+a pointer move carrying it, or the twin losing focus or being hidden
+(released). While the host says `crystal:inspect { on: true, keys }`, the twin
+shows the default arrow cursor everywhere and, at most once per animation
+frame, measures the nearest `.crystal-node` under the pointer and every
+occurrence whose `data-crystal-key` is in `keys`, posting
+`crystal:inspect-geometry` only when that changed — so scrolling, a resize, a
+patch or an animation are followed without a listener for each. Each entry is
+an occurrence's key, node id and `quad`: its border box's four corners in twin
+CSS px with every transform on it and its ancestors applied. `getBoxQuads` is
+Firefox-only, so the quad is built from the bounding rect: the linear part of a
+chain of 2D transforms is the product of each element's own (origins, offsets
+and scrolling only translate), which carries the untransformed `offsetWidth ×
+offsetHeight` box, and the bounding rect fixes the translation — exact in every
+engine for 2D transforms (a 3D transform contributes its 2D part; the separate
+`rotate` / `scale` properties are not read). Off, the twin measures nothing and
+the page is untouched; the page's own hover styling is never suppressed.
+
+Strings are capped (`TWIN_MESSAGE_LIMITS`, `MAX_TWIN_PATCH_CHARS`), inspect
+keys and quads to `TWIN_MESSAGE_LIMITS.inspect` (256), viewport sides to
 `MAX_TWIN_VIEWPORT`. The twin adapter never navigates itself away: a link click
 is kept unless it is an in-page `#` anchor.
 

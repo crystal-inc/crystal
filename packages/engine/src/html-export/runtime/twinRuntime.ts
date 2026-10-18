@@ -58,7 +58,8 @@ function styleElement(doc: Document, attribute: string): HTMLStyleElement {
  * unchanged occurrences keep their identity and page-script state, and only
  * the entries whose code, node, enabled flag or params changed are cleaned up and run
  * again. Listens for `crystal:patch` / `crystal:viewport` from the parent
- * window only; everything else is ignored.
+ * window only; everything else is ignored (`crystal:inspect` is the host
+ * adapter's).
  */
 export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
   const { window: win, document: doc, main, responsive, behavior, host } = env;
@@ -232,7 +233,9 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
     const message = parseHostToTwinMessage(event.data);
     if (!message) return;
     if (message.type === 'crystal:patch') runtime.applyPatch(message.patch);
-    else runtime.setViewport(message.width, message.height);
+    else if (message.type === 'crystal:viewport')
+      runtime.setViewport(message.width, message.height);
+    // `crystal:inspect` belongs to the twin host adapter's inspect mode.
   }
   win.addEventListener('message', onMessage);
   return runtime;

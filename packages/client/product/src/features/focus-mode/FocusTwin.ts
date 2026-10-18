@@ -4,6 +4,7 @@ import type { ViewportState } from '@repo/engine/geometry';
 import {
   nodeSceneTarget,
   resolveInstanceTreeResult,
+  sceneTargetKey,
   type ComponentIndexReader,
   type LocalScene,
   type LocalSceneChange,
@@ -13,12 +14,15 @@ import {
 import {
   parseTwinToHostMessage,
   serializeTwin,
+  TWIN_MESSAGE_LIMITS,
   type HostToTwinMessage,
+  type TwinOccurrenceQuad,
   type TwinPatch,
   type TwinSerializationResult,
   type TwinToHostMessage,
 } from '@repo/engine/html-export';
-import { canonicalJsonStringify } from '@repo/shared';
+import { nodeUsesComponentAccent } from '@repo/renderer';
+import { canonicalJsonStringify, normalizeCanvasModifiers } from '@repo/shared';
 import { effectiveExportReader } from '@/features/editor/core/operations/effectiveExportReader';
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
 import {
@@ -77,8 +81,44 @@ export interface FocusTwinOptions {
    */
   readonly onSelect: (target: SceneTarget) => void;
   readonly onExit: () => void;
+  /**
+   * The editor's selection, read for inspect mode: the twin measures every
+   * occurrence of it while the select modifier is held. Absent: inspect mode
+   * outlines the hover only.
+   */
+  readonly selection?: {
+    read(): Iterable<SceneTarget>;
+    subscribe(listener: () => void): () => void;
+  };
+  /**
+   * Inspect mode's outlines, in twin CSS px, on every change; `null` once the
+   * select modifier is released (or the session ends) and nothing is drawn.
+   */
+  readonly onInspect?: (view: FocusInspectView | null) => void;
+  /** Read for the select modifier (Cmd on Apple platforms, Ctrl elsewhere). */
+  readonly userAgent?: string;
   /** Default requestAnimationFrame / cancelAnimationFrame. */
   readonly schedule?: (flush: () => void) => () => void;
+}
+
+/** One occurrence outline of inspect mode: its corners in twin CSS px. */
+export interface FocusInspectOutline {
+  readonly key: string;
+  /** Top-left, top-right, bottom-right, bottom-left. */
+  readonly quad: readonly [
+    { x: number; y: number },
+    { x: number; y: number },
+    { x: number; y: number },
+    { x: number; y: number },
+  ];
+  /** Component-family layer: outlined in the component accent, as on the canvas. */
+  readonly componentAccent: boolean;
+}
+
+/** What inspect mode draws over the twin: the hovered and the selected occurrences. */
+export interface FocusInspectView {
+  readonly hover: FocusInspectOutline | null;
+  readonly selection: readonly FocusInspectOutline[];
 }
 
 interface Size {
@@ -170,6 +210,64 @@ export function twinOccurrenceTarget(
 }
 
 /**
+ * The occurrence keys a selection target can have in the twin — the inverse
+ * of `twinOccurrenceTarget`. A node is keyed by its own id, or as occurrence
+ * 0 of itself when it is an instance the export resolved, so both are
+ * returned and only the one present in the twin answers. An instance-layer
+ * target is the resolved layer it names, keyed `[instanceId, occurrenceKey]`.
+ */
+export function twinOccurrenceKeys(
+  target: SceneTarget,
+  scene: {
+    readonly pageId: string;
+    readonly graph: SceneGraphLike;
+    readonly components: ComponentIndexReader;
+  },
+): string[] {
+  if (target.kind === 'node')
+    return [target.nodeId, JSON.stringify([target.nodeId, 0])];
+  const result = resolveInstanceTreeResult({
+    pageId: scene.pageId,
+    graph: scene.graph,
+    components: scene.components,
+    instanceId: target.instanceId,
+  });
+  if (result.status !== 'resolved') return [];
+  const wanted = sceneTargetKey(target);
+  const layer = result.tree.layers.find(
+    (candidate) => sceneTargetKey(candidate.target) === wanted,
+  );
+  return layer
+    ? [JSON.stringify([target.instanceId, layer.occurrenceKey])]
+    : [];
+}
+
+/**
+ * Whether the canvas outlines this target in the component accent: a layer
+ * rendered by an instance always is, a node when it or an ancestor is a
+ * component, a variant or an instance (`nodeUsesComponentAccent`).
+ */
+export function twinTargetUsesComponentAccent(
+  target: SceneTarget,
+  graph: SceneGraphLike,
+): boolean {
+  if (target.kind === 'instance-layer') return true;
+  const node = graph.getNode(target.nodeId);
+  return node !== undefined && nodeUsesComponentAccent(graph, node);
+}
+
+function quadPoints(
+  quad: TwinOccurrenceQuad['quad'],
+): FocusInspectOutline['quad'] {
+  return [
+    { x: quad[0], y: quad[1] },
+    { x: quad[2], y: quad[3] },
+    { x: quad[4], y: quad[5] },
+    { x: quad[6], y: quad[7] },
+  ];
+}
+
+/**
  * Owns the Focus twin: one sandboxed iframe showing a frame's exported,
  * behavior-carrying document, kept live from the document.
  *
@@ -231,6 +329,12 @@ export class FocusTwin {
   private sessionUnsubs: (() => void)[] = [];
   private localSceneUnsub: (() => void) | null = null;
   private boundLocalScene: LocalScene | null = null;
+  /** The select modifier as the host window and as the twin last saw it. */
+  private hostPrimary = false;
+  private twinPrimary = false;
+  /** The `crystal:inspect` last posted to the twin, serialized; '' when none. */
+  private postedInspect = '';
+  private inspecting = false;
 
   constructor(options: FocusTwinOptions) {
     this.options = options;
@@ -290,6 +394,18 @@ export class FocusTwin {
     this.sessionUnsubs.push(() =>
       messages.removeEventListener('message', this.handleMessage),
     );
+    messages.addEventListener('keydown', this.handleHostKey);
+    messages.addEventListener('keyup', this.handleHostKey);
+    messages.addEventListener('blur', this.handleHostBlur);
+    this.sessionUnsubs.push(() => {
+      messages.removeEventListener('keydown', this.handleHostKey);
+      messages.removeEventListener('keyup', this.handleHostKey);
+      messages.removeEventListener('blur', this.handleHostBlur);
+    });
+    if (this.options.selection)
+      this.sessionUnsubs.push(
+        this.options.selection.subscribe(this.syncInspect),
+      );
     // Started on a frame that is already gone (a page switch, a stale entry):
     // the next flush finds it missing and exits, as it would after a deletion.
     if (
@@ -572,6 +688,16 @@ export class FocusTwin {
       case 'crystal:ready':
         this.ready = true;
         this.deliver();
+        // A freshly loaded twin knows nothing of inspect mode: tell it again.
+        this.postedInspect = '';
+        this.syncInspect();
+        return;
+      case 'crystal:modifier':
+        this.twinPrimary = message.primary;
+        this.syncInspect();
+        return;
+      case 'crystal:inspect-geometry':
+        if (this.inspecting) options.onInspect?.(this.inspectView(message));
         return;
       case 'crystal:navigate': {
         const target = message.frameId;
@@ -636,6 +762,89 @@ export class FocusTwin {
     }
   }
 
+  // --- Inspect mode --------------------------------------------------------
+
+  private readonly handleHostKey = (event: Event): void => {
+    if (!this.running) return;
+    this.hostPrimary = normalizeCanvasModifiers(
+      event as KeyboardEvent,
+      this.options.userAgent,
+    ).primary;
+    this.syncInspect();
+  };
+
+  private readonly handleHostBlur = (): void => {
+    if (!this.running) return;
+    this.hostPrimary = false;
+    this.syncInspect();
+  };
+
+  /** The selection's occurrence keys, deduplicated and capped for the bridge. */
+  private selectionKeys(): string[] {
+    const { selection, page, doc } = this.options;
+    if (!selection) return [];
+    const scene = {
+      pageId: page.id,
+      graph: page.sceneGraph,
+      components: doc.componentIndex,
+    };
+    const keys = new Set<string>();
+    for (const target of selection.read())
+      for (const key of twinOccurrenceKeys(target, scene))
+        if (key.length <= TWIN_MESSAGE_LIMITS.occurrence) keys.add(key);
+    return [...keys].slice(0, TWIN_MESSAGE_LIMITS.inspect);
+  }
+
+  /**
+   * Inspect mode is on while either window holds the select modifier. Posts
+   * `crystal:inspect` whenever that or the selection's keys change (once the
+   * twin is ready), and clears the outlines the moment it turns off.
+   */
+  private readonly syncInspect = (): void => {
+    if (!this.running) return;
+    const on = this.hostPrimary || this.twinPrimary;
+    if (!on && this.inspecting) this.options.onInspect?.(null);
+    this.inspecting = on;
+    if (!this.ready) return;
+    const message: HostToTwinMessage = {
+      type: 'crystal:inspect',
+      on,
+      keys: on ? this.selectionKeys() : [],
+    };
+    const serialized = JSON.stringify(message);
+    // Never tell a twin that never heard "on" that inspect is off.
+    if (serialized === this.postedInspect) return;
+    if (!on && this.postedInspect === '') return;
+    this.postedInspect = serialized;
+    this.options.frame.post(message);
+  };
+
+  private inspectView(
+    message: Extract<TwinToHostMessage, { type: 'crystal:inspect-geometry' }>,
+  ): FocusInspectView {
+    const { page, doc } = this.options;
+    const scene = {
+      pageId: page.id,
+      graph: page.sceneGraph,
+      components: doc.componentIndex,
+    };
+    const outline = (quad: TwinOccurrenceQuad): FocusInspectOutline | null => {
+      const target = twinOccurrenceTarget(quad.key, quad.nodeId, scene);
+      if (!target) return null;
+      return {
+        key: quad.key,
+        quad: quadPoints(quad.quad),
+        componentAccent: twinTargetUsesComponentAccent(target, page.sceneGraph),
+      };
+    };
+    return {
+      hover: message.hover ? outline(message.hover) : null,
+      selection: message.selection
+        .map(outline)
+        .filter((item): item is FocusInspectOutline => item !== null),
+    };
+  }
+
   // --- Teardown ------------------------------------------------------------
 
   private disposePageSubscriptions(): void {
@@ -648,6 +857,11 @@ export class FocusTwin {
 
   /** Unsubscribe everything; idempotent. */
   private teardown(): void {
+    if (this.inspecting) this.options.onInspect?.(null);
+    this.inspecting = false;
+    this.hostPrimary = false;
+    this.twinPrimary = false;
+    this.postedInspect = '';
     this.running = false;
     this.ready = false;
     this.dirty = false;

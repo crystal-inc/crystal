@@ -1,7 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
-import { componentLayerId, LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  LocalScene,
+  type SceneGraph,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { createNode, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
@@ -603,5 +608,158 @@ describe('FocusTwin', () => {
     expect(onBack).not.toHaveBeenCalled();
     expect(loadListeners.size).toBe(0);
     twin.dispose(); // idempotent
+  });
+
+  describe('inspect mode (select modifier held)', () => {
+    const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+    let selected: SceneTarget[];
+    let selectionListeners: Set<() => void>;
+    let onInspect: ReturnType<typeof vi.fn>;
+    let inspector: FocusTwin;
+
+    const inspectPosts = () =>
+      frame.post.mock.calls
+        .map(([message]) => message)
+        .filter((message) => message.type === 'crystal:inspect');
+    // Node has no KeyboardEvent: an Event carrying the fields the owner reads.
+    const key = (type: 'keydown' | 'keyup', init: KeyboardEventInit) =>
+      messages.dispatchEvent(
+        Object.assign(new Event(type), {
+          key: init.key,
+          metaKey: init.metaKey ?? false,
+          ctrlKey: init.ctrlKey ?? false,
+          altKey: false,
+          shiftKey: false,
+        }),
+      );
+    const quad = (key: string, nodeId: string, x = 0) => ({
+      key,
+      nodeId,
+      quad: [x, 0, x + 10, 0, x + 10, 5, x, 5],
+    });
+
+    beforeEach(() => {
+      twin.dispose();
+      selected = [];
+      selectionListeners = new Set();
+      onInspect = vi.fn();
+      inspector = new FocusTwin({
+        doc,
+        page,
+        frameId: 'f',
+        device: 'full',
+        frame,
+        messages,
+        viewport: useViewportStore,
+        toCanvas: (x, y) => ({ x, y }),
+        onNavigate,
+        onBack,
+        onSelect,
+        onExit,
+        userAgent: MAC,
+        onInspect,
+        selection: {
+          read: () => selected,
+          subscribe: (listener) => {
+            selectionListeners.add(listener);
+            return () => selectionListeners.delete(listener);
+          },
+        },
+        schedule: (flush) => {
+          queue.push(flush);
+          return () => undefined;
+        },
+      });
+      inspector.start();
+      send({ type: 'crystal:ready' });
+    });
+
+    afterEach(() => inspector.dispose());
+
+    it('turns on with Cmd held in the editor window and off on release or blur', () => {
+      key('keydown', { key: 'Meta', metaKey: true });
+      key('keyup', { key: 'Meta' });
+      key('keydown', { key: 'Meta', metaKey: true });
+      messages.dispatchEvent(new Event('blur'));
+      expect(inspectPosts()).toEqual([
+        { type: 'crystal:inspect', on: true, keys: [] },
+        { type: 'crystal:inspect', on: false, keys: [] },
+        { type: 'crystal:inspect', on: true, keys: [] },
+        { type: 'crystal:inspect', on: false, keys: [] },
+      ]);
+    });
+
+    it('follows the modifier the twin reports, and Ctrl is not it on a Mac', () => {
+      key('keydown', { key: 'Control', ctrlKey: true });
+      expect(inspectPosts()).toEqual([]);
+      send({ type: 'crystal:modifier', primary: true });
+      send({ type: 'crystal:modifier', primary: false });
+      expect(inspectPosts()).toEqual([
+        { type: 'crystal:inspect', on: true, keys: [] },
+        { type: 'crystal:inspect', on: false, keys: [] },
+      ]);
+    });
+
+    it('asks the twin for the selection occurrences, again whenever the selection changes', () => {
+      selected = [{ kind: 'node', nodeId: 'a' }];
+      send({ type: 'crystal:modifier', primary: true });
+      selected = [{ kind: 'node', nodeId: 'b' }];
+      for (const listener of selectionListeners) listener();
+      expect(inspectPosts()).toEqual([
+        { type: 'crystal:inspect', on: true, keys: ['a', '["a",0]'] },
+        { type: 'crystal:inspect', on: true, keys: ['b', '["b",0]'] },
+      ]);
+    });
+
+    it('hands the geometry on as outlines with their accent, and clears them on release', async () => {
+      await doc.atomic('seed', () => {
+        graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
+        graph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
+      });
+      send({ type: 'crystal:modifier', primary: true });
+      send({
+        type: 'crystal:inspect-geometry',
+        hover: quad('a', 'a'),
+        selection: [quad('sv', 'sv', 20), quad('gone', 'gone')],
+      });
+      expect(onInspect).toHaveBeenLastCalledWith({
+        hover: {
+          key: 'a',
+          quad: [
+            { x: 0, y: 0 },
+            { x: 10, y: 0 },
+            { x: 10, y: 5 },
+            { x: 0, y: 5 },
+          ],
+          componentAccent: false,
+        },
+        selection: [
+          {
+            key: 'sv',
+            quad: [
+              { x: 20, y: 0 },
+              { x: 30, y: 0 },
+              { x: 30, y: 5 },
+              { x: 20, y: 5 },
+            ],
+            componentAccent: true,
+          },
+        ],
+      });
+      send({ type: 'crystal:modifier', primary: false });
+      expect(onInspect).toHaveBeenLastCalledWith(null);
+      // Geometry arriving after release draws nothing.
+      onInspect.mockClear();
+      send({ type: 'crystal:inspect-geometry', hover: quad('a', 'a'), selection: [] });
+      expect(onInspect).not.toHaveBeenCalled();
+    });
+
+    it('re-sends inspect mode to a reloaded twin, and clears the outlines when the session ends', () => {
+      send({ type: 'crystal:modifier', primary: true });
+      send({ type: 'crystal:ready' });
+      expect(inspectPosts()).toHaveLength(2);
+      inspector.dispose();
+      expect(onInspect).toHaveBeenLastCalledWith(null);
+    });
   });
 });

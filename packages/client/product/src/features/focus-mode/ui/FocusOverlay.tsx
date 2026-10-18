@@ -1,9 +1,13 @@
-import { useCallback, useRef, type ReactNode } from 'react';
+import { useCallback, useId, useRef, type ReactNode } from 'react';
 import { hasMod } from '@repo/shared';
 import { useWindowEvent } from '@repo/shared/react';
 import type { ViewportState } from '@repo/engine/geometry';
+import { COMPONENT_SELECTION_COLOR } from '@repo/renderer/config';
 import { useFocusMode } from '../core/hooks/useFocusMode';
-import { useFocusOverlay } from '../core/hooks/useFocusOverlay';
+import {
+  useFocusOverlay,
+  type FocusInspectShape,
+} from '../core/hooks/useFocusOverlay';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import {
@@ -17,7 +21,21 @@ const DRAG_THRESHOLD_PX = 4;
 
 const Z_CATCHER = 49;
 const Z_TWIN = 50;
+/** Same layer as the twin, painted after it, so it sits above and below the bar. */
+const Z_INSPECT = 50;
 const Z_BAR = 51;
+
+/**
+ * The canvas chrome's own strokes: hover 1.5 CSS px, selection a 1 px
+ * hairline (render-core `HOVER_STROKE_PX` / `HAIRLINE_PX`), in the theme's
+ * `--selection` colour the state provider hands the chrome, or the component
+ * accent (`COMPONENT_SELECTION_COLOR`, wire `0xRRGGBBAA`) for component-family
+ * layers.
+ */
+const HOVER_STROKE_PX = 1.5;
+const SELECTION_STROKE_PX = 1;
+const ORDINARY_STROKE = 'var(--selection)';
+const COMPONENT_STROKE = `#${(COMPONENT_SELECTION_COLOR >>> 8).toString(16).padStart(6, '0')}`;
 
 function Root({ frameId, children }: { frameId: string; children: ReactNode }) {
   const model = useFocusOverlay(frameId);
@@ -174,6 +192,81 @@ function Twin() {
   );
 }
 
+function pointsAttr(points: readonly { x: number; y: number }[]): string {
+  return points.map((point) => `${point.x},${point.y}`).join(' ');
+}
+
+function InspectOutline({
+  shape,
+  width,
+  label,
+}: {
+  shape: FocusInspectShape;
+  width: number;
+  label: string;
+}) {
+  return (
+    <polygon
+      aria-label={label}
+      points={pointsAttr(shape.points)}
+      fill='none'
+      stroke={shape.componentAccent ? COMPONENT_STROKE : ORDINARY_STROKE}
+      strokeWidth={width}
+      strokeLinejoin='miter'
+    />
+  );
+}
+
+/**
+ * Inspect mode: while the select modifier is held, the canvas's hover and
+ * selection outlines drawn over the twin from the twin's own geometry,
+ * clipped to the twin. Never takes the pointer.
+ */
+function Inspect() {
+  const { state } = useFocusOverlayContext();
+  const clipId = useId();
+  const { inspect } = state;
+  if (!inspect) return null;
+  return (
+    <svg
+      role='img'
+      aria-label='Inspect outlines'
+      style={{
+        position: state.positioning,
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        overflow: 'visible',
+        pointerEvents: 'none',
+        zIndex: Z_INSPECT,
+      }}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <polygon points={pointsAttr(inspect.clip)} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        {inspect.hover ? (
+          <InspectOutline
+            shape={inspect.hover}
+            width={HOVER_STROKE_PX}
+            label='Hover outline'
+          />
+        ) : null}
+        {inspect.selection.map((shape, index) => (
+          <InspectOutline
+            key={`${shape.key}|${index}`}
+            shape={shape}
+            width={SELECTION_STROKE_PX}
+            label='Selection outline'
+          />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
 /**
  * Places the bar above the twin's top-left, kept inside the visible canvas on
  * all four sides without measuring it: inside the clamp box, a shrinkable
@@ -247,6 +340,7 @@ export function FocusOverlay() {
     <FocusOverlay.Root frameId={frameId}>
       <FocusOverlay.Catcher />
       <FocusOverlay.Twin />
+      <FocusOverlay.Inspect />
       <FocusOverlay.Bar>
         <FocusBar.Root>
           <FocusBar.Title />
@@ -262,4 +356,5 @@ export function FocusOverlay() {
 FocusOverlay.Root = Root;
 FocusOverlay.Catcher = Catcher;
 FocusOverlay.Twin = Twin;
+FocusOverlay.Inspect = Inspect;
 FocusOverlay.Bar = Bar;

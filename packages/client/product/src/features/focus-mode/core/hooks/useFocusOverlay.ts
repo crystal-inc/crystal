@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useStore } from 'zustand';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -23,7 +23,11 @@ import { useWorkspacePresence } from '@/features/editor/core/workspace/collabora
 import { effectiveExportReader } from '@/features/editor/core/operations/effectiveExportReader';
 import { zoomToNodes } from '@/features/editor/core/operations/viewport/zoomToNodes';
 import type { CanvasViewStatePorts } from '@/features/editor/core/engine/canvasStateBinding';
-import { FocusTwin } from '../../FocusTwin';
+import {
+  FocusTwin,
+  type FocusInspectOutline,
+  type FocusInspectView,
+} from '../../FocusTwin';
 import { focusDevice, type FocusDeviceId } from '../focusDevices';
 import {
   focusOverlayRect,
@@ -62,6 +66,24 @@ export interface FocusWheelInput {
   readonly clientY: number;
 }
 
+/** One inspect outline mapped into the overlay's containing block. */
+export interface FocusInspectShape {
+  readonly key: string;
+  readonly points: readonly Point[];
+  readonly componentAccent: boolean;
+}
+
+/**
+ * What inspect mode draws while the select modifier is held, in the same
+ * containing block as the twin: the hovered and selected occurrences, and
+ * the twin's own four corners the outlines are clipped to.
+ */
+export interface FocusInspectOverlay {
+  readonly hover: FocusInspectShape | null;
+  readonly selection: readonly FocusInspectShape[];
+  readonly clip: readonly Point[];
+}
+
 export interface FocusOverlayModel {
   readonly state: {
     readonly frameId: string;
@@ -78,6 +100,8 @@ export interface FocusOverlayModel {
     readonly positioning: 'absolute' | 'fixed';
     readonly device: FocusDeviceId;
     readonly report: FocusTwinReport;
+    /** Inspect mode's outlines; `null` while the select modifier is up. */
+    readonly inspect: FocusInspectOverlay | null;
   };
   readonly actions: {
     exit(): void;
@@ -172,6 +196,35 @@ function computeRect(
   });
 }
 
+/** Twin CSS px → the containing block, through the canvas-local mapping. */
+function toOverlay(rect: FocusOverlayRect, origin: Point, point: Point): Point {
+  const canvas = twinPointToCanvas(rect, origin, point.x, point.y);
+  return { x: canvas.x - origin.x, y: canvas.y - origin.y };
+}
+
+/** Inspect mode's twin-space outlines placed over the twin as it sits now. */
+export function inspectOverlay(
+  view: FocusInspectView,
+  rect: FocusOverlayRect,
+  origin: Point,
+): FocusInspectOverlay {
+  const shape = (outline: FocusInspectOutline): FocusInspectShape => ({
+    key: outline.key,
+    points: outline.quad.map((point) => toOverlay(rect, origin, point)),
+    componentAccent: outline.componentAccent,
+  });
+  return {
+    hover: view.hover ? shape(view.hover) : null,
+    selection: view.selection.map(shape),
+    clip: [
+      { x: 0, y: 0 },
+      { x: rect.width, y: 0 },
+      { x: rect.width, y: rect.height },
+      { x: 0, y: rect.height },
+    ].map((point) => toOverlay(rect, origin, point)),
+  };
+}
+
 function liveRect(
   doc: WorkspaceDoc,
   ports: CanvasViewStatePorts,
@@ -222,6 +275,9 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
   const canvasWidth = useStore(ports.viewportSize, (state) => state.width);
   const canvasHeight = useStore(ports.viewportSize, (state) => state.height);
   useFocusKeyboardGuard(true, exit);
+  const [inspectView, setInspectView] = useState<FocusInspectView | null>(
+    null,
+  );
 
   const origin = containingOrigin(hasSession, originX, originY);
   const rect = graph
@@ -279,6 +335,11 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
           focusOn(target);
         },
         onSelect: (target) => setSelection([target]),
+        selection: {
+          read: () => ports.selection.getState().selection.targets.values(),
+          subscribe: (listener) => ports.selection.subscribe(listener),
+        },
+        onInspect: setInspectView,
         onBack: () => {
           const store = useFocusModeStore.getState();
           if (store.history.length === 0) return;
@@ -330,6 +391,8 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
       positioning: hasSession ? 'absolute' : 'fixed',
       device,
       report,
+      inspect:
+        inspectView && rect ? inspectOverlay(inspectView, rect, origin) : null,
     },
     actions,
     meta: {

@@ -4,6 +4,7 @@ export {
   type ContainerLabelPresentation,
   type ContainerLabelSource,
 } from './rendering/helpers/containerLabelPresentation';
+export { nodeUsesComponentAccent } from './rendering/helpers/componentAccent';
 // Types
 export type {
   CanvasStateProvider,

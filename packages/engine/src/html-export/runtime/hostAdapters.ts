@@ -5,6 +5,7 @@ import {
   type TwinToHostMessage,
 } from '../twin/bridgeMessages';
 import { installInputForwarding } from './inputForwarding';
+import { installTwinInspect } from './twinInspect';
 import { errorMessage, type BehaviorHostAdapter } from './types';
 
 /** Everything that follows a URL when activated: HTML and SVG links, image-map areas. */
@@ -28,7 +29,9 @@ function clip(text: string, max: number): string {
  * editor that owns the iframe, and the twin never navigates itself away — a
  * link click is kept in the page unless it is an in-page `#` anchor. The
  * editor's shortcuts and wheels are forwarded too, and a primary-modifier click
- * selects its layer in the editor instead of reaching the page.
+ * selects its layer in the editor instead of reaching the page. Holding that
+ * modifier turns on inspect mode (`installTwinInspect`): the editor draws the
+ * canvas's hover and selection outlines over the twin from geometry it posts.
  */
 export function createTwinHostAdapter(
   win: Window,
@@ -45,6 +48,7 @@ export function createTwinHostAdapter(
       message: clip(message, limit),
     });
   const removeInput = installInputForwarding(win, post);
+  const removeInspect = installTwinInspect(win, post);
   const onClick = (event: MouseEvent): void => {
     const target = (event.composedPath()[0] ??
       event.target) as Partial<Element> | null;
@@ -81,6 +85,7 @@ export function createTwinHostAdapter(
       if (disposed) return;
       disposed = true;
       removeInput();
+      removeInspect();
       win.removeEventListener('click', onClick, true);
       win.removeEventListener('auxclick', onClick, true);
     },

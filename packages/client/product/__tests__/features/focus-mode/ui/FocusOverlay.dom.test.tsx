@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { nodeSceneTarget } from '@repo/engine/scene';
@@ -376,4 +376,65 @@ it('renders nothing outside Focus', async () => {
   expect(screen.queryByRole('toolbar', { name: 'Focus' })).toBeNull();
   expect(screen.queryByLabelText('Dimmed canvas')).toBeNull();
   expect(document.querySelector('iframe')).toBeNull();
+});
+
+describe('inspect mode', () => {
+  // jsdom is not an Apple platform, so Ctrl is the select modifier here.
+  const fromTwin = (frame: HTMLIFrameElement, data: unknown) =>
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', { data, source: frame.contentWindow }),
+      );
+    });
+  const geometry = {
+    type: 'crystal:inspect-geometry',
+    hover: { key: 'f-child', nodeId: 'f-child', quad: [10, 10, 110, 10, 110, 60, 10, 60] },
+    selection: [{ key: 'f', nodeId: 'f', quad: [0, 0, 800, 0, 800, 600, 0, 600] }],
+  };
+
+  it('while Ctrl is held, draws the hover and selection outlines over the twin in the canvas colours', async () => {
+    const { user } = await renderFocus();
+    act(() =>
+      useViewportStore.getState().setViewport({ x: 30, y: -20, scale: 2 }),
+    );
+    const frame = twin();
+    fromTwin(frame, { type: 'crystal:ready' });
+    await user.keyboard('{Control>}');
+    fromTwin(frame, geometry);
+    const hover = screen.getByLabelText('Hover outline');
+    expect(hover.getAttribute('points')).toBe('50,0 250,0 250,100 50,100');
+    expect(hover.getAttribute('stroke')).toBe('var(--selection)');
+    expect(hover.getAttribute('stroke-width')).toBe('1.5');
+    const selection = screen.getByLabelText('Selection outline');
+    expect(selection.getAttribute('points')).toBe('30,-20 1630,-20 1630,1180 30,1180');
+    expect(selection.getAttribute('stroke-width')).toBe('1');
+    await user.keyboard('{/Control}');
+    expect(screen.queryByLabelText('Inspect outlines')).toBeNull();
+  });
+
+  it('follows the twin-reported modifier, and a Ctrl held in the editor clears on blur', async () => {
+    const { user } = await renderFocus();
+    const frame = twin();
+    fromTwin(frame, { type: 'crystal:ready' });
+    fromTwin(frame, { type: 'crystal:modifier', primary: true });
+    fromTwin(frame, geometry);
+    expect(screen.getByLabelText('Hover outline')).toBeTruthy();
+    fromTwin(frame, { type: 'crystal:modifier', primary: false });
+    expect(screen.queryByLabelText('Inspect outlines')).toBeNull();
+    await user.keyboard('{Control>}');
+    fromTwin(frame, geometry);
+    expect(screen.getByLabelText('Inspect outlines')).toBeTruthy();
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(screen.queryByLabelText('Inspect outlines')).toBeNull();
+  });
+
+  it('draws nothing while no modifier is held', async () => {
+    await renderFocus();
+    const frame = twin();
+    fromTwin(frame, { type: 'crystal:ready' });
+    fromTwin(frame, geometry);
+    expect(screen.queryByLabelText('Inspect outlines')).toBeNull();
+  });
 });

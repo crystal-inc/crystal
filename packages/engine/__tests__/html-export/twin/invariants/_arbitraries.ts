@@ -16,6 +16,21 @@ const bounded = fc.double({
 /** Any value at all, hostile shapes included. */
 export const anyData = fc.anything();
 
+const occurrenceQuad = fc.record({
+  key: fc.string({ minLength: 1, maxLength: TWIN_MESSAGE_LIMITS.occurrence }),
+  nodeId: id,
+  quad: fc.tuple(
+    bounded,
+    bounded,
+    bounded,
+    bounded,
+    bounded,
+    bounded,
+    bounded,
+    bounded,
+  ),
+});
+
 /** Every valid twin → host message. */
 export const twinToHostMessage: fc.Arbitrary<TwinToHostMessage> = fc.oneof(
   fc.constant({ type: 'crystal:ready' } as const),
@@ -39,6 +54,15 @@ export const twinToHostMessage: fc.Arbitrary<TwinToHostMessage> = fc.oneof(
     type: fc.constant('crystal:select' as const),
     key: fc.string({ minLength: 1, maxLength: TWIN_MESSAGE_LIMITS.occurrence }),
     nodeId: id,
+  }),
+  fc.record({
+    type: fc.constant('crystal:modifier' as const),
+    primary: fc.boolean(),
+  }),
+  fc.record({
+    type: fc.constant('crystal:inspect-geometry' as const),
+    hover: fc.option(occurrenceQuad, { nil: null }),
+    selection: fc.array(occurrenceQuad, { maxLength: 4 }),
   }),
   fc.record({
     type: fc.constant('crystal:input' as const),
