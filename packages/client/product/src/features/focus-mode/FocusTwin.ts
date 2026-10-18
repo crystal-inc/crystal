@@ -42,6 +42,7 @@ import { resolveFocusFrame } from './core/resolveFocusFrame';
 import { beginFocusAssetSession, focusAssetCache } from './core/focusAssetCache';
 import { collectReferencedComponentPages } from './core/collectReferencedComponentPages';
 import { routeTwinWheel, type TwinPointToCanvas } from './core/routeTwinWheel';
+import { isFocusToggleKey } from './core/hooks/useFocusKeyboardGuard';
 import { useFocusTwinReportStore } from './core/stores/focusTwinReport';
 
 /** The iframe as the twin owner sees it — injected so the owner stays DOM-free. */
@@ -81,6 +82,12 @@ export interface FocusTwinOptions {
    */
   readonly onSelect: (target: SceneTarget) => void;
   readonly onExit: () => void;
+  /**
+   * The twin's view of the canvas's pan modifier (Space) changed — held while
+   * the twin had focus, released, or dropped when the session ends. While it
+   * is held the overlay lets presses through to the canvas, which pans.
+   */
+  readonly onPanHold?: (held: boolean) => void;
   /**
    * The editor's selection, read for inspect mode: the twin measures every
    * occurrence of it while the select modifier is held. Absent: inspect mode
@@ -332,6 +339,8 @@ export class FocusTwin {
   /** The select modifier as the host window and as the twin last saw it. */
   private hostPrimary = false;
   private twinPrimary = false;
+  /** Space held in the twin, as it last reported. */
+  private twinPanHold = false;
   /** The `crystal:inspect` last posted to the twin, serialized; '' when none. */
   private postedInspect = '';
   private inspecting = false;
@@ -696,6 +705,18 @@ export class FocusTwin {
         this.twinPrimary = message.primary;
         this.syncInspect();
         return;
+      case 'crystal:pan-hold':
+        this.setTwinPanHold(message.held);
+        return;
+      case 'crystal:pan': {
+        // A middle drag in the twin: the canvas's own drag pan, in screen px.
+        const viewport = options.viewport.getState();
+        viewport.setViewport({
+          x: viewport.x + message.dx,
+          y: viewport.y + message.dy,
+        });
+        return;
+      }
       case 'crystal:inspect-geometry':
         if (this.inspecting) options.onInspect?.(this.inspectView(message));
         return;
@@ -749,7 +770,10 @@ export class FocusTwin {
           if (next) viewport.setViewport(next);
           return;
         }
-        if (input.key === 'Escape') {
+        if (
+          input.key === 'Escape' ||
+          isFocusToggleKey({ ...input, isComposing: false })
+        ) {
           options.onExit();
           return;
         }
@@ -760,6 +784,12 @@ export class FocusTwin {
         return;
       }
     }
+  }
+
+  private setTwinPanHold(held: boolean): void {
+    if (this.twinPanHold === held) return;
+    this.twinPanHold = held;
+    this.options.onPanHold?.(held);
   }
 
   // --- Inspect mode --------------------------------------------------------
@@ -861,6 +891,7 @@ export class FocusTwin {
     this.inspecting = false;
     this.hostPrimary = false;
     this.twinPrimary = false;
+    this.setTwinPanHold(false);
     this.postedInspect = '';
     this.running = false;
     this.ready = false;

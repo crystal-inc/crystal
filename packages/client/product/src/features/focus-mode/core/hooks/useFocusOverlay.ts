@@ -9,6 +9,8 @@ import {
 } from '@repo/engine/geometry';
 import { nodeSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
 import { wheelToViewport } from '@repo/renderer';
+import { useWindowEvent } from '@repo/shared/react';
+import { isKey, isTypingInInput } from '@/shared/utils/keyboard';
 import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
 import { useSceneNode } from '@/features/editor/core/hooks/useCanvasSceneNodes';
 import {
@@ -102,6 +104,12 @@ export interface FocusOverlayModel {
     readonly report: FocusTwinReport;
     /** Inspect mode's outlines; `null` while the select modifier is up. */
     readonly inspect: FocusInspectOverlay | null;
+    /**
+     * Space — the canvas's pan modifier — is held, in the editor window or in
+     * the twin. While it is, the twin lets presses through to the catcher
+     * beneath it, so a drag that starts over the twin pans the canvas.
+     */
+    readonly panHold: boolean;
   };
   readonly actions: {
     exit(): void;
@@ -245,6 +253,33 @@ function liveRect(
 }
 
 /**
+ * Space held in the editor window, read as the canvas's NavigationHandler
+ * reads it: down outside a text field (and not as a Cmd / Ctrl chord), up on
+ * release, dropped on blur — which also fires when focus moves into the twin,
+ * whose own reports take over from there.
+ */
+function useHostPanHold(): boolean {
+  const [held, setHeld] = useState(false);
+  const onKeyDown = useCallback((event: KeyboardEvent) => {
+    if (
+      isKey(event, 'space') &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !isTypingInInput(event.target)
+    )
+      setHeld(true);
+  }, []);
+  const onKeyUp = useCallback((event: KeyboardEvent) => {
+    if (isKey(event, 'space')) setHeld(false);
+  }, []);
+  const onBlur = useCallback(() => setHeld(false), []);
+  useWindowEvent('keydown', onKeyDown);
+  useWindowEvent('keyup', onKeyUp);
+  useWindowEvent('blur', onBlur);
+  return held;
+}
+
+/**
  * Focus mode's overlay model: where the live twin sits over its frame, the
  * twin's lifetime, and the actions the bar and the dimmed canvas offer. Follows
  * the camera through the viewport subscriptions it already reads — no frame
@@ -278,6 +313,8 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
   const [inspectView, setInspectView] = useState<FocusInspectView | null>(
     null,
   );
+  const hostPanHold = useHostPanHold();
+  const [twinPanHold, setTwinPanHold] = useState(false);
 
   const origin = containingOrigin(hasSession, originX, originY);
   const rect = graph
@@ -340,6 +377,7 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
           subscribe: (listener) => ports.selection.subscribe(listener),
         },
         onInspect: setInspectView,
+        onPanHold: setTwinPanHold,
         onBack: () => {
           const store = useFocusModeStore.getState();
           if (store.history.length === 0) return;
@@ -393,6 +431,7 @@ export function useFocusOverlay(frameId: string): FocusOverlayModel {
       report,
       inspect:
         inspectView && rect ? inspectOverlay(inspectView, rect, origin) : null,
+      panHold: hostPanHold || twinPanHold,
     },
     actions,
     meta: {

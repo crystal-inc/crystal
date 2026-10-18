@@ -1,6 +1,5 @@
-import { useCallback, useId, useRef, type ReactNode } from 'react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { hasMod } from '@repo/shared';
-import { useWindowEvent } from '@repo/shared/react';
 import type { ViewportState } from '@repo/engine/geometry';
 import { COMPONENT_SELECTION_COLOR } from '@repo/renderer/config';
 import { useFocusMode } from '../core/hooks/useFocusMode';
@@ -48,33 +47,26 @@ interface Press {
   readonly x: number;
   readonly y: number;
   readonly viewport: ViewportState;
+  /**
+   * Pressed with Space held or with the middle button: the canvas's own pan
+   * press, which pans from the first pixel and never exits.
+   */
+  readonly pan: boolean;
   panning: boolean;
 }
 
 /**
  * The transparent layer over the dimmed canvas (render-core paints the dim):
  * a click exits Focus, a drag pans (with or without Space held, as on the
- * canvas) and the wheel pans or zooms, so the canvas
- * stays navigable while no editor tool can act on it.
+ * canvas) and the wheel pans or zooms, so the canvas stays navigable while no
+ * editor tool can act on it. While Space is held the twin lets presses through
+ * to this layer too, so a Space-drag over the twin pans exactly as one over the
+ * dimmed canvas does.
  */
 function Catcher() {
-  const { actions } = useFocusOverlayContext();
+  const { state, actions } = useFocusOverlayContext();
   const press = useRef<Press | null>(null);
-  // Space held is the canvas's pan modifier: a drag pans either way, and a
-  // Space-held click is a pan that did not move, not an exit.
-  const spaceHeld = useRef(false);
-  const onSpaceDown = useCallback((event: KeyboardEvent) => {
-    if (event.key === ' ') spaceHeld.current = true;
-  }, []);
-  const onSpaceUp = useCallback((event: KeyboardEvent) => {
-    if (event.key === ' ') spaceHeld.current = false;
-  }, []);
-  const onBlur = useCallback(() => {
-    spaceHeld.current = false;
-  }, []);
-  useWindowEvent('keydown', onSpaceDown);
-  useWindowEvent('keyup', onSpaceUp);
-  useWindowEvent('blur', onBlur);
+  const [grabbing, setGrabbing] = useState(false);
 
   // Native, non-passive: the wheel must not also scroll or zoom the page.
   const attachWheel = useCallback(
@@ -99,6 +91,11 @@ function Catcher() {
     [actions],
   );
 
+  const release = () => {
+    press.current = null;
+    setGrabbing(false);
+  };
+
   return (
     <div
       ref={attachWheel}
@@ -109,22 +106,31 @@ function Catcher() {
         inset: 0,
         zIndex: Z_CATCHER,
         background: 'transparent',
+        cursor: grabbing ? 'grabbing' : state.panHold ? 'grab' : undefined,
       }}
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
       }}
+      onMouseDown={(event) => {
+        // A Space-held press keeps keyboard focus where it is: in the twin,
+        // that is the frame that will see Space released.
+        if (state.panHold) event.preventDefault();
+      }}
       onPointerDown={(event) => {
         event.stopPropagation();
         if (event.button !== 0 && event.button !== 1) return;
+        const pan = state.panHold || event.button === 1;
         press.current = {
           pointerId: event.pointerId,
           button: event.button,
           x: event.clientX,
           y: event.clientY,
           viewport: actions.viewport(),
-          panning: false,
+          pan,
+          panning: pan,
         };
+        if (pan) setGrabbing(true);
         event.currentTarget.setPointerCapture?.(event.pointerId);
       }}
       onPointerMove={(event) => {
@@ -144,13 +150,10 @@ function Catcher() {
         event.stopPropagation();
         const current = press.current;
         if (!current || current.pointerId !== event.pointerId) return;
-        press.current = null;
-        if (!current.panning && current.button === 0 && !spaceHeld.current)
-          actions.exit();
+        release();
+        if (!current.panning && current.button === 0) actions.exit();
       }}
-      onPointerCancel={() => {
-        press.current = null;
-      }}
+      onPointerCancel={release}
     />
   );
 }
@@ -179,6 +182,8 @@ function Twin() {
               border: 0,
               zIndex: Z_TWIN,
               background: 'transparent',
+              // Space held: presses fall through to the catcher, which pans.
+              pointerEvents: state.panHold ? 'none' : undefined,
             }
           : {
               position: state.positioning,

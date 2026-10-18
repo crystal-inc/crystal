@@ -1563,9 +1563,18 @@ which never throw and return a fresh object of known fields or `null`.
 Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
 `crystal:back`, `crystal:diagnostic { entryId, nodeId, message }`,
 `crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
-`crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`
-and `crystal:input` — a forwarded key (Escape and the editor's zoom shortcuts) or
-wheel. A wheel carries a delta on its DOMINANT axis only, the other always 0,
+`crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`,
+`crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input` — a
+forwarded key (Escape, Shift+F and the editor's zoom shortcuts; none of them
+while a text field has focus, except the Cmd/Ctrl zoom keys) or wheel.
+`crystal:pan-hold` reports the canvas's pan modifier, Space, held or released
+with focus in the twin (released too on blur, hiding or uninstall); Space typed
+into a field, pressed on a control Space activates (buttons, non-text inputs,
+`summary`, their ARIA roles) or chorded with Cmd/Ctrl stays with the page, and
+a claimed Space is prevented so it does not scroll the page. A middle-button
+press is kept from the page entirely; while it is held each pointer move posts
+`crystal:pan` with its `screenX`/`screenY` delta, so the twin moving under a
+still pointer reads as no movement. A wheel carries a delta on its DOMINANT axis only, the other always 0,
 plus `canScrollX/Y` for the page's capacity on both axes, so the host never
 pans sideways while the page scrolls; the twin keeps a wheel it can scroll and
 prevents one it cannot (or a zoom wheel or pinch). A click with the canvas's

@@ -24,12 +24,24 @@ function isModifiedZoom(event: KeyFields): boolean {
   return (event.metaKey || event.ctrlKey) && ZOOM_CODES.has(event.code);
 }
 
+/** Shift+F, the editor's Focus toggle: pressed in the twin, it leaves Focus. */
+function isFocusToggle(event: KeyFields): boolean {
+  return (
+    event.shiftKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === 'f'
+  );
+}
+
 /**
- * Keys the twin hands to the editor: Escape (leave Focus) and the editor's
- * zoom shortcuts. Everything else stays with the page.
+ * Keys the twin hands to the editor: Escape and Shift+F (leave Focus) and the
+ * editor's zoom shortcuts. Everything else stays with the page.
  */
 export function isForwardedKey(event: KeyFields): boolean {
   if (event.key === 'Escape') return true;
+  if (isFocusToggle(event)) return true;
   if (isModifiedZoom(event)) return true;
   return (
     event.shiftKey &&
@@ -115,9 +127,13 @@ const TEXT_ENTRY_INPUT_TYPES: ReadonlySet<string> = new Set([
 const EDITABLE_CONTENT_SELECTOR =
   '[contenteditable]:not([contenteditable="false"])';
 
+/** Where a key event landed: the innermost node on its path. */
+function keyTarget(event: Event): Partial<HTMLElement> | null {
+  return (event.composedPath()[0] ?? event.target) as Partial<HTMLElement> | null;
+}
+
 function isEditableTarget(event: Event): boolean {
-  const target = (event.composedPath()[0] ??
-    event.target) as Partial<HTMLElement> | null;
+  const target = keyTarget(event);
   if (typeof target?.closest !== 'function') return false;
   const field = target.closest(FIELD_SELECTOR) as HTMLInputElement | null;
   if (field !== null)
@@ -129,6 +145,33 @@ function isEditableTarget(event: Event): boolean {
     target.closest(EDITABLE_CONTENT_SELECTOR) !== null
   );
 }
+
+/**
+ * Controls a Space press activates or toggles: any `<input>` that is not a
+ * text field (those are editable already), buttons, a `<details>` summary and
+ * their ARIA equivalents. Space pressed on one belongs to the page.
+ */
+const SPACE_CONTROL_SELECTOR =
+  'button,summary,input,[role="button"],[role="checkbox"],[role="switch"],[role="radio"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"],[role="tab"]';
+
+/**
+ * Whether this Space press is the canvas's pan modifier rather than the
+ * page's: not typed into a field, not on a control Space activates, not
+ * mid-composition and not part of a Cmd / Ctrl chord.
+ */
+export function isPanHoldKey(event: KeyboardEvent): boolean {
+  if (event.key !== ' ' && event.code !== 'Space') return false;
+  if (event.metaKey || event.ctrlKey || event.isComposing) return false;
+  if (isEditableTarget(event)) return false;
+  const target = keyTarget(event);
+  return (
+    typeof target?.closest !== 'function' ||
+    target.closest(SPACE_CONTROL_SELECTOR) === null
+  );
+}
+
+/** Every event of a middle-button press, kept from the page while it pans. */
+const MIDDLE_PRESS_EVENTS = ['mousedown', 'mouseup', 'auxclick'] as const;
 
 /**
  * Every pointer, mouse and click event of one primary-modifier click. All of
@@ -183,7 +226,10 @@ interface GestureLike extends Event {
  * press posts `crystal:select` for the occurrence under it. The twin keeps
  * a wheel it can scroll; one it cannot (or a Ctrl/Cmd zoom wheel, or a WebKit
  * pinch) is prevented so the browser neither zooms nor rubber-bands the page,
- * and the host pans or zooms the canvas instead. Returns the uninstaller.
+ * and the host pans or zooms the canvas instead. Space held outside fields and
+ * controls posts `crystal:pan-hold` (the host then lets presses through to the
+ * canvas), and a middle-button drag never reaches the page: it posts
+ * `crystal:pan` steps the host pans the canvas by. Returns the uninstaller.
  */
 export function installInputForwarding(
   win: Window,
@@ -277,6 +323,84 @@ export function installInputForwarding(
       },
     });
   };
+  // Space held: the canvas's pan modifier. The host lets presses through to
+  // the canvas while it is held; the page keeps Space typed into a field or
+  // pressed on a control.
+  let panHeld = false;
+  const setPanHeld = (held: boolean): void => {
+    if (panHeld === held) return;
+    panHeld = held;
+    post({ type: 'crystal:pan-hold', held });
+  };
+  const onSpaceDown = (event: KeyboardEvent): void => {
+    if (event.key !== ' ' && event.code !== 'Space') return;
+    if (!panHeld && (event.repeat || !isPanHoldKey(event))) return;
+    // Neither the press nor its repeats scroll the page.
+    event.preventDefault();
+    setPanHeld(true);
+  };
+  const onSpaceUp = (event: KeyboardEvent): void => {
+    if (event.key === ' ' || event.code === 'Space') setPanHeld(false);
+  };
+  const releasePan = (): void => setPanHeld(false);
+  const onVisibility = (): void => {
+    if (doc.visibilityState === 'hidden') releasePan();
+  };
+  // A middle-button drag pans the canvas, as it does on the canvas itself;
+  // measured in screen px, so the twin following the camera under a still
+  // pointer is no movement.
+  let drag: {
+    pointerId: number;
+    screenX: number;
+    screenY: number;
+    cursor: string;
+  } | null = null;
+  const root = doc.documentElement;
+  const endDrag = (): void => {
+    if (!drag) return;
+    root.style.cursor = drag.cursor;
+    drag = null;
+  };
+  const onMiddleDown = (event: PointerEvent): void => {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    endDrag();
+    drag = {
+      pointerId: event.pointerId,
+      screenX: event.screenX,
+      screenY: event.screenY,
+      cursor: root.style.cursor,
+    };
+    root.style.cursor = 'grabbing';
+    const target = event.target as Partial<Element> | null;
+    try {
+      target?.setPointerCapture?.(event.pointerId);
+    } catch {
+      // A target that cannot capture still delivers moves while in the twin.
+    }
+  };
+  const onMiddleMove = (event: PointerEvent): void => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    event.stopImmediatePropagation();
+    const dx = event.screenX - drag.screenX;
+    const dy = event.screenY - drag.screenY;
+    drag.screenX = event.screenX;
+    drag.screenY = event.screenY;
+    if (dx !== 0 || dy !== 0)
+      post({ type: 'crystal:pan', dx: bounded(dx), dy: bounded(dy) });
+  };
+  const onMiddleUp = (event: PointerEvent): void => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    endDrag();
+  };
+  const onMiddleMouse = (event: MouseEvent): void => {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
   const onSelectClick = (event: Event): void => {
     const pointer = event as MouseEvent;
     const userAgent = win.navigator?.userAgent ?? '';
@@ -289,16 +413,39 @@ export function installInputForwarding(
   };
   const capture = { capture: true } as const;
   const active = { capture: true, passive: false } as const;
+  // Before the select click: a middle press pans whatever modifier is held.
+  win.addEventListener('pointerdown', onMiddleDown, active);
+  win.addEventListener('pointermove', onMiddleMove, capture);
+  win.addEventListener('pointerup', onMiddleUp, active);
+  win.addEventListener('pointercancel', onMiddleUp, active);
+  for (const type of MIDDLE_PRESS_EVENTS)
+    win.addEventListener(type, onMiddleMouse, active);
   for (const type of SELECT_CLICK_EVENTS)
     win.addEventListener(type, onSelectClick, active);
   win.addEventListener('keydown', onKeyDown, capture);
+  win.addEventListener('keydown', onSpaceDown, active);
+  win.addEventListener('keyup', onSpaceUp, capture);
+  win.addEventListener('blur', releasePan);
+  doc.addEventListener('visibilitychange', onVisibility);
   win.addEventListener('wheel', onWheel, active);
   win.addEventListener('gesturestart', onGestureStart, active);
   win.addEventListener('gesturechange', onGestureChange, active);
   return () => {
+    releasePan();
+    endDrag();
+    win.removeEventListener('pointerdown', onMiddleDown, active);
+    win.removeEventListener('pointermove', onMiddleMove, capture);
+    win.removeEventListener('pointerup', onMiddleUp, active);
+    win.removeEventListener('pointercancel', onMiddleUp, active);
+    for (const type of MIDDLE_PRESS_EVENTS)
+      win.removeEventListener(type, onMiddleMouse, active);
     for (const type of SELECT_CLICK_EVENTS)
       win.removeEventListener(type, onSelectClick, active);
     win.removeEventListener('keydown', onKeyDown, capture);
+    win.removeEventListener('keydown', onSpaceDown, active);
+    win.removeEventListener('keyup', onSpaceUp, capture);
+    win.removeEventListener('blur', releasePan);
+    doc.removeEventListener('visibilitychange', onVisibility);
     win.removeEventListener('wheel', onWheel, active);
     win.removeEventListener('gesturestart', onGestureStart, active);
     win.removeEventListener('gesturechange', onGestureChange, active);

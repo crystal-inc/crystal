@@ -72,6 +72,10 @@ describe('isForwardedKey', () => {
     [{ key: '=', code: 'Equal' }, false],
     [{ key: 'a', code: 'KeyA' }, false],
     [{ key: 'z', code: 'KeyZ', metaKey: true }, false],
+    [{ key: 'F', code: 'KeyF', shiftKey: true }, true],
+    [{ key: 'f', code: 'KeyF' }, false],
+    [{ key: 'F', code: 'KeyF', shiftKey: true, metaKey: true }, false],
+    [{ key: 'Ï', code: 'KeyF', shiftKey: true, altKey: true }, false],
   ])('isForwardedKey(%j) is %s', (event, expected) =>
     expect(isForwardedKey(withDefaults(event))).toBe(expected),
   );
@@ -422,6 +426,137 @@ describe('installInputForwarding', () => {
       new WheelEvent('wheel', { deltaY: 1, bubbles: true }),
     );
     expect(posted).toEqual([]);
+  });
+});
+
+describe('Shift+F from the twin', () => {
+  it('posts the Focus toggle outside a field, and keeps it in a text field', () => {
+    const posted = install();
+    const shiftF = () =>
+      new KeyboardEvent('keydown', {
+        key: 'F',
+        code: 'KeyF',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+    window.dispatchEvent(shiftF());
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.dispatchEvent(shiftF());
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    document.body.append(checkbox);
+    checkbox.dispatchEvent(shiftF());
+    const shiftKey = {
+      type: 'crystal:input',
+      input: {
+        kind: 'key',
+        key: 'F',
+        code: 'KeyF',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: true,
+      },
+    };
+    // Window, then the checkbox — never the text field.
+    expect(posted).toEqual([shiftKey, shiftKey]);
+  });
+});
+
+describe('panning from the twin', () => {
+  const space = (type: 'keydown' | 'keyup', init: KeyboardEventInit = {}) =>
+    new KeyboardEvent(type, {
+      key: ' ',
+      code: 'Space',
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+
+  it('reports Space held and released once, and keeps the page from scrolling', () => {
+    const posted = install();
+    const down = space('keydown');
+    document.body.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    const repeat = space('keydown', { repeat: true });
+    document.body.dispatchEvent(repeat);
+    expect(repeat.defaultPrevented).toBe(true);
+    document.body.dispatchEvent(space('keyup'));
+    expect(posted).toEqual([
+      { type: 'crystal:pan-hold', held: true },
+      { type: 'crystal:pan-hold', held: false },
+    ]);
+  });
+
+  it('leaves Space to a text field, a button and a contenteditable', () => {
+    const posted = install();
+    const input = document.createElement('input');
+    const button = document.createElement('button');
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', '');
+    document.body.append(input, button, editable);
+    for (const target of [input, button, editable]) {
+      const down = space('keydown');
+      target.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(false);
+      target.dispatchEvent(space('keyup'));
+    }
+    const chord = space('keydown', { metaKey: true });
+    document.body.dispatchEvent(chord);
+    expect(chord.defaultPrevented).toBe(false);
+    expect(posted).toEqual([]);
+  });
+
+  it('releases a held Space when the twin loses focus or is uninstalled', () => {
+    const posted = install();
+    document.body.dispatchEvent(space('keydown'));
+    window.dispatchEvent(new Event('blur'));
+    document.body.dispatchEvent(space('keydown'));
+    uninstall!();
+    uninstall = null;
+    expect(posted).toEqual([
+      { type: 'crystal:pan-hold', held: true },
+      { type: 'crystal:pan-hold', held: false },
+      { type: 'crystal:pan-hold', held: true },
+      { type: 'crystal:pan-hold', held: false },
+    ]);
+  });
+
+  it('turns a middle-button drag into screen-px pan steps the page never sees', () => {
+    const posted = install();
+    const seen: string[] = [];
+    const target = document.createElement('div');
+    document.body.append(target);
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'auxclick'])
+      target.addEventListener(type, () => seen.push(type));
+    const pointer = (type: string, init: PointerEventInit) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 3,
+        ...init,
+      });
+    const down = pointer('pointerdown', { button: 1, screenX: 100, screenY: 50 });
+    target.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    expect(document.documentElement.style.cursor).toBe('grabbing');
+    target.dispatchEvent(
+      new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true }),
+    );
+    target.dispatchEvent(pointer('pointermove', { screenX: 112, screenY: 45 }));
+    target.dispatchEvent(pointer('pointermove', { screenX: 112, screenY: 45 }));
+    target.dispatchEvent(pointer('pointermove', { pointerId: 9, screenX: 500 }));
+    target.dispatchEvent(pointer('pointerup', { button: 1, screenX: 112, screenY: 45 }));
+    target.dispatchEvent(
+      new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }),
+    );
+    target.dispatchEvent(pointer('pointermove', { screenX: 200, screenY: 45 }));
+    expect(posted).toEqual([{ type: 'crystal:pan', dx: 12, dy: -5 }]);
+    expect(document.documentElement.style.cursor).toBe('');
+    // Only the other pointer's move and the move after release reach the page.
+    expect(seen).toEqual(['pointermove', 'pointermove']);
   });
 });
 

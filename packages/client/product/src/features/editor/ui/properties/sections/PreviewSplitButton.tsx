@@ -12,7 +12,12 @@ import {
   focusAnchorIds,
   resolveFocusFrame,
 } from '@/features/focus-mode/core/resolveFocusFrame';
+import { FOCUS_SHORTCUT_ID, SHORTCUT_KEYS } from '@/features/editor/core/constants';
+import { formatShortcutKeys } from '@/shared/utils/keyboard';
+import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+
+const FOCUS_KEYS = SHORTCUT_KEYS[FOCUS_SHORTCUT_ID]!;
 
 function canFocusSelection(
   selection: PropertyPanelSelection,
@@ -75,7 +80,7 @@ export function PreviewSplitButton({
       <button
         type='button'
         aria-label='Focus'
-        title='Focus'
+        title={`Focus (${formatShortcutKeys(FOCUS_KEYS)})`}
         disabled={!canFocus}
         onClick={focus}
         className={SECTION_HEADER_ACTION_CLASS}
@@ -90,7 +95,11 @@ export function PreviewSplitButton({
           <ChevronDown size={10} aria-hidden='true' />
         </ContextMenu.ButtonTrigger>
         <ContextMenu.Content>
-          <ContextMenu.Item disabled={!canFocus} onSelect={focus}>
+          <ContextMenu.Item
+            disabled={!canFocus}
+            onSelect={focus}
+            shortcut={<MenuShortcutBadge keys={FOCUS_KEYS} />}
+          >
             Focus
           </ContextMenu.Item>
           {canOpenSelectionInBrowser(selection) && (

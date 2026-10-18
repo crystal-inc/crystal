@@ -1,5 +1,7 @@
 import { useCallback } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
+import { FOCUS_SHORTCUT } from '@/features/editor/core/constants';
+import { matchesShortcut, type KeyLike as FullKeyLike } from '@/shared/utils/keyboard';
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey'>;
 
@@ -17,6 +19,11 @@ export function isFocusGlobalKey(event: KeyLike): boolean {
     event.key === '-' ||
     event.key === '0'
   );
+}
+
+/** The Focus toggle (Shift+F): opens Focus on the canvas, leaves it inside. */
+export function isFocusToggleKey(event: FullKeyLike): boolean {
+  return matchesShortcut(event, FOCUS_SHORTCUT);
 }
 
 /** Typing targets and open menus keep every key, Escape included (it closes them). */
@@ -39,7 +46,8 @@ function inFocusBar(target: Element): boolean {
  * `window` runs before the renderer's `KeyboardEmitter` and the product's
  * shortcut hooks (all bubble-phase on `window`) and stops the key there.
  *
- * - Escape exits — unless it belongs to an input being typed in or an open menu.
+ * - Escape and the Focus toggle (Shift+F) exit — unless the key belongs to an
+ *   input being typed in or an open menu.
  * - Inputs and open menus keep their keys (editor shortcuts skip inputs).
  * - Keys aimed at the Focus bar reach its controls; the bar's root stops them
  *   from bubbling further, so Backspace on a focused bar button deletes nothing.
@@ -48,7 +56,7 @@ function inFocusBar(target: Element): boolean {
  *   Focus's inspect mode reads on this window.
  *
  * Keys typed inside the twin never reach this window at all — the twin
- * forwards Escape.
+ * forwards Escape and Shift+F.
  */
 export function useFocusKeyboardGuard(
   active: boolean,
@@ -58,7 +66,10 @@ export function useFocusKeyboardGuard(
     (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (target && ownsEscape(target)) return;
-      if (event.key === 'Escape') {
+      if (
+        event.key === 'Escape' ||
+        (isFocusToggleKey(event) && !event.repeat)
+      ) {
         event.preventDefault();
         event.stopImmediatePropagation();
         onExit();
