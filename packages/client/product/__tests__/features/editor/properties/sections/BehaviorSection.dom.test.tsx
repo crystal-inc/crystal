@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
 import {
+  createBehaviorEntry,
+  MAX_BEHAVIOR_CODE_BYTES,
+  MAX_BEHAVIOR_ENTRIES_PER_NODE,
+} from '@repo/engine/nodes';
+import {
   PropertyPanelSelectionHarness,
   attachLiveTestScene,
   clearLiveTestScene,
@@ -13,7 +18,10 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 
-async function renderSection(ids: readonly string[]) {
+async function renderSection(
+  ids: readonly string[],
+  seed?: (graph: import('@repo/engine/scene').SceneGraph) => void,
+) {
   let seeded!: ReturnType<typeof seedBehaviorScene>;
   const utils = await renderWithDoc(
     <PropertyPanelSelectionHarness ids={ids} component={BehaviorSection} />,
@@ -28,6 +36,7 @@ async function renderSection(ids: readonly string[]) {
           id: 'landing',
           name: 'Landing',
         });
+        seed?.(graph);
       },
     },
   );
@@ -195,4 +204,56 @@ describe('BehaviorSection', () => {
     await renderSection(['slice']);
     expect(screen.queryByText('Behavior')).toBeNull();
   });
+
+  it('counts code bytes and keeps an over-limit draft on screen without writing it', async () => {
+    const { user, readEntries } = await renderSection(['r'], (graph) =>
+      graph.updateComponent('r', 'behavior', {
+        entries: [createBehaviorEntry({ kind: 'custom', css: 'a{}' })],
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Behavior 1 details' }));
+    expect(screen.getByText('3 / 16,384 bytes')).toBeTruthy();
+
+    const css = screen.getByLabelText('Behavior 1 CSS') as HTMLTextAreaElement;
+    await user.clear(css);
+    await user.click(css);
+    await user.paste('é'.repeat(MAX_BEHAVIOR_CODE_BYTES / 2 + 1));
+    await user.tab();
+
+    expect(
+      screen.getByText('16,386 / 16,384 bytes — over the limit, not saved'),
+    ).toBeTruthy();
+    expect(css.getAttribute('aria-invalid')).toBe('true');
+    expect(css.value).toHaveLength(MAX_BEHAVIOR_CODE_BYTES / 2 + 1);
+    expect(readEntries()[0]!.css).toBe('a{}');
+  });
+
+  it('disables Add behavior at the per-node maximum', async () => {
+    await renderSection(['r'], (graph) =>
+      graph.updateComponent('r', 'behavior', {
+        entries: Array.from({ length: MAX_BEHAVIOR_ENTRIES_PER_NODE }, () =>
+          createBehaviorEntry({ kind: 'custom' }),
+        ),
+      }),
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Add behavior' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it('shows a refused write inline instead of failing silently', async () => {
+    const { user, readEntries } = await renderSection(['page'], (graph) =>
+      graph.updateComponent('cta', 'appearance', { locked: true }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      expect.stringContaining("can't be edited (locked)"),
+    );
+    expect(readEntries('cta')).toHaveLength(1);
+  });
 });
+

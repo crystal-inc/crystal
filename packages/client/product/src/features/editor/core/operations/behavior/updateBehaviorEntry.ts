@@ -1,4 +1,8 @@
 import type { OperationResult } from '@repo/workspace/operations';
+import {
+  MAX_BEHAVIOR_CODE_BYTES,
+  MAX_BEHAVIOR_TITLE_LENGTH,
+} from '@repo/engine/nodes';
 import type { WorkspaceSceneContext } from '@/features/editor/core/workspace/workspaceSceneContext';
 import {
   withBehaviorEntryUpdated,
@@ -18,7 +22,7 @@ export function updateBehaviorEntry(
     if (!entries.some((entry) => entry.id === input.entryId)) {
       return behaviorEditFailure(
         'missing-entry',
-        `Behavior ${input.entryId} not found`,
+        'Not saved: the behavior no longer exists.',
       );
     }
     const next = withBehaviorEntryUpdated(entries, input.entryId, input.patch);
@@ -26,7 +30,7 @@ export function updateBehaviorEntry(
       ? { ok: true, entries: next, data: undefined }
       : behaviorEditFailure(
           'invalid-behavior-entry',
-          'The behavior change is not valid',
+          `Not saved: a title holds up to ${MAX_BEHAVIOR_TITLE_LENGTH} characters and each code field up to ${MAX_BEHAVIOR_CODE_BYTES.toLocaleString('en-US')} bytes.`,
         );
   });
 }

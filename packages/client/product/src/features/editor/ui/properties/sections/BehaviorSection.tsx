@@ -1,4 +1,5 @@
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useAggregatedBehavior, useBehaviorEntries } from '@/features/editor/core/hooks';
 import { Properties } from '../index';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
@@ -22,6 +23,7 @@ export function BehaviorSection({
   const aggregate = useAggregatedBehavior(selection);
   const ownEntries = own.editable ? own.entries : [];
   const empty = ownEntries.length === 0 && aggregate.rows.length === 0;
+  const failure = own.failure ?? aggregate.failure;
 
   return (
     <PropertyDecisionBoundary
@@ -31,11 +33,16 @@ export function BehaviorSection({
         label='Behavior'
         action={
           own.editable ? (
-            <SectionAddButton label='Add behavior' onClick={own.add} />
+            <SectionAddButton
+              label='Add behavior'
+              onClick={own.add}
+              disabled={!own.canAdd}
+            />
           ) : null
         }
       >
         <Properties.Stack>
+          {failure && <InlineNotice severity='error'>{failure}</InlineNotice>}
           {own.fromComponent && (
             <Properties.EmptyState>
               Behavior is edited on the component.

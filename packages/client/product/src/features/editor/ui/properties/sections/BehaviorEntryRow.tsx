@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   AlertTriangle,
   Eye,
@@ -13,7 +13,10 @@ import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   BEHAVIOR_KINDS,
+  MAX_BEHAVIOR_CODE_BYTES,
   MAX_BEHAVIOR_TITLE_LENGTH,
+  behaviorCodeByteLength,
+  isBehaviorCodeWithinCap,
   type BehaviorEntry,
   type BehaviorKind,
 } from '@repo/engine/nodes';
@@ -209,30 +212,85 @@ export function BehaviorEntryRow({
                 />
               </Properties.Field>
             )}
-            {CODE_FIELDS.map(({ field, label }) => {
-              const stored = entry[field] ?? '';
-              return (
-                <Properties.Field key={field}>
-                  <textarea
-                    key={stored}
-                    aria-label={`Behavior ${position} ${label}`}
-                    placeholder={label}
-                    defaultValue={stored}
-                    spellCheck={false}
-                    onBlur={(event) => {
-                      const next = event.currentTarget.value;
-                      if (next !== stored)
-                        onUpdate({ [field]: next === '' ? undefined : next });
-                    }}
-                    className={CODE_CLASS}
-                    style={{ background: 'var(--panel-input-bg)' }}
-                  />
-                </Properties.Field>
-              );
-            })}
+            {CODE_FIELDS.map(({ field, label }) => (
+              <BehaviorCodeField
+                key={field}
+                label={`Behavior ${position} ${label}`}
+                placeholder={label}
+                stored={entry[field] ?? ''}
+                onCommit={(next) =>
+                  onUpdate({ [field]: next === '' ? undefined : next })
+                }
+              />
+            ))}
           </>
         )}
       </Properties.Stack>
     </div>
+  );
+}
+
+const BYTE_FORMAT = new Intl.NumberFormat('en-US');
+
+/**
+ * One code field: uncontrolled and keyed by the stored value, committing on
+ * blur when changed. Its size is counted in the engine's own measure, and a
+ * draft past the cap is kept on screen, marked, and never written.
+ */
+function BehaviorCodeField({
+  label,
+  placeholder,
+  stored,
+  onCommit,
+}: {
+  label: string;
+  placeholder: string;
+  stored: string;
+  onCommit: (next: string) => void;
+}) {
+  // A draft belongs to the stored value it was typed over: once that changes
+  // the field remounts on the new value; while it does not (a refused write)
+  // the typed text and its count stay on screen.
+  const [draft, setDraft] = useState<{ stored: string; value: string } | null>(
+    null,
+  );
+  const value = draft?.stored === stored ? draft.value : stored;
+  const withinCap = isBehaviorCodeWithinCap(value);
+  const bytes = behaviorCodeByteLength(value);
+  const countId = useId();
+  return (
+    <Properties.Field>
+      <div className='flex w-full flex-col gap-0.5'>
+        <textarea
+          key={stored}
+          aria-label={label}
+          aria-invalid={!withinCap || undefined}
+          aria-describedby={countId}
+          placeholder={placeholder}
+          defaultValue={stored}
+          spellCheck={false}
+          onChange={(event) =>
+            setDraft({ stored, value: event.currentTarget.value })
+          }
+          onBlur={(event) => {
+            const next = event.currentTarget.value;
+            if (next !== stored && isBehaviorCodeWithinCap(next)) onCommit(next);
+          }}
+          className={cn(CODE_CLASS, !withinCap && 'ring-1 ring-[var(--danger)]')}
+          style={{ background: 'var(--panel-input-bg)' }}
+        />
+        <span
+          id={countId}
+          className={cn(
+            'text-caption tabular-nums',
+            withinCap ? 'text-foreground-muted' : 'text-danger',
+          )}
+        >
+          {withinCap
+            ? `${BYTE_FORMAT.format(bytes)} / ${BYTE_FORMAT.format(MAX_BEHAVIOR_CODE_BYTES)} bytes`
+            : `${BYTE_FORMAT.format(bytes)} / ${BYTE_FORMAT.format(MAX_BEHAVIOR_CODE_BYTES)} bytes — over the limit, not saved`}
+        </span>
+      </div>
+    </Properties.Field>
   );
 }
