@@ -23,10 +23,26 @@ export class AssetRegistry {
   private readonly registrationListeners =
     this.cacheScope.set<(entry: RegisteredAsset) => void>();
   private readonly inFlight = this.cacheScope.map<string, Promise<void>>();
+  /** `src → wire assetId`, monotonic from 1 and stable for the engine's life. */
+  private readonly assetIds = this.cacheScope.map<string, number>();
+  private nextAssetId = 1;
   private readonly resolveBytes: AssetByteResolver | null;
 
   constructor(resolveBytes: AssetByteResolver | null = null) {
     this.resolveBytes = resolveBytes;
+  }
+
+  /**
+   * The wire asset id for `src`. Owned here rather than by a page's serializer
+   * so every page of the engine names one image with one id, and bitmaps the
+   * core already holds keep answering it after a page switch.
+   */
+  assetIdFor(src: string): number {
+    const existing = this.assetIds.get(src);
+    if (existing !== undefined) return existing;
+    const id = this.nextAssetId++;
+    this.assetIds.set(src, id);
+    return id;
   }
 
   /** Register or replace bytes and notify the engine's resource push channel. */

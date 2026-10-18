@@ -25,9 +25,9 @@ import {
 } from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
-  geometryDepth,
+  createGeometryDepthReader,
   geometryValueEqual,
-  orderedGeometryIds,
+  orderedAffectedIds,
   patchedGeometryRead,
 } from './readPlan';
 import { projectAutoFitContainer } from '../../rendering/helpers/autoFit';
@@ -78,18 +78,46 @@ function setDesiredTransform(
   );
 }
 
-function isEffectivelyVisible(read: GeometryReadView, id: string): boolean {
-  const visited = new Set<string>();
-  let currentId: string | null | undefined = id;
-  while (currentId) {
-    const current = read.getNode(currentId);
-    if (!current) return false;
-    if (!current.components.appearance.visible) return false;
-    if (visited.has(currentId)) return false;
-    visited.add(currentId);
-    currentId = read.getParentId(currentId);
-  }
-  return currentId === null;
+/**
+ * Whether a node and every ancestor up to a page root are visible, memoized for
+ * one read. Geometry stages never write `appearance`, so within a projection
+ * the answer is fixed: each ancestor chain is walked once and shared by every
+ * node under it, instead of once per node. A missing node, a cycle or a chain
+ * that never reaches a root is not visible.
+ */
+function createVisibilityReader(read: GeometryReadView): (id: string) => boolean {
+  const known = new Map<string, boolean>();
+  return (id) => {
+    const path: string[] = [];
+    const onPath = new Set<string>();
+    let currentId: string | null | undefined = id;
+    let result: boolean | undefined;
+    while (result === undefined) {
+      if (currentId === null) {
+        result = true;
+        break;
+      }
+      if (currentId === undefined) {
+        result = false;
+        break;
+      }
+      const memo = known.get(currentId);
+      if (memo !== undefined) {
+        result = memo;
+        break;
+      }
+      const current = read.getNode(currentId);
+      if (!current || !current.components.appearance.visible || onPath.has(currentId)) {
+        result = false;
+        break;
+      }
+      onPath.add(currentId);
+      path.push(currentId);
+      currentId = read.getParentId(currentId);
+    }
+    for (const visited of path) known.set(visited, result);
+    return result;
+  };
 }
 
 /**
@@ -145,7 +173,6 @@ const textIntrinsicStage: GeometryStage = {
       read,
       affectedIds,
       activeTextCreationProperties,
-      environment,
       textLayoutMetrics,
     } = context;
     const plan = new Map<string, NodeComponentOverride>();
@@ -157,12 +184,7 @@ const textIntrinsicStage: GeometryStage = {
         }
       return plan;
     }
-    for (const id of orderedGeometryIds(
-      read,
-      affectedIds,
-      'bottom-up',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of orderedAffectedIds(context, 'bottom-up')) {
       const node = read.getNode(id);
       if (
         !node ||
@@ -274,9 +296,11 @@ export function projectAutoLayout(
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
+  const isEffectivelyVisible = createVisibilityReader(effective);
+  const depth = createGeometryDepthReader(read);
   const frames = [...new Set(frameIds)].sort(
     (left, right) =>
-      geometryDepth(read, right) - geometryDepth(read, left) ||
+      depth(right) - depth(left) ||
       (
         environment?.compareCodeUnits ??
         ((leftId, rightId) => leftId.localeCompare(rightId))
@@ -285,10 +309,10 @@ export function projectAutoLayout(
 
   for (const frameId of frames) {
     const frame = effective.getNode(frameId);
-    if (!frame || !isEffectivelyVisible(effective, frameId)) continue;
+    if (!frame || !isEffectivelyVisible(frameId)) continue;
     const flexLayout = frame?.components.children?.flexLayout;
     if (frame && flexLayout) {
-      const effectiveFrameVisible = isEffectivelyVisible(effective, frameId);
+      const effectiveFrameVisible = isEffectivelyVisible(frameId);
       const children = [];
       for (const childId of effective.getChildIds(frameId)) {
         const child = effective.getNode(childId);
@@ -482,16 +506,11 @@ export function projectAutoLayout(
 const autoLayoutStage: GeometryStage = {
   name: 'auto-layout',
   project(context) {
-    const { read, affectedIds, environment, activeTextCreationProperties } =
+    const { read, environment, activeTextCreationProperties } =
       context;
     return projectAutoLayout(
       read,
-      orderedGeometryIds(
-        read,
-        affectedIds,
-        'bottom-up',
-        environment?.compareCodeUnits,
-      ),
+      orderedAffectedIds(context, 'bottom-up'),
       environment,
       context.textLayoutMetrics,
       activeTextCreationProperties,
@@ -506,14 +525,9 @@ const autoLayoutStage: GeometryStage = {
 const groupResizeStage: GeometryStage = {
   name: 'group-resize',
   project(context) {
-    const { baseRead, read, affectedIds, environment } = context;
+    const { baseRead, read } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
-      read,
-      affectedIds,
-      'top-down',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of orderedAffectedIds(context, 'top-down')) {
       const group = read.getNode(id);
       const baseGroup = baseRead.getNode(id);
       if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
@@ -579,15 +593,10 @@ const groupResizeStage: GeometryStage = {
 const constraintsStage: GeometryStage = {
   name: 'constraints',
   project(context) {
-    const { baseRead, read, affectedIds, previousContainerSizes, environment } =
+    const { baseRead, read, previousContainerSizes } =
       context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
-      read,
-      affectedIds,
-      'top-down',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of orderedAffectedIds(context, 'top-down')) {
       const frame = read.getNode(id);
       if (!frame || !getParentingConfig(frame).acceptsChildren) continue;
       if (!getParentingConfig(frame).constrainsChildren) continue;
@@ -683,14 +692,9 @@ const constraintsStage: GeometryStage = {
 const autoFitStage: GeometryStage = {
   name: 'auto-fit',
   project(context) {
-    const { read, affectedIds, environment } = context;
+    const { read } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(
-      read,
-      affectedIds,
-      'bottom-up',
-      environment?.compareCodeUnits,
-    )) {
+    for (const id of orderedAffectedIds(context, 'bottom-up')) {
       const node = read.getNode(id);
       if (!node) continue;
       const childIds = read.getChildIds(id);

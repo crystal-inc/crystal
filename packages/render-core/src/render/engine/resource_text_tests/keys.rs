@@ -184,3 +184,30 @@ fn missing_variant_emits_no_invented_job() {
     assert!(state.resource_needs.text.required.is_empty());
     assert!(state.text_override_layout.is_empty());
 }
+
+#[test]
+fn a_pan_inside_the_queried_region_reuses_the_spatial_query() {
+    let mut state = fixture_state(1, false);
+    let vp = state.viewport;
+    state.set_viewport(vp.tx, vp.ty, 1.0, 128.0, 128.0, 1.0);
+    settle(&mut state);
+    let range = |state: &RenderState| {
+        super::super::tile_space::visible_interest_rects(&state.bake_viewport())
+    };
+    let before = (
+        range(&state),
+        super::super::resource_needs::test_spatial_queries(),
+    );
+    // One tile over: the visible and interest ranges move, the queried slack holds.
+    state.set_viewport(vp.tx - 600.0, vp.ty, 1.0, 128.0, 128.0, 1.0);
+    settle(&mut state);
+    assert_ne!(range(&state), before.0, "the pan must move the tile ranges");
+    assert_eq!(
+        super::super::resource_needs::test_spatial_queries(),
+        before.1
+    );
+    // Far away, the region was never queried.
+    state.set_viewport(vp.tx - 50_000.0, vp.ty, 1.0, 128.0, 128.0, 1.0);
+    settle(&mut state);
+    assert!(super::super::resource_needs::test_spatial_queries() > before.1);
+}

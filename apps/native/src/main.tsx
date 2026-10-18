@@ -57,8 +57,7 @@ async function startNativeApp(): Promise<void> {
         })
       : undefined;
   const platform = await invoke<string>('host_platform');
-  const enableLocalAi =
-    platform === 'macos' && import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false';
+  const enableLocalAi = platform === 'macos';
   const mcp = enableLocalAi ? await startLocalMcp() : undefined;
   const host = createNativeHost({
     providerSignInPorts,

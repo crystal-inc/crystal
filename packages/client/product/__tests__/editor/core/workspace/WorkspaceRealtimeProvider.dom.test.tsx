@@ -493,6 +493,65 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     session.invalidate();
   });
 
+  it('reports a document the server refused to connect instead of opening forever', async () => {
+    const session = await authenticatedSession();
+    let status = {
+      status: 'unsynced' as const,
+      error:
+        'This local document cannot be connected: its snapshot is invalid or contains server-owned history.',
+    };
+    const statusListeners = new Set<() => void>();
+    const retryWorkspace = vi.fn(async () => undefined);
+    const blockedSync: DocumentSyncRuntime = {
+      ...connectedSync(),
+      // The seed was refused: the connection gate never opens.
+      ensureConnected: () => () => undefined,
+      getStatus: () => status,
+      subscribeStatus: (listener) => {
+        statusListeners.add(listener);
+        return () => statusListeners.delete(listener);
+      },
+      retryWorkspace,
+    };
+    render(
+      <DocumentSyncProvider
+        session={session}
+        createDocumentSync={() => blockedSync}
+      >
+        <WorkspaceRealtimeProvider
+          documentId='refused-document'
+          endpoint='wss://crystal.test/realtime/workspace'
+          webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+          openDocument={async (input) => {
+            const doc = await WorkspaceTesting.open(input);
+            docs.push(doc);
+            return doc;
+          }}
+          createClient={() => ({
+            start: () => new Promise<void>(() => undefined),
+            dispose: vi.fn(async () => undefined),
+            retryConnection: vi.fn(async () => undefined),
+          })}
+          fallback={<p role='status'>Opening file…</p>}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>
+      </DocumentSyncProvider>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe(status.error);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Retry connection' }),
+    );
+    expect(retryWorkspace).toHaveBeenCalledWith('refused-document');
+    act(() => {
+      status = { ...status, status: 'retrying' as never };
+      for (const listener of statusListeners) listener();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Opening file…');
+    session.invalidate();
+  });
+
   it('asks for an update when the sync protocol is retired before authority arrives', async () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('failed', 'protocol-retired');

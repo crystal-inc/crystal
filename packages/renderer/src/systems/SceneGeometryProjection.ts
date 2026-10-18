@@ -1,4 +1,4 @@
-import { generateId, createCacheScope } from '@repo/shared';
+import { generateId, createCacheScope, devTrace } from '@repo/shared';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { createAuthoredLocalScenePublisher } from '../core/AuthoredLocalScenePublisher';
 import {
@@ -18,6 +18,7 @@ import {
   SceneGraph,
   type ComponentIndexReader,
   type LocalScene,
+  type LocalSceneChange,
   type LocalSceneComponentPatch,
   type OverlayOwner,
   type OwnedLocalScene,
@@ -62,6 +63,7 @@ import {
   geometryValueEqual,
   mergeDesiredGeometry,
   mergeGeometryPlans,
+  orderedGeometryIds,
   patchedGeometryRead,
   resumeGeometryPlan,
   writeGeometryPlan,
@@ -84,8 +86,14 @@ import {
 import {
   GEOMETRY_QUANTITIES,
   buildGeometryDependencyGraph,
+  GeometryDependencyForest,
+  geometryRootOf,
+  indexedFlowParent,
+  containerReadsChildren,
+  departureInvalidations,
   planGeometryWorklist,
   stableCyclePath,
+  touchesPreserveGeometryDependencies,
   type GeometryDependencyGraph,
   type GeometryDependencyIndex,
   type GeometryInvalidationFact,
@@ -206,6 +214,13 @@ const TEXT_CONTENT_QUANTITIES = [
   'baseline',
 ] as const satisfies readonly GeometryQuantityRef['quantity'][];
 
+/**
+ * How many owed text nodes one frame reopens. The byte ledger decides how
+ * many of them are measured; this bounds what the frame has to plan around
+ * them, so a frame costs one slice of the tail rather than the whole of it.
+ */
+const OWED_TEXT_REOPEN_LIMIT = 128;
+
 /** Re-open text sizing for nodes still owed a measurement, as a text edit would. */
 function textContentInvalidations(
   nodeIds: readonly string[],
@@ -224,6 +239,8 @@ export function geometryInvalidationsForDirty(
   graph: SceneGraphLike,
   dirty: DirtyFlags | undefined,
   allowTranslation = false,
+  /** Where a deleted node used to take part in layout; see `indexedFlowParent`. */
+  formerFlowParent?: (nodeId: string) => string | null | undefined,
 ): readonly GeometryInvalidationFact[] | undefined {
   if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return undefined;
   if (dirty.nodes.size === 0) return undefined;
@@ -236,7 +253,15 @@ export function geometryInvalidationsForDirty(
     for (const quantity of quantities) facts.push({ nodeId, quantity, reason });
   };
   for (const nodeId of dirty.nodes) {
-    if (!graph.getNode(nodeId)) return undefined;
+    if (!graph.getNode(nodeId)) {
+      // A deleted node has no quantities left; what changes is the flow of
+      // the container it left. A node no index ever placed stays unknown.
+      const parentId = formerFlowParent?.(nodeId);
+      if (parentId === undefined) return undefined;
+      if (parentId !== null && graph.getNode(parentId))
+        facts.push(...departureInvalidations(parentId));
+      continue;
+    }
     const touched = dirty.nodeTouches.get(nodeId);
     if (!touched || touched.size === 0) {
       add(nodeId, GEOMETRY_QUANTITIES, 'node-change');
@@ -548,6 +573,10 @@ export class SceneGeometryProjection {
         ? getActiveTextLayoutMetricsProvider()
         : this.textLayoutMetrics;
     const compareIds = this.environment?.compareCodeUnits ?? compareCodeUnits;
+    const maxTextBytes =
+      options.maxTextMeasurementBytes === undefined
+        ? this.maxTextMeasurementBytesPerPass
+        : assertTextMeasurementBudget(options.maxTextMeasurementBytes);
     const maxTasks = options.maxTasks ?? Number.MAX_SAFE_INTEGER;
     if (!Number.isSafeInteger(maxTasks) || maxTasks <= 0) {
       throw new RangeError('maxTasks must be a positive safe integer');
@@ -621,7 +650,30 @@ export class SceneGeometryProjection {
               compareIds,
             );
     const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
+    // How far an invalidation spread: the work every later stage scales with.
+    devTrace('scene-geometry.worklist', () => ({
+      invalidations: options.invalidations?.length ?? null,
+      tasks: worklist.length,
+      nodes: affectedIds.size,
+      graphNodes: dependencyGraph.depthByNodeId.size,
+    }));
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
+    // The hierarchy is fixed for the whole projection, so each order is sorted
+    // once and shared by every stage of every pass.
+    const orders = new Map<'top-down' | 'bottom-up', readonly string[]>();
+    const orderedAffected = (direction: 'top-down' | 'bottom-up') => {
+      let order = orders.get(direction);
+      if (!order) {
+        order = orderedGeometryIds(
+          read,
+          affectedIds,
+          direction,
+          this.environment?.compareCodeUnits,
+        );
+        orders.set(direction, order);
+      }
+      return order;
+    };
     const sourceRevision = read.getRevision?.();
     let patches: SceneGeometryPlan = options.initialPatches ?? new Map();
     let passes = 0;
@@ -648,13 +700,14 @@ export class SceneGeometryProjection {
     let textExhausted = false;
     let textLimit: GeometryProjectionDiagnostic | null = null;
     const deferredTextIds = new Set<string>();
+    const admittedTextIds = new Set<string>();
     const reportTextLimit = (nodeId: string, encodedBytes: number): void => {
       textLimit ??= {
         kind: 'text-measurement-limit',
         passes,
         stages: ['text-intrinsic'],
         affectedIds: [nodeId],
-        maxBytes: this.maxTextMeasurementBytesPerPass,
+        maxBytes: maxTextBytes,
         admittedBytes: admittedTextBytes,
         firstRejectedNodeId: nodeId,
         firstRejectedBytes: encodedBytes,
@@ -669,23 +722,27 @@ export class SceneGeometryProjection {
       },
       refuse: reportTextLimit,
       admit: (nodeId, encodedBytes) => {
-        if (
-          textExhausted ||
-          admittedTextBytes + encodedBytes > this.maxTextMeasurementBytesPerPass
-        ) {
-          // A request within the per-request limit could be admitted by a
-          // fresh projection; one beyond it never can, and is not owed.
-          if (encodedBytes <= MAX_SYNC_TEXT_MEASUREMENT_BYTES) {
-            deferredTextIds.add(nodeId);
-          }
+        // One request past the synchronous limit is never measured, whatever
+        // the aggregate budget; it is reported, not charged against the rest.
+        if (encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES) {
+          reportTextLimit(nodeId, encodedBytes);
+          throw new TextLayoutMetricsError(
+            `node ${nodeId} needs ${encodedBytes} document bytes, more than the synchronous ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte limit`,
+            'measurement-limit-exceeded',
+          );
+        }
+        if (textExhausted || admittedTextBytes + encodedBytes > maxTextBytes) {
+          // Within the per-request limit, a fresh projection can admit it.
+          deferredTextIds.add(nodeId);
           textExhausted = true;
           reportTextLimit(nodeId, encodedBytes);
           throw new TextLayoutMetricsError(
-            `the geometry projection admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${this.maxTextMeasurementBytesPerPass}-byte limit`,
+            `the geometry projection admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${maxTextBytes}-byte limit`,
             'measurement-limit-exceeded',
           );
         }
         admittedTextBytes += encodedBytes;
+        admittedTextIds.add(nodeId);
       },
     };
 
@@ -734,6 +791,7 @@ export class SceneGeometryProjection {
             baseRead: read,
             read: patchedGeometryRead(read, patches),
             affectedIds,
+            orderedAffectedIds: orderedAffected,
             previousContainerSizes,
             constraintBaselines: options.constraintBaselines,
             environment: this.environment,
@@ -843,16 +901,23 @@ export class SceneGeometryProjection {
       // Assigned inside the ledger's closure, which flow analysis cannot see.
       const limit = textLimit as GeometryProjectionDiagnostic | null;
       if (limit !== null) {
-        passDiagnostics.unshift(
-          deferredTextIds.size === 0
-            ? limit
+        passDiagnostics.unshift({
+          ...limit,
+          ...(deferredTextIds.size === 0
+            ? {}
             : {
-                ...limit,
                 deferredIds: Object.freeze(
                   [...deferredTextIds].sort(compareIds),
                 ),
-              },
-        );
+              }),
+          ...(admittedTextIds.size === 0
+            ? {}
+            : {
+                admittedIds: Object.freeze(
+                  [...admittedTextIds].sort(compareIds),
+                ),
+              }),
+        });
       }
       if (geometryPlansEqual(beforePass, patches)) {
         return {
@@ -915,14 +980,47 @@ export class SceneGeometryProjection {
  * action. Destructive transitions such as removing layout call this before
  * stripping the source semantics, keeping every derived write on this seam.
  */
+const NOTHING_MATERIALIZED: GeometryProjectionResult = {
+  patches: new Map(),
+  passes: 0,
+  diagnostics: [],
+  stageDurations: NO_STAGE_TIMINGS,
+};
+
+/**
+ * What a commit changed: nodes whose subtree and ancestors it re-projects,
+ * or exact invalidation facts (a deletion's departures).
+ */
+export type GeometryCommitChange =
+  | readonly string[]
+  | { readonly invalidations: readonly GeometryInvalidationFact[] };
+
+function projectCommit(
+  graph: SceneGraphLike,
+  change: GeometryCommitChange,
+  projection: SceneGeometryProjection,
+): GeometryProjectionResult | null {
+  const facts = 'invalidations' in change ? change.invalidations : null;
+  // A commit names what it changed. Naming nothing (deleting a page root has
+  // no surviving ancestor) changed no surviving geometry; `project` reads an
+  // empty list as "everything", which re-projected the whole page in the
+  // commit's transaction.
+  if ((facts ?? (change as readonly string[])).length === 0) return null;
+  return projection.project(
+    graphGeometryRead(graph),
+    facts
+      ? { invalidations: facts }
+      : { invalidatedIds: change as readonly string[] },
+  );
+}
+
 export function materializeSceneGeometry(
   graph: SceneGraphLike,
-  invalidatedIds: readonly string[],
+  change: GeometryCommitChange,
   projection: SceneGeometryProjection = new SceneGeometryProjection(),
 ): GeometryProjectionResult {
-  const result = projection.project(graphGeometryRead(graph), {
-    invalidatedIds,
-  });
+  const result = projectCommit(graph, change, projection);
+  if (!result) return NOTHING_MATERIALIZED;
   if (result.diagnostics.length > 0) {
     throw new Error('Scene geometry projection did not converge');
   }
@@ -930,18 +1028,41 @@ export function materializeSceneGeometry(
   return result;
 }
 
+/**
+ * The invalidations a deletion commits: the containers the deleted nodes
+ * left that read their children. Read before the nodes are removed.
+ */
+export function departedContainerInvalidations(
+  graph: SceneGraphLike,
+  deletedIds: readonly string[],
+): GeometryCommitChange {
+  const deleted = new Set(deletedIds);
+  const parents = new Set<string>();
+  for (const id of deletedIds) {
+    const parentId = graph.getNode(id)?.parentId;
+    if (!parentId || deleted.has(parentId)) continue;
+    if (graph.getAncestors(parentId).some((node) => deleted.has(node.id)))
+      continue;
+    const parent = graph.getNode(parentId);
+    if (parent && containerReadsChildren(parent)) parents.add(parentId);
+  }
+  return {
+    invalidations: [...parents].flatMap((id) => departureInvalidations(id)),
+  };
+}
+
 /** View-routed mutations reuse the geometry system's bound measurement owner. */
 export function materializeEngineGeometry(
   context: SharedEngineContext,
   graph: SceneGraphLike,
-  invalidatedIds: readonly string[],
+  change: GeometryCommitChange,
 ): GeometryProjectionResult {
   const system = context.getPlugin?.<SceneGeometrySystem>(
     SCENE_GEOMETRY_SYSTEM_NAME,
   );
   return system
-    ? system.materialize(graph, invalidatedIds)
-    : materializeSceneGeometry(graph, invalidatedIds);
+    ? system.materialize(graph, change)
+    : materializeSceneGeometry(graph, change);
 }
 
 /** Whether {@link SceneGeometrySystem} writes this result (an admitted text prefix included). */
@@ -1008,6 +1129,21 @@ export function projectCommitGeometry(
 export const SCENE_GEOMETRY_SYSTEM_NAME = 'sceneGeometry';
 
 /** Only finite sizing modes are retained, never nodes or observer events. */
+function committedDirty(
+  dirty: DirtyFlags | undefined,
+): DirtyFlags | undefined {
+  const overlayOnly = dirty?.overlayOnlyNodes;
+  if (!dirty || !overlayOnly?.size) return dirty;
+  const nodes = new Set([...dirty.nodes].filter((id) => !overlayOnly.has(id)));
+  return { ...dirty, nodes, isEmpty: dirty.isEmpty && nodes.size === 0 };
+}
+
+function containerSize(node: BaseNode): GeometrySize | null {
+  if (!getParentingConfig(node).acceptsChildren) return null;
+  const { width, height } = node.components.transform;
+  return { width, height };
+}
+
 function privateSizingModes(node: BaseNode) {
   const layout = node.components.children?.flexLayout?.sizing;
   const item = node.components.layoutChild?.sizing;
@@ -1038,6 +1174,8 @@ export class SceneGeometrySystem implements EngineSystem {
   private causalUnsubscribe: (() => void) | null = null;
   private localUnsubscribe: (() => void) | null = null;
   private readonly backgroundOwner = Symbol('derived-geometry-background');
+  /** Set while this frame's background batch is written and refed into its dirty flags. */
+  private refeedingBackground = false;
   private background: OwnedLocalScene | null = null;
   /** Sparse pending effective outputs, bounded by live canonical node fields. */
   private privatePatches = new Map<string, LocalSceneComponentPatch>();
@@ -1063,8 +1201,21 @@ export class SceneGeometrySystem implements EngineSystem {
     | GeometryDependencyGraph
     | GeometryDependencyIndex
     | null = null;
+  /** Per-root index an incremental frame updates in place; see the class. */
+  private dependencyForest: GeometryDependencyForest | null = null;
   private dependencyStructuralVersion: number | undefined;
   private previousContainerSizes = new Map<string, GeometrySize>();
+  /**
+   * Every container's size as the geometry read graph had it at the end of
+   * the last update, or `null` when unknown. Owner: this system. Sizes are
+   * read from the canonical graph (with instance roots resolved), so between
+   * updates they change only for that frame's dirty nodes; an incremental
+   * frame refreshes those rather than re-reading every container on the page.
+   * Unlike `previousContainerSizes`, never rebased by received constraints.
+   */
+  private containerSizes: Map<string, GeometrySize> | null = null;
+  /** Dirty ids since `containerSizes` was last refreshed, early-out frames included. */
+  private readonly staleSizeIds = new Set<string>();
   private constraintTokens = new Map<string, number>();
   private diagnostics: readonly GeometryProjectionDiagnostic[] = [];
   /**
@@ -1096,18 +1247,45 @@ export class SceneGeometrySystem implements EngineSystem {
     this.projection = projection;
     this.cacheScope.own(() => {
       this.previousContainerSizes.clear();
+      this.containerSizes = null;
+      this.staleSizeIds.clear();
       this.constraintTokens.clear();
       this.dependencyGraph = null;
+      this.dependencyForest = null;
       this.dependencyStructuralVersion = undefined;
     });
   }
 
   /** Persist a semantic action using the same projection as this view's frames. */
+  /**
+   * Like {@link materializeSceneGeometry}, with this view's frame contract
+   * for text: a commit whose text exceeds one projection's measurement budget
+   * writes the admitted prefix and hands the deferred text to the following
+   * frames, rather than failing the user's action.
+   */
   materialize(
     graph: SceneGraphLike,
-    invalidatedIds: readonly string[],
+    change: GeometryCommitChange,
   ): GeometryProjectionResult {
-    return materializeSceneGeometry(graph, invalidatedIds, this.projection);
+    const result = projectCommit(graph, change, this.projection);
+    if (!result) return NOTHING_MATERIALIZED;
+    if (!isWritableGeometry(result))
+      throw new Error('Scene geometry projection did not converge');
+    writeGeometryPlan(graph, result.patches);
+    const deferred = result.diagnostics.flatMap((diagnostic) =>
+      diagnostic.kind === 'text-measurement-limit'
+        ? (diagnostic.deferredIds ?? [])
+        : [],
+    );
+    if (deferred.length > 0) {
+      this.deferredTextIds = new Set([...this.deferredTextIds, ...deferred]);
+      const [first] = [...deferred].sort(compareCodeUnits);
+      const tracker = this.context.dirtyTracker;
+      if (tracker?.markNodeComponents)
+        tracker.markNodeComponents(first!, ['text']);
+      else tracker?.markNode(first!);
+    }
+    return result;
   }
 
   init(context: SharedEngineContext): void {
@@ -1127,14 +1305,23 @@ export class SceneGeometrySystem implements EngineSystem {
     this.rebind(context.state.getGraph());
   }
 
-  update(dirty?: DirtyFlags): void {
+  update(frameDirty?: DirtyFlags): void {
+    // Projection reads the committed scene (with instance roots resolved),
+    // never the overlay, so an id dirty only through a preview has no input
+    // here. Reads use the filtered view; refeeds go to the frame's flags.
+    const dirty = committedDirty(frameDirty);
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph);
+    // Recorded before any early return: a frame that skips projection still
+    // changed these sizes for the next frame that reads them.
+    if (dirty?.nodes.has(ALL_SENTINEL)) this.containerSizes = null;
+    else if (dirty) for (const id of dirty.nodes) this.staleSizeIds.add(id);
     if (this.context.state.canProjectDerivedGeometry?.() === false) {
       this.fixedFreeTranslationEpoch.current = null;
       // Remote checkpoints already contain canonical geometry. Remember their
       // current sizes so resuming does not replay a stale parent resize.
       this.previousContainerSizes = this.captureContainerSizes(graph);
+      this.containerSizes = null;
       this.version = graph.getVersion();
       this.geometryDeferred = true;
       return;
@@ -1143,9 +1330,10 @@ export class SceneGeometrySystem implements EngineSystem {
     // Editing-node transitions carry old/new ids in dirty.nodes. A cursor or
     // range change alone does not change any geometry quantity.
     const hasGeometryDirty = !!dirty && dirty.nodes.size > 0;
-    const owedTextIds = [...this.deferredTextIds].filter((id) =>
-      graph.getNode(id),
-    );
+    const owedTextIds = [...this.deferredTextIds]
+      .filter((id) => graph.getNode(id))
+      .sort(compareCodeUnits);
+    const reopenedTextIds = owedTextIds.slice(0, OWED_TEXT_REOPEN_LIMIT);
     if (
       !versionChanged &&
       !hasGeometryDirty &&
@@ -1163,6 +1351,8 @@ export class SceneGeometrySystem implements EngineSystem {
       return;
     }
 
+    const geometryDeferredBefore = this.geometryDeferred;
+    const projectionStartedAt = performance.now();
     const dirtyInvalidations =
       this.version < 0 || this.geometryDeferred
         ? undefined
@@ -1179,36 +1369,51 @@ export class SceneGeometrySystem implements EngineSystem {
               this.dependencyStructuralVersion !== undefined &&
               this.dependencyStructuralVersion ===
                 graph.getStructuralVersion?.(),
+            // The retained index was built before this frame's deletions
+            // (every topology change rebuilds it), so it still places them.
+            this.dependencyGraph
+              ? (nodeId) => indexedFlowParent(this.dependencyGraph!, nodeId)
+              : undefined,
           );
     // A full projection already covers the owed tail. An incremental one must
     // reopen text quantities before considering a translation-only shortcut.
     const invalidations =
       dirtyInvalidations === undefined || owedTextIds.length === 0
         ? dirtyInvalidations
-        : [
-            ...dirtyInvalidations,
-            ...textContentInvalidations(owedTextIds.sort(compareCodeUnits)),
-          ];
+        : [...dirtyInvalidations, ...textContentInvalidations(reopenedTextIds)];
     // Geometry dependencies follow topology, text membership, Flex configuration,
-    // and child participation. A transform-only edit changes none of those, so
-    // keep the same graph across drag commits instead of rebuilding every task
-    // and edge for the entire scene. Any imprecise or other component change
+    // and child participation. An edit that changes none of those — a drag, a
+    // fill, typing into a text — keeps the same graph instead of rebuilding
+    // every task and edge for the page. Any imprecise or other component change
     // fails closed to a fresh graph.
-    const preservesDependencies =
-      this.dependencyGraph !== null &&
+    const dependencyIndex = this.dependencyGraph;
+    const dependencyFrame =
+      dependencyIndex !== null &&
       invalidations !== undefined &&
       this.dependencyStructuralVersion !== undefined &&
       this.dependencyStructuralVersion === graph.getStructuralVersion?.() &&
       !this.geometryDeferred &&
       dirty !== undefined &&
       dirty.nodes.size > 0 &&
-      !dirty.nodes.has(ALL_SENTINEL) &&
+      !dirty.nodes.has(ALL_SENTINEL);
+    const transformOnly =
+      dependencyFrame &&
       [...dirty.nodes].every((id) => {
         const touches = dirty.nodeTouches.get(id);
         return touches?.size === 1 && touches.has('transform');
       });
+    const preservesDependencies =
+      transformOnly ||
+      (dependencyFrame &&
+        [...dirty.nodes].every((id) =>
+          touchesPreserveGeometryDependencies(
+            dependencyIndex,
+            graph.getNode(id),
+            dirty.nodeTouches.get(id),
+          ),
+        ));
     if (
-      preservesDependencies &&
+      transformOnly &&
       invalidations?.length === 0 &&
       !dirty?.editing &&
       !dirty?.tokens &&
@@ -1225,7 +1430,11 @@ export class SceneGeometrySystem implements EngineSystem {
     const previousFixedFreeEpoch = this.fixedFreeTranslationEpoch.current;
     this.fixedFreeTranslationEpoch.current = null;
     const readGraph = this.geometryReadGraph(graph);
-    const currentSizes = this.captureContainerSizes(readGraph);
+    const sizesKnown =
+      this.containerSizes !== null &&
+      dirty !== undefined &&
+      !dirty.nodes.has(ALL_SENTINEL);
+    const currentSizes = this.currentContainerSizes(readGraph, dirty);
     const rejectedInstanceId = instanceResolutionRejection(readGraph);
     if (rejectedInstanceId !== undefined) {
       this.diagnostics = [
@@ -1245,7 +1454,14 @@ export class SceneGeometrySystem implements EngineSystem {
       return;
     }
     const previousSizes = new Map(this.previousContainerSizes);
-    for (const [id, size] of currentSizes) {
+    // A commit mark belongs to a frame the commit itself resized, which is
+    // dirty; an incremental frame need not ask every container for one.
+    for (const [id, size] of sizesKnown
+      ? [...dirty!.nodes].flatMap((id) => {
+          const size = currentSizes.get(id);
+          return size ? [[id, size] as const] : [];
+        })
+      : currentSizes) {
       const token = committedConstraintSizeToken(graph, id, size);
       if (token !== undefined && this.constraintTokens.get(id) !== token) {
         this.constraintTokens.set(id, token);
@@ -1253,10 +1469,29 @@ export class SceneGeometrySystem implements EngineSystem {
       }
     }
     if (!preservesDependencies) {
-      this.dependencyGraph = buildGeometryDependencyGraph(
-        graphGeometryRead(readGraph),
-        compareCodeUnits,
-      );
+      const read = graphGeometryRead(readGraph);
+      if (invalidations === undefined) {
+        // Only a whole-scene projection walks the ordered task vector.
+        this.dependencyGraph = buildGeometryDependencyGraph(
+          read,
+          compareCodeUnits,
+        );
+        this.dependencyForest = null;
+      } else {
+        const forest = this.dependencyForest;
+        if (forest && dirty && !dirty.nodes.has(ALL_SENTINEL)) {
+          // Re-index the page roots the frame's changes left or entered.
+          const roots = new Set<string>();
+          for (const id of dirty.nodes) {
+            const before = forest.rootOf(id);
+            if (before !== undefined) roots.add(before);
+            const after = geometryRootOf(read, id);
+            if (after !== undefined) roots.add(after);
+          }
+          forest.replaceRoots(read, roots);
+        } else this.dependencyForest = GeometryDependencyForest.build(read);
+        this.dependencyGraph = this.dependencyForest!.index;
+      }
       this.dependencyStructuralVersion = graph.getStructuralVersion?.();
     }
     const editingNodeId = this.context.state.getEditingState().nodeId;
@@ -1266,7 +1501,9 @@ export class SceneGeometrySystem implements EngineSystem {
     const result = this.projection.project(
       graphGeometryRead(readGraph),
       {
-        ...(invalidations === undefined ? {} : { invalidations }),
+        ...(invalidations === undefined
+          ? { maxTextMeasurementBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS }
+          : { invalidations }),
         previousContainerSizes: previousSizes,
         // Private results are the current geometry, not new authored inputs.
         // Restarting from canonical widths would rewrap the admitted prefix
@@ -1302,9 +1539,46 @@ export class SceneGeometrySystem implements EngineSystem {
       };
     }
     this.diagnostics = result.diagnostics;
+    devTrace('scene-geometry.projected', () => ({
+      scope: invalidations === undefined ? 'full' : 'incremental',
+      fullBecause:
+        invalidations !== undefined
+          ? null
+          : this.version < 0
+            ? 'first-projection'
+            : geometryDeferredBefore
+              ? 'resumed-after-deferral'
+              : !dirty
+                ? 'no-dirty-flags'
+                : dirty.nodes.has(ALL_SENTINEL)
+                  ? 'all-dirty'
+                  : dirty.nodes.size === 0
+                    ? 'empty-dirty'
+                    : 'dirty-node-missing-or-unclassified',
+      dirtyNodes: dirty ? dirty.nodes.size : null,
+      // What the first few dirty rows touched: why a frame kept or rebuilt
+      // its dependency graph. `null` is a full (unclassified) update.
+      dirtyTouches: dirty
+        ? [...dirty.nodes].slice(0, 8).map((id) => {
+            const touches = dirty.nodeTouches.get(id);
+            return touches ? [...touches].sort() : null;
+          })
+        : null,
+      invalidations: invalidations?.length ?? null,
+      owedText: owedTextIds.length,
+      deferredText:
+        result.diagnostics.find(({ kind }) => kind === 'text-measurement-limit')
+          ?.deferredIds?.length ?? 0,
+      diagnostics: result.diagnostics.map(({ kind }) => kind),
+      patches: result.patches.size,
+      passes: result.passes,
+      rebuiltDependencies: !preservesDependencies,
+      durationMs: Math.round(performance.now() - projectionStartedAt),
+    }));
     this.settleDeferredText(
       result,
       owedTextIds,
+      invalidations === undefined ? owedTextIds : reopenedTextIds,
       invalidations !== undefined &&
         !!dirty &&
         [...dirty.nodes].every((id) => this.deferredTextIds.has(id)),
@@ -1319,25 +1593,40 @@ export class SceneGeometrySystem implements EngineSystem {
     };
 
     if (isWritableGeometry(result)) {
-      this.applyOutputs(graph, result, outputs, dirty);
+      const examined = this.applyOutputs(graph, result, outputs, frameDirty);
+      // A constraint axis can open, move or close only around a private
+      // patch or a canonical node that changed this frame.
+      // The frame's own flags: they carry this frame's refeeds.
+      const candidates =
+        examined === null || frameDirty === undefined
+          ? undefined
+          : new Set<string>();
+      if (candidates && frameDirty) {
+        for (const id of [...examined!, ...frameDirty.nodes]) {
+          candidates.add(id);
+          const parentId = graph.getNode(id)?.parentId;
+          if (parentId) candidates.add(parentId);
+        }
+      }
       this.pendingConstraints.capture(
         graph,
         patchedGeometryRead(graphGeometryRead(readGraph), this.privatePatches),
         this.privatePatches,
         previousSizes,
+        candidates,
       );
     }
-    const census = { simple: true };
-    this.previousContainerSizes = this.captureContainerSizes(
+    this.containerSizes = this.currentContainerSizes(
       this.geometryReadGraph(graph),
-      census,
+      frameDirty,
     );
+    this.staleSizeIds.clear();
+    this.previousContainerSizes = new Map(this.containerSizes);
     this.version = graph.getVersion();
     this.geometryDeferred = false;
     const nativeAfter = SceneGraph.readNativeRevision(graph);
     if (
       !this.cacheScope.disposed &&
-      census.simple &&
       result.patches.size === 0 &&
       result.diagnostics.length === 0 &&
       nativeBefore?.complete === true &&
@@ -1346,7 +1635,10 @@ export class SceneGeometrySystem implements EngineSystem {
       nativeBefore.nonPositionVersion === nativeAfter.nonPositionVersion &&
       SceneGeometryProjection.hasCanonicalDefaultStages(this.projection) &&
       (this.hasSettledCanonicalContext() ||
-        previousFixedFreeEpoch === nativeAfter.nonPositionVersion)
+        previousFixedFreeEpoch === nativeAfter.nonPositionVersion) &&
+      // The whole-scene census last: only a frame that could open the
+      // fixed-free epoch pays for it.
+      this.isFixedFreeScene(this.geometryReadGraph(graph))
     ) {
       this.fixedFreeTranslationEpoch.current = nativeAfter.nonPositionVersion;
     }
@@ -1405,11 +1697,22 @@ export class SceneGeometrySystem implements EngineSystem {
     result: GeometryProjectionResult,
     outputs: GeometryOutputCollector,
     dirty: DirtyFlags | undefined,
-  ): void {
+  ): ReadonlySet<string> | null {
     const publish = new Map<string, LocalSceneComponentPatch>();
     const next = new Map(this.privatePatches);
+    // Everything below can only change a private patch whose canonical node
+    // changed this frame or that this projection evaluated. A whole-scene
+    // frame examines every patch; an incremental one only those, so its cost
+    // follows the edit rather than every derived node on the page.
+    const whole = dirty === undefined || dirty.nodes.has(ALL_SENTINEL);
+    const examined = new Set<string>(
+      whole
+        ? next.keys()
+        : [...dirty.nodes].filter((id) => next.has(id)),
+    );
     // Retire canonical catch-up field by field, even outside this worklist.
-    for (const [id, patch] of next) {
+    for (const id of [...examined]) {
+      const patch = next.get(id)!;
       const canonical = graph.getNode(id);
       if (!canonical) {
         next.delete(id);
@@ -1448,6 +1751,7 @@ export class SceneGeometrySystem implements EngineSystem {
     // An evaluated zero-diff field also supersedes the previous private value.
     for (const key of outputs.evaluatedFields()) {
       const [id, field] = key.split('\0') as [string, GeometryTransformField];
+      examined.add(id);
       const previous = next.get(id);
       if (!previous?.transform) continue;
       const transform = { ...previous.transform };
@@ -1463,6 +1767,7 @@ export class SceneGeometrySystem implements EngineSystem {
       } else next.delete(id);
     }
     for (const [id, patch] of result.patches) {
+      examined.add(id);
       const node = graph.getNode(id);
       const canonical = node?.components.transform;
       if (!node || !canonical) continue;
@@ -1521,39 +1826,50 @@ export class SceneGeometrySystem implements EngineSystem {
       this.context.localScene?.forOwner(this.backgroundOwner, {
         role: 'derived-background',
       }) ?? null;
-    this.background?.batch(() => {
-      for (const id of new Set([
-        ...this.privatePatches.keys(),
-        ...next.keys(),
-      ])) {
-        const patch = next.get(id) ?? {};
-        if (geometryValueEqual(this.privatePatches.get(id) ?? {}, patch))
-          continue;
-        this.background!.replaceOverride(id, patch);
-        changed.set(id, patch);
-      }
-    });
+    // A whole-scene frame already hands every node to its later consumers.
+    this.refeedingBackground = dirty !== undefined;
+    try {
+      this.background?.batch(() => {
+        for (const id of examined) {
+          const patch = next.get(id) ?? {};
+          if (geometryValueEqual(this.privatePatches.get(id) ?? {}, patch))
+            continue;
+          this.background!.replaceOverride(id, patch);
+          changed.set(id, patch);
+        }
+      });
+    } finally {
+      this.refeedingBackground = false;
+    }
     this.privatePatches = next;
-    this.privateSizing.clear();
-    for (const id of next.keys()) {
-      const node = graph.getNode(id);
+    if (whole) this.privateSizing.clear();
+    for (const id of whole ? next.keys() : examined) {
+      const node = next.has(id) ? graph.getNode(id) : undefined;
       if (node) this.privateSizing.set(id, privateSizingModes(node));
+      else this.privateSizing.delete(id);
     }
     this.frameStats = {
       ...this.frameStats,
       patches: new Set([...publish.keys(), ...changed.keys()]).size,
     };
     this.refeed(dirty, changed);
-    outputs.settle(
-      new Set(
-        [...next].flatMap(([id, patch]) =>
-          Object.keys(patch.transform ?? {}).map((field) =>
-            outputKey(id, field),
-          ),
-        ),
-      ),
-      this.deferredTextIds,
-    );
+    outputs.settle((key) => {
+      const [id, field] = key.split('\0') as [string, GeometryTransformField];
+      return next.get(id)?.transform?.[field] !== undefined;
+    }, this.deferredTextIds);
+    // `null`: a whole-scene frame examined every patch.
+    return whole ? null : examined;
+  }
+
+  /**
+   * Whether `change` is this system's own derived-background write, emitted
+   * inside a frame whose dirty flags it refeeds with exact touches. The
+   * frame's later systems and serializer already see those ids, so a listener
+   * forwarding LocalScene changes into the next frame would only echo them
+   * back here as unclassified full updates.
+   */
+  refeedsLocalSceneChange(change: LocalSceneChange): boolean {
+    return this.refeedingBackground && change.owner === this.backgroundOwner;
   }
 
   getDiagnostics(): readonly GeometryProjectionDiagnostic[] {
@@ -1581,26 +1897,43 @@ export class SceneGeometrySystem implements EngineSystem {
   private settleDeferredText(
     result: GeometryProjectionResult,
     owedTextIds: readonly string[],
+    reopenedTextIds: readonly string[],
     tailOnlyFrame: boolean,
   ): void {
     // A frame that could not write (a pending resource, a stale revision)
     // settled nothing: the tail stays owed to whichever frame runs next.
     if (!isWritableGeometry(result)) return;
-    const deferred =
-      result.diagnostics.find(({ kind }) => kind === 'text-measurement-limit')
-        ?.deferredIds ?? [];
+    const limit = result.diagnostics.find(
+      ({ kind }) => kind === 'text-measurement-limit',
+    );
+    const deferred = new Set(limit?.deferredIds ?? []);
+    // Owed text this frame neither reopened nor measured on the way (a layout
+    // re-reading the slice's siblings) is still owed, behind its slice.
+    const reopened = new Set(reopenedTextIds);
+    const admitted = new Set(limit?.admittedIds ?? []);
+    for (const id of owedTextIds)
+      if (!reopened.has(id) && !admitted.has(id)) deferred.add(id);
+    // Progress is any owed node settled, wherever in the tail the budget went.
     const stalled =
       tailOnlyFrame &&
       owedTextIds.length > 0 &&
-      deferred.length >= owedTextIds.length;
-    this.deferredTextIds = stalled ? new Set() : new Set(deferred);
-    const [first] = deferred;
+      owedTextIds.every((id) => deferred.has(id));
+    if (stalled) {
+      this.deferredTextIds = new Set();
+      return;
+    }
+    this.deferredTextIds = deferred;
+    const [first] = [...deferred].sort(compareCodeUnits);
     // Systems run only on a non-empty dirty set, and a frame whose admitted
     // prefix changed no box writes nothing that would wake the next one. The
     // first owed node is the honest mark: its box is exactly what is pending.
-    if (!stalled && first !== undefined) {
-      this.context.dirtyTracker?.markNode(first);
-    }
+    // Its pending quantity is text sizing, so it is marked as a text touch:
+    // the frame keeps its dependency graph unless something else changed it.
+    if (first === undefined) return;
+    const tracker = this.context.dirtyTracker;
+    if (tracker?.markNodeComponents)
+      tracker.markNodeComponents(first, ['text']);
+    else tracker?.markNode(first);
   }
 
   /**
@@ -1678,10 +2011,13 @@ export class SceneGeometrySystem implements EngineSystem {
     this.graph = graph;
     this.deferredTextIds = new Set();
     this.dependencyGraph = null;
+    this.dependencyForest = null;
     this.dependencyStructuralVersion = undefined;
-    this.previousContainerSizes = this.captureContainerSizes(
+    this.containerSizes = this.captureContainerSizes(
       this.geometryReadGraph(graph),
     );
+    this.staleSizeIds.clear();
+    this.previousContainerSizes = new Map(this.containerSizes);
     this.constraintTokens.clear();
     this.version = -1;
     this.geometryDeferred = false;
@@ -1705,25 +2041,49 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private captureContainerSizes(
     graph: SceneGraphLike,
-    census?: { simple: boolean },
   ): Map<string, GeometrySize> {
     const result = new Map<string, GeometrySize>();
     for (const [id, node] of graph.getAllNodes()) {
-      if (
-        census &&
-        (node.components.instance !== undefined ||
-          node.components.instanceOverrides !== undefined ||
-          node.components.children?.flexLayout !== undefined ||
-          isAutoFittingContainer(node) ||
-          (node.components.text !== undefined &&
-            node.components.text.autoResize !== 'fixed'))
-      )
-        census.simple = false;
-      if (!getParentingConfig(node).acceptsChildren) continue;
-      const { width, height } = node.components.transform;
-      result.set(id, { width, height });
+      const size = containerSize(node);
+      if (size) result.set(id, size);
     }
     return result;
+  }
+
+  /** Container sizes now: the last update's, refreshed for `dirty`'s nodes. */
+  private currentContainerSizes(
+    graph: SceneGraphLike,
+    dirty: DirtyFlags | undefined,
+  ): Map<string, GeometrySize> {
+    if (
+      this.containerSizes === null ||
+      dirty === undefined ||
+      dirty.nodes.has(ALL_SENTINEL)
+    )
+      return this.captureContainerSizes(graph);
+    const result = new Map(this.containerSizes);
+    for (const id of new Set([...this.staleSizeIds, ...dirty.nodes])) {
+      const node = graph.getNode(id);
+      const size = node && containerSize(node);
+      if (size) result.set(id, size);
+      else result.delete(id);
+    }
+    return result;
+  }
+
+  /** No node whose geometry a fixed-free translation could leave stale. */
+  private isFixedFreeScene(graph: SceneGraphLike): boolean {
+    for (const node of graph.getAllNodes().values())
+      if (
+        node.components.instance !== undefined ||
+        node.components.instanceOverrides !== undefined ||
+        node.components.children?.flexLayout !== undefined ||
+        isAutoFittingContainer(node) ||
+        (node.components.text !== undefined &&
+          node.components.text.autoResize !== 'fixed')
+      )
+        return false;
+    return true;
   }
 
   private hasSettledCanonicalContext(): boolean {

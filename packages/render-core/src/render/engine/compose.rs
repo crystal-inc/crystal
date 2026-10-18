@@ -617,6 +617,13 @@ pub(super) struct PaintRegion {
     bucket: i32,
 }
 
+impl PaintRegion {
+    /// The bleed bucket (device px) the region's candidates were padded by.
+    pub(super) fn bucket(&self) -> i32 {
+        self.bucket
+    }
+}
+
 /// Candidates and ancestor context for the pixels a paint region samples.
 /// Resource preparation uses the same expanded query as tile painting so blur
 /// margins cannot paint resources that the preparation pass never admitted.
@@ -684,23 +691,43 @@ pub(crate) fn tile_bleed_bucket(
     let _function_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::BleedBucket,
     );
+    // Only nodes carrying effects reach past their own pixels. A node without
+    // any adds nothing of its own, and what its ancestors add — twice their
+    // accumulated filter support — is the support the nearest effect-carrying
+    // ancestor passes down, so that ancestor accounts for every such
+    // descendant inside the set. Projecting the rest of the region (thousands
+    // of nodes per tile when zoomed out) cannot change the answer.
     let mut need: f32 = 0.0;
-    for node in super::paint_bounds::PaintBoundsWalk::relevant(pool, modifiers, relevant) {
-        let s = pool
-            .get(node.id)
-            .expect("a projected node belongs to its source");
+    let mut contexts = super::paint_bounds::ContextMemo::new(pool, modifiers);
+    for &id in relevant {
+        let Some(s) = pool.get(id) else { continue };
         let mut local = margin_claimed_by(pool, s);
         if let Some(variant) = s.instance_variant.and_then(|vid| pool.get(vid)) {
             // Overrides can change the variant's fills, so its authored
             // solid-fill eligibility is not a proof for this occurrence.
             local = local.max(crate::render::effects::filter_sample_reach(variant));
         }
+        let passes_support = !s.effects.is_empty()
+            && pool.children_of(id).iter().any(|child| relevant.contains(child));
+        // A node whose parent is outside the set inherits its ancestors' support
+        // from nodes nobody else here accounts for. In an ancestor-closed set
+        // those are the page roots, which inherit nothing.
+        let inherits_outside =
+            s.parent != crate::scene::shapes_pool::ROOT_PARENT && !relevant.contains(&s.parent);
+        if local <= 0.0 && !passes_support && !inherits_outside {
+            continue;
+        }
+        let Some(node) = contexts.context(id) else { continue };
         let x = node.world.map_vector(local, 0.0);
         let y = node.world.map_vector(0.0, local);
-        let [ancestor_x, ancestor_y] = node.ancestor_filter_support;
+        let [ancestor_x, ancestor_y] = node.parent_filter_support;
         need = need
             .max(x.0.abs() + y.0.abs() + 2.0 * ancestor_x)
             .max(x.1.abs() + y.1.abs() + 2.0 * ancestor_y);
+        if passes_support {
+            let [support_x, support_y] = node.filter_support;
+            need = need.max(2.0 * support_x).max(2.0 * support_y);
+        }
     }
     bleed_bucket_for(need * factor)
 }
@@ -1227,64 +1254,82 @@ fn blit_visible(
     } = &mut *state;
     let canvas = screen.canvas();
 
-    // RETAIN UNDER-LAYER (coverage-aware retain). Draw the PREVIOUS generation's tile
-    // snapshots (taken at the settle bump) UNDER the fresh tiles, stretched to the
-    // current viewport by the SAME projection. The fresh current-factor tiles
-    // over-paint them where baked; they only show through the gap the >48-cap re-bake
-    // hasn't filled yet, so the periphery is never blank during a settle — it just
-    // sharpens. EMPTY at rest, so a static (golden) frame skips this entirely. The
-    // per-frame coverage-drain (frame.rs) drops each once a current-factor tile covers
-    // its region.
-    for (tile, rt) in retained_prev.iter() {
-        // ZOOM-END DOUBLE-COMPOSITE GUARD (backlog 17 — the one-frame "shadow got
-        // stronger" flash when a zoom stops). The retained entry is a snapshot OF
-        // the live tile taken at the settle bump; until that tile re-bakes at the
-        // new factor the live pool still holds the SAME pixels and the staged loop
-        // below draws them at the SAME projection — drawing the retained copy too
-        // composites every SEMI-TRANSPARENT pixel (shadow tails, blur halos, AA
-        // edges) twice. Skip while the identical live copy exists; once the live
-        // tile re-bakes (factor flips to current), the retained copy becomes the
-        // only old-content source for the uncovered periphery and draws again.
-        if textures.contains(*tile)
-            && bake_factors
-                .get(tile)
-                .is_some_and(|&bf| (bf - rt.factor).abs() <= 1e-3)
-        {
-            continue;
-        }
-        let dest = translated(tile_device_rect(*tile, rt.factor, &vp));
-        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h
-        {
-            continue;
-        }
-        // SHARPENING-FRONTIER GUARD (same flash, second half): while the drain is
-        // in flight a retained tile is only PARTIALLY covered by fresh
-        // current-factor tiles — its covered part would composite under the fresh
-        // content (old shadow + new shadow = double darkening along the moving
-        // frontier). Clip the covered sub-rects OUT of the retained draw: each
-        // screen region then shows exactly ONE source (fresh where baked, retained
-        // where not — the cc coverage-iterator rule, applied at draw time).
-        canvas.save();
-        let world = crate::tiles::grid::tile_baked_world_rect(*tile, rt.factor);
-        let current_bake_factor = bake_scale * vp.dpr;
-        for t in crate::tiles::grid::world_to_tiles(&world, bake_scale, vp.dpr).tiles() {
-            let covered = textures.contains(t)
+    // RETAIN UNDER-LAYER (coverage-aware retain). Draw the PREVIOUS generations'
+    // tile snapshots (taken at each settle bump), oldest first, UNDER the fresh
+    // tiles, stretched to the current viewport by the SAME projection. The fresh
+    // current-factor tiles over-paint them where baked; they only show through the
+    // gap the re-bake hasn't filled yet, so the periphery is never blank during a
+    // settle — it just sharpens. EMPTY at rest, so a static (golden) frame skips
+    // this entirely. The per-frame coverage-drain (frame.rs) drops each once
+    // something newer covers its region.
+    let generations = retained_prev.generations();
+    for (index, generation) in generations.iter().enumerate() {
+        let factor = generation.factor;
+        let newer = &generations[index + 1..];
+        for (tile, image) in &generation.tiles {
+            // ZOOM-END DOUBLE-COMPOSITE GUARD (backlog 17 — the one-frame "shadow
+            // got stronger" flash when a zoom stops). The newest retained entry is
+            // a snapshot OF the live tile taken at the settle bump; until that tile
+            // re-bakes at the new factor the live pool still holds the SAME pixels
+            // and the staged loop below draws them at the SAME projection —
+            // drawing the retained copy too composites every SEMI-TRANSPARENT
+            // pixel (shadow tails, blur halos, AA edges) twice. Skip while the
+            // identical live copy exists; once the live tile re-bakes (factor
+            // flips to current), the retained copy becomes the only old-content
+            // source for the uncovered periphery and draws again.
+            if textures.contains(*tile)
                 && bake_factors
-                    .get(&t)
-                    .is_some_and(|&bf| (bf - current_bake_factor).abs() <= 1e-3);
-            if covered {
-                let cover_dest = translated(tile_device_rect(t, current_bake_factor, &vp));
-                canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
+                    .get(tile)
+                    .is_some_and(|&bf| (bf - factor).abs() <= 1e-3)
+            {
+                continue;
             }
+            let dest = translated(tile_device_rect(*tile, factor, &vp));
+            if dest.right <= 0.0
+                || dest.bottom <= 0.0
+                || dest.left >= screen_w
+                || dest.top >= screen_h
+            {
+                continue;
+            }
+            // SHARPENING-FRONTIER GUARD (same flash, second half): while the
+            // drain is in flight a retained tile is only PARTIALLY covered by
+            // something newer — fresh current-factor tiles or a newer retained
+            // generation. Its covered part would composite under that content
+            // (old shadow + new shadow = double darkening along the moving
+            // frontier). Clip the covered sub-rects OUT of the retained draw: each
+            // screen region then shows exactly ONE source (the newest that has it —
+            // the cc coverage-iterator rule, applied at draw time).
+            canvas.save();
+            let world = crate::tiles::grid::tile_baked_world_rect(*tile, factor);
+            let current_bake_factor = bake_scale * vp.dpr;
+            for t in crate::tiles::grid::world_to_tiles(&world, bake_scale, vp.dpr).tiles() {
+                let covered = textures.contains(t)
+                    && bake_factors
+                        .get(&t)
+                        .is_some_and(|&bf| (bf - current_bake_factor).abs() <= 1e-3);
+                if covered {
+                    let cover_dest = translated(tile_device_rect(t, current_bake_factor, &vp));
+                    canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
+                }
+            }
+            for later in newer {
+                for t in crate::tiles::grid::world_to_tiles(&world, later.factor, 1.0).tiles() {
+                    if later.tiles.contains_key(&t) {
+                        let cover_dest = translated(tile_device_rect(t, later.factor, &vp));
+                        canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
+                    }
+                }
+            }
+            canvas.draw_image_rect_with_sampling_options(
+                image,
+                None,
+                dest,
+                sampling,
+                &Paint::default(),
+            );
+            canvas.restore();
         }
-        canvas.draw_image_rect_with_sampling_options(
-            &rt.image,
-            None,
-            dest,
-            sampling,
-            &Paint::default(),
-        );
-        canvas.restore();
     }
 
     for (tile, bf) in staged {
@@ -1325,6 +1370,121 @@ fn blit_visible(
         m.tiles_blitted = blitted_count;
         m.stale_tiles_blitted = stale_blitted_count;
     });
+}
+
+#[cfg(test)]
+mod bleed_equivalence_tests {
+    //! `tile_bleed_bucket` projects only the nodes that can reach past their own
+    //! pixels. These pin it to the full projection of every relevant node it
+    //! replaced, over scenes with nested, rotated and instanced effects.
+    use super::{margin_claimed_by, tile_bleed_bucket};
+    use crate::render::bleed::bleed_bucket_for;
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+    use std::collections::HashSet;
+
+    fn full_walk(pool: &ShapesPool, relevant: &HashSet<u32>, factor: f32, modifiers: &Modifiers) -> i32 {
+        let mut need: f32 = 0.0;
+        for node in super::super::paint_bounds::PaintBoundsWalk::relevant(pool, modifiers, relevant) {
+            let s = pool.get(node.id).unwrap();
+            let mut local = margin_claimed_by(pool, s);
+            if let Some(variant) = s.instance_variant.and_then(|vid| pool.get(vid)) {
+                local = local.max(crate::render::effects::filter_sample_reach(variant));
+            }
+            let x = node.world.map_vector(local, 0.0);
+            let y = node.world.map_vector(0.0, local);
+            let [ax, ay] = node.ancestor_filter_support;
+            need = need.max(x.0.abs() + y.0.abs() + 2.0 * ax).max(x.1.abs() + y.1.abs() + 2.0 * ay);
+        }
+        bleed_bucket_for(need * factor)
+    }
+
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self) -> u32 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 33) as u32
+        }
+        fn below(&mut self, n: u32) -> u32 {
+            self.next() % n
+        }
+    }
+
+    fn effect(kind: EffectKind, radius: f32) -> Effect {
+        Effect {
+            kind,
+            visible: true,
+            radius,
+            blend_mode: BlendMode::Normal,
+            rgba: 0xff,
+            offset: (3.0, -2.0),
+            spread: 1.0,
+        }
+    }
+
+    fn random_scene(rng: &mut Lcg, count: u32) -> ShapesPool {
+        let mut pool = ShapesPool::new();
+        for id in 1..=count {
+            let parent = if id == 1 || rng.below(4) == 0 { ROOT_PARENT } else { 1 + rng.below(id - 1) };
+            let kinds = [EffectKind::Blur, EffectKind::BackgroundBlur, EffectKind::DropShadow, EffectKind::InnerShadow];
+            let mut effects = Vec::new();
+            for _ in 0..rng.below(3) {
+                if rng.below(3) == 0 {
+                    let kind = kinds[rng.below(4) as usize];
+                    effects.push(effect(kind, 1.0 + rng.below(40) as f32));
+                }
+            }
+            let is_instance = rng.below(4) == 0 && id > 1;
+            let kind = match rng.below(3) {
+                _ if is_instance => Kind::Instance,
+                0 => Kind::Frame,
+                1 => Kind::Rect,
+                _ => Kind::Ellipse,
+            };
+            pool.upsert(Shape {
+                id,
+                parent,
+                kind,
+                clip_content: false,
+                x: rng.below(400) as f32,
+                y: rng.below(400) as f32,
+                w: 10.0 + rng.below(200) as f32,
+                h: 10.0 + rng.below(200) as f32,
+                rotation: [0.0, 0.0, 30.0, 45.0, 97.0][rng.below(5) as usize],
+                effects,
+                instance_variant: is_instance.then(|| 1 + rng.below(id - 1)),
+                ..Shape::default()
+            });
+        }
+        pool
+    }
+
+    #[test]
+    fn matches_the_full_projection_of_every_relevant_node() {
+        let mut rng = Lcg(0x5eed);
+        let modifiers = Modifiers::new();
+        for _ in 0..400 {
+            let count = 2 + rng.below(40);
+            let pool = random_scene(&mut rng, count);
+            // Ancestor-closed sets (what tiles pass) and arbitrary subsets.
+            let mut picked: HashSet<u32> = (1..=count).filter(|_| rng.below(3) == 0).collect();
+            let closed = crate::render::paint::relevant_ids_for_tile(&picked, &pool);
+            if rng.below(2) == 0 {
+                picked = closed.clone();
+            }
+            for set in [&picked, &closed] {
+                for factor in [0.016, 0.3, 1.0, 4.0] {
+                    assert_eq!(
+                        tile_bleed_bucket(&pool, set, factor, &modifiers),
+                        full_walk(&pool, set, factor, &modifiers),
+                        "set {set:?} at factor {factor}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

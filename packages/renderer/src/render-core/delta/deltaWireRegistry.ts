@@ -42,9 +42,10 @@ export class DeltaWireRegistry {
   private nextInternId = 1;
 
   /**
-   * `src → assetId` intern map for image sections (monotonic from 1). The
-   * actual bytes transfer is task C.5 — only the id crosses the wire here.
-   * NOT reset by a bulk: asset identity outlives the node id space.
+   * `src → assetId` intern map for image sections. With an engine asset
+   * registry the id is the registry's, shared by every page's serializer;
+   * standalone it is monotonic from 1. NOT reset by a bulk: asset identity
+   * outlives the node id space.
    */
   private readonly assetIds = this.cacheScope.map<string, number>();
   private nextAssetId = 1;
@@ -174,7 +175,7 @@ export class DeltaWireRegistry {
     this.writingAssetSources?.add(src);
     const existing = this.assetIds.get(src);
     if (existing !== undefined) return existing;
-    const id = this.nextAssetId++;
+    const id = this.assets?.assetIdFor(src) ?? this.nextAssetId++;
     this.assetIds.set(src, id);
     void this.assets?.ensureLoaded(src);
     return id;

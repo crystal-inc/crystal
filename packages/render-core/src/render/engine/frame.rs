@@ -10,8 +10,8 @@ use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
 use super::tile_space::{
-    bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen,
-    viewport_center_tile, visible_interest_rects,
+    bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed,
+    screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile, visible_interest_rects,
 };
 use super::tiles::{drop_tile, start_settle_retile};
 use super::{
@@ -128,7 +128,7 @@ fn update_lod_flags(state: &mut RenderState) {
         if tile_on_screen(tile, bf, &vp) {
             // `tile` is BAKE-space (keyed off `bake_factors`) — convert to canonical
             // space before dirtying (see `mark_bake_tile_dirty`).
-            mark_bake_tile_dirty(&mut state.grid, tile, bf); // re-bake in place; keep the texture
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bf); // re-bake in place; keep the texture
         } else {
             drop_tile(state, tile);
         }
@@ -145,7 +145,7 @@ fn update_lod_flags(state: &mut RenderState) {
 pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
     if let Some(job) = state.inflight_metatile.take() {
         for tile in job.batch().tiles() {
-            mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, job.bake_factor());
         }
     }
 }
@@ -457,7 +457,29 @@ impl RenderState {
         // carried `Partial` settle frames (which reuse the schedule and skip that
         // branch) — exactly the frames that blank. Persistently > 0 means content was
         // missing while a frame ran, otherwise invisible in the per-frame counters.
-        let blank_visible = count_blank_visible(&visible, |t| state.textures.contains(t));
+        let blank_visible = {
+            // Every source the compose blit draws this frame: live textures at
+            // their own bake factor, plus the retained previous generations.
+            let mut factors: Vec<f32> = Vec::new();
+            for &f in state.bake_factors.values() {
+                if !factors.iter().any(|&g| (g - f).abs() <= 1e-3) {
+                    factors.push(f);
+                }
+            }
+            let (textures, bake_factors, retained) =
+                (&state.textures, &state.bake_factors, &state.retained_prev);
+            let screen = screen_world_rect(&state.content_viewport());
+            count_blank_visible(&visible, bake_vp.factor(), &screen, |x, y| {
+                retained.covers_point(x, y)
+                    || factors.iter().any(|&f| {
+                        let tile = tile_at_world(x, y, f);
+                        textures.contains(tile)
+                            && bake_factors
+                                .get(&tile)
+                                .is_some_and(|&bf| (bf - f).abs() <= 1e-3)
+                    })
+            })
+        };
         crate::metrics::with_metrics(|m| m.blank_visible_tiles = blank_visible);
 
         // FAST-MODE SETTLE RE-BAKE (B1 + B2). On the FALLING edge of `interacting`
@@ -477,7 +499,7 @@ impl RenderState {
             let bake_factor = bake_vp.factor();
             for tile in visible.tiles() {
                 if state.textures.contains(tile) {
-                    mark_bake_tile_dirty(&mut state.grid, tile, bake_factor);
+                    mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bake_factor);
                 }
             }
         }
@@ -551,6 +573,14 @@ impl RenderState {
                 // computed every frame ABOVE — not here — so a carried `Partial`
                 // continuation, which skips this rebuild branch, still reports the true
                 // blank window.
+                // In-place re-bakes marked at this factor. One marked at an
+                // older factor is a stale-factor tile now, scheduled above when
+                // in range and dropped otherwise.
+                for (tile, factor) in state.rebake_tiles.drain() {
+                    if (factor - current_bake_factor).abs() <= 1e-3 {
+                        dirty.insert(tile);
+                    }
+                }
                 for tile in visible.tiles() {
                     if !state.textures.contains(tile) || is_stale_factor(tile) {
                         dirty.insert(tile);
@@ -962,26 +992,27 @@ impl RenderState {
             drop_tile(state, tile);
         }
 
-        // COVERAGE-DRAIN of the retained previous generation (coverage-aware retain).
-        // Drop a retained tile once it is OFF-SCREEN (its region isn't scheduled, so it
-        // would never become covered — dropping keeps the buffer leak-free) OR its
-        // world region is FULLY covered by CURRENT-factor cached tiles (the fresh bake
-        // caught up, so the under-layer is redundant there). What remains is exactly
-        // the still-bridging periphery. Empty at rest → no-op. Content edits are
-        // handled upstream (`invalidate_stale_textures` drops/dirties the edited tile
-        // before this), so a retained tile can't ghost stale content.
+        // COVERAGE-DRAIN of the retained previous generations (coverage-aware
+        // retain). Drop a retained tile once it is OFF-SCREEN (its region isn't
+        // scheduled, so it would never become covered — dropping keeps the buffer
+        // leak-free) OR its world region is FULLY covered by CURRENT-factor cached
+        // tiles or by one newer retained generation (the under-layer is redundant
+        // there). What remains is exactly the still-bridging periphery. Empty at
+        // rest → no-op. Content edits are handled upstream
+        // (`invalidate_stale_textures` drops/dirties the edited tile before this),
+        // so a retained tile can't ghost stale content.
         {
             let cf = state.bake_scale * state.viewport.dpr;
             let live = state.content_viewport();
-            let drop_retained: Vec<Tile> = state
-                .retained_prev
-                .iter()
-                .filter(|(&tile, rt)| {
-                    if !tile_on_screen(tile, rt.factor, &live) {
-                        return true; // off-screen → drop (no leak)
-                    }
-                    let world = crate::tiles::grid::tile_baked_world_rect(tile, rt.factor);
-                    crate::tiles::grid::world_to_tiles(&world, state.bake_scale, live.dpr)
+            let (textures, bake_factors, retained) = (
+                &state.textures,
+                &state.bake_factors,
+                &mut state.retained_prev,
+            );
+            retained.drain(
+                |tile, factor| tile_on_screen(tile, factor, &live),
+                |world| {
+                    crate::tiles::grid::world_to_tiles(world, state.bake_scale, live.dpr)
                         .tiles()
                         .all(|t| {
                             // A covering bake-space tile that is itself OFF-SCREEN
@@ -995,18 +1026,11 @@ impl RenderState {
                             if !tile_on_screen(t, cf, &live) {
                                 return true;
                             }
-                            state.textures.contains(t)
-                                && state
-                                    .bake_factors
-                                    .get(&t)
-                                    .is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
+                            textures.contains(t)
+                                && bake_factors.get(&t).is_some_and(|&bf| (bf - cf).abs() <= 1e-3)
                         })
-                })
-                .map(|(&tile, _)| tile)
-                .collect();
-            for tile in drop_retained {
-                state.retained_prev.remove(&tile);
-            }
+                },
+            );
             crate::metrics::with_metrics(|m| m.retained_tiles = state.retained_prev.len() as u32);
         }
         crate::metrics::with_metrics(|m| {

@@ -65,6 +65,21 @@ export async function createHostedWorkspaceCatalog(input: {
     assertActive();
     for (const listener of listeners) listener();
   };
+  // Listeners only learn that something changed, so a burst of stream events
+  // needs one notification, not one each. The stream opens at sequence 0 and
+  // replays the account's whole history: every replayed event used to
+  // invalidate every catalog query again — 144 refetches of
+  // `workspaces.get` while one editor opened. Events delivered together are
+  // processed within one task; the notification follows that task.
+  let batchScheduled = false;
+  const emitAfterBatch = () => {
+    if (batchScheduled) return;
+    batchScheduled = true;
+    setTimeout(() => {
+      batchScheduled = false;
+      if (!retired) emit();
+    }, 0);
+  };
   const options = { signal: controller.signal };
   let retired = false;
   let streamController: AbortController | null = null;
@@ -103,7 +118,7 @@ export async function createHostedWorkspaceCatalog(input: {
         if (connection.signal.aborted) return;
         if (event.kind !== 'resync-required' && event.seq <= sinceSeq) continue;
         sinceSeq = event.seq;
-        emit();
+        emitAfterBatch();
       }
     })()
       .catch(() => {

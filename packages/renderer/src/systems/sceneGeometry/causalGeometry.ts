@@ -465,15 +465,22 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
     }
     return permitted;
   }
+  /**
+   * `isPrivate(key)` says whether an output field stays private after this
+   * projection. Only fields this projection evaluated are asked, so the cost
+   * follows the projection rather than every private field on the page.
+   */
   settle(
-    privateFields: ReadonlySet<string>,
+    isPrivate: (key: string) => boolean,
     deferredIds: ReadonlySet<string>,
   ): void {
     const retained = new Set<InputRevision>();
     const groups = new Set<ReadonlySet<InputRevision>>();
-    for (const key of privateFields) {
-      const causes = this.fields.get(key);
-      if (causes) groups.add(causes);
+    const privateKeys = new Set<string>();
+    for (const [key, causes] of this.fields) {
+      if (!isPrivate(key)) continue;
+      privateKeys.add(key);
+      groups.add(causes);
     }
     for (const causes of groups)
       for (const cause of causes) retained.add(cause);
@@ -481,7 +488,7 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
       if (deferredIds.has(cause.nodeId) || this.deferred.has(cause.nodeId))
         retained.add(cause);
     for (const [key, causes] of this.fields) {
-      if (privateFields.has(key)) continue;
+      if (privateKeys.has(key)) continue;
       for (const cause of causes) {
         if (
           cause !== UNATTRIBUTED &&

@@ -74,22 +74,60 @@ export function snapshotOverlayEmit(
   localScene: LocalScene,
 ): Map<string, OverlayEmitState> {
   const out = new Map<string, OverlayEmitState>();
-  const add = (id: string): void => {
-    if (out.has(id)) return;
-    const node = localScene.getEffectiveNode(id);
-    const parent =
-      node === undefined ? null : (localScene.getEffectiveParentId(id) ?? null);
-    out.set(id, {
-      parent,
-      key: node === undefined ? HIDDEN_KEY : overlayContentKey(node),
-    });
-  };
-  for (const id of localScene.ghostIds()) add(id);
-  for (const id of localScene.reparentedIds()) add(id);
-  for (const id of localScene.overriddenIds()) add(id);
-  for (const id of localScene.hiddenIds()) add(id);
-  for (const id of localScene.reorderedIds()) add(id);
+  for (const id of localScene.ghostIds()) addEmitState(localScene, out, id);
+  for (const id of localScene.reparentedIds())
+    addEmitState(localScene, out, id);
+  for (const id of localScene.overriddenIds())
+    addEmitState(localScene, out, id);
+  for (const id of localScene.hiddenIds()) addEmitState(localScene, out, id);
+  for (const id of localScene.reorderedIds()) addEmitState(localScene, out, id);
   return out;
+}
+
+/**
+ * The same snapshot, carried forward from `previous` by re-reading only
+ * `changedIds`. An overlay id's effective parent and content change only with
+ * its own LocalScene state or its committed node, and both arrive in the
+ * changed set, so every other entry is still exact. O(changed), where the full
+ * snapshot is O(overlay) JSON keys — a page whose derived geometry keeps
+ * thousands of private boxes paid that on every frame with a delta.
+ */
+export function updateOverlayEmit(
+  localScene: LocalScene,
+  previous: ReadonlyMap<string, OverlayEmitState>,
+  changedIds: ReadonlySet<string>,
+): Map<string, OverlayEmitState> {
+  const out = new Map(previous);
+  for (const id of changedIds) {
+    out.delete(id);
+    if (isOverlayAffected(localScene, id)) addEmitState(localScene, out, id);
+  }
+  return out;
+}
+
+function isOverlayAffected(localScene: LocalScene, id: string): boolean {
+  return (
+    localScene.hasGhost(id) ||
+    localScene.isReparented(id) ||
+    localScene.isOverridden(id) ||
+    localScene.isHidden(id) ||
+    localScene.isReordered(id)
+  );
+}
+
+function addEmitState(
+  localScene: LocalScene,
+  out: Map<string, OverlayEmitState>,
+  id: string,
+): void {
+  if (out.has(id)) return;
+  const node = localScene.getEffectiveNode(id);
+  const parent =
+    node === undefined ? null : (localScene.getEffectiveParentId(id) ?? null);
+  out.set(id, {
+    parent,
+    key: node === undefined ? HIDDEN_KEY : overlayContentKey(node),
+  });
 }
 
 /** Inputs the overlay diff threads through its record/reconcile helpers. */
@@ -100,6 +138,12 @@ export interface OverlayContext {
   overlayPrev: Map<string, OverlayEmitState>;
   /** The committed-graph dirty-pull (already drained + dependent-expanded). */
   committedChanged: ReadonlySet<string>;
+  /**
+   * Everything that changed since `overlayPrev` was taken — LocalScene ids and
+   * the committed dirty-pull. Absent when `overlayPrev` cannot be carried
+   * forward (no snapshot yet, a rebind), which re-keys the whole overlay.
+   */
+  overlayChanged?: ReadonlySet<string>;
   /** Foreign definitions contribute live receiver roots outside this scene. */
   hasForeignRoots: boolean;
 }
@@ -109,7 +153,7 @@ export interface OverlayResult {
   buffer: ArrayBuffer;
   /** Exact records encoded into `buffer`, for revision bookkeeping. */
   records: readonly RecordV2[];
-  /** Effective ids considered by this diff, including removals/restores. */
+  /** Effective ids this diff re-emitted, restored or re-read; unchanged overlay entries are not listed. */
   affectedIds: ReadonlySet<string>;
   overlayPrev: Map<string, OverlayEmitState>;
   overlayWasActive: boolean;
@@ -149,8 +193,13 @@ export function serializeOverlayIncremental(
   /** Ids newly arrived under each parent, in UPSERT emission order. */
   const arrivals = new Map<string | null, string[]>();
 
-  // The CURRENT overlay-affected set + its freshly-computed emit state.
-  const current = snapshotOverlayEmit(localScene);
+  // The CURRENT overlay-affected set + its emit state.
+  const current = ctx.overlayChanged
+    ? updateOverlayEmit(localScene, overlayPrev, ctx.overlayChanged)
+    : snapshotOverlayEmit(localScene);
+
+  /** Ids whose effective node this diff re-emitted, restored or re-read. */
+  const considered = new Set<string>(committedChanged);
 
   // ── 1. Overlay-affected ids: new / changed / unchanged. ────────────────
   for (const [id, state] of current) {
@@ -163,6 +212,7 @@ export function serializeOverlayIncremental(
     ) {
       continue; // identical to last frame — nothing to emit.
     }
+    considered.add(id);
     emitEffectiveUpsert(
       localScene,
       registry,
@@ -176,6 +226,7 @@ export function serializeOverlayIncremental(
   // ── 2. Ids that LEFT the overlay-affected set this frame. ──────────────
   for (const id of overlayPrev.keys()) {
     if (current.has(id)) continue;
+    considered.add(id);
     restoreFromOverlay(
       localScene,
       registry,
@@ -230,11 +281,7 @@ export function serializeOverlayIncremental(
   return {
     buffer,
     records,
-    affectedIds: new Set([
-      ...current.keys(),
-      ...overlayPrev.keys(),
-      ...committedChanged,
-    ]),
+    affectedIds: considered,
     overlayPrev: current,
     overlayWasActive,
   };

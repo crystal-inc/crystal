@@ -10,7 +10,10 @@ import { publishCurrentCanvasEngine } from '@/features/editor/core/engine/curren
 import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  inspectRawWorkspaceUpdateProtection,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { sha256 } from '@repo/shared';
 import * as Y from 'yjs';
 import {
@@ -33,6 +36,16 @@ import { createMemorySessionCarrier } from '../../../features/auth/_memorySessio
 vi.mock('@/shared/stores/theme', () => ({
   useAppThemeStore: { getState: () => ({ theme: 'light' }) },
 }));
+
+vi.mock('@repo/workspace', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/workspace')>();
+  return {
+    ...actual,
+    inspectRawWorkspaceUpdateProtection: vi.fn(
+      actual.inspectRawWorkspaceUpdateProtection,
+    ),
+  };
+});
 
 vi.mock('@repo/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@repo/shared')>();
@@ -372,6 +385,57 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     expect(signals.filter((signal) => signal && !signal.aborted)).toHaveLength(
       0,
     );
+  });
+
+  it('opens the first socket on the access just read and re-reads it to reconnect', async () => {
+    const doc = await openDoc();
+    const sockets: FakeSocket[] = [];
+    const refreshAccess = vi.fn(async () => undefined);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://server',
+      webSocketProtocols: ['proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      refreshAccess,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    expect(sockets).toHaveLength(1);
+    expect(refreshAccess).not.toHaveBeenCalled();
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+
+    const reconnected = client.retryConnection().catch(() => undefined);
+    expect(refreshAccess).toHaveBeenCalledWith('reconnect');
+    await client.dispose();
+    await reconnected;
+  });
+
+  it('accepts a bootstrap that carries no snapshot digest', async () => {
+    // An accepted frame carries the missing diff, not a snapshot to verify;
+    // servers no longer encode and hash the whole document to fill the field.
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://server',
+      webSocketProtocols: ['proof'],
+      head,
+      webSocketFactory: () => socket,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message(accepted(doc, { snapshotUpdateDigest: undefined }));
+    await expect(started).resolves.toBeUndefined();
+    expect(head.store.getSnapshot().serverSequence).toBe(5);
+    await client.dispose();
   });
 
   it('retries rejected staging with the same pending bytes and update ID', async () => {
@@ -3050,6 +3114,19 @@ describe('canonical head reconciliation', () => {
         connectivity: 'online',
       }),
     );
+    await client.dispose();
+  });
+
+  it('judges a local edit by its own transaction, never by cloning the document', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({ doc });
+    vi.mocked(inspectRawWorkspaceUpdateProtection).mockClear();
+    // On a large file the clone was a full encode and re-apply per edit.
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 1), doc);
+    expect(
+      socket.sent.filter((frame) => JSON.parse(frame).kind === 'update'),
+    ).toHaveLength(1);
+    expect(inspectRawWorkspaceUpdateProtection).not.toHaveBeenCalled();
     await client.dispose();
   });
 

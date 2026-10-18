@@ -282,6 +282,8 @@ const EMPTY_VIEW: OverlayView = {
 
 /** The full live state rendered by the Performance tab. */
 export interface PerformanceTabState {
+  /** Measure frames while the devtools are open; the owner reports each change. */
+  watchFrames: (open: boolean) => void;
   backend: ProfilerBackend;
   view: OverlayView;
   spikes: SpikeCapture[];
@@ -377,6 +379,11 @@ export function usePerformanceTab(
   // list for a reader to line up by eye.
   const pendingLoafRef = useRef<TimedLoafEntry[]>([]);
   const nativeQueueSamplesRef = useRef<NativeInvokeTimingSample[]>([]);
+  const frameListenerRef = useRef<((frame: ProfilerFrame) => void) | null>(
+    null,
+  );
+  const offFramesRef = useRef<(() => void) | null>(null);
+  const watchingFramesRef = useRef(false);
 
   // The live threshold for the per-frame spike check + the 10Hz tick. Updated
   // through the slider handler (never during render, per react-hooks/refs).
@@ -515,7 +522,10 @@ export function usePerformanceTab(
           }
         },
       ) ?? (() => undefined);
-    const offFrames = subscribeFrameMetrics((published) => {
+    // Frames are measured only while the devtools are open: an attached
+    // listener arms the engine's frame sampling and its per-frame pixel
+    // readback, which the closed panel has no use for.
+    frameListenerRef.current = (published) => {
       if (originRef.current === null) originRef.current = published.timestampMs;
       // Join the browser's long-animation-frame reports to the sample they
       // landed in. The published sample is shared with every other subscriber,
@@ -578,14 +588,28 @@ export function usePerformanceTab(
         recordRef.current = buffer;
         recordDroppedRef.current += dropped;
       }
-    });
+    };
+    if (watchingFramesRef.current)
+      offFramesRef.current = subscribeFrameMetrics(frameListenerRef.current);
     return () => {
       offBackend();
       offReact();
       offNativeQueue();
-      offFrames();
+      offFramesRef.current?.();
+      offFramesRef.current = null;
+      frameListenerRef.current = null;
     };
   });
+
+  const watchFrames = useCallback((open: boolean) => {
+    watchingFramesRef.current = open;
+    if (open && !offFramesRef.current && frameListenerRef.current)
+      offFramesRef.current = subscribeFrameMetrics(frameListenerRef.current);
+    else if (!open && offFramesRef.current) {
+      offFramesRef.current();
+      offFramesRef.current = null;
+    }
+  }, []);
 
   // 10Hz DOM refresh: recompute the derived views from the window ref + the
   // worker instrumentation snapshot + the LoAF buffer, and paint the sparkline.
@@ -745,6 +769,7 @@ export function usePerformanceTab(
   }, []);
 
   return {
+    watchFrames,
     backend,
     view,
     spikes,
