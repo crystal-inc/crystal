@@ -11,7 +11,9 @@ import type {
   UserId,
   WorkspaceLocation,
 } from '@repo/workspace';
+import { workspaceDbName } from '@repo/workspace';
 import type { CreateImportedWorkspaceResult } from '@repo/workspace/operations';
+import { recordDocumentCacheOwner } from '../documentCaches/documentCacheRegistry';
 import {
   createHostedCatalogApi,
   type HostedCatalogRuntime,
@@ -139,6 +141,11 @@ export async function materializeImportedWorkspace(
         location: metadata.location as WorkspaceLocation,
       };
       cacheKey = hostedWorkspaceCacheKey(child);
+      recordDocumentCacheOwner(
+        workspaceDbName(child.resource.id, cacheKey),
+        child.resource.id,
+        child,
+      );
       const assertCurrentEdit = async () => {
         options.assertCurrent?.();
         const access = await childApi.catalog.workspaces.get(

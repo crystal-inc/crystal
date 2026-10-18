@@ -9,6 +9,7 @@
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { CustomValueStore } from './CustomValueStore';
+import { holdWorkspaceDatabase } from './databaseLock';
 
 export class WorkspaceDatabaseAlreadyExistsError extends Error {
   readonly code = 'WorkspaceDatabaseAlreadyExists' as const;
@@ -51,9 +52,12 @@ export function reserveNewWorkspaceDatabase(dbName: string): Promise<void> {
 
 export class Persistence {
   private readonly provider: IndexeddbPersistence;
+  /** Marks the database as in use for cross-tab cleanup (see `databaseLock`). */
+  private readonly releaseDatabase: () => void;
   private destroyed = false;
 
   constructor(dbName: string, ydoc: Y.Doc) {
+    this.releaseDatabase = holdWorkspaceDatabase(dbName);
     this.provider = new IndexeddbPersistence(dbName, ydoc);
   }
 
@@ -76,7 +80,8 @@ export class Persistence {
     this.destroyed = true;
     // Wait for any in-flight sync to complete before destroying.
     await this.provider.whenSynced.catch(() => undefined);
-    this.provider.destroy();
+    // The database stays marked in use until its connection has actually closed.
+    void Promise.resolve(this.provider.destroy()).finally(this.releaseDatabase);
   }
 
   isDestroyed(): boolean {

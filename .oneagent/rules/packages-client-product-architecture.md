@@ -370,6 +370,18 @@ and pixel serialization already reads the effective scene. Missing canvases or
 mismatched Doc/page bindings fall back to canonical. `.crystal`, save and internal
 clipboard transport remain canonical.
 
+## The Performance project (local development)
+
+Every account on a local dev stack finds the bench stress scenes as ordinary
+workspaces in a **Performance** project, and the devtools Performance tab opens
+them by their workspace route. `features/editor/bench/workspaces` names the
+scenes and their identities (a prefix plus the account id, shared with the
+server through the manifest) and builds each scene's document template;
+`scripts/build-bench-workspaces.ts` writes the templates for the dev launchers,
+cached by a digest of the scene sources. The local server stores them as each
+account's documents (see the server README). `modern-100k` is larger than the
+server's document limit and stays a local-only scene on the `/bench` route.
+
 ## File exchange
 
 `features/crystal-file` moves a design in and out as a `.crystal` file. Every
