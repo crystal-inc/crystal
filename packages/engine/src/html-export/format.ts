@@ -22,6 +22,23 @@ export function cssString(value: string): string {
   return `"${escaped}"`;
 }
 
+/** Script-safe JSON: no `</script>` and no line terminators JavaScript rejects. */
+export function scriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+/**
+ * Authored CSS made safe as `<style>` element text. `<` is only meaningful in
+ * CSS inside a string or a comment, where the `\3c ` escape keeps its value,
+ * so no `</style` (or any other tag) can survive.
+ */
+export function styleText(css: string): string {
+  return css.replace(/</g, '\\3c ');
+}
+
 export function number(value: number): string {
   if (!Number.isFinite(value))
     throw new Error('HTML export contains non-finite geometry');
