@@ -61,7 +61,7 @@ describe('container', () => {
       image.name = 'I';
       doc.getPages()[0]!.sceneGraph.addNode(image, null);
     });
-    const assets = collectAssets(doc, fromWorkspace(doc));
+    const assets = await collectAssets(doc, fromWorkspace(doc));
     expect([...assets.images.keys()]).toEqual(['used']);
     expect(assets.fonts.map((f) => f.id)).toEqual(['inter-700']);
 

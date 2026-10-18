@@ -38,26 +38,17 @@
  * insert that needs it. A single-page import (svg / web) therefore reuses the
  * default page and writes nothing outside the atomic → exactly one undo step.
  *
- * ## Image NODES (`imageNodeAssets`) — the honest current state
+ * ## Image NODES (`imageNodeAssets`)
  *
  * The IR carries each image NODE's asset in `page.imageNodeAssets` (`nodeId →
  * hash`) and the validator proves those hashes resolve in `ir.assets`, so step 2
- * stages an image node's bytes exactly like an image fill's. The one thing
- * finalize does NOT do is rewrite the node to reference the registry by hash:
- * `ImageComponent` still addresses its bytes through `src` (a data-URL), and the
- * render-core resolves an image node purely from that `src` — there is no
- * getImage-by-hash path for an image NODE yet (that channel serves only image
- * FILLS via `ImagePaint.imageHash`). So the node keeps the `src` the importer
- * set as its render channel; the registry copy is staged + deduped now, ready for
- * the flip.
- *
- * TODO(ImageComponent.imageHash): once `ImageComponent` grows an `imageHash`
- * field (and the render-core resolves an image node's bytes from the doc image
- * registry), finalize writes the `imageNodeAssets` hash onto the node here and
- * the importer stops carrying the inline `src` data-URL — at which point the
- * registry becomes the SOLE image store and the base64 leaves the nodes for good.
+ * stages an image node's bytes exactly like an image fill's, and step 3 points
+ * the node's `src` at that key (`bindImageNodeAssets`). The renderer resolves a
+ * key `src` through the document's images, so the node no longer carries its
+ * bytes a second time as a data URL.
  */
 import {
+  bindImageNodeAssets,
   describeSourceIRProblem,
   validateSourceIR,
   type ImportWarning,
@@ -153,7 +144,7 @@ export async function finalizeSourceImport(
     for (let i = 0; i < ir.pages.length; i += 1) {
       const irPage = ir.pages[i]!;
       const pageId = pageIds[i]!;
-      insertNodeForest(mutation.scene(pageId), irPage.nodes);
+      insertNodeForest(mutation.scene(pageId), bindImageNodeAssets(irPage));
       doc.renamePage(pageId, irPage.meta.name);
       rootIdsByPage.set(pageId, irPage.rootIds);
     }

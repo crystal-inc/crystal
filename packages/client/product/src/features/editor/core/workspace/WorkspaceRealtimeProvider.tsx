@@ -510,6 +510,9 @@ async function openResource(
       waitForPendingUpdates: sync
         ? (signal) => sync.waitForPendingUpdates(documentId, signal, document)
         : undefined,
+      whenImagesPublished: sync?.whenImagesPublished
+        ? () => sync.whenImagesPublished!(documentId)
+        : undefined,
     });
     const ownedClient = client;
     const connection = {

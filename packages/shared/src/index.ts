@@ -5,7 +5,11 @@ export {
   encodeImageDataUrl,
   type DataUrlDecodeResult,
 } from './utils/dataUrl';
-export { computeImageHash } from './utils/imageHash';
+export {
+  computeImageHash,
+  isLegacyImageHash,
+  isStoredImageKey,
+} from './utils/imageHash';
 export { readFileAsDataURL, getImageDimensions } from './utils/image';
 export {
   type UniformValue,

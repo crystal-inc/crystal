@@ -37,7 +37,7 @@ import { useFieldTokenBinding } from '@/features/editor/ui/values/binding/useFie
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
 import { EditorColorPickerPopover } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { TokenPickerBody } from '@/features/tokens/picker/components/TokenPickerBody';
-import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
+import { useImagePaintPreviewSrc } from '@/features/editor/core/hooks/useImagePaintPreviewSrc';
 
 const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {
   paintTypes: ['solid'],
@@ -140,7 +140,7 @@ export function ColorInput({
   const pickerPaint: Paint = baseRgba
     ? { type: 'solid', color: baseRgba }
     : paint;
-  const previewSrc = imagePaintPreviewSrc(doc, paint);
+  const previewSrc = useImagePaintPreviewSrc(doc, paint);
 
   const hexText =
     paint.type === 'solid'
