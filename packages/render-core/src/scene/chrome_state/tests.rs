@@ -1007,7 +1007,15 @@ fn scene_reveal_decodes_before_label_blob_and_sanitizes_presentation() {
 // ── Focus mode: the focus-dim record ──────────────────────────────────
 
 /// One focus-dim record, laid out at the generated offsets.
-fn focus_dim_bytes(x: f32, y: f32, w: f32, h: f32, rotation: f32, skew: f32, alpha: f32) -> Vec<u8> {
+fn focus_dim_bytes(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    rotation: f32,
+    skew: f32,
+    alpha: f32,
+) -> Vec<u8> {
     let mut rec = vec![0u8; CHROME_FOCUS_DIM_RECORD_SIZE];
     let mut put = |off: usize, value: f32| rec[off..off + 4].copy_from_slice(&value.to_le_bytes());
     put(CHROME_FOCUS_DIM_OFFSET_X, x);
@@ -1026,7 +1034,9 @@ fn focus_dim_bytes(x: f32, y: f32, w: f32, h: f32, rotation: f32, skew: f32, alp
 fn focus_dim_buffer(dim: Vec<u8>) -> Vec<u8> {
     let mut buf = hover_header(
         1,
-        CHROME_HEADER_FLAG_HAS_MARQUEE | CHROME_HEADER_FLAG_HAS_FOCUS_DIM | CHROME_HEADER_FLAG_HAS_HOVER,
+        CHROME_HEADER_FLAG_HAS_MARQUEE
+            | CHROME_HEADER_FLAG_HAS_FOCUS_DIM
+            | CHROME_HEADER_FLAG_HAS_HOVER,
     );
     buf.extend_from_slice(&[0u8; CHROME_MARQUEE_RECT_SIZE]);
     buf.extend_from_slice(&dim);
@@ -1039,7 +1049,10 @@ fn focus_dim_is_decoded_between_marquee_and_hover() {
     let buf = focus_dim_buffer(focus_dim_bytes(10.0, 20.0, 300.0, 200.0, 0.5, 0.0, 0.55));
     let chrome = decode_chrome(&buf).expect("decodes");
     let dim = chrome.focus_dim.clone().expect("focus dim present");
-    assert_eq!((dim.rect.x, dim.rect.y, dim.rect.w, dim.rect.h), (10.0, 20.0, 300.0, 200.0));
+    assert_eq!(
+        (dim.rect.x, dim.rect.y, dim.rect.w, dim.rect.h),
+        (10.0, 20.0, 300.0, 200.0)
+    );
     assert!((dim.rect.rotation - 0.5).abs() < 1e-6);
     assert_eq!(dim.rect.skew, 0.0);
     assert!((dim.alpha - 0.55).abs() < 1e-6);
@@ -1050,23 +1063,42 @@ fn focus_dim_is_decoded_between_marquee_and_hover() {
 
 #[test]
 fn focus_dim_absent_without_the_flag() {
-    assert_eq!(decode_chrome(&build_chrome_buffer()).unwrap().focus_dim, None);
+    assert_eq!(
+        decode_chrome(&build_chrome_buffer()).unwrap().focus_dim,
+        None
+    );
 }
 
 #[test]
 fn focus_dim_alpha_is_clamped_and_a_non_finite_dim_is_dropped() {
-    let over = decode_chrome(&focus_dim_buffer(focus_dim_bytes(0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 3.0)))
-        .unwrap();
+    let over = decode_chrome(&focus_dim_buffer(focus_dim_bytes(
+        0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 3.0,
+    )))
+    .unwrap();
     assert_eq!(over.focus_dim.expect("kept").alpha, 1.0);
 
-    let nan_alpha =
-        decode_chrome(&focus_dim_buffer(focus_dim_bytes(0.0, 0.0, 10.0, 10.0, 0.0, 0.0, f32::NAN)))
-            .unwrap();
+    let nan_alpha = decode_chrome(&focus_dim_buffer(focus_dim_bytes(
+        0.0,
+        0.0,
+        10.0,
+        10.0,
+        0.0,
+        0.0,
+        f32::NAN,
+    )))
+    .unwrap();
     assert_eq!(nan_alpha.focus_dim.expect("kept").alpha, 0.0);
 
-    let nan_x =
-        decode_chrome(&focus_dim_buffer(focus_dim_bytes(f32::NAN, 0.0, 10.0, 10.0, 0.0, 0.0, 0.55)))
-            .unwrap();
+    let nan_x = decode_chrome(&focus_dim_buffer(focus_dim_bytes(
+        f32::NAN,
+        0.0,
+        10.0,
+        10.0,
+        0.0,
+        0.0,
+        0.55,
+    )))
+    .unwrap();
     assert_eq!(nan_x.focus_dim, None);
     // The record was still consumed: the hover vertex behind it decodes in place.
     assert_eq!(nan_x.hover.len(), 1);
