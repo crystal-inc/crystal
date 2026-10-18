@@ -1,15 +1,21 @@
 import { useCallback } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 
-/** Canvas navigation keeps working while Focus is open. */
-function isCanvasNavigation(event: KeyboardEvent): boolean {
-  if (event.key === ' ') return true;
+type KeyLike = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey'>;
+
+/**
+ * Keys that keep their editor-wide meaning while Focus is open, wherever focus
+ * is: canvas zoom (Cmd/Ctrl + `=` `+` `-` `0`) and the dev devtools toggle
+ * (Cmd/Ctrl + Shift + P).
+ */
+export function isFocusGlobalKey(event: KeyLike): boolean {
+  if (!(event.metaKey || event.ctrlKey)) return false;
+  if (event.shiftKey && event.key.toLowerCase() === 'p') return true;
   return (
-    (event.metaKey || event.ctrlKey) &&
-    (event.key === '=' ||
-      event.key === '+' ||
-      event.key === '-' ||
-      event.key === '0')
+    event.key === '=' ||
+    event.key === '+' ||
+    event.key === '-' ||
+    event.key === '0'
   );
 }
 
@@ -23,22 +29,24 @@ function ownsEscape(target: Element): boolean {
   );
 }
 
-/** The Focus bar's own controls keep their keys, except Escape, which exits. */
-function ownsKeys(target: Element): boolean {
-  return (
-    ownsEscape(target) ||
-    target.closest('[role="toolbar"][aria-label="Focus"]') !== null
-  );
+/** The Focus bar, whose root stops every key its controls receive (see FocusBar.Root). */
+function inFocusBar(target: Element): boolean {
+  return target.closest('[role="toolbar"][aria-label="Focus"]') !== null;
 }
 
 /**
  * While Focus is open, editor shortcuts are suspended: a capture listener on
  * `window` runs before the renderer's `KeyboardEmitter` and the product's
  * shortcut hooks (all bubble-phase on `window`) and stops the key there.
- * Escape exits — unless it belongs to an input being typed in or an open menu.
- * Typing, the Focus bar's controls and canvas navigation (Space, Cmd/Ctrl +
- * `=` `+` `-` `0`) pass through. Keys typed
- * inside the twin never reach this window at all — the twin forwards Escape.
+ *
+ * - Escape exits — unless it belongs to an input being typed in or an open menu.
+ * - Inputs and open menus keep their keys (editor shortcuts skip inputs).
+ * - Keys aimed at the Focus bar reach its controls; the bar's root stops them
+ *   from bubbling further, so Backspace on a focused bar button deletes nothing.
+ * - Space (canvas pan-hold) and {@link isFocusGlobalKey} pass through.
+ *
+ * Keys typed inside the twin never reach this window at all — the twin
+ * forwards Escape.
  */
 export function useFocusKeyboardGuard(
   active: boolean,
@@ -54,7 +62,8 @@ export function useFocusKeyboardGuard(
         onExit();
         return;
       }
-      if ((target && ownsKeys(target)) || isCanvasNavigation(event)) return;
+      if (target && inFocusBar(target)) return;
+      if (event.key === ' ' || isFocusGlobalKey(event)) return;
       event.stopImmediatePropagation();
     },
     [onExit],

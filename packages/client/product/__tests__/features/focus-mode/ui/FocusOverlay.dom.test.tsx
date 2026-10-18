@@ -17,6 +17,7 @@ import {
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { openSelectionInFocus } from '@/features/editor/core/operations/interactive/openSelectionInFocus';
 import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
@@ -24,6 +25,10 @@ import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focus
 import { FocusOverlay } from '@/features/focus-mode/ui/FocusOverlay';
 
 beforeEach(() => {
+  useCanvasViewportSizeStore.setState(
+    useCanvasViewportSizeStore.getInitialState(),
+    true,
+  );
   useViewportStore.setState(useViewportStore.getInitialState(), true);
   useViewportStore.setState({ x: 0, y: 0, scale: 1 });
   useFocusTwinReportStore.setState(
@@ -123,15 +128,13 @@ it('lists exporter warnings behind the approximations indicator', async () => {
   const { user } = await renderFocus();
   // The twin's session start resets the report, so warnings arrive after it.
   act(() =>
-    useFocusTwinReportStore
-      .getState()
-      .setLoaded([
-        {
-          nodeId: 'f-child',
-          code: 'shadow-box',
-          detail: 'Shadow follows the box',
-        },
-      ]),
+    useFocusTwinReportStore.getState().setLoaded([
+      {
+        nodeId: 'f-child',
+        code: 'shadow-box',
+        detail: 'Shadow follows the box',
+      },
+    ]),
   );
   await user.click(screen.getByRole('button', { name: '1 approximation' }));
   await user.click(
@@ -222,6 +225,89 @@ it('suspends editor shortcuts but keeps typing in panel inputs', async () => {
   } finally {
     window.removeEventListener('keydown', keydown);
   }
+});
+
+it('keys on a focused bar control never reach editor shortcuts', async () => {
+  const keydown = vi.fn();
+  window.addEventListener('keydown', keydown); // bubble phase, like KeyboardHandler
+  try {
+    const { user, doc } = await renderFocus();
+    // After using the device picker, focus rests on its trigger.
+    await user.click(screen.getByRole('combobox', { name: 'Device' }));
+    await user.click(screen.getByRole('option', { name: 'Desktop' }));
+    screen.getByRole('combobox', { name: 'Device' }).focus();
+    await user.keyboard('{Backspace}r{Meta>}z{/Meta}{Control>}z{/Control}');
+    screen.getByRole('button', { name: 'Exit Focus' }).focus();
+    await user.keyboard('{Backspace}{Delete}r{Meta>}d{/Meta}');
+    expect(keydown).not.toHaveBeenCalled();
+    expect(doc.getPages()[0]!.sceneGraph.getNode('f')).toBeDefined();
+    expect(useFocusModeStore.getState().frameId).toBe('f');
+    // The devtools toggle still gets through, from the bar and from elsewhere.
+    await user.keyboard('{Meta>}{Shift>}p{/Shift}{/Meta}');
+    expect(keydown).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'p', shiftKey: true }),
+    );
+    keydown.mockClear();
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('{Control>}{Shift>}P{/Shift}{/Control}');
+    expect(keydown).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'P', shiftKey: true }),
+    );
+  } finally {
+    window.removeEventListener('keydown', keydown);
+  }
+});
+
+it("a bar control's own keys still work: Enter on Exit Focus exits", async () => {
+  const { user } = await renderFocus();
+  screen.getByRole('button', { name: 'Exit Focus' }).focus();
+  await user.keyboard('{Enter}');
+  expect(useFocusModeStore.getState().frameId).toBeNull();
+});
+
+it('Escape on a focused bar button exits', async () => {
+  const { user } = await renderFocus();
+  screen.getByRole('button', { name: 'Exit Focus' }).focus();
+  await user.keyboard('{Escape}');
+  expect(useFocusModeStore.getState().frameId).toBeNull();
+});
+
+it('a Space-held click on the dimmed canvas does not exit', async () => {
+  const { user } = await renderFocus();
+  await user.keyboard('[Space>]');
+  await user.click(screen.getByLabelText('Dimmed canvas'));
+  await user.keyboard('[/Space]');
+  expect(useFocusModeStore.getState().frameId).toBe('f');
+  await user.click(screen.getByLabelText('Dimmed canvas'));
+  expect(useFocusModeStore.getState().frameId).toBeNull();
+});
+
+it('places the bar in a clamp box over the visible canvas, on all four sides', async () => {
+  await renderFocus();
+  act(() => {
+    useCanvasViewportSizeStore.getState().setSize(1000, 700);
+    // Frame far right of and above the view.
+    useViewportStore.getState().setViewport({ x: 1500, y: -200, scale: 1 });
+  });
+  const toolbar = screen.getByRole('toolbar', { name: 'Focus' });
+  const slot = toolbar.parentElement!;
+  const row = slot.parentElement!;
+  const box = row.parentElement!;
+  // The box is the visible canvas inset by 8 px; the bar can only move inside it.
+  expect(box.style).toMatchObject({
+    left: '8px',
+    top: '8px',
+    width: '984px',
+    height: '684px',
+  });
+  // Wanted offsets ride on shrinkable spacers: past the right edge the spacer
+  // gives way (CSS flex), above the top it is zero.
+  const horizontal = row.firstElementChild as HTMLElement;
+  const vertical = box.firstElementChild as HTMLElement;
+  expect(horizontal.style.width).toBe('1492px');
+  expect(horizontal.style.flex).toBe('0 1 auto');
+  expect(slot.style.flexShrink).toBe('0');
+  expect(vertical.style.height).toBe('0px');
 });
 
 it('entered from a nested selection, exits and clears the dim when a collaborator deletes the frame', async () => {
