@@ -56,3 +56,9 @@ export {
   useWorkspaceSyncStatus,
   type WorkspaceSyncStatus,
 } from './useWorkspaceSyncStatus';
+export {
+  useBehaviorEntries,
+  isBehaviorEditable,
+  type BehaviorTargetFrame,
+} from './useBehaviorEntries';
+export { useAggregatedBehavior } from './useAggregatedBehavior';
