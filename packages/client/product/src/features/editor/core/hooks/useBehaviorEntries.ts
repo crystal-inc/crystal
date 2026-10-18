@@ -1,5 +1,9 @@
 import { useMemo } from 'react';
-import { hasComponent, type BehaviorEntry } from '@repo/engine/nodes';
+import {
+  hasComponent,
+  MAX_BEHAVIOR_ENTRIES_PER_NODE,
+  type BehaviorEntry,
+} from '@repo/engine/nodes';
 import { useFocusTwinReport } from '@/features/focus-mode/core/hooks/useFocusTwinReport';
 import { addBehaviorEntry } from '@/features/editor/core/operations/behavior/addBehaviorEntry';
 import { updateBehaviorEntry } from '@/features/editor/core/operations/behavior/updateBehaviorEntry';
@@ -9,10 +13,9 @@ import {
   behaviorEntryWarning,
   type BehaviorWarning,
 } from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
-import { reportOpFailure } from '@/features/editor/core/operations/reportOpFailure';
 import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
-import { useWorkspaceCommand } from './useWorkspaceOperation';
+import { useBehaviorCommand } from './useBehaviorCommand';
 import { useSceneGraph } from './useSelectedScene';
 import { useSceneWithVersion } from './useScene';
 
@@ -47,11 +50,16 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
   /** Top-level frames on the page — where a navigate entry can lead. */
   readonly targetFrames: readonly BehaviorTargetFrame[];
   readonly warnings: ReadonlyMap<string, BehaviorWarning>;
+  /** False once the layer holds the per-node maximum. */
+  readonly canAdd: boolean;
+  /** The last refused edit, shown inline until the next success. */
+  readonly failure: string | null;
+  dismissFailure(): void;
   add(): void;
   update(entryId: string, patch: BehaviorEntryPatch): void;
   remove(entryId: string): void;
 } {
-  const command = useWorkspaceCommand();
+  const command = useBehaviorCommand();
   const graph = useSceneGraph();
   const { version } = useSceneWithVersion();
   const { diagnostics } = useFocusTwinReport();
@@ -91,27 +99,23 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
     fromComponent,
     targetFrames,
     warnings,
+    canAdd: editable && entries.length < MAX_BEHAVIOR_ENTRIES_PER_NODE,
+    failure: command.failure,
+    dismissFailure: command.dismiss,
     add() {
       if (!editable || !nodeId) return;
-      reportOpFailure(
-        command((context) => addBehaviorEntry({ nodeId }, context)),
-        'Add behavior',
-      );
+      void command.run((context) => addBehaviorEntry({ nodeId }, context));
     },
     update(entryId, patch) {
       if (!editable || !nodeId) return;
-      reportOpFailure(
-        command((context) =>
-          updateBehaviorEntry({ nodeId, entryId, patch }, context),
-        ),
-        'Edit behavior',
+      void command.run((context) =>
+        updateBehaviorEntry({ nodeId, entryId, patch }, context),
       );
     },
     remove(entryId) {
       if (!editable || !nodeId) return;
-      reportOpFailure(
-        command((context) => removeBehaviorEntry({ nodeId, entryId }, context)),
-        'Remove behavior',
+      void command.run((context) =>
+        removeBehaviorEntry({ nodeId, entryId }, context),
       );
     },
   };

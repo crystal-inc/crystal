@@ -3,7 +3,9 @@ import {
   BEHAVIOR_KINDS,
   MAX_BEHAVIOR_CODE_BYTES,
   MAX_BEHAVIOR_TITLE_LENGTH,
+  behaviorCodeByteLength,
   createBehaviorEntry,
+  isBehaviorCodeWithinCap,
   validateBehaviorEntry,
 } from '../../src/nodes';
 
@@ -156,5 +158,13 @@ describe('behavior entries', () => {
     expect(
       createBehaviorEntry({ kind: 'load', enabled: false, js: 'x' }),
     ).toMatchObject({ enabled: false, js: 'x' });
+  });
+
+  it('measures code in UTF-8 bytes against the per-field cap', () => {
+    expect(behaviorCodeByteLength('aé€')).toBe(1 + 2 + 3);
+    expect(isBehaviorCodeWithinCap('a'.repeat(MAX_BEHAVIOR_CODE_BYTES))).toBe(true);
+    expect(isBehaviorCodeWithinCap('a'.repeat(MAX_BEHAVIOR_CODE_BYTES + 1))).toBe(false);
+    expect(isBehaviorCodeWithinCap('€'.repeat(5462))).toBe(false);
+    expect(isBehaviorCodeWithinCap('€'.repeat(5461))).toBe(true);
   });
 });

@@ -20,7 +20,7 @@ export function removeBehaviorEntry(
         }
       : behaviorEditFailure(
           'missing-entry',
-          `Behavior ${input.entryId} not found`,
+          'Not saved: the behavior no longer exists.',
         ),
   );
 }

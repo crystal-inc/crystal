@@ -57,7 +57,10 @@ export async function commitBehaviorEntries<T>(
     const graph: SceneGraphLike = context?.graph ?? requireGraph();
     const node = graph.getNode(nodeId);
     if (!node) {
-      return behaviorEditFailure('missing-node', `Node ${nodeId} not found`);
+      return behaviorEditFailure(
+        'missing-node',
+        'Not saved: the layer no longer exists.',
+      );
     }
     const planned = next(node.components.behavior?.entries ?? [], node);
     if (!planned.ok) return planned;
@@ -77,11 +80,15 @@ export async function commitBehaviorEntries<T>(
     return { ok: true, data: planned.data };
   } catch (error) {
     if (error instanceof EditIntentRejectedError) {
-      return behaviorEditFailure('not-editable', error.message, error);
+      return behaviorEditFailure(
+        'not-editable',
+        `Not saved: this layer's behavior can't be edited (${error.decision.reason}).`,
+        error,
+      );
     }
     return behaviorEditFailure(
       'edit-failed',
-      error instanceof Error ? error.message : String(error),
+      `Not saved: ${error instanceof Error ? error.message : String(error)}`,
       error,
     );
   }

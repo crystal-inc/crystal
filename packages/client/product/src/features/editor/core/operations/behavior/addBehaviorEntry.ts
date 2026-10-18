@@ -26,7 +26,7 @@ export function addBehaviorEntry(
       ? { ok: true, entries: next, data: { entryId: entry.id } }
       : behaviorEditFailure(
           'behavior-limit',
-          `A layer holds at most ${MAX_BEHAVIOR_ENTRIES_PER_NODE} behaviors`,
+          `Not added: a layer holds at most ${MAX_BEHAVIOR_ENTRIES_PER_NODE} behaviors.`,
         );
   });
 }

@@ -9,6 +9,7 @@ import {
   collectInstanceLayerBehavior,
 } from '@/features/editor/core/operations/behavior/collectAggregatedBehavior';
 import type { FocusDiagnostic } from '@/features/focus-mode/core/stores/focusTwinReport';
+import { createBehaviorDependencies } from '@/features/editor/core/operations/behavior/behaviorScope';
 import { resolveTestSceneTarget } from '@test/_sceneTargetTestUtils';
 
 let doc: WorkspaceDoc;
@@ -155,5 +156,55 @@ describe('collectAggregatedBehavior', () => {
       diagnostics: [],
     });
     expect(rows).toMatchObject([{ title: 'Bounce', inherited: true }]);
+  });
+
+  it('counts a child once when a multi-selection holds it and its parent', () => {
+    const rows = collect({ rootIds: ['page', 'c1'], includeRoots: true });
+    expect(rows.find((r) => r.title === 'Lift')!.owners.map((o) => o.nodeId)).toEqual(
+      ['c1', 'c2', 'c3'],
+    );
+    expect(collect({ rootIds: ['c1', 'c1'], includeRoots: true })).toHaveLength(1);
+  });
+
+  it('does not apply a twin diagnostic to a component-inherited entry, but marks it on the component', () => {
+    const diagnostics = [
+      { entryId: ids.bounceEntryId, nodeId: 'bounce-layer', message: 'el is null' },
+    ];
+    const inherited = collect({ rootIds: ['page'], includeRoots: false, diagnostics });
+    expect(inherited.find((r) => r.title === 'Bounce')).toMatchObject({
+      inherited: true,
+      warning: null,
+    });
+    const source = collect({ rootIds: ['set'], includeRoots: false, diagnostics });
+    expect(source.find((r) => r.title === 'Bounce')).toMatchObject({
+      inherited: false,
+      warning: { kind: 'diagnostic', message: 'el is null' },
+    });
+  });
+
+  it('flags a missing target only on a navigate entry', () => {
+    const cta = graph.getNode('cta')!.components.behavior!.entries[0]!;
+    graph.updateComponent('cta', 'behavior', {
+      entries: [{ ...cta, kind: 'hover' }],
+    });
+    const rows = collect({ rootIds: ['cta'], includeRoots: true });
+    expect(rows).toMatchObject([{ kind: 'hover', warning: null }]);
+  });
+
+  it('records what it read: visited nodes, navigate targets and covered roots', () => {
+    const dependencies = createBehaviorDependencies();
+    collectAggregatedBehavior({
+      pageId: doc.getPages()[0]!.id,
+      graph,
+      components: doc.componentIndex,
+      rootIds: ['page'],
+      includeRoots: false,
+      diagnostics: [],
+      dependencies,
+    });
+    expect([...dependencies.subtreeRoots].sort()).toEqual(['i', 'page', 'set']);
+    expect(dependencies.instances).toEqual(new Set(['i']));
+    expect(dependencies.componentSets).toEqual(new Set(['set']));
+    expect(dependencies.nodes).toEqual(new Set(['c1', 'c2', 'c3', 'cta', 'gone', 'i', 'bounce-layer']));
   });
 });
