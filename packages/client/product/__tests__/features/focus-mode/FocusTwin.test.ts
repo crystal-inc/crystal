@@ -529,6 +529,18 @@ describe('FocusTwin', () => {
     expect(useFocusTwinReportStore.getState()).toMatchObject({ status: 'failed', failure: 'nope' });
   });
 
+  it('exits on its first flush when started on a frame that is already gone', () => {
+    twin.retarget('missing');
+    expect(onExit).not.toHaveBeenCalled();
+    flushAll();
+    expect(onExit).toHaveBeenCalledOnce();
+  });
+
+  it('schedules nothing on start while its frame exists', () => {
+    twin.start();
+    expect(queue).toHaveLength(0);
+  });
+
   it('dispose unsubscribes every graph and LocalScene listener and the message listener', () => {
     twin.start();
     twin.dispose();

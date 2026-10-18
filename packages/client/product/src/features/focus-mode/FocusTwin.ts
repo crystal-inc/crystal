@@ -226,6 +226,13 @@ export class FocusTwin {
     this.sessionUnsubs.push(() =>
       messages.removeEventListener('message', this.handleMessage),
     );
+    // Started on a frame that is already gone (a page switch, a stale entry):
+    // the next flush finds it missing and exits, as it would after a deletion.
+    if (
+      doc.getPage(page.id) !== page ||
+      page.sceneGraph.getNode(this.frameId) === undefined
+    )
+      this.markDirty();
   }
 
   /** Navigate / back: a new session on another frame. */
