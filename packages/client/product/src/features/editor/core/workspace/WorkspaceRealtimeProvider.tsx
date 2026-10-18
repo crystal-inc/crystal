@@ -515,6 +515,9 @@ async function openResource(
       waitForPendingUpdates: sync
         ? (signal) => sync.waitForPendingUpdates(documentId, signal, document)
         : undefined,
+      retireCoveredUpdates: sync?.retireCoveredUpdates
+        ? (state) => sync.retireCoveredUpdates!(document, state)
+        : undefined,
     });
     const ownedClient = client;
     const connection = {

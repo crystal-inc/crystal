@@ -11,6 +11,7 @@ import {
   type OutboxRecord,
 } from './outbox';
 import { DocumentUpdateRejectedError } from './documentUpdateRejected';
+import type { CatchUpBasis } from './updateCoverage';
 
 export type LargeUpdateReceipt = Extract<
   DocumentSyncReceipt,
@@ -21,6 +22,16 @@ export type LargeUpdateInput = Readonly<{
   generation: number;
   updateId: string;
   bytes: Uint8Array;
+  /**
+   * Set on a catch-up: once the server accepts it, the queued updates it
+   * covers retire. Held in memory only; it never reaches the stored record.
+   */
+  catchUp?: CatchUpBasis;
+}>;
+/** A document state the server is proved to hold, and the deletions it carries. */
+export type CoveredState = Readonly<{
+  stateVector: Uint8Array;
+  deletions: Uint8Array;
 }>;
 export type DocumentSyncStatus = Readonly<{
   status: 'synced' | 'unsynced' | 'retrying';
@@ -61,6 +72,14 @@ export interface DocumentSyncRuntime {
     document: WorkspaceDoc,
     input: LargeUpdateInput,
   ): Promise<LargeUpdateReceipt>;
+  /**
+   * Retire this document's queued updates that `state` covers — a state the
+   * server is already proved to hold — then resume draining.
+   */
+  retireCoveredUpdates?(
+    document: WorkspaceDoc,
+    state: CoveredState,
+  ): Promise<void>;
   start(): () => void;
   /** Detach the editor without cancelling the application-owned job. */
   ensureConnected(document: WorkspaceDoc, onConnected: () => void): () => void;
@@ -114,6 +133,7 @@ export function createDocumentSyncRuntime(input: {
         | 'acknowledgeRealtimeUpdate'
         | 'releaseRealtimeUpdate'
         | 'hasPendingRecovery'
+        | 'retireCoveredUpdates'
       >
     >;
   openDocument?: typeof WorkspaceDoc.open;
@@ -167,6 +187,24 @@ export function createDocumentSyncRuntime(input: {
     string,
     Set<{ resolve(): void; reject(error: unknown): void }>
   >();
+  /**
+   * The content refusal currently blocking a workspace's updates. An editor
+   * waiting for those updates to drain is told instead of waiting forever, so
+   * it can send what the server lacks. Cleared once the lane can move again.
+   */
+  const rejectedLanes = new Map<
+    string,
+    { error: DocumentUpdateRejectedError; origin?: DocumentSyncOrigin }
+  >();
+  const sameSource = (
+    workspaceId: string,
+    a: DocumentSyncOrigin | undefined,
+    b: DocumentSyncOrigin | undefined,
+  ) =>
+    !hasCompleteDocumentSyncOrigin(a) ||
+    !hasCompleteDocumentSyncOrigin(b) ||
+    documentSyncSourceKey(accountId!, workspaceId, a) ===
+      documentSyncSourceKey(accountId!, workspaceId, b);
   let started = false;
   let controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -248,6 +286,8 @@ export function createDocumentSyncRuntime(input: {
         const key = updateKey(record);
         waiting.get(key)?.reject(error);
         waiting.delete(key);
+        rejectedLanes.set(record.workspaceId, { error, origin: record.origin });
+        void releaseOutgoing(record.workspaceId).catch(retry);
       }
       publishStatus(record.workspaceId, {
         status: 'unsynced',
@@ -308,6 +348,11 @@ export function createDocumentSyncRuntime(input: {
         listener.reject(
           new Error('The original document sync lifetime ended.'),
         );
+        continue;
+      }
+      const refused = rejectedLanes.get(workspaceId);
+      if (refused && sameSource(workspaceId, listener.origin, refused.origin)) {
+        listener.reject(refused.error);
         continue;
       }
       const origin = hasCompleteDocumentSyncOrigin(listener.origin)
@@ -505,8 +550,16 @@ export function createDocumentSyncRuntime(input: {
       throw new Error('The original document sync lifetime ended.');
     return { ...update, accountId, origin: documentOrigins.get(document) };
   };
+  /** A catch-up retired what it covered: the remaining updates may drain again. */
+  function laneRecovered(workspaceId: string) {
+    rejectedLanes.delete(workspaceId);
+    // The refusal no longer describes the document; what remains is ordinary pending work.
+    publishStatus(workspaceId, { status: 'unsynced', error: null });
+    requestDrain();
+    void refreshStatus(workspaceId).catch(retry);
+  }
   async function enqueueUpdate(
-    update: LargeUpdateInput,
+    { catchUp, ...update }: LargeUpdateInput,
     origin: DocumentSyncOrigin | undefined,
   ): Promise<LargeUpdateReceipt> {
     if (!authorized() || accountId === null)
@@ -524,7 +577,10 @@ export function createDocumentSyncRuntime(input: {
     void receipt.catch(() => undefined);
     try {
       publishStatus(update.workspaceId, { status: 'unsynced', error: null });
-      await coordinator.enqueueUpdate({ ...update, accountId, origin });
+      await coordinator.enqueueUpdate(
+        { ...update, accountId, origin },
+        catchUp,
+      );
       requestDrain();
       return await receipt;
     } catch (error) {
@@ -534,7 +590,7 @@ export function createDocumentSyncRuntime(input: {
     }
   }
   return {
-    async freezeRealtimeUpdate(document, update) {
+    async freezeRealtimeUpdate(document, { catchUp, ...update }) {
       const frozen = boundInput(document, {
         ...update,
         bytes: update.bytes.slice(),
@@ -551,7 +607,7 @@ export function createDocumentSyncRuntime(input: {
       );
       publishStatus(update.workspaceId, { status: 'unsynced', error: null });
       try {
-        await coordinator.freezeRealtimeUpdate(frozen);
+        await coordinator.freezeRealtimeUpdate(frozen, catchUp);
         publishStatus(update.workspaceId, {
           status: 'unsynced',
           error: statuses.get(update.workspaceId)?.error ?? null,
@@ -572,15 +628,36 @@ export function createDocumentSyncRuntime(input: {
         requestDrain();
       }
     },
-    async acknowledgeRealtimeUpdate(document, update, receipt) {
+    async acknowledgeRealtimeUpdate(
+      document,
+      { catchUp: _catchUp, ...update },
+      receipt,
+    ) {
       const frozen = boundInput(document, update);
       if (!coordinator.acknowledgeRealtimeUpdate)
         throw new Error('Durable realtime storage is unavailable.');
-      await coordinator.acknowledgeRealtimeUpdate(frozen, receipt);
+      const recovered = await coordinator.acknowledgeRealtimeUpdate(
+        frozen,
+        receipt,
+      );
       documentUpdates.get(document)?.delete(updateKey(update));
+      if (recovered) laneRecovered(update.workspaceId);
     },
     enqueueDocumentUpdate(document, update) {
       return enqueueUpdate(update, boundInput(document, update).origin);
+    },
+    async retireCoveredUpdates(document, state) {
+      if (!coordinator.retireCoveredUpdates)
+        throw new Error('Recovery is unavailable for this account.');
+      if (!authorized() || accountId === null || !documentOrigins.has(document))
+        throw new Error('The original document sync lifetime ended.');
+      await coordinator.retireCoveredUpdates({
+        accountId,
+        workspaceId: document.id,
+        stateVector: state.stateVector,
+        deletions: state.deletions,
+      });
+      laneRecovered(document.id);
     },
     getStatus: (workspaceId) =>
       authorized() ? (statuses.get(workspaceId) ?? SYNCED) : SYNCED,
@@ -598,6 +675,7 @@ export function createDocumentSyncRuntime(input: {
         error: jobs.get(workspaceId)?.preparationError ?? null,
       });
       try {
+        rejectedLanes.delete(workspaceId);
         await coordinator.retryDocument(accountId, workspaceId);
         if (!authorized()) return;
         await refreshStatus(workspaceId);
@@ -639,6 +717,7 @@ export function createDocumentSyncRuntime(input: {
           for (const listener of listeners)
             listener.reject(new Error('DOCUMENT_SYNC_PENDING'));
         readyWaiters.clear();
+        rejectedLanes.clear();
         statuses.clear();
         statusRevisions.clear();
         pendingFreezes.clear();

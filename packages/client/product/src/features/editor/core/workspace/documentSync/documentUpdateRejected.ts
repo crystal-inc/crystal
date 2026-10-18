@@ -50,3 +50,28 @@ export function isServerUpdateRejection(
     SERVER_UPDATE_REJECTION_CODES.has(error.code)
   );
 }
+
+/**
+ * Reasons that can mean the server lacks local history the refused update
+ * builds on (an update that names a parent the server never received is
+ * refused as invalid content), rather than that the content itself is
+ * forbidden. Such a refusal may be repaired by first sending what the server
+ * is missing. A protected, unknown or incompatible root, an oversized update,
+ * or the client's own pre-send check cannot be repaired that way.
+ */
+const MISSING_HISTORY_REASONS: ReadonlySet<string> = new Set([
+  'UPDATE_REJECTED',
+  'INVALID_WORKSPACE_UPDATE',
+  'malformed',
+]);
+
+/** Whether sending the server what it is missing may make the refused update apply. */
+export function mayLackServerHistory(
+  error: DocumentUpdateRejectedError,
+): boolean {
+  return (
+    error.source === 'server' &&
+    error.reason !== null &&
+    MISSING_HISTORY_REASONS.has(error.reason)
+  );
+}
