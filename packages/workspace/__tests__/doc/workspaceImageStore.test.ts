@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { computeImageHash } from '@repo/shared';
+import { computeImageHash, encodeStoredImageRef } from '@repo/shared';
 import {
   WorkspaceDoc,
   atomicWithBinaryResources,
@@ -84,6 +84,38 @@ describe('workspace image store', () => {
     const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'w-store-5' });
     doc.addImage(key, bytes);
     expect(doc.ydoc.getMap('images').get(key)).toEqual(bytes);
+    await doc.destroy();
+  });
+});
+
+describe('images moved out of the document', () => {
+  afterEach(() => installWorkspaceImageStoreProvider(null));
+
+  it('resolves a legacy key whose entry now names stored bytes', async () => {
+    const remote = new Map([[key, bytes]]);
+    const { store } = memoryStore(remote);
+    installWorkspaceImageStoreProvider(() => store);
+    const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'w-moved-1' });
+    doc.ydoc.getMap<Uint8Array>('images').set(legacy, encodeStoredImageRef(key));
+    expect(doc.hasImage(legacy)).toBe(true);
+    expect(doc.getImage(legacy)).toBeNull();
+    expect(await doc.loadImage(legacy)).toEqual(bytes);
+    expect(doc.getImage(legacy)).toEqual(bytes);
+    await doc.destroy();
+  });
+
+  it('restores the marker, not nothing, when an action that overwrote it rolls back', async () => {
+    const { store } = memoryStore();
+    installWorkspaceImageStoreProvider(() => store);
+    const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'w-moved-2' });
+    const marker = encodeStoredImageRef(key);
+    doc.ydoc.getMap<Uint8Array>('images').set(legacy, marker);
+    await expect(
+      atomicWithBinaryResources(doc, 'Paste', { fonts: [], images: [{ id: legacy, bytes }] }, () => {
+        throw new Error('rejected');
+      }),
+    ).rejects.toThrow();
+    expect(doc.ydoc.getMap('images').get(legacy)).toEqual(marker);
     await doc.destroy();
   });
 });

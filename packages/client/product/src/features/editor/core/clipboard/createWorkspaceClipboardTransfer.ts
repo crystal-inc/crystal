@@ -290,7 +290,8 @@ class WorkspaceClipboardSnapshot {
       const existing = doc.getImage(image.id);
       if (existing && !authored && !equalBytes(existing, image.bytes))
         throw new Error(`Conflicting image resource '${image.id}'`);
-      return !existing;
+      // Bytes moved out of the document are referenced even when not in memory.
+      return !existing && !doc.hasImage(image.id);
     });
     // Resource IDs are independent of the global canonical font tuple. Reject
     // target-owned bodies that would otherwise share a tuple with imported bytes.
