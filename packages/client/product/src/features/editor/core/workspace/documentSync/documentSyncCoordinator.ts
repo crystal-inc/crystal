@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  DocumentUpdateRejectedError,
+  isServerUpdateRejection,
+} from './documentUpdateRejected';
 import type { RpcSessionAuthority } from '@/features/auth/authSession';
 import {
   createAuthorizedFetch,
@@ -473,10 +477,16 @@ export class DocumentSyncCoordinator {
       } catch (error) {
         assertAccount();
         if (!isDocumentFailure(error)) throw error;
+        // A refused update is named as such, never left to read as an access answer.
+        const failure = isServerUpdateRejection(error)
+          ? new DocumentUpdateRejectedError('server', error.code, {
+              cause: error,
+            })
+          : error;
         // Retain the failed operation and every later operation for this document.
         // A future explicit drain may retry it; this pass must not spin on it.
-        blockedDocuments.set(lane(record), error);
-        this.dependencies.onBlocked?.(record, error);
+        blockedDocuments.set(lane(record), failure);
+        this.dependencies.onBlocked?.(record, failure);
       }
     }
   }

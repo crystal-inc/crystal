@@ -25,6 +25,7 @@ import type {
   LargeUpdateInput,
   LargeUpdateReceipt,
 } from './documentSync/documentSyncRuntime';
+import { DocumentUpdateRejectedError } from './documentSync/documentUpdateRejected';
 import {
   CanonicalDocumentIntegrityError,
   CanonicalUpdateHttpError,
@@ -879,7 +880,30 @@ export function createWorkspaceRealtimeClient(
     connectionPromise = null;
   };
 
+  // The server (or the same check run here) refused the content of a local
+  // update. Not a protocol violation and not an access decision: sync stops
+  // with a named reason, local edits stay in IndexedDB, and resending the
+  // same bytes would only be refused again.
+  const stopForRejectedUpdate = (cause: DocumentUpdateRejectedError): void => {
+    options.head.setConnectivity('failed', 'update-rejected');
+    rejectHandshake(
+      new WorkspaceRealtimeProtocolError(
+        `UPDATE_REJECTED:${cause.reason ?? 'unspecified'}`,
+      ),
+    );
+    const stoppedSocket = socket;
+    socket = null;
+    socketProtocols = null;
+    clearSocketListeners();
+    releaseSocketInFlight();
+    stoppedSocket?.close(1000, 'update rejected');
+  };
+
   const failProtocol = (cause: unknown): void => {
+    if (cause instanceof DocumentUpdateRejectedError) {
+      stopForRejectedUpdate(cause);
+      return;
+    }
     const error =
       cause instanceof WorkspaceRealtimeProtocolError
         ? cause
@@ -938,9 +962,7 @@ export function createWorkspaceRealtimeClient(
       MAX_DOCUMENT_FRAME_BYTES,
     );
     if (!protection.ok) {
-      throw new WorkspaceRealtimeProtocolError(
-        `LOCAL_UPDATE_REJECTED:${protection.code}`,
-      );
+      throw new DocumentUpdateRejectedError('local', protection.code);
     }
     const updateId = createUpdateId();
     if (!idSchema.safeParse(updateId).success) {
@@ -1964,6 +1986,13 @@ export function createWorkspaceRealtimeClient(
             });
           if (access !== null) options.onRoomAccess?.(access);
         } else if (frame.reason === 'stale-permission') retryFromServer();
+        else if (
+          frame.reason === 'malformed' ||
+          frame.reason === 'protected-root' ||
+          frame.reason === 'too-large'
+        )
+          // The server refused this update's content; it is not an access answer.
+          failProtocol(new DocumentUpdateRejectedError('server', frame.reason));
         else
           failProtocol(
             new WorkspaceRealtimeProtocolError(
