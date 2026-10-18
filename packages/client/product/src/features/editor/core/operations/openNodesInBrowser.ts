@@ -1,4 +1,5 @@
 import {
+  collectNavigateClosure,
   serializeNodesToHtml,
   HtmlExportLimitError,
   type HtmlExportWarning,
@@ -43,6 +44,10 @@ export async function openNodesInBrowser(
       }),
       scene: svgExportSceneContext(doc, graph),
       maxBytes: input.maxBytes,
+      behavior: {
+        host: 'standalone',
+        additionalRoots: collectNavigateClosure(graph, input.nodeIds),
+      },
     });
     if (!result.ok) {
       const message =

@@ -78,12 +78,18 @@ function isBehaviorKind(value: unknown): value is BehaviorKind {
   );
 }
 
-function isCodeWithinCap(value: string): boolean {
+/** The size a css / js / html field is measured in: its UTF-8 bytes. */
+export function behaviorCodeByteLength(value: string): number {
+  return utf8.encode(value).byteLength;
+}
+
+/** Whether one css / js / html field fits `MAX_BEHAVIOR_CODE_BYTES`. */
+export function isBehaviorCodeWithinCap(value: string): boolean {
   // UTF-8 spends at most 3 bytes per UTF-16 code unit, so a string
   // whose code-unit length already fits under cap / 3 cannot exceed the cap.
   if (value.length * 3 <= MAX_BEHAVIOR_CODE_BYTES) return true;
   if (value.length > MAX_BEHAVIOR_CODE_BYTES) return false;
-  return utf8.encode(value).byteLength <= MAX_BEHAVIOR_CODE_BYTES;
+  return behaviorCodeByteLength(value) <= MAX_BEHAVIOR_CODE_BYTES;
 }
 
 function validateNavigate(value: unknown): { frameId: string } | null {
@@ -129,7 +135,7 @@ function readBehaviorEntry(value: unknown): BehaviorEntry | null {
   for (const field of CODE_FIELDS) {
     const code = value[field];
     if (code === undefined) continue;
-    if (typeof code !== 'string' || !isCodeWithinCap(code)) return null;
+    if (typeof code !== 'string' || !isBehaviorCodeWithinCap(code)) return null;
     entry[field] = code;
   }
 

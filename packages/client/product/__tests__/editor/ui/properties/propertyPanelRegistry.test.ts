@@ -92,6 +92,7 @@ describe('propertyPanelRegistry', () => {
       'text',
       'effects',
       'appearance',
+      'behavior',
       'arrowheads',
       'image',
       'export',
