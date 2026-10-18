@@ -26,6 +26,12 @@ export interface MorphResult {
   /** The subset of `changed` whose `.crystal-text` was replaced. */
   readonly textChanged: readonly string[];
   /**
+   * The subset of `changed` rebuilt whole — no trustworthy baseline, or the
+   * node gained or lost its `.crystal-variant` — so its element is new and
+   * carries the exported outer size, not a solved one.
+   */
+  readonly rebuilt: readonly string[];
+  /**
    * The subset of `changed` whose kept body had a part an entry may hold —
    * a behavior wrapper or its `.crystal-text` — replaced, inserted or
    * removed. Paint layers are Crystal's look: replacing one (a colour edit)
@@ -159,6 +165,7 @@ interface Context {
   readonly removed: string[];
   readonly changed: string[];
   readonly textChanged: string[];
+  readonly rebuilt: string[];
   readonly partsReplaced: string[];
 }
 
@@ -259,6 +266,7 @@ function syncNode(
     ctx.hooks.beforeRemove(live);
     live.replaceWith(replacement);
     ctx.changed.push(key);
+    ctx.rebuilt.push(key);
     for (const nested of replacement.querySelectorAll(`[${KEY}]`))
       ctx.added.push(nested.getAttribute(KEY)!);
     return;
@@ -429,6 +437,7 @@ export function morphByKey(
     removed: [],
     changed: [],
     textChanged: [],
+    rebuilt: [],
     partsReplaced: [],
   };
   reconcile(ctx, live, previous, next);
@@ -437,6 +446,7 @@ export function morphByKey(
     removed: ctx.removed,
     changed: ctx.changed,
     textChanged: [...new Set(ctx.textChanged)],
+    rebuilt: ctx.rebuilt,
     partsReplaced: ctx.partsReplaced,
   };
 }

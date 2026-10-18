@@ -15,6 +15,8 @@ export interface TwinRuntime {
     readonly behaviorCssSwaps: number;
     readonly modelReplacements: number;
     readonly relayouts: number;
+    /** Patches whose layout stayed valid: swapped paint resized, no solve. */
+    readonly repaints: number;
   };
   dispose(): void;
 }
@@ -70,6 +72,7 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
     behaviorCssSwaps: 0,
     modelReplacements: 0,
     relayouts: 0,
+    repaints: 0,
   };
   let disposed = false;
 
@@ -122,20 +125,43 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
       if (swapStyle('data-crystal-look', patch.lookCss)) stats.lookSwaps++;
       if (swapStyle('data-crystal-behavior', patch.behaviorCss))
         stats.behaviorCssSwaps++;
-      // 4. Layout model. Recorded only once applied, so a failed replacement
+      // 4. Layout. The solved geometry stays valid unless nodes came or
+      //    went, a node was rebuilt whole (its new element carries the
+      //    exported size), a text block was replaced, or the model changed in
+      //    something the solver reads; then re-solve. A model change in
+      //    paint alone (radius, borders) is adopted without a solve, and
+      //    swapped paint layers are sized from the geometry already solved.
+      //    The model is recorded only once applied, so a failed replacement
       //    is attempted again by the next patch.
       const json = JSON.stringify(patch.model);
-      if (responsive && patch.model && json !== modelJson) {
-        responsive.replaceModel(patch.model);
-        stats.modelReplacements++;
-      } else if (
-        responsive &&
-        (result.changed.length > 0 ||
-          result.added.length > 0 ||
-          result.removed.length > 0)
-      ) {
-        responsive.relayout();
-        stats.relayouts++;
+      const structural =
+        result.added.length > 0 ||
+        result.removed.length > 0 ||
+        result.rebuilt.length > 0 ||
+        result.textChanged.length > 0;
+      if (responsive) {
+        const modelChanged = patch.model !== null && json !== modelJson;
+        const paintKeys =
+          modelChanged && !structural
+            ? responsive.replacePaint(patch.model!)
+            : modelChanged
+              ? null
+              : [];
+        if (paintKeys === null) {
+          // Cleared first: `replaceModel` may adopt the model and then throw
+          // while solving, so the preview's model is unknown until it
+          // returns. A cleared record makes the next patch replace it again
+          // rather than trust a model that may not be the one bound.
+          modelJson = '';
+          responsive.replaceModel(patch.model!);
+          stats.modelReplacements++;
+        } else if (structural) {
+          responsive.relayout();
+          stats.relayouts++;
+        } else if (paintKeys.length > 0 || result.changed.length > 0) {
+          responsive.repaint([...paintKeys, ...result.changed]);
+          stats.repaints++;
+        }
       }
       modelJson = json;
     } finally {
