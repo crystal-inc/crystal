@@ -347,4 +347,35 @@ describe('morphByKey', () => {
     );
     expect(live.innerHTML).toBe(next.innerHTML);
   });
+  it('reports a node that gained a .crystal-variant as rebuilt whole', () => {
+    const { graph, root, a } = fixture();
+    const previous = body(graph, root);
+    mount(previous);
+    const element = keyed(a.id);
+    const next = previous.cloneNode(true) as HTMLElement;
+    const nextBody = next.querySelector(
+      `[data-crystal-key="${a.id}"] > .crystal-body`,
+    )!;
+    const variant = document.createElement('div');
+    variant.className = 'crystal-variant';
+    variant.append(...nextBody.childNodes);
+    nextBody.append(variant);
+    const h = hooks();
+    const result = morphByKey(live, previous, next, h);
+    expect(result.rebuilt).toEqual([a.id]);
+    expect(result.changed).toContain(a.id);
+    expect(keyed(a.id)).not.toBe(element);
+    expect(h.beforeRemove).toHaveBeenCalledWith(element);
+    expect(live.innerHTML).toBe(next.innerHTML);
+  });
+
+  it('reports nothing rebuilt for an in-place change', () => {
+    const { graph, root, a } = fixture();
+    const previous = body(graph, root);
+    mount(previous);
+    recolor(graph, a.id, 0);
+    const result = morphByKey(live, previous, body(graph, root), hooks());
+    expect(result.changed).toEqual([a.id]);
+    expect(result.rebuilt).toEqual([]);
+  });
 });
