@@ -309,6 +309,9 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
         if (failures-- > 0) throw new Error('layout broke');
       }),
       relayout: vi.fn(),
+      // Geometry changed: never adoptable as a paint-only model.
+      replacePaint: vi.fn(() => null),
+      repaint: vi.fn(),
       stats: { layouts: 0 },
       dispose: vi.fn(),
     } as unknown as ResponsivePreview;
@@ -355,9 +358,12 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     expect(host.patchFailures).toHaveLength(1);
     expect(paintOf()).toBe(originalPaint);
     expect(win.__log.at(-1)).toBe('v1');
-    // The reverted model is the one last applied, so it relays out instead.
+    // The reverted model is the one last applied, so only the swapped paint
+    // is resized from the geometry already solved.
     expect(responsive.replaceModel).toHaveBeenCalledTimes(1);
-    expect(responsive.relayout).toHaveBeenCalled();
+    expect(responsive.repaint).toHaveBeenCalledWith(
+      expect.arrayContaining([a.id]),
+    );
     expect(host.diagnostics).toEqual([]);
     twinRuntime.dispose();
     behavior.dispose();
