@@ -1,3 +1,4 @@
+import { normalizeCanvasModifiers } from '@repo/shared';
 import {
   TWIN_MESSAGE_LIMITS,
   type TwinToHostMessage,
@@ -129,6 +130,45 @@ function isEditableTarget(event: Event): boolean {
   );
 }
 
+/**
+ * Every pointer, mouse and click event of one primary-modifier click. All of
+ * them are kept from the page, so neither behavior code nor a link sees any
+ * part of a click that selects; only the `pointerdown` posts the selection.
+ */
+const SELECT_CLICK_EVENTS = [
+  'pointerdown',
+  'mousedown',
+  'pointerup',
+  'mouseup',
+  'click',
+  'auxclick',
+  'dblclick',
+] as const;
+
+const OCCURRENCE_SELECTOR = '.crystal-node[data-crystal-key]';
+
+/**
+ * The selection a primary-modifier press asks for: the nearest occurrence
+ * under the pointer — the deepest layer, as the canvas's deep select picks —
+ * or null when there is none or its ids would not cross the bridge.
+ */
+function selectMessage(event: Event): TwinToHostMessage | null {
+  const target = (event.composedPath()[0] ??
+    event.target) as Partial<Element> | null;
+  if (typeof target?.closest !== 'function') return null;
+  const occurrence = target.closest(OCCURRENCE_SELECTOR);
+  const key = occurrence?.getAttribute('data-crystal-key') ?? '';
+  const nodeId = occurrence?.getAttribute('data-crystal-id') ?? '';
+  if (
+    key.length === 0 ||
+    key.length > TWIN_MESSAGE_LIMITS.occurrence ||
+    nodeId.length === 0 ||
+    nodeId.length > TWIN_MESSAGE_LIMITS.id
+  )
+    return null;
+  return { type: 'crystal:select', key, nodeId };
+}
+
 /** WebKit's pinch events; not in the DOM typings. */
 interface GestureLike extends Event {
   readonly scale: number;
@@ -137,7 +177,10 @@ interface GestureLike extends Event {
 }
 
 /**
- * Forwards the editor's shortcuts and every wheel to the host. The twin keeps
+ * Forwards the editor's shortcuts, every wheel and the canvas's deep select to
+ * the host. A click with the primary modifier (Cmd on Apple platforms, Ctrl
+ * elsewhere, read exactly as the canvas reads it) never reaches the page: the
+ * press posts `crystal:select` for the occurrence under it. The twin keeps
  * a wheel it can scroll; one it cannot (or a Ctrl/Cmd zoom wheel, or a WebKit
  * pinch) is prevented so the browser neither zooms nor rubber-bands the page,
  * and the host pans or zooms the canvas instead. Returns the uninstaller.
@@ -234,13 +277,27 @@ export function installInputForwarding(
       },
     });
   };
+  const onSelectClick = (event: Event): void => {
+    const pointer = event as MouseEvent;
+    const userAgent = win.navigator?.userAgent ?? '';
+    if (!normalizeCanvasModifiers(pointer, userAgent).primary) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.type !== 'pointerdown' || pointer.button !== 0) return;
+    const message = selectMessage(event);
+    if (message) post(message);
+  };
   const capture = { capture: true } as const;
   const active = { capture: true, passive: false } as const;
+  for (const type of SELECT_CLICK_EVENTS)
+    win.addEventListener(type, onSelectClick, active);
   win.addEventListener('keydown', onKeyDown, capture);
   win.addEventListener('wheel', onWheel, active);
   win.addEventListener('gesturestart', onGestureStart, active);
   win.addEventListener('gesturechange', onGestureChange, active);
   return () => {
+    for (const type of SELECT_CLICK_EVENTS)
+      win.removeEventListener(type, onSelectClick, active);
     win.removeEventListener('keydown', onKeyDown, capture);
     win.removeEventListener('wheel', onWheel, active);
     win.removeEventListener('gesturestart', onGestureStart, active);

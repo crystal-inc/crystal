@@ -437,7 +437,12 @@ scope.
   a Space-held click pans; the wheel pans or zooms. The twin forwards Escape,
   the zoom shortcuts and every wheel; `routeTwinWheel` zooms the canvas on a
   modifier wheel or pinch and otherwise pans only by the axes the page could
-  not scroll itself.
+  not scroll itself. Cmd-click (Ctrl-click off Apple platforms) in the twin
+  selects the layer under the pointer, exactly as on the canvas: the twin keeps
+  the click from the page and posts its occurrence key, and
+  `twinOccurrenceTarget` maps it to the node, or to the instance-layer target
+  for a layer rendered by an instance; Focus stays open and a stale key is
+  ignored. As on the canvas, Shift does not make that click additive.
 - **Keyboard guard.** While Focus is open a capture listener suspends editor
   shortcuts. Inputs and open menus keep their keys, the Focus bar keeps its own
   (they never bubble to editor shortcuts), and Space, canvas zoom and the

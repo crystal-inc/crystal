@@ -50,13 +50,22 @@ export type TwinToHostMessage =
       message: string;
     }
   | { type: 'crystal:patch-failed'; message: string }
-  | { type: 'crystal:input'; input: TwinKeyInput | TwinWheelInput };
+  | { type: 'crystal:input'; input: TwinKeyInput | TwinWheelInput }
+  /**
+   * A primary-modifier click (Cmd on Apple platforms, Ctrl elsewhere — the
+   * canvas's deep select) landed in this occurrence: `key` is the nearest
+   * `.crystal-node`'s `data-crystal-key`, `nodeId` its `data-crystal-id`. The
+   * page never saw the click.
+   */
+  | { type: 'crystal:select'; key: string; nodeId: string };
 
 /** UTF-16 length caps for strings and the magnitude cap for wheel numbers. */
 export const TWIN_MESSAGE_LIMITS = {
   id: 256,
   message: 2000,
   key: 64,
+  /** An occurrence key: a node id, or an instance id plus a layer number. */
+  occurrence: 512,
   delta: 1_000_000,
 } as const;
 
@@ -161,6 +170,11 @@ export function parseTwinToHostMessage(
       }
       case 'crystal:input':
         return { type, input: parseInput(message.input) };
+      case 'crystal:select': {
+        const key = text(message.key, TWIN_MESSAGE_LIMITS.occurrence, false);
+        const nodeId = text(message.nodeId, TWIN_MESSAGE_LIMITS.id, false);
+        return { type, key, nodeId };
+      }
       default:
         return null;
     }

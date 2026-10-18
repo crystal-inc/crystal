@@ -37,6 +37,8 @@ describe('parseTwinToHostMessage', () => {
       },
     ],
     [{ type: 'crystal:patch-failed', message: 'duplicate key k1' }],
+    [{ type: 'crystal:select', key: 'n1', nodeId: 'n1' }],
+    [{ type: 'crystal:select', key: '["i1",3]', nodeId: 'src-7' }],
     [
       {
         type: 'crystal:input',
@@ -104,6 +106,13 @@ describe('parseTwinToHostMessage', () => {
         input: { ...wheel, deltaY: -TWIN_MESSAGE_LIMITS.delta },
       }),
     ).not.toBeNull();
+    expect(
+      parseTwinToHostMessage({
+        type: 'crystal:select',
+        key: 'k'.repeat(TWIN_MESSAGE_LIMITS.occurrence),
+        nodeId: id,
+      }),
+    ).not.toBeNull();
   });
 
   it.each([
@@ -127,6 +136,14 @@ describe('parseTwinToHostMessage', () => {
     { type: 'crystal:diagnostic', entryId: 'e', message: 'm' },
     { type: 'crystal:patch-failed', message: 'm'.repeat(2001) },
     { type: 'crystal:patch-failed' },
+    { type: 'crystal:select', key: 'n1' },
+    { type: 'crystal:select', nodeId: 'n1' },
+    { type: 'crystal:select', key: '', nodeId: 'n1' },
+    { type: 'crystal:select', key: 'n1', nodeId: '' },
+    { type: 'crystal:select', key: 'k'.repeat(513), nodeId: 'n1' },
+    { type: 'crystal:select', key: 'n1', nodeId: 'x'.repeat(257) },
+    { type: 'crystal:select', key: 7, nodeId: 'n1' },
+    { type: 'crystal:select', key: ['n1'], nodeId: 'n1' },
     { type: 'crystal:input' },
     { type: 'crystal:input', input: null },
     { type: 'crystal:input', input: { ...wheel, kind: 'touch' } },

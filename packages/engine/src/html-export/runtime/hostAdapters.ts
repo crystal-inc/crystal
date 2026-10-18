@@ -27,7 +27,8 @@ function clip(text: string, max: number): string {
  * The host of the live twin: everything the runtime asks for is posted to the
  * editor that owns the iframe, and the twin never navigates itself away — a
  * link click is kept in the page unless it is an in-page `#` anchor. The
- * editor's shortcuts and wheels are forwarded too.
+ * editor's shortcuts and wheels are forwarded too, and a primary-modifier click
+ * selects its layer in the editor instead of reaching the page.
  */
 export function createTwinHostAdapter(
   win: Window,

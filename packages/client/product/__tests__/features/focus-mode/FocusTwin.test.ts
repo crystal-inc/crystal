@@ -52,6 +52,7 @@ describe('FocusTwin', () => {
   const otherWindow: MessageEventSource = channel.port2;
   let onNavigate: ReturnType<typeof vi.fn>;
   let onBack: ReturnType<typeof vi.fn>;
+  let onSelect: ReturnType<typeof vi.fn>;
   let onExit: ReturnType<typeof vi.fn>;
   let twin: FocusTwin;
 
@@ -89,6 +90,7 @@ describe('FocusTwin', () => {
     messages = new EventTarget();
     onNavigate = vi.fn();
     onBack = vi.fn();
+    onSelect = vi.fn();
     onExit = vi.fn();
     twin = new FocusTwin({
       doc,
@@ -101,6 +103,7 @@ describe('FocusTwin', () => {
       toCanvas: (x, y) => ({ x, y }),
       onNavigate,
       onBack,
+      onSelect,
       onExit,
       schedule: (flush) => {
         queue.push(flush);
@@ -364,6 +367,55 @@ describe('FocusTwin', () => {
         message: 'Navigate target is not a top-level frame on this page',
       },
     ]);
+  });
+
+  it('selects the layer a Cmd-click in the twin landed on, and keeps Focus open', () => {
+    twin.start();
+    send({ type: 'crystal:select', key: 'a', nodeId: 'a' });
+    send({ type: 'crystal:select', key: 'f', nodeId: 'f' });
+    expect(onSelect.mock.calls).toEqual([
+      [{ kind: 'node', nodeId: 'a' }],
+      [{ kind: 'node', nodeId: 'f' }],
+    ]);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it('selects the logical layer inside an instance, as the canvas deep select does', async () => {
+    await doc.atomic('seed', () => {
+      graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
+      graph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
+      graph.addNode(
+        node('rect', 'inner', { componentLayer: { id: componentLayerId('inner-layer') } }),
+        'sv',
+      );
+      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+    });
+    twin.start();
+    // Read the occurrence keys off the document the twin actually shows.
+    const html: string = frame.load.mock.calls[0]![0];
+    const occurrences = [
+      ...html.matchAll(/data-crystal-id="([^"]*)"[^>]*data-crystal-key="([^"]*)"/g),
+    ].map(([, id, key]) => ({ id: id!, key: key!.replaceAll('&quot;', '"') }));
+    const layer = occurrences.find((o) => o.key.startsWith('["inst",') && !o.key.endsWith(',0]'));
+    const root = occurrences.find((o) => o.key === '["inst",0]');
+    expect(layer).toBeDefined();
+    expect(root).toBeDefined();
+    send({ type: 'crystal:select', key: layer!.key, nodeId: layer!.id });
+    send({ type: 'crystal:select', key: root!.key, nodeId: root!.id });
+    expect(onSelect.mock.calls).toEqual([
+      [{ kind: 'instance-layer', instanceId: 'inst', layerPath: [componentLayerId('inner-layer')] }],
+      [{ kind: 'node', nodeId: 'inst' }],
+    ]);
+  });
+
+  it('ignores a select whose key names nothing on the page', () => {
+    twin.start();
+    send({ type: 'crystal:select', key: 'gone', nodeId: 'gone' });
+    send({ type: 'crystal:select', key: '["gone",1]', nodeId: 'x' });
+    send({ type: 'crystal:select', key: '["f",1]', nodeId: 'x' });
+    send({ type: 'crystal:select', key: 'not json', nodeId: 'x' });
+    send({ type: 'crystal:select', key: '["f",-1]', nodeId: 'x' });
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it('records a diagnostic from the twin', () => {
