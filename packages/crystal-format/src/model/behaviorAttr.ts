@@ -20,7 +20,8 @@ const entryDetail = (index: number, raw: unknown): string => {
  * `behavior={[…]}` — the node's behavior entries as one JSON array, printed
  * only when the component carries at least one entry. Strict: the whole value
  * is rejected when it is not an array, holds more than the engine's per-node
- * cap, holds any entry the engine's validator drops, or repeats an entry id.
+ * cap, holds any entry the engine's validator drops, or repeats an entry id;
+ * an empty array is accepted and normalized to no attribute (and no component).
  * Lenient: `repair` works entry by entry — it drops only invalid entries,
  * generates a missing id, regenerates a duplicate one and keeps at most the
  * cap, reporting each change; a non-array value drops the whole attribute.
@@ -30,6 +31,7 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
   attr: 'behavior',
   component: 'behavior',
   printInert: true,
+  absentWhen: (value) => Array.isArray(value) && value.length === 0,
   collapsedSummary: { attr: 'behaviors', summarize: (value) => String((value as readonly unknown[]).length) },
   repair(value) {
     const problems: AttrDiagnostic[] = [];
@@ -87,7 +89,10 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
       ids.add(entry.id);
       entries.push(entry);
     }
-    draft.behavior = { entries };
+    // An empty list is normalized to no component: `read` prints nothing for
+    // one, so creating it would break `parse(print(doc)) === doc`.
+    if (entries.length === 0) delete draft.behavior;
+    else draft.behavior = { entries };
     return undefined;
   },
 };

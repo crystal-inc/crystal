@@ -13,6 +13,7 @@ export { canonicalNumber, canonicalizeValue } from './model/numbers';
 export {
   ATTR_SPECS,
   ATTR_BY_NAME,
+  SUMMARY_ATTRS,
   attrsFromComponents,
   componentsFromAttrs,
   type AttrSpec,
