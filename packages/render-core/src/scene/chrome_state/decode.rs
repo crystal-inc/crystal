@@ -1,10 +1,5 @@
 use crate::delta::generated_layout_v2::CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT;
 use crate::delta::generated_layout_v2::{
-    CHROME_FOCUS_DIM_OFFSET_ALPHA, CHROME_FOCUS_DIM_OFFSET_H, CHROME_FOCUS_DIM_OFFSET_ROTATION,
-    CHROME_FOCUS_DIM_OFFSET_SKEW, CHROME_FOCUS_DIM_OFFSET_W, CHROME_FOCUS_DIM_OFFSET_X,
-    CHROME_FOCUS_DIM_OFFSET_Y, CHROME_FOCUS_DIM_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_FOCUS_DIM,
-};
-use crate::delta::generated_layout_v2::{
     CHROME_AUTO_LAYOUT_MARK_KIND_CONTENT_DASH, CHROME_AUTO_LAYOUT_MARK_KIND_GAP_BAND,
     CHROME_AUTO_LAYOUT_MARK_KIND_GAP_HANDLE, CHROME_AUTO_LAYOUT_MARK_KIND_INSERTION_SLOT,
     CHROME_AUTO_LAYOUT_MARK_KIND_PADDING_HANDLE, CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR,
@@ -76,6 +71,11 @@ use crate::delta::generated_layout_v2::{
     CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_CONTACTCOUNT,
     CHROME_SNAP_LINE_OFFSET_FROM, CHROME_SNAP_LINE_OFFSET_TO, CHROME_SNAP_LINE_OFFSET_VALUE,
     CHROME_SNAP_LINE_RECORD_SIZE,
+};
+use crate::delta::generated_layout_v2::{
+    CHROME_FOCUS_DIM_OFFSET_ALPHA, CHROME_FOCUS_DIM_OFFSET_H, CHROME_FOCUS_DIM_OFFSET_ROTATION,
+    CHROME_FOCUS_DIM_OFFSET_SKEW, CHROME_FOCUS_DIM_OFFSET_W, CHROME_FOCUS_DIM_OFFSET_X,
+    CHROME_FOCUS_DIM_OFFSET_Y, CHROME_FOCUS_DIM_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_FOCUS_DIM,
 };
 
 use super::super::apply_delta_v2::{Cursor, DeltaError};
@@ -364,7 +364,11 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             Some(CHROME_FOCUS_DIM_OFFSET_SKEW),
         );
         let a = f32_at(rec, CHROME_FOCUS_DIM_OFFSET_ALPHA);
-        let alpha = if a.is_finite() { a.clamp(0.0, 1.0) } else { 0.0 };
+        let alpha = if a.is_finite() {
+            a.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         if rect.x.is_finite()
             && rect.y.is_finite()
             && rect.rotation.is_finite()
