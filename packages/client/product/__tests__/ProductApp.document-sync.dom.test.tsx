@@ -261,7 +261,7 @@ describe('ProductApp document sync on the editor route', () => {
       />,
     );
     await waitFor(() => expect(probe).toHaveBeenCalledOnce());
-    expect(screen.getByText('Opening file…')).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Opening file' })).toBeTruthy();
     expect(
       screen.queryByRole('banner', { name: 'Editor titlebar' }),
     ).toBeNull();
@@ -270,7 +270,7 @@ describe('ProductApp document sync on the editor route', () => {
       screen.getByRole('button', { name: 'Go to dashboard' }),
     );
     await waitFor(() => expect(window.location.pathname).toBe('/'));
-    expect(screen.queryByText('Opening file…')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Opening file' })).toBeNull();
     view.unmount();
     session.invalidate();
   });

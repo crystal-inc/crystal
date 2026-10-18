@@ -229,6 +229,53 @@ export class RenderCoreCanvasEngine {
   private presentationResetting = false;
   private readonly presentationListeners = new Set<() => void>();
 
+  /**
+   * Whether the current scene binding still owes its FIRST PAINTED FRAME. Armed
+   * by every graph binding — `init` and each page switch — and spent by the
+   * first frame whose `core.render` reports Full (the tile schedule for the
+   * visible scene drained) with that binding's bulk seed applied. Until then
+   * the canvas shows no document content, however ready the engine is.
+   */
+  private firstFramePending = true;
+  private readonly firstFrameListeners = new Set<() => void>();
+
+  /**
+   * Subscribe to the first painted frame of each scene binding: called once
+   * after `init` binds the active page's graph, and once more after every
+   * rebind (a page switch), on the first frame whose render code is Full —
+   * never on a Partial, and never while the binding's bulk seed is still
+   * unapplied. A host that answers `render` at its frame boundary instead of
+   * painting (an IPC host, see `RenderCoreHost.render`) reports Full there, so
+   * there the signal means "the first complete frame was shipped".
+   */
+  public subscribeFirstFrame(listener: () => void): () => void {
+    this.firstFrameListeners.add(listener);
+    return () => {
+      this.firstFrameListeners.delete(listener);
+    };
+  }
+
+  private notifyFirstFrameIfPainted(code: number): void {
+    if (
+      !this.firstFramePending ||
+      code !== RENDER_FULL ||
+      this.graphBinding.hasPendingBulk()
+    ) {
+      return;
+    }
+    this.firstFramePending = false;
+    for (const listener of [...this.firstFrameListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        console.error(
+          '[RenderCoreCanvasEngine] first-frame listener threw',
+          error,
+        );
+      }
+    }
+  }
+
   public subscribePresentationInvalidation(listener: () => void): () => void {
     this.presentationListeners.add(listener);
     return () => this.presentationListeners.delete(listener);
@@ -679,6 +726,7 @@ export class RenderCoreCanvasEngine {
     // on the new graph lands against a fresh, correctly-bound serializer.
     const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
     const graphChanged = this.graphBinding.ensureGraph(liveGraph);
+    if (graphChanged) this.firstFramePending = true;
     const tGraphBound = mark();
 
     // WAKE-LOOP IN THE JS SHELL (7f.2): the wake sources push a change signal,
@@ -1018,6 +1066,7 @@ export class RenderCoreCanvasEngine {
         ? RENDER_BUDGET_MS
         : liveRenderBudgetMs(performance.now() - frameStartedAt);
     const code = core.render(now, budgetMs);
+    this.notifyFirstFrameIfPainted(code);
     if (code >= 0 && core.textLayoutSnapshotAvailability !== 'async-cache') {
       notifyTextLayoutSnapshotGeneration();
     }
@@ -1317,6 +1366,7 @@ export class RenderCoreCanvasEngine {
     this.destroyed = true;
     this.invalidatePresentation();
     this.presentationListeners.clear();
+    this.firstFrameListeners.clear();
 
     // Hand the latency seam back before anything else tears down: a pointer
     // event arriving mid-teardown must not reach a probe whose canvas is gone.

@@ -39,8 +39,13 @@ vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => navigation,
 }));
 
+const nameAvailability = vi.hoisted(() => ({
+  value: 'ready' as 'loading' | 'unavailable' | 'ready',
+}));
+
 const workspaceName = vi.hoisted(() => ({
   name: 'Landing redesign',
+  pending: false,
   rename: vi.fn(),
   project: { id: 'project-1', name: "Default's project", teamId: 'team-1' },
 }));
@@ -92,11 +97,13 @@ vi.mock('@/features/crystal-file/exportCrystal', async (importOriginal) => {
 
 vi.mock('@/features/editor/core/hooks', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useWorkspaceNameAvailability: () => 'ready',
+  useWorkspaceNameAvailability: () => nameAvailability.value,
   useWorkspaceName: () => workspaceName,
 }));
 
 afterEach(() => {
+  nameAvailability.value = 'ready';
+  workspaceName.pending = false;
   cleanup();
   clearAllToasts();
   primaryNav.view = 'file';
@@ -235,6 +242,32 @@ describe('primary editor top-bar chrome', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(trigger.textContent).toContain('Code');
   });
+
+  it.each([
+    ['the catalog is still opening', 'loading', false],
+    ['the file record has not arrived', 'ready', true],
+  ] as const)(
+    'holds a name placeholder, never "Untitled", while %s',
+    async (_case, availability, pending) => {
+      nameAvailability.value = availability;
+      workspaceName.pending = pending;
+      workspaceName.name = 'Untitled';
+      try {
+        await renderWithDoc(<TopBarWorkspace panelCloseVisible={false} />);
+
+        expect(
+          screen.getByRole('status', { name: 'Loading file name' }),
+        ).toBeTruthy();
+        expect(screen.queryByText('Untitled')).toBeNull();
+        // The way back stays live while the name loads.
+        expect(
+          screen.getByRole('button', { name: 'Go to dashboard' }),
+        ).toBeTruthy();
+      } finally {
+        workspaceName.name = 'Landing redesign';
+      }
+    },
+  );
 
   it('names the workspace beside Home and renames it in place', async () => {
     const { user } = await renderWithDoc(
