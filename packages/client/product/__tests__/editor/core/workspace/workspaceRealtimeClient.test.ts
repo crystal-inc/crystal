@@ -3679,6 +3679,41 @@ describe('realtime reconnect backoff', () => {
     await client.dispose();
   });
 
+  it('accepts a snapshot over 128 MiB that a server configured for it points at', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+      fetch: (() =>
+        new Promise<Response>(() => undefined)) as unknown as typeof fetch,
+    });
+    void client.start().catch(() => undefined);
+    socket.open();
+    socket.message({
+      kind: 'snapshotPointer',
+      documentId,
+      access: 'viewer',
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      snapshotUpdateDigest: digest('b'),
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      digest: digest('b'),
+      // modern-100k on a development server with DOCUMENT_MAX_MIB=256.
+      byteLength: 136 * 1024 * 1024,
+      url: '/rpc/documents/document-1/snapshot',
+    });
+    expect(socket.closeCalls).toEqual([]);
+    expect(head.store.getSnapshot().connectivity).toBe('connecting');
+    await client.dispose();
+  });
+
   function remoteRows(doc: WorkspaceDoc) {
     const { server, bytes: first } = remoteEdit(doc, (edit) =>
       edit.getMap('meta').set('split-a', 1),
