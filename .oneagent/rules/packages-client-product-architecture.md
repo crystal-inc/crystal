@@ -379,8 +379,12 @@ scenes and their identities (a prefix plus the account id, shared with the
 server through the manifest) and builds each scene's document template;
 `scripts/build-bench-workspaces.ts` writes the templates for the dev launchers,
 cached by a digest of the scene sources. The local server stores them as each
-account's documents (see the server README). `modern-100k` is larger than the
-server's document limit and stays a local-only scene on the `/bench` route.
+account's documents (see the server README). `modern-100k` (~136 MiB) is over
+the production document limit of 128 MiB, so the dev stack starts its server
+with `DOCUMENT_MAX_MIB=256`. The client's inbound document bounds are a ceiling
+above any limit a server can be configured with; the server's configured limit,
+which the client reads from `/rpc/uploads/capabilities` before uploading, is the
+one enforced.
 
 ## File exchange
 
