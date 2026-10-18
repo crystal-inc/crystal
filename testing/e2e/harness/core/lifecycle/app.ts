@@ -1,15 +1,9 @@
-import { browser } from '@wdio/globals';
 import { skipPendingAccountOnboarding } from './onboarding.ts';
 
-import {
-  findAllByAccessibleName,
-  isRetryableElementLookupError,
-  waitForUniqueByAccessibleName,
-} from '../accessibility/element.ts';
+import { waitForUniqueByAccessibleName } from '../accessibility/element.ts';
 import { waitForCanvasRoot } from '../accessibility/canvasRoot.ts';
 import {
   E2E_WORKSPACE_LAUNCHER_NAME,
-  prepareScenarioLabel,
   type PrepareScenarioOptions,
   type E2EScenarioId,
 } from './scenario.ts';
@@ -30,11 +24,7 @@ import { recordLifecycleReport } from '../../../reporting/failureArtifacts/state
 import type { E2ETarget } from '../runtime/target.ts';
 import type { AutomationProfile } from '../runtime/automationProfile.ts';
 import { createSession, type Session } from './session.ts';
-import {
-  observedValue,
-  retryableObservation,
-  waitUntilValue,
-} from '../wait.ts';
+import { waitForExpectedBackend } from './renderer.ts';
 
 export interface AppHarness {
   readonly keyboard: Keyboard;
@@ -44,16 +34,6 @@ export interface AppHarness {
     options?: PrepareScenarioOptions,
   ): Promise<void>;
 }
-
-const BACKEND_NAMES = {
-  wasm: 'Canvas renderer: WASM',
-  metal: 'Canvas renderer: Metal',
-  // PLACEHOLDER — the Android render-core backend does not exist yet
-  // (`ANDROID_TARGET.renderer` is a documented placeholder). Kept so the record
-  // stays exhaustive over the renderer union; revise the label when the Android
-  // product renderer ships.
-  'skia-gl': 'Canvas renderer: Skia',
-} satisfies Record<E2ETarget['renderer'], string>;
 
 function lifecycleError(error: unknown): Readonly<Record<string, unknown>> {
   if (error instanceof E2EResetFailedError) {
@@ -69,54 +49,23 @@ function lifecycleError(error: unknown): Readonly<Record<string, unknown>> {
   return { name: 'UnknownError', message: String(error) };
 }
 
-async function waitForExpectedBackend(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-): Promise<void> {
-  const expectedName = BACKEND_NAMES[target.renderer];
-  await waitUntilValue(
-    async () => {
-      let expected: readonly WebdriverIO.Element[];
-      try {
-        expected = await findAllByAccessibleName(
-          target,
-          automationProfile,
-          expectedName,
-          browser,
-        );
-      } catch (error: unknown) {
-        if (isRetryableElementLookupError(error)) {
-          return retryableObservation(error);
-        }
-        throw error;
-      }
-      if (expected.length > 1) {
-        throw new Error(
-          `Expected one accessible name ${JSON.stringify(expectedName)}, found ${expected.length}`,
-        );
-      }
-      if (expected.length === 0) {
-        return retryableObservation(
-          new Error(
-            `Backend diagnostic ${JSON.stringify(expectedName)} is not materialized`,
-          ),
-        );
-      }
-      return observedValue(expected.length);
-    },
-    (count) => count === 1,
-    { description: `exact backend ${JSON.stringify(expectedName)}` },
-  );
-}
-
 export function createApp(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   input: Input,
 ): AppHarness {
-  return {
+  const session = createSession(target, automationProfile, input);
+  const app: AppHarness = {
     keyboard: input.keyboard,
-    session: createSession(target, automationProfile, input),
+    session: {
+      ...session,
+      async reset() {
+        await session.reset();
+        // Cold storage does not erase the authoritative document. Reset its
+        // hydrated history through the same ready editor control as any scenario.
+        await app.prepareScenario('empty');
+      },
+    },
     async prepareScenario(
       scenario: E2EScenarioId,
       options: PrepareScenarioOptions = {},
@@ -130,17 +79,11 @@ export function createApp(
       });
       try {
         const resetFromEditor = async (): Promise<void> => {
-          const control = await waitForUniqueByAccessibleName(
-            target,
-            automationProfile,
-            prepareScenarioLabel(scenario, options.sessionStorage ?? 'clear'),
-          );
           resetReport = await runCheapScenarioReset(
             target,
             automationProfile,
             input,
             scenario,
-            control,
             options,
           );
           await waitForExpectedBackend(target, automationProfile);
@@ -171,7 +114,6 @@ export function createApp(
               automationProfile,
               input,
               scenario,
-              control,
               options,
             );
             await waitForExpectedBackend(target, automationProfile);
@@ -218,4 +160,5 @@ export function createApp(
       }
     },
   };
+  return app;
 }

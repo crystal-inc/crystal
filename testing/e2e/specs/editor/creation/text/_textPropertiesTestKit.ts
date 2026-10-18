@@ -9,6 +9,10 @@ import {
   waitUntilValue,
 } from '../../../../harness/core/wait.ts';
 import { createHarness, type Harness } from '../../../../harness/index.ts';
+import {
+  createViewportAdapter,
+  type ViewportSize,
+} from '../../../../harness/core/viewport.ts';
 import { TEXT_PROPERTIES_PROBE_SLOTS } from './_textPropertiesProbeSlots.ts';
 
 type LineHeight =
@@ -129,9 +133,17 @@ async function numericProperty(
   const value =
     name === 'X' || name === 'Y'
       ? (await harness.editor.position())[name.toLowerCase() as 'x' | 'y']
-      : Number(await (await harness.editor.property(name)).value());
+      : await (async () => {
+          const names = await harness.editor.selectedNames();
+          if (names.length !== 1 || names[0] === undefined)
+            throw new Error(
+              'Text geometry requires exactly one selected Canvas scene node',
+            );
+          const size = await (await harness.editor.node(names[0])).localSize();
+          return name === 'Width' ? size.width : size.height;
+        })();
   if (!Number.isFinite(value)) {
-    throw new Error(`Visible property ${JSON.stringify(name)} must be finite`);
+    throw new Error(`Observed ${JSON.stringify(name)} must be finite`);
   }
   return value;
 }
@@ -253,10 +265,16 @@ export async function createTextAndExpectProperties(
 
 export async function runTextCreationCase(
   action: (harness: Harness) => Promise<void>,
+  options: Readonly<{ webViewport?: ViewportSize }> = {},
 ): Promise<void> {
   const harness = createHarness();
   try {
-    await action(harness);
+    if (options.webViewport && harness.target.os === 'web') {
+      await createViewportAdapter(harness.target).withSize(
+        options.webViewport,
+        () => action(harness),
+      );
+    } else await action(harness);
   } finally {
     try {
       await harness.input.releaseAll();

@@ -15,7 +15,14 @@ import { artifactPath } from '../../config/paths.ts';
 import { currentExecution } from '../core/runtime/execution.ts';
 import { requireNativePointerCommand } from '../../services/nativeRuntime/pointerCommands.ts';
 import { parseNativeHeldPointerProgramRequest } from '../../services/nativeRuntime/pointerProtocol.ts';
-import { createConfirmedE2EAccount, signInTeamsAccount } from './accounts.ts';
+import {
+  createConfirmedE2EAccount,
+  finishNativeTeamsOnboarding,
+  nativeTeamsClick,
+  nativeTeamsVisible,
+  signInNativeTeams,
+  signInTeamsAccount,
+} from './accounts.ts';
 import {
   openTeamsBrowser,
   teamsUi,
@@ -34,6 +41,7 @@ import {
   type Colour,
 } from './liveCollaboration.ts';
 import { decodeRgbaImage } from '../editor/visual/pngComparison.ts';
+import { MAIN_LAYERS_ACCESSIBLE_NAME } from '../editor/inspector.ts';
 import { observeCollaborationWire } from './collaborationWireEvidence.ts';
 import {
   nativeCaptureRequest,
@@ -246,9 +254,8 @@ export async function withNativeCollaboration(
     await saveNativeEvidence(`wire-final-${side}`, evidence);
   };
   try {
-    // Collaboration starts with an already onboarded real account. Complete
-    // that account's ordinary hosted flow in web, then reload its native bearer
-    // session; onboarding pointer-delivery QA is recorded separately.
+    // Complete the shared owner's ordinary onboarding, then explicitly switch
+    // the native bearer session: previous Teams scenarios may own another account.
     const setup = await openTeamsBrowser();
     try {
       await signInTeamsAccount(readE2EAccount(), setup);
@@ -256,7 +263,13 @@ export async function withNativeCollaboration(
       await setup.deleteSession();
     }
     await browser.refresh();
-    await ui.screen('Dashboard navigation');
+    await finishNativeTeamsOnboarding();
+    await nativeTeamsClick('Account menu');
+    await nativeTeamsClick('Sign out');
+    await browser.waitUntil(() => nativeTeamsVisible('Welcome to Crystal'), {
+      timeout: TEAMS_TIMEOUT,
+    });
+    await signInNativeTeams(readE2EAccount());
     stopObserving = await observeAuthorInput(browser);
     if (diagnostics) {
       // Isolate WebView storage support in a disposable database. This never
@@ -322,7 +335,9 @@ export async function withNativeCollaboration(
       );
     }
     nativeWire = await startWire(browser, 'native');
-    await ui.navigate('/drafts');
+    await ui.click('Drafts');
+    await ui.screen('Drafts file collection');
+    await ui.screen('Create a personal file in Drafts');
     const path = await ui.createWorkspace(),
       workspaceId = path.split('/').at(-1)!;
     await saveNativeEvidence(
@@ -411,11 +426,7 @@ export async function withNativeCollaboration(
       width: 2,
       height: 2,
     });
-    const rectangle = browser.$(
-      "//*[@role='tree'][@aria-label='Layer tree']//*[@role='treeitem'][@aria-label='Rectangle']",
-    );
-    await rectangle.waitForDisplayed({ timeout: TEAMS_TIMEOUT });
-    await ui.activate(rectangle);
+    await h.editor.selectLayerPath(['Rectangle 1']);
     expect(await (await h.editor.property('Width')).value()).toBe('100');
     expect(await (await h.editor.property('Height')).value()).toBe('100');
     await browser.waitUntil(
@@ -520,7 +531,7 @@ export async function withNativeCollaboration(
       await peer.control('Share').waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       await guest
         .$(
-          "//*[@role='tree'][@aria-label='Layer tree']//*[@role='treeitem'][@aria-label='Rectangle']",
+          `//*[@role='tree'][@aria-label='${MAIN_LAYERS_ACCESSIBLE_NAME}']//*[@role='treeitem'][@aria-label='Rectangle 1']`,
         )
         .waitForDisplayed({ timeout: TEAMS_TIMEOUT });
       const roster = guest.$('[aria-label="Collaborators"] [aria-label="E2E"]');

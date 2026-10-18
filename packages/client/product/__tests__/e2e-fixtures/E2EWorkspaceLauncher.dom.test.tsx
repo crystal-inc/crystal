@@ -1,7 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
+import {
+  WorkspaceDoc,
+  workspaceDbName,
+  type WorkspaceId,
+} from '@repo/workspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import {
@@ -89,6 +94,7 @@ describe('E2EWorkspaceLauncher', () => {
 
   afterEach(async () => {
     cleanup();
+    vi.restoreAllMocks();
     await clearWorkspace();
     window.history.replaceState({}, '', '/');
   });
@@ -145,6 +151,74 @@ describe('E2EWorkspaceLauncher', () => {
         (scenario) => scenario.id === 'selection-transforms',
       ),
     ).toBe(true);
+  });
+
+  it('opens an existing metadata entry without replacing its persisted Yjs history', async () => {
+    const old = await WorkspaceDoc.open({ workspaceId: E2E_WORKSPACE.id });
+    const originalPage = old.getPages()[0]!.id;
+    await old.atomic('Keep existing fixture history', () => {
+      old.getPages()[0]!.sceneGraph.addNode(createTestNode('frame'), null);
+    });
+    const snapshot = old.captureSnapshot();
+    await old.destroy();
+    const view = renderLauncher();
+    await view.catalog.createWorkspace({
+      id: E2E_WORKSPACE.id as WorkspaceId,
+      name: E2E_WORKSPACE.name,
+      location: { kind: 'draft', userId: view.identity.userId },
+      actorId: view.identity.userId,
+      at: 1,
+    });
+    const open = vi.spyOn(WorkspaceDoc, 'open');
+    const erase = vi.spyOn(indexedDB, 'deleteDatabase');
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Open E2E workspace' }));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/editor/${E2E_WORKSPACE.id}`),
+    );
+    expect(open).not.toHaveBeenCalled();
+    expect(erase).not.toHaveBeenCalled();
+    const retained = await WorkspaceDoc.open({ workspaceId: E2E_WORKSPACE.id });
+    expect(retained.getPages().map((page) => page.id)).toEqual([originalPage]);
+    expect(retained.captureSnapshot().update).toEqual(snapshot.update);
+    await retained.destroy();
+    expect(view.workspaces).toHaveLength(1);
+  });
+
+  it('leaves an absent cold cache empty for the normal authoritative open', async () => {
+    const authority = await WorkspaceDoc.createEphemeral({
+      workspaceId: E2E_WORKSPACE.id,
+    });
+    const originalPage = authority.getPages()[0]!.id;
+    const snapshot = authority.captureSnapshot();
+    const view = renderLauncher();
+    await view.catalog.createWorkspace({
+      id: E2E_WORKSPACE.id as WorkspaceId,
+      name: E2E_WORKSPACE.name,
+      location: { kind: 'draft', userId: view.identity.userId },
+      actorId: view.identity.userId,
+      at: 1,
+    });
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Open E2E workspace' }));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/editor/${E2E_WORKSPACE.id}`),
+    );
+    const opened = await WorkspaceDoc.open({
+      workspaceId: E2E_WORKSPACE.id,
+      onFreshDocument: async () => 'await-authority',
+    });
+    try {
+      expect(opened.isAwaitingAuthority()).toBe(true);
+      Y.applyUpdate(opened.ydoc, snapshot.update, 'authority');
+      await opened.completeFreshHydration('authoritative');
+      expect(opened.getPages().map((page) => page.id)).toEqual([originalPage]);
+    } finally {
+      await opened.destroy();
+      await authority.destroy();
+    }
   });
 
   it('clears persisted application storage before reporting a cold-reset boundary ready', async () => {

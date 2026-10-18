@@ -26,7 +26,8 @@ import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/node
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -906,4 +907,86 @@ describe('useTransform', () => {
       30,
     );
   });
+});
+
+it('reports the effective instance size after a variant changes the hard padding minimum', async () => {
+  const { doc, wrapper, localScene } = await setup();
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  graph.addNode({
+    ...createNode('frame', {
+      componentSet: { defaultVariantId: 'base', variantAxes: [] },
+    }),
+    id: 'set',
+  });
+  for (const [id, right] of [
+    ['base', 10],
+    ['alt', 20],
+  ] as const) {
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          componentVariant: { coordinates: {} },
+          transform: { width: 100, height: 60 },
+          children: {
+            clipContent: false,
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              padding: { top: 0, right, bottom: 0, left: 10 },
+            },
+          },
+        }),
+        id,
+      },
+      'set',
+    );
+  }
+  const instance = {
+    ...createInstanceNode({
+      componentSetId: 'set',
+      variantId: 'base',
+      transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
+    }),
+    id: 'instance',
+  };
+  instance.components.instanceOverrides = {
+    properties: [
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['width'],
+        },
+        value: { kind: 'value', value: 48 },
+      },
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'padding', 'left'],
+        },
+        value: { kind: 'value', value: 46 },
+      },
+    ],
+  };
+  graph.addNode(instance);
+  const { result, unmount } = renderHook(
+    () => useTransform(useResolvedNodeTargets(['instance'])),
+    { wrapper },
+  );
+  expect(result.current.width).toBe(56);
+  act(() =>
+    graph.updateComponent('instance', 'instance', {
+      ...graph.getNode('instance')!.components.instance!,
+      variantId: 'alt',
+    }),
+  );
+  expect(result.current.width).toBe(66);
+  expect(graph.getNode('instance')!.components.transform.width).toBe(80);
+  unmount();
+  localScene.clearAll();
+  await doc.destroy();
 });

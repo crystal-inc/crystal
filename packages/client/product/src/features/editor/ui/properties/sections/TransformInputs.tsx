@@ -1,7 +1,7 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
-import { useTransform } from '../hooks/useTransform';
+import { useTransformActions } from '../hooks/useTransform';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { ConstraintsToggleButton } from './ConstraintsToggleButton';
@@ -60,13 +60,6 @@ export function TransformInputs({
 }) {
   const committedGraph = useSceneGraph();
   const graph = resolvedGraph === undefined ? committedGraph : resolvedGraph;
-  // Position is read on its own subscription (the selection is resolved
-  // without it), so a drag does not re-render the whole inspector.
-  const { x, y } = useAuthoredPosition(
-    graph,
-    selection.targets,
-    selection.positionSource ?? 'snapshot',
-  );
   const {
     rotation,
     positionReadOnly,
@@ -77,7 +70,7 @@ export function TransformInputs({
     rotate90,
     toggleFlipHorizontal,
     toggleFlipVertical,
-  } = useTransform(selection.targets);
+  } = useTransformActions(selection.targets);
   // Constraints are rarely changed, so they hide behind a toggle beside X/Y.
   // `canConstrain` gates the toggle; the open-state is LOCAL because both the
   // toggle AND the revealed section live here — nothing to lift or prop-drill.
@@ -145,10 +138,6 @@ export function TransformInputs({
     selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
   const { nodes } = selection;
 
-  const positionPopover = (axis: 'x' | 'y') =>
-    selection.targets.length < 2 ? undefined : (
-      <PositionDetails graph={graph} selection={selection} axis={axis} />
-    );
   const rotationPopover =
     selection.targets.length < 2 ? undefined : (
       <MixedValuesPopover
@@ -180,73 +169,15 @@ export function TransformInputs({
               className='pointer-events-none absolute inset-y-0 left-1/2 border-l border-[var(--panel-separator)]'
             />
             <Properties.Stack gap='1.5'>
-              <div
-                data-transform-column='position'
-                className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
-              >
-                <div className='min-w-0 pr-2'>
-                  <PropertyDecisionBoundary
-                    availability={selection.property(
-                      PROPERTY_TARGET.transform.x,
-                    )}
-                  >
-                    <PropertyInput
-                      nodeId={positionReadOnly ? undefined : firstId}
-                      sceneTarget={singleSceneTarget}
-                      target={
-                        positionReadOnly
-                          ? undefined
-                          : { kind: 'transform', field: 'x' }
-                      }
-                      label='X'
-                      showUnboundTokenPicker={false}
-                      invalidSourcePolicy='discard'
-                      value={valueOrFallback<number>(x, 0)}
-                      onChange={setX}
-                      readOnly={positionReadOnly}
-                      mixed={isMixed(x)}
-                      mixedDetails={positionPopover('x')}
-                    />
-                  </PropertyDecisionBoundary>
-                </div>
-                <div className='flex min-w-0 items-center gap-1.5 pl-2'>
-                  <div className='min-w-0 flex-1'>
-                    <PropertyDecisionBoundary
-                      availability={selection.property(
-                        PROPERTY_TARGET.transform.y,
-                      )}
-                    >
-                      <PropertyInput
-                        nodeId={positionReadOnly ? undefined : firstId}
-                        sceneTarget={singleSceneTarget}
-                        target={
-                          positionReadOnly
-                            ? undefined
-                            : { kind: 'transform', field: 'y' }
-                        }
-                        label='Y'
-                        showUnboundTokenPicker={false}
-                        invalidSourcePolicy='discard'
-                        value={valueOrFallback<number>(y, 0)}
-                        onChange={setY}
-                        readOnly={positionReadOnly}
-                        mixed={isMixed(y)}
-                        mixedDetails={positionPopover('y')}
-                      />
-                    </PropertyDecisionBoundary>
-                  </div>
-                  {hasPositionGutter && (
-                    // The gutter's own width, so its toggles line up with the
-                    // gutter buttons of the sections below.
-                    <div
-                      className='flex shrink-0 items-center justify-end gap-0.5'
-                      style={{ minWidth: 'var(--panel-gutter)' }}
-                    >
-                      {positionToggles[0]}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <TransformPositionFields
+                graph={graph}
+                selection={selection}
+                positionReadOnly={positionReadOnly}
+                setX={setX}
+                setY={setY}
+                hasPositionGutter={hasPositionGutter}
+                positionToggle={positionToggles[0]}
+              />
 
               <div
                 data-transform-actions
@@ -335,6 +266,100 @@ export function TransformInputs({
           </PropertyDecisionBoundary>
         )}
       </Properties.Stack>
+    </div>
+  );
+}
+
+/** X/Y own the high-frequency authored-position subscription. The surrounding
+ * actions and size sections stay outside that render boundary. */
+function TransformPositionFields({
+  graph,
+  selection,
+  positionReadOnly,
+  setX,
+  setY,
+  hasPositionGutter,
+  positionToggle,
+}: {
+  graph: SceneGraphLike | null;
+  selection: PropertyPanelSelection;
+  positionReadOnly: boolean;
+  setX: (value: number) => void;
+  setY: (value: number) => void;
+  hasPositionGutter: boolean;
+  positionToggle: ReactNode;
+}) {
+  const { x, y } = useAuthoredPosition(
+    graph,
+    selection.targets,
+    selection.positionSource ?? 'snapshot',
+  );
+  const firstId = selection.bindingNodeId;
+  const singleSceneTarget =
+    selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
+  const positionPopover = (axis: 'x' | 'y') =>
+    selection.targets.length < 2 ? undefined : (
+      <PositionDetails graph={graph} selection={selection} axis={axis} />
+    );
+  return (
+    <div
+      data-transform-column='position'
+      className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+    >
+      <div className='min-w-0 pr-2'>
+        <PropertyDecisionBoundary
+          availability={selection.property(PROPERTY_TARGET.transform.x)}
+        >
+          <PropertyInput
+            nodeId={positionReadOnly ? undefined : firstId}
+            sceneTarget={singleSceneTarget}
+            target={
+              positionReadOnly ? undefined : { kind: 'transform', field: 'x' }
+            }
+            label='X'
+            showUnboundTokenPicker={false}
+            invalidSourcePolicy='discard'
+            value={valueOrFallback<number>(x, 0)}
+            onChange={setX}
+            readOnly={positionReadOnly}
+            mixed={isMixed(x)}
+            mixedDetails={positionPopover('x')}
+          />
+        </PropertyDecisionBoundary>
+      </div>
+      <div className='flex min-w-0 items-center gap-1.5 pl-2'>
+        <div className='min-w-0 flex-1'>
+          <PropertyDecisionBoundary
+            availability={selection.property(PROPERTY_TARGET.transform.y)}
+          >
+            <PropertyInput
+              nodeId={positionReadOnly ? undefined : firstId}
+              sceneTarget={singleSceneTarget}
+              target={
+                positionReadOnly ? undefined : { kind: 'transform', field: 'y' }
+              }
+              label='Y'
+              showUnboundTokenPicker={false}
+              invalidSourcePolicy='discard'
+              value={valueOrFallback<number>(y, 0)}
+              onChange={setY}
+              readOnly={positionReadOnly}
+              mixed={isMixed(y)}
+              mixedDetails={positionPopover('y')}
+            />
+          </PropertyDecisionBoundary>
+        </div>
+        {hasPositionGutter && (
+          // The gutter's own width, so its toggles line up with the
+          // gutter buttons of the sections below.
+          <div
+            className='flex shrink-0 items-center justify-end gap-0.5'
+            style={{ minWidth: 'var(--panel-gutter)' }}
+          >
+            {positionToggle}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

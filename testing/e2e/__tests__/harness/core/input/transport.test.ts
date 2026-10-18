@@ -149,6 +149,7 @@ class NativeDualFailureServiceBrowser {
 }
 
 function browserDriver(driver: object): WebdriverIO.Browser {
+  if (!('$$' in driver)) Object.defineProperty(driver, '$$', { value: async () => [] });
   return driver as unknown as WebdriverIO.Browser;
 }
 
@@ -1228,6 +1229,68 @@ test('Mac2 sends a pointer-only program as one complete canonical W3C payload an
     ['perform', encodeW3cInputProgram(program)],
     ['release'],
   ]);
+  // A dispatch acknowledgement is not a DOM-delivery acknowledgement.
+  let finishReceipt: (() => void) | undefined;
+  let arrived = false;
+  const pendingReceipt = new Promise<void>(resolve => { finishReceipt = resolve; });
+  const canvasDriver = browserDriver({
+    $$: async () => [{ elementId: 'canvas' }],
+    getElementRect: async () => ({ x: 0, y: 0, width: 800, height: 600 }),
+    crystalCanvasPointerReceipt: async (request: { phase: string }) => {
+      if (request.phase === 'wait') await pendingReceipt;
+      return { kind: 'canvas-pointer-receipt', status: request.phase === 'begin' ? 'armed' : 'complete', token: 'receipt' };
+    },
+    performActions: async () => {},
+    releaseActions: async () => {},
+  });
+  const pending = createMac2InputTransport(canvasDriver).perform(program).then(() => { arrived = true; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(arrived, false, 'must not allow following native keyboard input before physical pointer delivery');
+  finishReceipt?.();
+  await pending;
+  assert.equal(arrived, true);
+
+  const failedCalls: string[] = [];
+  const failure = new Error('physical dispatch failed');
+  const failingDriver = browserDriver({
+    $$: async () => [{ elementId: 'canvas' }],
+    getElementRect: async () => ({ x: 0, y: 0, width: 800, height: 600 }),
+    crystalCanvasPointerReceipt: async (request: { phase: string }) => {
+      failedCalls.push(request.phase);
+      return { kind: 'canvas-pointer-receipt', status: request.phase === 'begin' ? 'armed' : 'cancelled', token: 'receipt' };
+    },
+    performActions: async () => { failedCalls.push('perform'); throw failure; },
+    releaseActions: async () => { failedCalls.push('release'); },
+  });
+  await assert.rejects(createMac2InputTransport(failingDriver).perform(program), error => error === failure);
+  assert.deepEqual(failedCalls, ['begin', 'perform', 'release', 'cancel']);
+
+  // Chorded buttons dispatch pointermove for intermediate button transitions.
+  const chord = createInputProgram('mac2-chord', [
+    inputTick([pointerMove(viewportPoint(10, 20))]),
+    inputTick([pointerDown('left')]),
+    inputTick([pointerDown('right')]),
+    inputTick([pointerUp('left')]),
+    inputTick([pointerUp('right')]),
+  ]);
+  const chordCalls: unknown[] = [];
+  const chordDriver = browserDriver({
+    $$: async () => {
+      throw new Error('Chord must skip canvas receipt preflight');
+    },
+    performActions: async (sources: unknown) => {
+      chordCalls.push(['perform', sources]);
+    },
+    releaseActions: async () => {
+      chordCalls.push(['release']);
+    },
+  });
+  await createMac2InputTransport(chordDriver).perform(chord);
+  assert.deepEqual(chordCalls, [
+    ['perform', encodeW3cInputProgram(chord)],
+    ['release'],
+  ]);
+
 });
 
 test('Mac2 sends a key-only program as one complete canonical W3C payload and releases once', async () => {

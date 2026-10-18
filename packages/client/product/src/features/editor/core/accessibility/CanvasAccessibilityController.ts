@@ -8,12 +8,24 @@ import {
   isComponentIndexChangeSource,
   type ComponentIndexReader,
   type SceneGraphLike,
+  type SceneGraph,
 } from '@repo/engine/scene';
-import type { CanvasStateProvider } from '@repo/renderer';
+import { effectiveSceneGraph, type CanvasStateProvider } from '@repo/renderer';
+import { resolvedInstanceGeometryGraph } from '@repo/renderer/rendering/helpers/effectiveSceneGraph';
+import { projectedSceneGraph } from '@repo/renderer/rendering/helpers/projectedSceneGraph';
 import { selectedNodeIds } from '@repo/renderer/selection';
 import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
 import { projectContextualControls } from './projectContextualControls';
 import { SpatialMirrorDom } from './SpatialMirrorDom';
+import {
+  subscribeEffectiveSceneChangesFrom,
+  type EffectiveSceneNodeSource,
+} from '../engine/currentLocalScene';
+
+export type AccessibilityLocalSceneSource = Pick<
+  EffectiveSceneNodeSource,
+  'getLocalScene' | 'subscribeLocalScene'
+>;
 
 export type AccessibilityStateProvider = Pick<
   CanvasStateProvider,
@@ -36,12 +48,14 @@ export type AccessibilityStateProvider = Pick<
 };
 
 interface ObservableGraph extends SceneGraphLike {
+  subscribeNodes: SceneGraph['subscribeNodes'];
   subscribeAll(listener: (dirtyIds: ReadonlySet<string>) => void): () => void;
 }
 
 interface RuntimeState {
   readonly selection: ReadonlySet<string>;
   readonly editingId: string | null;
+  readonly geometryGraph: SceneGraphLike | null;
 }
 
 interface ScheduledFrame {
@@ -60,6 +74,8 @@ function sameViewport(
 export class CanvasAccessibilityController {
   private readonly host: HTMLElement;
   private readonly provider: AccessibilityStateProvider;
+  private readonly localSceneSource: AccessibilityLocalSceneSource | undefined;
+  private effectiveSource: EffectiveSceneNodeSource | null = null;
   private mirror: SpatialMirrorDom | null = null;
   private graph: ObservableGraph | null = null;
   private components: ComponentIndexReader | null = null;
@@ -67,6 +83,8 @@ export class CanvasAccessibilityController {
   private unsubscribeComponents: (() => void) | null = null;
   private unsubscribeProvider: (() => void) | null = null;
   private pendingDirtyIds = new Set<string>();
+  private pendingNeedsOrdering = false;
+  private buildPhase: 'rebuild' | 'dirty' | null = null;
   private scheduledFrame: ScheduledFrame | null = null;
   private frameGeneration = 0;
   private viewport: ReturnType<
@@ -87,9 +105,14 @@ export class CanvasAccessibilityController {
     scheduleChunk: (run) => requestAnimationFrame(() => run()),
   });
 
-  constructor(host: HTMLElement, provider: AccessibilityStateProvider) {
+  constructor(
+    host: HTMLElement,
+    provider: AccessibilityStateProvider,
+    localSceneSource?: AccessibilityLocalSceneSource,
+  ) {
     this.host = host;
     this.provider = provider;
+    this.localSceneSource = localSceneSource;
   }
 
   start(): void {
@@ -204,18 +227,42 @@ export class CanvasAccessibilityController {
 
   private connectGraph(graph: ObservableGraph): void {
     this.graph = graph;
+    const local = this.localSceneSource;
+    this.effectiveSource = local
+      ? {
+          getGraph: () => graph,
+          getLocalScene: () => {
+            const scene = local.getLocalScene();
+            return scene?.isBasedOn(graph) ? scene : null;
+          },
+          subscribeLocalScene: local.subscribeLocalScene,
+          // The controller owns provider graph identity changes in handleProviderChange.
+          subscribeGraph: () => () => {},
+        }
+      : null;
     this.rebuild();
-    this.unsubscribeGraph = graph.subscribeAll((dirtyIds) => {
+    const changed = (
+      dirtyIds: Iterable<string> | null,
+      origin: 'canonical' | 'local' | 'rebind' = 'canonical',
+    ) => {
       if (!this.started || this.destroyed || this.graph !== graph) return;
-      this.queueDirty(dirtyIds);
-    });
+      if (dirtyIds === null) {
+        this.rebuild();
+        this.reprojectContextualControls();
+      } else this.queueDirty(dirtyIds, origin !== 'local');
+    };
+    this.unsubscribeGraph = this.effectiveSource
+      ? subscribeEffectiveSceneChangesFrom(this.effectiveSource, changed)
+      : graph.subscribeAll(changed);
   }
 
   private disconnectGraph(): void {
     this.unsubscribeGraph?.();
     this.unsubscribeGraph = null;
     this.buildScheduler.cancel();
+    this.buildPhase = null;
     this.graph = null;
+    this.effectiveSource = null;
   }
 
   private connectComponents(components: ComponentIndexReader): void {
@@ -256,10 +303,11 @@ export class CanvasAccessibilityController {
     this.mirror.setBusy(true);
     const graph = this.graph;
     const mirror = this.mirror;
-    const runtime = this.readRuntimeState();
+    let runtime = this.readRuntimeState();
     const priorityIds = new Set<string>(runtime.selection);
     if (runtime.editingId) priorityIds.add(runtime.editingId);
 
+    this.buildPhase = 'rebuild';
     this.buildScheduler.start({
       scene: {
         getRootIds: () => graph.getRootIds(),
@@ -267,6 +315,9 @@ export class CanvasAccessibilityController {
         getParentId: (id) => graph.getNode(id)?.parentId ?? null,
       },
       priorityIds,
+      beforeChunk: () => {
+        runtime = this.readRuntimeState();
+      },
       materialize: (id) => {
         const node = graph.getNode(id);
         if (!node) return false;
@@ -283,15 +334,24 @@ export class CanvasAccessibilityController {
           this.mirror !== mirror
         )
           return;
+        this.buildPhase = null;
         this.clearBusyIfSettled();
       },
     });
   }
 
-  private queueDirty(dirtyIds: ReadonlySet<string>): void {
+  private queueDirty(dirtyIds: Iterable<string>, needsOrdering = true): void {
     if (!this.started || this.destroyed) return;
-    for (const id of dirtyIds) this.pendingDirtyIds.add(id);
-    if (this.pendingDirtyIds.size === 0 || this.scheduledFrame || !this.graph)
+    for (const id of dirtyIds) {
+      this.pendingDirtyIds.add(id);
+      this.pendingNeedsOrdering ||= needsOrdering;
+    }
+    if (
+      this.pendingDirtyIds.size === 0 ||
+      this.scheduledFrame ||
+      !this.graph ||
+      this.buildPhase === 'dirty'
+    )
       return;
     this.mirror?.setBusy(true);
     const generation = ++this.frameGeneration;
@@ -313,6 +373,8 @@ export class CanvasAccessibilityController {
       return;
     const dirtyIds = this.pendingDirtyIds;
     this.pendingDirtyIds = new Set();
+    let needsOrdering = this.pendingNeedsOrdering;
+    this.pendingNeedsOrdering = false;
 
     // A dirty batch arriving while the initial chunked build is still in flight
     // reconciles a PARTIAL mirror, so an incremental upsert could orphan a node
@@ -330,36 +392,62 @@ export class CanvasAccessibilityController {
       return;
     }
 
-    const runtime = this.readRuntimeState();
+    let runtime = this.readRuntimeState();
     const materialized = new Set<string>();
+    const newBranches = new Set<string>();
+    let discoveredAncestors: string[] = [];
 
-    for (const id of dirtyIds) {
-      if (materialized.has(id)) continue;
-      const ancestry = this.visibleAncestry(id, runtime);
-      if (!ancestry) {
-        this.mirror.remove(id);
-        continue;
-      }
-
-      const targetExisted = this.mirror.getElement(id) !== undefined;
-      for (const node of ancestry) {
-        if (node.id !== id && this.mirror.getElement(node.id)) continue;
-        this.mirror.upsert(this.describe(node, runtime));
-        materialized.add(node.id);
-      }
-      if (!targetExisted) {
-        for (const childId of this.graph.getChildIds(id)) {
-          this.materializeDirtyBranch(childId, runtime, materialized);
+    this.buildPhase = 'dirty';
+    this.buildScheduler.start({
+      scene: {
+        getRootIds: () => [...dirtyIds],
+        getChildIds: (id) => {
+          const children = newBranches.has(id) ? graph.getChildIds(id) : [];
+          if (!discoveredAncestors.length) return children;
+          // A child-first dirty batch may create its missing ancestors first;
+          // schedule those branches too so their other children are not lost.
+          const ancestors = discoveredAncestors;
+          discoveredAncestors = [];
+          return [...children, ...ancestors];
+        },
+        getParentId: () => null,
+      },
+      priorityIds: runtime.selection,
+      beforeChunk: () => {
+        runtime = this.readRuntimeState();
+      },
+      materialize: (id) => {
+        if (materialized.has(id)) return newBranches.has(id);
+        const ancestry = this.visibleAncestry(id, runtime);
+        if (!ancestry) {
+          this.mirror?.remove(id);
+          return false;
         }
-      }
-    }
-
-    this.orderDirtyHandles(dirtyIds);
-
-    // A selected node's geometry (or its ancestor's) may have moved — reproject
-    // its contextual controls so their screen positions stay in step.
-    this.reprojectIfSelectionDirty(dirtyIds);
-    this.clearBusyIfSettled();
+        for (const node of ancestry) {
+          const existed = this.mirror?.getElement(node.id) !== undefined;
+          if (node.id !== id && existed) continue;
+          this.mirror?.upsert(this.describe(node, runtime));
+          materialized.add(node.id);
+          if (!existed) {
+            newBranches.add(node.id);
+            needsOrdering = true;
+            if (node.id !== id) discoveredAncestors.push(node.id);
+          }
+        }
+        return true;
+      },
+      onComplete: () => {
+        if (!this.started || this.destroyed || this.graph !== graph) return;
+        this.buildPhase = null;
+        // Local geometry cannot change the committed mirror's sibling order.
+        // Canonical changes and newly visible handles retain reconciliation.
+        if (needsOrdering) this.orderDirtyHandles(dirtyIds);
+        this.reprojectIfSelectionDirty(dirtyIds, runtime);
+        // Later publications remain pending while this budgeted batch drains.
+        this.queueDirty([], false);
+        this.clearBusyIfSettled();
+      },
+    });
   }
 
   private clearBusyIfSettled(): void {
@@ -371,7 +459,11 @@ export class CanvasAccessibilityController {
       this.mirror?.setBusy(false);
   }
 
-  private reprojectIfSelectionDirty(dirtyIds: ReadonlySet<string>): void {
+  private reprojectIfSelectionDirty(
+    dirtyIds: ReadonlySet<string>,
+    runtime: RuntimeState,
+  ): void {
+    if (this.selectedIds.size === 0) return;
     for (const id of dirtyIds) {
       // A child moving re-places the selected Auto Layout frame's gap knobs.
       const parentId = this.graph?.getNode(id)?.parentId;
@@ -379,15 +471,22 @@ export class CanvasAccessibilityController {
         this.selectedIds.has(id) ||
         (parentId != null && this.selectedIds.has(parentId))
       ) {
-        this.reprojectContextualControls();
+        this.reprojectContextualControls(runtime);
         return;
       }
     }
   }
 
-  private reprojectContextualControls(): void {
+  private reprojectContextualControls(
+    runtime: RuntimeState = this.readRuntimeState(),
+  ): void {
     if (!this.started || this.destroyed || !this.mirror) return;
-    this.mirror.setContextualControls(projectContextualControls(this.provider));
+    this.mirror.setContextualControls(
+      projectContextualControls(
+        this.provider,
+        runtime.geometryGraph ?? undefined,
+      ),
+    );
   }
 
   private orderDirtyHandles(dirtyIds: ReadonlySet<string>): void {
@@ -436,37 +535,34 @@ export class CanvasAccessibilityController {
     return ancestry;
   }
 
-  private materializeDirtyBranch(
-    id: string,
-    runtime: RuntimeState,
-    materialized: Set<string>,
-  ): void {
-    if (!this.graph || !this.mirror) return;
-    const node = this.graph.getNode(id);
-    if (!node) return;
-    const descriptor = this.describe(node, runtime);
-    if (descriptor.hidden) return;
-    this.mirror.upsert(descriptor);
-    materialized.add(id);
-    for (const childId of this.graph.getChildIds(id)) {
-      this.materializeDirtyBranch(childId, runtime, materialized);
-    }
-  }
-
   private describe(node: BaseNode, runtime: RuntimeState) {
+    const projected = runtime.geometryGraph?.getNode(node.id);
+    // The logical mirror retains committed hierarchy. A structural preview's
+    // transform is relative to its effective parent, so do not install it under
+    // a different committed parent. Geometry-only views use paint's projection.
+    const sameParent = projected?.parentId === node.parentId;
     const effectiveNode =
       this.graph && hasComponent(node, 'instance')
-        ? (resolveSceneTarget({
-            pageId: this.provider.getActivePageId(),
-            graph: this.graph,
-            components: this.provider.getComponentIndex(),
-            target: nodeSceneTarget(node.id),
-          })?.node ?? node)
+        ? sameParent
+          ? (projected ?? node)
+          : (resolveSceneTarget({
+              pageId: this.provider.getActivePageId(),
+              graph: this.graph,
+              components: this.provider.getComponentIndex(),
+              target: nodeSceneTarget(node.id),
+            })?.node ?? node)
         : node;
-    return describeAccessibleNode(effectiveNode, {
+    const descriptor = describeAccessibleNode(effectiveNode, {
       selected: runtime.selection.has(node.id),
       editing: runtime.editingId === node.id,
     });
+    return sameParent && projected
+      ? {
+          ...descriptor,
+          parentId: node.parentId,
+          localTransform: projected.components.transform,
+        }
+      : descriptor;
   }
 
   private captureRuntimeState(): void {
@@ -482,8 +578,34 @@ export class CanvasAccessibilityController {
   }
 
   private readRuntimeState(): RuntimeState {
+    const local = this.effectiveSource?.getLocalScene();
+    const graph =
+      this.graph && local ? effectiveSceneGraph(this.graph, local) : this.graph;
+    // Memoized instance reads are shared within one scheduler chunk only;
+    // the next animation frame refreshes canonical and private view inputs.
+    const instances = new Map<string, BaseNode | undefined>();
+    const geometryGraph = graph
+      ? projectedSceneGraph(graph, (id) => {
+          const node = graph.getNode(id);
+          if (!node || !hasComponent(node, 'instance')) return node;
+          if (!instances.has(id)) {
+            // Retain the existing per-root projection budget: a large page must
+            // not exhaust one shared allowance and silently expose raw boxes.
+            instances.set(
+              id,
+              resolvedInstanceGeometryGraph({
+                pageId: this.provider.getActivePageId(),
+                graph,
+                components: this.provider.getComponentIndex(),
+              }).getNode(id),
+            );
+          }
+          return instances.get(id);
+        })
+      : null;
     return {
-      selection: selectedNodeIds(this.provider.getSelection()),
+      geometryGraph,
+      selection: this.selectedIds,
       editingId: this.provider.getEditingState().nodeId,
     };
   }
@@ -492,5 +614,6 @@ export class CanvasAccessibilityController {
     if (this.scheduledFrame) cancelAnimationFrame(this.scheduledFrame.id);
     this.scheduledFrame = null;
     this.pendingDirtyIds.clear();
+    this.pendingNeedsOrdering = false;
   }
 }

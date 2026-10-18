@@ -18,15 +18,16 @@ interface TextEditModeState {
   /** handle returned by requestAnimationFrame for the pending focus call */
   pendingFocusRaf: number | null;
 
-  mount(options: MountTextEditorOptions): void;
+  mount(options: MountTextEditorOptions): () => void;
 
   unmount(): void;
 }
 
 export const createTextEditMode = (
   captureProperties: () => void = captureActiveTextCreationProperties,
-) =>
-  create<TextEditModeState>((set, get) => ({
+) => {
+  let currentMount: symbol | null = null;
+  return create<TextEditModeState>((set, get) => ({
     mountedEditor: null,
     editingNodeId: null,
     pendingFocusRaf: null,
@@ -35,6 +36,8 @@ export const createTextEditMode = (
       // Clean up any previously mounted editor first (also cancels any pending RAF).
       get().unmount();
 
+      const token = Symbol();
+      currentMount = token;
       const editor = mountTextEditor(options);
       const focusOwnerAtMount = document.activeElement;
       setActiveTextEditingContext({
@@ -43,9 +46,9 @@ export const createTextEditMode = (
         fragment: options.fragment,
       });
       // Entering unchanged text through a user action is a valid source.
-      // History/Yjs re-mounts only restore context and must not rewind the
-      // snapshot captured before the editor was left.
-      if (options.entrySource === 'user') {
+      // Resumed presentation and history/Yjs mounts only restore context;
+      // received styles must not become this user's creation properties.
+      if (options.entrySource === 'user' && !editor.resumed) {
         captureProperties();
       }
 
@@ -82,9 +85,13 @@ export const createTextEditMode = (
         editingNodeId: options.nodeId,
         pendingFocusRaf: raf1,
       });
+      return () => {
+        if (currentMount === token) get().unmount();
+      };
     },
 
     unmount() {
+      currentMount = null;
       const { mountedEditor, pendingFocusRaf } = get();
       // Cancel the pending focus RAF before destroying so we never call
       // view.focus() on an already-destroyed editor (React strict-mode scenario).
@@ -96,9 +103,18 @@ export const createTextEditMode = (
 
       if (getActiveTextEditingContext()?.view === mountedEditor.view)
         clearActiveTextEditingContext();
-      mountedEditor.destroy();
-      set({ mountedEditor: null, editingNodeId: null, pendingFocusRaf: null });
+      try {
+        mountedEditor.destroy();
+      } finally {
+        if (get().mountedEditor === mountedEditor)
+          set({
+            mountedEditor: null,
+            editingNodeId: null,
+            pendingFocusRaf: null,
+          });
+      }
     },
   }));
+};
 
 export const useTextEditMode = createTextEditMode();

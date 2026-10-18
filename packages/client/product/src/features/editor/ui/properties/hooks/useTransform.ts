@@ -111,12 +111,11 @@ export interface UseTransformOptions {
   readonly lockAspectRatio?: boolean;
 }
 
-export function useTransform(
+export function useTransformActions(
   targets: readonly ResolvedSceneTarget[],
   { lockAspectRatio = false }: UseTransformOptions = {},
 ) {
   const ports = useCanvasPorts();
-  const size = useEffectiveSize(targets);
   const { getLocalScene, session, capturePropertyEditState } =
     useCanvasRuntime();
   const { write } = useLiveEditSession();
@@ -388,8 +387,6 @@ export function useTransform(
   };
 
   return {
-    width: size.width,
-    height: size.height,
     rotation,
     flipHorizontal: read((n) => n.components.transform.flipHorizontal ?? false),
     isLineOrArrow,
@@ -407,4 +404,15 @@ export function useTransform(
       writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
     toggleFlipVertical: () => writeFlip(EDIT_LABEL.flipVertical, 'vertical'),
   };
+}
+
+/** Size fields share the same actions without subscribing position-only UI to
+ * occurrence resolution. Explicit reads retain the live effective-size contract. */
+export function useTransform(
+  targets: readonly ResolvedSceneTarget[],
+  options: UseTransformOptions = {},
+) {
+  const actions = useTransformActions(targets, options);
+  const size = useEffectiveSize(targets);
+  return { ...actions, width: size.width, height: size.height };
 }

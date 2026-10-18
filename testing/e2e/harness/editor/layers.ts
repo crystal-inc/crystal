@@ -1,23 +1,11 @@
 import { browser } from '@wdio/globals';
-
 import {
-  accessibleElementBounds,
-  findAllByAccessibleName,
   isRetryableElementLookupError,
-  readElementSelected,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { Input } from '../core/input/input.ts';
-import {
-  accessibilityAdapterKey,
-  inputAdapterKey,
-  type InputAdapterKey,
-} from '../core/runtime/adapters.ts';
-import {
-  inspectorScrollContainer,
-  MAIN_LAYERS_ACCESSIBLE_NAME,
-  sidebarScrollContainer,
-} from './inspector.ts';
+import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import { inspectorScrollContainer } from './inspector.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import {
@@ -27,168 +15,19 @@ import {
 } from '../core/wait.ts';
 import { createPropertyControl } from './properties.ts';
 import { waitForSelectedNames } from './selection.ts';
+import {
+  ResolutionError,
+  resolveLayerPaths,
+  type LayerPathResolution,
+} from './layerPath.ts';
+import {
+  createLayerViewport,
+  sameLayerWindow,
+  type LayerViewport,
+} from './layerViewport.ts';
 
 export type LayerPath = readonly [string, ...string[]];
 export type LayerDropPlacement = 'before' | 'inside' | 'after';
-
-const LAYER_EXPANSION_ACTIVATION = {
-  'web-bidi': 'focused-keyboard',
-  'macos-native-pointer': 'focused-keyboard',
-  'macos-w3c': 'focused-keyboard',
-  'appium-touch': 'visible-chevron',
-} as const satisfies Record<
-  InputAdapterKey,
-  'focused-keyboard' | 'visible-chevron'
->;
-
-async function actionableLayerRows(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-  root: WebdriverIO.Element,
-  name: string,
-  level: number,
-  parentRow?: WebdriverIO.Element,
-): Promise<readonly WebdriverIO.Element[]> {
-  const matches = await findAllByAccessibleName(
-    target,
-    automationProfile,
-    name,
-    root,
-  );
-  const adapter = accessibilityAdapterKey(target, automationProfile);
-  // Read one row at a time. A WebDriver session owns a REQUEST QUEUE and runs
-  // one command at a time (W3C WebDriver §8 and the §15.6 note), and WebKit's
-  // remote end does not implement it — https://bugs.webkit.org/show_bug.cgi?id=323444,
-  // open, whose sibling 323447 describes pending callbacks being "silently
-  // replaced on the HashMap". Measured on this suite, two concurrent element
-  // lookups came back CROSSED: one element's reference answered with another's
-  // name and box. Fanning `getAttribute` / `getLocation` across N rows of one
-  // session is that same shape, and a crossed row here picks the wrong layer.
-  // The cost is N round-trips over a handful of rows; the alternative is a
-  // lookup that is merely usually right.
-  const actionable: WebdriverIO.Element[] = [];
-  if (adapter === 'web-aria') {
-    for (const match of matches) {
-      const role = await match.getAttribute('role');
-      const candidateLevel = await match.getAttribute('aria-level');
-      if (role === 'treeitem' && candidateLevel === String(level)) {
-        actionable.push(match);
-      }
-    }
-  } else {
-    actionable.push(...matches);
-  }
-  if (actionable.length > 0 && parentRow !== undefined) {
-    const parentY = await parentRow.getLocation('y');
-    let subtreeEndY = Number.POSITIVE_INFINITY;
-    if (adapter === 'web-aria') {
-      const rows = await root.$$('[role="treeitem"]');
-      const parentLevel = level - 1;
-      for (const row of rows) {
-        const candidateLevel = Number(await row.getAttribute('aria-level'));
-        const y = await row.getLocation('y');
-        if (y > parentY && candidateLevel <= parentLevel) {
-          subtreeEndY = Math.min(subtreeEndY, y);
-        }
-      }
-    }
-    const positions: { match: WebdriverIO.Element; y: number }[] = [];
-    for (const match of actionable) {
-      positions.push({ match, y: await match.getLocation('y') });
-    }
-    const following = positions
-      .filter(({ y }) => y > parentY && y < subtreeEndY)
-      .sort((left, right) => left.y - right.y);
-    const closest = following[0];
-    if (closest !== undefined && following[1]?.y !== closest.y) {
-      return [closest.match];
-    }
-    return [];
-  }
-  return actionable;
-}
-
-async function waitForUniqueActionableLayerRow(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-  name: string,
-  level: number,
-  parentRow?: WebdriverIO.Element,
-): Promise<WebdriverIO.Element> {
-  return waitUntilValue(
-    async () => {
-      try {
-        const layers = await waitForUniqueByAccessibleName(
-          target,
-          automationProfile,
-          MAIN_LAYERS_ACCESSIBLE_NAME,
-        );
-        const rows = await actionableLayerRows(
-          target,
-          automationProfile,
-          layers,
-          name,
-          level,
-          parentRow,
-        );
-        if (rows.length > 1) {
-          throw new Error(
-            `Expected one actionable layer ${JSON.stringify(name)}, found ${rows.length}`,
-          );
-        }
-        const row = rows[0];
-        return row === undefined
-          ? retryableObservation(
-              new Error(`Layer ${JSON.stringify(name)} is not materialized`),
-            )
-          : observedValue(row);
-      } catch (error: unknown) {
-        if (isRetryableElementLookupError(error)) {
-          return retryableObservation(error);
-        }
-        throw error;
-      }
-    },
-    () => true,
-    {
-      description: `one actionable layer ${JSON.stringify(name)}`,
-    },
-  );
-}
-
-async function waitForSelectedLayer(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-  name: string,
-  level: number,
-  parentRow: WebdriverIO.Element | undefined,
-): Promise<void> {
-  await waitUntilValue(
-    async () => {
-      try {
-        const row = await waitForUniqueActionableLayerRow(
-          target,
-          automationProfile,
-          name,
-          level,
-          parentRow,
-        );
-        return observedValue(
-          await readElementSelected(target, automationProfile, row),
-        );
-      } catch (error: unknown) {
-        if (isRetryableElementLookupError(error)) {
-          return retryableObservation(error);
-        }
-        throw error;
-      }
-    },
-    (selected) => selected,
-    {
-      description: `selected layer ${JSON.stringify(name)}`,
-    },
-  );
-}
 
 export async function waitForSelectedLayerName(
   target: Readonly<E2ETarget>,
@@ -220,83 +59,45 @@ export async function waitForSelectedLayerName(
   );
 }
 
-async function isActionableLayerMaterialized(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
-  name: string,
-  level: number,
-  parentRow: WebdriverIO.Element,
-): Promise<boolean> {
-  const layers = await waitForUniqueByAccessibleName(
-    target,
-    automationProfile,
-    MAIN_LAYERS_ACCESSIBLE_NAME,
-  );
-  const rows = await actionableLayerRows(
-    target,
-    automationProfile,
-    layers,
-    name,
-    level,
-    parentRow,
-  );
-  if (rows.length > 1) {
-    throw new Error(
-      `Expected at most one actionable layer ${JSON.stringify(name)}, found ${rows.length}`,
-    );
-  }
-  return rows.length === 1;
-}
-
-async function expandLayerRow(
-  target: Readonly<E2ETarget>,
-  automationProfile: Readonly<AutomationProfile>,
+/** Ancestor disclosure is a real pointer action, independent of selection. */
+async function expandPrefix(
+  viewport: LayerViewport,
+  result: LayerPathResolution,
   input: Input,
-  row: WebdriverIO.Element,
-  childName: string,
-  childLevel: number,
-  parentLevel: number,
 ): Promise<void> {
-  const activation =
-    LAYER_EXPANSION_ACTIVATION[
-      inputAdapterKey(target, automationProfile, 'pointer')
-    ];
-  if (
-    await isActionableLayerMaterialized(
-      target,
-      automationProfile,
-      childName,
-      childLevel,
-      row,
-    )
-  ) {
-    return;
-  }
-  if (activation === 'focused-keyboard') {
-    await input.keyboard.press('ArrowRight');
-    await waitForUniqueActionableLayerRow(
-      target,
-      automationProfile,
-      childName,
-      childLevel,
-      row,
-    );
-    return;
-  }
-  const bounds = await accessibleElementBounds(target, automationProfile, row);
-  const chevronCenter = Math.min(
-    ((parentLevel - 1) * 16 + 11) / bounds.width,
-    0.5,
+  await viewport.align(result.row.position);
+  const geometry = await viewport.geometry(result);
+  const current = await viewport.readWindow();
+  const row = current.rows.find(
+    (row) =>
+      row.position === result.row.position &&
+      row.name === result.row.name &&
+      row.level === result.row.level,
   );
-  await input.clickBounds(bounds, {
-    at: { x: chevronCenter, y: 0.5 },
-  });
-  await waitForUniqueActionableLayerRow(
-    target,
-    automationProfile,
-    childName,
-    childLevel,
-    row,
+  if (!row || row.expanded !== false || !row.disclosure)
+    throw new Error('Resolved layer has no visible collapsed disclosure');
+  const { bounds, port } = geometry;
+  const x = bounds.x + bounds.width * row.disclosure.x;
+  const y = bounds.y + bounds.height * row.disclosure.y;
+  if (
+    x < port.x ||
+    x >= port.x + port.width ||
+    y < port.y ||
+    y >= port.y + port.height
+  )
+    throw new Error('Layer disclosure is outside its named physical viewport');
+  await input.clickBounds(bounds, { at: row.disclosure });
+  await waitUntilValue(
+    async () => {
+      const window = await viewport.readWindow();
+      const row = window.rows.find(
+        (row) =>
+          row.position === result.row.position && row.name === result.row.name,
+      );
+      return observedValue(row?.expanded === true);
+    },
+    (expanded) => expanded,
+    { description: `expanded layer prefix ${JSON.stringify(result.path)}` },
   );
 }
 
@@ -315,137 +116,118 @@ export function createLayerActions(
   layerTreeOrder(paths: readonly LayerPath[]): Promise<readonly string[]>;
   renameSelectedLayer(name: string): Promise<void>;
 } {
-  const resolveMaterializedPath = async (
-    path: LayerPath,
-  ): Promise<WebdriverIO.Element> => {
-    let parentRow: WebdriverIO.Element | undefined;
-    for (const [index, name] of path.entries()) {
-      if (name.trim().length === 0) {
-        throw new Error('Layer accessible name cannot be empty');
-      }
-      parentRow = await waitForUniqueActionableLayerRow(
-        target,
-        automationProfile,
-        name,
-        index + 1,
-        parentRow,
-      );
-    }
-    if (!parentRow) throw new Error('Layer path cannot be empty');
-    return parentRow;
-  };
-
-  const selectPath = async (path: LayerPath): Promise<WebdriverIO.Element> => {
-    let parentRow: WebdriverIO.Element | undefined;
-    for (const [index, name] of path.entries()) {
-      if (name.trim().length === 0) {
-        throw new Error('Layer accessible name cannot be empty');
-      }
-      let row = await waitForUniqueActionableLayerRow(
-        target,
-        automationProfile,
-        name,
-        index + 1,
-        parentRow,
-      );
-      await input.clickControl(
-        row,
-        await sidebarScrollContainer(target, automationProfile),
-      );
-      let selectedAfterActivation =
-        automationProfile.id === 'macos-mac2'
-          ? await readElementSelected(target, automationProfile, row)
-          : false;
-      if (automationProfile.id === 'macos-embedded') {
+  const viewport = createLayerViewport(target, automationProfile);
+  const observePaths = (paths: readonly LayerPath[]) =>
+    waitUntilValue(
+      async () => {
         try {
-          await browser.waitUntil(
-            () => readElementSelected(target, automationProfile, row),
-            { timeout: 500, interval: 50 },
-          );
-          selectedAfterActivation = true;
-        } catch {
-          // One bounded retry below handles WebKit acknowledging a native
-          // pointer action without delivering the layer-row activation.
+          return observedValue(await resolveLayerPaths(viewport, paths));
+        } catch (error: unknown) {
+          if (error instanceof ResolutionError && error.code === 'NOT_FOUND')
+            return retryableObservation(error);
+          throw error;
         }
-      }
-      if (
-        (automationProfile.id === 'macos-mac2' ||
-          automationProfile.id === 'macos-embedded') &&
-        !selectedAfterActivation
-      ) {
-        row = await waitForUniqueActionableLayerRow(
-          target,
-          automationProfile,
-          name,
-          index + 1,
-          parentRow,
-        );
-        await input.clickControl(
-          row,
-          await sidebarScrollContainer(target, automationProfile),
-        );
-      }
-      await waitForSelectedLayer(
-        target,
-        automationProfile,
-        name,
-        index + 1,
-        parentRow,
-      );
-      if (index < path.length - 1) {
-        await expandLayerRow(
-          target,
-          automationProfile,
-          input,
-          row,
-          path[index + 1]!,
-          index + 2,
-          index + 1,
-        );
-      }
-      parentRow = row;
+      },
+      () => true,
+      { description: `layer paths ${JSON.stringify(paths)}` },
+    );
+  const resolve = async (path: LayerPath): Promise<LayerPathResolution> => {
+    for (let expansion = 0; expansion <= path.length; expansion++) {
+      const result = (await observePaths([path]))[0]!;
+      if (result.kind === 'found') return result;
+      await expandPrefix(viewport, result, input);
     }
-    if (!parentRow) throw new Error('Layer path cannot be empty');
-    return parentRow;
+    throw new Error(
+      `Layer path did not resolve after bounded ancestor expansion ${JSON.stringify(path)}`,
+    );
   };
-
+  const isSelected = async (result: LayerPathResolution): Promise<boolean> => {
+    const window = await viewport.readWindow();
+    return window.rows.some(
+      (row) =>
+        row.position === result.row.position &&
+        row.name === result.row.name &&
+        row.level === result.row.level &&
+        row.selected,
+    );
+  };
+  const selectPath = async (path: LayerPath): Promise<LayerPathResolution> => {
+    const result = await resolve(path);
+    const retryActivation =
+      automationProfile.id === 'macos-mac2' ||
+      automationProfile.id === 'macos-embedded';
+    for (let attempt = 0; attempt < (retryActivation ? 2 : 1); attempt++) {
+      const { visible } = await viewport.geometry(result);
+      await input.clickBounds(visible);
+      if (retryActivation && attempt === 0) {
+        const timeoutMsg = 'Layer activation was not delivered';
+        try {
+          await browser.waitUntil(() => isSelected(result), {
+            timeout: 500,
+            interval: 50,
+            timeoutMsg,
+          });
+          return result;
+        } catch (error: unknown) {
+          if (!(error instanceof Error) || error.message !== timeoutMsg)
+            throw error;
+        }
+      } else {
+        await waitUntilValue(
+          async () => observedValue(await isSelected(result)),
+          (selected) => selected,
+          { description: `selected layer ${JSON.stringify(path)}` },
+        );
+        return result;
+      }
+    }
+    throw new Error('Layer activation exhausted its bounded retry');
+  };
   return {
-    async selectLayerPath(path: LayerPath): Promise<void> {
+    async selectLayerPath(path): Promise<void> {
       await selectPath(path);
     },
-    async addLayerPathToSelection(path: LayerPath): Promise<void> {
-      const row = await resolveMaterializedPath(path);
-      // Scrolled into view first: a row below the fold would take the click
-      // outside the window.
-      await input.clickControl(row, {
-        ...(await sidebarScrollContainer(target, automationProfile)),
-        whileHolding: ['Shift'],
-      });
-      await waitForSelectedLayer(
-        target,
-        automationProfile,
-        path[path.length - 1]!,
-        path.length,
-        undefined,
+    async addLayerPathToSelection(path): Promise<void> {
+      const result = await resolve(path);
+      const { visible } = await viewport.geometry(result);
+      await input.clickBounds(visible, { whileHolding: ['Shift'] });
+      await waitUntilValue(
+        async () => observedValue(await isSelected(result)),
+        (selected) => selected,
+        { description: `added layer ${JSON.stringify(path)}` },
       );
     },
     async dragLayerPath(source, targetPath, placement): Promise<void> {
-      await selectPath(targetPath);
-      const sourceRow = await selectPath(source);
-      const targetRow = await resolveMaterializedPath(targetPath);
-      // WebKit's native driver has one in-flight command channel. Reading both
-      // rows concurrently can cross the two responses and make a layer drag
-      // target the wrong bounds, so keep these commands deliberately ordered.
-      const targetBounds = await accessibleElementBounds(
-        target,
-        automationProfile,
-        targetRow,
-      );
-      const sourceBounds = await accessibleElementBounds(
-        target,
-        automationProfile,
-        sourceRow,
-      );
+      await resolve(targetPath);
+      const sourceResult = await selectPath(source);
+      const targetResult = await resolve(targetPath);
+      // Resolving another path may unmount the previous source. Restore and
+      // align the earlier row, then map BOTH fresh controls in the same window.
+      const earlier =
+        sourceResult.row.position < targetResult.row.position
+          ? source
+          : targetPath;
+      const earlierResult = await resolve(earlier);
+      await viewport.align(earlierResult.row.position);
+      const window = await viewport.readWindow();
+      for (const result of [sourceResult, targetResult]) {
+        if (
+          !window.rows.some(
+            (row) =>
+              row.position === result.row.position &&
+              row.name === result.row.name &&
+              row.level === result.row.level &&
+              row.setSize === result.row.setSize,
+          )
+        )
+          throw new Error(
+            'Layer drag endpoints cannot share one viewport; a continuing physical drag transport is required',
+          );
+      }
+      const sourceBounds = (await viewport.geometry(sourceResult)).visible;
+      const targetBounds = (await viewport.geometry(targetResult)).visible;
+      if (!sameLayerWindow(window, await viewport.readWindow()))
+        throw new Error('Layer window changed while preparing drag endpoints');
       const targetY =
         targetBounds.y +
         targetBounds.height *
@@ -459,17 +241,25 @@ export function createLayerActions(
       });
     },
     async layerTreeOrder(paths): Promise<readonly string[]> {
-      const rows = [] as { name: string; y: number }[];
-      for (const path of paths) {
-        const row = await resolveMaterializedPath(path);
-        rows.push({
-          name: path[path.length - 1]!,
-          y: await row.getLocation('y'),
-        });
+      const maxExpansions = paths.reduce((sum, path) => sum + path.length, 0);
+      for (let expansion = 0; expansion <= maxExpansions; expansion++) {
+        // One complete UI scan owns all ordinals. Expanding any prefix retires
+        // the whole observation, so an earlier path cannot retain a stale index.
+        const results = await observePaths(paths);
+        const blocked = results.find((result) => result.kind === 'expand');
+        if (!blocked)
+          return results
+            .map((result, index) => ({
+              name: paths[index]!.at(-1)!,
+              position: result.row.position,
+            }))
+            .sort((a, b) => a.position - b.position)
+            .map((row) => row.name);
+        await expandPrefix(viewport, blocked, input);
       }
-      return rows
-        .sort((left, right) => left.y - right.y)
-        .map(({ name }) => name);
+      throw new Error(
+        'Layer paths did not resolve after bounded ancestor expansion',
+      );
     },
     async renameSelectedLayer(name: string): Promise<void> {
       if (name.trim().length === 0) {

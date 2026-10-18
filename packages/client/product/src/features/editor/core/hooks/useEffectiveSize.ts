@@ -1,7 +1,8 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { createCachedSnapshotSource } from '@repo/shared';
+import { createCacheScope, createCachedSnapshotSource } from '@repo/shared';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import {
+  readPublishedNativeRevision,
   resolveSceneTarget,
   type ResolvedSceneTarget,
 } from '@repo/engine/scene';
@@ -9,6 +10,7 @@ import {
   createEffectiveTransformFrame,
   effectiveSceneGraph,
   getActiveAuthoredEditProjection,
+  getPreparedTranslationReadout,
   projectAuthoredEditNode,
   subscribeActiveAuthoredEditProjection,
 } from '@repo/renderer';
@@ -43,36 +45,94 @@ export function useEffectiveSize(targets: readonly ResolvedSceneTarget[]) {
           Object.is(previous.width, next.width) &&
           Object.is(previous.height, next.height),
         subscribe(notify) {
-          const ids = targets.flatMap(({ target, node }) =>
-            target.kind === 'node'
-              ? [target.nodeId]
-              : [target.instanceId, node.id],
+          if (targets.length === 0) return () => {};
+          const resolvesOccurrence = targets.some(
+            ({ target, rootInstance }) =>
+              target.kind === 'instance-layer' || rootInstance !== undefined,
           );
-          const releaseScene = subscribeEffectiveSceneNodesFrom(
-            {
-              getLocalScene: session
-                ? session.getLocalScene
-                : () => getCurrentLocalScene(presence),
-              getGraph: () => ports.scene.getState().graph,
-              subscribeLocalScene: session
-                ? session.subscribeRenderer
-                : (listener) => subscribeCurrentLocalScene(listener, presence),
-              subscribeGraph: (listener) =>
-                ports.scene.subscribe((state, previous) => {
-                  if (state.graph !== previous.graph) listener();
-                }),
-            },
-            ids,
-            notify,
-          );
-          const releasePresence = subscribeActiveAuthoredEditProjection(
-            presence,
-            notify,
-          );
-          return () => {
-            releasePresence();
-            releaseScene();
+          const resources = createCacheScope();
+          // Subscription-owned event provenance, one plan reference. No size
+          // result is retained here: every explicit snapshot read stays live.
+          // Any dimension/source event resets the consecutive-frame proof.
+          const previousTranslation = resources.slot<{
+            plan: NonNullable<ReturnType<typeof getPreparedTranslationReadout>>;
+            gestureId: string;
+          } | null>(null);
+          const changed = () => {
+            if (resources.disposed) return;
+            previousTranslation.current = null;
+            notify();
           };
+          try {
+            const ids = targets.flatMap(({ target, node }) =>
+              target.kind === 'node'
+                ? [target.nodeId]
+                : [target.instanceId, node.id],
+            );
+            resources.own(
+              subscribeEffectiveSceneNodesFrom(
+                {
+                  getLocalScene: session
+                    ? session.getLocalScene
+                    : () => getCurrentLocalScene(presence),
+                  getGraph: () => ports.scene.getState().graph,
+                  subscribeLocalScene: session
+                    ? session.subscribeRenderer
+                    : (listener) =>
+                        subscribeCurrentLocalScene(listener, presence),
+                  subscribeGraph: (listener) =>
+                    ports.scene.subscribe((state, previous) => {
+                      if (state.graph !== previous.graph) listener();
+                    }),
+                },
+                ids,
+                changed,
+              ),
+            );
+            if (resolvesOccurrence)
+              resources.own(
+                document.componentRegistry.subscribeComponentIndex(changed),
+              );
+            resources.own(
+              subscribeActiveAuthoredEditProjection(
+                presence,
+                resolvesOccurrence
+                  ? () => {
+                      if (resources.disposed) return;
+                      const active = getActiveAuthoredEditProjection(presence);
+                      const graph = ports.scene.getState().graph;
+                      // The native gate precedes the prepared capability: a foreign
+                      // graph's getVersion must never be called for this shortcut.
+                      const translation =
+                        active?.kind === 'drag' &&
+                        graph &&
+                        readPublishedNativeRevision(graph)?.complete
+                          ? getPreparedTranslationReadout(graph, active)
+                          : null;
+                      const previous = previousTranslation.current;
+                      previousTranslation.current =
+                        translation && active
+                          ? { plan: translation, gestureId: active.gestureId }
+                          : null;
+                      // Only successive prepared frames of the SAME current
+                      // translation plan are x/y-only events. Start/end, resize,
+                      // stale/replaced/unregistered plans and source events notify.
+                      if (
+                        translation &&
+                        translation === previous?.plan &&
+                        active?.gestureId === previous.gestureId
+                      )
+                        return;
+                      notify();
+                    }
+                  : notify,
+              ),
+            );
+          } catch (error) {
+            resources.dispose();
+            throw error;
+          }
+          return () => resources.dispose();
         },
         read() {
           const graph = ports.scene.getState().graph;
@@ -95,13 +155,18 @@ export function useEffectiveSize(targets: readonly ResolvedSceneTarget[]) {
                     graph?.getNode(target.nodeId) ??
                     resolved.node)
                   : resolved.node;
-              if (target.kind === 'instance-layer' && graph && compatible) {
+              if (
+                graph &&
+                (target.kind === 'instance-layer' || node.components.instance)
+              ) {
                 const page = findScenePage(document, graph);
                 if (page)
                   node =
                     resolveSceneTarget({
                       pageId: page.id,
-                      graph: effectiveSceneGraph(graph, compatible),
+                      graph: compatible
+                        ? effectiveSceneGraph(graph, compatible)
+                        : graph,
                       components: document.componentIndex,
                       target,
                     })?.node ?? node;

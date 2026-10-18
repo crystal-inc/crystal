@@ -221,18 +221,14 @@ export function compileE2EOrchestrationPlan(
         // the same server directly and carries the session as a bearer token.
         env: {
           VITE_API_URL: resolveE2EApiServer(env).origin,
-          ...(plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
-            ? {
-                VITE_HOSTED_WORKSPACE_CATALOG: 'true',
-                VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
-                ...(options.target === 'macos'
-                  ? { VITE_PUBLIC_APP_URL: resolveWebE2EServer(env).baseUrl }
-                  : {}),
-              }
-            : {}),
-          ...(options.target === 'web' &&
-          plannedSpecs.includes('specs/editor/agent/agent-turn.e2e.ts')
-            ? { VITE_LOCAL_DOCUMENT_CONNECTION: 'true' }
+          // Editor routes always acquire authenticated server documents. The
+          // fixture catalog and document connection must use that same authority,
+          // regardless of which specs select this artifact.
+          VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+          VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+          ...(options.target === 'macos' &&
+          plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
+            ? { VITE_PUBLIC_APP_URL: resolveWebE2EServer(env).baseUrl }
             : {}),
         },
       }

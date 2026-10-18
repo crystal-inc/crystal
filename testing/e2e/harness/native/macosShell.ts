@@ -139,15 +139,19 @@ export function createMacOsShell(
     },
     async readClipboard(): Promise<string> {
       requireMacOsCapability(target, automationProfile, "nativeClipboard");
-      const encoded = await browser.getClipboard("plaintext");
+      const encoded: unknown = await browser.execute("macos: getClipboard", {
+        contentType: "plaintext",
+      });
+      if (typeof encoded !== "string")
+        throw new Error("Mac2 clipboard content must be a base64 string");
       return Buffer.from(encoded, "base64").toString("utf8");
     },
     async writeClipboard(text: string): Promise<void> {
       requireMacOsCapability(target, automationProfile, "nativeClipboard");
-      await browser.setClipboard(
-        Buffer.from(text, "utf8").toString("base64"),
-        "plaintext",
-      );
+      await browser.execute("macos: setClipboard", {
+        content: Buffer.from(text, "utf8").toString("base64"),
+        contentType: "plaintext",
+      });
     },
     async chooseFileInOpenDialog(absolutePath: string): Promise<void> {
       requireMacOsCapability(target, automationProfile, "nativeDialog");

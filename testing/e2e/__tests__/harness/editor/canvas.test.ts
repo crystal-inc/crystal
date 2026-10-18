@@ -16,6 +16,7 @@ import {
   createEditorCanvas,
   parseCanvasVisibleRect,
   resolveCanvasRoot,
+  resolveCanvasNode,
 } from '../../../harness/editor/canvas.ts';
 import { decodeRgbaImage } from '../../../harness/editor/visual/pngComparison.ts';
 import { recordingPointerInput } from '../core/input/_fakeInput.ts';
@@ -94,31 +95,56 @@ test('Main canvas resolution still rejects duplicate Main roots', async () => {
 });
 
 test('waitForNodeCount resolves only when the accessible name count matches', async () => {
-  // What the mirror publishes on each successive poll; the copy appears a
-  // frame after the gesture commits, so the count must be reobserved.
+  // The unrelated node disappears after plural lookup, exactly while the old
+  // all-row reader tried its aria-label. A stable named node remains usable.
   const publications = [
     ['Copy Me', 'Other'],
     ['Copy Me', 'Other'],
     ['Copy Me', 'Copy Me', 'Other'],
   ];
   let polls = 0;
+  let requestedName = 'Copy Me';
+  let requestedLiteral = '"Copy Me"';
+  let driverFailure: Error | undefined;
+  const missingRow = new Error('A JavaScript exception occurred');
+  const queries: string[] = [];
+  const main =
+    '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"]';
   _setGlobal(
     'browser',
     {
       async $$(selector: string) {
-        assert.equal(
-          selector,
-          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
-        );
+        queries.push(selector);
+        if (driverFailure) throw driverFailure;
         const names =
           publications[Math.min(polls, publications.length - 1)] ?? [];
         polls += 1;
-        return names.map((name) => ({
+        const nodes = names.map((name) => ({
           async getAttribute(attribute: string) {
             assert.equal(attribute, 'aria-label');
+            if (name === 'Other') throw missingRow;
             return name;
           },
         }));
+        if (
+          selector === '[role="main"][aria-label="Canvas"] [role="treeitem"]'
+        ) {
+          // Old behavior also includes a same-name Side mirror. The source fix
+          // must express Main ownership, not silently merge distinct canvases.
+          return [
+            ...nodes,
+            {
+              async getAttribute() {
+                return requestedName;
+              },
+            },
+          ];
+        }
+        assert.equal(
+          selector,
+          `${main} [role="treeitem"][aria-label=${requestedLiteral}]`,
+        );
+        return nodes.filter((_, index) => names[index] === requestedName);
       },
       async waitUntil(condition: () => Promise<boolean>) {
         for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -137,9 +163,35 @@ test('waitForNodeCount resolves only when the accessible name count matches', as
   );
 
   await canvas.waitForNodeCount('Copy Me', 2);
-
-  // The first two polls (one node) were rejected before the third satisfied it.
   assert.equal(polls, 3);
+  await assert.rejects(
+    resolveCanvasNode(WEB_TARGET, WEB_CHROMIUM_PROFILE, 'Copy Me'),
+    /Expected one accessible name "Copy Me", found 2/,
+  );
+
+  // CSS syntax characters, line breaks and Unicode are exact literal names.
+  requestedName = 'Quote"\\\nA😀';
+  requestedLiteral = '"Quote\\22 \\5c \\a A😀"';
+  publications.splice(0, publications.length, [requestedName, 'Other']);
+  polls = 0;
+  await canvas.waitForNodeCount(requestedName, 1);
+  requestedName = 'Missing';
+  requestedLiteral = '"Missing"';
+  await canvas.waitForNodeCount(requestedName, 0);
+
+  const beforeInvalidName = queries.length;
+  await assert.rejects(canvas.waitForNodeCount('\0', 0), /cannot contain NUL/);
+  assert.equal(queries.length, beforeInvalidName);
+
+  // Serious provider failures remain failures, including the generic exception
+  // emitted by the embedded provider. The harness does not retry their text.
+  driverFailure = new Error('A JavaScript exception occurred');
+  const beforeFailure = queries.length;
+  await assert.rejects(
+    canvas.waitForNodeCount('Missing', 0),
+    (error) => error === driverFailure,
+  );
+  assert.equal(queries.length, beforeFailure + 1);
 });
 
 test('captureRectPng crops one fixed screen-space region from the canvas root', async () => {
@@ -221,7 +273,7 @@ test('macOS node pixels read the native renderer beneath the transparent WebView
         }
         assert.equal(
           selector,
-          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"] [role="treeitem"][aria-label="Rectangle"]',
         );
         return [node];
       },
@@ -284,7 +336,7 @@ for (const creationToolSelected of [true, false]) {
           }
           assert.equal(
             selector,
-            '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+            '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"] [role="treeitem"][aria-label="Frame"]',
           );
           return [node];
         },

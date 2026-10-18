@@ -1,5 +1,5 @@
 import { getParentingConfig } from '@repo/engine/nodes';
-import { hasAutoLayout } from '@repo/engine/layout';
+import { getNodeConstraints, hasAutoLayout } from '@repo/engine/layout';
 import type {
   SceneGraphLike,
   SceneGraphWriteFact,
@@ -11,6 +11,9 @@ export interface ConstraintAxisBaseline {
   readonly parentExtent: number;
   readonly position: number;
   readonly extent: number;
+  /** A canonical joint write can anchor position and extent independently. */
+  readonly positionParentExtent?: number;
+  readonly extentParentExtent?: number;
 }
 export type ConstraintBaselines = ReadonlyMap<
   string,
@@ -57,8 +60,9 @@ export class PendingConstraintBaselines {
     facts: readonly SceneGraphWriteFact[],
     owned: boolean,
     previous: Map<string, GeometrySize>,
+    hasContainerExtentWrite: boolean,
   ): void {
-    if (this.axes.size === 0) return;
+    if (this.axes.size === 0 && !hasContainerExtentWrite) return;
     const touches = new Map<string, Set<string>>();
     for (const fact of facts) {
       if (fact.kind !== 'map' || fact.path.length > 0) continue;
@@ -85,13 +89,44 @@ export class PendingConstraintBaselines {
           fields?.has(`transform:${position}`) ||
           fields?.has(`transform:${axis.dimension}`)
         ) {
-          child.baseline = {
-            parentExtent: owned ? currentExtent : axis.projectedExtent,
-            position: node.components.transform[position],
-            extent: node.components.transform[axis.dimension],
-          };
-          child.predictedPosition = node.components.transform[position];
-          child.predictedExtent = node.components.transform[axis.dimension];
+          const joint =
+            touches.get(axis.parentId)?.has('transform:' + axis.dimension) ===
+              true &&
+            previous.get(axis.parentId)?.[axis.dimension] !== currentExtent;
+          const fieldScoped =
+            joint ||
+            child.baseline.positionParentExtent !== undefined ||
+            child.baseline.extentParentExtent !== undefined;
+          if (fieldScoped) {
+            const parentExtent = currentExtent;
+            child.baseline = {
+              ...child.baseline,
+              ...(fields?.has('transform:' + position)
+                ? {
+                    position: node.components.transform[position],
+                    positionParentExtent: parentExtent,
+                  }
+                : {}),
+              ...(fields?.has('transform:' + axis.dimension)
+                ? {
+                    extent: node.components.transform[axis.dimension],
+                    extentParentExtent: parentExtent,
+                  }
+                : {}),
+            };
+            if (fields?.has('transform:' + position))
+              child.predictedPosition = node.components.transform[position];
+            if (fields?.has('transform:' + axis.dimension))
+              child.predictedExtent = node.components.transform[axis.dimension];
+          } else {
+            child.baseline = {
+              parentExtent: owned ? currentExtent : axis.projectedExtent,
+              position: node.components.transform[position],
+              extent: node.components.transform[axis.dimension],
+            };
+            child.predictedPosition = node.components.transform[position];
+            child.predictedExtent = node.components.transform[axis.dimension];
+          }
         }
       }
       // Numerical consistency acknowledges an axis, not authorship or a repair
@@ -113,6 +148,78 @@ export class PendingConstraintBaselines {
           [axis.dimension]: currentExtent,
         });
         this.axes.delete(key);
+      }
+    }
+    if (!hasContainerExtentWrite) return;
+    // A joint canonical parent/child write already supplies that child's answer.
+    // Remember its per-field parent extent, irrespective of publication authority.
+    // Parent-only input still derives every constraint field from its old basis.
+    for (const [id, fields] of touches) {
+      const node = graph.getNode(id);
+      if (!node?.parentId) continue;
+      const parent = graph.getNode(node.parentId);
+      if (
+        !parent ||
+        !getParentingConfig(parent).constrainsChildren ||
+        (hasAutoLayout(parent) &&
+          node.components.layoutChild?.participation !== 'absolute')
+      )
+        continue;
+      const parentFields = touches.get(node.parentId);
+      const old = previous.get(node.parentId);
+      if (!parentFields || !old) continue;
+      const constraints = getNodeConstraints(node);
+      for (const dimension of ['width', 'height'] as const) {
+        const position = dimension === 'width' ? 'x' : 'y';
+        const mode =
+          dimension === 'width' ? constraints.horizontal : constraints.vertical;
+        const currentExtent = parent.components.transform[dimension];
+        if (
+          !parentFields.has('transform:' + dimension) ||
+          currentExtent === old[dimension]
+        )
+          continue;
+        const positionWritten =
+          fields.has('transform:' + position) &&
+          (mode === 'max' || mode === 'center' || mode === 'scale');
+        const extentWritten =
+          fields.has('transform:' + dimension) &&
+          (mode === 'stretch' || mode === 'scale');
+        if (!positionWritten && !extentWritten) continue;
+        const key = node.parentId + '\0' + dimension;
+        const axis = this.axes.get(key) ?? {
+          parentId: node.parentId,
+          dimension,
+          projectedExtent: old[dimension],
+          children: new Map<string, PendingChild>(),
+        };
+        const transform = node.components.transform;
+        const child = axis.children.get(id) ?? {
+          baseline: {
+            parentExtent: old[dimension],
+            position: transform[position],
+            extent: transform[dimension],
+          },
+          predictedPosition: transform[position],
+          predictedExtent: transform[dimension],
+        };
+        child.baseline = {
+          ...child.baseline,
+          ...(positionWritten
+            ? {
+                position: transform[position],
+                positionParentExtent: currentExtent,
+              }
+            : {}),
+          ...(extentWritten
+            ? {
+                extent: transform[dimension],
+                extentParentExtent: currentExtent,
+              }
+            : {}),
+        };
+        axis.children.set(id, child);
+        this.axes.set(key, axis);
       }
     }
   }

@@ -263,9 +263,16 @@ export interface WorkspaceRealtimeSocket {
 
 export interface WorkspaceRealtimeClient {
   start(): Promise<void>;
-  retryConnection(): Promise<void>;
+  /** Normal retries join a pending connection; authority invalidation requires a fresh admission. */
+  retryConnection(options?: {
+    readonly refreshAdmission?: boolean;
+  }): Promise<void>;
   dispose(): Promise<void>;
 }
+
+export type WorkspaceAccessRefreshReason =
+  | 'reconnect'
+  | Readonly<{ kind: 'room-permission'; access: RoomAccess }>;
 
 export interface WorkspaceRealtimeClientOptions {
   readonly document: WorkspaceDoc;
@@ -277,7 +284,9 @@ export interface WorkspaceRealtimeClientOptions {
     | (() => Promise<readonly [string, ...string[]]>);
   readonly head: WorkspaceHeadController;
   /** Refresh actual current resource capabilities before resuming local publication. */
-  readonly refreshAccess?: (reason?: 'reconnect') => Promise<void>;
+  readonly refreshAccess?: (
+    reason?: WorkspaceAccessRefreshReason,
+  ) => Promise<void>;
   /** Compatibility host consumes only authenticated room access; V2 uses current resource reads. */
   readonly onRoomAccess?: (access: RoomAccess) => void;
   readonly webSocketFactory?: (
@@ -1788,7 +1797,8 @@ export function createWorkspaceRealtimeClient(
     }, revoked);
   };
 
-  const retryFromServer = (): void => {
+  const retryFromServer = (): Promise<void> => {
+    if (disposed) return connect();
     // Supersede even a still-pending bootstrap: it may describe the head from
     // before an application-owned update committed. Preserve the start caller.
     const resolve = resolveConnection;
@@ -1797,7 +1807,9 @@ export function createWorkspaceRealtimeClient(
     resolveConnection = null;
     rejectConnection = null;
     options.head.setConnectivity('reconnecting');
-    void connect().then(resolve ?? undefined, reject ?? (() => undefined));
+    const pending = connect();
+    void pending.then(resolve ?? undefined, reject ?? (() => undefined));
+    return pending;
   };
 
   const handleSnapshotPointer = async (
@@ -1958,10 +1970,21 @@ export function createWorkspaceRealtimeClient(
         inFlightUpdateId = null;
         if (frame.reason === 'forbidden') {
           access = 'viewer';
-          if (options.refreshAccess)
-            return options.refreshAccess().then(() => {
-              if (access !== null) options.onRoomAccess?.(access);
-            });
+          if (options.refreshAccess) {
+            const epoch = socketEpoch;
+            const activeSocket = socket;
+            return options
+              .refreshAccess({ kind: 'room-permission', access: 'viewer' })
+              .then(() => {
+                if (
+                  disposed ||
+                  epoch !== socketEpoch ||
+                  socket !== activeSocket
+                )
+                  return;
+                if (access !== null) options.onRoomAccess?.(access);
+              });
+          }
           if (access !== null) options.onRoomAccess?.(access);
         } else if (frame.reason === 'stale-permission') retryFromServer();
         else
@@ -1978,11 +2001,18 @@ export function createWorkspaceRealtimeClient(
       case 'permissionChanged':
         assertDocumentFence(frame, documentId, currentGeneration());
         access = frame.access;
-        if (options.refreshAccess)
-          return options.refreshAccess().then(() => {
-            if (access !== null) options.onRoomAccess?.(access);
-            pump();
-          });
+        if (options.refreshAccess) {
+          const epoch = socketEpoch;
+          const activeSocket = socket;
+          return options
+            .refreshAccess({ kind: 'room-permission', access: frame.access })
+            .then(() => {
+              if (disposed || epoch !== socketEpoch || socket !== activeSocket)
+                return;
+              if (access !== null) options.onRoomAccess?.(access);
+              pump();
+            });
+        }
         if (access !== null) options.onRoomAccess?.(access);
         pump();
         return;
@@ -2335,7 +2365,8 @@ export function createWorkspaceRealtimeClient(
 
   return {
     start: connect,
-    retryConnection: connect,
+    retryConnection: (retry) =>
+      retry?.refreshAdmission ? retryFromServer() : connect(),
     async dispose() {
       if (disposed) return;
       disposed = true;

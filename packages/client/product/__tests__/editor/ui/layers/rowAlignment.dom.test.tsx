@@ -9,6 +9,11 @@
  * Whether the result actually lines up on screen needs a person to look at it.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { runInNewContext } from 'node:vm';
+import {
+  LAYER_WINDOW_BODY,
+  parseLayerWindowResult,
+} from '../../../../../../../testing/e2e/services/nativeRuntime/layerWindow';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { createTestNode } from '@repo/engine/testing';
@@ -109,6 +114,69 @@ async function renderMixedRoots() {
 }
 
 describe('layer row alignment', () => {
+  it('maps the serialized layer window to the real disclosure and reveals horizontal overflow', async () => {
+    await renderMixedRoots();
+    const tree = screen.getByRole('tree', { name: 'Layer tree' });
+    let left = 0;
+    let width = 240;
+    Object.defineProperties(tree, {
+      scrollLeft: { get: () => left },
+      scrollWidth: { get: () => width },
+      scrollTo: {
+        value: ({ left: next = left }: { left?: number }) => {
+          left = Math.max(0, Math.min(next, width - 240));
+        },
+      },
+      clientHeight: { value: 200 },
+      clientWidth: { value: 240 },
+      scrollHeight: { value: 200 },
+      getBoundingClientRect: { value: () => new DOMRect(0, 0, 240, 200) },
+    });
+    const rows = screen.getAllByRole('treeitem');
+    rows.forEach((row, index) => {
+      Object.defineProperty(row, 'getBoundingClientRect', {
+        value: () => new DOMRect(-left, index * 30, width, 28),
+      });
+    });
+    const parent = screen.getByRole('treeitem', { name: 'Parent frame' });
+    const top = rows.indexOf(parent) * 30;
+    const label = parent.firstElementChild!.lastElementChild!;
+    const disclosure = disclosureSlot('Parent frame')!;
+    Object.defineProperty(label, 'getBoundingClientRect', {
+      value: () => new DOMRect(24 - left, top, 100, 28),
+    });
+    Object.defineProperty(disclosure, 'getBoundingClientRect', {
+      value: () => new DOMRect(width - 20 - left, top + 6, 16, 16),
+    });
+    const observe = (alignPosition: number | null = null) =>
+      parseLayerWindowResult(
+        runInNewContext(
+          `(function (__operation, __payload) { ${LAYER_WINDOW_BODY} })('layer-window', request)`,
+          {
+            document,
+            request: { treeName: 'Layer tree', scrollTop: null, alignPosition },
+          },
+        ),
+      );
+    const parentDisclosure = (result: ReturnType<typeof observe>) =>
+      result.window.rows.find((row) => row.name === 'Parent frame')?.disclosure;
+    expect(parentDisclosure(observe())).toEqual({ x: 228 / 240, y: 0.5 });
+
+    // jsdom does not lay out overflow: these observed metrics model a long label,
+    // while the row/disclosure structure above is the actual rendered component.
+    width = 1000;
+    expect(parentDisclosure(observe())).toBeNull();
+    const revealed = parentDisclosure(
+      observe(Number(parent.getAttribute('aria-posinset'))),
+    );
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThanOrEqual(width - 240);
+    expect(revealed).not.toBeNull();
+    const physicalX = -left + width * revealed!.x;
+    expect(physicalX).toBeGreaterThanOrEqual(0);
+    expect(physicalX).toBeLessThan(240);
+  });
+
   it('exposes visibility as a public layer action without changing selection', async () => {
     const { user, graph } = await renderMixedRoots();
 

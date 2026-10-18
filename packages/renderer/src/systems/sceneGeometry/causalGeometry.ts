@@ -1,4 +1,5 @@
 import { createCacheScope } from '@repo/shared';
+import type { TransformComponent } from '@repo/engine/nodes';
 import { resolveCurrentLayoutBox } from '@repo/engine/layout';
 import type { SceneGraphLike, SceneGraphWriteFact } from '@repo/engine/scene';
 import type { GeometryQuantity, GeometryQuantityRef } from './dependencyGraph';
@@ -7,6 +8,36 @@ import type {
   GeometryOutputTracking,
   GeometryTransformField,
 } from './types';
+
+type TransformFactNode = {
+  readonly id: string;
+  readonly components: { readonly transform: Readonly<TransformComponent> };
+};
+
+/** Classify the actual canonical result, after the engine's write normalization. */
+export function canonicalTransformWriteFact(
+  before: TransformFactNode,
+  after: TransformFactNode | undefined,
+): SceneGraphWriteFact | null {
+  if (!after) return null;
+  const keys = Object.entries(after.components.transform).flatMap(
+    ([field, value]) =>
+      Object.is(
+        value,
+        before.components.transform[field as keyof TransformComponent],
+      )
+        ? []
+        : [
+            {
+              key: `transform:${['rotation', 'skew', 'flipHorizontal', 'flipVertical'].includes(field) ? 'basis' : field}`,
+              action: 'update' as const,
+            },
+          ],
+  );
+  return keys.length
+    ? { kind: 'map', nodeId: before.id, path: [], keys }
+    : null;
+}
 
 interface InputAdmission {
   readonly permit: (() => boolean) | null;
@@ -378,9 +409,10 @@ export class GeometryInputLedger {
     graph: Pick<SceneGraphLike, 'getNode'>,
     facts: readonly SceneGraphWriteFact[],
     permit: (() => boolean) | null,
-  ): void {
+  ): boolean {
     const admission = inputAdmission(permit);
     const changed = new Set<string>();
+    let hasContainerExtentWrite = false;
     for (const fact of facts) {
       const node = graph.getNode(fact.nodeId);
       const keys = normalizedKeys(fact);
@@ -417,6 +449,8 @@ export class GeometryInputLedger {
       }
       if (fact.kind === 'node') this.nodes.delete(fact.nodeId);
       for (const key of keys) {
+        if (key === 'transform:width' || key === 'transform:height')
+          hasContainerExtentWrite = true;
         if (
           (key === 'stroke' || key === 'strokes') &&
           this.insets.get(fact.nodeId) ===
@@ -446,6 +480,7 @@ export class GeometryInputLedger {
         this.insets.delete(id);
       }
     }
+    return hasContainerExtentWrite;
   }
 
   causes(ref: GeometryQuantityRef): readonly InputRevision[] {

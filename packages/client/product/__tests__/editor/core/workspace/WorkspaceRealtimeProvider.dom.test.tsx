@@ -834,7 +834,7 @@ it('retains authority refresh and the captured tool-request carrier after the ma
     resource: { kind: 'workspace', id: doc.id },
     linkId: 'captured-proof',
   });
-  let refresh!: () => void;
+  let refresh!: (reason?: 'reconnect') => void;
   let access = {
     authorizationVersion: 'edit',
     capabilities: { canView: true, canEdit: true },
@@ -850,7 +850,7 @@ it('retains authority refresh and the captured tool-request carrier after the ma
     releaseOrigin: () => scope.destroy(),
     openDocument,
     readAccess: async () => access,
-    subscribeAccessChanges: (callback: () => void) => {
+    subscribeAccessChanges: (callback: (reason?: 'reconnect') => void) => {
       refresh = callback;
       return releaseChanges;
     },
@@ -929,6 +929,18 @@ it('retains authority refresh and the captured tool-request carrier after the ma
   expect(requests.at(-1)!.headers.get('x-crystal-resource-link')).toBe(
     'captured-proof',
   );
+  const authority = getWorkspaceEditAuthority(doc)!;
+  const transitions: string[] = [];
+  const stopObserving = authority.subscribe(() =>
+    transitions.push(authority.getSnapshot().status),
+  );
+  try {
+    await act(async () => refresh('reconnect'));
+    expect(authority.getSnapshot().status).toBe('edit');
+    expect(transitions).toEqual([]);
+  } finally {
+    stopObserving();
+  }
   access = {
     authorizationVersion: 'view',
     capabilities: { canView: true, canEdit: false },

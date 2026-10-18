@@ -1,3 +1,8 @@
+import { findAllByAccessibleName } from '../../accessibility/element.ts';
+import { MACOS_TARGET } from '../../runtime/target.ts';
+import { MACOS_MAC2_PROFILE } from '../../runtime/automationProfile.ts';
+import { requireNativeRuntimeCommand } from '../../../../services/nativeRuntime/runtimeCommands.ts';
+import type { CanvasPointerStep } from '../../../../services/nativeRuntime/canvasPointerReceipt.ts';
 import { actionFailure, recordAction } from "../actionTrace.ts";
 import {
   performAndReleaseInputActions,
@@ -421,6 +426,63 @@ function requireExecuteCommand(driver: WebdriverIO.Browser): void {
   }
 }
 
+async function beginCanvasPointerReceipt(
+  driver: WebdriverIO.Browser,
+  program: InputProgram,
+): Promise<string | null> {
+  // Pure hover and keyboard programs have no physical button completion to acknowledge.
+  const steps: CanvasPointerStep[] = [];
+  let point: { x: number; y: number } | undefined;
+  let buttonDown = false;
+  for (const tick of program.ticks)
+    for (const action of tick.actions) {
+      if (action.device !== 'pointer') return null;
+      if (action.type === 'pointerMove') point = action;
+      else {
+        if (!point) return null;
+        // Chorded button transitions emit pointermove instead of pointerdown/up.
+        if (action.type === 'pointerDown' && buttonDown) return null;
+        buttonDown = action.type === 'pointerDown';
+        steps.push({
+          phase: action.type === 'pointerDown' ? 'pointerdown' : 'pointerup',
+          button:
+            action.button === 'left' ? 0 : action.button === 'middle' ? 1 : 2,
+          x: point.x,
+          y: point.y,
+        });
+      }
+    }
+  const durationMs = program.ticks.reduce(
+    (total, tick) => total + tick.durationMs,
+    0,
+  );
+  // Mac2's W3C synthesizer accepts at most 300 seconds per complete program.
+  if (
+    steps.length < 2 ||
+    steps.length > 512 ||
+    !Number.isSafeInteger(durationMs) ||
+    durationMs > 300000
+  )
+    return null;
+  const roots = await findAllByAccessibleName(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    'Canvas',
+    driver,
+  );
+  // No canvas (native menu/chrome), or ambiguous main/side ownership: leave that route alone.
+  if (roots.length !== 1) return null;
+  const screenRect = await driver.getElementRect(roots[0]!.elementId);
+  requireNativeRuntimeCommand(driver, 'crystalCanvasPointerReceipt');
+  const receipt = await driver.crystalCanvasPointerReceipt({
+    phase: 'begin',
+    durationMs,
+    screenRect,
+    steps,
+  });
+  return receipt.status === 'armed' ? receipt.token : null;
+}
+
 async function performW3cProgram(
   driver: WebdriverIO.Browser,
   program: InputProgram,
@@ -428,15 +490,32 @@ async function performW3cProgram(
 ): Promise<void> {
   requireW3cCommands(driver);
   const sources = encodeW3cInputProgram(program);
-  await performAndReleaseInputActions(
-    async () => {
-      await driver.performActions([...sources]);
-    },
-    async () => {
-      await driver.releaseActions();
-    },
-    attempt,
-  );
+  const receipt = await beginCanvasPointerReceipt(driver, program);
+  try {
+    await performAndReleaseInputActions(
+      async () => {
+        await driver.performActions([...sources]);
+      },
+      async () => {
+        await driver.releaseActions();
+      },
+      attempt,
+    );
+    if (receipt !== null) {
+      requireNativeRuntimeCommand(driver, 'crystalCanvasPointerReceipt');
+      await driver.crystalCanvasPointerReceipt({ phase: 'wait', token: receipt });
+    }
+  } catch (error: unknown) {
+    if (receipt !== null) {
+      try {
+        requireNativeRuntimeCommand(driver, 'crystalCanvasPointerReceipt');
+        await driver.crystalCanvasPointerReceipt({ phase: 'cancel', token: receipt });
+      } catch {
+        // Preserve the original perform/release/receipt failure; the DOM lease also expires.
+      }
+    }
+    throw error;
+  }
 }
 
 async function performExtension(

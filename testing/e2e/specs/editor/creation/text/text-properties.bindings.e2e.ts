@@ -115,7 +115,6 @@ describe('editor text creation properties — bindings and exclusions', () => {
 
       for (const property of [
         'Decoration: None',
-        'Case: None',
         'List style: No list',
         'Truncate text: No truncation',
       ]) {
@@ -123,6 +122,9 @@ describe('editor text creation properties — bindings and exclusions', () => {
           'selected',
         );
       }
+      expect(await (await harness.editor.property('Case')).value()).toBe(
+        'none',
+      );
       expect(
         await (await harness.editor.property('Paragraph spacing')).value(),
       ).toBe('0');

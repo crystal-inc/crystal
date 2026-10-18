@@ -88,7 +88,10 @@ export function useInstanceOverrideRows(
   sceneTargets: readonly SceneTarget[],
 ): InstanceOverrideRowsState {
   const doc = useWorkspaceDoc();
-  const { targets, pageId } = useResolvedSceneTargets(sceneTargets);
+  const { targets, pageId } = useResolvedSceneTargets(
+    sceneTargets,
+    'except-position',
+  );
   if (!pageId) return { rows: [], hasOverrides: false };
 
   const rows = new Map<string, InstanceOverrideRow>();
