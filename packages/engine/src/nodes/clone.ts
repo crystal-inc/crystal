@@ -7,6 +7,7 @@ import {
   generateId,
 } from '@repo/shared';
 import { cloneTextDocFragment } from './text/textDocFragment';
+import { cloneBehaviorParam } from './behavior';
 import {
   createCloneIdentityContext,
   type CloneIdentityContext,
@@ -205,6 +206,7 @@ function cloneNodeWithIdentity(
         ...e,
         id: generateId(),
         ...(e.navigate ? { navigate: { ...e.navigate } } : {}),
+        ...(e.params ? { params: e.params.map(cloneBehaviorParam) } : {}),
       })),
     };
   }

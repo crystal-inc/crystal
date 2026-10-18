@@ -1,3 +1,4 @@
+import { sameTwinBehaviorEntry } from '../twin/behaviorEntry';
 import type { TwinBehaviorEntry } from '../twin/types';
 import { buildBodyIndex, type BodyIndex } from './bodyIndex';
 import { compileEntryWithScript } from './compileEntry';
@@ -20,7 +21,7 @@ export interface BehaviorRuntimeOptions {
 }
 
 export interface BehaviorRuntime {
-  /** Diff by entryId on (js, nodeId, enabled); unchanged entries are untouched. */
+  /** Diff by entryId on (js, nodeId, enabled, params); unchanged entries are untouched. */
   setEntries(entries: readonly TwinBehaviorEntry[]): void;
   /** After the DOM changed: release lost bindings, run new targets. */
   reconcileTargets(): void;
@@ -79,8 +80,8 @@ export function createBehaviorRuntime(
   let disposed = false;
 
   const nodeOf = (entryId: string) => entries.get(entryId)?.entry.nodeId ?? '';
-  const api = (caller?: EntryBinding) =>
-    createCrystalApi({ index: () => index, host, nodeOf, caller });
+  const api = (caller?: EntryBinding, params?: TwinBehaviorEntry['params']) =>
+    createCrystalApi({ index: () => index, host, nodeOf, caller, params });
   const reporter = api();
   const report = (entryId: string, message: string) =>
     reporter.report(entryId, message);
@@ -105,7 +106,7 @@ export function createBehaviorRuntime(
     state.missingReported = false;
     stats.runs++;
     const entryRun = state.compiled.run;
-    const crystal = api(binding);
+    const crystal = api(binding, state.entry.params);
     try {
       const result = scope.run(binding, () => entryRun(element, crystal));
       if (typeof result === 'function') bound.cleanup = result;
@@ -167,13 +168,7 @@ export function createBehaviorRuntime(
       const changed: EntryState[] = [];
       for (const [entryId, state] of entries) {
         const entry = incoming.get(entryId);
-        if (
-          entry &&
-          entry.js === state.entry.js &&
-          entry.nodeId === state.entry.nodeId &&
-          entry.enabled === state.entry.enabled
-        )
-          continue;
+        if (entry && sameTwinBehaviorEntry(entry, state.entry)) continue;
         cleanAll(state);
         // Disabled or gone: nothing of the entry may keep running.
         if (!entry || !entry.enabled) discardCompiled(state);
@@ -181,13 +176,7 @@ export function createBehaviorRuntime(
       }
       for (const entry of incoming.values()) {
         const state = entries.get(entry.entryId);
-        if (
-          state &&
-          entry.js === state.entry.js &&
-          entry.nodeId === state.entry.nodeId &&
-          entry.enabled === state.entry.enabled
-        )
-          continue;
+        if (state && sameTwinBehaviorEntry(entry, state.entry)) continue;
         const fresh: EntryState = state ?? {
           entry,
           compiled: null,
