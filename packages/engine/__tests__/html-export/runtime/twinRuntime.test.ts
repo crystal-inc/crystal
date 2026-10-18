@@ -14,6 +14,14 @@ import { createNode } from '../../../src/nodes/factory';
 import type { BaseNode } from '../../../src/nodes/types';
 import type { SceneGraph } from '../../../src/scene/SceneGraph';
 import { createStandaloneSceneGraph } from '../../../src/testing';
+import { createStandaloneTextFragment } from '../../../src/nodes/text/textDocFragment';
+
+function textDoc(text: string) {
+  return createStandaloneTextFragment({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+  });
+}
 import {
   fakePageTimers,
   loadDocument,
@@ -269,7 +277,7 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     runtime!.twin!.applyPatch(patchOf(graph, root));
     keyed(b.id).querySelector('button')!.click();
     expect(win.__log).toEqual(['c-run', 'click:two']);
-    // A colour-only change of b re-runs b's entries only.
+    // A colour-only change replaces only b's paint layer: nothing re-runs.
     graph.updateCollectionItem(b.id, 'fills', 0, {
       visible: true,
       opacity: 1,
@@ -384,5 +392,49 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     expect(
       document.querySelector('style[data-crystal-look]')!.textContent,
     ).toBe(fourth.lookCss);
+  });
+
+  it('keeps a running entry through a colour change of its own node: no cleanup, state kept', () => {
+    restoreTimers = fakePageTimers();
+    win.__log = [];
+    const { graph, root, a } = fixture(
+      'let ticks = 0; const id = setInterval(() => { ticks++; el.dataset.ticks = String(ticks); }, 10); return () => { clearInterval(id); window.__log.push("clean"); }',
+    );
+    boot(graph, root);
+    const body = keyed(a.id).querySelector<HTMLElement>('.crystal-body')!;
+    vi.advanceTimersByTime(50);
+    expect(body.dataset.ticks).toBe('5');
+    graph.updateCollectionItem(a.id, 'fills', 0, {
+      visible: true,
+      opacity: 1,
+      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+    });
+    runtime!.twin!.applyPatch(patchOf(graph, root));
+    vi.advanceTimersByTime(30);
+    expect(win.__log).toEqual([]);
+    expect(runtime!.behavior!.stats.cleanups).toBe(0);
+    expect(body.dataset.ticks).toBe('8');
+    expect(keyed(a.id).querySelector('.crystal-body')).toBe(body);
+  });
+
+  it('re-runs the entries of a node whose text changed', () => {
+    win.__log = [];
+    const { graph, root } = fixture();
+    const text = createNode('text', {
+      text: { ...createNode('text').components.text!, doc: textDoc('Hello') },
+      behavior: {
+        entries: [
+          createBehaviorEntry({
+            kind: 'load',
+            js: 'window.__log.push("run:" + el.querySelector(".crystal-text").textContent); return () => window.__log.push("clean");',
+          }),
+        ],
+      },
+    });
+    graph.addNode(text, root.id);
+    boot(graph, root);
+    graph.updateComponent(text.id, 'text', { doc: textDoc('Bye') });
+    runtime!.twin!.applyPatch(patchOf(graph, root));
+    expect(win.__log).toEqual(['run:Hello', 'clean', 'run:Bye']);
   });
 });

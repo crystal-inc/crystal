@@ -250,24 +250,63 @@ describe('morphByKey', () => {
     );
   });
 
-  it('reports replaced parts and calls beforePartsChange with the kept body first', () => {
-    const { graph, root, a } = fixture();
+  it('reports a replaced text block and calls beforePartsChange with the kept body first', () => {
+    const { graph, root, t } = fixture();
     const previous = body(graph, root);
     mount(previous);
-    const liveBody = keyed(a.id).querySelector('.crystal-body')!;
-    const oldPaint = liveBody.querySelector('.crystal-paint')!;
-    recolor(graph, a.id, 0.5);
+    const liveBody = keyed(t.id).querySelector('.crystal-body')!;
+    const oldText = liveBody.querySelector('.crystal-text')!;
+    graph.updateComponent(t.id, 'text', { doc: textDoc('Changed') });
     const seen: boolean[] = [];
     const result = morphByKey(live, previous, body(graph, root), {
       beforeRemove: () => {},
       beforePartsChange: (changed) => {
         expect(changed).toBe(liveBody);
-        seen.push(oldPaint.isConnected);
+        seen.push(oldText.isConnected);
       },
       syncOuterStyle: false,
     });
     expect(seen).toEqual([true]);
-    expect(result.partsReplaced).toEqual([a.id]);
+    expect(result.partsReplaced).toEqual([t.id]);
+  });
+
+  it('reports a replaced behavior wrapper', () => {
+    const { graph, root, b } = fixture();
+    const previous = body(graph, root);
+    mount(previous);
+    const entry = graph.getNode(b.id)!.components.behavior!.entries[0]!;
+    graph.updateComponent(b.id, 'behavior', {
+      entries: [{ ...entry, html: '<i>changed</i>' }],
+    });
+    const beforePartsChange = vi.fn();
+    const result = morphByKey(live, previous, body(graph, root), {
+      beforeRemove: () => {},
+      beforePartsChange,
+      syncOuterStyle: false,
+    });
+    expect(result.partsReplaced).toEqual([b.id]);
+    expect(beforePartsChange).toHaveBeenCalledTimes(1);
+    expect(
+      keyed(b.id).querySelector('[data-crystal-behavior]')!.innerHTML,
+    ).toBe('<i>changed</i>');
+  });
+
+  it('never reports a replaced paint layer: the look is not what entries hold', () => {
+    const { graph, root, a } = fixture();
+    const previous = body(graph, root);
+    mount(previous);
+    const oldPaint = keyed(a.id).querySelector('.crystal-paint');
+    recolor(graph, a.id, 0.5);
+    const beforePartsChange = vi.fn();
+    const result = morphByKey(live, previous, body(graph, root), {
+      beforeRemove: () => {},
+      beforePartsChange,
+      syncOuterStyle: false,
+    });
+    expect(result.changed).toEqual([a.id]);
+    expect(result.partsReplaced).toEqual([]);
+    expect(beforePartsChange).not.toHaveBeenCalled();
+    expect(keyed(a.id).querySelector('.crystal-paint')).not.toBe(oldPaint);
   });
 
   it('does not report parts for an attribute-only change', () => {
