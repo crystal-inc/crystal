@@ -49,12 +49,12 @@ describe('collectReferencedComponentPages', () => {
           graph: p1.sceneGraph,
           components: doc.componentIndex,
           rootId: 'f',
-        }),
+        }).pages,
       ].sort(),
     ).toEqual(['P2', 'P3']);
   });
 
-  it('excludes the frame’s own page when it hosts the set', async () => {
+  it('reports a set on the frame’s own page by its root, not as a page', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: `refs-own-${Math.random()}` });
     const p1 = doc.getPages()[0]!;
     await doc.atomic('seed', () => {
@@ -69,8 +69,8 @@ describe('collectReferencedComponentPages', () => {
         graph: p1.sceneGraph,
         components: doc.componentIndex,
         rootId: 'f',
-      }).size,
-    ).toBe(0);
+      }),
+    ).toEqual({ pages: new Set(), localSetIds: new Set(['S']) });
   });
 
   it('terminates on a set that references itself through nesting', async () => {
@@ -91,6 +91,6 @@ describe('collectReferencedComponentPages', () => {
       components: doc.componentIndex,
       rootId: 'f',
     });
-    expect(result.size).toBe(1);
+    expect(result.pages).toEqual(new Set(['P2']));
   });
 });
