@@ -20,6 +20,8 @@ interface SectionAddButtonProps {
   /** Accessible name — also the tooltip. */
   label: string;
   className?: string;
+  /** Shown but inert — e.g. a list already at its maximum. */
+  disabled?: boolean;
 }
 
 /**
@@ -28,14 +30,24 @@ interface SectionAddButtonProps {
  * Wears `SECTION_HEADER_ACTION_CLASS`, shared so every section's add control
  * reads identically.
  */
-export function SectionAddButton({ onClick, label, className }: SectionAddButtonProps) {
+export function SectionAddButton({
+  onClick,
+  label,
+  className,
+  disabled,
+}: SectionAddButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-label={label}
       title={label}
-      className={cn(SECTION_HEADER_ACTION_CLASS, className)}
+      className={cn(
+        SECTION_HEADER_ACTION_CLASS,
+        disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent',
+        className,
+      )}
     >
       <Plus size={14} />
     </button>
