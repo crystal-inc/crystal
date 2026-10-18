@@ -66,10 +66,16 @@ type BaseRecord = Readonly<{
   state: 'frozen' | 'transferring' | 'committing';
 }>;
 
+/**
+ * `image` carries bytes a document references by content key (`updateId` is
+ * that key, the bytes' SHA-256). It precedes every seed and update in the
+ * drain, so a key never reaches the server before the bytes it names.
+ */
 export type OutboxRecord = BaseRecord &
   (
     | Readonly<{ kind: 'seed'; generation: null; updateId: null }>
     | Readonly<{ kind: 'update'; generation: number; updateId: string }>
+    | Readonly<{ kind: 'image'; generation: null; updateId: string }>
   );
 export type SeedInput = Pick<
   BaseRecord,
@@ -232,6 +238,17 @@ export class DocumentSyncOutbox {
     return this.freeze({ ...input, kind: 'update' });
   }
 
+  /** Same bytes under the same key freeze once: the identity is the key. */
+  freezeImage(input: SeedInput & { key: string }): Promise<OutboxRecord> {
+    const { key, ...rest } = input;
+    return this.freeze({
+      ...rest,
+      kind: 'image',
+      generation: null,
+      updateId: key,
+    });
+  }
+
   /** Identity-only lookup: do not materialize a potentially 128 MiB blob. */
   hasSeed(accountId: string, workspaceId: string): Promise<boolean> {
     return this.transaction('readonly', (store, done) => {
@@ -271,6 +288,7 @@ export class DocumentSyncOutbox {
       (
         | { kind: 'seed'; generation: null; updateId: null }
         | { kind: 'update'; generation: number; updateId: string }
+        | { kind: 'image'; generation: null; updateId: string }
       ),
   ): Promise<OutboxRecord> {
     // Keep bytes durable even offline. The authenticated server publishes the
@@ -348,7 +366,7 @@ export class DocumentSyncOutbox {
     });
     const complete = await this.complete(stored);
     if (
-      input.kind === 'update' &&
+      input.kind !== 'seed' &&
       stored.operationId !== record.operationId &&
       complete.sha256 !== (await hashFrozenBlob(frozenBlob))
     )

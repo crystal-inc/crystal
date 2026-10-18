@@ -289,9 +289,9 @@ const COMPONENT_KEYS: ReadonlySet<keyof NativeSceneNodeComponentsSnapshot> =
 // snapshot's closed enumeration behind. Re-listing them here is what let
 // `linear-burn` become a document the codec rejected at runtime.
 
-// Workspace image registries use the engine's five-lane FNV-1a handle:
-// exactly 40 lowercase hexadecimal characters.
-const IMAGE_CONTENT_HASH_PATTERN = /^[a-f0-9]{40}$/;
+// Image handles are SHA-256 (64 lowercase hex). Documents written before that
+// carry the 40-hex FNV-1a handle, which stays a legal key.
+const IMAGE_CONTENT_HASH_PATTERN = /^(?:[a-f0-9]{64}|[a-f0-9]{40})$/;
 
 /**
  * Whether a value is a legal image handle for this codec.

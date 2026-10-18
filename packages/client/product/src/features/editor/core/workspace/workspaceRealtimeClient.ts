@@ -298,6 +298,12 @@ export interface WorkspaceRealtimeClientOptions {
   readonly enqueueLargeUpdate?: (
     input: LargeUpdateInput,
   ) => Promise<LargeUpdateReceipt>;
+  /**
+   * Resolves when every image the document had pending is on the server. An
+   * update is held until the call made when it was queued resolves, so it
+   * never names an image the server cannot yet serve.
+   */
+  readonly whenImagesPublished?: () => Promise<void>;
   /** Receive while application-owned operations settle before diffing cached state. */
   readonly waitForPendingUpdates?: (signal: AbortSignal) => Promise<void>;
   /**
@@ -334,6 +340,7 @@ type PendingUpdate = Readonly<{
   update: Uint8Array;
   generation: number | null;
   durable: { ready: boolean };
+  images: { ready: boolean };
 }>;
 
 type ReconcileTarget = Readonly<{
@@ -958,9 +965,21 @@ export function createWorkspaceRealtimeClient(
       update: update.slice(),
       generation,
       durable: { ready: !options.freezeRealtimeUpdate },
+      images: { ready: !options.whenImagesPublished },
     };
     if (placement === 'front') pending.unshift(item);
     else pending.push(item);
+    if (options.whenImagesPublished) {
+      void options.whenImagesPublished().then(
+        () => {
+          item.images.ready = true;
+          if (!disposed) pump();
+        },
+        (error) => {
+          if (!disposed) failProtocol(error);
+        },
+      );
+    }
     if (options.freezeRealtimeUpdate) {
       if (generation === null)
         throw new WorkspaceRealtimeProtocolError(
@@ -1429,7 +1448,7 @@ export function createWorkspaceRealtimeClient(
     }
     if (access !== 'owner' && access !== 'editor') return;
     const next = pending[0]!;
-    if (!next.durable.ready) return;
+    if (!next.durable.ready || !next.images.ready) return;
     if (next.generation !== null && next.generation !== head.generation) {
       failProtocol(
         new WorkspaceRealtimeProtocolError('DOCUMENT_GENERATION_MISMATCH'),

@@ -273,6 +273,8 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 `doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside UndoManager scope: immutable, content-addressed resources may outlive the node that currently references them.
 
+**Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
+
 ## Revisions and snapshots
 
 Two APIs answer two different questions, and mixing them up is expensive.

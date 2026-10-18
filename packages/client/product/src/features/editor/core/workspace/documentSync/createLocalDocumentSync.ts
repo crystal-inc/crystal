@@ -20,6 +20,10 @@ import {
   type DocumentSyncOrigin,
 } from './outbox';
 import { createTusTransport } from './tusTransport';
+import { installWorkspaceImageStoreProvider } from '@repo/workspace';
+import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
+import { openDocumentImageCache } from '@/features/document-images/documentImageCache';
+import { createDocumentImageStores } from '@/features/document-images/documentImageStores';
 
 /** Route-independent origin capture; only historical recovery consults catalog capability. */
 export function createHostedDocumentSyncAuthority(
@@ -184,11 +188,38 @@ export function createLocalDocumentSync(input: {
         },
       }),
   });
+  const linkHeaders = (workspaceId: string): Record<string, string> => {
+    const captured = origin.captureOrigin(workspaceId);
+    return captured.linkId ? { 'x-crystal-resource-link': captured.linkId } : {};
+  };
   return {
     ...runtime,
     start() {
       const stop = runtime.start();
+      const accountId = authority.getAccountId();
+      // Images live beside this account's sync: they are published by its
+      // outbox, ahead of every update that names them.
+      const images =
+        accountId === null
+          ? null
+          : createDocumentImageStores({
+              baseUrl: input.baseUrl,
+              fetch: createAuthorizedFetch(scope.session),
+              originHeaders: linkHeaders,
+              cache: openDocumentImageCache({ accountId }),
+              enqueue: (workspaceId, key, bytes) =>
+                runtime.enqueueImage
+                  ? runtime.enqueueImage(workspaceId, key, bytes)
+                  : Promise.reject(new Error('Image upload is unavailable.')),
+              onEnqueueError: (error) =>
+                console.warn('Could not queue a document image', error),
+            });
+      if (images) installWorkspaceImageStoreProvider(images.provider);
       return () => {
+        if (images) {
+          installWorkspaceImageStoreProvider(null);
+          images.dispose();
+        }
         stop();
         scope.destroy();
       };

@@ -7,7 +7,13 @@ export interface RegisteredAsset {
   bytes: Uint8Array;
 }
 
-export type AssetByteResolver = (key: string) => Uint8Array | null;
+/**
+ * Bytes for an asset key. A document image may have to be fetched, so the
+ * answer can arrive later; a late `register` re-pushes and redraws.
+ */
+export type AssetByteResolver = (
+  key: string,
+) => Uint8Array | null | Promise<Uint8Array | null>;
 
 /**
  * Encoded image bytes owned by one render engine.
@@ -97,12 +103,16 @@ export class AssetRegistry {
   }
 
   private async loadBytes(src: string): Promise<Uint8Array | null> {
-    const resolved = this.resolveBytes?.(src) ?? null;
+    const answer = this.resolveBytes?.(src) ?? null;
+    const resolved = answer instanceof Promise ? await answer : answer;
     if (resolved) return resolved;
     if (src.startsWith('data:')) {
       const result = decodeDataUrl(src);
       return result.ok ? result.bytes : null;
     }
+    // A bare content key the resolver could not answer is not a URL: fetching
+    // it would request a path relative to the page, which an SPA answers 200.
+    if (!/^(?:https?|blob):/i.test(src)) return null;
     const response = await fetch(src);
     if (!response.ok) return null;
     return new Uint8Array(await response.arrayBuffer());

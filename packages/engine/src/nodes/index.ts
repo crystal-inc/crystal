@@ -154,3 +154,4 @@ export {
   DEFAULT_FONT_STYLE,
   DEFAULT_ITALIC,
 } from './text/fontDefaults';
+export { nodeImageKeys } from './imageKeys';

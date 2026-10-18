@@ -370,6 +370,26 @@ and pixel serialization already reads the effective scene. Missing canvases or
 mismatched Doc/page bindings fall back to canonical. `.crystal`, save and internal
 clipboard transport remain canonical.
 
+## Document images
+
+`features/document-images` keeps a signed-in account's document images outside
+the documents. `createLocalDocumentSync` installs its store when sync starts and
+removes it when the account's sync ends. A new image goes, in one synchronous
+step, to memory (a 64 MiB LRU), to this device's IndexedDB copy (scoped to the
+account), and to the document sync outbox as an `image` operation keyed by its
+SHA-256. The drain sends images before seeds and updates
+(`POST /rpc/documents/:id/images/uploads`, where the server answers `existing`
+when it already holds the bytes, then tus and `…/images/commit`), and the
+realtime client holds each local update until `whenImagesPublished` resolves
+for the images pending when it was queued. A document update therefore never
+names an image the server cannot yet serve. Reads go memory, then the device
+copy, then `GET …/images/:sha256` with the share link the document was opened
+by. The renderer, previews, `.crystal` and HTML export, the clipboard and the
+fill thumbnail read through `loadImage`; imported and pasted image nodes point
+at their key rather than carrying a `data:` URL. Known gaps: the device copy is
+never evicted, and an image whose outbox enqueue fails stays on this device only
+(reported in the console, not to the user).
+
 ## File exchange
 
 `features/crystal-file` moves a design in and out as a `.crystal` file. Every

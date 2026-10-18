@@ -115,3 +115,30 @@ describe('AssetRegistry', () => {
     registry.dispose();
   });
 });
+
+describe('AssetRegistry document images', () => {
+  it('waits for a resolver that has to fetch the bytes', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    let answer!: (value: Uint8Array) => void;
+    const registry = new AssetRegistry(
+      () => new Promise<Uint8Array>((resolve) => (answer = resolve)),
+    );
+    const seen: string[] = [];
+    registry.subscribe((entry) => seen.push(entry.src));
+    const loading = registry.ensureLoaded('f'.repeat(64));
+    answer(bytes);
+    await loading;
+    expect(seen).toEqual(['f'.repeat(64)]);
+    registry.dispose();
+  });
+
+  it('never fetches a bare content key as a relative URL', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const registry = new AssetRegistry(() => null);
+    await registry.ensureLoaded('f'.repeat(64));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(registry.has('f'.repeat(64))).toBe(false);
+    registry.dispose();
+  });
+});

@@ -87,6 +87,12 @@ a byte budget without materializing the string. `sha256` is hand-rolled, so the
 module has zero imports — that is what lets it live in the zero-dependency
 package and be used by a backend that must not pull in the design engine.
 
+**Image keys.** `computeImageHash(bytes)` is the content address of image
+bytes: their SHA-256, 64 hex, computed synchronously so it can run inside a Yjs
+transaction. The server stores a document's images under exactly this digest.
+`isStoredImageKey` recognizes it; `isLegacyImageHash` recognizes the 40-hex FNV
+handle older documents still carry.
+
 **Async SHA-256 and hex.** `sha256Async(bytes)` is the native Web Crypto
 digest for large binary content (document updates, blobs, fonts, evidence),
 returning the same lower-case hex as `sha256`, without a prefix — callers add
