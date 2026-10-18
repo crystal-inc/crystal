@@ -8,6 +8,7 @@ import {
   admitNodeBehavior,
   behaviorCssRule,
   behaviorHtmlIsSafe,
+  behaviorKeyframesName,
   serializeBehaviorManifest,
   BEHAVIOR_MANIFEST_ELEMENT_ID,
 } from '../../src/html-export/emitBehavior';
@@ -60,6 +61,97 @@ describe('behavior CSS rules', () => {
     'background:image-set(url(a.png) 1x)',
     '[data-x="}"]{color:red}',
   ])('accepts %s', (css) => expect(behaviorCssRule('n1', css)).not.toBeNull());
+});
+
+describe('behavior keyframes', () => {
+  const spaced = (name: string, entryId = 'e1') =>
+    behaviorKeyframesName('n1', entryId, name);
+
+  it('hoists a top-level keyframes block under a namespaced name and renames its references', () => {
+    expect(
+      behaviorCssRule(
+        'n1',
+        '@keyframes pulse{from{opacity:0}to{opacity:1}}&:hover{animation:pulse 1s infinite}',
+        { entryId: 'e1' },
+      ),
+    ).toBe(
+      `@keyframes ${spaced('pulse')}{from{opacity:0}to{opacity:1}}[data-crystal-id="n1"]>.crystal-body{&:hover{animation:${spaced('pulse')} 1s infinite}}`,
+    );
+  });
+
+  it('names a block after its owner and entry, stably', () => {
+    expect(spaced('pulse')).toMatch(/^crystal-[\da-z]+-pulse$/);
+    expect(spaced('pulse')).toBe(behaviorKeyframesName('n1', 'e1', 'pulse'));
+    expect(spaced('pulse', 'e2')).not.toBe(spaced('pulse'));
+    expect(behaviorKeyframesName('n2', 'e1', 'pulse')).not.toBe(
+      spaced('pulse'),
+    );
+  });
+
+  it('renames animation and animation-name references only', () => {
+    const rule = behaviorCssRule(
+      'n1',
+      [
+        '@keyframes fade{to{opacity:0}}',
+        '@-webkit-keyframes spin{to{rotate:1turn}}',
+        'animation-name:fade,spin;',
+        '-webkit-animation:spin 2s linear;',
+        '&.fade{--fade:fade;content:"fade";transition-property:fade}',
+        '& .spin{animation:var(--fade) 1s}',
+      ].join(''),
+      { entryId: 'e1' },
+    )!;
+    expect(rule).toContain(`@keyframes ${spaced('fade')}{to{opacity:0}}`);
+    expect(rule).toContain(
+      `@-webkit-keyframes ${spaced('spin')}{to{rotate:1turn}}`,
+    );
+    expect(rule).toContain(
+      `animation-name:${spaced('fade')},${spaced('spin')};`,
+    );
+    expect(rule).toContain(`-webkit-animation:${spaced('spin')} 2s linear;`);
+    expect(rule).toContain(
+      '&.fade{--fade:fade;content:"fade";transition-property:fade}',
+    );
+    expect(rule).toContain('& .spin{animation:var(--fade) 1s}');
+  });
+
+  it('decodes an escaped at-keyword', () => {
+    expect(
+      behaviorCssRule('n1', '@\\6b eyframes x{to{opacity:0}}', {
+        entryId: 'e1',
+      }),
+    ).toBe(
+      `@keyframes ${spaced('x')}{to{opacity:0}}[data-crystal-id="n1"]>.crystal-body{}`,
+    );
+  });
+
+  it('keeps a hoisted block safe as style text', () => {
+    const rule = behaviorCssRule(
+      'n1',
+      '@keyframes x{to{content:"</style><script>"}}',
+      { entryId: 'e1' },
+    );
+    expect(rule).not.toBeNull();
+    expect(rule).not.toContain('<');
+  });
+
+  it.each([
+    ['nested in a style rule', '&:hover{@keyframes x{to{opacity:0}}}'],
+    ['nested in a condition', '@media (min-width:1px){@keyframes x{}}'],
+    ['escaped and nested', '&{@\\6b eyframes x{}}'],
+    ['nested in a keyframes block', '@keyframes x{@keyframes y{}}'],
+    ['without a block', '@keyframes x;color:red'],
+    ['without a name', '@keyframes{to{opacity:0}}'],
+    ['with a string name', '@keyframes "x"{to{opacity:0}}'],
+    ['with two names', '@keyframes x y{to{opacity:0}}'],
+    ['with a comment for a name', '@keyframes/**/x{to{opacity:0}}'],
+    ['named after an animation keyword', '@keyframes ease{to{opacity:0}}'],
+    ['named none', '@keyframes none{to{opacity:0}}'],
+    ['escaping the scope', '@keyframes x{to{opacity:0}}} body{display:none'],
+    ['left open', '@keyframes x{to{opacity:0}'],
+  ])('rejects a keyframes block %s', (_, css) =>
+    expect(behaviorCssRule('n1', css, { entryId: 'e1' })).toBeNull(),
+  );
 });
 
 describe('behavior HTML safety', () => {

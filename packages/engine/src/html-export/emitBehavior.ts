@@ -10,6 +10,7 @@ import {
 import type { Warn } from './emitPaint';
 import { cssString, escapeHtml, scriptJson, styleText } from './format';
 import type { TwinBehaviorEntry } from './twin/types';
+import { BEHAVIOR_OWNER_ATTRIBUTE } from './runtime/bodyIndex';
 
 /** What the behavior runtime reads from `#crystal-behavior`. */
 export interface BehaviorManifest {
@@ -158,16 +159,52 @@ function skipUnquotedUrl(css: string, i: number): number {
   return -1;
 }
 
+/** One token `walkCss` reports; `depth` counts the blocks open before it. */
+type CssToken =
+  | {
+      readonly kind: 'ident' | 'at';
+      readonly start: number;
+      readonly end: number;
+      /** Escapes decoded; for `at`, the name after the `@`. */
+      readonly name: string;
+      readonly depth: number;
+    }
+  | {
+      readonly kind: 'punct';
+      readonly char: string;
+      readonly start: number;
+      readonly depth: number;
+    };
+
 /**
- * Whether `css`, tokenized the way a CSS parser does, keeps its blocks inside
- * the scope rule: no `}` closes the scope, every block closes, and nothing is
- * left that would reach past the scope's own closing brace — an unterminated
- * comment or string, a newline ending a string early, a bad `url(` or a
- * trailing backslash.
+ * Tokenize `css` the way a CSS parser does and report every ident, at-keyword
+ * and block or declaration punctuation outside strings, comments and url
+ * tokens. Returns whether the CSS keeps its blocks inside the scope rule: no
+ * `}` closes the scope, every block closes, and nothing is left that would
+ * reach past the scope's own closing brace — an unterminated comment or
+ * string, a newline ending a string early, a bad `url(` or a trailing
+ * backslash.
  */
-function staysScoped(css: string): boolean {
+function walkCss(css: string, visit?: (token: CssToken) => void): boolean {
   // Expected closers of the open `{`, `(` and `[` blocks, innermost last.
   const closers: string[] = [];
+  /** Index after an ident starting at `j`, with its decoded name. */
+  const readName = (j: number): { end: number; name: string } => {
+    let name = '';
+    while (j < css.length) {
+      const c = css[j]!;
+      if (IDENT_CHAR.test(c)) {
+        name += c;
+        j++;
+      } else if (c === '\\') {
+        const escape = readEscape(css, j);
+        if (!escape) break;
+        name += escape.char;
+        j = escape.end;
+      } else break;
+    }
+    return { end: j, name };
+  };
   let i = 0;
   while (i < css.length) {
     const char = css[i]!;
@@ -199,22 +236,10 @@ function staysScoped(css: string): boolean {
     } else if (identStart) {
       // An ident-like token, escapes decoded: `url(` without a quote is one
       // url token whose braces do not count.
-      let name = '';
-      let j = i;
-      while (j < css.length) {
-        const c = css[j]!;
-        if (IDENT_CHAR.test(c)) {
-          name += c;
-          j++;
-        } else if (c === '\\') {
-          const escape = readEscape(css, j);
-          if (!escape) break;
-          name += escape.char;
-          j = escape.end;
-        } else break;
-      }
-      if (j === i) return false; // a lone backslash: not an escape
-      i = j;
+      const { end, name } = readName(i);
+      if (end === i) return false; // a lone backslash: not an escape
+      visit?.({ kind: 'ident', start: i, end, name, depth: closers.length });
+      i = end;
       if (name.toLowerCase() === 'url' && css[i] === '(') {
         let k = i + 1;
         while (k < css.length && /[ \t\n\r\f]/.test(css[k]!)) k++;
@@ -223,7 +248,15 @@ function staysScoped(css: string): boolean {
           if (i < 0) return false;
         }
       }
+    } else if (char === '@') {
+      // An at-keyword: its name is read here (a following ident is never an
+      // ident token of its own, so nothing about the scope check changes).
+      const { end, name } = readName(i + 1);
+      if (name !== '')
+        visit?.({ kind: 'at', start: i, end, name, depth: closers.length });
+      i = end > i + 1 ? end : i + 1;
     } else {
+      const depth = closers.length;
       const closer = BLOCK_CLOSERS[char];
       if (closer) closers.push(closer);
       else if (
@@ -231,10 +264,229 @@ function staysScoped(css: string): boolean {
         closers.pop() !== char
       )
         return false;
+      if ('{};:('.includes(char))
+        visit?.({ kind: 'punct', char, start: i, depth });
       i++;
     }
   }
   return closers.length === 0;
+}
+
+const KEYFRAMES_AT = /^(?:-[a-z]+-)?keyframes$/i;
+const KEYFRAMES_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+const ANIMATION_PROPERTIES = new Set([
+  'animation',
+  'animation-name',
+  '-webkit-animation',
+  '-webkit-animation-name',
+]);
+/**
+ * Names a keyframes block may not take: CSS-wide keywords, `none`, and every
+ * keyword of the `animation` shorthand — a reference to one of those is read
+ * as the keyword, so renaming it would change what the declaration means.
+ */
+const RESERVED_KEYFRAMES_NAMES = new Set([
+  'none',
+  'initial',
+  'inherit',
+  'unset',
+  'revert',
+  'revert-layer',
+  'default',
+  'auto',
+  'important',
+  'linear',
+  'ease',
+  'ease-in',
+  'ease-out',
+  'ease-in-out',
+  'step-start',
+  'step-end',
+  'infinite',
+  'normal',
+  'reverse',
+  'alternate',
+  'alternate-reverse',
+  'forwards',
+  'backwards',
+  'both',
+  'running',
+  'paused',
+]);
+
+/** An entry's scoped declarations plus the keyframes hoisted out of them. */
+interface PreparedBehaviorCss {
+  /** What goes inside the scope rule. */
+  readonly declarations: string;
+  /** Top-level `@keyframes` rules, names namespaced, not yet `styleText`ed. */
+  readonly keyframes: readonly string[];
+}
+
+/** FNV-1a, base 36: a short, stable, ident-safe digest. */
+function shortHash(value: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/**
+ * The namespaced name a keyframes block of one entry is emitted under:
+ * `crystal-<digest of owner and entry>-<name>`. Stable across exports, so an
+ * unrelated edit never renames — and restarts — a running animation.
+ */
+export function behaviorKeyframesName(
+  ownerId: string,
+  entryId: string,
+  name: string,
+): string {
+  return `crystal-${shortHash(`${ownerId}\u0000${entryId}`)}-${name}`;
+}
+
+/**
+ * Admit one entry's CSS: it must stay scoped, and each `@keyframes` block in
+ * it is hoisted to the stylesheet's top level — where a browser keeps it; one
+ * nested in a style rule is dropped — under a namespaced name, with the
+ * `animation` / `animation-name` references of the same entry renamed to
+ * match. Null when the CSS escapes its scope or a keyframes block cannot be
+ * hoisted safely: not at the entry's top level, no plain-ident name, a
+ * reserved name, or no block.
+ */
+function prepareBehaviorCss(
+  css: string,
+  ownerId: string,
+  entryId: string,
+): PreparedBehaviorCss | null {
+  const tokens: CssToken[] = [];
+  if (!walkCss(css, (token) => tokens.push(token))) return null;
+  const blocks: Array<{ start: number; end: number; rule: string }> = [];
+  const names = new Map<string, string>();
+  for (let t = 0; t < tokens.length; t++) {
+    const token = tokens[t]!;
+    if (token.kind !== 'at' || !KEYFRAMES_AT.test(token.name)) continue;
+    if (token.depth !== 0) return null;
+    let open = t + 1;
+    while (open < tokens.length && tokens[open]!.kind !== 'punct') open++;
+    const brace = tokens[open];
+    if (brace?.kind !== 'punct' || brace.char !== '{') return null;
+    const name = css.slice(token.end, brace.start).trim();
+    if (
+      !/^[ \t\n\r\f]/.test(css.slice(token.end, brace.start)) ||
+      !KEYFRAMES_NAME.test(name) ||
+      RESERVED_KEYFRAMES_NAMES.has(name.toLowerCase())
+    )
+      return null;
+    let close = open + 1;
+    for (; close < tokens.length; close++) {
+      const candidate = tokens[close]!;
+      if (
+        candidate.kind === 'punct' &&
+        candidate.char === '}' &&
+        candidate.depth === 1
+      )
+        break;
+      // Anything at-keyframes inside a keyframes block is nested, not top level.
+      if (candidate.kind === 'at' && KEYFRAMES_AT.test(candidate.name))
+        return null;
+    }
+    const end = tokens[close];
+    if (end?.kind !== 'punct') return null;
+    const spaced = behaviorKeyframesName(ownerId, entryId, name);
+    names.set(name, spaced);
+    blocks.push({
+      start: token.start,
+      end: end.start + 1,
+      rule: `@${token.name.toLowerCase()} ${spaced}{${css.slice(brace.start + 1, end.start)}}`,
+    });
+    t = close;
+  }
+  if (blocks.length === 0) return { declarations: css, keyframes: [] };
+  let rest = '';
+  let from = 0;
+  for (const block of blocks) {
+    rest += css.slice(from, block.start);
+    from = block.end;
+  }
+  rest += css.slice(from);
+  return {
+    declarations: renameAnimationReferences(rest, names),
+    keyframes: blocks.map((block) => block.rule),
+  };
+}
+
+/**
+ * `css` with every ident naming a hoisted block, inside an `animation` or
+ * `animation-name` declaration value, replaced by its namespaced name.
+ */
+function renameAnimationReferences(
+  css: string,
+  names: ReadonlyMap<string, string>,
+): string {
+  const tokens: CssToken[] = [];
+  walkCss(css, (token) => tokens.push(token));
+  const edits: Array<{ start: number; end: number; name: string }> = [];
+  let property: string | null = null;
+  let boundary = 0;
+  for (const token of tokens) {
+    if (token.kind === 'punct') {
+      if (token.char !== ':' && token.char !== '(') {
+        property = null;
+        boundary = token.start + 1;
+      }
+      continue;
+    }
+    if (token.kind !== 'ident') continue;
+    const afterIdent = css.slice(token.end).match(/^[ \t\n\r\f]*(.?)/)![1];
+    if (
+      property === null &&
+      css.slice(boundary, token.start).trim() === '' &&
+      afterIdent === ':'
+    ) {
+      property = token.name.toLowerCase();
+      continue;
+    }
+    const spaced = names.get(token.name);
+    if (
+      spaced !== undefined &&
+      property !== null &&
+      ANIMATION_PROPERTIES.has(property) &&
+      css[token.end] !== '('
+    )
+      edits.push({ start: token.start, end: token.end, name: spaced });
+  }
+  let out = '';
+  let from = 0;
+  for (const edit of edits) {
+    out += css.slice(from, edit.start) + edit.name;
+    from = edit.end;
+  }
+  return out + css.slice(from);
+}
+
+export { BEHAVIOR_OWNER_ATTRIBUTE };
+
+/**
+ * The selector of one owner's behavior scope: its own bodies, plus — when any
+ * occurrence inherits its behavior — every body naming it as the owner.
+ */
+function behaviorScopeSelector(ownerId: string, inherited: boolean): string {
+  const id = cssString(ownerId);
+  const own = `[data-crystal-id=${id}]>.crystal-body`;
+  return inherited
+    ? `${own},[${BEHAVIOR_OWNER_ATTRIBUTE}=${id}]>.crystal-body`
+    : own;
+}
+
+function scopedRules(
+  ownerId: string,
+  prepared: PreparedBehaviorCss,
+  inherited: boolean,
+): string {
+  return styleText(
+    `${prepared.keyframes.join('')}${behaviorScopeSelector(ownerId, inherited)}{${prepared.declarations}}`,
+  );
 }
 
 /**
@@ -248,20 +500,35 @@ function staysScoped(css: string): boolean {
 export function behaviorParamsRule(
   nodeId: string,
   params: BehaviorEntry['params'],
+  inherited = false,
 ): string | null {
-  if (params === undefined || params.length === 0) return null;
-  const declarations = params
-    .map((param) => `--${param.key}:${behaviorParamCssValue(param)}`)
-    .join(';');
-  return behaviorCssRule(nodeId, declarations);
+  const declarations = paramsDeclarations(params);
+  if (declarations === null) return null;
+  return behaviorCssRule(nodeId, declarations, { inherited });
 }
 
-/** One body-scoped rule for authored CSS, or null when it cannot stay scoped. */
-export function behaviorCssRule(nodeId: string, css: string): string | null {
-  if (!staysScoped(css)) return null;
-  return styleText(
-    `[data-crystal-id=${cssString(nodeId)}]>.crystal-body{${css}}`,
-  );
+function paramsDeclarations(params: BehaviorEntry['params']): string | null {
+  if (params === undefined || params.length === 0) return null;
+  return params
+    .map((param) => `--${param.key}:${behaviorParamCssValue(param)}`)
+    .join(';');
+}
+
+/**
+ * The body-scoped rules for one entry's authored CSS — its hoisted keyframes
+ * first, then the scope rule — or null when it cannot stay scoped (see
+ * `prepareBehaviorCss`). `entryId` namespaces the keyframes; `inherited` adds
+ * the owner-attribute selector.
+ */
+export function behaviorCssRule(
+  nodeId: string,
+  css: string,
+  options: { readonly entryId?: string; readonly inherited?: boolean } = {},
+): string | null {
+  const prepared = prepareBehaviorCss(css, nodeId, options.entryId ?? '');
+  return prepared === null
+    ? null
+    : scopedRules(nodeId, prepared, options.inherited ?? false);
 }
 
 const FORBIDDEN_TAG =
@@ -393,8 +660,20 @@ interface EmittedBehavior {
 
 /** Accumulates one document's behavior output as its occurrences are visited. */
 export interface BehaviorCollector {
-  /** Behavior HTML for one occurrence; admits the node's entries on first sight. */
-  occurrenceHtml(node: BaseNode): string;
+  /**
+   * Behavior HTML for one occurrence. `owner` is the node whose behavior the
+   * occurrence runs when that is not the occurrence's own node — an instance
+   * root inheriting its variant's entries; the occurrence must then carry
+   * `BEHAVIOR_OWNER_ATTRIBUTE` naming it. The owner's entries are admitted on
+   * first sight, whichever occurrence that is.
+   */
+  occurrenceHtml(node: BaseNode, owner?: BaseNode): string;
+  /**
+   * Every behavior CSS rule, in admission order. Call once every occurrence
+   * has been visited: whether an owner's scope includes inheriting
+   * occurrences is only known then.
+   */
+  rules(): readonly string[];
   /** Manifest entries in admission order, disabled ones included. */
   readonly entries: readonly TwinBehaviorEntry[];
   /** Whether an admitted enabled entry carries script. */
@@ -402,17 +681,24 @@ export interface BehaviorCollector {
 }
 
 /**
- * Admission is per node id — every occurrence of a node shares one entry set
- * and one CSS rule each — while HTML is emitted for every occurrence. An entry
- * id already owned by another node is dropped (`behavior-entry-duplicate`).
+ * Admission is per OWNER node id — every occurrence of a node, and every
+ * occurrence inheriting that node's behavior, shares one entry set and one
+ * CSS rule each — while HTML is emitted for every occurrence. An entry id
+ * already owned by another node is dropped (`behavior-entry-duplicate`).
  */
 export function createBehaviorCollector(
   warn: (nodeId: string, code: string, detail: string) => void,
-  appendCss: (rule: string) => void,
 ): BehaviorCollector {
   const byNode = new Map<string, readonly EmittedBehavior[]>();
   const owners = new Map<string, string>();
   const entries: TwinBehaviorEntry[] = [];
+  /** Scope bodies per owner, in admission order. */
+  const scoped: Array<{
+    readonly ownerId: string;
+    readonly css: PreparedBehaviorCss;
+  }> = [];
+  /** Owners some occurrence inherits behavior from. */
+  const inherited = new Set<string>();
   let script = false;
   const admit = (node: BaseNode): readonly EmittedBehavior[] => {
     const cached = byNode.get(node.id);
@@ -444,23 +730,24 @@ export function createBehaviorCollector(
         // Params precede the entry's own CSS, and every rule lands in entry
         // order, so when two enabled entries of one node declare the same key
         // the later entry's value wins by the cascade.
-        if (entry.params && entry.params.length > 0) {
-          const rule = behaviorParamsRule(node.id, entry.params);
-          if (rule === null)
+        const params = paramsDeclarations(entry.params);
+        if (params !== null) {
+          const prepared = prepareBehaviorCss(params, node.id, entry.id);
+          if (prepared === null)
             warnNode(
               'behavior-params-rejected',
               `Behavior entry ${entry.id} params escape their scope`,
             );
-          else appendCss(rule);
+          else scoped.push({ ownerId: node.id, css: prepared });
         }
         if (entry.css) {
-          const rule = behaviorCssRule(node.id, entry.css);
-          if (rule === null)
+          const prepared = prepareBehaviorCss(entry.css, node.id, entry.id);
+          if (prepared === null)
             warnNode(
               'behavior-css-rejected',
-              `Behavior entry ${entry.id} CSS escapes its scope`,
+              `Behavior entry ${entry.id} CSS escapes its scope or has a keyframes block that cannot be hoisted`,
             );
-          else appendCss(rule);
+          else scoped.push({ ownerId: node.id, css: prepared });
         }
         if (entry.html !== undefined) {
           if (behaviorHtmlIsSafe(entry.html)) html = entry.html;
@@ -477,14 +764,20 @@ export function createBehaviorCollector(
     return emitted;
   };
   return {
-    occurrenceHtml(node) {
-      if (!node.components.behavior) return '';
+    occurrenceHtml(node, owner) {
+      const source = owner ?? node;
+      if (!source.components.behavior) return '';
+      if (source.id !== node.id) inherited.add(source.id);
       let out = '';
-      for (const { entry, html } of admit(node))
+      for (const { entry, html } of admit(source))
         if (html !== null)
           out += `<div data-crystal-behavior="${escapeHtml(entry.id)}">${html}</div>`;
       return out;
     },
+    rules: () =>
+      scoped.map(({ ownerId, css }) =>
+        scopedRules(ownerId, css, inherited.has(ownerId)),
+      ),
     entries,
     hasScript: () => script,
   };

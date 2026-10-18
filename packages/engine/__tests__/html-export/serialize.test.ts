@@ -357,7 +357,9 @@ describe('HTML paint contracts', () => {
     const body = result.html.slice(
       result.html.indexOf(`data-crystal-id="${image.id}"`),
     );
-    expect(body.indexOf('<img ')).toBeLessThan(body.indexOf('background:rgba'));
+    expect(body.indexOf('<img ')).toBeLessThan(
+      body.indexOf('background:var(--crystal-fill,rgba'),
+    );
     expect(result.html.indexOf('box-shadow:inset')).toBeGreaterThan(
       result.html.indexOf('<img '),
     );

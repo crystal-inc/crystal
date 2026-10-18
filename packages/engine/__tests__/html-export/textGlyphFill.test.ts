@@ -56,7 +56,9 @@ function exportText(
 describe('HTML export — a text node paints its fills on its glyphs', () => {
   it('turns a solid fill into the glyph colour, never a box behind the text', () => {
     const { body, container } = exportText([solid(1, 1, 1)], []);
-    expect(container).toContain('color:rgba(255,255,255,1)');
+    expect(container).toContain(
+      'color:var(--crystal-text-color,rgba(255,255,255,1))',
+    );
     expect(body).not.toContain('crystal-paint');
   });
 
@@ -65,7 +67,9 @@ describe('HTML export — a text node paints its fills on its glyphs', () => {
       [solid(0, 0, 1)],
       [{ type: 'color', attrs: { value: '#ff0000' } }],
     );
-    expect(container).toContain('color:rgba(0,0,255,1)');
+    expect(container).toContain(
+      'color:var(--crystal-text-color,rgba(0,0,255,1))',
+    );
     expect(run).not.toContain('color:');
   });
 
@@ -75,12 +79,14 @@ describe('HTML export — a text node paints its fills on its glyphs', () => {
       [{ type: 'color', attrs: { value: '#ff0000' } }],
     );
     expect(container).not.toContain('color:');
-    expect(run).toContain('color:#ff0000');
+    expect(run).toContain('color:var(--crystal-text-color,#ff0000)');
   });
 
   it('folds the fill opacity into the glyph alpha', () => {
     const { container } = exportText([solid(1, 0, 0, { opacity: 0.5 })], []);
-    expect(container).toContain('color:rgba(255,0,0,0.5)');
+    expect(container).toContain(
+      'color:var(--crystal-text-color,rgba(255,0,0,0.5))',
+    );
   });
 
   it('ignores a hidden fill and uses the first visible solid one', () => {
@@ -88,7 +94,9 @@ describe('HTML export — a text node paints its fills on its glyphs', () => {
       [solid(1, 0, 0, { visible: false }), solid(0, 1, 0)],
       [],
     );
-    expect(container).toContain('color:rgba(0,255,0,1)');
+    expect(container).toContain(
+      'color:var(--crystal-text-color,rgba(0,255,0,1))',
+    );
     expect(body).not.toContain('crystal-paint');
   });
 

@@ -10,7 +10,14 @@ import {
 } from '../nodes/text/fontDefaults';
 import { DEFAULT_TEXT_FONT_SIZE } from '../nodes/text/textCreationProperties';
 import { textGlyphColor } from '../nodes/text/textGlyphColor';
-import { colorCss, cssString, escapeHtml, number, safeLink } from './format';
+import {
+  colorCss,
+  cssString,
+  escapeHtml,
+  number,
+  safeLink,
+  TEXT_COLOR_VARIABLE,
+} from './format';
 import type { HtmlFontTuple } from './types';
 
 export function emitHtmlText(
@@ -63,7 +70,7 @@ export function emitHtmlText(
               typeof v === 'string' &&
               /^#[a-f\d]{3,8}$/i.test(v)
             )
-              style.push(`color:${v}`);
+              style.push(`color:var(${TEXT_COLOR_VARIABLE},${v})`);
             break;
           case 'colorOpacity':
             if (typeof v === 'number') opacity = v;
@@ -232,6 +239,10 @@ export function emitHtmlText(
     text.textTruncation === 'ending' && text.maxLines !== null
       ? `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${number(text.maxLines)};overflow:hidden;`
       : '';
-  const color = glyph === undefined ? '' : `color:${colorCss(glyph)};`;
+  // Glyph colour reads `--crystal-text-color` first (see `TEXT_COLOR_VARIABLE`).
+  const color =
+    glyph === undefined
+      ? ''
+      : `color:var(${TEXT_COLOR_VARIABLE},${colorCss(glyph)});`;
   return `<div class="crystal-text" style="${color}justify-content:${align};white-space:${wrap}"><div style="${clamp}">${tokens.join('')}</div></div>`;
 }

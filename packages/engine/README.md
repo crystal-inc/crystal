@@ -1413,26 +1413,88 @@ present), and `maxBytes` / `maxNodes` fail the whole export with a
 `resource-limit` error rather than truncate it.
 
 **Markup splits geometry from look.** Every occurrence is a `.crystal-node`
-(`data-crystal-id`, `data-crystal-name`, `data-crystal-key`) carrying only its
-size and transform inline, wrapping a `.crystal-body` that holds paint layers,
-text, behavior HTML and `.crystal-children` (an instance's active variant adds a
-`.crystal-variant`). Opacity, radius, effects and blend live as rules keyed by
-occurrence key in `<style data-crystal-look>`, so a colour edit rewrites a rule
-rather than an element.
+(`data-crystal-id`, `data-crystal-name`, `data-crystal-key`, and
+`data-crystal-behavior-owner` when it runs another node's behavior — see below)
+carrying only its size and transform inline. This is the occurrence DOM
+contract behavior code is written against:
 
-**Behavior emission** (`emitBehavior.ts`). A node's entries are admitted once
-per node id — shape-validated (`behavior-invalid`), each code field held to
+```text
+.crystal-node[data-crystal-id][data-crystal-key]
+└── .crystal-body                 ← behavior CSS `&` and the script's `el`
+    └── (.crystal-variant)        ← an instance's active variant only
+        ├── .crystal-paint …      ← fills, strokes, image, shadows (one layer each)
+        ├── .crystal-text         ← a text node's content
+        └── .crystal-children     ← child occurrences, then each enabled entry's
+            └── [data-crystal-behavior="<entry id>"]   behavior `html` wrapper
+```
+
+`.crystal-children` ignores the pointer (`pointer-events:none`), so anything
+clickable inside a behavior `html` wrapper needs `pointer-events:auto`.
+Opacity, radius, effects and blend live as rules keyed by occurrence key in
+`<style data-crystal-look>`, so a colour edit rewrites a rule rather than an
+element.
+
+**Colour variables.** Paint sits in layers ABOVE the body, so a `background` or
+`color` set on the body is hidden or never reaches the glyphs. Instead, two
+custom properties are read with the authored colour as the fallback:
+
+- `--crystal-fill` — the topmost visible solid fill of a box-painted node
+  (rect, frame, section, group, image) is `background:var(--crystal-fill,<colour>)`.
+  Vector shapes (ellipse, polygon, star, path, line) paint through SVG and do
+  not read it; gradient and image fills do not either.
+- `--crystal-text-color` — a text node's glyph colour (its fill, every run's
+  colour mark, and the default black) is `color:var(--crystal-text-color,<colour>)`.
+
+Every `.crystal-node` resets both to `initial`, so a value set on a node's
+`.crystal-body` (`&:hover{--crystal-fill:#222}`) recolours only that node's own
+paint and glyphs, never a descendant's; reach a child by its own body,
+`&:hover [data-crystal-id="<child>"]>.crystal-body{--crystal-text-color:#fff}`.
+The override replaces the colour, alpha included (`FILL_COLOR_VARIABLE` /
+`TEXT_COLOR_VARIABLE` in `format.ts`).
+
+**Behavior emission** (`emitBehavior.ts`). Entries are admitted once per
+OWNER node id — shape-validated (`behavior-invalid`), each code field held to
 `MAX_BEHAVIOR_CODE_BYTES` and the list to 32 (`behavior-limit-exceeded`), an
 entry id owned by another node dropped (`behavior-entry-duplicate`). Disabled
 entries ride the manifest with their flag and emit nothing. `css` becomes one
 `[data-crystal-id=…]>.crystal-body{…}` rule in `<style data-crystal-behavior>`
 only if a CSS-tokenizer pass proves it cannot close or escape that block
 (`behavior-css-rejected`); `html` is emitted as a `data-crystal-behavior`
-wrapper inside every occurrence's body only when it is a balanced fragment with
-no comment, raw-text or document-level tag and no svg/math breakout
-(`behavior-html-rejected`). The manifest (`#crystal-behavior`) lists every
-admitted entry, the page root keys and, parallel to them, the node id each page
-stands for.
+wrapper inside every occurrence's `.crystal-children`, after its child nodes,
+only when it is a balanced fragment with no comment, raw-text or document-level
+tag and no svg/math breakout (`behavior-html-rejected`). The manifest
+(`#crystal-behavior`) lists every admitted entry, the page root keys and,
+parallel to them, the node id each page stands for.
+
+**Inherited variant behavior.** An instance occurrence keeps its own id but
+draws its body from the active variant, so a variant ROOT's entries are
+inherited by every instance that carries no `behavior` of its own (one that
+does keeps its own entries instead). Those entries are admitted once, under the
+variant, whichever occurrence is seen first — the variant itself, exported
+alongside, included — and every inheriting occurrence carries
+`data-crystal-behavior-owner="<variant id>"` (`BEHAVIOR_OWNER_ATTRIBUTE`). The
+variant's rules then scope to
+`[data-crystal-id=V]>.crystal-body,[data-crystal-behavior-owner=V]>.crystal-body`,
+the runtime's body index lists each such body under the variant too, so the
+entry (whose manifest `nodeId` is the variant) runs and cleans up once per
+instance with that instance's body as `el`, and `crystal.el(V)` from inside an
+instance resolves to that instance's own root. Layers inside a variant need
+none of this: they keep their source id in every instance.
+
+**Keyframes.** A browser drops an `@keyframes` nested in a style rule, so each
+`@keyframes` (or vendor-prefixed `@-webkit-keyframes`) block at the TOP LEVEL of
+an entry's `css` is hoisted out of the scope rule to the top of the behavior
+sheet, renamed `crystal-<digest of owner and entry>-<name>`
+(`behaviorKeyframesName`, stable across exports), and every reference to it in
+that entry's `animation` / `animation-name` / `-webkit-animation(-name)`
+declarations is renamed to match. An entry sees only its own keyframes; a name
+reached through `var()` is not renamed. The whole `css` is refused
+(`behavior-css-rejected`) when a keyframes block cannot be hoisted safely: one
+nested in a rule, a condition or another keyframes block, a name that is not a
+plain identifier (a string, two names, a comment), a reserved name (`none`, a
+CSS-wide keyword or any `animation` shorthand keyword such as `ease`,
+`infinite` or `forwards`), or no block. The hoisted block passed the same
+tokenizer scope check, so it is balanced and cannot escape.
 
 An enabled entry's `params` become one more rule on the same body scope,
 emitted just before the entry's own CSS: `--<key>:<value>` per param (number +
