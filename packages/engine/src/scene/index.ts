@@ -5,6 +5,9 @@ export type {
 export type { RecentNodeChange } from './RecentChanges';
 export {
   SceneGraph,
+  readNativeTransformWriteToken,
+  matchesNativeTransformWriteToken,
+  type NativeTransformWriteToken,
   type NodeListener,
   type ChildrenListener,
   type StructureListener,

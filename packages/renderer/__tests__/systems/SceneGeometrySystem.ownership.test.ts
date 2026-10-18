@@ -1208,6 +1208,70 @@ describe('final fix wave contributors', () => {
     },
   );
 
+  it.each([true, false])(
+    'F4 Fixed hard minimum follows stroke publication ownership (owned=%s)',
+    (owned) => {
+      const f = fixture('fixed', false, undefined, (graph) => {
+        graph.removeNode('text');
+        const frame = createNode('frame', {
+          transform: { x: 0, y: 0, width: 32, height: 100 },
+          children: {
+            clipContent: false,
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              alignment: { horizontal: 'start', vertical: 'start' },
+              distribution: { mode: 'packed', gap: 0 },
+              padding: { top: 7, right: 13, bottom: 17, left: 19 },
+              strokesIncludedInLayout: true,
+            },
+          },
+        });
+        frame.id = 'frame';
+        graph.addNode(frame);
+        const child = createNode('rect', {
+          transform: { x: 19, y: 7, width: 1, height: 20 },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            bounds: { horizontal: { max: 1 }, vertical: {} },
+          },
+        });
+        child.id = 'child';
+        graph.addNode(child, frame.id);
+      });
+      try {
+        f.mutate(owned, () =>
+          f.graph.insertCollectionItem('frame', 'strokes', {
+            ...createDefaultStroke(),
+            position: 'inside',
+            weight: uniformValue(6),
+          }),
+        );
+        f.updates.length = 0;
+        for (let frame = 0; frame < 3; frame += 1) f.frame(['frame', 'child']);
+        expect(f.graph.getNode('frame')!.components.transform.width).toBe(
+          owned ? 44 : 32,
+        );
+        expect(
+          f.localScene.getEffectiveNode('frame')!.components.transform.width,
+        ).toBe(44);
+        expect(f.graph.getNode('child')!.components.transform).toMatchObject({
+          x: owned ? 25 : 19,
+          y: owned ? 13 : 7,
+        });
+        expect(
+          f.localScene.getEffectiveNode('child')!.components.transform,
+        ).toMatchObject({ x: 25, y: 13 });
+        expect(f.updates).toHaveLength(owned ? 1 : 0);
+        expect(f.localScene.isEmpty()).toBe(owned);
+      } finally {
+        f.system.destroy();
+        f.graph.destroy();
+        f.doc.destroy();
+      }
+    },
+  );
+
   it.each(['weight', 'add', 'remove'] as const)(
     'F3 owned stroke %s publishes inset geometry',
     (kind) => {

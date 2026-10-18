@@ -40,6 +40,7 @@ import {
   waitForNodeBounds,
   waitForNoSpacingKnob,
 } from '../../../harness/editor/autoLayoutCanvas.ts';
+import { showAdvancedTextOptions } from '../../../harness/editor/text.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
 import { observedValue, waitUntilValue } from '../../../harness/core/wait.ts';
 import {
@@ -1605,6 +1606,10 @@ describe('Auto Layout current-contract product conformance', () => {
     // the real command so each can own independent padding/stroke decoration.
     await selectPath(harness, ['AL Nested Outer', 'AL Nested Inner']);
     await (await harness.editor.property('Width')).setNumber(400);
+    // Measure one-line Fill allocation independently from wrapped row membership.
+    await (await harness.editor.property('Wrap')).waitForValue('true');
+    await (await harness.editor.property('Wrap')).click();
+    await (await harness.editor.property('Wrap')).waitForValue('false');
     await selectPath(harness, [
       'AL Nested Outer',
       'AL Nested Inner',
@@ -1631,6 +1636,12 @@ describe('Auto Layout current-contract product conformance', () => {
       'AL Fill Padded',
     ]);
     await setUniformPadding(harness, 20);
+    // Snapshot-preserving wrappers exclude strokes. Establish the included
+    // layout box measured by the Fill assertions below.
+    await (await harness.editor.property('Auto layout settings')).click();
+    await (await harness.editor.property('Included')).click();
+    await (await harness.editor.property('Included')).waitForValue('selected');
+    await (await harness.editor.property('Auto layout settings')).click();
     const paddedStrokes = harness.editor.appearance('stroke');
     await paddedStrokes.add();
     await (await paddedStrokes.item(1).control('width')).setNumber(5);
@@ -2918,7 +2929,7 @@ describe('Auto Layout current-contract product conformance', () => {
     });
 
     await selectPath(harness, ['AL Text Parent', 'AL Text Auto Height']);
-    await (await harness.editor.property('Show advanced text options')).click();
+    await showAdvancedTextOptions(harness);
     await scrollInspector(harness, 700);
     await (
       await harness.editor.property('Truncate text: Truncate with ellipsis')
@@ -2952,7 +2963,7 @@ describe('Auto Layout current-contract product conformance', () => {
 
     await selectPath(harness, ['AL Text Parent', 'AL Text Fixed']);
     const fixedBefore = await exactBounds(harness, 'AL Text Fixed');
-    await (await harness.editor.property('Show advanced text options')).click();
+    await showAdvancedTextOptions(harness);
     await scrollInspector(harness, 700);
     await (await harness.editor.property('Text resize')).waitForValue('fixed');
     await (
@@ -2979,7 +2990,7 @@ describe('Auto Layout current-contract product conformance', () => {
     // Reparent the measured text through Layers into a third nested Hug level.
     // All three layout owners settle from the same public ownership change.
     await selectPath(harness, ['AL Text Parent', 'AL Text Auto Height']);
-    await (await harness.editor.property('Show advanced text options')).click();
+    await showAdvancedTextOptions(harness);
     await scrollInspector(harness, 700);
     await (
       await harness.editor.property('Truncate text: No truncation')
@@ -3351,11 +3362,9 @@ describe('Auto Layout current-contract product conformance', () => {
     await (
       await harness.editor.property('Property 1 name')
     ).setValue('Show label');
-    await waitForUniqueByAccessibleName(
-      harness.target,
-      harness.automationProfile,
-      'Show label',
-    );
+    await (
+      await harness.editor.property('Show label name')
+    ).waitForValue('Show label');
     await selectPath(harness, [
       'AL Ordinary Parent',
       'AL Component Child',
@@ -3609,7 +3618,7 @@ describe('Auto Layout current-contract product conformance', () => {
     // sibling-position oracle instead of checking only the inspector value.
     await (await harness.editor.node(TOKENS_FIXTURE.text)).click();
     await harness.editor.waitForSelectedNames([TOKENS_FIXTURE.text]);
-    await (await harness.editor.property('Show advanced text options')).click();
+    await showAdvancedTextOptions(harness);
     await (
       await harness.editor.property('Text resize')
     ).chooseOption('Auto width');
@@ -4153,7 +4162,7 @@ describe('Auto Layout current-contract product conformance', () => {
     const b = await exactBounds(harness, 'AL H B');
     const c = await exactBounds(harness, 'AL H C');
 
-    // A padding knob follows the pointer: inward grows that side only.
+    // Positive local-axis movement grows that padding side only.
     await dragSpacingKnob(harness, frame, 'left padding', { x: 15, y: 0 });
     await evidence('AL-E2E-CANVAS-001', async () => {
       await (await horizontalPadding()).waitForValue('25, 10');
@@ -4165,12 +4174,18 @@ describe('Auto Layout current-contract product conformance', () => {
       await waitForNodeBounds(harness, 'AL H A', { x: a.x });
     });
 
-    await dragSpacingKnob(harness, frame, 'right padding', { x: -15, y: 0 });
+    await dragSpacingKnob(harness, frame, 'right padding', { x: 15, y: 0 });
     await evidence('AL-E2E-CANVAS-002', async () => {
       await (await horizontalPadding()).waitForValue('10, 25');
     });
     await harness.input.keyboard.press('Meta+z');
     await (await horizontalPadding()).waitForValue('10');
+
+    await dragSpacingKnob(harness, frame, 'bottom padding', { x: 0, y: 15 });
+    await (await verticalPadding()).waitForValue('10, 25');
+    await (await horizontalPadding()).waitForValue('10');
+    await harness.input.keyboard.press('Meta+z');
+    await (await verticalPadding()).waitForValue('10');
 
     await dragSpacingKnob(harness, frame, 'left padding', { x: 13, y: 0 }, [
       'Shift',

@@ -1573,6 +1573,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
   it('waits for session readiness and resolves fresh protocols on every reconnect', async () => {
     const doc = await openDoc();
     const sockets: FakeSocket[] = [];
+    const onRoomAccess = vi.fn();
+    const refreshAccess = vi.fn(async (): Promise<void> => {});
     let release!: (protocols: readonly [string, string]) => void;
     const protocols = vi.fn(
       () =>
@@ -1589,6 +1591,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
       webSocketProtocols: protocols,
+      onRoomAccess,
+      refreshAccess,
       webSocketFactory: factory,
       head: createWorkspaceHeadController(doc.id),
     });
@@ -1597,7 +1601,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const before = sockets.length;
       expect(protocols).toHaveBeenCalledTimes(before + 1);
       release(['crystal-workspace-v2', proof]);
-      await Promise.resolve();
+      await vi.waitFor(() => expect(factory).toHaveBeenCalledTimes(before + 1));
       expect(factory).toHaveBeenLastCalledWith(
         'wss://crystal.test/realtime/workspace',
         ['crystal-workspace-v2', proof],
@@ -1607,7 +1611,51 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       socket.message(accepted(doc));
       await pending;
     }
-    await client.dispose();
+    const pendingRetries: Promise<void>[] = [];
+    try {
+      onRoomAccess.mockClear();
+      let releaseOldAccess!: () => void;
+      refreshAccess.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseOldAccess = resolve;
+          }),
+      );
+      sockets[1]!.message({
+        kind: 'permissionChanged',
+        documentId: doc.id,
+        generation: 3,
+        access: 'editor',
+      });
+      expect(refreshAccess).toHaveBeenLastCalledWith({
+        kind: 'room-permission',
+        access: 'editor',
+      });
+      expect(releaseOldAccess).toBeTypeOf('function');
+      const superseded = client.retryConnection({ refreshAdmission: true });
+      pendingRetries.push(superseded);
+      release(['crystal-workspace-v2', 'superseded']);
+      await vi.waitFor(() => expect(sockets).toHaveLength(3));
+      const newest = client.retryConnection({ refreshAdmission: true });
+      pendingRetries.push(newest);
+      expect(protocols).toHaveBeenCalledTimes(4);
+      release(['crystal-workspace-v2', 'current']);
+      await vi.waitFor(() => expect(sockets).toHaveLength(4));
+      expect(refreshAccess).toHaveBeenCalledTimes(5);
+      releaseOldAccess();
+      await Promise.resolve();
+      // Neither a suspended permission refresh nor a superseded hello is a grant.
+      sockets[2]!.open();
+      sockets[2]!.message(accepted(doc));
+      expect(onRoomAccess).not.toHaveBeenCalled();
+      sockets[3]!.open();
+      sockets[3]!.message(accepted(doc, { access: 'viewer' }));
+      await Promise.all([superseded, newest]);
+      expect(onRoomAccess).toHaveBeenCalledExactlyOnceWith('viewer');
+    } finally {
+      await client.dispose();
+      await Promise.allSettled(pendingRetries);
+    }
   });
 
   it('does not open a socket if disposed while waiting for session readiness', async () => {

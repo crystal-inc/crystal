@@ -291,16 +291,9 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     if (!gesture) return;
     const local = mapAffinePoint(gesture.inverse, point);
     const handle = gesture.hit.handle;
-    // Right/bottom padding grows toward the local origin, so the knob follows the pointer.
-    const sign =
-      'side' in handle && (handle.side === 'right' || handle.side === 'bottom')
-        ? -1
-        : 1;
-    const delta =
-      sign *
-      (gesture.horizontal
-        ? local.x - gesture.start.x
-        : local.y - gesture.start.y);
+    const delta = gesture.horizontal
+      ? local.x - gesture.start.x
+      : local.y - gesture.start.y;
     // Shift alone lands on multiples of 10 (13 → 20 → 30); Alt+Shift picks
     // the sides and keeps 1px steps.
     const step = event.shiftKey && !event.altKey ? 10 : 1;

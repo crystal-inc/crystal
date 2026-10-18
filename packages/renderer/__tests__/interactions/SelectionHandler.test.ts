@@ -2473,18 +2473,18 @@ describe('SelectionHandler Auto Layout spacing', () => {
       t.handler.destroy();
     },
   );
-  // Inward (dx, dy) per side: the knob follows the pointer on every side.
+  // Positive local-axis movement increases padding on every side.
   it.each([
-    ['horizontal', 'right', 690, 500, -1, 0],
-    ['horizontal', 'bottom', 550, 590, 0, -1],
+    ['horizontal', 'right', 690, 500, 1, 0],
+    ['horizontal', 'bottom', 550, 590, 0, 1],
     ['horizontal', 'left', 410, 500, 1, 0],
     ['horizontal', 'top', 550, 410, 0, 1],
-    ['vertical', 'right', 690, 500, -1, 0],
-    ['vertical', 'bottom', 550, 590, 0, -1],
+    ['vertical', 'right', 690, 500, 1, 0],
+    ['vertical', 'bottom', 550, 590, 0, 1],
     ['vertical', 'left', 410, 500, 1, 0],
     ['vertical', 'top', 550, 410, 0, 1],
   ] as const)(
-    '%s layout increases %s padding when dragged inward and decreases it outward',
+    '%s layout increases %s padding along the positive local axis and decreases it in reverse',
     async (direction, side, x, y, dx, dy) => {
       const t = spacing(20, direction);
       const knob = () =>
@@ -2501,8 +2501,8 @@ describe('SelectionHandler Auto Layout spacing', () => {
       await send(t, 'pointermove', x + dx * 14, y + dy * 14);
       expect(padding(t)[side]).toBe(34);
       const after = knob();
-      expect(Math.sign(after.x - before.x)).toBe(dx);
-      expect(Math.sign(after.y - before.y)).toBe(dy);
+      expect(Math.sign(after.x - before.x)).toBe(side === 'right' ? -dx : dx);
+      expect(Math.sign(after.y - before.y)).toBe(side === 'bottom' ? -dy : dy);
       expect(
         t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
       ).toBe(20);
@@ -2867,7 +2867,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     expect(padding(t).left).toBe(34);
     await send(t, 'pointercancel', end.x, end.y);
     const rightStart = mapAffinePoint(matrix, { x: 290, y: 100 });
-    const rightEnd = mapAffinePoint(matrix, { x: 276, y: 100 });
+    const rightEnd = mapAffinePoint(matrix, { x: 304, y: 100 });
     await send(t, 'pointerdown', rightStart.x, rightStart.y);
     await send(t, 'pointermove', rightEnd.x, rightEnd.y);
     expect(padding(t).right).toBe(34);

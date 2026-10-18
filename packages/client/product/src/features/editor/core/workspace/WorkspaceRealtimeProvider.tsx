@@ -22,6 +22,7 @@ import {
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeClient,
   type WorkspaceRealtimeClientOptions,
+  type WorkspaceAccessRefreshReason,
 } from './workspaceRealtimeClient';
 import {
   createWorkspaceHeadController,
@@ -77,7 +78,9 @@ export interface WorkspaceRealtimeProviderProps {
   ) => Omit<WorkspaceRealtimeProviderProps, 'documentId' | 'children'>;
   /** Hosted acquisition must supply the current resource read. Local runtimes omit this callback. */
   readonly readAccess?: () => Promise<WorkspaceAccessReadResult>;
-  readonly subscribeAccessChanges?: (refresh: () => void) => () => void;
+  readonly subscribeAccessChanges?: (
+    refresh: (reason?: 'reconnect') => void,
+  ) => () => void;
   readonly documentId: string;
   readonly roomId?: string;
   readonly endpoint: string;
@@ -346,6 +349,7 @@ async function openResource(
   let detachHead: (() => void) | undefined;
   let detachSync = () => {};
   let client: WorkspaceRealtimeClient | undefined;
+  let clientStarted = false;
   let clientDisposal: Promise<void> | undefined;
   const stopClient = () =>
     (clientDisposal ??= client?.dispose() ?? Promise.resolve());
@@ -425,18 +429,29 @@ async function openResource(
           },
     });
   };
-  const refreshAccess = async (reason?: 'reconnect') => {
+  const pauseEditing = () =>
+    authority.update({
+      capabilities: { canView: true, canEdit: false },
+      authorizationVersion: authority.getSnapshot().authorizationVersion,
+    });
+  const refreshAccess = async (reason?: WorkspaceAccessRefreshReason) => {
     if (disposed || retired || !readAccess) return;
+    if (
+      legacyRealtime &&
+      typeof reason === 'object' &&
+      (reason.access === 'owner' || reason.access === 'editor')
+    ) {
+      // Cap1's sharing read only selects room authority. The current room grant
+      // is published by the client after its socket and generation fences.
+      // This no-read hint must not supersede an independent resource recheck.
+      return;
+    }
     const epoch = ++refreshEpoch;
     const keepOfflineEdit =
       reason === 'reconnect' &&
       generationReady &&
       authority.getSnapshot().status === 'edit';
-    if (!keepOfflineEdit)
-      authority.update({
-        capabilities: { canView: true, canEdit: false },
-        authorizationVersion: authority.getSnapshot().authorizationVersion,
-      });
+    if (!keepOfflineEdit) pauseEditing();
     try {
       const access = await readAccess();
       if (disposed || retired || epoch !== refreshEpoch) return;
@@ -514,6 +529,7 @@ async function openResource(
     const ownedClient = client;
     const connection = {
       retry: () => {
+        clientStarted = true;
         void ownedClient
           .retryConnection()
           .catch((error: unknown) => onError?.(error));
@@ -561,8 +577,17 @@ async function openResource(
         publishAccess();
       }
     });
-    detachChanges = subscribeAccessChanges?.(() => {
-      void refreshAccess().catch(onError ?? (() => {}));
+    detachChanges = subscribeAccessChanges?.((reason) => {
+      if (disposed || retired) return;
+      if (legacyRealtime && reason !== 'reconnect' && clientStarted) {
+        // A cap1 marker selects room authority; it cannot reauthorize an
+        // invalidated grant. Require a fresh authenticated room admission.
+        ++refreshEpoch;
+        pauseEditing();
+        void ownedClient
+          .retryConnection({ refreshAdmission: true })
+          .catch(onError ?? (() => {}));
+      } else void refreshAccess(reason).catch(onError ?? (() => {}));
     });
     observeAuthority();
     exposeHydrated();
@@ -570,6 +595,7 @@ async function openResource(
     const connect = () => {
       if (disposed || retired || connecting) return;
       connecting = true;
+      clientStarted = true;
       void ownedClient.start().catch((error: unknown) => {
         connecting = false;
         if (!disposed) onError?.(error);

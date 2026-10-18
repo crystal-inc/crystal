@@ -299,7 +299,7 @@ type DragCanvas = AssertTrue<
 >;
 
 type NodeKeys = AssertTrue<
-  Exact<keyof EditorNode, 'bounds' | keyof PointerTargetActions>
+  Exact<keyof EditorNode, 'bounds' | 'localSize' | keyof PointerTargetActions>
 >;
 type HandleKeys = AssertTrue<
   Exact<keyof EditorHandle, 'bounds' | keyof PointerTargetActions>

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { SceneGraph } from '../../src/scene/SceneGraph';
+import {
+  SceneGraph,
+  readNativeTransformWriteToken,
+  matchesNativeTransformWriteToken,
+} from '../../src/scene/SceneGraph';
 import { createTestNode } from '@repo/engine/testing';
 
 describe('SceneGraph causal batches', () => {
@@ -195,4 +199,170 @@ describe('SceneGraph causal batches', () => {
     graph.updateComponent(node.id, 'transform', { width: 456 });
     expect(ordinary).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('native transform write identity', () => {
+  it('changes only for the actual field write, including same-value ABA and writes before transaction publication', () => {
+    const doc = new Y.Doc();
+    const graph = new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), {});
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    const first = readNativeTransformWriteToken(graph, node.id, 'width');
+    expect(typeof first).toBe('string');
+    graph.updateComponent(node.id, 'transform', { height: 75 });
+    expect(readNativeTransformWriteToken(graph, node.id, 'width')).toBe(first);
+    doc.transact(() => {
+      graph.updateComponent(node.id, 'transform', { width: 200 });
+      graph.updateComponent(node.id, 'transform', {
+        width: node.components.transform.width,
+      });
+      expect(readNativeTransformWriteToken(graph, node.id, 'width')).not.toBe(
+        first,
+      );
+      expect(
+        readNativeTransformWriteToken(graph, node.id, 'width'),
+      ).toBeDefined();
+    });
+    graph.removeNode(node.id);
+    expect(
+      readNativeTransformWriteToken(graph, node.id, 'width'),
+    ).toBeUndefined();
+    graph.destroy();
+    doc.destroy();
+  });
+  it('declines foreign or replaced capabilities and releases certification with the graph owner', () => {
+    const doc = new Y.Doc();
+    const graph = new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), {});
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    expect(
+      readNativeTransformWriteToken(new Proxy(graph, {}), node.id, 'width'),
+    ).toBeUndefined();
+    const nativePrototype = Object.getPrototypeOf(graph);
+    Object.setPrototypeOf(graph, Object.create(nativePrototype));
+    try {
+      expect(
+        readNativeTransformWriteToken(graph, node.id, 'width'),
+      ).toBeUndefined();
+    } finally {
+      Object.setPrototypeOf(graph, nativePrototype);
+    }
+    const writer = vi.spyOn(graph, 'updateComponent');
+    expect(
+      readNativeTransformWriteToken(graph, node.id, 'width'),
+    ).toBeUndefined();
+    writer.mockRestore();
+    const batch = vi.spyOn(graph, 'batchUpdate');
+    expect(
+      readNativeTransformWriteToken(graph, node.id, 'width'),
+    ).toBeUndefined();
+    batch.mockRestore();
+    const capability = vi
+      .spyOn(SceneGraph, 'readNativeTransformWriteToken')
+      .mockImplementation(() => {
+        throw new Error('replaced capability must not run');
+      });
+    expect(
+      readNativeTransformWriteToken(graph, node.id, 'width'),
+    ).toBeUndefined();
+    capability.mockRestore();
+    expect(
+      readNativeTransformWriteToken(graph, node.id, 'width'),
+    ).toBeDefined();
+    graph.destroy();
+    expect(
+      readNativeTransformWriteToken(graph, node.id, 'width'),
+    ).toBeUndefined();
+    doc.destroy();
+  });
+});
+
+it('recognizes only the same canonical field restored by native Undo lineage', () => {
+  const doc = new Y.Doc();
+  const origin = {};
+  const graph = new SceneGraph(
+    doc,
+    doc.getMap<Y.Map<unknown>>('nodes'),
+    origin,
+  );
+  const node = createTestNode('rect');
+  const other = createTestNode('rect');
+  graph.addNode(node);
+  graph.addNode(other);
+  const history = new Y.UndoManager(doc.getMap('nodes'), {
+    trackedOrigins: new Set([origin]),
+  });
+  const token = readNativeTransformWriteToken(graph, node.id, 'width');
+  if (token === undefined) throw new Error('native field requires a token');
+  expect(matchesNativeTransformWriteToken(graph, node.id, 'width', token)).toBe(
+    true,
+  );
+  graph.updateComponent(node.id, 'transform', { width: 200 });
+  expect(matchesNativeTransformWriteToken(graph, node.id, 'width', token)).toBe(
+    false,
+  );
+  history.undo();
+  expect(readNativeTransformWriteToken(graph, node.id, 'width')).not.toBe(
+    token,
+  );
+  expect(matchesNativeTransformWriteToken(graph, node.id, 'width', token)).toBe(
+    true,
+  );
+  expect(
+    matchesNativeTransformWriteToken(graph, node.id, 'height', token),
+  ).toBe(false);
+  expect(
+    matchesNativeTransformWriteToken(graph, other.id, 'width', token),
+  ).toBe(false);
+  expect(
+    matchesNativeTransformWriteToken(
+      new Proxy(graph, {}),
+      node.id,
+      'width',
+      token,
+    ),
+  ).toBe(false);
+  for (const invalid of [
+    undefined,
+    null,
+    {},
+    '',
+    'x:y',
+    '-1:0',
+    '0:9007199254740992',
+    '999999999:0',
+    '0:0',
+  ])
+    expect(
+      Reflect.apply(matchesNativeTransformWriteToken, undefined, [
+        graph,
+        node.id,
+        'width',
+        invalid,
+      ]),
+    ).toBe(false);
+  doc.transact(() => {
+    graph.updateComponent(node.id, 'transform', { width: 300 });
+    graph.updateComponent(node.id, 'transform', {
+      width: node.components.transform.width,
+    });
+  }, 'independent');
+  expect(matchesNativeTransformWriteToken(graph, node.id, 'width', token)).toBe(
+    false,
+  );
+  const capability = vi
+    .spyOn(SceneGraph, 'matchesNativeTransformWriteToken')
+    .mockImplementation(() => {
+      throw new Error('replaced capability must not run');
+    });
+  expect(matchesNativeTransformWriteToken(graph, node.id, 'width', token)).toBe(
+    false,
+  );
+  capability.mockRestore();
+  history.destroy();
+  graph.destroy();
+  expect(matchesNativeTransformWriteToken(graph, node.id, 'width', token)).toBe(
+    false,
+  );
+  doc.destroy();
 });

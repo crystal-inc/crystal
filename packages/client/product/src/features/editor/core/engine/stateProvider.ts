@@ -1,3 +1,4 @@
+import { readCanvasSelectionToken } from './canvasStyles';
 import {
   isWorkspaceEditable,
   getWorkspaceEditAuthority,
@@ -325,10 +326,7 @@ export function createStateProvider(
       const dotColorRaw =
         style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
-      const selectionRaw = style.getPropertyValue('--selection').trim();
-      if (!selectionRaw) {
-        throw new Error('Missing required --selection canvas color token');
-      }
+      const selectionRaw = readCanvasSelectionToken(style);
       const canvasColor = resolveWorkSurfaceColor(canvasBg.color, theme);
       const background = cssToRgb24(canvasColor);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA

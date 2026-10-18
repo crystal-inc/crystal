@@ -20,6 +20,7 @@ import {
   type DialogHarness,
 } from '../../../harness/editor/dialog.ts';
 import { selectOptionByValue } from '../../../harness/editor/properties.ts';
+import { observeAppearanceProperty } from '../../../harness/editor/appearanceCollections.ts';
 import {
   openTokensManagement,
   closeTokensManagement,
@@ -2216,7 +2217,11 @@ export async function readTokenBinding(
   harness: Harness,
   field: string,
 ): Promise<string> {
-  return (await harness.editor.property(tokenBindingControl(field))).value();
+  return observeAppearanceProperty(
+    harness,
+    tokenBindingControl(field),
+    (control) => control.value(),
+  );
 }
 
 /**
@@ -2250,9 +2255,11 @@ export async function waitForTokenBinding(
   field: string,
   expected: string,
 ): Promise<void> {
-  await (
-    await harness.editor.property(tokenBindingControl(field))
-  ).waitForValue(expected);
+  await observeAppearanceProperty(
+    harness,
+    tokenBindingControl(field),
+    (control) => control.waitForValue(expected),
+  );
 }
 
 /** The visible value of one named property control. */
@@ -2261,7 +2268,7 @@ export async function readPropertyValue(
   name: string,
 ): Promise<string> {
   requireText(name, 'property name');
-  return (await harness.editor.property(name)).value();
+  return observeAppearanceProperty(harness, name, (control) => control.value());
 }
 
 /** Wait until a named property control shows `expected`. */
@@ -2271,7 +2278,9 @@ export async function waitForPropertyValue(
   expected: string,
 ): Promise<void> {
   requireText(name, 'property name');
-  await (await harness.editor.property(name)).waitForValue(expected);
+  await observeAppearanceProperty(harness, name, (control) =>
+    control.waitForValue(expected),
+  );
 }
 
 // ── Binding from the inspector ──────────────────────────────────────────────

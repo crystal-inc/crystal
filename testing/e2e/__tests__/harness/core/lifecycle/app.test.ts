@@ -32,7 +32,7 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
 } from '../../../../services/nativeRuntime/pointerProtocol.ts';
-import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from '../input/_fakeInput.ts';
+import { isPointerAimQuestion, unobstructedAim } from '../input/_fakeInput.ts';
 
 interface FakeElement {
   readonly name: string;
@@ -43,6 +43,10 @@ interface FakeElement {
   getAttribute?(name: string): Promise<string | null>;
   getProperty?(name: string): Promise<unknown>;
   isSelected?(): Promise<boolean>;
+  isEnabled(): Promise<boolean>;
+  matches(selector: string): boolean;
+  closest(selector: string): null;
+  click(): void;
   $$(selector: string): Promise<readonly FakeElement[]>;
 }
 
@@ -102,10 +106,23 @@ function installScenarioBrowser(
     return {
       name,
       elementId: name,
+      async isEnabled() {
+        return true;
+      },
+      matches() {
+        return false;
+      },
+      closest() {
+        return null;
+      },
+      click() {
+        performClickAt(x + 50);
+      },
       async scrollIntoView() {},
       async waitForStable() {},
       async execute(_script: unknown, question?: unknown) {
-        if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
+        if (isPointerAimQuestion(question))
+          return unobstructedAim(rects.get(name)!);
         return JSON.stringify(rects.get(name));
       },
       async $$() {
@@ -121,6 +138,19 @@ function installScenarioBrowser(
     };
   };
 
+  const storageButton = element('storage', 1100);
+  const storageStatus = element('storage-status', 1200);
+  Object.assign(storageStatus, {
+    async getAttribute(name: string) {
+      return name === 'value'
+        ? JSON.stringify({
+            state: 'ready',
+            indexedDbDatabases: 3,
+            cacheStorageEntries: 0,
+          })
+        : null;
+    },
+  });
   const workspaceButton = element('workspace', 0);
   const diagnostic = element('diagnostic', 300);
   const resetStatus = element('reset-status', 600);
@@ -190,6 +220,10 @@ function installScenarioBrowser(
       : 'Canvas renderer: Metal';
 
   function matches(name: string): readonly FakeElement[] {
+    if (name === 'Clear E2E application storage' && screen === 'picker')
+      return [storageButton];
+    if (name === 'E2E application storage reset status' && screen === 'picker')
+      return [storageStatus];
     if (name === 'Open E2E workspace' && screen === 'picker')
       return [workspaceButton];
     if (screen !== 'editor') return [];
@@ -227,6 +261,8 @@ function installScenarioBrowser(
   }
 
   const names = [
+    'Clear E2E application storage',
+    'E2E application storage reset status',
     'Open E2E workspace',
     'Canvas renderer: WASM',
     'Canvas renderer: Metal',
@@ -263,7 +299,9 @@ function installScenarioBrowser(
 
   function performClickAt(x: number): void {
     const control = controlAt(x);
-    if (control === 'workspace') {
+    if (control === 'storage') {
+      clicked.push('storage');
+    } else if (control === 'workspace') {
       clicked.push('workspace');
       screen = 'editor';
     } else if (control === 'reset-control') {
@@ -304,7 +342,22 @@ function installScenarioBrowser(
       isBidi: target.host === 'web',
       async url(value: string) {
         urls.push(value);
+        if (value === '/') screen = 'picker';
       },
+      async getUrl() {
+        return 'http://localhost:5173/';
+      },
+      async getWindowHandle() {
+        return 'window-1';
+      },
+      async newWindow() {
+        screen = 'picker';
+        resetState = 'idle';
+        resetGeneration = 0;
+        accessibilityEnabled = false;
+      },
+      async switchToWindow() {},
+      async closeWindow() {},
       async reloadSession() {
         relaunches.push('reloadSession');
         screen = options.recoveredScreen ?? 'picker';
@@ -451,6 +504,13 @@ function installScenarioBrowser(
           if (typeof firstArgument === 'string') {
             assert.equal(firstArgument, 'E2E reset status');
             return await resetStatus.getAttribute?.('value');
+          }
+          if (
+            commandArguments.length === 1 &&
+            isRecord(firstArgument) &&
+            typeof firstArgument.matches === 'function'
+          ) {
+            return Reflect.apply(script, undefined, [firstArgument]);
           }
           assert.equal(isRecord(firstArgument), true);
           if (
@@ -749,3 +809,33 @@ test('harness construction rejects an execution profile for another target', () 
 
   configureExecution(testExecution(WEB_TARGET));
 });
+
+for (const [target, profile] of [
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+  [MACOS_TARGET, MACOS_EMBEDDED_PROFILE],
+  [MACOS_TARGET, MACOS_MAC2_PROFILE],
+] as const) {
+  test(`cold session reset on ${profile.id} prepares the empty scenario only after reopening the editor`, async () => {
+    const recording = installScenarioBrowser(target, profile);
+    const app = createApp(target, profile, createInput(target, profile));
+    await app.prepareScenario('text-properties');
+    await app.session.reset();
+    assert.deepEqual(recording.clicked, [
+      'workspace',
+      'reset',
+      'storage',
+      'workspace',
+      'reset',
+    ]);
+    assert.ok(
+      recording.selectors.includes(
+        selectorForAccessibleName(
+          target,
+          profile,
+          'Prepare E2E scenario: empty',
+        ),
+      ),
+    );
+    assert.equal(recording.clicked.at(-1), 'reset');
+  });
+}

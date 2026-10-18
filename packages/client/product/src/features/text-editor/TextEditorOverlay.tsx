@@ -12,12 +12,8 @@ import {
 import type { SceneGraph } from '@repo/engine/scene';
 import { useMountEffect } from '@repo/shared/react';
 import { getWorldTransform } from '@repo/engine/geometry';
-import {
-  DEFAULT_TEXT_PRESET,
-  type TextCreationProperties,
-} from '@repo/engine/nodes';
+import { DEFAULT_TEXT_PRESET } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { TextEditingEntrySelection } from '@repo/renderer';
 
 // ---------------------------------------------------------------------------
 // Utility
@@ -86,17 +82,6 @@ function computeNodeScreenRect(
 
 function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  // Keep the one-shot handoff stable across React Strict Mode's
-  // setup → cleanup → setup effect replay. The first setup consumes the
-  // node-keyed snapshot from the store; the ref lets the replay mount the
-  // replacement EditorView with the exact same creation-time values.
-  const initialTextCreationPropertiesRef = useRef<
-    TextCreationProperties | undefined
-  >(undefined);
-  const entrySelectionRef = useRef<TextEditingEntrySelection | undefined>(
-    undefined,
-  );
-
   // Subscribe to this node — drives re-renders (and rect recomputation below)
   // on any transform change. Also used by the mount effect below in place of
   // an imperative `requireGraph()` lookup: `requireGraph` THROWS when no
@@ -105,7 +90,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // returns `undefined` in that window and we bail cleanly.
   const node = useCanvasTextNode(nodeId);
   const { hasSession, viewport, origin, actions } = useCanvasTextEditorState();
-  const { mount, unmount } = actions;
+  const { mount } = actions;
   // Mount the PM EditorView once per mount, after the host div is in the DOM.
   // This component is KEYED by `nodeId` at the call site and its parent only
   // renders it once the text component exists — so a new nodeId (or the
@@ -122,16 +107,14 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     const textComponent = node?.components.text;
     if (!textComponent) return;
     const fragment = textComponent.doc;
+    const editingSession = actions.getTextEditingSession(nodeId, fragment);
+    if (!editingSession) return;
 
     const preset = DEFAULT_TEXT_PRESET;
     const autoResize = textComponent.autoResize;
     const initialTextCreationProperties =
-      initialTextCreationPropertiesRef.current ??
       actions.consumeTextCreationProperties(nodeId);
-    initialTextCreationPropertiesRef.current = initialTextCreationProperties;
-    const entrySelection =
-      entrySelectionRef.current ?? actions.consumeTextEntrySelection(nodeId);
-    entrySelectionRef.current = entrySelection;
+    const entrySelection = actions.consumeTextEntrySelection(nodeId);
 
     const onExit = () => {
       actions.exitEditing();
@@ -146,12 +129,13 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     // the first keystroke replaces existing content.
     const entrySource = actions.getEntrySource();
 
-    mount({
+    return mount({
       nodeId,
       presence: actions.presence,
       ...(canvasContext ? { canvasContext } : {}),
       hostElement: host,
       fragment,
+      editingSession,
       preset,
       initialTextCreationProperties,
       entrySelection,
@@ -160,10 +144,6 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       ...history,
       entrySource,
     });
-
-    return () => {
-      unmount();
-    };
   });
 
   // Direct computation — no useState/useEffect needed. The component already
