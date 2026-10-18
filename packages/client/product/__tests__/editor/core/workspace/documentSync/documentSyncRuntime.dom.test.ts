@@ -391,3 +391,67 @@ it('fails the waiting update with its rejection and reports the document out of 
     failure: 'update-rejected',
   });
 });
+
+it('tells the editor waiting on a refused queue instead of leaving it waiting, until the queue recovers', async () => {
+  const f = await fixture();
+  const retireCoveredUpdates = vi.fn(async () => 1);
+  Object.assign(f.coordinator, { retireCoveredUpdates });
+  // The refused operation keeps the queue non-empty.
+  f.coordinator.hasPendingUpdate.mockResolvedValue(true);
+  const before = f.runtime.waitForPendingUpdates(
+    f.doc.id,
+    new AbortController().signal,
+    f.doc,
+  );
+  void before.catch(() => undefined);
+  const rejection = new DocumentUpdateRejectedError(
+    'server',
+    'UPDATE_REJECTED',
+  );
+  const refused: OutboxRecord = {
+    kind: 'update',
+    origin: {
+      endpoint: 'https://server/',
+      sessionId: 'session',
+      linkId: 'current',
+    },
+    accountId: 'account',
+    workspaceId: f.doc.id,
+    operationId: 'refused-op',
+    generation: 1,
+    updateId: 'refused',
+    bytes: new Uint8Array([1]),
+    sha256: 'b'.repeat(64),
+    byteLength: 1,
+    uploadUrl: null,
+    uploadId: null,
+    state: 'committing',
+  };
+  f.block(refused, rejection);
+  await expect(before).rejects.toBe(rejection);
+  // An editor that starts waiting after the refusal is told too.
+  await expect(
+    f.runtime.waitForPendingUpdates(
+      f.doc.id,
+      new AbortController().signal,
+      f.doc,
+    ),
+  ).rejects.toBe(rejection);
+
+  await f.runtime.retireCoveredUpdates!(f.doc, {
+    stateVector: new Uint8Array([0]),
+    deletions: new Uint8Array([0, 0]),
+  });
+  expect(retireCoveredUpdates).toHaveBeenCalledWith(
+    expect.objectContaining({ accountId: 'account', workspaceId: f.doc.id }),
+  );
+  expect(f.runtime.getStatus!(f.doc.id).failure).toBeUndefined();
+  f.coordinator.hasPendingUpdate.mockResolvedValue(false);
+  await expect(
+    f.runtime.waitForPendingUpdates(
+      f.doc.id,
+      new AbortController().signal,
+      f.doc,
+    ),
+  ).resolves.toBeUndefined();
+});

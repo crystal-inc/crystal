@@ -18,6 +18,7 @@ import {
   type UpdateInput,
 } from './outbox';
 import type { TusTransport } from './tusTransport';
+import { createUpdateCoverage, type CatchUpBasis } from './updateCoverage';
 
 const seededReceipt = z.object({
   status: z.undefined().optional(),
@@ -80,6 +81,16 @@ export class DocumentSyncCoordinator {
       frozen: Promise<OutboxRecord>;
     }
   >();
+  /** Frozen catch-ups by operation id, with the state each one brings the server to. */
+  private readonly catchUps = new Map<string, CatchUpBasis>();
+  /**
+   * Workspaces whose queued updates wait for a catch-up to land: they depend
+   * on history the server lacks, so committing them first is refused again.
+   */
+  private readonly recovering = new Set<string>();
+  private workspaceKey(accountId: string, workspaceId: string): string {
+    return JSON.stringify([accountId, workspaceId]);
+  }
   private updateKey(input: UpdateInput): string {
     return JSON.stringify([
       input.accountId,
@@ -107,9 +118,16 @@ export class DocumentSyncCoordinator {
                 documentSyncSourceKey(accountId, workspaceId, origin)))),
     );
   }
-  freezeRealtimeUpdate(input: UpdateInput): Promise<void> {
+  freezeRealtimeUpdate(
+    input: UpdateInput,
+    catchUp?: CatchUpBasis,
+  ): Promise<void> {
     // Capture bytes/origin and reserve the WS owner before the first await. IDB also freezes synchronously.
     const key = this.updateKey(input);
+    if (catchUp)
+      this.recovering.add(
+        this.workspaceKey(input.accountId, input.workspaceId),
+      );
     const frozen = this.dependencies.outbox.freezeUpdate(input);
     const value = {
       workspaceId: input.workspaceId,
@@ -123,6 +141,7 @@ export class DocumentSyncCoordinator {
     return frozen.then(
       (record) => {
         value.operationId = record.operationId;
+        if (catchUp) this.catchUps.set(record.operationId, catchUp);
         if (
           record.origin?.endpoint !== input.origin?.endpoint ||
           record.origin?.sessionId !== input.origin?.sessionId ||
@@ -137,6 +156,11 @@ export class DocumentSyncCoordinator {
       },
       (error) => {
         if (this.realtime.get(key) === value) this.realtime.delete(key);
+        // A catch-up that never froze holds nothing back.
+        if (catchUp)
+          this.recovering.delete(
+            this.workspaceKey(input.accountId, input.workspaceId),
+          );
         throw error;
       },
     );
@@ -148,11 +172,14 @@ export class DocumentSyncCoordinator {
     value.released = true;
     this.realtime.delete(key);
   }
-  /** The caller has proved this exact receipt against the canonical hash chain/op-log. */
+  /**
+   * The caller has proved this exact receipt against the canonical hash chain/op-log.
+   * Resolves `true` when the receipt landed a catch-up and retired what it covers.
+   */
   async acknowledgeRealtimeUpdate(
     input: UpdateInput,
     receipt: Extract<DocumentSyncReceipt, { updateId: string }>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const parsed = updateReceipt.parse(receipt);
     if (
       parsed.generation !== input.generation ||
@@ -160,10 +187,10 @@ export class DocumentSyncCoordinator {
     )
       throw new Error('The realtime receipt does not match the frozen update.');
     const value = this.realtime.get(this.updateKey(input));
-    if (!value) return; // Staged recovery may already have consumed this exact identity.
+    if (!value) return false; // Staged recovery may already have consumed this exact identity.
     const record = await value.frozen;
     if (value.released || this.realtime.get(this.updateKey(input)) !== value)
-      return;
+      return false;
     if (this.dependencies.getAccountId() !== input.accountId)
       throw new Error('The upload account changed.');
     if (
@@ -173,7 +200,103 @@ export class DocumentSyncCoordinator {
       throw new Error('The realtime receipt bytes do not match.');
     await this.dependencies.outbox.remove(record.operationId);
     this.releaseRealtimeUpdate(input);
+    const recovered = await this.settleCatchUp(record);
     this.dependencies.onReceipt?.(record, parsed);
+    return recovered;
+  }
+
+  /**
+   * A record the server just accepted: when it was a catch-up, the server now
+   * holds everything its basis proves, so the queued updates it covers retire.
+   */
+  private async settleCatchUp(record: OutboxRecord): Promise<boolean> {
+    const catchUp = this.catchUps.get(record.operationId);
+    if (!catchUp) return false;
+    this.catchUps.delete(record.operationId);
+    await this.retireCovered(
+      record.accountId,
+      record.workspaceId,
+      catchUp.stateVector,
+      record.bytes,
+    );
+    return true;
+  }
+
+  /**
+   * Removes every queued update of the workspace that the server is proved to
+   * hold already: a document at `stateVector` with the deletions `deletions`
+   * carries contains everything it would write. Retirement is by content
+   * proof, never by sequence; an update not covered stays queued. Updates a
+   * live realtime client still owns are left to that client.
+   */
+  private async retireCovered(
+    accountId: string,
+    workspaceId: string,
+    stateVector: Uint8Array,
+    deletions: Uint8Array,
+  ): Promise<number> {
+    const { outbox } = this.dependencies;
+    // Owned freezes still resolving their operation id must be known first.
+    await Promise.allSettled(
+      [...this.realtime.values()]
+        .filter(
+          (value) =>
+            value.accountId === accountId && value.workspaceId === workspaceId,
+        )
+        .map((value) => value.frozen),
+    );
+    const owned = new Set(
+      [...this.realtime.values()]
+        .filter((value) => !value.released && value.operationId)
+        .map((value) => value.operationId),
+    );
+    const covers = createUpdateCoverage(stateVector, deletions);
+    let retired = 0;
+    for (const entry of await outbox.listEntries(accountId)) {
+      if (
+        entry.workspaceId !== workspaceId ||
+        entry.kind !== 'update' ||
+        owned.has(entry.operationId)
+      )
+        continue;
+      let record: OutboxRecord | null;
+      try {
+        record = await outbox.get(entry.operationId);
+      } catch (error) {
+        if (isLocalBlobReadFailure(error)) continue;
+        throw error;
+      }
+      if (!record || !covers(record.bytes)) continue;
+      await outbox.remove(record.operationId);
+      this.catchUps.delete(record.operationId);
+      retired += 1;
+    }
+    this.recovering.delete(this.workspaceKey(accountId, workspaceId));
+    return retired;
+  }
+
+  /**
+   * Retires the queued updates a document state the server already holds
+   * covers — a catch-up that turned out to carry nothing the server lacked.
+   * The caller resumes draining afterwards.
+   */
+  async retireCoveredUpdates(input: {
+    accountId: string;
+    workspaceId: string;
+    stateVector: Uint8Array;
+    deletions: Uint8Array;
+  }): Promise<number> {
+    if (this.dependencies.getAccountId() !== input.accountId)
+      throw new Error('The upload account changed.');
+    // Hold the workspace, then let any pass already committing it finish.
+    this.recovering.add(this.workspaceKey(input.accountId, input.workspaceId));
+    await this.stop();
+    return this.retireCovered(
+      input.accountId,
+      input.workspaceId,
+      input.stateVector,
+      input.deletions,
+    );
   }
 
   constructor(dependencies: Dependencies) {
@@ -230,8 +353,20 @@ export class DocumentSyncCoordinator {
     return this.dependencies.outbox.hasUpdate(accountId, workspaceId);
   }
 
-  async enqueueUpdate(input: UpdateInput): Promise<void> {
-    await this.dependencies.outbox.freezeUpdate(input);
+  async enqueueUpdate(
+    input: UpdateInput,
+    catchUp?: CatchUpBasis,
+  ): Promise<void> {
+    const workspace = this.workspaceKey(input.accountId, input.workspaceId);
+    if (catchUp) this.recovering.add(workspace);
+    let record: OutboxRecord;
+    try {
+      record = await this.dependencies.outbox.freezeUpdate(input);
+    } catch (error) {
+      if (catchUp) this.recovering.delete(workspace);
+      throw error;
+    }
+    if (catchUp) this.catchUps.set(record.operationId, catchUp);
     this.releaseRealtimeUpdate(input);
   }
 
@@ -257,6 +392,8 @@ export class DocumentSyncCoordinator {
         this.realtime.delete(key);
       }
     }
+    // A retained catch-up still drains first and retires what it covers.
+    this.recovering.delete(this.workspaceKey(accountId, workspaceId));
     await this.resume(accountId);
   }
 
@@ -335,9 +472,12 @@ export class DocumentSyncCoordinator {
         legacyUpdates.add(entry.workspaceId);
       }
       // Establish document identity before committing any of its updates.
+      // A catch-up carries the history later updates build on, so it goes first.
       records.sort(
         (a, b) =>
           Number(a.kind !== 'seed') - Number(b.kind !== 'seed') ||
+          Number(!this.catchUps.has(a.operationId)) -
+            Number(!this.catchUps.has(b.operationId)) ||
           a.sequence - b.sequence,
       );
       const heldDocuments = new Set<string>();
@@ -345,6 +485,14 @@ export class DocumentSyncCoordinator {
         if (
           blockedDocuments.has(lane(candidate)) ||
           heldDocuments.has(lane(candidate))
+        )
+          return false;
+        if (
+          candidate.kind === 'update' &&
+          !this.catchUps.has(candidate.operationId) &&
+          this.recovering.has(
+            this.workspaceKey(accountId, candidate.workspaceId),
+          )
         )
           return false;
         if (
@@ -473,6 +621,7 @@ export class DocumentSyncCoordinator {
             );
         }
         await outbox.remove(record.operationId);
+        if (record.kind === 'update') await this.settleCatchUp(record);
         this.dependencies.onReceipt?.(record, receipt);
       } catch (error) {
         assertAccount();
