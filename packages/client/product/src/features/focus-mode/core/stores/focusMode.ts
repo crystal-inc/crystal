@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { WorkspaceDoc } from '@repo/workspace';
 import {
   getCurrentDoc,
   subscribeCurrentDoc,
@@ -55,9 +56,23 @@ export const useFocusModeStore = create<FocusModeState & FocusModeActions>()(
   }),
 );
 
-// Focus belongs to one document: publishing another one (or none) ends it. The
-// FocusTwin owner ends it for a removed page or a deleted focused frame.
-subscribeCurrentDoc(() => {
-  if (useFocusModeStore.getState().frameId !== null)
-    useFocusModeStore.getState().exit();
-});
+
+/**
+ * Ties Focus mode to the document an editor mounted. While installed, a
+ * different document becoming current (or none) ends Focus; uninstalling — the
+ * editor for `doc` going away — ends it too. Returns the uninstall function.
+ * Page removal and deletion of the focused frame are the FocusTwin owner's.
+ */
+export function installFocusModeDocumentScope(doc: WorkspaceDoc): () => void {
+  const exitIfFocused = (): void => {
+    if (useFocusModeStore.getState().frameId !== null)
+      useFocusModeStore.getState().exit();
+  };
+  const stop = subscribeCurrentDoc(() => {
+    if (getCurrentDoc() !== doc) exitIfFocused();
+  });
+  return () => {
+    stop();
+    exitIfFocused();
+  };
+}

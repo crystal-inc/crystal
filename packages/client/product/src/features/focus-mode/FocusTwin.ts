@@ -148,8 +148,19 @@ export class FocusTwin {
   private dirty = false;
   private forceRelevant = false;
   private cancelScheduled: (() => void) | null = null;
-  private subtree = new Set<string>();
-  private referencedPages: ReadonlySet<string> = new Set();
+  /**
+   * Every node whose change can alter what the twin shows on the focused page:
+   * the frame's subtree plus the subtrees of component sets on the same page
+   * that the frame renders. `watchedRoots` are their roots.
+   */
+  private watched = new Set<string>();
+  private watchedRoots = new Set<string>();
+  /** Same-page sets the frame renders, from the last reference walk. */
+  private localSetIds: ReadonlySet<string> = new Set();
+  /** Other pages the frame renders sets from, as subscribed (existing pages only). */
+  private subscribedPages: ReadonlySet<string> = new Set();
+  /** After a second patch failure the session stops patching until restarted. */
+  private patchingStopped = false;
   private mainReader: { read(): ReadonlyMap<string, unknown>; dispose(): void } | null = null;
   private pageReaders: { read(): ReadonlyMap<string, unknown>; dispose(): void }[] = [];
   private pageUnsubs: (() => void)[] = [];
@@ -183,7 +194,9 @@ export class FocusTwin {
     this.running = true;
     this.ready = false;
     this.patchFailures = 0;
+    this.patchingStopped = false;
     this.serializationFailed = false;
+    this.localSetIds = new Set();
     this.last = null;
     this.delivered = null;
     this.lastHtml = '';
@@ -208,6 +221,7 @@ export class FocusTwin {
     );
     this.bindLocalScene();
     this.rebuildReferencedPages();
+    this.readWatched();
     messages.addEventListener('message', this.handleMessage);
     this.sessionUnsubs.push(() =>
       messages.removeEventListener('message', this.handleMessage),
@@ -283,7 +297,7 @@ export class FocusTwin {
     this.deliveredSize = this.size;
     this.loadedPatch = result.patch;
     this.loadedSize = this.size;
-    this.subtree = this.readSubtree();
+    this.readWatched();
     this.lastWarnings = canonicalJsonStringify(result.warnings as never);
     report.setLoaded(result.warnings);
   }
@@ -305,16 +319,22 @@ export class FocusTwin {
       : null;
   }
 
-  private readSubtree(): Set<string> {
+  private readWatched(): void {
     const graph = this.options.page.sceneGraph;
-    const ids = new Set<string>([this.frameId]);
-    for (const node of graph.getDescendants(this.frameId)) ids.add(node.id);
-    return ids;
+    const roots = new Set<string>([this.frameId, ...this.localSetIds]);
+    const ids = new Set<string>();
+    for (const root of roots) {
+      if (!graph.getNode(root)) continue;
+      ids.add(root);
+      for (const node of graph.getDescendants(root)) ids.add(node.id);
+    }
+    this.watched = ids;
+    this.watchedRoots = roots;
   }
 
   /** Post whatever the twin is not yet showing — only once it is ready. */
   private deliver(): void {
-    if (!this.ready || !this.running) return;
+    if (!this.ready || !this.running || this.patchingStopped) return;
     const { frame } = this.options;
     if (this.last && this.last !== this.delivered) {
       frame.post({ type: 'crystal:patch', patch: this.last });
@@ -350,7 +370,7 @@ export class FocusTwin {
   private readonly handleLocalSceneChange = (change: LocalSceneChange): void => {
     if (
       change.affectedIds.length === 0 ||
-      change.affectedIds.some((id) => this.subtree.has(id))
+      change.affectedIds.some((id) => this.watched.has(id))
     )
       this.forceRelevant = true;
     this.markDirty();
@@ -375,17 +395,21 @@ export class FocusTwin {
       components: doc.componentIndex,
       rootId: this.frameId,
     });
+    this.localSetIds = next.localSetIds;
+    // Only pages that exist can be subscribed; compare that set, so a missing
+    // page neither forces a rebuild every flush nor stays unwatched once added.
+    const available = new Set(
+      [...next.pages].filter((pageId) => doc.getPage(pageId) !== undefined),
+    );
     if (
-      next.size === this.referencedPages.size &&
-      [...next].every((id) => this.referencedPages.has(id)) &&
-      this.pageReaders.length === next.size
+      available.size === this.subscribedPages.size &&
+      [...available].every((pageId) => this.subscribedPages.has(pageId))
     )
       return;
     this.disposePageSubscriptions();
-    this.referencedPages = next;
-    for (const pageId of next) {
-      const referenced = doc.getPage(pageId);
-      if (!referenced) continue;
+    this.subscribedPages = available;
+    for (const pageId of available) {
+      const referenced = doc.getPage(pageId)!;
       this.pageReaders.push(referenced.sceneGraph.createChangeReader());
       this.pageUnsubs.push(referenced.sceneGraph.subscribeAll(this.markDirty));
     }
@@ -409,18 +433,18 @@ export class FocusTwin {
     const graph = page.sceneGraph;
     for (const id of this.mainReader?.read().keys() ?? []) {
       if (relevant) continue; // still drain
-      if (id === this.frameId || this.subtree.has(id)) relevant = true;
+      if (this.watched.has(id) || this.watchedRoots.has(id)) relevant = true;
       else if (graph.getNode(id))
         relevant = graph
           .getAncestors(id)
-          .some((ancestor) => ancestor.id === this.frameId);
+          .some((ancestor) => this.watchedRoots.has(ancestor.id));
     }
     for (const reader of this.pageReaders)
       if (reader.read().size > 0) relevant = true;
     if (!relevant) return;
 
     this.rebuildReferencedPages();
-    this.subtree = this.readSubtree();
+    this.readWatched();
     const report = useFocusTwinReportStore.getState();
     const result = this.serialize();
     if (!result.ok) {
@@ -450,6 +474,9 @@ export class FocusTwin {
       this.expectedLoads -= 1;
       return;
     }
+    // Nothing loaded yet (the iframe's own initial about:blank, or a session
+    // whose first serialization failed): there is no document to restore.
+    if (this.lastHtml === '') return;
     // Nobody asked for this load: page script navigated the iframe away.
     // Re-assign the last full document; it does not need re-serializing.
     this.mutableCounters.resets += 1;
@@ -501,7 +528,12 @@ export class FocusTwin {
         report.notePatchFailure(message.message);
         this.patchFailures += 1;
         if (this.patchFailures === 1) this.loadFresh();
-        else report.fail(message.message);
+        else {
+          // The twin cannot apply patches: stop sending them until a new
+          // session (retarget, device change, re-entry) loads it afresh.
+          this.patchingStopped = true;
+          report.fail(message.message);
+        }
         return;
       case 'crystal:input': {
         const { input } = message;
@@ -531,7 +563,7 @@ export class FocusTwin {
     for (const reader of this.pageReaders) reader.dispose();
     this.pageUnsubs = [];
     this.pageReaders = [];
-    this.referencedPages = new Set();
+    this.subscribedPages = new Set();
   }
 
   /** Unsubscribe everything; idempotent. */

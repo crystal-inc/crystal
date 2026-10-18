@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { getCurrentDoc, setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
-import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
+import {
+  installFocusModeDocumentScope,
+  useFocusModeStore,
+} from '@/features/focus-mode/core/stores/focusMode';
 
 describe('focus mode store', () => {
   beforeEach(async () => {
@@ -65,16 +68,49 @@ describe('focus mode store', () => {
     expect(useFocusModeStore.getState().device).toBe('full');
   });
 
-  it('exits when another document becomes current', async () => {
-    useFocusModeStore.getState().enter('a');
-    useFocusModeStore.getState().navigate('b');
-    setCurrentDoc(await WorkspaceTesting.open({ workspaceId: 'w2' }));
-    expect(useFocusModeStore.getState()).toMatchObject({ frameId: null, history: [] });
+  it('while its document scope is installed, exits when another document becomes current', async () => {
+    const uninstall = installFocusModeDocumentScope(getCurrentDoc()!);
+    try {
+      useFocusModeStore.getState().enter('a');
+      useFocusModeStore.getState().navigate('b');
+      setCurrentDoc(await WorkspaceTesting.open({ workspaceId: 'w2' }));
+      expect(useFocusModeStore.getState()).toMatchObject({ frameId: null, history: [] });
+    } finally {
+      uninstall();
+    }
   });
 
-  it('exits when the document is unpublished', () => {
+  it('while installed, exits when the document is unpublished', () => {
+    const uninstall = installFocusModeDocumentScope(getCurrentDoc()!);
+    try {
+      useFocusModeStore.getState().enter('a');
+      setCurrentDoc(null);
+      expect(useFocusModeStore.getState().frameId).toBeNull();
+    } finally {
+      uninstall();
+    }
+  });
+
+  it('uninstalling the scope (the editor unmounting) exits and stops listening', async () => {
+    const doc = getCurrentDoc()!;
+    const uninstall = installFocusModeDocumentScope(doc);
     useFocusModeStore.getState().enter('a');
-    setCurrentDoc(null);
+    uninstall();
     expect(useFocusModeStore.getState().frameId).toBeNull();
+    useFocusModeStore.getState().enter('a');
+    setCurrentDoc(await WorkspaceTesting.open({ workspaceId: 'w3' }));
+    expect(useFocusModeStore.getState().frameId).toBe('a');
+  });
+
+  it('republishing the same document keeps Focus', () => {
+    const doc = getCurrentDoc()!;
+    const uninstall = installFocusModeDocumentScope(doc);
+    try {
+      useFocusModeStore.getState().enter('a');
+      setCurrentDoc(doc);
+      expect(useFocusModeStore.getState().frameId).toBe('a');
+    } finally {
+      uninstall();
+    }
   });
 });

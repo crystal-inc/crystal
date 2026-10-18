@@ -236,6 +236,84 @@ describe('FocusTwin', () => {
     }
   });
 
+  it('re-serializes when a component set on the same page changes', async () => {
+    await doc.atomic('seed', () => {
+      graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
+      graph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
+      graph.addNode(
+        node('rect', 'inner', { componentLayer: { id: componentLayerId('inner-layer') } }),
+        'sv',
+      );
+      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+    });
+    twin.start();
+    send({ type: 'crystal:ready' });
+    flushAll();
+    graph.updateComponent('inner', 'appearance', { opacity: 0.3 });
+    flushAll();
+    expect(twin.counters.patches).toBe(1);
+  });
+
+  it('re-serializes for a LocalScene preview of a same-page component set the frame renders', async () => {
+    await doc.atomic('seed', () => {
+      graph.addNode(node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }));
+      graph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
+      graph.addNode(
+        node('rect', 'inner', { componentLayer: { id: componentLayerId('inner-layer') } }),
+        'sv',
+      );
+      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+    });
+    const presence = getDocumentPresence(doc);
+    const local = new LocalScene(graph);
+    setCurrentLocalScene(local, presence);
+    try {
+      twin.start();
+      send({ type: 'crystal:ready' });
+      flushAll();
+      const before = twin.counters.serializations;
+      local.forOwner(Symbol('preview')).overrideNode('inner', { appearance: { opacity: 0.5 } });
+      flushAll();
+      // The preview is judged relevant and re-serialized. (Instance occurrences
+      // resolve their source through the canonical component index, so the
+      // preview does not yet change the instance's output.)
+      expect(twin.counters.serializations - before).toBe(1);
+    } finally {
+      setCurrentLocalScene(null, presence);
+    }
+  });
+
+  it('subscribes to a referenced page only once while another referenced page is missing', async () => {
+    const p2 = doc.getPage(doc.addPage('P2', { id: 'P2' }))!;
+    await doc.atomic('seed', () => {
+      p2.sceneGraph.addNode(
+        node('frame', 'S', { componentSet: { defaultVariantId: 'sv', variantAxes: [] } }),
+      );
+      p2.sceneGraph.addNode(node('frame', 'sv', { componentVariant: { coordinates: {} } }), 'S');
+      graph.addNode(node('frame', 'inst', { instance: { componentSetId: 'S', variantId: 'sv' } }), 'f');
+    });
+    const p3 = doc.getPage(doc.addPage('P3', { id: 'P3' }))!;
+    await doc.atomic('seed P3', () => {
+      p3.sceneGraph.addNode(
+        node('frame', 'T', { componentSet: { defaultVariantId: 'tv', variantAxes: [] } }),
+      );
+      p3.sceneGraph.addNode(node('frame', 'tv', { componentVariant: { coordinates: {} } }), 'T');
+      graph.addNode(node('frame', 'inst2', { instance: { componentSetId: 'T', variantId: 'tv' } }), 'f');
+    });
+    // P3 is referenced but momentarily unavailable to the owner.
+    const getPage = doc.getPage.bind(doc);
+    vi.spyOn(doc, 'getPage').mockImplementation((id) => (id === 'P3' ? undefined : getPage(id)));
+    const createReader = vi.spyOn(p2.sceneGraph, 'createChangeReader');
+    twin.start();
+    send({ type: 'crystal:ready' });
+    flushAll();
+    for (const opacity of [0.5, 0.6, 0.7]) {
+      graph.updateComponent('a', 'appearance', { opacity });
+      flushAll();
+    }
+    expect(createReader).toHaveBeenCalledTimes(1);
+  });
+
   it('calls onExit, posts nothing and stops when the frame is deleted', () => {
     twin.start();
     send({ type: 'crystal:ready' });
@@ -379,6 +457,11 @@ describe('FocusTwin', () => {
       failure: 'again',
       patchFailures: ['morph failed', 'again'],
     });
+    // The session has failed: edits no longer reach the twin.
+    graph.updateComponent('a', 'appearance', { opacity: 0.5 });
+    flushAll();
+    send({ type: 'crystal:ready' });
+    expect(frame.post).not.toHaveBeenCalled();
   });
 
   it('an unexpected iframe load (agent JS navigated it) resets srcdoc to the last full serialization', () => {
@@ -397,6 +480,19 @@ describe('FocusTwin', () => {
     fireLoad();
     send({ type: 'crystal:ready' });
     expect(frame.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores an unexpected load before any document was loaded', () => {
+    serializeTwinSpy.mockReturnValueOnce({
+      ok: false,
+      html: '',
+      error: { kind: 'failed', detail: 'nope' },
+      warnings: [],
+    });
+    twin.start();
+    fireLoad(); // the iframe's initial about:blank
+    expect(twin.counters.resets).toBe(0);
+    expect(frame.load).not.toHaveBeenCalled();
   });
 
   it('reports a serialization failure without reloading or posting', () => {

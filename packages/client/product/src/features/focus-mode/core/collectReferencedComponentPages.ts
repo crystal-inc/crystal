@@ -5,22 +5,31 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 
+/** What a frame's rendering depends on beyond its own subtree. */
+export interface ReferencedComponentSources {
+  /** Every OTHER page hosting a set the frame renders. Excludes `pageId`. */
+  readonly pages: ReadonlySet<string>;
+  /** Root ids of the sets the frame renders that live on `pageId` itself. */
+  readonly localSetIds: ReadonlySet<string>;
+}
+
 /**
- * Every OTHER page hosting a component set the frame's subtree renders,
- * transitively through sets that nest instances of further sets. An edit on
- * one of those pages changes what the frame draws, so the Focus twin listens
- * to them too. Excludes `pageId` itself.
+ * The component sets the frame's subtree renders, transitively through sets
+ * that nest instances of further sets. An edit to one of them changes what the
+ * frame draws, so the Focus twin listens to them too: another page as a whole,
+ * a set on the frame's own page by its root.
  */
 export function collectReferencedComponentPages(input: {
   readonly pageId: string;
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly rootId: string;
-}): ReadonlySet<string> {
+}): ReferencedComponentSources {
   const pages = new Set<string>();
+  const localSetIds = new Set<string>();
   const visited = new Set<string>();
   const root = input.graph.getNode(input.rootId);
-  if (!root) return pages;
+  if (!root) return { pages, localSetIds };
   const queue: { node: BaseNode; pageId: string }[] = [
     root,
     ...input.graph.getDescendants(input.rootId),
@@ -38,8 +47,9 @@ export function collectReferencedComponentPages(input: {
     visited.add(key);
     if (resolved.address.pageId !== input.pageId)
       pages.add(resolved.address.pageId);
+    else localSetIds.add(resolved.address.nodeId);
     for (const child of resolved.scene.getDescendants(resolved.address.nodeId))
       queue.push({ node: child, pageId: resolved.address.pageId });
   }
-  return pages;
+  return { pages, localSetIds };
 }
