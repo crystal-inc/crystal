@@ -76,4 +76,22 @@ describe('native scene snapshot — behavior payload', () => {
       validateBehaviorPayload({ entries: [hostile] }, 'n.behavior'),
     ).toThrow(/^n\.behavior\.entries\[0\]/);
   });
+
+  const lift = { key: 'lift', label: 'Lift', type: 'number', value: 2, unit: 'px', min: 0, max: 8 };
+
+  it('accepts a canonical description and params', () => {
+    const entry = { ...e('a'), description: 'Lifts on hover', params: [lift] };
+    expect(() => validateBehaviorPayload({ entries: [entry] }, 'n.behavior')).not.toThrow();
+  });
+
+  it.each([
+    ['an untrimmed description', { description: ' Lifts ' }],
+    ['an invalid param', { params: [{ ...lift, key: 'Bad' }] }],
+    ['an out-of-range param', { params: [{ ...lift, value: 99 }] }],
+    ['a param with an explicitly undefined field', { params: [{ ...lift, step: undefined }] }],
+  ])('rejects an entry the validator would repair: %s', (_l, extra) => {
+    expect(() =>
+      validateBehaviorPayload({ entries: [{ ...e('a'), ...extra }] }, 'n.behavior'),
+    ).toThrow(/n\.behavior\.entries\[0\]/);
+  });
 });

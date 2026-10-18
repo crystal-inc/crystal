@@ -1,5 +1,7 @@
 import type { BaseNode } from '../nodes/types';
 import {
+  behaviorParamCssValue,
+  behaviorParamValues,
   validateBehaviorEntry,
   MAX_BEHAVIOR_CODE_BYTES,
   MAX_BEHAVIOR_ENTRIES_PER_NODE,
@@ -235,6 +237,25 @@ function staysScoped(css: string): boolean {
   return closers.length === 0;
 }
 
+/**
+ * The body-scoped rule declaring an entry's params as CSS custom properties
+ * (`--lift:2px;--easing:ease-out`), or null when it has none. Params are
+ * untrusted document data: only a validated entry's params reach here, so each
+ * key is a lowercase slug and each value a finite number + unit, a hex color,
+ * a pattern-checked select option with balanced parentheses, or `1` / `0`; the
+ * declarations still pass the same scope admission as authored CSS.
+ */
+export function behaviorParamsRule(
+  nodeId: string,
+  params: BehaviorEntry['params'],
+): string | null {
+  if (params === undefined || params.length === 0) return null;
+  const declarations = params
+    .map((param) => `--${param.key}:${behaviorParamCssValue(param)}`)
+    .join(';');
+  return behaviorCssRule(nodeId, declarations);
+}
+
 /** One body-scoped rule for authored CSS, or null when it cannot stay scoped. */
 export function behaviorCssRule(nodeId: string, css: string): string | null {
   if (!staysScoped(css)) return null;
@@ -413,10 +434,25 @@ export function createBehaviorCollector(
         nodeId: node.id,
         js: entry.js ?? '',
         enabled: entry.enabled,
+        ...(entry.params && entry.params.length > 0
+          ? { params: behaviorParamValues(entry.params) }
+          : {}),
       });
       let html: string | null = null;
       if (entry.enabled) {
         if (entry.js) script = true;
+        // Params precede the entry's own CSS, and every rule lands in entry
+        // order, so when two enabled entries of one node declare the same key
+        // the later entry's value wins by the cascade.
+        if (entry.params && entry.params.length > 0) {
+          const rule = behaviorParamsRule(node.id, entry.params);
+          if (rule === null)
+            warnNode(
+              'behavior-params-rejected',
+              `Behavior entry ${entry.id} params escape their scope`,
+            );
+          else appendCss(rule);
+        }
         if (entry.css) {
           const rule = behaviorCssRule(node.id, entry.css);
           if (rule === null)

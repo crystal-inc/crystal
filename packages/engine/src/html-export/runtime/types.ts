@@ -27,6 +27,8 @@ export interface CrystalApi {
   navigate(frameId: string): void;
   back(): void;
   report(entryId: string, message: string): void;
+  /** The calling entry's param values by key (`crystal.params.lift`); empty when unbound or without params. */
+  readonly params: Readonly<Record<string, number | string | boolean>>;
 }
 
 /** One problem the runtime reports to its host; '' ids mean unattributed. */

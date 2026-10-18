@@ -1,5 +1,6 @@
 import type { ResponsiveDocument } from '../responsiveModel';
 import type { ResponsivePreview } from '../responsiveRuntime';
+import { sameTwinBehaviorEntry } from '../twin/behaviorEntry';
 import { parseHostToTwinMessage } from '../twin/bridgeMessages';
 import type { TwinBehaviorEntry, TwinPatch } from '../twin/types';
 import type { BehaviorRuntime } from './behaviorRuntime';
@@ -41,8 +42,6 @@ export interface TwinRuntimeEnv {
   readonly previous?: HTMLElement;
 }
 
-const sameEntry = (a: TwinBehaviorEntry, b: TwinBehaviorEntry): boolean =>
-  a.js === b.js && a.nodeId === b.nodeId && a.enabled === b.enabled;
 
 /** The `<style>` carrying `attribute`, created in `<head>` when missing. */
 function styleElement(doc: Document, attribute: string): HTMLStyleElement {
@@ -57,7 +56,7 @@ function styleElement(doc: Document, attribute: string): HTMLStyleElement {
 /**
  * Applies host patches to a booted twin without reloading it: elements of
  * unchanged occurrences keep their identity and page-script state, and only
- * the entries whose code, node or enabled flag changed are cleaned up and run
+ * the entries whose code, node, enabled flag or params changed are cleaned up and run
  * again. Listens for `crystal:patch` / `crystal:viewport` from the parent
  * window only; everything else is ignored.
  */
@@ -103,7 +102,7 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
     );
     const kept = entries.filter((entry) => {
       const after = incoming.get(entry.entryId);
-      return after !== undefined && sameEntry(entry, after);
+      return after !== undefined && sameTwinBehaviorEntry(entry, after);
     });
     if (kept.length !== entries.length) behavior.setEntries(kept);
     let morphed = false;

@@ -238,7 +238,7 @@ maxSize)` handles async image creation.
 ### Behavior
 
 `behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries — each a
-`BehaviorEntry { id, kind, title, enabled, css?, js?, html?, navigate? }` that an
+`BehaviorEntry { id, kind, title, enabled, description?, params?, css?, js?, html?, navigate? }` that an
 agent authors and the HTML twin renders. It is pure data: the canvas never
 executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
 `inertContainer`, parenting, hit-test or hover effect). Every node type may carry it except
@@ -252,13 +252,34 @@ can merge into a node with more than 32 rows. Reads do not cap; HTML export
 emits the first 32 and warns `behavior-limit-exceeded`.
 `createBehaviorEntry` mints an entry with a fresh id.
 
+An entry may also carry a plain-language `description` (trimmed, 1..500
+characters, `MAX_BEHAVIOR_DESCRIPTION_LENGTH`) and up to 8 agent-authored
+`params` (`MAX_BEHAVIOR_PARAMS`), each a `BehaviorParam` `{ key, label, type,
+value, … }` of type `number` (`unit` one of `px ms s % deg ''`, optional
+`min` / `max` / `step`), `color` (`#RRGGBB` / `#RRGGBBAA`), `select`
+(`options`, 1..12, `value` one of them) or `toggle`. A `key` is a lowercase
+slug (`BEHAVIOR_PARAM_KEY_PATTERN`, at most 32 characters) so it is safe as the
+CSS custom property `--<key>`; a select option matches
+`BEHAVIOR_SELECT_OPTION_PATTERN` and its parentheses must balance, so it can be
+emitted verbatim as a CSS value. Neither field ever costs the entry: an invalid
+description and each invalid param are dropped on their own, a repeated key or
+a param past the cap is dropped, and a number outside its `min` / `max` is
+clamped. `repairBehaviorEntry` returns the entry together with every such
+repair — what a strict boundary refuses (the native snapshot validator, strict
+`.crystal` parse) and a lenient one reports — and `validateBehaviorEntry` is its
+entry alone. `validateBehaviorParam` checks one param; `behaviorParamCssValue`
+and `behaviorParamValues` are the CSS value and the typed script value a param
+exports.
+
 In Yjs each entry is its OWN keyed row — `behavior:row:<id>` plus a fractional
 `behavior:order:<id>`, ids `encodeURIComponent`-encoded, under a
 `behavior:present` marker — rather than one array value, so concurrent edits to
-DIFFERENT entries merge instead of one overwriting the other. An empty list
+DIFFERENT entries merge instead of one overwriting the other. An entry's
+`description` and `params` live inside its row, so a param edit rewrites that
+one row. An empty list
 (`{ entries: [] }`) means no component: it is stored as absent, and a client
 older than the component reads the keys as absent too. `cloneNode` gives every
-copied entry a fresh id; an instance occurrence keeps the source's entries and
+copied entry a fresh id (and its own copy of every param); an instance occurrence keeps the source's entries and
 their ids. The property target is `componentFieldTarget('behavior', ['entries'])`
 behind the `'behavior'` edit capability, which is read-only on instance layers.
 `navigate.frameId` is a SOFT reference: nothing removes or rewrites it when the
@@ -1414,6 +1435,16 @@ no comment, raw-text or document-level tag and no svg/math breakout
 admitted entry, the page root keys and, parallel to them, the node id each page
 stands for.
 
+An enabled entry's `params` become one more rule on the same body scope,
+emitted just before the entry's own CSS: `--<key>:<value>` per param (number +
+unit, the color hex, the select option, a toggle as `1` / `0`). Param values
+are document data, so only a validated entry's params reach it, and the
+declarations pass the same scope admission as authored CSS
+(`behavior-params-rejected`). Rules land in entry order, so when two enabled
+entries of one node declare the same key the later entry wins by the cascade.
+The manifest carries each entry's typed values as `params` (absent when it has
+none).
+
 **Runtime contract.** An entry's `js` is compiled through a one-shot inline
 `<script>` (the CSP forbids `eval`) as the body of
 `(el, crystal) => void | cleanup` and runs once per occurrence body; the
@@ -1424,6 +1455,9 @@ on that entry without stopping the others. `crystal.el(id)` returns the nearest
 occurrence body of a node (same instance first), `crystal.els(id)` all of them;
 `crystal.navigate(frameId)`, `crystal.back()` and `crystal.report(entryId,
 message)` go to the host adapter, which decides what they mean.
+`crystal.params` is the calling entry's own `{ key: number | string | boolean }`
+values, a frozen copy (empty on the unbound `window.crystal`), so CSS reads a
+param as `var(--lift)` and script as `crystal.params.lift`.
 
 **What behavior code cannot reach.** The CSP's `default-src 'none'` refuses
 `fetch`, XHR, WebSocket, EventSource and every remote resource, and the runtime
@@ -1471,12 +1505,14 @@ are capped (`TWIN_MESSAGE_LIMITS`, `MAX_TWIN_PATCH_CHARS`), viewport sides to
 is kept unless it is an in-page `#` anchor.
 
 **Patch apply** (`twinRuntime.ts`), in order: parse the body inertly and refuse
-an unmorphable one before anything changes; clean up entries whose code, node
-or enabled flag changed or vanished; morph `<main>` by occurrence key
+an unmorphable one before anything changes; clean up entries whose code, node,
+enabled flag or params changed or vanished (`sameTwinBehaviorEntry`, the one
+identity the twin and the behavior runtime diff by); morph `<main>` by occurrence key
 (`morphByKey`) — a kept key keeps its element and page-script state, a key that
 moves to another parent is re-created; swap the look and behavior style sheets
 only when their text changed; then lay out; and finally re-bind entries against
-the DOM as it now is. Replacing a paint layer (a colour edit) is Crystal's look
+the DOM as it now is. A param edit is therefore a style-sheet swap plus a
+re-run of that entry alone, with no reload. Replacing a paint layer (a colour edit) is Crystal's look
 and keeps the node's entries running; replacing a behavior wrapper or text
 block releases them so they run again on the new markup. Layout takes one of
 three tiers: changed paint layers, or a model that differs only in paint

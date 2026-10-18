@@ -20,7 +20,8 @@ import {
 } from '../nodes/radialShape';
 import {
   MAX_BEHAVIOR_ENTRIES_PER_NODE,
-  validateBehaviorEntry,
+  repairBehaviorEntry,
+  type BehaviorEntry,
 } from '../nodes/behavior';
 import { BLEND_MODES, EFFECT_TYPES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
@@ -607,8 +608,9 @@ function validateEffect(value: unknown, label: string): void {
  * The `behavior` component's payload at the native snapshot boundary. This
  * boundary owns the per-node entry cap and entry-id uniqueness (the Yjs row
  * helpers deliberately do not). An entry is accepted only when
- * `validateBehaviorEntry` would return it unchanged: anything it would drop or
- * normalize (an unknown key, an explicitly `undefined` field) is rejected.
+ * `repairBehaviorEntry` would return it unchanged: anything it would drop or
+ * normalize (an unknown key, an explicitly `undefined` field, an invalid or
+ * untrimmed description, a dropped or clamped param) is rejected.
  * `navigate.frameId` is deliberately not a referenced node id — a dangling
  * target is allowed and reported by the panel.
  */
@@ -626,10 +628,15 @@ export function validateBehaviorPayload(
   const seen = new Set<string>();
   entries.forEach((raw, index) => {
     const entryLabel = `${label}.entries[${index}]`;
-    const entry = validateBehaviorEntry(raw);
-    if (entry === null || !isUnnormalizedBehaviorEntry(raw, entry)) {
+    const repaired = repairBehaviorEntry(raw);
+    if (
+      repaired === null ||
+      repaired.repairs.length > 0 ||
+      !isUnnormalizedBehaviorEntry(raw, repaired.entry)
+    ) {
       throw new Error(`${entryLabel} is not a valid behavior entry`);
     }
+    const { entry } = repaired;
     if (seen.has(entry.id)) {
       throw new Error(`${label}.entries has duplicate id "${entry.id}"`);
     }
@@ -637,10 +644,17 @@ export function validateBehaviorPayload(
   });
 }
 
-/** True when the validated entry kept every own key of the raw value. */
-function isUnnormalizedBehaviorEntry(raw: unknown, entry: object): boolean {
+/** True when the validated entry — and each of its params — kept every own key of the raw value. */
+function isUnnormalizedBehaviorEntry(raw: unknown, entry: BehaviorEntry): boolean {
   try {
-    return Object.keys(raw as object).length === Object.keys(entry).length;
+    if (Object.keys(raw as object).length !== Object.keys(entry).length) return false;
+    const rawParams = (raw as { params?: unknown }).params;
+    if (entry.params === undefined) return true;
+    if (!Array.isArray(rawParams) || rawParams.length !== entry.params.length) return false;
+    return entry.params.every(
+      (param, index) =>
+        Object.keys(rawParams[index] as object).length === Object.keys(param).length,
+    );
   } catch {
     return false;
   }

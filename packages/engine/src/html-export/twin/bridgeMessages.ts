@@ -1,3 +1,4 @@
+import { readTwinBehaviorParams } from './behaviorEntry';
 import { parseResponsiveDocument } from './parseResponsiveDocument';
 import type { TwinBehaviorEntry, TwinPatch } from './types';
 
@@ -198,7 +199,10 @@ function parseEntry(value: unknown): TwinBehaviorEntry {
   const nodeId = patchText(entry.nodeId);
   const js = patchText(entry.js);
   const enabled = flag(entry.enabled);
-  return { entryId, nodeId, js, enabled };
+  if (entry.params === undefined) return { entryId, nodeId, js, enabled };
+  const params = readTwinBehaviorParams(entry.params);
+  if (params === null) throw INVALID;
+  return { entryId, nodeId, js, enabled, params };
 }
 
 function parsePatch(value: unknown): TwinPatch {

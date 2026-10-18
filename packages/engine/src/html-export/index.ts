@@ -12,6 +12,7 @@ export type {
 export { HtmlExportLimitError } from './limits';
 export type {
   TwinBehaviorEntry,
+  TwinBehaviorParamValue,
   TwinPatch,
   TwinSerializationResult,
 } from './twin/types';
