@@ -55,7 +55,6 @@ import {
   type SourceImportIR,
   type SourceIRProblem,
 } from '@repo/engine/import';
-import type { BaseNode } from '@repo/engine/nodes';
 import { insertNodeForest } from '../operations/insertNodeForest';
 import { AtomicError } from '../atomic/AtomicError';
 import { WorkspaceActionRunner } from '../mutations';
