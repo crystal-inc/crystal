@@ -126,7 +126,8 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
       if (swapStyle('data-crystal-behavior', patch.behaviorCss))
         stats.behaviorCssSwaps++;
       // 4. Layout. The solved geometry stays valid unless nodes came or
-      //    went, a text block was replaced, or the model changed in
+      //    went, a node was rebuilt whole (its new element carries the
+      //    exported size), a text block was replaced, or the model changed in
       //    something the solver reads; then re-solve. A model change in
       //    paint alone (radius, borders) is adopted without a solve, and
       //    swapped paint layers are sized from the geometry already solved.
@@ -136,6 +137,7 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
       const structural =
         result.added.length > 0 ||
         result.removed.length > 0 ||
+        result.rebuilt.length > 0 ||
         result.textChanged.length > 0;
       if (responsive) {
         const modelChanged = patch.model !== null && json !== modelJson;
@@ -146,6 +148,11 @@ export function installTwinRuntime(env: TwinRuntimeEnv): TwinRuntime {
               ? null
               : [];
         if (paintKeys === null) {
+          // Cleared first: `replaceModel` may adopt the model and then throw
+          // while solving, so the preview's model is unknown until it
+          // returns. A cleared record makes the next patch replace it again
+          // rather than trust a model that may not be the one bound.
+          modelJson = '';
           responsive.replaceModel(patch.model!);
           stats.modelReplacements++;
         } else if (structural) {

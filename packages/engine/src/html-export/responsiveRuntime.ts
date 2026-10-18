@@ -330,6 +330,11 @@ export function createResponsivePreview(
         JSON.stringify(next.roots) !== JSON.stringify(current.roots)
       )
         return null;
+      // Compared as JSON: both models come from the same serializer
+      // (`captureResponsiveNode`) and `JSON.parse`, so equal nodes list
+      // their keys in the same order. A model built another way could
+      // compare unequal while equal and fall back to `replaceModel` — slower,
+      // never wrong.
       const keys: string[] = [];
       for (let index = 0; index < next.nodes.length; index++) {
         const { paint: before, ...restBefore } = current.nodes[index]!;

@@ -358,12 +358,12 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     expect(host.patchFailures).toHaveLength(1);
     expect(paintOf()).toBe(originalPaint);
     expect(win.__log.at(-1)).toBe('v1');
-    // The reverted model is the one last applied, so only the swapped paint
-    // is resized from the geometry already solved.
-    expect(responsive.replaceModel).toHaveBeenCalledTimes(1);
-    expect(responsive.repaint).toHaveBeenCalledWith(
-      expect.arrayContaining([a.id]),
-    );
+    // The failed replacement may have bound its model before throwing, so
+    // the preview's model is unknown: the reverted model is replaced again
+    // rather than trusted as the one last applied.
+    expect(responsive.replaceModel).toHaveBeenCalledTimes(2);
+    expect(responsive.replaceModel).toHaveBeenLastCalledWith(reverted.model);
+    expect(responsive.repaint).not.toHaveBeenCalled();
     expect(host.diagnostics).toEqual([]);
     twinRuntime.dispose();
     behavior.dispose();
