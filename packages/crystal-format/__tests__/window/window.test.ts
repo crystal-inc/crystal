@@ -249,4 +249,32 @@ describe('readWindow', () => {
       expect(diagnostics).toEqual([]);
     });
   });
+
+  describe('inline data', () => {
+    // 3 MB of base64, the size of the photo that once made one read 3.9 MB of text.
+    const PHOTO = `data:image/png;base64,${'A'.repeat(3_000_000)}`;
+    const withPhoto = (): CrystalDocument => {
+      let doc = build();
+      doc = withNode(doc, { ...node('photo', 'p1', 'focus', 0, 0), type: 'image', attrs: { name: 'photo', x: 0, y: 0, w: 10, h: 10, src: PHOTO } });
+      doc = withNode(doc, { ...node('nearPhoto', 'p1', 'f1', 20, 0), type: 'image', attrs: { name: 'nearPhoto', x: 20, y: 0, w: 10, h: 10, src: PHOTO } });
+      return doc;
+    };
+
+    it("'keep' (the default) prints a data URL verbatim", () => {
+      const result = readWindow(withPhoto(), { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
+      expect(result.text).toContain(PHOTO);
+    });
+
+    it("'elide' prints a multi-MB image as a short handle and budgets on that text", () => {
+      const doc = withPhoto();
+      const result = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000, inlineData: 'elide' });
+      expect(result.text).not.toContain('data:');
+      expect(result.text).toMatch(/src="asset:image\/png;sha256=[0-9a-f]{24};bytes=2250000"/);
+      expect(result.text.length).toBeLessThan(5_000);
+      // The sibling photo is admitted because it is charged as its handle, not its bytes.
+      expect(result.includedIds.has('nearPhoto')).toBe(true);
+      // The document itself still holds the real value.
+      expect(doc.nodes.get('photo')!.attrs.src).toBe(PHOTO);
+    });
+  });
 });
