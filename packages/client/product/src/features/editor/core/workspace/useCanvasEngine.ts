@@ -65,6 +65,12 @@ import { createCanvasGeometryPublisher } from './canvasGeometry';
 import { isMainCanvasSession, type CanvasSession } from './canvasSession';
 import { createCanvasEyedropperPort } from '@/features/editor/core/eyedropper/createCanvasEyedropperPort';
 import { isTypingInInput } from '@/shared/utils/keyboard';
+import { recordSceneMirror } from '@repo/renderer/render-core/mirror';
+import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { getSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+import { persistSceneMirror } from '@/features/editor/core/render-mirror/persistSceneMirror';
+import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
@@ -285,6 +291,43 @@ export function useCanvasEngine(
      * and the shared ancillary. Shared by the unmount cleanup and the fatal path.
      * Each `?.` is a no-op for the backend that doesn't own that resource.
      */
+    let mirrorRelease: (() => void) | null = null;
+
+    /**
+     * The main canvas keeps its last picture of the file on this device, so
+     * opening it again can show that picture while the document loads. Only
+     * the engine sees the recording host; everything else keeps the real one.
+     */
+    function recordMirror<Host extends RenderCoreHost>(
+      host: Host,
+      canvas: HTMLCanvasElement,
+    ): Host {
+      const store = getSceneMirrorStore();
+      const workspaceId = session?.document.id ?? getCurrentDoc()?.id;
+      if (!ownsMain() || store === null || workspaceId === undefined)
+        return host;
+      const recorder = recordSceneMirror(host, {
+        maxBytes: SCENE_MIRROR_MAX_BYTES,
+      });
+      mirrorRelease?.();
+      mirrorRelease = persistSceneMirror({
+        recorder,
+        store,
+        workspaceId,
+        pageId: () => provider.getActivePageId() ?? null,
+        frame: () => {
+          const box = canvas.getBoundingClientRect();
+          return box.width > 0 && box.height > 0
+            ? { x: box.x, y: box.y, width: box.width, height: box.height }
+            : null;
+        },
+        isSettled: () =>
+          engine?.getLocalScene()?.isEmpty() !== false &&
+          presence.getLocalPresence() === null,
+      });
+      return recorder.host;
+    }
+
     function teardownCurrentEngine(): void {
       // The profiler backend is canvas activity, not a sticky capability flag.
       // Reset it for both normal route teardown and fatal backend teardown so a
@@ -295,6 +338,8 @@ export function useCanvasEngine(
       if (import.meta.env.DEV && ownsPublication) setProfilerBackend('loading');
       profilerViewportRelease?.();
       profilerViewportRelease = null;
+      mirrorRelease?.();
+      mirrorRelease = null;
       ancillaryTeardown?.();
       ancillaryTeardown = null;
       resetPublicationRelease?.();
@@ -429,9 +474,10 @@ export function useCanvasEngine(
           renderCore = loaded;
           attachResourceBudget(loaded);
           try {
+            const engineHost = recordMirror(loaded, canvas);
             const renderEngine = session
-              ? session.createRenderCoreEngine(loaded, canvas)
-              : createRenderCoreEngine(loaded, canvas);
+              ? session.createRenderCoreEngine(engineHost, canvas)
+              : createRenderCoreEngine(engineHost, canvas);
             engine = renderEngine;
             // Initialization is synchronous; it pushes fonts/background/text-layout
             // source internally (see RenderCoreCanvasEngine.init).
@@ -575,9 +621,10 @@ export function useCanvasEngine(
         attachResourceBudget(host);
         container!.dataset.canvasOutput =
           host.outputId ?? session?.descriptor.viewId ?? 'main-canvas';
+        const engineHost = recordMirror(host, canvas);
         const renderEngine = session
-          ? session.createRenderCoreEngine(host, canvas)
-          : createRenderCoreEngine(host, canvas);
+          ? session.createRenderCoreEngine(engineHost, canvas)
+          : createRenderCoreEngine(engineHost, canvas);
         engine = renderEngine;
         // Initialization is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).

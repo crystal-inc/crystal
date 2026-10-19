@@ -23,6 +23,10 @@ import { createTusTransport } from './tusTransport';
 import { installWorkspaceImageStoreProvider } from '@repo/workspace';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { openDocumentImageCache } from '@/features/document-images/documentImageCache';
+import {
+  installSceneMirrorStore,
+  openSceneMirrorStore,
+} from '@/features/editor/core/render-mirror/sceneMirrorStore';
 import { createDocumentImageStores } from '@/features/document-images/documentImageStores';
 
 /** Route-independent origin capture; only historical recovery consults catalog capability. */
@@ -190,7 +194,9 @@ export function createLocalDocumentSync(input: {
   });
   const linkHeaders = (workspaceId: string): Record<string, string> => {
     const captured = origin.captureOrigin(workspaceId);
-    return captured.linkId ? { 'x-crystal-resource-link': captured.linkId } : {};
+    return captured.linkId
+      ? { 'x-crystal-resource-link': captured.linkId }
+      : {};
   };
   return {
     ...runtime,
@@ -215,7 +221,13 @@ export function createLocalDocumentSync(input: {
                 console.warn('Could not queue a document image', error),
             });
       if (images) installWorkspaceImageStoreProvider(images.provider);
+      // This account's last picture of each file it opened on this device.
+      const uninstallMirrors =
+        accountId === null
+          ? null
+          : installSceneMirrorStore(openSceneMirrorStore({ accountId }));
       return () => {
+        uninstallMirrors?.();
         if (images) {
           installWorkspaceImageStoreProvider(null);
           images.dispose();

@@ -386,6 +386,25 @@ above any limit a server can be configured with; the server's configured limit,
 which the client reads from `/rpc/uploads/capabilities` before uploading, is the
 one enforced.
 
+## Opening a file shows its last picture first
+
+Loading a large document (Yjs apply, scene projection, the first bulk delta)
+holds the main thread for seconds. `core/render-mirror` keeps, per account
+and device, the scene mirror the main canvas last showed of each recently
+opened file (IndexedDB `crystal-scene-mirrors`, the 6 most recent, account
+scoped like document images): the main canvas's host is wrapped by
+`recordSceneMirror`, and `persistSceneMirror` saves the recording 4 s after it
+stops changing, never mid-gesture, together with the canvas's box in the
+window — the camera means that box. Opening the file again, the canvas
+placeholder (the loading surface's and the mounted editor's, one canvas moved
+between them) replays it into a standalone WebGL/WASM render-core
+(`loadSceneMirrorViewer`, even on native), draws it completely within 600 ms,
+and the document waits for that frame to be presented
+(`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. The picture
+is released once the editor's own canvas has painted. It is a picture: no
+input reaches it, and a file changed elsewhere since shows its older state
+until the document arrives.
+
 ## Document images
 
 `features/document-images` keeps a signed-in account's document images outside

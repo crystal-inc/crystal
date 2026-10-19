@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { LOADING_PULSE_CLASS_NAME, useLoadingPulsePhase } from './LoadingBar';
 
@@ -19,10 +19,13 @@ export function EditorCanvasPlaceholder({
   lifted = false,
   className,
   style,
+  children,
 }: {
   readonly lifted?: boolean;
   readonly className?: string;
   readonly style?: CSSProperties;
+  /** Drawn over the pulse: a picture of the file, when one is known. */
+  readonly children?: ReactNode;
 }) {
   const [gone, setGone] = useState(false);
   const phase = useLoadingPulsePhase();
@@ -50,6 +53,7 @@ export function EditorCanvasPlaceholder({
           LOADING_PULSE_CLASS_NAME,
         )}
       />
+      {children}
     </div>
   );
 }

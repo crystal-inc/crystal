@@ -1,0 +1,140 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  SceneMirrorRecorder,
+  SceneMirrorRecording,
+} from '@repo/renderer/render-core/mirror';
+import { persistSceneMirror } from '@/features/editor/core/render-mirror/persistSceneMirror';
+import type { StoredSceneMirror } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+
+const recording = (byte: number): SceneMirrorRecording => ({
+  wireVersion: 12,
+  bulk: new Uint8Array([byte]),
+  deltas: [],
+  fonts: [],
+  assets: [],
+  background: null,
+  viewport: null,
+  byteLength: 1,
+});
+
+function fixture() {
+  let current: SceneMirrorRecording | null = recording(1);
+  const listeners = new Set<() => void>();
+  const recorder: SceneMirrorRecorder = {
+    host: {} as SceneMirrorRecorder['host'],
+    snapshot: () => current,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  const written: StoredSceneMirror[] = [];
+  const store = {
+    read: vi.fn(),
+    write: vi.fn(async (mirror: StoredSceneMirror) => {
+      written.push(mirror);
+    }),
+    close: vi.fn(),
+  };
+  return {
+    recorder,
+    store,
+    written,
+    change(next: SceneMirrorRecording | null) {
+      current = next;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+describe('persistSceneMirror', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps the picture once it stops changing, and never mid-gesture', () => {
+    const { recorder, store, written, change } = fixture();
+    let settled = false;
+    const stop = persistSceneMirror({
+      recorder,
+      store,
+      workspaceId: 'w1',
+      frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+      pageId: () => 'p1',
+      isSettled: () => settled,
+      now: () => 42,
+      delayMs: 1000,
+    });
+    change(recording(1));
+    vi.advanceTimersByTime(600);
+    change(recording(2));
+    vi.advanceTimersByTime(999);
+    expect(written).toEqual([]);
+    vi.advanceTimersByTime(1);
+    // Still dragging: the preview on the canvas is not the file.
+    expect(written).toEqual([]);
+    settled = true;
+    vi.advanceTimersByTime(1000);
+    expect(written).toEqual([
+      {
+        workspaceId: 'w1',
+        pageId: 'p1',
+        savedAt: 42,
+        recording: recording(2),
+        frame: { x: 0, y: 0, width: 800, height: 600 },
+      },
+    ]);
+    stop();
+  });
+
+  it('keeps a pending picture when the canvas goes away, and nothing without one', () => {
+    const { recorder, store, written, change } = fixture();
+    const stop = persistSceneMirror({
+      recorder,
+      store,
+      workspaceId: 'w1',
+      frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+      pageId: () => 'p1',
+      isSettled: () => true,
+      delayMs: 1000,
+    });
+    change(null);
+    stop();
+    expect(written).toEqual([]);
+    const again = persistSceneMirror({
+      recorder,
+      store,
+      workspaceId: 'w1',
+      frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+      pageId: () => 'p1',
+      isSettled: () => true,
+      now: () => 7,
+      delayMs: 1000,
+    });
+    change(recording(3));
+    again();
+    expect(written.map((mirror) => mirror.recording.bulk[0])).toEqual([3]);
+  });
+
+  it('keeps nothing while the canvas is not laid out: its camera would mean no box', () => {
+    const { recorder, store, written, change } = fixture();
+    let frame: { x: number; y: number; width: number; height: number } | null =
+      null;
+    const stop = persistSceneMirror({
+      recorder,
+      store,
+      workspaceId: 'w1',
+      frame: () => frame,
+      pageId: () => 'p1',
+      isSettled: () => true,
+      delayMs: 1000,
+    });
+    change(recording(4));
+    vi.advanceTimersByTime(1000);
+    expect(written).toEqual([]);
+    frame = { x: 12, y: 48, width: 1416, height: 840 };
+    change(recording(5));
+    vi.advanceTimersByTime(1000);
+    expect(written.map((mirror) => mirror.frame)).toEqual([frame]);
+    stop();
+  });
+});
