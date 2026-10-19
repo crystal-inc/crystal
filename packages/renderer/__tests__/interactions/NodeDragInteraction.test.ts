@@ -41,6 +41,7 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { DUPLICATE_CURSOR } from '../../src/interactions/cursors';
 import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
+import { ContainerLabelPreparation } from '../../src/render-core/chrome/ContainerLabelPreparation';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import {
@@ -200,7 +201,7 @@ function setup(
     autoLayout?: boolean;
     componentSet?: boolean;
     insideInstance?: boolean;
-    nodeType?: 'rect' | 'text' | 'section';
+    nodeType?: 'rect' | 'text' | 'section' | 'frame';
     select: string[];
   } = { select: ['r1'] },
 ): Setup {
@@ -1126,6 +1127,39 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
   afterEach(() => {
     vi.useRealTimers();
     setInteractionCostRecording(false);
+  });
+
+  it('keeps a frame label on its live top edge when dragging it out after nesting', async () => {
+    const { drag, graph, context, localScene, canvasRect } = setup({
+      withFrame: true,
+      nodeType: 'frame',
+      select: ['r1'],
+    });
+    const labels = new ContainerLabelPreparation(context);
+    try {
+      labels.read();
+      press(drag, 'r1', 50, 50);
+      drag.onPointerMove(pmove(500, 150), { x: 500, y: 150 }, canvasRect);
+      vi.advanceTimersByTime(50);
+      await drag.onPointerUp(pup());
+      expect(graph.getNode('r1')!.parentId).toBe('f1');
+      expect(labels.read().labels.map((label) => label.id)).not.toContain('r1');
+
+      press(drag, 'r1', 500, 150);
+      drag.onPointerMove(pmove(50, 350), { x: 50, y: 350 }, canvasRect);
+      expect(localScene.getEffectiveParentId('r1')).toBeNull();
+      expect(graph.getNode('r1')!.parentId).toBe('f1');
+      // The held frame is at (10,310), before pointerup commits its new parent.
+      const held = labels.read().labels.find((label) => label.id === 'r1');
+      expect(held?.placement.anchor).toEqual({ x: 10, y: 310 });
+      await drag.onPointerUp(pup());
+      expect(
+        labels.read().labels.find((label) => label.id === 'r1')?.placement
+          .anchor,
+      ).toEqual({ x: 10, y: 310 });
+    } finally {
+      labels.dispose();
+    }
   });
 
   it('reuses the sample projection while finding and entering a frame', () => {
