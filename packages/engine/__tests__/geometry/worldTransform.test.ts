@@ -294,6 +294,36 @@ describe('WorldTransformCache', () => {
     expect(wt1).toBe(wt2); // same reference = cache hit
   });
 
+  it('keeps independent transforms for equal-version scene views and invalidates each source', () => {
+    const nested = createStandaloneSceneGraph();
+    const detached = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 300, y: 100, width: 500, height: 500, rotation: 0 },
+    });
+    const child = createNode('frame', {
+      transform: { x: 10, y: 20, width: 80, height: 80, rotation: 0 },
+    });
+    for (const graph of [nested, detached]) {
+      graph.addNode(frame);
+      graph.addNode(child, graph === nested ? frame.id : null);
+    }
+    expect(nested.getVersion()).toBe(detached.getVersion());
+    const cache = new WorldTransformCache();
+    const original = cache.get(nested, child.id);
+    expect(original).toMatchObject({ x: 310, y: 120 });
+    expect(cache.get(detached, child.id)).toMatchObject({ x: 10, y: 20 });
+    // Alternating readers must retain the correct warm entry for each source.
+    expect(cache.get(nested, child.id)).toBe(original);
+    detached.updateComponent(child.id, 'transform', { x: 50 });
+    const moved = cache.get(detached, child.id);
+    expect(moved).toMatchObject({ x: 50, y: 20 });
+    expect(cache.get(nested, child.id)).toBe(original);
+    cache.clear();
+    expect(cache.get(nested, child.id)).not.toBe(original);
+    expect(cache.get(detached, child.id)).not.toBe(moved);
+    cache.dispose();
+  });
+
   it('invalidates on version change', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 } });
