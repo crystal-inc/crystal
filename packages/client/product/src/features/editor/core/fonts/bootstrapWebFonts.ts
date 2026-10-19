@@ -10,7 +10,12 @@ import {
   type CachedFontEntry,
   type FontLoader,
 } from '@repo/renderer';
-import { fontTupleKey, scanDocFonts, type UsedFont } from '@repo/engine/nodes';
+import {
+  fontTupleKey,
+  scanDocFonts,
+  type UsedFont,
+  type UsedFontUsage,
+} from '@repo/engine/nodes';
 import type { WorkspacePage, WorkspaceFontResource } from '@repo/workspace';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
@@ -101,6 +106,9 @@ export interface DocObserverHandle {
    * Re-point this handle at a new scene (page switch). Detaches the prior
    * font-load observer attached by THIS handle and installs a fresh one for
    * the new scene, and re-claims ownership of the shared font-count slot.
+   * Re-pointing at the scene the handle already observes only re-claims the
+   * slot: that observer has already probed the page and watches every change
+   * since, so a fresh one would read every text node again for nothing.
    */
   rewireForScene(scene: WorkspacePage['sceneGraph']): void;
   /**
@@ -123,6 +131,12 @@ export function createDocObserverHandle(
   initialScene: WorkspacePage['sceneGraph'],
   loader: FontLoader = getSharedFontLoader(),
   getEmbeddedFonts: () => readonly WorkspaceFontResource[] = () => [],
+  /**
+   * `scanDocFontUsages(initialScene)` when the caller already holds it, so the
+   * observer's attach-time probe does not scan the page a second time. Used
+   * for the initial scene only; a later scene is always scanned.
+   */
+  initialUsages?: readonly UsedFontUsage[],
 ): DocObserverHandle {
   // This handle's ownership identity for the shared font-count slot.
   const documentLoader: FontLoader = {
@@ -144,10 +158,24 @@ export function createDocObserverHandle(
   };
   const token: object = {};
   let fontLoadUnsub: (() => void) | null = null;
+  let observedScene: WorkspacePage['sceneGraph'] | null = null;
   let disposed = false;
 
-  function attach(scene: WorkspacePage['sceneGraph']): void {
+  function attach(
+    scene: WorkspacePage['sceneGraph'],
+    usages?: readonly UsedFontUsage[],
+  ): void {
     if (disposed) return;
+
+    // Claim ownership of the shared harfbuzz font-count slot (last attach
+    // wins), so `isCurrent()` and the dispose reset resolve deterministically.
+    currentObserverToken = token;
+
+    // Already observing this scene: the live observer probed it at attach and
+    // has seen every batch since. The first page's publication re-points the
+    // handle at the very scene it was created for, and re-attaching there
+    // re-read every text node of the page on open.
+    if (fontLoadUnsub && observedScene === scene) return;
 
     // Detach the prior subscription registered by THIS handle (page switch
     // within the same workspace). New handles never see leftovers because
@@ -155,20 +183,21 @@ export function createDocObserverHandle(
     fontLoadUnsub?.();
     fontLoadUnsub = null;
 
-    // Claim ownership of the shared harfbuzz font-count slot (last attach
-    // wins), so `isCurrent()` and the dispose reset resolve deterministically.
-    currentObserverToken = token;
-
     // The font-load observer keeps the harfbuzz byte-bus fed as new (family,
     // weight, italic) tuples enter the doc — typing, a multiplayer peer, a
     // page switch — so render-core always has the bytes it needs to paint.
-    fontLoadUnsub = attachFontLoadObserver({ scene, loader: documentLoader });
+    fontLoadUnsub = attachFontLoadObserver({
+      scene,
+      loader: documentLoader,
+      initialUsages: usages,
+    });
+    observedScene = scene;
   }
 
-  attach(initialScene);
+  attach(initialScene, initialUsages);
 
   return {
-    rewireForScene: attach,
+    rewireForScene: (scene) => attach(scene),
     isCurrent() {
       return currentObserverToken === token;
     },
@@ -177,6 +206,7 @@ export function createDocObserverHandle(
       disposed = true;
       fontLoadUnsub?.();
       fontLoadUnsub = null;
+      observedScene = null;
       // Only reset the shared font-count when THIS handle still owns it. A
       // concurrent bootstrap that won the StrictMode race already claimed the
       // slot; clearing it here would yank the winner's LRU sizing.
@@ -202,14 +232,17 @@ export function createDocObserverHandle(
  * font-count, so we bail BEFORE touching the slot once `handle.isCurrent()`
  * reads false. When no handle is passed (standalone tests, custom callers)
  * the write always runs.
+ *
+ * `scanned` is the page's font scan when the caller already holds one (the
+ * same scan it handed the observer); omitted, the page is scanned here.
  */
 export async function loadDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
   handle?: DocObserverHandle,
   embedded: readonly WorkspaceFontResource[] = [],
+  scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
 ): Promise<DocumentFontBootstrapResult> {
-  const scanned = scanDocFonts(page.sceneGraph);
   const fontCount = new Set(
     scanned.map((f) => fontTupleKey(f.family, f.weight, f.italic)),
   ).size;
