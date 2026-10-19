@@ -37,6 +37,19 @@ interface OwnerState {
   readonly reorders: Map<NodeId, string>;
 }
 
+function hiddenAmong(states: readonly OwnerState[], id: NodeId): boolean {
+  for (const state of states) if (state.hidden.has(id)) return true;
+  return false;
+}
+
+/** Effective sibling order: stable by fractional index string. */
+function byChildIndex(
+  left: LocalSceneChildEntry,
+  right: LocalSceneChildEntry,
+): number {
+  return left.index < right.index ? -1 : left.index > right.index ? 1 : 0;
+}
+
 interface PendingBatch {
   depth: number;
   readonly affectedIds: Set<NodeId>;
@@ -637,14 +650,24 @@ export class LocalScene implements LocalSceneView {
     // Child merging makes several passes over the same owner order. Materialize
     // once at this boundary; single-node reads above remain streaming.
     const states = [...this.statesExcluding(excluded)];
+    const committed = this.mainScene.getChildEntries(parentId);
+    if (states.length === 0) {
+      // No overlay owner: the committed children ARE the effective children.
+      // Same projection and order as below without its per-owner merge.
+      const passthrough: LocalSceneChildEntry[] = [];
+      for (const { id, index } of committed) {
+        const node = this.mainScene.getNode(id);
+        if (node) passthrough.push({ id, index, node });
+      }
+      return passthrough.sort(byChildIndex);
+    }
     const reparented = new Set<NodeId>();
     for (const state of states)
       for (const id of state.reparents.keys()) reparented.add(id);
     const entries = new Map<NodeId, LocalSceneChildEntry>();
-    for (const entry of this.mainScene.getChildEntries(parentId)) {
-      if (reparented.has(entry.id) || this.isHiddenByAny(entry.id, excluded))
-        continue;
-      const node = this.getEffectiveNodeInternal(entry.id, excluded);
+    for (const entry of committed) {
+      if (reparented.has(entry.id) || hiddenAmong(states, entry.id)) continue;
+      const node = this.effectiveNodeAmong(states, entry.id);
       if (!node) continue;
       let index = entry.index;
       for (const state of states) index = state.reorders.get(entry.id) ?? index;
@@ -676,9 +699,7 @@ export class LocalScene implements LocalSceneView {
         entries.set(id, { id, index: state.indices.get(id) ?? '', node });
       }
     }
-    return [...entries.values()].sort((left, right) =>
-      left.index < right.index ? -1 : left.index > right.index ? 1 : 0,
-    );
+    return [...entries.values()].sort(byChildIndex);
   }
 
   private getEffectiveNodeInternal(
@@ -686,14 +707,27 @@ export class LocalScene implements LocalSceneView {
     excluded?: OverlayOwner,
     normalOnly = false,
   ): BaseNode | undefined {
-    const ghost = this.effectiveGhost(id, excluded, normalOnly);
+    return this.effectiveNodeAmong(
+      [...this.statesExcluding(excluded, normalOnly)],
+      id,
+    );
+  }
+
+  /** The effective node over an already-materialized owner order: the last
+   *  ghost wins, a hide removes a real node, overrides merge in order. */
+  private effectiveNodeAmong(
+    states: readonly OwnerState[],
+    id: NodeId,
+  ): BaseNode | undefined {
+    let ghost: BaseNode | undefined;
+    for (const state of states) ghost = state.ghosts.get(id) ?? ghost;
     if (ghost) return ghost;
-    if (this.isHiddenByAny(id, excluded, normalOnly)) return undefined;
+    if (hiddenAmong(states, id)) return undefined;
     const real = this.mainScene.getNode(id);
     if (!real) return undefined;
     let components: LocalSceneComponentPatch = real.components;
     let changed = false;
-    for (const state of this.statesExcluding(excluded, normalOnly)) {
+    for (const state of states) {
       const patch = state.overrides.get(id);
       if (!patch) continue;
       components = mergeComponentPatches(components, patch);

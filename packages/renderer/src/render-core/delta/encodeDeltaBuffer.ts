@@ -20,7 +20,10 @@ import { variantRef } from './nodeWireIdentity';
 import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
-import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+import type {
+  InstanceOverrideDigests,
+  InstanceOverrideResolutionContext,
+} from './instanceOverrideWire';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 import { projectWireAutoLayout } from './projectWireAutoLayout';
 import {
@@ -238,6 +241,7 @@ export function encodeRecords(
     return node === undefined ? record : { ...record, node };
   });
 
+  const overrideDigests: InstanceOverrideDigests = new Map();
   const plans: RecordPlan[] = effectiveRecords.map((record) => {
     if (record.op === OPS.UPSERT) {
       const active = isActiveUpsert(record);
@@ -258,6 +262,7 @@ export function encodeRecords(
         instanceResolution,
         instanceTextProjection,
         active ? projection?.occurrences.get(record.node.id) : undefined,
+        overrideDigests,
       );
       return {
         record,

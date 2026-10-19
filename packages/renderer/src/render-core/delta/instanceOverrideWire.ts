@@ -6,7 +6,7 @@ import {
   type SceneGraph,
   type ResolveInstanceTreeResult,
 } from '@repo/engine/scene';
-import { hashCanonicalJsonValue } from '@repo/shared';
+import { canonicalJsonStringify, sha256 } from '@repo/shared';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   INSTANCE_OVERRIDE_CORE_FLAGS,
@@ -33,6 +33,13 @@ import {
 } from './instanceTextLayoutProjection';
 
 export type InstanceOverrideResolutionContext = ComponentWireResolution;
+
+/**
+ * Canonical override value → its SHA-256 hex, shared by one wire batch.
+ * Call-local scratch: created per encode and dropped with it, so it needs no
+ * lifecycle beyond the batch (the digest of a string never goes stale).
+ */
+export type InstanceOverrideDigests = Map<string, string>;
 
 export interface FlatInstanceOverrideRecord {
   readonly sourceId: number;
@@ -212,6 +219,7 @@ export function collectInstanceOverrideWire(
   resolution: InstanceOverrideResolutionContext | undefined,
   textProjection?: InstanceTextLayoutProjection,
   resolvedOccurrence?: ResolveInstanceTreeResult,
+  digests?: InstanceOverrideDigests,
 ): FlatInstanceOverrides | undefined {
   if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
   const properties = instance.components.instanceOverrides?.properties ?? [];
@@ -446,7 +454,7 @@ export function collectInstanceOverrideWire(
     });
   }
 
-  const hex = hashCanonicalJsonValue({
+  const canonical = canonicalJsonStringify({
     overrides: normalizedInstanceOverridesHash(properties),
     rootGeometry: {
       x: rootAfter.x,
@@ -465,7 +473,14 @@ export function collectInstanceOverrideWire(
         height,
       }),
     ),
-  }).slice('sha256:'.length);
+  });
+  // The same canonical value hashes to the same digest: instances of one
+  // component in like positions share it, so a batch digests each value once.
+  let hex = digests?.get(canonical);
+  if (hex === undefined) {
+    hex = sha256(canonical);
+    digests?.set(canonical, hex);
+  }
   return {
     hashHigh: Number.parseInt(hex.slice(0, 8), 16) >>> 0,
     hashLow: Number.parseInt(hex.slice(8, 16), 16) >>> 0,

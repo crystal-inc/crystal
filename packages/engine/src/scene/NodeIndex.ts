@@ -16,6 +16,12 @@ import { SYS_INDEX } from './keys';
 import { compareIndices } from '../crdt/FractionalIndex';
 import { getOrCreateSet } from '../utils/collection';
 
+/** One child in its parent's sorted order, with the `sys:index` it sorted by. */
+export interface ChildIndexEntry {
+  readonly id: string;
+  readonly index: string;
+}
+
 export class NodeIndex {
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly shadow: ReadonlyMap<string, BaseNode>;
@@ -29,6 +35,15 @@ export class NodeIndex {
   private readonly sortedChildrenCache = this.cacheScope.map<
     string | null,
     readonly string[]
+  >();
+  /** Same owner, invalidation and capacity as `sortedChildrenCache`: one
+   *  entry per parent with children, dropped by `invalidateSortedChildren`
+   *  (structural or `sys:index` change) and on `dispose`. Holds the
+   *  `sys:index` read while sorting, so ordered child entries need no second
+   *  Y.Map read per child. */
+  private readonly sortedEntriesCache = this.cacheScope.map<
+    string | null,
+    readonly ChildIndexEntry[]
   >();
 
   constructor(
@@ -78,28 +93,44 @@ export class NodeIndex {
   sortedChildIdsOf(parentId: string | null): readonly string[] {
     const cached = this.sortedChildrenCache.get(parentId);
     if (cached) return cached;
+    const sorted = this.sortedChildEntriesOf(parentId).map(({ id }) => id);
+    this.sortedChildrenCache.set(parentId, sorted);
+    return sorted;
+  }
+
+  /**
+   * Children of `parentId` in `(fractional index, id)` order, each with the
+   * `sys:index` it was sorted by. Reference-stable until the parent's child
+   * set or ordering changes, exactly like {@link sortedChildIdsOf}.
+   */
+  sortedChildEntriesOf(parentId: string | null): readonly ChildIndexEntry[] {
+    const cached = this.sortedEntriesCache.get(parentId);
+    if (cached) return cached;
     const set = this.byParent.get(parentId);
     if (!set || set.size === 0) {
-      const empty: readonly string[] = [];
-      this.sortedChildrenCache.set(parentId, empty);
+      const empty: readonly ChildIndexEntry[] = [];
+      this.sortedEntriesCache.set(parentId, empty);
       return empty;
     }
-    // Pre-extract `[id, sys:index]` tuples so the comparator doesn't
-    // re-read from Y.Map on every pair — O(N) reads instead of O(N log N).
-    const entries: Array<readonly [string, string | undefined]> = [];
+    // Pre-extract `sys:index` so the comparator doesn't re-read from Y.Map on
+    // every pair — O(N) reads instead of O(N log N).
+    const entries: Array<{ id: string; raw: string | undefined }> = [];
     for (const id of set) {
-      entries.push([
+      entries.push({
         id,
-        this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined,
-      ]);
+        raw: this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined,
+      });
     }
     entries.sort((a, b) => {
-      const cmp = compareIndices(a[1], b[1]);
+      const cmp = compareIndices(a.raw, b.raw);
       if (cmp !== 0) return cmp;
-      return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
-    const sorted = entries.map(([id]) => id);
-    this.sortedChildrenCache.set(parentId, sorted);
+    const sorted: readonly ChildIndexEntry[] = entries.map(({ id, raw }) => ({
+      id,
+      index: raw ?? '',
+    }));
+    this.sortedEntriesCache.set(parentId, sorted);
     return sorted;
   }
 
@@ -125,6 +156,7 @@ export class NodeIndex {
 
   invalidateSortedChildren(parentId: string | null): void {
     this.sortedChildrenCache.delete(parentId);
+    this.sortedEntriesCache.delete(parentId);
   }
 
   dispose(): void {
