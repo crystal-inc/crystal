@@ -4,8 +4,10 @@ import {
   cloneCanonicalJson,
   cloneCornerValue,
   cloneSideValue,
+  generateId,
 } from '@repo/shared';
 import { cloneTextDocFragment } from './text/textDocFragment';
+import { cloneBehaviorParam } from './behavior';
 import {
   createCloneIdentityContext,
   type CloneIdentityContext,
@@ -193,6 +195,19 @@ function cloneNodeWithIdentity(
     // full deep clone (distinct array, distinct entries).
     components.exportSettings = {
       settings: c.exportSettings.settings.map((s) => ({ ...s })),
+    };
+  }
+  if (c.behavior) {
+    // A genuine duplicate owns its entries, so each gets a fresh id. The
+    // `navigate.frameId` target is a soft reference and is kept as-is; the
+    // nested object is copied so the clone never shares it with the source.
+    components.behavior = {
+      entries: c.behavior.entries.map((e) => ({
+        ...e,
+        id: generateId(),
+        ...(e.navigate ? { navigate: { ...e.navigate } } : {}),
+        ...(e.params ? { params: e.params.map(cloneBehaviorParam) } : {}),
+      })),
     };
   }
   if (c.componentSet) {

@@ -1,28 +1,55 @@
 import { expandCornerValue } from '@repo/shared';
-import { imageAdjustmentsAreNeutral, type Fill } from '@repo/paint';
+import {
+  BLEND_MODES,
+  imageAdjustmentsAreNeutral,
+  type BlendMode,
+  type Fill,
+} from '@repo/paint';
 import type { BaseNode, ImageCropTransform } from '../nodes/types';
 import { serializeNodeToSvg } from '../svg-export/serialize';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { drawnCornerRadii } from '../geometry/borderGeometry';
-import { colorCss, cssString, escapeHtml, number } from './format';
+import {
+  colorCss,
+  cssString,
+  escapeHtml,
+  number,
+  FILL_COLOR_VARIABLE,
+} from './format';
 
 export type Warn = (code: string, detail: string) => void;
 
+/** The drawn corner radii as a CSS value; `'0'` when every corner is square. */
 export function cornerCss(node: BaseNode): string {
   const corner = node.components.cornerRadius?.cornerRadius;
-  return corner
-    ? Object.values(
-        drawnCornerRadii(node.components.transform, expandCornerValue(corner)),
-      )
-        .map((value) => `${number(value)}px`)
-        .join(' ')
-    : node.type === 'ellipse'
-      ? '50%'
-      : '0';
+  if (!corner) return node.type === 'ellipse' ? '50%' : '0';
+  const radii = Object.values(
+    drawnCornerRadii(node.components.transform, expandCornerValue(corner)),
+  ).map(number);
+  return radii.every((value) => value === '0')
+    ? '0'
+    : radii.map((value) => `${value}px`).join(' ');
 }
 
-export function blendCss(mode: string | undefined, warn: Warn): string {
+const KNOWN_BLEND_MODES: ReadonlySet<string> = new Set(BLEND_MODES);
+
+/**
+ * The stored blend mode as a CSS declaration. The value is document data any
+ * Yjs writer can set, and it lands inside a `<style>` element or a `style`
+ * attribute, so anything outside the `BlendMode` union is dropped with a
+ * warning rather than written — the closed enumeration is the escaping.
+ */
+export function blendCss(mode: unknown, warn: Warn): string {
   if (!mode || mode === 'normal') return '';
+  if (typeof mode !== 'string' || !KNOWN_BLEND_MODES.has(mode)) {
+    warn('blend-mode-invalid', 'Unknown blend mode is omitted');
+    return '';
+  }
+  return knownBlendCss(mode as BlendMode, warn);
+}
+
+function knownBlendCss(mode: BlendMode, warn: Warn): string {
+  if (mode === 'normal') return '';
   if (mode === 'linear-burn' || mode === 'linear-dodge') {
     warn('blend-mode-unsupported', `Blend mode ${mode} has no CSS equivalent`);
     return '';
@@ -120,14 +147,9 @@ export function emitHtmlPaint(
 ): string {
   const parts: string[] = [];
   const radius = cornerCss(node);
-  const rectangular = [
-    'rect',
-    'frame',
-    'section',
-    'group',
-    'image',
-    'text',
-  ].includes(node.type);
+  const rectangular = ['rect', 'frame', 'section', 'group', 'image'].includes(
+    node.type,
+  );
   const vector = (fills: Fill[], strokes = false): void => {
     const projected: BaseNode = {
       ...node,
@@ -205,7 +227,31 @@ export function emitHtmlPaint(
       }
     }
   }
-  for (const fill of node.components.fills?.fills ?? []) {
+  // A text node draws no box: its fills are glyph paint, applied by
+  // `emitHtmlText` through `textGlyphColor`, so none of them paints here.
+  const boxFills = node.components.text
+    ? []
+    : (node.components.fills?.fills ?? []);
+  if (
+    node.components.text &&
+    node.components.fills?.fills.some(
+      (fill) => fill.visible && fill.paint.type !== 'solid',
+    )
+  )
+    warn(
+      'text-fill-unsupported',
+      'Gradient and image fills on text are omitted, as on the canvas',
+    );
+  // The topmost solid box fill reads `--crystal-fill` first, so behavior CSS
+  // can recolour the node (`&:hover{--crystal-fill:#222}`); the authored
+  // colour is the fallback, and every `.crystal-node` resets the variable so
+  // it never reaches a descendant's paint.
+  let overridableFill = -1;
+  if (rectangular)
+    boxFills.forEach((fill, index) => {
+      if (fill.visible && fill.paint.type === 'solid') overridableFill = index;
+    });
+  for (const [index, fill] of boxFills.entries()) {
     if (!fill.visible) continue;
     if (fill.paint.type === 'image') {
       const src = image(fill.paint.imageHash);
@@ -241,8 +287,9 @@ export function emitHtmlPaint(
           `<div class="crystal-paint" style="${style}background-image:url(${escapeHtml(cssString(src))});background-position:center;background-size:${fit};background-repeat:${paint.scaleMode === 'tile' ? 'repeat' : 'no-repeat'};"></div>`,
       );
     } else if (fill.paint.type === 'solid' && rectangular) {
+      const color = colorCss(fill.paint.color, fill.opacity);
       parts.push(
-        `<div class="crystal-paint" style="border-radius:${radius};background:${colorCss(fill.paint.color, fill.opacity)};${blendCss(fill.blendMode, warn)}"></div>`,
+        `<div class="crystal-paint" style="border-radius:${radius};background:${index === overridableFill ? `var(${FILL_COLOR_VARIABLE},${color})` : color};${blendCss(fill.blendMode, warn)}"></div>`,
       );
     } else {
       if ('transform' in fill.paint && fill.paint.transform)

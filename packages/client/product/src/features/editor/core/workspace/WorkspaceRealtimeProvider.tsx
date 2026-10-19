@@ -44,6 +44,7 @@ import { useDocumentSync } from './documentSync/DocumentSyncProvider';
 import {
   hydrateFromAuthority,
   WorkspaceProtocolRetiredError,
+  WorkspaceUpdateRejectedError,
 } from './hydrateFromAuthority';
 
 /** A server-proven hosted view was exposed by this acquisition before access ended. */
@@ -152,7 +153,11 @@ function AwaitingAuthorityFallback({
     () => awaiting.head.getSnapshot().connectivity,
   );
   if (syncStatus?.status === 'unsynced' && syncStatus.error) {
-    const error = new Error(syncStatus.error);
+    // Refused changes are an out-of-sync document, never an access answer.
+    const error =
+      syncStatus.failure === 'update-rejected'
+        ? new WorkspaceUpdateRejectedError()
+        : new Error(syncStatus.error);
     const retryWorkspace = sync?.retryWorkspace;
     const retry = retryWorkspace
       ? () => {
@@ -526,6 +531,9 @@ async function openResource(
         : sync?.enqueueLargeUpdate,
       waitForPendingUpdates: sync
         ? (signal) => sync.waitForPendingUpdates(documentId, signal, document)
+        : undefined,
+      retireCoveredUpdates: sync?.retireCoveredUpdates
+        ? (state) => sync.retireCoveredUpdates!(document, state)
         : undefined,
     });
     const ownedClient = client;

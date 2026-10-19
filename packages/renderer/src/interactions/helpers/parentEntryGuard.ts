@@ -17,6 +17,7 @@ import {
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
   type SceneTarget,
+  type ClickTarget,
 } from '@repo/engine/scene';
 
 /**
@@ -47,6 +48,26 @@ export type GuardedBodySceneRead = Omit<
   ResolveSceneTargetInput,
   'target' | 'projection'
 >;
+
+/**
+ * Canvas pointing uses hierarchy scope once any target is selected. Initial
+ * pointing retains the coincident-box guard; marquee keeps its separate rule.
+ * Both hover and presses consume this policy so their answers cannot diverge.
+ */
+export function resolvePointingBodyTarget(
+  hit: ClickTarget<SceneTarget>,
+  read: GuardedBodySceneRead,
+  selectedKeys: Pick<ReadonlySet<SceneTargetKey>, 'has' | 'size'>,
+): GuardedBodyTarget {
+  const initial =
+    selectedKeys.size === 0
+      ? resolveGuardedBodyTarget(hit.target, read, selectedKeys)
+      : { target: hit.target, guardedChild: null };
+  return {
+    target: initial.target,
+    guardedChild: initial.guardedChild ?? hit.childEntry,
+  };
+}
 
 function transformBoxOf(resolved: ResolvedSceneTarget): TransformBox {
   const { width, height } = resolved.node.components.transform;

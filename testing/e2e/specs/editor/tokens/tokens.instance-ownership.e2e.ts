@@ -24,9 +24,10 @@ describe('editor tokens — component instance ownership', () => {
     await runTokensCase(async (harness) => {
       await prepareTokensLibrary(harness);
       await selectNode(harness, [TOKENS_FIXTURE.instanceA]);
+      // Selecting a container leaves its children closed; double click enters.
       await (
         await harness.editor.node(TOKENS_FIXTURE.instanceA)
-      ).click({ at: { x: 0.5, y: 0.5 }, whileHolding: ['Alt'] });
+      ).doubleClick({ at: { x: 0.5, y: 0.5 } });
       await waitForSelectedLayerName(
         harness.target,
         harness.automationProfile,
@@ -52,7 +53,7 @@ describe('editor tokens — component instance ownership', () => {
       await selectNode(harness, [TOKENS_FIXTURE.instanceB]);
       await (
         await harness.editor.node(TOKENS_FIXTURE.instanceB)
-      ).click({ at: { x: 0.5, y: 0.5 }, whileHolding: ['Alt'] });
+      ).doubleClick({ at: { x: 0.5, y: 0.5 } });
       await waitForSelectedLayerName(
         harness.target,
         harness.automationProfile,
