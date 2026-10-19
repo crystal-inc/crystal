@@ -230,6 +230,7 @@ describe('scenario reset lifecycle', () => {
   it('uses the DOM fixture transport for an embedded viewport reset without native pointer input', async () => {
     const viewport = { x: 275, y: -140, scale: 0.125 };
     let generation = 1;
+    let windowActive = false;
     let serializedViewport = '';
     let scenarioActivations = 0;
     const selectors: string[] = [];
@@ -264,6 +265,9 @@ describe('scenario reset lifecycle', () => {
     _setGlobal(
       'browser',
       {
+        async crystalActivateMainWindow() {
+          windowActive = true;
+        },
         async $$(selector: string) {
           selectors.push(selector);
           if (selector === webNameSelector(prepareScenarioLabel('empty')))
@@ -283,6 +287,11 @@ describe('scenario reset lifecycle', () => {
           if (controlElement === undefined && typeof _script === 'function') {
             return Reflect.apply(_script, undefined, [inputElement]);
           }
+          assert.equal(
+            windowActive,
+            true,
+            'the native window must be active before resetting its renderer',
+          );
           assert.equal(inputElement, viewportInput);
           assert.equal(controlElement, resetControl);
           if (typeof value !== 'string') {
@@ -364,6 +373,7 @@ describe('scenario reset lifecycle', () => {
           }
           return [];
         },
+        async crystalActivateMainWindow() {},
         async crystalActivateAccessibleControl(request: unknown) {
           activations.push(request);
           generation = 2;
@@ -562,6 +572,7 @@ describe('scenario mutation admission', () => {
           ) {
             return script(element);
           },
+          async crystalActivateMainWindow() {},
           async crystalActivateAccessibleControl() {
             activate();
             return {

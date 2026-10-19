@@ -305,6 +305,10 @@ export async function runCheapScenarioReset(
   scenario: E2EScenarioId,
   options: PrepareScenarioOptions = {},
 ): Promise<E2EResetReadyStatus> {
+  if (target.os === 'macos') {
+    requireNativeRuntimeCommand(browser, 'crystalActivateMainWindow');
+    await browser.crystalActivateMainWindow();
+  }
   const viewport = { ...(options.viewport ?? DEFAULT_E2E_VIEWPORT) };
   const sessionStorage = options.sessionStorage ?? 'clear';
   await input.releaseAll();

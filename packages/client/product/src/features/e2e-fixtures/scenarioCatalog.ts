@@ -1192,6 +1192,86 @@ function buildAutoLayoutConformanceScenario(
     );
   }
 
+  // Bare document data for creation-contract actions in the existing F1/F9.
+  // These nodes deliberately have no inferred layout installed by the fixture.
+  add(
+    createNode('frame', {
+      transform: { x: 1200, y: 20, width: 500, height: 300, rotation: 0 },
+    }),
+    'e2e-al-inferred-host',
+    'AL Inferred Host',
+  );
+  add(
+    createNode('frame', {
+      transform: { x: 99, y: 126, width: 100, height: 40, rotation: 0 },
+    }),
+    'e2e-al-inferred-inner',
+    'AL Inferred Inner',
+    'e2e-al-inferred-host',
+  );
+  add(
+    createNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 10, rotation: 0 },
+    }),
+    'e2e-al-inferred-leaf',
+    'AL Inferred Leaf',
+    'e2e-al-inferred-inner',
+  );
+  for (const direction of ['Row', 'Column'] as const) {
+    for (const [index, offset] of [0, 40, 140].entries()) {
+      add(
+        createNode('rect', {
+          transform: {
+            x: direction === 'Row' ? 1200 + offset : 1450,
+            y: direction === 'Row' ? 400 : 400 + offset,
+            width: 20,
+            height: 20,
+            rotation: 0,
+          },
+        }),
+        `e2e-al-contract-${direction.toLowerCase()}-${index}`,
+        `AL Contract ${direction} ${index + 1}`,
+      );
+    }
+  }
+  for (const scope of ['A', 'B'] as const) {
+    const parentId = `e2e-al-scope-${scope.toLowerCase()}`;
+    add(
+      createNode('frame', {
+        transform: {
+          x: scope === 'A' ? 1200 : 1550,
+          y: 700,
+          width: 300,
+          height: 100,
+          rotation: 0,
+        },
+      }),
+      parentId,
+      `AL Scope ${scope}`,
+    );
+    if (scope === 'A') {
+      for (const [index, x] of [10, 80].entries()) {
+        add(
+          createNode('rect', {
+            transform: { x, y: 10, width: 20, height: 20, rotation: 0 },
+          }),
+          `${parentId}-child-${index}`,
+          `AL Scope A Child ${index + 1}`,
+          parentId,
+        );
+      }
+    } else {
+      add(
+        createNode('frame', {
+          transform: { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
+        }),
+        `${parentId}-child`,
+        'AL Scope B Child',
+        parentId,
+      );
+    }
+  }
+
   const addLayoutFrame = (
     id: string,
     name: string,

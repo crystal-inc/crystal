@@ -64,6 +64,11 @@ import {
   waitForTokenBinding,
 } from '../tokens/_tokensTestKit.ts';
 import { addToComponentThroughInspector } from '../components/instance-property-overrides/_instancePropertyOverridesTestKit.ts';
+import {
+  checkCreationContract,
+  checkScopedCreationContract,
+  checkConcreteInstanceWrapper,
+} from './_autoLayoutCreationContract.ts';
 
 const flow = (id: AutoLayoutFlow['id']): AutoLayoutFlow => {
   const found = AUTO_LAYOUT_FLOWS.find((candidate) => candidate.id === id);
@@ -299,6 +304,13 @@ describe('Auto Layout current-contract product conformance', () => {
         'Show layer AL First Flow Child',
       ),
     );
+    // Restored flow must resume Hug, not merely reuse the same cached size.
+    await (await harness.editor.property('Width')).setNumber(80);
+    expect(
+      await (await harness.editor.node('AL Plain Frame')).localSize(),
+    ).toEqual({ width: 100, height: 50 });
+    await (await harness.editor.property('Width')).setNumber(50);
+    expect(await exactBounds(harness, 'AL Plain Frame')).toEqual(firstResolved);
     await (await harness.editor.property('Toggle absolute position')).click();
     expect(await exactBounds(harness, 'AL Plain Frame')).toEqual(firstResolved);
     await (await harness.editor.property('Toggle absolute position')).click();
@@ -344,6 +356,12 @@ describe('Auto Layout current-contract product conformance', () => {
     await (await harness.editor.node('AL Loose One')).click();
     await harness.input.keyboard.press('Shift+a');
     await harness.editor.renameSelectedLayer('AL Wrapped One');
+    await (await harness.editor.property('Width sizing')).waitForValue('hug');
+    await (await harness.editor.property('Height sizing')).waitForValue('hug');
+    await waitForUniformPadding(harness, '0');
+    await (await harness.editor.property('Gap')).waitForValue('10');
+    await (await harness.editor.property('Clip content')).waitForValue('false');
+    expect(await harness.editor.appearance('fill').count()).toBe(0);
     await selectPath(harness, ['AL Wrapped One', 'AL Loose One']);
     expect(await exactBounds(harness, 'AL Loose One')).toEqual(looseOne);
     await evidence('AL-E2E-CREATE-002', async () => {
@@ -361,6 +379,12 @@ describe('Auto Layout current-contract product conformance', () => {
     ]);
     await harness.input.keyboard.press('Shift+a');
     await harness.editor.renameSelectedLayer('AL Wrapped Multiple');
+    await (await harness.editor.property('Width sizing')).waitForValue('fixed');
+    await (await harness.editor.property('Height sizing')).waitForValue('hug');
+    await waitForSpacing(harness, 'between');
+    await waitForUniformPadding(harness, '0');
+    await (await harness.editor.property('Clip content')).waitForValue('false');
+    expect(await harness.editor.appearance('fill').count()).toBe(0);
     expect(
       await harness.editor.layerTreeOrder([
         ['AL Wrapped Multiple', 'AL Loose Two'],
@@ -510,6 +534,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await harness.editor.text.waitForInactive();
     await harness.editor.renameSelectedLayer('Inserted Wrapped Text');
     await harness.editor.waitForSelectedNames(['Inserted Wrapped Text']);
+    await checkCreationContract(harness);
     await reloadAt100Percent(harness);
     await selectPath(harness, ['AL Plain Frame']);
     // A hugging axis shows `Hug` in place of its number while idle.
@@ -1743,6 +1768,9 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, ['AL Vertical', 'AL V A']);
     await (await harness.editor.property('Width sizing')).waitForValue('fill');
     expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 60 });
+    expect(
+      await (await harness.editor.node('AL Vertical')).localSize(),
+    ).toMatchObject({ width: 80 });
     await evidence('FIG-OBS-038', async () => {
       await (
         await harness.editor.property('Width sizing')
@@ -1775,6 +1803,19 @@ describe('Auto Layout current-contract product conformance', () => {
         await harness.editor.property('Width sizing')
       ).waitForValue('fixed');
     });
+    await selectPath(harness, ['AL Plain Frame']);
+    await (await harness.editor.property('Width')).setNumber(70);
+    await (await harness.editor.property('Height')).setNumber(50);
+    await harness.input.keyboard.press('Shift+a');
+    await (await harness.editor.property('Width sizing')).waitForValue('hug');
+    await (await harness.editor.property('Height sizing')).waitForValue('hug');
+    expect(
+      await (await harness.editor.node('AL Plain Frame')).localSize(),
+    ).toEqual({ width: 70, height: 50 });
+    await setUniformPadding(harness, 100);
+    expect(
+      await (await harness.editor.node('AL Plain Frame')).localSize(),
+    ).toEqual({ width: 200, height: 200 });
   });
 
   it(title('F5'), async () => {
@@ -2843,6 +2884,27 @@ describe('Auto Layout current-contract product conformance', () => {
 
   it(title('F6'), async () => {
     const harness = await prepare();
+    const textModes = [
+      ['AL Text Auto Width', 'auto-width'],
+      ['AL Text Auto Height', 'auto-height'],
+      ['AL Text Fixed', 'fixed'],
+    ] as const;
+    const textSizes = await Promise.all(
+      textModes.map(async ([name]) =>
+        (await harness.editor.node(name)).localSize(),
+      ),
+    );
+    await selectPath(harness, ['AL Text Parent']);
+    await harness.input.keyboard.press('Alt+Shift+a');
+    await harness.input.keyboard.press('Shift+a');
+    for (const [index, [name, mode]] of textModes.entries()) {
+      await selectPath(harness, ['AL Text Parent', name]);
+      await showAdvancedTextOptions(harness);
+      await (await harness.editor.property('Text resize')).waitForValue(mode);
+      expect(await (await harness.editor.node(name)).localSize()).toEqual(
+        textSizes[index],
+      );
+    }
     const autoWidthBefore = await exactBounds(harness, 'AL Text Auto Width');
     await selectPath(harness, ['AL Text Parent', 'AL Text Auto Width']);
     await harness.input.keyboard.press('Enter');
@@ -3129,7 +3191,7 @@ describe('Auto Layout current-contract product conformance', () => {
     expect(await exactBounds(harness, 'AL Component Child')).toEqual(
       setBeforeLayout,
     );
-    await (await harness.editor.property('Gap')).waitForValue('0');
+    await (await harness.editor.property('Gap')).waitForValue('10');
     await harness.input.keyboard.press('Meta+z');
     await waitForAbsentByAccessibleName(
       harness.target,
@@ -3137,7 +3199,7 @@ describe('Auto Layout current-contract product conformance', () => {
       'Gap',
     );
     await harness.input.keyboard.press('Meta+Shift+z');
-    await (await harness.editor.property('Gap')).waitForValue('0');
+    await (await harness.editor.property('Gap')).waitForValue('10');
     const setAfterLayout = await exactBounds(harness, 'AL Component Child');
 
     await selectPath(harness, [
@@ -3400,6 +3462,8 @@ describe('Auto Layout current-contract product conformance', () => {
       );
       await (await harness.editor.property('Show label')).waitForValue('true');
     });
+
+    await checkConcreteInstanceWrapper(harness);
 
     await selectPath(harness, ['AL Ordinary Parent', 'AL Instance Child']);
     const beforeDetach = await exactBounds(harness, 'AL Instance Child');
@@ -4099,30 +4163,39 @@ describe('Auto Layout current-contract product conformance', () => {
     const mixedHorizontal = await exactBounds(harness, 'AL Horizontal');
     const mixedPlain = await exactBounds(harness, 'AL Plain Frame');
     await harness.input.keyboard.press('Shift+a');
-    await harness.editor.waitForSelectedNames([
-      'AL Horizontal',
-      'AL Plain Frame',
-    ]);
-    expect(await exactBounds(harness, 'AL Horizontal')).toEqual(
-      mixedHorizontal,
-    );
-    expect(await exactBounds(harness, 'AL Plain Frame')).toEqual(mixedPlain);
+    const mixedNames = await harness.editor.selectedNames();
+    expect(mixedNames).toHaveLength(1);
+    const mixedWrapper = mixedNames[0];
+    if (
+      !mixedWrapper ||
+      mixedWrapper === 'AL Horizontal' ||
+      mixedWrapper === 'AL Plain Frame'
+    )
+      throw new Error('Mixed selection must select a new outer wrapper');
     await evidence('AL-E2E-MULTI-004', async () => {
-      await harness.editor.waitForSelectedNames([
-        'AL Horizontal',
-        'AL Plain Frame',
-      ]);
-      expect(await exactBounds(harness, 'AL Horizontal')).toEqual(
-        mixedHorizontal,
+      await waitForSpacing(harness, 'between');
+      await selectPath(harness, [mixedWrapper, 'AL Horizontal']);
+      await (await harness.editor.property('Gap')).waitForValue('18');
+      await selectPath(harness, [mixedWrapper, 'AL Plain Frame']);
+      await waitForAbsentByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        'Gap',
       );
-      expect(await exactBounds(harness, 'AL Plain Frame')).toEqual(mixedPlain);
     });
+    await harness.input.keyboard.press('Meta+z');
     await evidence('AL-PROBE-096', async () => {
+      await selectPath(harness, ['AL Horizontal']);
       expect(await exactBounds(harness, 'AL Horizontal')).toEqual(
         mixedHorizontal,
       );
+      await selectPath(harness, ['AL Plain Frame']);
       expect(await exactBounds(harness, 'AL Plain Frame')).toEqual(mixedPlain);
     });
+    await harness.input.keyboard.press('Meta+Shift+z');
+    await selectPath(harness, [mixedWrapper, 'AL Horizontal']);
+    await selectPath(harness, [mixedWrapper, 'AL Plain Frame']);
+    await harness.input.keyboard.press('Meta+z');
 
     // The following drag spans an excluded child and a flow child. The absolute
     // child moves freely while the flow child reorders independently; neither
@@ -4146,6 +4219,7 @@ describe('Auto Layout current-contract product conformance', () => {
     expect((await exactBounds(harness, 'AL H B')).x).toBeGreaterThan(
       (await exactBounds(harness, 'AL H C')).x,
     );
+    await checkScopedCreationContract(harness);
     await reloadAt100Percent(harness);
   });
 
