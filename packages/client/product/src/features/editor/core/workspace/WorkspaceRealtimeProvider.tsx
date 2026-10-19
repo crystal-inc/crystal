@@ -1,4 +1,9 @@
 import { sceneMirrorHeadStart } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
+import {
+  abandonOpening,
+  beginOpening,
+  markOpening,
+} from '@/features/editor/core/opening/openingProgress';
 import { releaseWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
   createContext,
@@ -343,15 +348,19 @@ async function openResource(
   );
   // This device's last picture of the file reaches the screen before loading
   // the document holds the thread (bounded; nothing waits without a picture).
+  beginOpening(documentId);
   await sceneMirrorHeadStart(documentId);
+  markOpening(documentId, 'document');
   const document = await (props.openDocument ?? WorkspaceDoc.open)({
     workspaceId: documentId,
     ...(legacyRealtime || cacheKey === undefined ? {} : { cacheKey }),
     onFreshDocument: sync ? awaitAuthority : undefined,
   }).catch((error: unknown) => {
+    abandonOpening(documentId);
     props.releaseOrigin?.();
     throw error;
   });
+  markOpening(documentId, 'document-loaded');
   let unpublishHead: (() => void) | undefined;
   let detachAuthority: (() => void) | undefined;
   let detachChanges: (() => void) | undefined;
@@ -618,6 +627,7 @@ async function openResource(
       async dispose() {
         if (disposed) return;
         disposed = true;
+        abandonOpening(documentId);
         ++refreshEpoch;
         authority.update({
           capabilities: { canView: false, canEdit: false },

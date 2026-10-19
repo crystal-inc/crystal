@@ -14,6 +14,8 @@ import {
  * unmounts just before the other mounts; the picture moves between them.
  */
 const RELEASE_AFTER_MS = 3000;
+/** How soft the picture is while the file loads, in CSS px. */
+const PICTURE_BLUR_PX = 10;
 /** How long opening waits for the account's store before showing the placeholder. */
 const STORE_WAIT_MS = 2000;
 
@@ -174,8 +176,10 @@ export function attachSceneMirrorPreview(
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
     // Hidden until it holds the picture, so it never flashes an empty surface.
-    canvas.style.cssText =
-      'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0';
+    // Blurred for as long as it is shown: it is the file as it last looked,
+    // standing in until the file itself is open — not something to read or
+    // reach for while the loading bar is still filling.
+    canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;filter:blur(${PICTURE_BLUR_PX}px)`;
     preview = {
       workspaceId,
       canvas,

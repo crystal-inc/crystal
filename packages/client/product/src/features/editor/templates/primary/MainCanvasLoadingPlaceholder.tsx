@@ -16,7 +16,7 @@ export function MainCanvasLoadingPlaceholder({
 }) {
   const lifted = useCanvasLoadingPlaceholderLifted();
   return (
-    <EditorCanvasPlaceholder lifted={lifted}>
+    <EditorCanvasPlaceholder lifted={lifted} workspaceId={workspaceId}>
       <SceneMirrorPreview workspaceId={workspaceId} />
     </EditorCanvasPlaceholder>
   );

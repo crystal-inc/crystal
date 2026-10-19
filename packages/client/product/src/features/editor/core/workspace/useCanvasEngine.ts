@@ -70,6 +70,10 @@ import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
 import { persistSceneMirror } from '@/features/editor/core/render-mirror/persistSceneMirror';
+import {
+  markOpening,
+  type OpeningMilestone,
+} from '@/features/editor/core/opening/openingProgress';
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 
 /**
@@ -298,6 +302,13 @@ export function useCanvasEngine(
      * opening it again can show that picture while the document loads. Only
      * the engine sees the recording host; everything else keeps the real one.
      */
+    /** A milestone of opening the file this main canvas shows. */
+    function markMainOpening(milestone: OpeningMilestone): void {
+      const workspaceId = session?.document.id ?? getCurrentDoc()?.id;
+      if (ownsMain() && workspaceId !== undefined)
+        markOpening(workspaceId, milestone);
+    }
+
     function recordMirror<Host extends RenderCoreHost>(
       host: Host,
       canvas: HTMLCanvasElement,
@@ -385,6 +396,7 @@ export function useCanvasEngine(
         release();
         if (!canPublish()) return;
         state.rendererStatus.getState().markFirstFramePainted();
+        markMainOpening('painted');
       });
       return release;
     }
@@ -474,6 +486,7 @@ export function useCanvasEngine(
           renderCore = loaded;
           attachResourceBudget(loaded);
           try {
+            markMainOpening('engine');
             const engineHost = recordMirror(loaded, canvas);
             const renderEngine = session
               ? session.createRenderCoreEngine(engineHost, canvas)
@@ -483,6 +496,7 @@ export function useCanvasEngine(
             // source internally (see RenderCoreCanvasEngine.init).
             const releaseFirstFrame = watchFirstFrame(renderEngine);
             renderEngine.init(container!, provider, presence);
+            markMainOpening('engine-ready');
             const releaseAncillary = wireAncillary(renderEngine);
             ancillaryTeardown = () => {
               releaseFirstFrame();
@@ -621,6 +635,7 @@ export function useCanvasEngine(
         attachResourceBudget(host);
         container!.dataset.canvasOutput =
           host.outputId ?? session?.descriptor.viewId ?? 'main-canvas';
+        markMainOpening('engine');
         const engineHost = recordMirror(host, canvas);
         const renderEngine = session
           ? session.createRenderCoreEngine(engineHost, canvas)
@@ -630,6 +645,7 @@ export function useCanvasEngine(
         // source internally (see RenderCoreCanvasEngine.init).
         const releaseFirstFrame = watchFirstFrame(renderEngine);
         renderEngine.init(container!, provider, presence);
+        markMainOpening('engine-ready');
         const releaseAncillary = wireAncillary(renderEngine);
         ancillaryTeardown = () => {
           releaseFirstFrame();

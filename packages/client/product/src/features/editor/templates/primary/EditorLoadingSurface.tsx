@@ -193,7 +193,7 @@ function LoadingCanvas({ workspaceId }: { readonly workspaceId?: string }) {
           boxShadow: 'var(--app-split-pane-shadow)',
         }}
       >
-        <EditorCanvasPlaceholder>
+        <EditorCanvasPlaceholder workspaceId={workspaceId}>
           <SceneMirrorPreview workspaceId={workspaceId} />
         </EditorCanvasPlaceholder>
       </div>
