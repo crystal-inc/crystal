@@ -46,6 +46,36 @@ describe('EditorLoadingSurface', () => {
     expect(workSurface!.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
   });
 
+  it("draws the editor's own static chrome, inert, around the one live control", () => {
+    render(<EditorLoadingSurface onBack={() => {}} />);
+    const surface = screen.getByRole('status', { name: 'Opening file' });
+
+    // The tools row is the editor's own, every tool in it.
+    const tools = screen.getByRole('toolbar', { name: 'Editor tools' });
+    for (const name of ['Text', 'Comment', 'Components', 'Crystal']) {
+      expect(
+        screen.getByRole('button', { name: new RegExp(`^${name}`) }),
+      ).toBeTruthy();
+    }
+    // The labels that do not depend on the file are written out.
+    for (const label of ['Share', 'Design', 'New task', 'Canvas']) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    expect(screen.getByRole('button', { name: 'Play preview' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open tools' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show inspector' })).toBeTruthy();
+
+    // None of it can be used yet: everything is inside an inert subtree…
+    expect(tools.closest('[inert]')).not.toBeNull();
+    const live = [...surface.querySelectorAll('button')].filter(
+      (button) => button.closest('[inert]') === null,
+    );
+    // …except the way back to the dashboard.
+    expect(live.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Go to dashboard',
+    ]);
+  });
+
   it('stops pulsing for readers who asked for reduced motion', () => {
     render(<EditorLoadingSurface onBack={() => {}} />);
     const pulsing = screen
@@ -101,6 +131,28 @@ describe('MainCanvasLoadingPlaceholder', () => {
         .setRendererStatus({ kind: 'fatal', reason: 'no WebGL' }),
     );
     expect(screen.queryByRole('status', { name: 'Loading canvas' })).toBeNull();
+  });
+
+  it('centres a decorative loading bar in the canvas until it lifts', () => {
+    render(<MainCanvasLoadingPlaceholder />);
+    const placeholder = screen.getByRole('status', { name: 'Loading canvas' });
+    const bar = placeholder.querySelector('.animate-canvas-loading-progress');
+
+    expect(bar).not.toBeNull();
+    // Decoration under the placeholder's own announcement.
+    expect(bar!.closest('[aria-hidden="true"]')).not.toBeNull();
+    // It holds still for readers who asked for reduced motion.
+    expect(bar!.classList.contains('motion-reduce:animate-none')).toBe(true);
+
+    // It goes with the placeholder, in the same fade.
+    act(() =>
+      useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' }),
+    );
+    act(() => useRendererStatusStore.getState().markFirstFramePainted());
+    expect(placeholder.classList.contains('opacity-0')).toBe(true);
+    expect(placeholder.contains(bar)).toBe(true);
+    fireEvent.transitionEnd(placeholder);
+    expect(bar!.isConnected).toBe(false);
   });
 
   it('never blocks the pointer from the canvas underneath', () => {

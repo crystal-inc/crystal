@@ -20,13 +20,7 @@ export function TopBarTools({ separated = true }: { separated?: boolean }) {
 
   return (
     <div className='flex shrink-0 items-center gap-1'>
-      {separated ? (
-        <div
-          role='separator'
-          aria-orientation='vertical'
-          className='mx-1 h-4 w-px shrink-0 bg-foreground/15'
-        />
-      ) : null}
+      {separated ? <TopBarToolsSeparator /> : null}
       {editor.sidePaneVisible && hasViews ? (
         <>
           <button
@@ -81,19 +75,49 @@ export function TopBarTools({ separated = true }: { separated?: boolean }) {
               />
             </button>
           ) : null}
-          <button
-            type='button'
-            aria-label={entryLabel}
-            title={entryLabel}
-            aria-expanded={editor.sidePaneVisible}
-            aria-controls='side-canvas-pane'
+          <OpenToolsButton
+            label={entryLabel}
+            expanded={editor.sidePaneVisible}
             onClick={() => (restoreHidden ? editor.show() : editor.openTools())}
-            className={`${TOP_BAR_ICON_BUTTON_CLASS_NAME} aria-expanded:bg-app-control-hover aria-expanded:text-foreground`}
-          >
-            <PlusSquare aria-hidden='true' size={16} strokeWidth={1.75} />
-          </button>
+          />
         </>
       )}
     </div>
+  );
+}
+
+/** The rule that sets the side-space controls apart from the bar's actions. */
+export function TopBarToolsSeparator() {
+  return (
+    <div
+      role='separator'
+      aria-orientation='vertical'
+      className='mx-1 h-4 w-px shrink-0 bg-foreground/15'
+    />
+  );
+}
+
+/** The side space's entry: open the tools, or bring back a hidden side pane. */
+export function OpenToolsButton({
+  label = 'Open tools',
+  expanded = false,
+  onClick,
+}: {
+  label?: string;
+  expanded?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type='button'
+      aria-label={label}
+      title={label}
+      aria-expanded={expanded}
+      aria-controls='side-canvas-pane'
+      onClick={onClick}
+      className={`${TOP_BAR_ICON_BUTTON_CLASS_NAME} aria-expanded:bg-app-control-hover aria-expanded:text-foreground`}
+    >
+      <PlusSquare aria-hidden='true' size={16} strokeWidth={1.75} />
+    </button>
   );
 }

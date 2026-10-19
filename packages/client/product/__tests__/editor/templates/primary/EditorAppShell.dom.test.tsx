@@ -115,6 +115,13 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useCanvasTokensRequested: () => false,
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
   useWorkspaceSyncStatus: () => null,
+  // The loading surface draws the editor's own tools row.
+  useActiveTool: () => ({
+    activeTool: 'move',
+    activeSubTools: {},
+    setTool: vi.fn(),
+    setSubTool: vi.fn(),
+  }),
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({

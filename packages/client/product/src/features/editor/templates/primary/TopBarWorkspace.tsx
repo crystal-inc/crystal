@@ -31,10 +31,7 @@ import {
   EDITOR_BACK_BUTTON_LEADING_OFFSET,
   EditorBackButton,
 } from '@/features/editor/ui/status/EditorBackButton';
-import {
-  LoadingBar,
-  useLoadingPulsePhase,
-} from '@/features/editor/ui/status/LoadingBar';
+import { WorkspaceNamePlaceholder } from './shell/WorkspaceNamePlaceholder';
 
 /**
  * The name shares the page tabs' quiet metrics but one step up in weight —
@@ -112,21 +109,6 @@ function WorkspaceName() {
   if (!doc || availability === 'unavailable') return null;
   if (availability === 'loading') return <WorkspaceNamePlaceholder />;
   return <WorkspaceCrumbs doc={doc} />;
-}
-
-/** Stands where the crumb will be, at the crumb's own height and inset. */
-function WorkspaceNamePlaceholder() {
-  const phase = useLoadingPulsePhase();
-  return (
-    <span
-      role='status'
-      aria-label='Loading file name'
-      className='flex h-[30px] translate-y-px items-center px-1.5'
-      style={phase}
-    >
-      <LoadingBar className='h-2.5 w-28' />
-    </span>
-  );
 }
 
 function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
