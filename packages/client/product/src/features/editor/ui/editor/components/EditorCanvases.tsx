@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, type CSSProperties, type ReactNode } from 'react';
 import {
   workSurfacePanes,
   type PaneRect,
@@ -13,6 +13,28 @@ import {
 } from '@/shared/app-shell/metrics';
 import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import { EditorSideTools } from './EditorSideTools';
+
+/**
+ * The window-pinned surface behind the Main opening, offset back by the
+ * opening's origin. It also publishes where the opening sits on it
+ * (`--canvas-opening-*`), so content drawn on the surface that belongs to the
+ * PANE rather than the window — the loading bar, centred in the canvas — can
+ * place itself without measuring anything.
+ */
+function canvasSurfaceStyle(
+  left: number,
+  top: number,
+  pane: PaneRect,
+): CSSProperties {
+  return {
+    left: -left,
+    top: -top,
+    '--canvas-opening-x': `${left}px`,
+    '--canvas-opening-y': `${top}px`,
+    '--canvas-opening-width': `${pane.width}px`,
+    '--canvas-opening-height': `${pane.height}px`,
+  } as CSSProperties;
+}
 
 /**
  * The canvases, each in its own rounded pane NESTED in the work area — one
@@ -82,7 +104,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         <div
           data-canvas-surface='window'
           className='absolute left-0 top-0 h-screen w-screen'
-          style={{ left: -mainLeft, top: -mainTop }}
+          style={canvasSurfaceStyle(mainLeft, mainTop, panes.main)}
         >
           {main}
         </div>

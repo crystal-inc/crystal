@@ -111,6 +111,21 @@
      button grows the gutter one more slot (Field's flex content shrinks to
      match), so one-button rows all line up and two-button rows all line up. */
   --panel-gutter: 20px;
+
+  /* The canvas loading bar's indicator crossing its track. Two seconds, the
+     loading pulse's period, so both keep time from one phase
+     (`--loading-pulse-delay`) across the loading surface → editor hand-off. */
+  --animate-canvas-loading-progress: canvas-loading-progress 2s
+    cubic-bezier(0.65, 0, 0.35, 1) infinite;
+
+  @keyframes canvas-loading-progress {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
 }
 
 /* Coordinate fields shrink to their value, with equal padding on both sides.

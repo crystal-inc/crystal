@@ -272,6 +272,57 @@ const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2';
 
 /**
+ * The row heading the canvas column: open the Tokens, start a task.
+ *
+ * Presentational — the column hands it the work space's state and actions —
+ * so the loading surface can draw the same row, inert, before the editor (and
+ * the work space it would act on) exists.
+ */
+export function WorkspaceActions({
+  tokensPressed,
+  onShowTokens,
+  onNewTask,
+  canCreateTask,
+}: {
+  readonly tokensPressed: boolean;
+  readonly onShowTokens?: () => void;
+  readonly onNewTask?: () => void;
+  readonly canCreateTask: boolean;
+}) {
+  return (
+    <div
+      role='group'
+      aria-label='Workspace actions'
+      className='pointer-events-auto flex shrink-0 items-center gap-2'
+    >
+      <button
+        type='button'
+        aria-label='Tokens'
+        aria-pressed={tokensPressed}
+        className={ACTION_CONTROL_CLASS}
+        style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
+        onClick={onShowTokens}
+      >
+        <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
+      </button>
+
+      <button
+        type='button'
+        className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
+        style={{ height: CONTROL_HEIGHT }}
+        onClick={onNewTask}
+        disabled={!canCreateTask}
+      >
+        <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
+        <span className='truncate text-foreground-subtle font-medium'>
+          New task
+        </span>
+      </button>
+    </div>
+  );
+}
+
+/**
  * Default left-panel view: workspace actions, the task list, and the layer
  * tree. Tasks belong to the shared workspace model, so this remains in step
  * with the primary workspace panel.
@@ -526,35 +577,12 @@ function SidebarHomeViewContent() {
           gap: CONTROL_ROW_INSET,
         }}
       >
-        <div
-          role='group'
-          aria-label='Workspace actions'
-          className='pointer-events-auto flex shrink-0 items-center gap-2'
-        >
-          <button
-            type='button'
-            aria-label='Tokens'
-            aria-pressed={workSpace.open && workSpace.view.kind === 'tokens'}
-            className={ACTION_CONTROL_CLASS}
-            style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
-            onClick={workSpace.showTokens}
-          >
-            <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
-          </button>
-
-          <button
-            type='button'
-            className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
-            style={{ height: CONTROL_HEIGHT }}
-            onClick={() => workSpace.newChat()}
-            disabled={!workSpace.canCreateChat}
-          >
-            <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
-            <span className='truncate text-foreground-subtle font-medium'>
-              New task
-            </span>
-          </button>
-        </div>
+        <WorkspaceActions
+          tokensPressed={workSpace.open && workSpace.view.kind === 'tokens'}
+          onShowTokens={workSpace.showTokens}
+          onNewTask={() => workSpace.newChat()}
+          canCreateTask={workSpace.canCreateChat}
+        />
         {workSpace.modelCatalogNotice ? (
           <AiNotices
             scope='workspace-actions-notice'
@@ -618,7 +646,11 @@ function SidebarHomeViewContent() {
                       onClick={() => workSpace.selectSession(session.id)}
                     >
                       <span className='truncate'>{session.title}</span>
-                      <TaskAgentWorkIndicator document={document} sessionId={session.id} running={session.running} />
+                      <TaskAgentWorkIndicator
+                        document={document}
+                        sessionId={session.id}
+                        running={session.running}
+                      />
                     </AppShell.Menu.Button>
                   ))}
                 </div>
