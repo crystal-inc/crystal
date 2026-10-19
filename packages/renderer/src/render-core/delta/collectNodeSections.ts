@@ -21,6 +21,7 @@ import type { DeltaWireRegistry } from './deltaWireRegistry';
 import {
   collectInstanceOverrideWire,
   type FlatInstanceOverrides,
+  type InstanceOverrideDigests,
   type InstanceOverrideResolutionContext,
 } from './instanceOverrideWire';
 import { borderContourFor } from './geometryWire';
@@ -63,6 +64,7 @@ export function sectionsOf(
   instanceResolution?: InstanceOverrideResolutionContext,
   textProjection?: InstanceTextLayoutProjection,
   resolvedOccurrence?: ResolveInstanceTreeResult,
+  overrideDigests?: InstanceOverrideDigests,
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
@@ -107,6 +109,7 @@ export function sectionsOf(
       instanceResolution,
       textProjection,
       resolvedOccurrence,
+      overrideDigests,
     );
     if (overrides !== undefined) {
       sections.instanceOverrides = overrides;

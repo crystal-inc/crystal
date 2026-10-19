@@ -371,18 +371,18 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     return this.getChildIds(parentId);
   }
 
-  /** Sorted (id, fractional index) pairs for the children of `parentId`. */
+  /**
+   * Sorted (id, fractional index) pairs for the children of `parentId`.
+   * Outside a transaction this is the cached, reference-stable sorted index:
+   * the `sys:index` values are those it was sorted by, so no Y.Map is read.
+   */
   getChildEntries(
     parentId: string | null,
   ): readonly { readonly id: string; readonly index: string }[] {
     if (this.requiresLiveTransactionRead()) {
       return this.getLiveChildEntries(parentId);
     }
-    const ids = this.nodeIndex.sortedChildIdsOf(parentId);
-    return ids.map((id) => ({
-      id,
-      index: (this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined) ?? '',
-    }));
+    return this.nodeIndex.sortedChildEntriesOf(parentId);
   }
 
   getChildren(parentId: string): BaseNode[] {
