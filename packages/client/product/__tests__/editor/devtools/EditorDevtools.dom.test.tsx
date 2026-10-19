@@ -1,4 +1,4 @@
-import { renderWithRouter as render } from '@test/_helpers/renderWithRouter';
+import { renderSignedInWithRouter as render } from '@test/_helpers/renderSignedInWithRouter';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

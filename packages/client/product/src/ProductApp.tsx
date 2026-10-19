@@ -552,15 +552,17 @@ function ProductRuntime({ composition }: ProductAppProps) {
               <E2EAuthBridge />
             </Suspense>
           ) : null}
+          {/* One route-independent profiler shell. It sits outside the product
+              boundary so opening the profiler never records the tool itself,
+              and inside the auth services: its scene launcher opens the
+              signed-in account's Performance workspaces. */}
+          {import.meta.env.DEV ? (
+            <AgentSessionProvider service={composition.services.agent}>
+              <EditorDevtools />
+            </AgentSessionProvider>
+          ) : null}
         </AuthServicesProvider>
       </ApiProvider>
-      {/* One route-independent profiler shell. It sits outside the product
-          boundary so opening the profiler never records the tool itself. */}
-      {import.meta.env.DEV ? (
-        <AgentSessionProvider service={composition.services.agent}>
-          <EditorDevtools />
-        </AgentSessionProvider>
-      ) : null}
     </RouterProvider>
   );
 }

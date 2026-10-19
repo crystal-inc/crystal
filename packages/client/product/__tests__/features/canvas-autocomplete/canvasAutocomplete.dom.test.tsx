@@ -6,6 +6,8 @@ import { uniformValue } from '@repo/shared';
 import type { CanvasAutocompleteCompleteResponse } from '@repo/api-contracts';
 import insertFixture from './__fixtures__/inception/insert-sibling.json';
 import { renderWithDoc } from '../../_test-utils';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
@@ -65,13 +67,16 @@ async function setup(
     .getState()
     .setAutocompletePropagation(options.propagation ?? false);
   let local: LocalScene | null = null;
+  const auth = signedInProductAuth();
   const result = await renderWithDoc(
     <>
       <CanvasAutocomplete />
       {options.devtools && (
         <>
           <RouterProvider>
-            <EditorDevtools />
+            <AuthServicesProvider session={auth.session} api={auth.api}>
+              <EditorDevtools />
+            </AuthServicesProvider>
           </RouterProvider>
           <SelectionShortcuts />
         </>
@@ -95,7 +100,13 @@ async function setup(
         page.sceneGraph.addNode(
           {
             ...createNode('frame', {
-              transform: { x: 0, y: 0, width: options.frameWidth ?? 400, height: 100, rotation: 0 },
+              transform: {
+                x: 0,
+                y: 0,
+                width: options.frameWidth ?? 400,
+                height: 100,
+                rotation: 0,
+              },
             }),
             id: 'f1',
           },
