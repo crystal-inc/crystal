@@ -164,7 +164,16 @@ export class ValueSourceIndex {
   private reconcileConsumersForNode(pageId: string, node: BaseNode): void {
     const nodeId = node.id;
     const ownerKey = this.nodeKey(pageId, nodeId);
-    const previousKeys = new Set(this.consumerKeysByNode.get(ownerKey) ?? []);
+    const previous = this.consumerKeysByNode.get(ownerKey);
+    // Most nodes consume nothing and never did: there is nothing to reconcile,
+    // and a cold-loaded page asks this of every node it holds.
+    if (
+      previous === undefined &&
+      node.components.valueSources === undefined &&
+      !node.components.instanceOverrides?.properties.length
+    )
+      return;
+    const previousKeys = new Set(previous ?? []);
     const next = new Map<string, IndexedConsumer>();
     for (const [bindingKey, source] of Object.entries(
       node.components.valueSources?.sources ?? {},
