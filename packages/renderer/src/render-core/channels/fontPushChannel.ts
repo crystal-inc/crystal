@@ -32,6 +32,8 @@ export interface FontPushChannelDeps {
   getSerializer(): DeltaSerializerV2 | null;
   /** Invalidate the exact text dependencies after the bytes land. */
   fontReady?(entry: RegisteredFont): void;
+  /** Live graph dependency query; detached by the channel disposer. */
+  usesFont?(entry: RegisteredFont): boolean;
   /**
    * Called every time a font's bytes are (re)pushed into render-core's font
    * table — i.e. every time `core.registerFont` runs. A caller that measured
@@ -118,7 +120,7 @@ export function createFontPushChannel(
         // does not dirty any scene node by itself. Hand the exact ready tuple
         // to the graph binding after it is resident in render-core.
         deps.fontReady?.(entry);
-      });
+      }, deps.usesFont);
     },
   };
 }

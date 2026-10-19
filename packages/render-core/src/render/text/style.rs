@@ -99,12 +99,23 @@ pub(super) fn collect_decoration_overlays(
 pub(super) fn build_paragraph(
     fonts: &FontStore,
     para: &TextParagraph,
-    _box_w: f32,
+    box_w: f32,
     max_lines: Option<usize>,
     style_transform: Option<&dyn Fn(&TextStyle) -> TextStyle>,
 ) -> Paragraph {
     use skia_safe::textlayout::TextAlign as SkAlign;
     let mut pstyle = ParagraphStyle::new();
+    // Skia's Flutter compatibility mode floors the constraint before breaking
+    // lines. A caption that fits a CSS fractional box can then wrap spuriously.
+    // Preserve authored fractional widths; integer and auto-width paths retain
+    // the existing rounding policy.
+    if (box_w.is_finite() && box_w.fract() != 0.0)
+        || (box_w.is_finite()
+            && box_w != f32::MAX
+            && !matches!(para.wrap_strategy, crate::text::doc::TextWrapStrategy::Wrap))
+    {
+        pstyle.set_apply_rounding_hack(false);
+    }
     pstyle.set_text_align(match para.align {
         crate::scene::paint_data::TextAlign::Left => SkAlign::Left,
         crate::scene::paint_data::TextAlign::Center => SkAlign::Center,

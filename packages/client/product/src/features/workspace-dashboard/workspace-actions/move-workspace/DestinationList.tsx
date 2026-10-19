@@ -31,9 +31,12 @@ export function DestinationList({
         Destination
       </legend>
       {loading ? (
-        <InlineNotice appearance='plain' severity='info'>Loading destinations…</InlineNotice>
+        <InlineNotice appearance='plain' severity='info'>
+          Loading destinations…
+        </InlineNotice>
       ) : loadError ? (
-        <InlineNotice appearance='surface'
+        <InlineNotice
+          appearance='surface'
           severity='error'
           action={{ label: 'Retry', onClick: onRetry }}
         >
@@ -68,7 +71,7 @@ export function DestinationList({
       )}
       {moveError ? (
         <InlineNotice appearance='surface' severity='error' className='mt-2'>
-          Couldn&apos;t move workspace. Try again.
+          Couldn&apos;t move file. Try again.
         </InlineNotice>
       ) : null}
     </fieldset>

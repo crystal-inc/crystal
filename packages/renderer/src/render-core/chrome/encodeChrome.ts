@@ -1,5 +1,7 @@
 import type { AutoLayoutCanvasQuad } from './autoLayoutCanvasGeometry';
 import {
+  CHROME_SCENE_REVEAL_OFFSETS,
+  CHROME_SCENE_REVEAL_RECORD_SIZE,
   CHROME_AUTO_LAYOUT_MARK_KINDS,
   CHROME_AUTO_LAYOUT_MARK_STATES,
   CHROME_AUTO_LAYOUT_MARK_OFFSETS,
@@ -65,7 +67,7 @@ import type {
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
  * `remoteSelectionCount` remote-selection records, `penGuideCount` pen-guide
  * records, `layoutGridCount` layout-grid records, `componentSetOutlineCount`
- * Component Set outline records, auto-layout mark records, then ONE trailing UTF-8 blob
+ * Component Set outline records, auto-layout mark records, scene-reveal records, then ONE trailing UTF-8 blob
  * holding each label's text then each cursor's name in record order (slice = its
  * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line,
  * remote-selection, pen-guide, layout-grid, Component Set outline and Auto Layout records
@@ -427,8 +429,16 @@ export interface FlatAutoLayoutMark {
   state: keyof typeof CHROME_AUTO_LAYOUT_MARK_STATES;
 }
 
+/** Render-only, node-local wipe; absent from scene deltas, export and snapshots. */
+export interface FlatSceneReveal {
+  id: number;
+  clip: number;
+  opacity: number;
+}
+
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
+  sceneReveals?: readonly FlatSceneReveal[];
   selection: FlatChromeSelection[];
   snapLines: FlatChromeSnapLine[];
   /** Marquee rectangle, or null for no marquee. */
@@ -495,6 +505,7 @@ export function measureChrome(
   textBytes: ChromeTextBytes = encodeTextBytes,
 ): number {
   let size = CHROME_HEADER_SIZE;
+  size += (state.sceneReveals?.length ?? 0) * CHROME_SCENE_REVEAL_RECORD_SIZE;
   size += state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
   size += state.selection.length * CHROME_SELECTION_RECORD_SIZE;
   for (const selection of state.selection)
@@ -603,6 +614,11 @@ export function encodeChrome(
     assertU16Count(state.autoLayoutMarks.length, 'chrome auto layout mark'),
     true,
   );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.sceneRevealCount,
+    assertU16Count(state.sceneReveals?.length ?? 0, 'chrome scene reveal'),
+    true,
+  );
   let flags = 0;
   if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
   if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
@@ -692,6 +708,7 @@ export function encodeChrome(
   // accumulate at the tail (the same scheme as the text section).
   let blobOff =
     off +
+    (state.sceneReveals?.length ?? 0) * CHROME_SCENE_REVEAL_RECORD_SIZE +
     state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE +
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
     state.cursors.length * CHROME_CURSOR_RECORD_SIZE +
@@ -908,6 +925,17 @@ export function encodeChrome(
       CHROME_AUTO_LAYOUT_MARK_STATES[mark.state],
     );
     off += CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
+  }
+
+  for (const reveal of state.sceneReveals ?? []) {
+    view.setUint32(off + CHROME_SCENE_REVEAL_OFFSETS.id, reveal.id, true);
+    view.setFloat32(off + CHROME_SCENE_REVEAL_OFFSETS.clip, reveal.clip, true);
+    view.setFloat32(
+      off + CHROME_SCENE_REVEAL_OFFSETS.opacity,
+      reveal.opacity,
+      true,
+    );
+    off += CHROME_SCENE_REVEAL_RECORD_SIZE;
   }
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).

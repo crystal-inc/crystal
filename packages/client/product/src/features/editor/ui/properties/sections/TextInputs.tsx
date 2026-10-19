@@ -1,3 +1,4 @@
+import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   Settings2,
@@ -7,7 +8,8 @@ import {
   List,
   ListOrdered,
 } from '@repo/ui-kit/icons';
-import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
+import { rgbaToHex8 } from '@repo/paint';
+import { PanelToggleButton } from '../components/PanelToggleButton';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useText, type TextFieldValue } from '../hooks/useText';
 import {
@@ -49,8 +51,13 @@ import {
 } from '@/features/editor/core/values/binding';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
+import { TextColorRow, type TextColorChange } from './text/TextColorRow';
+import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
-import { createSetPropertyIntent } from '@repo/engine/operations';
+import {
+  createSetPropertyIntent,
+  type EditIntent,
+} from '@repo/engine/operations';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import { StandaloneTokenSlot } from '@/features/editor/ui/values/binding/StandaloneTokenSlot';
@@ -89,20 +96,12 @@ const DECORATION_OPTIONS: ToggleOption<string>[] = [
   },
 ];
 
-const CASE_OPTIONS: ToggleOption<string>[] = [
-  { value: 'none', title: 'None', render: <Minus size={12} /> },
-  { value: 'upper', title: 'Uppercase', render: 'AG' },
-  { value: 'lower', title: 'Lowercase', render: 'ag' },
-  { value: 'title', title: 'Title Case', render: 'Ag' },
-  {
-    value: 'small-caps',
-    title: 'Small Caps',
-    render: (
-      <span className='lowercase'>
-        A<span className='text-caption'>G</span>
-      </span>
-    ),
-  },
+const CASE_OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'upper', label: 'Uppercase' },
+  { value: 'lower', label: 'Lowercase' },
+  { value: 'title', label: 'Title Case' },
+  { value: 'small-caps', label: 'Small Caps' },
 ];
 
 const TRUNCATE_OPTIONS: ToggleOption<string>[] = [
@@ -128,9 +127,32 @@ const LIST_STYLE_OPTIONS: ToggleOption<ListKind>[] = [
 ];
 
 /**
- * Inline button-group cell for a `Properties.Row`. Renders each option as a
- * compact panel-input button; the option matching `value` (or every option,
- * if MIXED) renders un-active so multi-selection doesn't visually pick one.
+ * A labelled advanced-options row. Every label sits in one fixed column, so
+ * every control below the basic typography starts at the same x whatever its
+ * label's length; a control that has a width to fill (a select, a number)
+ * spans the rest of the row.
+ */
+function TextOptionRow({
+  label,
+  children,
+}: {
+  label: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className='group/field grid grid-cols-[84px_minmax(0,1fr)] items-center gap-1.5'>
+      <Properties.Label className='flex min-w-0 items-center whitespace-nowrap'>
+        {label}
+      </Properties.Label>
+      <div className='flex min-w-0 items-center'>{children}</div>
+    </div>
+  );
+}
+
+/**
+ * A choice group for a `TextOptionRow`: one segmented pill that fills the
+ * control column, each option an icon segment named `<label>: <option>`. MIXED
+ * selects no segment, so a multi-selection doesn't visually pick one.
  */
 function ToggleGroup<T extends string>({
   label,
@@ -143,34 +165,19 @@ function ToggleGroup<T extends string>({
   value: TextFieldValue<T>;
   onChange: (v: T) => void;
 }) {
-  const active = value === MIXED ? null : value;
   return (
-    <div role='group' aria-label={label} className='flex gap-0.5'>
-      {options.map((o) => {
-        const isActive = active === o.value;
-        return (
-          <button
-            key={o.value}
-            type='button'
-            title={o.title}
-            aria-label={`${label}: ${o.title}`}
-            aria-pressed={isActive}
-            value={isActive ? 'selected' : 'not-selected'}
-            onClick={() => onChange(o.value)}
-            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
-              isActive
-                ? 'bg-primary/10 text-primary'
-                : 'text-foreground-muted hover:text-foreground'
-            }`}
-            style={
-              !isActive ? { background: 'var(--panel-input-bg)' } : undefined
-            }
-          >
-            {o.render}
-          </button>
-        );
-      })}
-    </div>
+    <SegmentedControl<T>
+      ariaLabel={label}
+      className='w-full'
+      value={value === MIXED ? null : value}
+      onChange={onChange}
+      options={options.map((o) => ({
+        value: o.value,
+        title: o.title,
+        ariaLabel: `${label}: ${o.title}`,
+        content: o.render,
+      }))}
+    />
   );
 }
 
@@ -206,6 +213,11 @@ const PARAGRAPH_SPACING_TARGET: BindingTarget = {
   field: 'paragraphSpacing',
 };
 const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
+const TEXT_COLOR_TARGET: BindingTarget = { kind: 'text', field: 'color' };
+const TEXT_COLOR_OPACITY_TARGET: BindingTarget = {
+  kind: 'text',
+  field: 'colorOpacity',
+};
 
 /** A select / toggle field's value as a Token value of the field's type. */
 function textTokenValue(
@@ -276,6 +288,7 @@ export function TextInputs({
   // its writes — see `TextEditScope` for the three cases. Whole / range /
   // cursor each have a coherent mark / paragraph-attr / list-kind behavior,
   // dispatched through `apply*AtScope`.
+  const submitText = useWorkspaceCommand();
   const scope = useTextEditScope(ids);
 
   // Editing a bound field replaces its Token with the typed value. In the
@@ -298,9 +311,9 @@ export function TextInputs({
       return;
     }
     detachThen(binding, () => {
-      applyMarkAtScope(scope, ids, markName, value).catch((e) =>
-        console.error('Edit text failed:', e),
-      );
+      submitText((scene) =>
+        applyMarkAtScope(scope, ids, markName, value, undefined, scene),
+      ).catch((e) => console.error('Edit text failed:', e));
     });
   };
   const fontSizeEdit = useTextMarkNumberEditBinding({
@@ -331,12 +344,80 @@ export function TextInputs({
       return;
     }
     const write = () => {
-      applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
-        console.error('Edit text failed:', e),
-      );
+      submitText((scene) =>
+        applyParagraphAttrAtScope(scope, ids, attrName, value, scene),
+      ).catch((e) => console.error('Edit text failed:', e));
     };
     if (binding) detachThen(binding, write);
     else write();
+  };
+  // Text colour is two run marks, `color` and `colorOpacity`. The whole text
+  // and a selected range both write semantic intents through the shared
+  // edit session, so a picker drag or an opacity scrub previews live and
+  // lands as one undo entry; a collapsed caret sets the stored marks the next
+  // typed character inherits, as every other mark does.
+  const textColor = (change: TextColorChange) => {
+    if (scope.kind === 'cursor') {
+      const write = (markName: 'color' | 'colorOpacity', value: unknown) =>
+        applyMarkAtScope(scope, ids, markName, value).catch((e) =>
+          console.error('Edit text color failed:', e),
+        );
+      if (change.color) void write('color', rgbaToHex8(change.color));
+      if (change.opacity !== undefined) {
+        void write('colorOpacity', change.opacity);
+      }
+      return;
+    }
+    const range =
+      scope.kind === 'range' ? { from: scope.from, to: scope.to } : undefined;
+    const label =
+      change.color === undefined ? EDIT_LABEL.colorOpacity : EDIT_LABEL.color;
+    edit(label, ({ target }) => {
+      if (
+        scope.kind === 'range' &&
+        !(target.kind === 'node' && target.nodeId === scope.nodeId)
+      ) {
+        return undefined;
+      }
+      const intents: EditIntent[] = [];
+      if (change.color) {
+        intents.push(
+          createSetPropertyIntent(
+            target,
+            { ...PROPERTY_TARGET.text.color, ...(range ? { range } : {}) },
+            change.color,
+          ),
+        );
+        // A typed colour replaces a whole-text Token, as every mark edit does.
+        if (!range) {
+          intents.push({
+            kind: 'clear-binding',
+            target,
+            binding: TEXT_COLOR_TARGET,
+          });
+        }
+      }
+      if (change.opacity !== undefined) {
+        intents.push(
+          createSetPropertyIntent(
+            target,
+            {
+              ...PROPERTY_TARGET.text.colorOpacity,
+              ...(range ? { range } : {}),
+            },
+            change.opacity,
+          ),
+        );
+        if (!range) {
+          intents.push({
+            kind: 'clear-binding',
+            target,
+            binding: TEXT_COLOR_OPACITY_TARGET,
+          });
+        }
+      }
+      return intents;
+    });
   };
   const list = (kind: ListKind) => {
     if (scope.kind === 'whole') {
@@ -345,8 +426,8 @@ export function TextInputs({
       );
       return;
     }
-    applyListKindAtScope(scope, ids, kind).catch((e) =>
-      console.error('Edit text failed:', e),
+    submitText((scene) => applyListKindAtScope(scope, ids, kind, scene)).catch(
+      (e) => console.error('Edit text failed:', e),
     );
   };
 
@@ -416,7 +497,13 @@ export function TextInputs({
     autoResize,
     maxLines,
     listStyle,
+    color,
+    colorOpacity,
   } = result;
+  // The colour binds as a whole-text Token only while the whole text is the
+  // edit scope; a range's colour has no single whole-text binding to show.
+  const colorBindingNodeId =
+    scope.kind === 'whole' ? (firstId ?? undefined) : undefined;
 
   const fontFamilyValue = isMixed(fontFamily)
     ? ''
@@ -430,22 +517,14 @@ export function TextInputs({
           {firstId ? (
             <CompositeTokenSlot binding={style} name='Text style' />
           ) : null}
-          <ToolIconButton
-            icon={<Settings2 size={12} />}
+          <PanelToggleButton
+            icon={<Settings2 size={14} strokeWidth={1.5} />}
             active={showAdvanced}
-            showIndicator={false}
-            aria-label={
+            label={
               showAdvanced
                 ? 'Hide advanced text options'
                 : 'Show advanced text options'
             }
-            aria-pressed={showAdvanced}
-            title={
-              showAdvanced
-                ? 'Hide advanced text options'
-                : 'Show advanced text options'
-            }
-            className='h-5 w-5 rounded-md'
             onClick={() => setShowAdvanced((v) => !v)}
           />
         </div>
@@ -453,38 +532,40 @@ export function TextInputs({
     >
       <Properties.Stack>
         <Properties.Field>
-          <div className='group group/field relative flex min-w-0 items-center gap-1'>
-            <div className='min-w-0 flex-1'>
-              <FontPicker
-                value={fontFamilyValue}
-                mixed={isMixed(fontFamily)}
-                onChange={(v) => {
-                  const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
-                  mark('fontFamily', v, FONT_FAMILY_TARGET);
-                  // Preload the (new family, current weight) tuple — MIXED weight
-                  // falls back to 400 because there's no single tuple to preload;
-                  // the per-weight load fires when the user touches that select.
-                  ensureCanvasFont(v, weight);
-                }}
-              />
-            </div>
+          {/* The Token slot sits over the pill's right end (hover-revealed,
+              reserving no width), so this row spans the full width. */}
+          <div className='group group/field relative min-w-0'>
+            <FontPicker
+              value={fontFamilyValue}
+              mixed={isMixed(fontFamily)}
+              onChange={(v) => {
+                const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
+                mark('fontFamily', v, FONT_FAMILY_TARGET);
+                // Preload the (new family, current weight) tuple — MIXED weight
+                // falls back to 400 because there's no single tuple to preload;
+                // the per-weight load fires when the user touches that select.
+                ensureCanvasFont(v, weight);
+              }}
+            />
             {firstId && (
               <StandaloneTokenSlot
                 nodeId={firstId}
                 target={FONT_FAMILY_TARGET}
                 fieldLabel='Font family'
                 currentValue={textTokenValue(FONT_FAMILY_TARGET, fontFamily)}
-                placement='inline'
+                placement='end'
+                className='right-2'
               />
             )}
             {overrideDot('fontFamily', 'Font family')}
           </div>
         </Properties.Field>
         <Properties.Field>
-          <Properties.Grid>
-            <div className='group group/field relative flex min-w-0 items-center gap-1'>
+          <Properties.Grid className='gap-1.5'>
+            <div className='group group/field relative min-w-0'>
               <Select
                 aria-label='Font weight'
+                className='w-full min-w-0 pr-10'
                 value={
                   isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)
                 }
@@ -507,7 +588,8 @@ export function TextInputs({
                   target={FONT_WEIGHT_TARGET}
                   fieldLabel='Font weight'
                   currentValue={textTokenValue(FONT_WEIGHT_TARGET, fontWeight)}
-                  placement='inline'
+                  placement='end'
+                  className='right-6'
                 />
               )}
               {overrideDot('fontWeight', 'Font weight')}
@@ -531,7 +613,19 @@ export function TextInputs({
           </Properties.Grid>
         </Properties.Field>
         <Properties.Field>
-          <Properties.Grid>
+          <TextColorRow
+            color={color}
+            opacity={colorOpacity}
+            onChange={textColor}
+            nodeId={colorBindingNodeId}
+            colorTarget={colorBindingNodeId ? TEXT_COLOR_TARGET : undefined}
+            opacityTarget={
+              colorBindingNodeId ? TEXT_COLOR_OPACITY_TARGET : undefined
+            }
+          />
+        </Properties.Field>
+        <Properties.Field>
+          <Properties.Grid className='gap-1.5'>
             <div className='relative min-w-0'>
               <LineHeightInput
                 lineHeight={lineHeight}
@@ -574,167 +668,144 @@ export function TextInputs({
         </Properties.Field>
         {showAdvanced && (
           <>
-            <Properties.Field>
-              <div className='group/field'>
-                <Properties.Row
-                  label={
-                    <span className='relative flex items-center'>
-                      Decoration
-                      <StandaloneTokenSlot
-                        nodeId={firstId}
-                        target={TEXT_DECORATION_TARGET}
-                        fieldLabel='Text decoration'
-                        currentValue={textTokenValue(
-                          TEXT_DECORATION_TARGET,
-                          textDecoration,
-                        )}
-                        placement='after'
-                      />
-                    </span>
-                  }
-                >
-                  <div className='group flex min-w-0 flex-1 items-center gap-1'>
-                    <ToggleGroup
-                      label='Decoration'
-                      options={DECORATION_OPTIONS}
-                      value={textDecoration}
-                      onChange={(v) => {
-                        mark('textDecoration', v, TEXT_DECORATION_TARGET);
-                      }}
-                    />
-                  </div>
-                </Properties.Row>
-              </div>
-            </Properties.Field>
-            <Properties.Field>
-              <div className='group/field'>
-                <Properties.Row
-                  label={
-                    <span className='relative flex items-center'>
-                      Case
-                      <StandaloneTokenSlot
-                        nodeId={firstId}
-                        target={TEXT_CASE_TARGET}
-                        fieldLabel='Text case'
-                        currentValue={textTokenValue(
-                          TEXT_CASE_TARGET,
-                          textCase,
-                        )}
-                        placement='after'
-                      />
-                    </span>
-                  }
-                >
-                  <div className='group flex min-w-0 flex-1 items-center gap-1'>
-                    <ToggleGroup
-                      label='Case'
-                      options={CASE_OPTIONS}
-                      value={textCase}
-                      onChange={(v) => {
-                        mark('textCase', v, TEXT_CASE_TARGET);
-                      }}
-                    />
-                  </div>
-                </Properties.Row>
-              </div>
-            </Properties.Field>
-            <Properties.Divider />
-            <Properties.Field>
-              <Properties.Row label='Text resize'>
-                <div className='min-w-0 flex-1'>
-                  <Select
-                    aria-label='Text resize'
-                    value={isMixed(autoResize) ? MIXED_SENTINEL : autoResize}
-                    onChange={(value) => {
-                      if (value === MIXED_SENTINEL) return;
-                      edit(EDIT_LABEL.autoResize, ({ target }) =>
-                        createSetPropertyIntent(
-                          target,
-                          PROPERTY_TARGET.text.autoResize,
-                          value as
-                            | 'fixed'
-                            | 'auto-height'
-                            | 'auto-width'
-                            | 'auto-both',
-                        ),
-                      );
-                    }}
-                    options={
-                      isMixed(autoResize)
-                        ? [MIXED_OPTION, ...AUTO_RESIZE_OPTIONS]
-                        : AUTO_RESIZE_OPTIONS
-                    }
-                  />
-                </div>
-              </Properties.Row>
-            </Properties.Field>
-            <Properties.Field>
-              <Properties.Row label='List style'>
-                <ToggleGroup
-                  label='List style'
-                  options={LIST_STYLE_OPTIONS}
-                  value={listStyle}
-                  onChange={(v) => list(v)}
-                />
-              </Properties.Row>
-            </Properties.Field>
-            <Properties.Field>
-              <Properties.Row label='Paragraph spacing'>
-                <div className='w-24'>
-                  <PropertyInput
+            <TextOptionRow
+              label={
+                <span className='relative flex items-center'>
+                  Decoration
+                  <StandaloneTokenSlot
                     nodeId={firstId}
-                    target={PARAGRAPH_SPACING_TARGET}
-                    value={valueOrFallback<number>(paragraphSpacing, 0)}
-                    ariaLabel='Paragraph spacing'
-                    onChange={(v) => {
-                      paragraph(
-                        'paragraphSpacing',
-                        v,
-                        PARAGRAPH_SPACING_TARGET,
-                      );
-                    }}
-                    mixed={isMixed(paragraphSpacing)}
-                    min={0}
+                    target={TEXT_DECORATION_TARGET}
+                    fieldLabel='Text decoration'
+                    currentValue={textTokenValue(
+                      TEXT_DECORATION_TARGET,
+                      textDecoration,
+                    )}
+                    placement='after'
                   />
-                </div>
-              </Properties.Row>
-            </Properties.Field>
-            <Properties.Field>
-              <Properties.Row label='Truncate text'>
-                <ToggleGroup
-                  label='Truncate text'
-                  options={TRUNCATE_OPTIONS}
-                  value={textTruncation}
-                  onChange={(v) =>
-                    edit(EDIT_LABEL.textTruncation, ({ target }) =>
+                </span>
+              }
+            >
+              <ToggleGroup
+                label='Decoration'
+                options={DECORATION_OPTIONS}
+                value={textDecoration}
+                onChange={(v) => {
+                  mark('textDecoration', v, TEXT_DECORATION_TARGET);
+                }}
+              />
+            </TextOptionRow>
+            <TextOptionRow
+              label={
+                <span className='relative flex items-center'>
+                  Case
+                  <StandaloneTokenSlot
+                    nodeId={firstId}
+                    target={TEXT_CASE_TARGET}
+                    fieldLabel='Text case'
+                    currentValue={textTokenValue(TEXT_CASE_TARGET, textCase)}
+                    placement='after'
+                  />
+                </span>
+              }
+            >
+              <Select
+                aria-label='Case'
+                className='w-full min-w-0'
+                value={isMixed(textCase) ? MIXED_SENTINEL : textCase}
+                onChange={(v) => {
+                  if (v === MIXED_SENTINEL) return;
+                  mark('textCase', v, TEXT_CASE_TARGET);
+                }}
+                options={
+                  isMixed(textCase)
+                    ? [MIXED_OPTION, ...CASE_OPTIONS]
+                    : CASE_OPTIONS
+                }
+              />
+            </TextOptionRow>
+            <TextOptionRow label='List style'>
+              <ToggleGroup
+                label='List style'
+                options={LIST_STYLE_OPTIONS}
+                value={listStyle}
+                onChange={(v) => list(v)}
+              />
+            </TextOptionRow>
+            <TextOptionRow label='Paragraph spacing'>
+              <div className='min-w-0 flex-1'>
+                <PropertyInput
+                  nodeId={firstId}
+                  target={PARAGRAPH_SPACING_TARGET}
+                  value={valueOrFallback<number>(paragraphSpacing, 0)}
+                  ariaLabel='Paragraph spacing'
+                  onChange={(v) => {
+                    paragraph('paragraphSpacing', v, PARAGRAPH_SPACING_TARGET);
+                  }}
+                  mixed={isMixed(paragraphSpacing)}
+                  min={0}
+                />
+              </div>
+            </TextOptionRow>
+            <Properties.Divider />
+            <TextOptionRow label='Text resize'>
+              <div className='min-w-0 flex-1'>
+                <Select
+                  aria-label='Text resize'
+                  value={isMixed(autoResize) ? MIXED_SENTINEL : autoResize}
+                  onChange={(value) => {
+                    if (value === MIXED_SENTINEL) return;
+                    edit(EDIT_LABEL.autoResize, ({ target }) =>
                       createSetPropertyIntent(
                         target,
-                        PROPERTY_TARGET.text.textTruncation,
-                        v as 'none' | 'ending',
+                        PROPERTY_TARGET.text.autoResize,
+                        value as
+                          | 'fixed'
+                          | 'auto-height'
+                          | 'auto-width'
+                          | 'auto-both',
+                      ),
+                    );
+                  }}
+                  options={
+                    isMixed(autoResize)
+                      ? [MIXED_OPTION, ...AUTO_RESIZE_OPTIONS]
+                      : AUTO_RESIZE_OPTIONS
+                  }
+                />
+              </div>
+            </TextOptionRow>
+            <TextOptionRow label='Truncate text'>
+              <ToggleGroup
+                label='Truncate text'
+                options={TRUNCATE_OPTIONS}
+                value={textTruncation}
+                onChange={(v) =>
+                  edit(EDIT_LABEL.textTruncation, ({ target }) =>
+                    createSetPropertyIntent(
+                      target,
+                      PROPERTY_TARGET.text.textTruncation,
+                      v as 'none' | 'ending',
+                    ),
+                  )
+                }
+              />
+            </TextOptionRow>
+            {textTruncation === 'ending' && autoResize === 'auto-height' && (
+              <TextOptionRow label='Max lines'>
+                <MaxLinesInput
+                  value={isMixed(maxLines) ? null : maxLines}
+                  mixed={isMixed(maxLines)}
+                  onCommit={(value) =>
+                    edit(EDIT_LABEL.maxLines, ({ target }) =>
+                      createSetPropertyIntent(
+                        target,
+                        PROPERTY_TARGET.text.maxLines,
+                        value,
                       ),
                     )
                   }
                 />
-              </Properties.Row>
-            </Properties.Field>
-            {textTruncation === 'ending' && autoResize === 'auto-height' && (
-              <Properties.Field>
-                <Properties.Row label='Max lines'>
-                  <MaxLinesInput
-                    value={isMixed(maxLines) ? null : maxLines}
-                    mixed={isMixed(maxLines)}
-                    onCommit={(value) =>
-                      edit(EDIT_LABEL.maxLines, ({ target }) =>
-                        createSetPropertyIntent(
-                          target,
-                          PROPERTY_TARGET.text.maxLines,
-                          value,
-                        ),
-                      )
-                    }
-                  />
-                </Properties.Row>
-              </Properties.Field>
+              </TextOptionRow>
             )}
           </>
         )}
@@ -775,7 +846,7 @@ function MaxLinesInput({
   });
 
   return (
-    <div className='w-24'>
+    <div className='min-w-0 flex-1'>
       <input
         {...bindings}
         type='number'
@@ -784,7 +855,7 @@ function MaxLinesInput({
         max={MAX_TEXT_LINES}
         step={1}
         placeholder={mixed ? 'Mixed' : '∞'}
-        className='h-7 w-full rounded border-0 bg-[var(--panel-input-bg)] px-2 text-caption text-foreground outline-none'
+        className='h-control w-full rounded border-0 bg-[var(--panel-input-bg)] px-2 text-control text-foreground outline-none'
       />
     </div>
   );

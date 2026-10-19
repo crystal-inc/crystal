@@ -1,15 +1,18 @@
 /**
- * Ephemeral per-user gesture state — drag previews, active resize handles,
- * marquee selection rects. NOT persisted to the SceneGraph; NOT captured
- * in undo. Remote peers subscribe to `getRemotePresences()` to render
- * live ghosts during collaborative sessions.
+ * Ephemeral renderer awareness. Local gestures and explicitly authored scene
+ * previews do not mutate the committed graph during pointer movement. Optional
+ * typed collaborator/view/text channels connect the renderer to the host's
+ * transport without importing networking or product state.
  *
- * Local writes come from the interaction layer (NodeDragInteraction etc.)
- * during pointer events. On gesture end the interaction commits the final
- * state into the SceneGraph via a single transact() and clears presence.
+ * Numeric remote gestures remain a compatibility seam for dirty tracking;
+ * page-scoped collaborators carry cursors, selections and authored previews.
  */
 
-import type { NodeComponents } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type {
+  LocalSceneComponentPatch,
+  SceneGraphLike,
+} from '@repo/engine/scene';
 
 export type GestureKind =
   | 'drag' // moving one or more nodes
@@ -46,6 +49,25 @@ export type GestureKind =
  */
 export type NodeComponentOverride = Partial<NodeComponents>;
 
+/**
+ * A group whose committed geometry is carried by one world-space translation.
+ * The candidate search can query the committed spatial index backwards and
+ * validate the few returned nodes against the live scene. This is a snapshot
+ * of one gesture frame, never persisted or retained after the gesture ends.
+ */
+export interface RigidGestureTranslation {
+  /** Identity and revision of the committed scene whose index is queried. */
+  readonly sourceGraph: SceneGraphLike;
+  readonly sourceVersion: number;
+  readonly dx: number;
+  readonly dy: number;
+  /** Maximum root displacement from dx/dy (e.g. transform write rounding). */
+  readonly errorX: number;
+  readonly errorY: number;
+  /** Carried roots and descendants, captured once when the gesture begins. */
+  readonly nodeIds: ReadonlySet<string>;
+}
+
 export interface GesturePresence {
   /** Stable id for this gesture (for future multiplayer gesture tracking). */
   gestureId: string;
@@ -54,26 +76,86 @@ export interface GesturePresence {
   nodeIds: readonly string[];
   /** Sparse map of overrides. Only nodes in `nodeIds` may appear here. */
   overrides: ReadonlyMap<string, NodeComponentOverride>;
+  /** Present only when every carried node has a bounded rigid translation. */
+  rigidTranslation?: RigidGestureTranslation;
+}
+
+/** Explicitly authored preview; transform patches here are parent-local. */
+export interface AuthoredSceneFrame {
+  readonly overrides: ReadonlyMap<string, LocalSceneComponentPatch>;
+  readonly ghosts: readonly {
+    node: BaseNode;
+    parentId: string | null;
+    index?: string;
+  }[];
+  readonly hiddenNodeIds: readonly string[];
+  readonly reparents: readonly {
+    nodeId: string;
+    parentId: string | null;
+    index?: string;
+  }[];
+  readonly reorders: readonly { nodeId: string; index: string }[];
+}
+
+export interface AuthoredScenePreview extends AuthoredSceneFrame {
+  readonly previewId: string;
+}
+
+export interface AuthoredDocumentPreview {
+  readonly previewId: string;
+  readonly pages: ReadonlyMap<string, AuthoredSceneFrame>;
+}
+
+export interface RemoteTextSelection {
+  readonly nodeId: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface LocalViewState {
+  readonly pageId: string;
+  readonly cursor: { readonly x: number; readonly y: number } | null;
+  readonly selectedNodeIds: readonly string[];
+  readonly tool?: string;
+  readonly textSelection?: RemoteTextSelection;
+}
+
+/** One connection/view; transport supplies a stable deterministic ordering. */
+export interface RemoteCollaborator extends LocalViewState {
+  readonly id: string;
+  readonly connectionId: string;
+  readonly viewId: string;
+  readonly userId: string;
+  readonly name: string;
+  /** Straight packed 0xRRGGBBAA. */
+  readonly color: number;
+  readonly gesture?: GesturePresence;
+  readonly scenePreview?: AuthoredScenePreview;
 }
 
 export interface PresenceProvider {
+  /** The view owner cancels active authored work on page/connection disposal. */
+  subscribeLocalEditInvalidation?(listener: () => void): () => void;
+  publishLocalTextSelection?(selection: RemoteTextSelection | null): void;
+  beginAuthoredCommit?(gestureId: string): () => void;
+  getRemoteCollaborators?(pageId: string): readonly RemoteCollaborator[];
+  publishLocalViewState?(state: LocalViewState): void;
+  publishLocalAuthoredEdit?(gesture: GesturePresence | null): void;
+  publishLocalScenePreview?(preview: AuthoredScenePreview | null): void;
+  publishLocalDocumentPreview?(preview: AuthoredDocumentPreview | null): void;
   /** Read the local client's in-flight gesture, if any. */
   getLocalPresence(): GesturePresence | null;
   /** Write or clear the local client's in-flight gesture. */
   setLocalPresence(next: GesturePresence | null): void;
-  /** Snapshot of remote peers' gestures (empty until multiplayer ships). */
+  /** Numeric remote gesture compatibility snapshot for dirty tracking. */
   getRemotePresences(): ReadonlyMap<number, GesturePresence>;
   /** Subscribe to any local OR remote presence change. */
   subscribe(cb: () => void): () => void;
 
   // ── Generic keyed awareness ──────────────────────────────────────────────
-  // An orthogonal channel for non-gesture awareness (draft status, ephemeral
-  // payloads, etc.). Keys are arbitrary strings; values are opaque. Two
-  // visibility levels let callers control broadcast scope:
-  //   • setLocalKey  — in-memory + notifies LOCAL subscribeKeyed listeners;
-  //                    NOT broadcast to remote peers (local draft state)
-  //   • setSharedKey — in-memory + notifies subscribeKeyed listeners; future
-  //                    tasks will also broadcast via Yjs awareness (multiplayer)
+  // In-process keyed records for draft/plugin/local extension state. Generic
+  // keys and opaque values are not network-broadcast; only explicit typed
+  // collaborator and authored-preview capabilities cross the host transport.
 
   /**
    * Write (or clear, if value is null) a per-user key-value pair.
@@ -85,8 +167,8 @@ export interface PresenceProvider {
 
   /**
    * Write (or clear, if value is null) a per-user key-value pair AND notify
-   * any matching `subscribeKeyed` subscribers. When multiplayer is wired this
-   * will also broadcast via Yjs awareness; for now it is in-memory only.
+   * matching in-process `subscribeKeyed` subscribers. This legacy shared-key
+   * name does not authorize broadcasting arbitrary values over the network.
    */
   setSharedKey<T>(key: string, value: T | null): void;
 
@@ -121,15 +203,15 @@ export interface KeyedPresence {
   [key: string]: unknown;
 }
 
-/** Local keyed-presence slot used by the canvas-preference live preview. */
+/** Private per-user canvas-preference preview; never authored document awareness. */
 export const CANVAS_BACKGROUND_GESTURE_SLOT = 'gesture/canvasBackground';
 
 /**
  * Read the value stored under `slot` across all users' keyed presences, or
- * `undefined` if unset. Single local user today, so the first match is exact;
- * when multiplayer lands this is where "whose slot wins" gets refined. Takes the
- * minimal `getKeyedPresences` slice so callers (including `DirtyTracker`)
- * don't need the whole provider.
+ * `undefined` if unset. The registry owner determines which in-process records
+ * are visible; this reader returns the first matching slot. Network awareness
+ * uses the separate typed collaborator channels.
+
  */
 export function readKeyedPresenceSlot(
   presence: Pick<PresenceProvider, 'getKeyedPresences'>,

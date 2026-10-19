@@ -1,13 +1,61 @@
-import type { AgentEditorContext, AgentSessionModelOption } from '@repo/api-contracts';
-import type { AgentSessionService } from './agentSessionService';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  assertWorkspaceCanEdit,
+  WorkspaceEditDeniedError,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
+import type {
+  AgentEditorContext,
+  AgentSessionModelOption,
+} from '@repo/api-contracts';
+import type {
+  AgentSessionService,
+  AgentChatLaunch,
+} from './agentSessionService';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+
+/** Capture before readiness or any other await; a queued launch cannot adopt the next editor. */
+export function captureAgentChatLaunch(
+  service: AgentSessionService,
+  documentId: string,
+): AgentChatLaunch {
+  const doc = getCurrentDoc();
+  if (!doc || doc.id !== documentId) throw new WorkspaceEditDeniedError();
+  assertWorkspaceCanEdit(doc);
+  const launch = service.captureLaunch(documentId);
+  return {
+    createSession(input) {
+      assertWorkspaceCanEdit(doc);
+      return launch.createSession(input);
+    },
+    sendMessage(input) {
+      assertWorkspaceCanEdit(doc);
+      return launch.sendMessage(input);
+    },
+  };
+}
 
 /** A new chat: its session pinned to `model`, then its first message — what "New task" + Send means. */
 export async function startAgentChat(
   service: AgentSessionService,
-  input: Readonly<{ documentId: string; model: AgentSessionModelOption; text: string; editorContext: AgentEditorContext; attachments?: readonly AiAttachmentRef[] }>,
+  input: Readonly<{
+    documentId: string;
+    model: AgentSessionModelOption;
+    text: string;
+    editorContext: AgentEditorContext;
+    attachments?: readonly AiAttachmentRef[];
+  }>,
+  launch = captureAgentChatLaunch(service, input.documentId),
 ): Promise<Readonly<{ sessionId: string; turnId: string }>> {
-  const session = await service.createSession({ documentId: input.documentId, model: input.model });
-  const { turnId } = await service.sendMessage({ documentId: input.documentId, sessionId: session.sessionId, text: input.text, editorContext: input.editorContext, ...(input.attachments?.length ? { attachments: input.attachments } : {}) });
+  const session = await launch.createSession({
+    documentId: input.documentId,
+    model: input.model,
+  });
+  const { turnId } = await launch.sendMessage({
+    documentId: input.documentId,
+    sessionId: session.sessionId,
+    text: input.text,
+    editorContext: input.editorContext,
+    ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+  });
   return { sessionId: session.sessionId, turnId };
 }

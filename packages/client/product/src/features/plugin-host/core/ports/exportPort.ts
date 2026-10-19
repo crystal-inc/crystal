@@ -18,6 +18,8 @@ import { createTextGeometryProvider } from '@/features/editor/core/operations/te
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
 
+import { effectiveExportReader } from '@/features/editor/core/operations/effectiveExportReader';
+
 interface ExportPortDeps {
   getGraph(doc: WorkspaceDoc): SceneGraphLike;
   serializeSvg: typeof serializeNodeToSvg;
@@ -54,12 +56,13 @@ export function createExportPort(
       id: string,
       opts: ExportNodeOptions,
     ): Promise<Uint8Array | string> {
+      const canonicalGraph = deps.getGraph(doc);
+      const graph = effectiveExportReader(doc, canonicalGraph);
       if (opts.format === 'svg') {
-        const graph = deps.getGraph(doc);
         const result = deps.serializeSvg(graph, id, {
           text: deps.createText(graph),
           contentsOnly: opts.contentsOnly ?? true,
-          scene: svgExportSceneContext(doc, graph),
+          scene: svgExportSceneContext(doc, canonicalGraph),
         });
         if (!result.ok) {
           const reason =
@@ -76,7 +79,6 @@ export function createExportPort(
         throw new Error(
           `plugin export: ${opts.format} renderer is unavailable`,
         );
-      const graph = deps.getGraph(doc);
       const requestedContentsOnly = opts.contentsOnly ?? true;
       const isRaster = opts.format === 'png' || opts.format === 'jpg';
       const resolved = resolveExportChannelTarget(

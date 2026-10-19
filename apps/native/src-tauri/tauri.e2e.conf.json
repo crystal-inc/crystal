@@ -13,6 +13,7 @@
             "core:default",
             "core:window:allow-start-dragging",
             "dialog:default",
+            "deep-link:allow-get-current",
             "fs:allow-read-file",
             "fs:allow-write-file",
             {
@@ -23,6 +24,7 @@
             "wdio-webdriver:default",
             "crystal-e2e-runtime:allow-runtime-identity",
             "crystal-e2e-runtime:allow-capabilities",
+            "crystal-e2e-runtime:allow-activate-main-window",
             "crystal-e2e-runtime:allow-perform",
             "crystal-e2e-runtime:allow-begin-held",
             "crystal-e2e-runtime:allow-release-all"
@@ -42,6 +44,7 @@
             "core:window:allow-start-dragging",
             "crystal-e2e-runtime:allow-runtime-identity",
             "crystal-e2e-runtime:allow-capabilities",
+            "crystal-e2e-runtime:allow-activate-main-window",
             "crystal-e2e-runtime:allow-perform",
             "crystal-e2e-runtime:allow-begin-held",
             "crystal-e2e-runtime:allow-release-all"

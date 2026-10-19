@@ -177,6 +177,7 @@ fn fixture_unprepared_with_budget(budget: crate::budget::VramBudget) -> RenderSt
         paragraph_spacing: 0.,
         paragraph_indent: 0.,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans: vec![span],
     };
     let mut text = shape(8, ROOT_PARENT, Kind::Text, 80., 100., 350., 70., 0);

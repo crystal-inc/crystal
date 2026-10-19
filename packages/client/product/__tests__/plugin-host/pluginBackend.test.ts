@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -29,6 +30,8 @@ import {
   variableSetRef,
   type HostId,
 } from '@crystal/universal-plugin';
+import { createWorkspaceSurface } from '@/features/workspace-surface';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const selectionState = (ids: Iterable<string> = []) => ({
@@ -345,6 +348,89 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       transact: <T>(label: string, fn: (a: typeof actions) => Promise<T>) =>
         doc.atomic(label, () => fn(actions)),
     } as unknown as WorkspaceSurface;
+  });
+
+  it('the shipped real surface commits actual neutral plugin nodes and tokens under one batch origin', async () => {
+    const lifetime = new AbortController();
+    const actual = createWorkspaceSurface(
+      doc,
+      presenceProvider,
+      lifetime.signal,
+    );
+    const backend = createPluginBackend(actual, {
+      doc,
+      signal: lifetime.signal,
+    });
+    const frame = nodeId('actual-golden-frame');
+    const title = nodeId('actual-golden-title');
+    const set = variableSetRef('actual-golden-set');
+    try {
+      await backend.commit('Actual Golden composition', [
+        {
+          kind: 'create',
+          ref: frame,
+          nodeKind: 'frame',
+          config: {
+            name: 'Actual golden frame',
+            x: 0,
+            y: 0,
+            width: 320,
+            height: 180,
+            rotation: 0,
+          },
+        },
+        {
+          kind: 'create',
+          ref: title,
+          nodeKind: 'text',
+          config: {
+            name: 'Actual golden title',
+            x: 24,
+            y: 24,
+            width: 100,
+            height: 20,
+            rotation: 0,
+            characters: 'Universal plugin',
+          },
+        },
+        { kind: 'place-node', ref: title, parent: frame },
+        {
+          kind: 'create-variable-set',
+          ref: set,
+          name: 'Actual golden variables',
+        },
+        {
+          kind: 'create-variable',
+          ref: variableRef('actual-spacing'),
+          set,
+          name: 'spacing/base',
+          value: { type: 'number', value: 8 },
+        },
+      ]);
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const nodes = [...graph.getAllNodes().values()];
+      const realFrame = nodes.find(
+        (node) => node.name === 'Actual golden frame',
+      );
+      const realTitle = nodes.find(
+        (node) => node.name === 'Actual golden title',
+      );
+      expect(realFrame).toBeDefined();
+      expect(realTitle?.parentId).toBe(realFrame!.id);
+      expect(doc.undo.undoStackLength).toBe(1);
+      expect(doc.undo.peekUndoLabel()).toBe('Actual Golden composition');
+      expect(
+        doc.undo.manager.undoStack.at(-1)?.meta.get('origin'),
+      ).toMatchObject({
+        kind: 'local',
+        ownerId: 'workspace-surface',
+        sequence: 1,
+      });
+      doc.undo.undo();
+      expect([...graph.getAllNodes().values()]).toHaveLength(0);
+    } finally {
+      lifetime.abort();
+    }
   });
 
   it('reads the real selection (R1) and writes; each action is ONE undo entry', async () => {

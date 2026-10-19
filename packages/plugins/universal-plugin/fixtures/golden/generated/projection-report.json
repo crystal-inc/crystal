@@ -79,6 +79,10 @@
           "support": "map"
         },
         {
+          "method": "node.reparent",
+          "support": "map"
+        },
+        {
           "method": "node.transform",
           "support": "map"
         },
@@ -109,6 +113,10 @@
           "support": "map"
         },
         {
+          "method": "node.reparent",
+          "support": "map"
+        },
+        {
           "method": "node.transform",
           "support": "map"
         },
@@ -136,6 +144,10 @@
         },
         {
           "method": "node.create",
+          "support": "map"
+        },
+        {
+          "method": "node.reparent",
           "support": "map"
         },
         {

@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 // the same selection token as the running product without duplicating its
 // value here; individual theme tests can still override it with a later style.
 const productStyles = readFileSync(
-  resolve(process.cwd(), 'src/styles/index.css'),
+  resolve(import.meta.dirname, '../../src/styles/index.css'),
   'utf8',
 );
 const selectionToken = productStyles.match(/--selection:\s*([^;]+);/)?.[1];

@@ -1,12 +1,21 @@
+import userEvent from '@testing-library/user-event';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorLoadingSkeleton } from '@/features/editor/templates/primary/EditorLoadingSkeleton';
 
 afterEach(cleanup);
 
 describe('EditorLoadingSkeleton', () => {
+  it('keeps the dashboard reachable while the canvas loads', async () => {
+    const onBack = vi.fn();
+    render(<EditorLoadingSkeleton onBack={onBack} />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Go to dashboard' }),
+    );
+    expect(onBack).toHaveBeenCalledOnce();
+  });
   it('announces that the editor is loading', () => {
-    render(<EditorLoadingSkeleton />);
+    render(<EditorLoadingSkeleton onBack={() => {}} />);
 
     expect(
       screen.getByRole('status', { name: 'Loading editor' }),
@@ -16,7 +25,7 @@ describe('EditorLoadingSkeleton', () => {
   it.each(['titlebar', 'canvas', 'toolbar', 'inspector'])(
     'renders the %s loading region',
     (region) => {
-      const { container } = render(<EditorLoadingSkeleton />);
+      const { container } = render(<EditorLoadingSkeleton onBack={() => {}} />);
 
       expect(
         container.querySelector(`[data-editor-loading-region="${region}"]`),
@@ -25,7 +34,7 @@ describe('EditorLoadingSkeleton', () => {
   );
 
   it('keeps the loading shell on the 42px titlebar geometry', () => {
-    const { container } = render(<EditorLoadingSkeleton />);
+    const { container } = render(<EditorLoadingSkeleton onBack={() => {}} />);
     const titlebar = container.querySelector(
       '[data-editor-loading-region="titlebar"]',
     );

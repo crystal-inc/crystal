@@ -1,3 +1,4 @@
+import { geometryTestScene } from './_geometryTestScene';
 /**
  * SceneGeometrySystem — the per-frame counters the profiler drains.
  *
@@ -35,6 +36,7 @@ function dirtyFor(nodeId: string): DirtyFlags {
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   const commitEphemeral = vi.fn((fn: () => void) => fn());
   return {
+    localScene: geometryTestScene(g),
     state: {
       getGraph: () => g,
       getEditingState: () => ({ nodeId: null }),

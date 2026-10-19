@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body { margin: 0; font-family: sans-serif; background: #f4f4f5; }
+      nav { display: flex; padding: 24px; background: #ffffff; }
+      #pill {
+        display: inline-flex; align-items: center; height: 44px; padding: 0 20px;
+        border-radius: 9999px; background: #0b0b0b; color: #ffffff; text-decoration: none;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      }
+      #card {
+        width: 266px; height: 160px; margin: 24px; border-radius: 14px; background: #ececed;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+      }
+      #ghost { visibility: hidden; margin: 24px; }
+      #ghost span { visibility: visible; }
+    </style>
+  </head>
+  <body>
+    <nav><a id="pill" href="#">Join the waitlist</a></nav>
+    <section><article id="card"><p>Powerful canvas</p></article></section>
+    <div id="ghost"><span>Shown inside a hidden box</span></div>
+  </body>
+</html>

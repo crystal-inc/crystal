@@ -86,9 +86,7 @@ describe('createComponent placement through canonical scene geometry', () => {
       expect(Math.abs(set.height - bounds.height)).toBeLessThan(0.2);
       const repeated = projectSceneGeometry(graph, options);
       expect(repeated.diagnostics).toEqual([]);
-      // Frame writes round to whole pixels, so a nested rotated parent can
-      // retain subpixel projection patches without changing the visible result.
-      if (!nested) expect(repeated.patches).toHaveLength(0);
+      expect(repeated.patches).toHaveLength(0);
     },
   );
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createAuthoredFlexState } from '@repo/engine/layout';
+import { SOURCE_IMPORT_LIMITS } from '@repo/engine/import';
 import {
   createNode,
   textFragmentToPmJson,
@@ -492,8 +493,16 @@ describe('normalizePenpotAutoLayout', () => {
 
   it('rejects an over-budget child collection before inspecting entries', () => {
     const one = child(namedNode('rect', 'a'));
-    // Container + 10,000 direct children would exceed the 10,000-node page cap.
-    const children = Array.from({ length: 10_000 }, () => one);
+    // The container itself consumes one node from the configured page cap.
+    const children = Array.from(
+      { length: SOURCE_IMPORT_LIMITS.maxNodesPerPage },
+      () => one,
+    );
+    Object.defineProperty(children, '0', {
+      get() {
+        throw new Error('over-budget entries must not be inspected');
+      },
+    });
     const result = normalizePenpotAutoLayout({
       kind: 'penpot-source',
       container: namedNode('frame', 'container'),

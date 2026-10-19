@@ -48,17 +48,27 @@ pub(super) fn reindex_grid(state: &mut RenderState) {
     update_subtrees_tiles(state, &roots);
 }
 
-pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
-    if state.bake_factors.is_empty() || upserted.is_empty() {
-        return;
-    }
-    // Gather the world regions of every touched id AND its descendants — a moved
-    // container shifts its children's world AABBs, and their baked tiles are stale
-    // too (mirrors `update_subtree_tiles`' subtree sweep).
-    let mut regions: Vec<Bounds> = Vec::new();
-    for node in PaintBoundsWalk::new(&state.pool, &state.modifiers, upserted) {
-        regions.push(projected_paint_bounds(state, &node));
-    }
+/// Index the changed forest and invalidate cached pixels from that same
+/// projection. Grid membership does not change the scene, modifier or text
+/// inputs of the bounds, so neither the hierarchy nor its paint reach needs a
+/// second walk. Regions belong only to this call and are collected only when
+/// cached textures can consume them.
+pub(super) fn update_subtrees_tiles_and_invalidate(state: &mut RenderState, roots: &[u32]) {
+    let regions = {
+        #[cfg(debug_assertions)]
+        let _scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::DeltaGridUpdate,
+        );
+        project_subtrees_tiles(state, roots, !state.bake_factors.is_empty())
+    };
+    #[cfg(debug_assertions)]
+    let _scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::DeltaTextureInvalidate,
+    );
+    invalidate_projected_textures(state, &regions);
+}
+
+fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
     if regions.is_empty() {
         return;
     }
@@ -66,7 +76,7 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
     // Find every cached tile (at any baked factor) whose baked world footprint
     // overlaps any touched region. B2 (no-flicker): a VISIBLE such tile is NOT
     // dropped — its grid entry is already dirtied (the delta path called
-    // `update_subtree_tiles` before this), so it re-bakes IN PLACE this frame and
+    // `project_subtrees_tiles` before this), so it re-bakes IN PLACE this frame and
     // the stale pixels are overwritten, never blanked. Only an OFF-SCREEN stale
     // tile is removed immediately (freeing it costs nothing visible; it re-bakes
     // when it scrolls back in). The rule is "overwrite changed tiles, never
@@ -168,7 +178,16 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
     update_subtrees_tiles(state, &[root]);
 }
 
-fn update_subtrees_tiles(state: &mut RenderState, roots: &[u32]) {
+pub(super) fn update_subtrees_tiles(state: &mut RenderState, roots: &[u32]) {
+    project_subtrees_tiles(state, roots, false);
+}
+
+fn project_subtrees_tiles(
+    state: &mut RenderState,
+    roots: &[u32],
+    collect_regions: bool,
+) -> Vec<Bounds> {
+    let mut regions = Vec::new();
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::SubtreeIndex,
@@ -182,13 +201,26 @@ fn update_subtrees_tiles(state: &mut RenderState, roots: &[u32]) {
     let scale = crate::tiles::grid::CANONICAL_INDEX_FACTOR;
     let dpr = 1.0;
 
-    for node in PaintBoundsWalk::new(&state.pool, &state.modifiers, roots) {
+    // Composited group translation is applied after canonical tiles are drawn.
+    // Resource arrivals must reindex the same unshifted geometry those tiles
+    // contain, rather than moving the canonical grid a second time.
+    let committed_modifiers = crate::scene::modifiers::Modifiers::default();
+    let raster_modifiers = if state.compositor_translation.is_some() {
+        &committed_modifiers
+    } else {
+        &state.modifiers
+    };
+    for node in PaintBoundsWalk::new(&state.pool, raster_modifiers, roots) {
         let bounds = projected_paint_bounds(state, &node);
         state
             .grid
             .update(node.id, world_to_tiles(&bounds, scale, dpr));
         state.tracked_ids.insert(node.id);
+        if collect_regions {
+            regions.push(bounds);
+        }
     }
+    regions
 }
 
 /// Map the complete local body reach first, then add ancestor filter support.

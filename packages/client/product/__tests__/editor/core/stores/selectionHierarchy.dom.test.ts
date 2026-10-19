@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { nodeSceneTargets, sceneTargetKey } from '@repo/engine/scene';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { selectedNodeIdsEligibility } from '@repo/renderer/selection';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -43,12 +43,14 @@ it('history restoration normalizes ancestors before the canvas reads them, while
     const targets = nodeSceneTargets(ids);
     // Undo/redo use this same history-owned selection restoration boundary.
     useSelectionStore.getState().restoreSelection({
-      targets, primaryKey: sceneTargetKey(targets[0]!),
+      targets,
     });
     return [...provider.getSelection().targets.values()];
   };
   expect(restore(['child', 'outer'])).toEqual(nodeSceneTargets(['outer']));
-  expect(restore(['child', 'other-child'])).toEqual(nodeSceneTargets(['child', 'other-child']));
+  expect(restore(['child', 'other-child'])).toEqual(
+    nodeSceneTargets(['child', 'other-child']),
+  );
   expect(restore(['child', 'outer'])).toEqual(nodeSceneTargets(['outer']));
 });
 

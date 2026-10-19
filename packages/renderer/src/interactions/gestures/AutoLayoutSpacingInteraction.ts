@@ -17,7 +17,10 @@ import {
   type AutoLayoutCanvasState,
 } from '../../render-core/chrome/autoLayoutCanvasState';
 import { resizeCursorValue } from '../cursors';
-import { LayoutLiveEditSession } from '../../systems/SceneGeometryProjection';
+import {
+  LayoutLiveEditSession,
+  SceneGeometryProjection,
+} from '../../systems/SceneGeometryProjection';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { AutoLayoutValueInput } from './AutoLayoutValueInput';
 
@@ -132,6 +135,7 @@ interface SpacingGesture {
   lastPoint: Point;
   screenStart: Point;
   horizontal: boolean;
+  deltaSign: 1 | -1;
   moved: boolean;
 }
 
@@ -207,9 +211,21 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     const session = new LayoutLiveEditSession({
       state: this.context.state,
       localScene: this.context.localScene,
+      presence: this.context.presence,
       previewMode: 'replace',
+      projection: new SceneGeometryProjection({
+        getTextLayoutMetrics: this.context.getTextLayoutMetricsProvider,
+      }),
     });
     session.begin();
+    const horizontal = dragsHorizontally(state, hit.handle);
+    // Approved UX: top/left +delta grows padding in every sizing mode.
+    // Right/bottom +delta shrinks padding under Fixed, grows it under Hug.
+    // Knobs follow the cursor; Fixed keeps its size, Hug grows with padding.
+    const reversePadding =
+      'side' in hit.handle &&
+      (hit.handle.side === 'right' || hit.handle.side === 'bottom') &&
+      state.sizing[horizontal ? 'horizontal' : 'vertical'] === 'fixed';
     this.gesture = {
       hit,
       session,
@@ -219,7 +235,8 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       lastPoint: point,
       screenStart: { x: event.clientX, y: event.clientY },
       moved: false,
-      horizontal: dragsHorizontally(state, hit.handle),
+      horizontal,
+      deltaSign: reversePadding ? -1 : 1,
     };
     this.unsubscribeKeyDown = this.context.keyboard.onKeydown(
       this.onModifierChange,
@@ -284,20 +301,13 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     if (!gesture) return;
     const local = mapAffinePoint(gesture.inverse, point);
     const handle = gesture.hit.handle;
-    // Right/bottom padding grows toward the local origin, so the knob follows the pointer.
-    const sign =
-      'side' in handle && (handle.side === 'right' || handle.side === 'bottom')
-        ? -1
-        : 1;
-    const delta =
-      sign *
-      (gesture.horizontal
-        ? local.x - gesture.start.x
-        : local.y - gesture.start.y);
+    const delta = gesture.horizontal
+      ? local.x - gesture.start.x
+      : local.y - gesture.start.y;
     // Shift alone lands on multiples of 10 (13 → 20 → 30); Alt+Shift picks
     // the sides and keeps 1px steps.
     const step = event.shiftKey && !event.altKey ? 10 : 1;
-    const raw = Number(handle.value) + delta;
+    const raw = Number(handle.value) + delta * gesture.deltaSign;
     this.preview(Math.round(raw / step) * step, event);
   }
 
@@ -324,12 +334,11 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       await this.commit();
       return;
     }
-    if (!('side' in gesture.hit.handle)) {
-      this.cancel();
-      return;
-    }
+    // A click without a drag types the value, for a gap knob as for padding.
+    // An Auto gap has no number to type (and never starts a gesture).
+    const value = gesture.hit.handle.value;
     const surface = this.context.interactionSurface;
-    if (!surface) {
+    if (!surface || value === 'Auto') {
       this.cancel();
       return;
     }
@@ -351,7 +360,13 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
           canvasRect.top -
           surfaceRect.top,
       },
-      value: gesture.hit.handle.value,
+      value,
+      ariaLabel:
+        'side' in gesture.hit.handle
+          ? 'Auto layout padding'
+          : gesture.hit.handle.axis === 'main'
+            ? 'Auto layout gap'
+            : 'Auto layout row gap',
       preview: (value) => this.preview(value, gesture.modifiers),
       commit: (value) => this.commitInput(value),
       cancel: () => this.cancel(),

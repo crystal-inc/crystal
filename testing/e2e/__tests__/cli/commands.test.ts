@@ -10,6 +10,7 @@ import {
   type ChildCommand,
   type E2ECommandPlan,
 } from '../../cli/commands.ts';
+import { resolveRunId } from '../../config/executionProfile.ts';
 import { e2eRoot, repoRoot } from '../../config/createWdioConfig.ts';
 import {
   NATIVE_E2E_APP_BUNDLE_PATH,
@@ -34,7 +35,7 @@ function fileSystemError(code: 'ENOENT' | 'ENOTDIR') {
 
 async function compile(target: 'web' | 'macos', args: readonly string[] = []) {
   return compileE2ECommandPlan(await parseE2ECliOptions(target, args), {
-    env: { npm_execpath: NPM_EXEC_PATH },
+    env: { npm_execpath: NPM_EXEC_PATH, CRYSTAL_E2E_RUN_ID: 'command-test' },
   });
 }
 
@@ -50,7 +51,7 @@ function publicCommandSurface(plan: E2ECommandPlan): E2ECommandPlan {
   };
 }
 
-function expectedBuild(target: 'web' | 'macos', serverDocument = false): ChildCommand {
+function expectedBuild(target: 'web' | 'macos', teams = false): ChildCommand {
   return {
     label: `Build ${target} E2E artifact`,
     executable: process.execPath,
@@ -61,7 +62,14 @@ function expectedBuild(target: 'web' | 'macos', serverDocument = false): ChildCo
     ],
     cwd: repoRoot,
     // Both builds talk to the E2E API server; see the dedicated test below.
-    env: { VITE_API_URL: 'http://localhost:3021', ...(serverDocument ? { VITE_LOCAL_DOCUMENT_CONNECTION: 'true' } : {}) },
+    env: {
+      VITE_API_URL: 'http://localhost:3021',
+      VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+      VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+      ...(teams && target === 'macos'
+        ? { VITE_PUBLIC_APP_URL: 'http://localhost:4173' }
+        : {}),
+    },
   };
 }
 
@@ -97,6 +105,31 @@ test('WDIO runners use the Node-native fetch transport', async () => {
   const plan = await compile('web');
 
   assert.equal(plan.runners[0]?.env?.WDIO_USE_NATIVE_FETCH, '1');
+});
+
+test('all local runner processes inherit one run id for coherent artifact paths', async () => {
+  const plan = compileE2ECommandPlan(await parseE2ECliOptions('macos', []), {
+    env: { npm_execpath: NPM_EXEC_PATH },
+  });
+  assert.equal(plan.runners.length, 2);
+  const runId = plan.runners[0]?.env?.CRYSTAL_E2E_RUN_ID;
+  assert.ok(runId);
+  assert.match(runId, /^local-[a-z0-9-]+$/);
+  for (const runner of plan.runners) {
+    assert.equal(resolveRunId(runner.env), runId);
+    assert.equal(resolveRunId(runner.env), runId);
+  }
+});
+
+test('an explicit run id survives orchestration on every desktop profile', async () => {
+  const options = await parseE2ECliOptions('macos', []);
+  const plan = compileE2EOrchestrationPlan(options, {
+    env: { CRYSTAL_E2E_RUN_ID: 'desktop-42', npm_execpath: NPM_EXEC_PATH },
+  });
+  assert.equal(plan.runners.length, 2);
+  for (const runner of plan.runners) {
+    assert.equal(resolveRunId(runner.env), 'desktop-42');
+  }
 });
 
 test('macOS creation compiles one build and one runner per owned domain', async () => {
@@ -171,7 +204,11 @@ test('orchestration metadata retains every ordered non-empty profile partition',
 test('macOS full launches the Embedded and Mac2 owned partitions', async () => {
   const plan = await compile('macos');
 
-  assert.deepEqual(plan.build, expectedBuild('macos'));
+  assert.deepEqual(plan.build, expectedBuild('macos', true));
+  assert.deepEqual(
+    plan.prerequisiteBuilds?.map((command) => command.args),
+    [[NPM_EXEC_PATH, 'run', 'e2e:build:web']],
+  );
   assert.deepEqual(plan.runners.map(withoutInternalEnvironment), [
     expectedRunner('macos-embedded', 'macosEmbedded.ts', [], 'owned'),
     expectedRunner('macos-mac2', 'macos.ts', [], 'owned'),
@@ -214,12 +251,18 @@ test('spec and grep selections become safe WDIO argv entries', async () => {
 });
 
 test('--no-build omits only the build command', async () => {
-  const ordinary = await compile('macos', ['--suite', 'creation']);
-  const withoutBuild = await compile('macos', [
-    '--suite',
-    'creation',
-    '--no-build',
-  ]);
+  const env = {
+    npm_execpath: NPM_EXEC_PATH,
+    CRYSTAL_E2E_RUN_ID: 'same-execution',
+  };
+  const ordinary = compileE2ECommandPlan(
+    await parseE2ECliOptions('macos', ['--suite', 'creation']),
+    { env },
+  );
+  const withoutBuild = compileE2ECommandPlan(
+    await parseE2ECliOptions('macos', ['--suite', 'creation', '--no-build']),
+    { env },
+  );
 
   assert.equal(withoutBuild.build, undefined);
   assert.deepEqual(withoutBuild.runners, ordinary.runners);
@@ -240,29 +283,56 @@ test('visual baseline updates are forwarded to the automatically owned runner', 
 });
 
 test('both builds bake the E2E API origin', async () => {
-  const web = await compile('web');
-  assert.deepEqual(web.build?.env, { VITE_API_URL: 'http://localhost:3021', VITE_LOCAL_DOCUMENT_CONNECTION: 'true' });
+  for (const target of ['web', 'macos'] as const) {
+    const editorOnly = await compile(target, [
+      '--spec',
+      'specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
+      '--grep',
+      'F9|F10',
+    ]);
+    assert.deepEqual(editorOnly.build?.env, {
+      VITE_API_URL: 'http://localhost:3021',
+      VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+      VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+    });
+  }
 
-  const movedPort = compileE2ECommandPlan(
-    await parseE2ECliOptions('web', []),
-    { env: { npm_execpath: NPM_EXEC_PATH, CRYSTAL_E2E_API_PORT: '3055' } },
-  );
+  const web = await compile('web');
+  assert.deepEqual(web.build?.env, {
+    VITE_API_URL: 'http://localhost:3021',
+    VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+  });
+
+  const movedPort = compileE2ECommandPlan(await parseE2ECliOptions('web', []), {
+    env: { npm_execpath: NPM_EXEC_PATH, CRYSTAL_E2E_API_PORT: '3055' },
+  });
   assert.deepEqual(movedPort.build?.env, {
     VITE_API_URL: 'http://localhost:3055',
     VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
   });
 
   // The packaged app has no dev-server proxy: its webview at tauri://localhost calls the API
   // directly, so the origin has to be baked in exactly as it is for the web page.
   const macos = await compile('macos');
-  assert.deepEqual(macos.build?.env, { VITE_API_URL: 'http://localhost:3021' });
+  assert.deepEqual(macos.build?.env, {
+    VITE_API_URL: 'http://localhost:3021',
+    VITE_PUBLIC_APP_URL: 'http://localhost:4173',
+    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+    VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+  });
 });
 
 test('agent web spec builds with authoritative document sync', async () => {
-  const plan = await compile('web', ['--spec', 'specs/editor/agent/agent-turn.e2e.ts']);
+  const plan = await compile('web', [
+    '--spec',
+    'specs/editor/agent/agent-turn.e2e.ts',
+  ]);
   assert.deepEqual(plan.build?.env, {
     VITE_API_URL: 'http://localhost:3021',
     VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
   });
 });
 
@@ -279,6 +349,21 @@ test('builds invoke pnpm.cjs through Node and require npm_execpath', async () =>
       }),
     /npm_execpath.*pnpm/i,
   );
+});
+
+test('standalone pnpm builds run as executables for both artifacts', async () => {
+  const npmExecPath = '/tools/pnpm';
+  for (const target of ['web', 'macos'] as const) {
+    const plan = compileE2ECommandPlan(await parseE2ECliOptions(target, []), {
+      env: { npm_execpath: npmExecPath, CRYSTAL_E2E_RUN_ID: 'standalone-pnpm' },
+    });
+    assert.equal(plan.build?.executable, npmExecPath);
+    assert.deepEqual(plan.build?.args, ['run', `e2e:build:${target}`]);
+    for (const prerequisite of plan.prerequisiteBuilds ?? []) {
+      assert.equal(prerequisite.executable, npmExecPath);
+      assert.deepEqual(prerequisite.args, ['run', 'e2e:build:web']);
+    }
+  }
 });
 
 test('artifact validation requires the reusable web artifact to be a regular file', () => {
@@ -358,4 +443,22 @@ test('artifact validation gives exact actionable errors for both missing path fo
       },
     );
   }
+});
+
+test('all native profile children share one validated execution run ID', async () => {
+  const options = await parseE2ECliOptions('macos', ['--suite', 'creation']);
+  const plan = compileE2EOrchestrationPlan(options, {
+    env: { npm_execpath: NPM_EXEC_PATH, CRYSTAL_E2E_RUN_ID: 'teams-owned-run' },
+  });
+  assert.deepEqual(
+    plan.runners.map((command) => command.env?.CRYSTAL_E2E_RUN_ID),
+    ['teams-owned-run', 'teams-owned-run'],
+  );
+  assert.throws(
+    () =>
+      compileE2EOrchestrationPlan(options, {
+        env: { npm_execpath: NPM_EXEC_PATH, CRYSTAL_E2E_RUN_ID: '../unsafe' },
+      }),
+    /filesystem-safe/,
+  );
 });

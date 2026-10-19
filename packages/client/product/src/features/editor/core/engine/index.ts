@@ -24,5 +24,17 @@ export {
   type AppCanvasStateProvider,
 } from './stateProvider';
 export { presenceProvider, clearLocalPresence } from './presenceProvider';
-export { setCurrentDoc } from './currentDoc';
+export { setCurrentDoc, publishCurrentDoc } from './currentDoc';
 export { attachSceneGraph } from '../stores/scene';
+
+export {
+  createMainCanvasSession,
+  createCanvasSession,
+  type CanvasSession,
+} from '../workspace/canvasSession';
+
+export { createEditorSpace } from '../editor-space/editorSpace';
+export { registerMainCanvasSession } from '../workspace/canvasSession';
+
+// Reuse the product's Page-view composition in headless multi-canvas hosts.
+export { createPageCanvasSession } from '../workspace/createPageCanvasSession';

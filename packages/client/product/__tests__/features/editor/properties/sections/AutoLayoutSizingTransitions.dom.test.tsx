@@ -3,7 +3,6 @@ import type { SharedEngineContext } from '@repo/renderer';
 import { LocalScene } from '@repo/engine/scene';
 import { publishCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode, createTestComponentIndex } from '@repo/engine/testing';
 import {
@@ -18,8 +17,8 @@ import {
   PropertyPanelSelectionHarness,
 } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
-import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
+import { SizeInputs } from '@/features/editor/ui/properties/sections/SizeInputs';
 
 const hugLayout: FlexLayout = {
   ...DEFAULT_FLEX_LAYOUT,
@@ -34,16 +33,6 @@ interface ChildPatch {
   readonly maxWidth?: number;
 }
 
-/** The W/H sizing chevrons plus the child limits, as the panel stacks them. */
-function SizingAndChildInputs(props: ComponentProps<typeof LayoutChildInputs>) {
-  return (
-    <>
-      <TransformInputs {...props} />
-      <LayoutChildInputs {...props} />
-    </>
-  );
-}
-
 afterEach(() => {
   cleanup();
   publishCurrentCanvasEngine(null);
@@ -52,7 +41,7 @@ afterEach(() => {
 
 async function renderFixture(
   selectedId: 'parent' | 'child',
-  component: typeof LayoutChildInputs,
+  component: typeof LayoutSection | typeof SizeInputs,
   childSizing: 'fixed' | 'fill',
   parentLayout: FlexLayout = hugLayout,
   childPatch: ChildPatch = {},
@@ -147,7 +136,8 @@ describe('auto-layout sizing transitions', () => {
   it('publishes hover/focus previews and clears them on dismissal and unmount without history', async () => {
     const { user, doc, undoBefore, graph, unmount } = await renderFixture(
       'child',
-      SizingAndChildInputs,
+      // The Layout section: the W/H sizing chevrons plus the child limits.
+      LayoutSection,
       'fixed',
       hugLayout,
       { maxWidth: 400 },
@@ -219,7 +209,7 @@ describe('auto-layout sizing transitions', () => {
   it('shows the same resulting width on canvas hover and the committed panel edit', async () => {
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',
-      TransformInputs,
+      SizeInputs,
       'fixed',
     );
     const pageId = doc.getPages()[0]!.id;
@@ -267,7 +257,7 @@ describe('auto-layout sizing transitions', () => {
     };
     const { user, graph, doc } = await renderFixture(
       'parent',
-      TransformInputs,
+      SizeInputs,
       'fixed',
       layout,
       { verticalSizing: 'fill' },
@@ -320,7 +310,7 @@ describe('auto-layout sizing transitions', () => {
   it('makes a child Fill edit win over parent Hug and reflows in the same receipt', async () => {
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',
-      TransformInputs,
+      SizeInputs,
       'fixed',
     );
 
@@ -370,7 +360,7 @@ describe('auto-layout sizing transitions', () => {
     };
     const { user, graph, doc, undoBefore } = await renderFixture(
       'parent',
-      TransformInputs,
+      SizeInputs,
       'fill',
       fixedParent,
     );
@@ -419,7 +409,7 @@ describe('auto-layout sizing transitions', () => {
     };
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',
-      TransformInputs,
+      SizeInputs,
       'fill',
       fixedParent,
     );
@@ -450,7 +440,7 @@ describe('auto-layout sizing transitions', () => {
       };
       const { user, graph, doc, undoBefore } = await renderFixture(
         'child',
-        TransformInputs,
+        SizeInputs,
         'fill',
         fixedParent,
         limits,
@@ -484,7 +474,7 @@ describe('auto-layout sizing transitions', () => {
   it('typing a Hug parent size makes the axis Fixed in both mirrors and undoes atomically', async () => {
     const { user, graph, doc, undoBefore } = await renderFixture(
       'parent',
-      TransformInputs,
+      SizeInputs,
       'fixed',
     );
     const width = screen.getByLabelText('Width') as HTMLInputElement;
@@ -519,7 +509,7 @@ describe('auto-layout sizing transitions', () => {
     };
     const { user, graph } = await renderFixture(
       'child',
-      TransformInputs,
+      SizeInputs,
       'fixed',
       crossHugParent,
       { verticalSizing: 'fixed' },
@@ -547,7 +537,7 @@ describe('auto-layout sizing transitions', () => {
     };
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',
-      TransformInputs,
+      SizeInputs,
       'fixed',
       crossHugParent,
       { verticalSizing: 'fixed' },
@@ -596,7 +586,7 @@ describe('auto-layout sizing transitions', () => {
     };
     const { user, graph, doc, undoBefore } = await renderFixture(
       'parent',
-      TransformInputs,
+      SizeInputs,
       'fixed',
       fixedParent,
       { verticalSizing: 'fill' },

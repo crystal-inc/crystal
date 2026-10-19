@@ -1,0 +1,698 @@
+diff --git a/dist/yjs.cjs b/dist/yjs.cjs
+--- a/dist/yjs.cjs
++++ b/dist/yjs.cjs
+@@ -124,8 +124,9 @@
+     if (structs != null) {
+       const lastStruct = structs[structs.length - 1];
+       const clockState = lastStruct.id.clock + lastStruct.length;
++      const cursor = { index: -1 };
+       for (let i = 0, del = deletes[i]; i < deletes.length && del.clock < clockState; del = deletes[++i]) {
+-        iterateStructs(transaction, structs, del.clock, del.len, f);
++        iterateStructs(transaction, structs, del.clock, del.len, f, cursor);
+       }
+     }
+   });
+@@ -138,11 +139,36 @@
+  * @private
+  * @function
+  */
++/**
++ * Start from an interpolated rank, then bracket the exact interval before
++ * binary search. Near-uniform clocks avoid a full binary walk; arbitrary
++ * sorted ranges still take O(log n). No lookup state survives this call.
++ */
+ const findIndexDS = (dis, clock) => {
+-  let left = 0;
+-  let right = dis.length - 1;
++  if (dis.length === 0) return null;
++  const first = dis[0], last = dis[dis.length - 1];
++  if (!(clock >= first.clock && clock < last.clock + last.len)) return null;
++  if (first === last) return 0;
++  const guess = math.min(dis.length - 1, math.floor((clock - first.clock) / (last.clock - first.clock) * (dis.length - 1)));
++  const probe = dis[guess];
++  if (probe.clock <= clock && clock < probe.clock + probe.len) return guess;
++  let left = probe.clock > clock ? 0 : guess + 1;
++  let right = probe.clock > clock ? guess - 1 : dis.length - 1;
++  if (probe.clock > clock) {
++    left = math.max(0, guess - 1);
++    let step = 1;
++    while (left > 0 && dis[left].clock > clock) {
++      right = left - 1;
++      left = math.max(0, left - step);
++      step *= 2;
++    }
++  } else {
++    let step = 1;
++    while (left + step <= right && dis[left + step].clock <= clock) step *= 2;
++    right = math.min(right, left + step);
++  }
+   while (left <= right) {
+-    const midindex = math__namespace.floor((left + right) / 2);
++    const midindex = math.floor((left + right) / 2);
+     const mid = dis[midindex];
+     const midclock = mid.clock;
+     if (midclock <= clock) {
+@@ -2958,6 +2984,62 @@
+ const getItem = /** @type {function(StructStore,ID):Item} */ (find);
+ 
+ /**
++ * Search from the previous range's call-local lower bound. Revalidate its live
++ * struct after callback splits/merges; a stale or reversed bound uses the full
++ * lookup. Exponential bracketing limits work to the gap between sorted ranges.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} hint
++ * @return {number}
++ */
++const findIndexSSFrom = (structs, clock, hint) => {
++  const first = structs[hint];
++  if (first == null || first.id.clock > clock) {
++    return findIndexSS(structs, clock)
++  }
++  if (clock < first.id.clock + first.length) {
++    return hint
++  }
++  let left = hint + 1;
++  let right = structs.length - 1;
++  let step = 1;
++  while (left + step <= right && structs[left + step].id.clock <= clock) {
++    step *= 2;
++  }
++  right = Math.min(right, left + step);
++  while (left <= right) {
++    const midindex = Math.floor((left + right) / 2);
++    const mid = structs[midindex];
++    if (mid.id.clock > clock) {
++      right = midindex - 1;
++    } else if (clock < mid.id.clock + mid.length) {
++      return midindex
++    } else {
++      left = midindex + 1;
++    }
++  }
++  throw error.unexpectedCase()
++};
++
++/**
++ * @param {Transaction} transaction
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} hint
++ * @return {number}
++ */
++const findIndexCleanStartFrom = (transaction, structs, clock, hint) => {
++  const index = findIndexSSFrom(structs, clock, hint);
++  const struct = structs[index];
++  if (struct.id.clock < clock && struct instanceof Item) {
++    structs.splice(index + 1, 0, splitItem(transaction, struct, clock - struct.id.clock));
++    return index + 1
++  }
++  return index
++};
++
++/**
+  * @param {Transaction} transaction
+  * @param {Array<Item|GC>} structs
+  * @param {number} clock
+@@ -3037,12 +3119,12 @@
+  *
+  * @function
+  */
+-const iterateStructs = (transaction, structs, clockStart, len, f) => {
++const iterateStructs = (transaction, structs, clockStart, len, f, cursor) => {
+   if (len === 0) {
+     return
+   }
+   const clockEnd = clockStart + len;
+-  let index = findIndexCleanStart(transaction, structs, clockStart);
++  let index = cursor == null || cursor.index < 0 ? findIndexCleanStart(transaction, structs, clockStart) : findIndexCleanStartFrom(transaction, structs, clockStart, cursor.index);
+   let struct;
+   do {
+     struct = structs[index++];
+@@ -3051,6 +3133,7 @@
+     }
+     f(struct);
+   } while (index < structs.length && structs[index].id.clock < clockEnd)
++  if (cursor != null) cursor.index = index - 1;
+ };
+ 
+ /**
+@@ -3214,6 +3297,42 @@
+ };
+ 
+ /**
++ * Search a sorted struct store from a call-local deletion cursor. Exponential
++ * bracketing limits lookup work to the gap between descending deletion ranges.
++ * A stale cursor left of the target falls back to the ordinary exact lookup.
++ * No store index or transaction history is retained across calls.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} upper
++ * @return {number}
++ */
++const findIndexSSBefore = (structs, clock, upper) => {
++  let right = math.min(upper, structs.length - 1);
++  let candidate = structs[right];
++  if (candidate.id.clock <= clock) {
++    if (clock < candidate.id.clock + candidate.length) return right;
++    return findIndexSS(structs, clock);
++  }
++  let left = right;
++  let step = 1;
++  while (left > 0 && structs[left].id.clock > clock) {
++    right = left - 1;
++    left = math.max(0, left - step);
++    step *= 2;
++  }
++  while (left <= right) {
++    const midindex = math.floor((left + right) / 2);
++    const mid = structs[midindex];
++    if (mid.id.clock <= clock) {
++      if (clock < mid.id.clock + mid.length) return midindex;
++      left = midindex + 1;
++    } else right = midindex - 1;
++  }
++  throw error.unexpectedCase()
++};
++
++/**
+  * @param {DeleteSet} ds
+  * @param {StructStore} store
+  * @param {function(Item):boolean} gcFilter
+@@ -3221,11 +3340,12 @@
+ const tryGcDeleteSet = (ds, store, gcFilter) => {
+   for (const [client, deleteItems] of ds.clients.entries()) {
+     const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
++    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1;
+     for (let di = deleteItems.length - 1; di >= 0; di--) {
+       const deleteItem = deleteItems[di];
+       const endDeleteItemClock = deleteItem.clock + deleteItem.len;
+       for (
+-        let si = findIndexSS(structs, deleteItem.clock), struct = structs[si];
++        let si = cursor = findIndexSSBefore(structs, deleteItem.clock, cursor), struct = structs[si];
+         si < structs.length && struct.id.clock < endDeleteItemClock;
+         struct = structs[++si]
+       ) {
+@@ -3250,17 +3370,20 @@
+   // merge from right to left for better efficiency and so we don't miss any merge targets
+   ds.clients.forEach((deleteItems, client) => {
+     const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
++    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1;
+     for (let di = deleteItems.length - 1; di >= 0; di--) {
+       const deleteItem = deleteItems[di];
+       // start with merging the item next to the last deleted item
+-      const mostRightIndexToCheck = math__namespace.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1));
++      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSSBefore(structs, deleteItem.clock + deleteItem.len - 1, cursor));
++      let si = mostRightIndexToCheck;
+       for (
+-        let si = mostRightIndexToCheck, struct = structs[si];
++        let struct = structs[si];
+         si > 0 && struct.id.clock >= deleteItem.clock;
+         struct = structs[si]
+       ) {
+         si -= 1 + tryToMergeWithLefts(structs, si);
+       }
++      cursor = math.min(si + 1, structs.length - 1);
+     }
+   });
+ };
+@@ -10431,4 +10554,4 @@
+ exports.typeListToArraySnapshot = typeListToArraySnapshot;
+ exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
+ exports.typeMapGetSnapshot = typeMapGetSnapshot;
+-//# sourceMappingURL=yjs.cjs.map
++// The upstream source map does not describe this patched bundle.
+diff --git a/dist/yjs.mjs b/dist/yjs.mjs
+--- a/dist/yjs.mjs
++++ b/dist/yjs.mjs
+@@ -87,8 +87,9 @@
+     if (structs != null) {
+       const lastStruct = structs[structs.length - 1];
+       const clockState = lastStruct.id.clock + lastStruct.length;
++      const cursor = { index: -1 };
+       for (let i = 0, del = deletes[i]; i < deletes.length && del.clock < clockState; del = deletes[++i]) {
+-        iterateStructs(transaction, structs, del.clock, del.len, f);
++        iterateStructs(transaction, structs, del.clock, del.len, f, cursor);
+       }
+     }
+   });
+@@ -101,9 +102,34 @@
+  * @private
+  * @function
+  */
++/**
++ * Start from an interpolated rank, then bracket the exact interval before
++ * binary search. Near-uniform clocks avoid a full binary walk; arbitrary
++ * sorted ranges still take O(log n). No lookup state survives this call.
++ */
+ const findIndexDS = (dis, clock) => {
+-  let left = 0;
+-  let right = dis.length - 1;
++  if (dis.length === 0) return null;
++  const first = dis[0], last = dis[dis.length - 1];
++  if (!(clock >= first.clock && clock < last.clock + last.len)) return null;
++  if (first === last) return 0;
++  const guess = math.min(dis.length - 1, math.floor((clock - first.clock) / (last.clock - first.clock) * (dis.length - 1)));
++  const probe = dis[guess];
++  if (probe.clock <= clock && clock < probe.clock + probe.len) return guess;
++  let left = probe.clock > clock ? 0 : guess + 1;
++  let right = probe.clock > clock ? guess - 1 : dis.length - 1;
++  if (probe.clock > clock) {
++    left = math.max(0, guess - 1);
++    let step = 1;
++    while (left > 0 && dis[left].clock > clock) {
++      right = left - 1;
++      left = math.max(0, left - step);
++      step *= 2;
++    }
++  } else {
++    let step = 1;
++    while (left + step <= right && dis[left + step].clock <= clock) step *= 2;
++    right = math.min(right, left + step);
++  }
+   while (left <= right) {
+     const midindex = math.floor((left + right) / 2);
+     const mid = dis[midindex];
+@@ -2921,6 +2947,62 @@
+ const getItem = /** @type {function(StructStore,ID):Item} */ (find);
+ 
+ /**
++ * Search from the previous range's call-local lower bound. Revalidate its live
++ * struct after callback splits/merges; a stale or reversed bound uses the full
++ * lookup. Exponential bracketing limits work to the gap between sorted ranges.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} hint
++ * @return {number}
++ */
++const findIndexSSFrom = (structs, clock, hint) => {
++  const first = structs[hint];
++  if (first == null || first.id.clock > clock) {
++    return findIndexSS(structs, clock)
++  }
++  if (clock < first.id.clock + first.length) {
++    return hint
++  }
++  let left = hint + 1;
++  let right = structs.length - 1;
++  let step = 1;
++  while (left + step <= right && structs[left + step].id.clock <= clock) {
++    step *= 2;
++  }
++  right = Math.min(right, left + step);
++  while (left <= right) {
++    const midindex = Math.floor((left + right) / 2);
++    const mid = structs[midindex];
++    if (mid.id.clock > clock) {
++      right = midindex - 1;
++    } else if (clock < mid.id.clock + mid.length) {
++      return midindex
++    } else {
++      left = midindex + 1;
++    }
++  }
++  throw error.unexpectedCase()
++};
++
++/**
++ * @param {Transaction} transaction
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} hint
++ * @return {number}
++ */
++const findIndexCleanStartFrom = (transaction, structs, clock, hint) => {
++  const index = findIndexSSFrom(structs, clock, hint);
++  const struct = structs[index];
++  if (struct.id.clock < clock && struct instanceof Item) {
++    structs.splice(index + 1, 0, splitItem(transaction, struct, clock - struct.id.clock));
++    return index + 1
++  }
++  return index
++};
++
++/**
+  * @param {Transaction} transaction
+  * @param {Array<Item|GC>} structs
+  * @param {number} clock
+@@ -3000,12 +3082,12 @@
+  *
+  * @function
+  */
+-const iterateStructs = (transaction, structs, clockStart, len, f) => {
++const iterateStructs = (transaction, structs, clockStart, len, f, cursor) => {
+   if (len === 0) {
+     return
+   }
+   const clockEnd = clockStart + len;
+-  let index = findIndexCleanStart(transaction, structs, clockStart);
++  let index = cursor == null || cursor.index < 0 ? findIndexCleanStart(transaction, structs, clockStart) : findIndexCleanStartFrom(transaction, structs, clockStart, cursor.index);
+   let struct;
+   do {
+     struct = structs[index++];
+@@ -3014,6 +3096,7 @@
+     }
+     f(struct);
+   } while (index < structs.length && structs[index].id.clock < clockEnd)
++  if (cursor != null) cursor.index = index - 1;
+ };
+ 
+ /**
+@@ -3177,6 +3260,42 @@
+ };
+ 
+ /**
++ * Search a sorted struct store from a call-local deletion cursor. Exponential
++ * bracketing limits lookup work to the gap between descending deletion ranges.
++ * A stale cursor left of the target falls back to the ordinary exact lookup.
++ * No store index or transaction history is retained across calls.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} upper
++ * @return {number}
++ */
++const findIndexSSBefore = (structs, clock, upper) => {
++  let right = math.min(upper, structs.length - 1);
++  let candidate = structs[right];
++  if (candidate.id.clock <= clock) {
++    if (clock < candidate.id.clock + candidate.length) return right;
++    return findIndexSS(structs, clock);
++  }
++  let left = right;
++  let step = 1;
++  while (left > 0 && structs[left].id.clock > clock) {
++    right = left - 1;
++    left = math.max(0, left - step);
++    step *= 2;
++  }
++  while (left <= right) {
++    const midindex = math.floor((left + right) / 2);
++    const mid = structs[midindex];
++    if (mid.id.clock <= clock) {
++      if (clock < mid.id.clock + mid.length) return midindex;
++      left = midindex + 1;
++    } else right = midindex - 1;
++  }
++  throw error.unexpectedCase()
++};
++
++/**
+  * @param {DeleteSet} ds
+  * @param {StructStore} store
+  * @param {function(Item):boolean} gcFilter
+@@ -3184,11 +3303,12 @@
+ const tryGcDeleteSet = (ds, store, gcFilter) => {
+   for (const [client, deleteItems] of ds.clients.entries()) {
+     const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
++    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1;
+     for (let di = deleteItems.length - 1; di >= 0; di--) {
+       const deleteItem = deleteItems[di];
+       const endDeleteItemClock = deleteItem.clock + deleteItem.len;
+       for (
+-        let si = findIndexSS(structs, deleteItem.clock), struct = structs[si];
++        let si = cursor = findIndexSSBefore(structs, deleteItem.clock, cursor), struct = structs[si];
+         si < structs.length && struct.id.clock < endDeleteItemClock;
+         struct = structs[++si]
+       ) {
+@@ -3213,17 +3333,20 @@
+   // merge from right to left for better efficiency and so we don't miss any merge targets
+   ds.clients.forEach((deleteItems, client) => {
+     const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
++    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1;
+     for (let di = deleteItems.length - 1; di >= 0; di--) {
+       const deleteItem = deleteItems[di];
+       // start with merging the item next to the last deleted item
+-      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1));
++      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSSBefore(structs, deleteItem.clock + deleteItem.len - 1, cursor));
++      let si = mostRightIndexToCheck;
+       for (
+-        let si = mostRightIndexToCheck, struct = structs[si];
++        let struct = structs[si];
+         si > 0 && struct.id.clock >= deleteItem.clock;
+         struct = structs[si]
+       ) {
+         si -= 1 + tryToMergeWithLefts(structs, si);
+       }
++      cursor = math.min(si + 1, structs.length - 1);
+     }
+   });
+ };
+@@ -10292,4 +10415,4 @@
+ glo[importIdentifier] = true;
+ 
+ export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
+-//# sourceMappingURL=yjs.mjs.map
++// The upstream source map does not describe this patched bundle.
+diff --git a/dist/src/utils/StructStore.d.ts b/dist/src/utils/StructStore.d.ts
+--- a/dist/src/utils/StructStore.d.ts
++++ b/dist/src/utils/StructStore.d.ts
+@@ -26,7 +26,7 @@
+ export function getItemCleanStart(transaction: Transaction, id: ID): Item;
+ export function getItemCleanEnd(transaction: Transaction, store: StructStore, id: ID): Item;
+ export function replaceStruct(store: StructStore, struct: GC | Item, newStruct: GC | Item): void;
+-export function iterateStructs(transaction: Transaction, structs: Array<Item | GC>, clockStart: number, len: number, f: (arg0: GC | Item) => void): void;
++export function iterateStructs(transaction: Transaction, structs: Array<Item | GC>, clockStart: number, len: number, f: (arg0: GC | Item) => void, cursor?: { index: number }): void;
+ import { GC } from "../structs/GC.js";
+ import { Item } from "../structs/Item.js";
+ import { ID } from "./ID.js";
+diff --git a/src/utils/DeleteSet.js b/src/utils/DeleteSet.js
+--- a/src/utils/DeleteSet.js
++++ b/src/utils/DeleteSet.js
+@@ -61,8 +61,9 @@
+     if (structs != null) {
+       const lastStruct = structs[structs.length - 1]
+       const clockState = lastStruct.id.clock + lastStruct.length
++      const cursor = { index: -1 }
+       for (let i = 0, del = deletes[i]; i < deletes.length && del.clock < clockState; del = deletes[++i]) {
+-        iterateStructs(transaction, structs, del.clock, del.len, f)
++        iterateStructs(transaction, structs, del.clock, del.len, f, cursor)
+       }
+     }
+   })
+@@ -75,9 +76,34 @@
+  * @private
+  * @function
+  */
++/**
++ * Start from an interpolated rank, then bracket the exact interval before
++ * binary search. Near-uniform clocks avoid a full binary walk; arbitrary
++ * sorted ranges still take O(log n). No lookup state survives this call.
++ */
+ export const findIndexDS = (dis, clock) => {
+-  let left = 0
+-  let right = dis.length - 1
++  if (dis.length === 0) return null
++  const first = dis[0], last = dis[dis.length - 1]
++  if (!(clock >= first.clock && clock < last.clock + last.len)) return null
++  if (first === last) return 0
++  const guess = math.min(dis.length - 1, math.floor((clock - first.clock) / (last.clock - first.clock) * (dis.length - 1)))
++  const probe = dis[guess]
++  if (probe.clock <= clock && clock < probe.clock + probe.len) return guess
++  let left = probe.clock > clock ? 0 : guess + 1
++  let right = probe.clock > clock ? guess - 1 : dis.length - 1
++  if (probe.clock > clock) {
++    left = math.max(0, guess - 1)
++    let step = 1
++    while (left > 0 && dis[left].clock > clock) {
++      right = left - 1
++      left = math.max(0, left - step)
++      step *= 2
++    }
++  } else {
++    let step = 1
++    while (left + step <= right && dis[left + step].clock <= clock) step *= 2
++    right = math.min(right, left + step)
++  }
+   while (left <= right) {
+     const midindex = math.floor((left + right) / 2)
+     const mid = dis[midindex]
+diff --git a/src/utils/StructStore.js b/src/utils/StructStore.js
+--- a/src/utils/StructStore.js
++++ b/src/utils/StructStore.js
+@@ -165,6 +165,62 @@
+ export const getItem = /** @type {function(StructStore,ID):Item} */ (find)
+ 
+ /**
++ * Search from the previous range's call-local lower bound. Revalidate its live
++ * struct after callback splits/merges; a stale or reversed bound uses the full
++ * lookup. Exponential bracketing limits work to the gap between sorted ranges.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} hint
++ * @return {number}
++ */
++const findIndexSSFrom = (structs, clock, hint) => {
++  const first = structs[hint]
++  if (first == null || first.id.clock > clock) {
++    return findIndexSS(structs, clock)
++  }
++  if (clock < first.id.clock + first.length) {
++    return hint
++  }
++  let left = hint + 1
++  let right = structs.length - 1
++  let step = 1
++  while (left + step <= right && structs[left + step].id.clock <= clock) {
++    step *= 2
++  }
++  right = Math.min(right, left + step)
++  while (left <= right) {
++    const midindex = Math.floor((left + right) / 2)
++    const mid = structs[midindex]
++    if (mid.id.clock > clock) {
++      right = midindex - 1
++    } else if (clock < mid.id.clock + mid.length) {
++      return midindex
++    } else {
++      left = midindex + 1
++    }
++  }
++  throw error.unexpectedCase()
++}
++
++/**
++ * @param {Transaction} transaction
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} hint
++ * @return {number}
++ */
++const findIndexCleanStartFrom = (transaction, structs, clock, hint) => {
++  const index = findIndexSSFrom(structs, clock, hint)
++  const struct = structs[index]
++  if (struct.id.clock < clock && struct instanceof Item) {
++    structs.splice(index + 1, 0, splitItem(transaction, struct, clock - struct.id.clock))
++    return index + 1
++  }
++  return index
++}
++
++/**
+  * @param {Transaction} transaction
+  * @param {Array<Item|GC>} structs
+  * @param {number} clock
+@@ -241,15 +297,16 @@
+  * @param {number} clockStart Inclusive start
+  * @param {number} len
+  * @param {function(GC|Item):void} f
+- *
+- * @function
+- */
+-export const iterateStructs = (transaction, structs, clockStart, len, f) => {
++ * @param {{index: number}} [cursor] Invocation-local range bound; omitted by single-range callers.
++ *
++ * @function
++ */
++export const iterateStructs = (transaction, structs, clockStart, len, f, cursor) => {
+   if (len === 0) {
+     return
+   }
+   const clockEnd = clockStart + len
+-  let index = findIndexCleanStart(transaction, structs, clockStart)
++  let index = cursor == null || cursor.index < 0 ? findIndexCleanStart(transaction, structs, clockStart) : findIndexCleanStartFrom(transaction, structs, clockStart, cursor.index)
+   let struct
+   do {
+     struct = structs[index++]
+@@ -258,4 +315,5 @@
+     }
+     f(struct)
+   } while (index < structs.length && structs[index].id.clock < clockEnd)
+-}
++  if (cursor != null) cursor.index = index - 1
++}
+diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
+--- a/src/utils/Transaction.js
++++ b/src/utils/Transaction.js
+@@ -16,6 +16,7 @@
+ 
+ import * as map from 'lib0/map'
+ import * as math from 'lib0/math'
++import * as error from 'lib0/error'
+ import * as set from 'lib0/set'
+ import * as logging from 'lib0/logging'
+ import { callAll } from 'lib0/function'
+@@ -192,6 +193,42 @@
+ }
+ 
+ /**
++ * Search a sorted struct store from a call-local deletion cursor. Exponential
++ * bracketing limits lookup work to the gap between descending deletion ranges.
++ * A stale cursor left of the target falls back to the ordinary exact lookup.
++ * No store index or transaction history is retained across calls.
++ *
++ * @param {Array<GC|Item>} structs
++ * @param {number} clock
++ * @param {number} upper
++ * @return {number}
++ */
++const findIndexSSBefore = (structs, clock, upper) => {
++  let right = math.min(upper, structs.length - 1)
++  let candidate = structs[right]
++  if (candidate.id.clock <= clock) {
++    if (clock < candidate.id.clock + candidate.length) return right
++    return findIndexSS(structs, clock)
++  }
++  let left = right
++  let step = 1
++  while (left > 0 && structs[left].id.clock > clock) {
++    right = left - 1
++    left = math.max(0, left - step)
++    step *= 2
++  }
++  while (left <= right) {
++    const midindex = math.floor((left + right) / 2)
++    const mid = structs[midindex]
++    if (mid.id.clock <= clock) {
++      if (clock < mid.id.clock + mid.length) return midindex
++      left = midindex + 1
++    } else right = midindex - 1
++  }
++  throw error.unexpectedCase()
++}
++
++/**
+  * @param {DeleteSet} ds
+  * @param {StructStore} store
+  * @param {function(Item):boolean} gcFilter
+@@ -199,11 +236,12 @@
+ const tryGcDeleteSet = (ds, store, gcFilter) => {
+   for (const [client, deleteItems] of ds.clients.entries()) {
+     const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client))
++    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1
+     for (let di = deleteItems.length - 1; di >= 0; di--) {
+       const deleteItem = deleteItems[di]
+       const endDeleteItemClock = deleteItem.clock + deleteItem.len
+       for (
+-        let si = findIndexSS(structs, deleteItem.clock), struct = structs[si];
++        let si = cursor = findIndexSSBefore(structs, deleteItem.clock, cursor), struct = structs[si];
+         si < structs.length && struct.id.clock < endDeleteItemClock;
+         struct = structs[++si]
+       ) {
+@@ -228,17 +266,20 @@
+   // merge from right to left for better efficiency and so we don't miss any merge targets
+   ds.clients.forEach((deleteItems, client) => {
+     const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client))
++    let cursor = deleteItems.length === 0 ? 0 : structs.length - 1
+     for (let di = deleteItems.length - 1; di >= 0; di--) {
+       const deleteItem = deleteItems[di]
+       // start with merging the item next to the last deleted item
+-      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSS(structs, deleteItem.clock + deleteItem.len - 1))
++      const mostRightIndexToCheck = math.min(structs.length - 1, 1 + findIndexSSBefore(structs, deleteItem.clock + deleteItem.len - 1, cursor))
++      let si = mostRightIndexToCheck
+       for (
+-        let si = mostRightIndexToCheck, struct = structs[si];
++        let struct = structs[si];
+         si > 0 && struct.id.clock >= deleteItem.clock;
+         struct = structs[si]
+       ) {
+         si -= 1 + tryToMergeWithLefts(structs, si)
+       }
++      cursor = math.min(si + 1, structs.length - 1)
+     }
+   })
+ }

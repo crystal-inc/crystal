@@ -1,3 +1,4 @@
+import type { TransformComponent } from '@repo/engine/nodes';
 import type { AssetRegistry } from '../channels/assetRegistry';
 import { createCacheScope } from '@repo/shared';
 
@@ -121,6 +122,32 @@ export class DeltaWireRegistry {
    *  Cleared on a bulk. */
   readonly parentOf = this.cacheScope.map<string, string | null>();
 
+  /** Wire-owned layout geometry that differs from the effective authored box.
+   * Valid until that node's next record; bounded by live layout-projected ids.
+   * Bulk/reset, subtree retirement and disposal clear it with the id space.
+   * Ordinary roots retain no extra box and need no layout work on drag frames. */
+  private readonly projectedTransforms = this.cacheScope.map<
+    string,
+    Readonly<TransformComponent>
+  >();
+
+  recordProjectedTransform(
+    id: string,
+    authored: Readonly<TransformComponent>,
+    emitted: Readonly<TransformComponent>,
+  ): void {
+    if (authored === emitted) {
+      if (this.projectedTransforms.size > 0)
+        this.projectedTransforms.delete(id);
+    } else {
+      this.projectedTransforms.set(id, emitted);
+    }
+  }
+
+  projectedTransform(id: string): Readonly<TransformComponent> | undefined {
+    return this.projectedTransforms.get(id);
+  }
+
   /** Ids a REMOVE retired, so a later intern can tell a RETURN from a debut. */
   private readonly retired = this.cacheScope.set<string>();
 
@@ -236,6 +263,7 @@ export class DeltaWireRegistry {
    */
   resetIdSpace(): void {
     this.nodeAssetSources.clear();
+    this.projectedTransforms.clear();
     this.interned.clear();
     this.nextInternId = 1;
     this.childOrder.clear();
@@ -253,6 +281,7 @@ export class DeltaWireRegistry {
   /** Recursively retire a removed subtree's intern entries + order mirror. */
   retireSubtree(nodeId: string): void {
     this.nodeAssetSources.delete(nodeId);
+    this.projectedTransforms.delete(nodeId);
     const children = this.childOrder.get(nodeId);
     if (children !== undefined) {
       for (const childId of [...children]) this.retireSubtree(childId);
@@ -286,4 +315,26 @@ export function arraysEqual(
     if (a[i] !== b[i]) return false;
   }
   return true;
+}
+
+/** Compose desired authored paint order with roots already emitted outside
+ * the authored scene. The caller supplies its live predicted receiver list,
+ * after REMOVE/reparent filtering. No derived state survives this call.
+ * Receiver-only roots keep their slots and relative order where possible. */
+export function preserveReceiverRootOrder(
+  authoredOrder: string[],
+  predictedOrder: readonly string[],
+): string[] {
+  const authoredIds = new Set(authoredOrder);
+  if (predictedOrder.every((id) => authoredIds.has(id))) return authoredOrder;
+  const receiverOrder: string[] = [];
+  let nextAuthored = 0;
+  for (const id of predictedOrder) {
+    if (!authoredIds.has(id)) receiverOrder.push(id);
+    else if (nextAuthored < authoredOrder.length)
+      receiverOrder.push(authoredOrder[nextAuthored++]!);
+  }
+  while (nextAuthored < authoredOrder.length)
+    receiverOrder.push(authoredOrder[nextAuthored++]!);
+  return receiverOrder;
 }

@@ -9,6 +9,7 @@ import {
   type LineHeightValue,
   type ListKind,
 } from '@repo/engine/nodes';
+import { BLACK, cssToRgba, isRGBA, rgbaToHex8, type RGBA } from '@repo/paint';
 import {
   MIXED,
   reduceToMixed,
@@ -42,7 +43,11 @@ export interface TextValueRead {
   fontSize: TextFieldValue<number>;
   fontFamily: TextFieldValue<string>;
   fontWeight: TextFieldValue<number>;
+  /** Run colour as a lower-case `#rrggbbaa`, so equal colours compare equal
+   *  however their marks spell them. */
   color: TextFieldValue<string>;
+  /** Run colour opacity, 0–1 (the `colorOpacity` mark). */
+  colorOpacity: TextFieldValue<number>;
   lineHeight: TextFieldValue<LineHeightValue>;
   letterSpacing: TextFieldValue<LetterSpacingValue>;
   textDecoration: TextFieldValue<string>;
@@ -61,6 +66,35 @@ export interface ActiveTextValueSource {
 
 const DEFAULT_LINE_HEIGHT = DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight;
 const DEFAULT_LETTER_SPACING = DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing;
+/** What an unmarked run paints — the schema's `color` / `colorOpacity` defaults. */
+const DEFAULT_TEXT_COLOR = rgbaToHex8(
+  readColor(textSchema.marks.color.spec.attrs?.value?.default) ?? BLACK,
+);
+const SCHEMA_COLOR_OPACITY: unknown =
+  textSchema.marks.colorOpacity.spec.attrs?.value?.default;
+const DEFAULT_TEXT_COLOR_OPACITY =
+  typeof SCHEMA_COLOR_OPACITY === 'number' ? SCHEMA_COLOR_OPACITY : 1;
+
+/** A `color` mark value normalised to `#rrggbbaa`; unreadable values paint the default. */
+function normalizeTextColor(value: unknown): string {
+  const rgba = readColor(value);
+  return rgba ? rgbaToHex8(rgba) : DEFAULT_TEXT_COLOR;
+}
+
+function readColor(value: unknown): RGBA | undefined {
+  return typeof value === 'string'
+    ? cssToRgba(value)
+    : isRGBA(value)
+      ? value
+      : undefined;
+}
+
+/** A `colorOpacity` mark value clamped to 0–1, as the renderer applies it. */
+function normalizeTextColorOpacity(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(1, value))
+    : DEFAULT_TEXT_COLOR_OPACITY;
+}
 
 export function lineHeightValuesEqual(
   left: LineHeightValue,
@@ -84,9 +118,7 @@ export function readTextMarkSources(
   const sources = new Map<string, TextMarkSource>();
   for (const mark of marks) {
     const tokenRef =
-      typeof mark.attrs.tokenRef === 'string'
-        ? mark.attrs.tokenRef
-        : null;
+      typeof mark.attrs.tokenRef === 'string' ? mark.attrs.tokenRef : null;
     sources.set(mark.type.name, {
       value: mark.attrs.value,
       tokenRef,
@@ -275,7 +307,8 @@ function fallbackRead(
     fontSize: DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
     fontFamily: DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
     fontWeight: DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
-    color: '#000000',
+    color: DEFAULT_TEXT_COLOR,
+    colorOpacity: DEFAULT_TEXT_COLOR_OPACITY,
     lineHeight: DEFAULT_LINE_HEIGHT,
     letterSpacing: DEFAULT_LETTER_SPACING,
     textDecoration: 'none',
@@ -334,6 +367,7 @@ export function readTextNodeValues(
   const fontFamilies: string[] = [];
   const fontWeights: number[] = [];
   const colors: string[] = [];
+  const colorOpacities: number[] = [];
   const lineHeights: LineHeightValue[] = [];
   const letterSpacings: LetterSpacingValue[] = [];
   const textDecorations: string[] = [];
@@ -362,7 +396,14 @@ export function readTextNodeValues(
         DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
       ),
     );
-    colors.push(sourceValue(sources, 'color', '#000000'));
+    colors.push(
+      normalizeTextColor(sourceValue(sources, 'color', DEFAULT_TEXT_COLOR)),
+    );
+    colorOpacities.push(
+      normalizeTextColorOpacity(
+        sourceValue(sources, 'colorOpacity', DEFAULT_TEXT_COLOR_OPACITY),
+      ),
+    );
     lineHeights.push(sourceValue(sources, 'lineHeight', DEFAULT_LINE_HEIGHT));
     letterSpacings.push(
       sourceValue(sources, 'letterSpacing', DEFAULT_LETTER_SPACING),
@@ -401,7 +442,8 @@ export function readTextNodeValues(
       fontWeights,
       DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
     ),
-    color: reduceToMixed(colors, '#000000'),
+    color: reduceToMixed(colors, DEFAULT_TEXT_COLOR),
+    colorOpacity: reduceToMixed(colorOpacities, DEFAULT_TEXT_COLOR_OPACITY),
     lineHeight: reduceToMixed(
       lineHeights,
       DEFAULT_LINE_HEIGHT,
@@ -469,7 +511,12 @@ export function reduceTextNodeValues(
       (read) => read.fontWeight,
       DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
     ),
-    color: reduceField(reads, (read) => read.color, '#000000'),
+    color: reduceField(reads, (read) => read.color, DEFAULT_TEXT_COLOR),
+    colorOpacity: reduceField(
+      reads,
+      (read) => read.colorOpacity,
+      DEFAULT_TEXT_COLOR_OPACITY,
+    ),
     lineHeight: reduceField(
       reads,
       (read) => read.lineHeight,

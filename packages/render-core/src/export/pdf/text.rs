@@ -68,11 +68,15 @@ pub(super) fn emit_text(
         };
         let v_offset = text_v_offset(text, eff.h, cached.total_height);
         let mut per_para = Vec::with_capacity(cached.paragraphs.len());
-        for (p_idx, para) in cached.paragraphs.iter_mut().enumerate() {
+        for p_idx in 0..cached.paragraphs.len() {
+            let line_translations: Vec<_> = (0..cached.paragraphs[p_idx].line_number())
+                .map(|line| cached.line_translation(p_idx, line))
+                .collect();
+            let para = &mut cached.paragraphs[p_idx];
             let x0 = cached.x_origins.get(p_idx).copied().unwrap_or(0.0);
             let y0 = v_offset + cached.block_offsets.get(p_idx).copied().unwrap_or(0.0);
             let mut runs: Vec<RunData> = Vec::new();
-            para.visit(|_line, info| {
+            para.visit(|line, info| {
                 let Some(info) = info else {
                     return;
                 };
@@ -84,7 +88,7 @@ pub(super) fn emit_text(
                 runs.push(RunData {
                     typeface: info.font().typeface(),
                     font_size: info.font().size(),
-                    origin: (origin.x, origin.y),
+                    origin: (origin.x, origin.y + line_translations[line]),
                     glyphs: info.glyphs().to_vec(),
                     positions: info.positions().iter().map(|p| (p.x, p.y)).collect(),
                     utf8_starts: info.utf8_starts().to_vec(),

@@ -28,7 +28,62 @@ function componentSet(variantCount: number) {
   return { set, variants };
 }
 
+function fittedFractionalSet() {
+  const { set, variants } = componentSet(1);
+  set.components.transform = {
+    x: 71.01834358684074,
+    y: 30.938855759221852,
+    width: 137.96331282631854,
+    height: 128.12228848155632,
+    rotation: 0,
+  };
+  variants[0]!.components.transform = {
+    x: 8.9816564131592,
+    y: 29.061144240778177,
+    width: 120,
+    height: 70,
+    rotation: -37,
+    flipHorizontal: true,
+  };
+  return { set, variants };
+}
+
 describe('projectAutoFitContainer', () => {
+  it('preserves the exact box and zero offsets for an already fitted fractional wrapper', () => {
+    const { set, variants } = fittedFractionalSet();
+
+    const projection = projectAutoFitContainer(set, variants);
+
+    expect(projection?.transform).toBe(set.components.transform);
+    expect(projection?.childOffset).toEqual({ x: 0, y: 0 });
+  });
+
+  it.each([
+    ['x', 1e-8],
+    ['x', -1e-8],
+    ['y', 1e-8],
+    ['y', -1e-8],
+    ['width', 1e-8],
+    ['height', 1e-8],
+  ] as const)('retains a real subpixel %s change of %s', (field, delta) => {
+    const { set, variants } = fittedFractionalSet();
+    variants[0]!.components.transform[field] += delta;
+
+    const projection = projectAutoFitContainer(set, variants);
+
+    expect(projection).not.toBeNull();
+    if (field === 'x' || field === 'y') {
+      expect(Math.abs(projection!.childOffset[field])).toBeGreaterThan(
+        Math.abs(delta) / 2,
+      );
+    } else {
+      expect(
+        Math.abs(
+          projection!.transform[field] - set.components.transform[field],
+        ),
+      ).toBeGreaterThan(delta / 2);
+    }
+  });
   it('hugs the rotated variant box rather than its unrotated dimensions', () => {
     const { set, variants } = componentSet(1);
     variants[0]!.components.transform = {

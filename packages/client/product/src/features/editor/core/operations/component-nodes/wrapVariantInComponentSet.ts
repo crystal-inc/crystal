@@ -53,9 +53,11 @@ export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
  * Used by `createComponent` after `wrapInContainer` has produced the outer frame.
  */
 export function applyComponentSetWrapFlags(
-  scene: SceneState,
+  scene: Pick<SceneState, 'updateComponent'>,
   setId: string,
   variantId: string,
 ): void {
-  applyComponentSetWrap(setId, variantId, (id, key, value) => scene.updateComponent(id, key, value));
+  applyComponentSetWrap(setId, variantId, (id, key, value) =>
+    scene.updateComponent(id, key, value),
+  );
 }

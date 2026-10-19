@@ -124,6 +124,9 @@ src/
 │   │                            then previewed or written (variant → instance,
 │   │                            else deep clone)
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
+│   ├── insertionPointAfter.ts — insertionPointsAfter / insertionPointAfter: the
+│   │                            (parent, index) that puts each new node directly
+│   │                            after its anchor (z-order above, next in a flow)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
 ├── serialization/         — portable, content-hashed projections of a scene
@@ -224,6 +227,19 @@ The `SceneGraph` class in `scene/SceneGraph.ts` is a CRDT adapter over a `Y.Map<
 
 **Parent-link model.** Hierarchy is stored exclusively as each node's `sys:parentId` + `sys:index` (fractional). The graph maintains a live `byParent` index and exposes it through `graph.getChildIds(parentId)` — cached, sorted, reference-stable. There is **no denormalized child list** on the parent: the `ChildrenComponent` only holds `clipContent` and an optional auto-layout config. This keeps the CRDT shape minimal and rules out a class of sync bugs where a cached child list could drift from the authoritative parent-link index.
 
+**Concurrent hierarchy.** Parent links are CRDT intent; concurrent moves can
+merge into a cycle, and a parent can be missing after deletion or before its
+arrival. Every graph read, including live transaction reads, exposes the same
+deterministic rooted forest: missing, non-string and self parents become roots,
+and the lexicographically smallest node id in each cycle loses its outgoing
+parent edge. The graph never writes a repair into Yjs. A raw link becomes
+effective again when its parent arrives or the cycle is broken, including by
+Undo. Indirect changes invalidate the child index, subscriptions and dirty
+journal just like authored reparenting. Stored transforms keep their local
+values and are interpreted under the effective parent. Parenting admission
+policies remain caller-owned. Projection runs at hydration and structural
+observer boundaries; transform-only batches preserve the existing hot path.
+
 ```ts
 // construction — production callers go through `@repo/workspace`. Tests use:
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -255,8 +271,8 @@ graph.getDescendants(id)      // BaseNode[] (recursive)
 graph.getRootIds()            // readonly string[] — equivalent to getChildIds(null)
 graph.getAllNodes()           // ReadonlyMap<string, BaseNode>
 graph.getVersion()            // number (bumps on every batch)
-graph.getRecentChangedNodeIds()  // ids touched since last call — drives DirtyTracker
-graph.getRecentTouchedComponents()  // per-node CHANGED component keys — precise companion
+graph.getRecentNodeChanges()  // atomically drains changed ids and their metadata
+graph.createChangeReader()    // independent pending delivery for each view; dispose on close
 
 // Lifecycle / subscription
 graph.subscribeNode(id, cb)
@@ -267,23 +283,38 @@ graph.setHooks(hooks)              // NodeLifecycleHooks — index maintenance
 graph.destroy()
 ```
 
-`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it. Both `getRecentChangedNodeIds()` and `getRecentTouchedComponents()` are part of it.
+Concurrent parent intent is projected into a rooted forest without CRDT repair
+writes: missing, self and invalid parents become roots, and the lexically smallest
+node's outgoing edge is cut in each cycle. Fresh additions under an existing
+canonical parent skip full-forest projection; orphan arrivals, cycles, deletion,
+recreation and reparenting still reproject the affected forest deterministically.
 
-**Dirty-pull pair.** `getRecentChangedNodeIds()` returns the set of ids touched since the last call; `getRecentTouchedComponents()` is its precise companion — a `ReadonlyMap<id, ReadonlySet<keyof NodeComponents>>` of the per-node component keys that received incremental edits (`{'transform'}`, `{'fills'}`, …). A node that was structurally **added / recreated / removed** is ABSENT from the touched map (a polling consumer treats "in changed-ids but absent here" as a full update). Both accumulate (union) across observer batches between polls, then swap-and-clear.
+`SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it. `getRecentNodeChanges()` is its polling journal boundary.
 
-**Drain-order contract.** `getRecentChangedNodeIds()` clears the touched accumulator as a side effect — this keeps the page-switch stale-discard path (which drains only ids) leak-proof, but it means a consumer draining BOTH in the same poll MUST call `getRecentTouchedComponents()` FIRST, or the touched map comes back empty. The renderer's `DirtyTracker` relies on exactly this ordering.
+**Coherent change journal.** `getRecentNodeChanges()` returns a `ReadonlyMap<nodeId, RecentNodeChange>` containing every changed id plus its touched component keys and transform-position precision. Changes accumulate across observer batches; reading detaches the complete journal and clears the next polling batch. Missing `touched` means a full update (structural or unclassified changes), and a full update dominates later incremental edits until drained. A non-position transform write revokes position-only precision for that accumulated row. Detached journals remain unchanged by later writes or teardown.
+
+**Independent view delivery.** `createChangeReader()` gives each long-lived consumer its own pending journal, seeded at current content and disposed on rebind or close. Each `DirtyTracker` reads its own journal once and passes the collected changes to its renderer; consumers behind that tracker use those dirty flags. `getRecentNodeChanges()` remains the single-consumer fallback drain. A rejected observer can revoke precision without advancing the graph version; `hasCompleteShadowProjection()` exposes that completeness check.
 
 ### Observer pipeline
 
 `SceneGraph` attaches one `observeDeep` on the `yNodes` map. Each batch goes through five named phases:
 
-1. **scanEvents** — build an `ObserverBatch` with a unified `nodeOps: Map<id, NodeOp>` (`'added' | 'removed' | 'recreated' | 'touched'`), a per-node `touched: Set<componentKey>`, and `parentsAffected` / `parentsWithReorder` sets.
+1. **scanEvents** — build an `ObserverBatch` with unified `nodeChanges` rows with an operation (`'added' | 'removed' | 'recreated' | 'touched'`), touched component keys and position precision, and `parentsAffected` / `parentsWithReorder` sets.
 2. **applyShadowChanges** — rebuild POJO shadows. Structural sharing: unchanged component slots are reused by reference from the previous shadow, so `Object.is` comparisons stay cheap.
 3. **invalidateCaches** — drop `getAllNodes()` cache + per-parent `sortedChildrenCache` entries.
 4. **fireHooks** — run `onNodeRemoved` BEFORE `onNodeAdded` for `recreated` nodes so index-keeping hooks don't retrack-then-untrack the fresh bindings.
 5. **fanOut** — notify node / children / structure / all subscribers. Each callback wrapped in `safeCall` so a throwing subscriber doesn't break the batch.
 
 Re-entrance is asserted in dev — hooks must not synchronously mutate the graph. Defer with `queueMicrotask()` if you must.
+
+`subscribeAll(cb, { causal: true })` opts into immutable copied transaction facts:
+exact source identity, `local`, and node-relative map/sequence actions, including
+XmlText delta formatting keys. Collection is synchronous and retains no Yjs
+events, mutable types or inserted content. Ordinary callbacks and recent-change
+drain contracts remain unchanged. Renderer consumers retain only bounded current
+parent/inset snapshots to attribute surviving-container changes; deleted-node
+facts do not require retaining Yjs history. Collection presence, sequence and
+item facts remain distinct at this source boundary.
 
 ## LocalScene (overlay primitive)
 
@@ -307,6 +338,16 @@ Plus:
 - `subscribe(cb)` — emit revisioned owner/kind/affected-id changes; projectors can ignore their own output and invalidate narrowly.
 - `handleRealNodeRemoved(realId)` — cleanup cascade when a real node disappears from `SceneGraph` (drops any claim/override/hide/reorder on it; cascade-removes ghosts parented under it).
 - Root predicates + iterators (`hasGhost`, `isReparented`, `ghostIds`, `reparentedIds`, …) expose the merged projection for renderer introspection.
+
+`forOwner(owner, { role: 'derived-background' })` registers a lower-precedence
+layer for private derived geometry. Registration survives empty-state pruning
+until the capability is released; omitted options preserve its role and an
+explicit conflicting role rejects. Normal owners retain first state-creating
+write order. Excluding reads support `{ normalOnly: true }` so remote preview
+conflict detection ignores background derivation. `replaceOverride(id, patch)`
+replaces one owner's complete sparse patch, removes it when empty, and avoids
+notifications for equal patches; canonical catch-up can retain only unresolved
+fields without clearing and reapplying the owner.
 
 **Invariant**: `mainScene` is **never mutated** by LocalScene. Enforced by a property-based test in `__tests__/scene/invariants/local-scene.invariants.test.ts`.
 
@@ -396,6 +437,14 @@ display projection:
   WRITER with no parse counterpart, deliberately, so it cannot grow back into
   a second import lane.
 
+### Token preview selection
+
+`TokenPreviewSelection` explicitly selects canonical token state or canonical
+state plus one owned draft. It applies throughout reference resolution, enabled
+sets, dependency lookup and occurrence mode context. Owner selection excludes
+all other private overlays; its snapshots do not use the shared derived cache.
+Releasing an owner removes its revision state with the overlay.
+
 ### Token binding writes
 
 Direct executable Property sources use `tokens/preparePropertySource.ts` as the canonical target-aware policy and materialization boundary. It resolves the authored source, validates Property compatibility and live collection/effect shape, and emits edit intents; Workspace plans and applies those intents atomically. `tokens/binding/writeBack.ts` remains the scalar writer for legacy/composite and inherited-instance paths that do not yet have direct Property-source ownership. Its `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, tokenPath?)` dispatches on `target.kind`:
@@ -417,25 +466,25 @@ exhaustive over `NodeType`. Each definition owns its display name, fresh
 optional-component factory, direct-creation contract, wrapping behavior, and
 the remaining static behavior groups:
 
-| Group             | Field                                          | Meaning                                                                                                                                                                                                                                                                                                                                                       |
-| ----------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defaults`        | `name`, `createComponents`                     | Human-readable name and a factory that returns fresh mutable optional components for every node. Transform is never a default.                                                                                                                                                                                                                                |
-| `hitTest`         | `outlineOnly`                                  | Interior is click-through; only the outline is hittable (slice).                                                                                                                                                                                                                                                                                              |
-| `parenting`       | `acceptsChildren`                              | Data-model capability to hold children (frame, section).                                                                                                                                                                                                                                                                                                      |
-| `parenting`       | `rootOnly`                                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                       |
-| `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                          |
-| `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                               |
+| Group             | Field                                          | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defaults`        | `name`, `createComponents`                     | Human-readable name and a factory that returns fresh mutable optional components for every node. Transform is never a default.                                                                                                                                                                                                                                                                                                                 |
+| `hitTest`         | `outlineOnly`                                  | Interior is click-through; only the outline is hittable (slice).                                                                                                                                                                                                                                                                                                                                                                               |
+| `parenting`       | `acceptsChildren`                              | Data-model capability to hold children (frame, section).                                                                                                                                                                                                                                                                                                                                                                                       |
+| `parenting`       | `rootOnly`                                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                                                                                                           |
+| `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                                                                                                                |
 | `parenting`       | `absorbsSiblingsOnPlace`                       | On placement paths that request post-place absorption — paste, duplicate, programmatic insert, canvas drag-end, and layer-panel reparent — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions. Direct click creation never requests absorption; direct drag creation uses `creation.interaction.drag.captureContainedSiblings` instead. Section: true. |
-| `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
-| `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                               |
-| `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
-| `creation`        | `interaction`                                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                       |
-| `creation`        | `propertyMemory`                               | Optional typed session-sticky creation-property declaration: baseline, exhaustive field parsers/equality, and capture source. Text uses an external adapter for editor/ProseMirror state; Frame snapshots canonical width/height directly from resolved nodes.                                                                                                |
-| `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                            |
-| `editing`         | `textEditable`                                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                             |
-| `componentSystem` | `componentable`                                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                 |
-| `display`         | `containerLabelFontSizePx`                     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                       |
-| `display`         | `hidesChildContainerLabels`                    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                           |
+| `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                                                                                                   |
+| `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                                                                                                |
+| `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                                                                                                             |
+| `creation`        | `interaction`                                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                                                                                                        |
+| `creation`        | `propertyMemory`                               | Optional typed session-sticky creation-property declaration: baseline, exhaustive field parsers/equality, and capture source. Text uses an external adapter for editor/ProseMirror state; Frame snapshots canonical width/height directly from resolved nodes.                                                                                                                                                                                 |
+| `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                                                                                                             |
+| `editing`         | `textEditable`                                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `componentSystem` | `componentable`                                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                                                                                                  |
+| `display`         | `containerLabelFontSizePx`                     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                                                                                                        |
+| `display`         | `hidesChildContainerLabels`                    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                                                                                                            |
 
 `creation.interaction` owns both click and drag policy. `viewport-box` uses a
 centered click box whose size policy is either `responsive-max` (capped at
@@ -1183,7 +1232,7 @@ A `DuplicateForestFailure` is one of `missing-source`, `invalid-root-set`,
 `singular-placement`, `stale-source` or `already-materialized`.
 
 ```ts
-prepared.roots; // readonly { sourceId, resultId }[] — normalized source order
+prepared.roots; // readonly { sourceId, resultId, anchorId }[] — normalized source order
 prepared.nodeIds; // every id a terminal writes, in insertion order (ids only)
 prepared.project(overlay, placement, options?); // draw it as LocalScene ghosts
 prepared.materialize(graph, placement); // write it, as one batch
@@ -1197,7 +1246,12 @@ overrides where one result root lands (`parentId` / `index` / `transform`) —
 keyed by RESULT id, since a gesture places the copy, not the source — and the
 caller owes it a `canAcceptChildInGraph` check, exactly as every other insertion
 path does. Omitting a placement is always safe: the copy then lands under the
-source's own parent.
+source's own parent, as its last child. `anchorId` names the node the copy
+stands beside in that parent (the source, or a variant's Component Set);
+Cmd+D places each copy directly after it with
+`insertionPointsAfter(graph, roots.map((r) => r.anchorId))`, planned in one
+pass because each insertion shifts the siblings after it. Paste uses the same
+helper for "after the selected layer".
 
 ## Layout (`@repo/engine/layout`)
 

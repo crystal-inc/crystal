@@ -2,6 +2,7 @@ export {
   ColorPickerPopover,
   type ColorPickerExtraTab,
   type ColorPickerPopoverProps,
+  type ColorPickerSampleContext,
   type ColorPickerStacking,
   type ColorPickerSurface,
 } from './ColorPickerPopover';
@@ -21,7 +22,10 @@ export {
   rotationToGradientTransform,
   rotationFromGradientTransform,
 } from './GradientPanel';
-export { usePointerOwnership, type PointerOwnershipOptions } from './usePointerOwnership';
+export {
+  usePointerOwnership,
+  type PointerOwnershipOptions,
+} from './usePointerOwnership';
 export { GradientStopBar } from './GradientStopBar';
 export { SaturationBrightnessArea } from './SaturationBrightnessArea';
 export { HueSlider } from './HueSlider';

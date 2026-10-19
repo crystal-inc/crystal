@@ -66,6 +66,15 @@ export function distanceToSubPaths(
   return distance > maxDistance ? Infinity : distance;
 }
 
+/** Distance to the drawn stroke contour; open paths omit their implied closing edge. */
+export function distanceToDrawnOutline(
+  subPaths: readonly SubPath[],
+  point: Point,
+): number {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return Infinity;
+  return distanceToOutline(subPaths, point, 0, true);
+}
+
 /**
  * One drawn or implied piece of a contour, as a cubic with ABSOLUTE controls.
  *
@@ -118,7 +127,8 @@ function forEachSegment(subPath: SubPath, visit: SegmentVisitor): void {
     const curved = from.handleOut !== null || to.handleIn !== null;
     const drawn = index < count - 1 || subPath.closed;
     if (
-      visit(from.x, from.y, outX, outY, inX, inY, to.x, to.y, curved, drawn) === true
+      visit(from.x, from.y, outX, outY, inX, inY, to.x, to.y, curved, drawn) ===
+      true
     ) {
       return;
     }
@@ -356,48 +366,50 @@ function distanceToOutline(
   subPaths: readonly SubPath[],
   point: Point,
   outset: number,
+  drawnOnly = false,
 ): number {
   let best = Infinity;
 
   for (const subPath of subPaths) {
-    const only = subPath.vertices.length === 1 ? subPath.vertices[0] : undefined;
+    const only =
+      subPath.vertices.length === 1 ? subPath.vertices[0] : undefined;
     if (only !== undefined) {
       const gap = Math.sqrt(distanceSquaredToPoint(point, only.x, only.y));
       best = Math.min(best, Math.max(0, gap - outset));
       if (best === 0) return 0;
       continue;
     }
-    forEachSegment(
-      subPath,
-      (x0, y0, x1, y1, x2, y2, x3, y3, curved, drawn) => {
-        const reach = drawn ? outset : 0;
-        const limit = best + reach;
-        if (distanceToHull(point, x0, y0, x1, y1, x2, y2, x3, y3, curved) > limit) {
-          return false;
-        }
-        if (!curved) {
-          const gap = Math.sqrt(distanceSquaredToSegment(point, x0, y0, x3, y3));
-          best = Math.min(best, Math.max(0, gap - reach));
-          return best === 0;
-        }
-        const steps = flatteningSteps(x0, y0, x1, y1, x2, y2, x3, y3, reach);
-        let previousX = x0;
-        let previousY = y0;
-        for (let step = 1; step <= steps; step++) {
-          const t = step / steps;
-          const nextX = cubicAt(t, x0, x1, x2, x3);
-          const nextY = cubicAt(t, y0, y1, y2, y3);
-          const gap = Math.sqrt(
-            distanceSquaredToSegment(point, previousX, previousY, nextX, nextY),
-          );
-          best = Math.min(best, Math.max(0, gap - reach));
-          if (best === 0) return true;
-          previousX = nextX;
-          previousY = nextY;
-        }
+    forEachSegment(subPath, (x0, y0, x1, y1, x2, y2, x3, y3, curved, drawn) => {
+      if (drawnOnly && !drawn) return false;
+      const reach = drawn ? outset : 0;
+      const limit = best + reach;
+      if (
+        distanceToHull(point, x0, y0, x1, y1, x2, y2, x3, y3, curved) > limit
+      ) {
         return false;
-      },
-    );
+      }
+      if (!curved) {
+        const gap = Math.sqrt(distanceSquaredToSegment(point, x0, y0, x3, y3));
+        best = Math.min(best, Math.max(0, gap - reach));
+        return best === 0;
+      }
+      const steps = flatteningSteps(x0, y0, x1, y1, x2, y2, x3, y3, reach);
+      let previousX = x0;
+      let previousY = y0;
+      for (let step = 1; step <= steps; step++) {
+        const t = step / steps;
+        const nextX = cubicAt(t, x0, x1, x2, x3);
+        const nextY = cubicAt(t, y0, y1, y2, y3);
+        const gap = Math.sqrt(
+          distanceSquaredToSegment(point, previousX, previousY, nextX, nextY),
+        );
+        best = Math.min(best, Math.max(0, gap - reach));
+        if (best === 0) return true;
+        previousX = nextX;
+        previousY = nextY;
+      }
+      return false;
+    });
     if (best === 0) return 0;
   }
   return best;

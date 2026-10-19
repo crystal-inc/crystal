@@ -35,6 +35,7 @@ it.each(['closed', 'reconnecting'] as const)('session presence drains for a clos
     getSnapshot: () => snapshot,
     subscribe: (_sessionId, listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     subscribeEvents: () => () => {}, notePending: () => {}, dispose: () => {},
+    observe: () => () => {}, reset: () => {}, getRevision: () => '', subscribeRevision: () => () => {},
   };
   const runtime = createAgentCanvasRuntime({ timelines, sessionId: 'session', pageId: 'page' });
   const { result, rerender } = renderHook(({ running }) => useCanvasActivitySessions([{ id: 'session', running }], null), { initialProps: { running: true } });

@@ -1,55 +1,17 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { renderWithDoc } from '../../../_test-utils';
 import { Editor } from '@/features/editor/ui/editor';
 
-const hooks = vi.hoisted(() => ({
-  doc: {},
-  useUndoKeyboard: vi.fn(),
-  useUndoSelectionSidecar: vi.fn(),
-  usePageChangeExitEditing: vi.fn(),
-  useSelectionShortcuts: vi.fn(),
-}));
+afterEach(cleanup);
 
-vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  // The layout asks for the realtime document the route may have opened; a
-  // test shell opens none.
-  useOptionalWorkspaceDoc: () => null,
-  useWorkspaceDoc: () => hooks.doc,
-}));
-
-vi.mock('@/features/editor/core/workspace/useUndoKeyboard', () => ({
-  useUndoKeyboard: hooks.useUndoKeyboard,
-}));
-
-vi.mock('@/features/editor/core/workspace/useUndo', () => ({
-  useUndoSelectionSidecar: hooks.useUndoSelectionSidecar,
-}));
-
-vi.mock('@/features/editor/core/workspace/usePageChangeExitEditing', () => ({
-  usePageChangeExitEditing: hooks.usePageChangeExitEditing,
-}));
-
-vi.mock('@/features/editor/core/hooks/useSelectionShortcuts', () => ({
-  useSelectionShortcuts: hooks.useSelectionShortcuts,
-}));
-
-afterEach(() => {
+it('renders editor content with a real document and surface', async () => {
+  const { doc } = await renderWithDoc(
+    <Editor.Provider>
+      <p>Editor workspace</p>
+    </Editor.Provider>,
+  );
+  expect(screen.getByText('Editor workspace')).toBeTruthy();
   cleanup();
-  vi.clearAllMocks();
-});
-
-describe('Editor.Provider', () => {
-  it('installs editor workspace hooks and renders its children', () => {
-    render(
-      <Editor.Provider>
-        <p>Editor workspace</p>
-      </Editor.Provider>,
-    );
-
-    expect(screen.getByText('Editor workspace')).toBeTruthy();
-    expect(hooks.useUndoKeyboard).toHaveBeenCalledWith(hooks.doc);
-    expect(hooks.useUndoSelectionSidecar).toHaveBeenCalledWith(hooks.doc);
-    expect(hooks.usePageChangeExitEditing).toHaveBeenCalledOnce();
-    expect(hooks.useSelectionShortcuts).toHaveBeenCalledOnce();
-  });
+  await doc.destroy();
 });

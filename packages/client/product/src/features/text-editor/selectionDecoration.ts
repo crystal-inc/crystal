@@ -1,4 +1,9 @@
-import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
+import {
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type Transaction,
+} from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Mark, Node as ProseMirrorNode } from 'prosemirror-model';
 import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
@@ -229,6 +234,17 @@ export const TEXT_POINTER_SELECTION_CAPTURE_META =
   'crystalTextPointerSelectionCapture';
 type TextPointerSelectionCapturePhase = 'transient' | 'final';
 
+/** Native DOM selection belongs to the same gesture even on a canonical miss. */
+export function shouldDeferTextPointerSelectionCapture(
+  view: EditorView,
+  transaction: Transaction,
+): boolean {
+  return (
+    VIEW_INSTANCES.get(view)?.deferNativePointerSelectionCapture(transaction) ??
+    false
+  );
+}
+
 export function selectionDecorationPlugin(
   ctx: SelectionDecorationPluginContext,
 ): Plugin {
@@ -257,6 +273,7 @@ export function selectionDecorationPlugin(
 
           const instance = VIEW_INSTANCES.get(view);
           if (instance === undefined) return false;
+          instance.cancelNativePointerSelection();
 
           // This plugin owns pointer selection end-to-end. Preventing the
           // compatibility mouse sequence keeps ProseMirror's DOM geometry
@@ -275,6 +292,8 @@ export function selectionDecorationPlugin(
             if (handled) {
               event.preventDefault();
               view.focus();
+            } else {
+              instance.beginNativePointerSelection(event.pointerId);
             }
             return handled;
           }
@@ -289,6 +308,8 @@ export function selectionDecorationPlugin(
             if (handled) {
               event.preventDefault();
               view.focus();
+            } else {
+              instance.beginNativePointerSelection(event.pointerId);
             }
             return handled;
           }
@@ -297,7 +318,10 @@ export function selectionDecorationPlugin(
             x: event.clientX,
             y: event.clientY,
           });
-          if (hit === null) return false;
+          if (hit === null) {
+            instance.beginNativePointerSelection(event.pointerId);
+            return false;
+          }
           event.preventDefault();
           const anchor = hit.pmPos;
 
@@ -452,6 +476,11 @@ class SelectionDecorationView {
    * listeners on the host.
    */
   private activePointers = new Map<number, () => void>();
+  private nativePointerSelection: {
+    readonly pointerId: number;
+    released: boolean;
+    cleanup(): void;
+  } | null = null;
 
   constructor(view: EditorView, ctx: SelectionDecorationPluginContext) {
     this.view = view;
@@ -501,6 +530,7 @@ class SelectionDecorationView {
   }
 
   destroy(): void {
+    this.cancelNativePointerSelection();
     // Drain any active pointer drags so abandoning the edit session mid-drag
     // (user exits text editing while dragging) doesn't leak event listeners.
     for (const cleanup of this.activePointers.values()) {
@@ -522,6 +552,120 @@ class SelectionDecorationView {
 
   unregisterPointer(pointerId: number): void {
     this.activePointers.delete(pointerId);
+  }
+
+  beginNativePointerSelection(pointerId: number): void {
+    this.cancelNativePointerSelection();
+    const editable = this.view.dom;
+    const ownerDocument = editable.ownerDocument;
+    const ownerWindow = ownerDocument.defaultView;
+    if (ownerWindow === null) return;
+
+    const interaction = {
+      pointerId,
+      released: false,
+      cleanup: () => {
+        ownerWindow.removeEventListener('mouseup', onMouseUp);
+        ownerDocument.removeEventListener('selectionchange', onSelectionChange);
+        ownerDocument.removeEventListener('pointercancel', onCancel);
+        editable.removeEventListener('keydown', onKeyDown, true);
+        editable.removeEventListener('blur', onBlur);
+        ownerWindow.removeEventListener('blur', onBlur);
+      },
+    };
+    const finish = (): void => {
+      if (this.nativePointerSelection !== interaction || !interaction.released)
+        return;
+      if (!this.completeNativePointerSelection()) return;
+      this.view.dispatch(
+        this.view.state.tr.setMeta(
+          TEXT_POINTER_SELECTION_CAPTURE_META,
+          'final',
+        ),
+      );
+    };
+    const onMouseUp = (event: MouseEvent): void => {
+      if (event.button !== 0) return;
+      interaction.released = true;
+      // Window bubbling follows PM's document mouseup handler. If WebKit's
+      // final DOM selection has not reached PM yet, selectionchange completes it.
+      finish();
+    };
+    const onSelectionChange = (): void => finish();
+    const onCancel = (event: PointerEvent): void => {
+      if (
+        this.nativePointerSelection === interaction &&
+        event.pointerId === interaction.pointerId
+      ) {
+        this.cancelNativePointerSelection();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        this.nativePointerSelection === interaction &&
+        !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)
+      ) {
+        this.cancelNativePointerSelection();
+      }
+    };
+    const onBlur = (): void => {
+      if (this.nativePointerSelection === interaction)
+        this.cancelNativePointerSelection();
+    };
+    this.nativePointerSelection = interaction;
+    ownerWindow.addEventListener('mouseup', onMouseUp);
+    ownerDocument.addEventListener('selectionchange', onSelectionChange);
+    ownerDocument.addEventListener('pointercancel', onCancel);
+    editable.addEventListener('keydown', onKeyDown, true);
+    editable.addEventListener('blur', onBlur);
+    ownerWindow.addEventListener('blur', onBlur);
+  }
+
+  cancelNativePointerSelection(): void {
+    const interaction = this.nativePointerSelection;
+    this.nativePointerSelection = null;
+    interaction?.cleanup();
+  }
+
+  deferNativePointerSelectionCapture(transaction: Transaction): boolean {
+    const interaction = this.nativePointerSelection;
+    if (
+      interaction === null ||
+      transaction.docChanged ||
+      transaction.storedMarksSet
+    )
+      return false;
+    return !this.completeNativePointerSelection();
+  }
+
+  private completeNativePointerSelection(): boolean {
+    if (!this.nativePointerSelection?.released) return false;
+    const native = this.readNativeSelection();
+    if (native === null) {
+      this.cancelNativePointerSelection();
+      return false;
+    }
+    if (
+      native.anchor !== this.view.state.selection.anchor ||
+      native.head !== this.view.state.selection.head
+    )
+      return false;
+    this.cancelNativePointerSelection();
+    return true;
+  }
+
+  private readNativeSelection(): { anchor: number; head: number } | null {
+    const native = this.view.dom.ownerDocument.getSelection();
+    if (!native?.anchorNode || !native.focusNode) return null;
+    if (
+      !this.view.dom.contains(native.anchorNode) ||
+      !this.view.dom.contains(native.focusNode)
+    )
+      return null;
+    return {
+      anchor: this.view.posAtDOM(native.anchorNode, native.anchorOffset),
+      head: this.view.posAtDOM(native.focusNode, native.focusOffset),
+    };
   }
 
   private render(force: boolean): void {

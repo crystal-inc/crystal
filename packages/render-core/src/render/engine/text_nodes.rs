@@ -328,6 +328,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
             let _retain_timer = PhaseTimer::start(Phase::Retain);
             #[cfg(debug_assertions)]
             diagnostics::record(|d| d.cache_removed = d.cache_removed.saturating_add(state.text_layout.len() as u64));
+            state.invalidate_paint_commands();
             state.text_layout.clear();
         }
         state.retained_text_layout.clear();
@@ -383,12 +384,14 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     for &id in visible {
         if let Some(cached) = state.retained_text_layout.take(id) {
             if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
+                state.invalidate_paint_commands();
                 state.text_layout.insert(id, cached);
             }
         }
     }
     let outgoing: Vec<u32> = state.text_layout.keys()
         .filter(|id| !visible.contains(id)).copied().collect();
+    if !outgoing.is_empty() {state.invalidate_paint_commands();}
     for id in outgoing {
         let cached = state.text_layout.remove(&id).expect("outgoing layout");
         if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
@@ -459,6 +462,8 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
 
 /// Publish through the same invalidation path for frame preparation and local reads.
 fn publish_text_layout_batch(state: &mut RenderState, fresh: TextLayoutCache, result: TextLayoutBatchResult) {
+    if !fresh.is_empty() {state.invalidate_paint_commands();}
+
     #[cfg(debug_assertions)]
     let _reindex_timer = PhaseTimer::start(Phase::Reindex);
     for id in result.deferred {
@@ -549,6 +554,23 @@ impl RenderState {
         let prepared = !fresh.is_empty();
         publish_text_layout_batch(self, fresh, result);
         prepared
+    }
+
+    /// Apply the same layout-input key used by preparation and readbacks at the
+    /// scene mutation boundary. Translation changes source revisions, but does
+    /// not change local paragraph geometry. Invalid hot and retained entries
+    /// are reclaimed independently, including removed or repurposed node ids.
+    pub(super) fn evict_stale_text_layout(&mut self, id: u32) {
+        if self.text_layout.get(&id).is_some_and(|cached| {
+            !layout_is_current(&self.pool, &self.modifiers, id, cached)
+        }) {
+            self.text_layout.remove(&id);
+        }
+        if self.retained_text_layout.get(id).is_some_and(|cached| {
+            !layout_is_current(&self.pool, &self.modifiers, id, cached)
+        }) {
+            self.retained_text_layout.take(id);
+        }
     }
 
     /// Readbacks can arrive between scene/gesture changes and the next render,
@@ -704,6 +726,7 @@ pub(super) mod testing {
                 paragraph_spacing: 0.0,
                 paragraph_indent: 0.0,
                 list_level: 0,
+                wrap_strategy: Default::default(),
                 spans: vec![span],
             }],
             ..Default::default()

@@ -402,6 +402,7 @@ fn evict_cold_images(
         })
         .map(|(id, e)| (*id, e.last_used))
         .collect();
+    if !cold.is_empty() {state.invalidate_paint_commands();}
     cold.sort_by_key(|&(_, last_used)| last_used); // oldest first
 
     let mut freed = 0;

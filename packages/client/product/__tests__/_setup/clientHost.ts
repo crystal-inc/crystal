@@ -35,6 +35,8 @@ const cleanupHost = installClientHost({
   navigation: {
     currentPath: () => window.location.pathname,
     currentQuery: () => window.location.search,
+    currentHash: () => window.location.hash,
+    replace: (path) => window.history.replaceState(null, '', path),
     push: (path) => window.history.pushState(null, '', path),
     back: () => window.history.back(),
     forward: () => window.history.forward(),

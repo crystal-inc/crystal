@@ -56,6 +56,7 @@ interface PropertyInputProps {
   editBinding?: NumberEditBinding;
   /** Discard invalid authored text without retaining a diagnostic source. */
   invalidSourcePolicy?: 'retain' | 'discard';
+  bindingSize?: 'default' | 'compact';
 }
 
 export function PropertyInput({
@@ -81,6 +82,7 @@ export function PropertyInput({
   ariaLabel,
   editBinding,
   invalidSourcePolicy,
+  bindingSize,
 }: PropertyInputProps) {
   const inputId = useId();
   // The field's box anchors its picker and editor. Held as state (a callback
@@ -126,6 +128,7 @@ export function PropertyInput({
   const pill = boundPath !== null && !field.fromComposite;
   const valueOverlay = pill ? (
     <BoundTokenPill
+      size={bindingSize}
       path={boundPath}
       openLabel={`Token binding: ${fieldName}`}
       openValue={boundPath}

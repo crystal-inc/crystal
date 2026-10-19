@@ -1,6 +1,8 @@
 import type { BaseNode } from '@repo/engine/nodes';
+import { projectedComponentIndex } from '../../rendering/helpers/projectedComponentIndex';
 import {
   resolveInstanceTreeResult,
+  type ResolveInstanceTreeResult,
   type LocalScene,
   type SceneGraph,
   type SceneGraphLike,
@@ -30,6 +32,9 @@ export interface WireAutoLayoutProjection<
   Graph extends SceneGraphLike = SceneGraph,
 > {
   readonly nodes: ReadonlyMap<string, BaseNode>;
+  /** Results already resolved against this exact effective graph and text
+   * projection. Encoding consumes them before this call-local batch ends. */
+  readonly occurrences: ReadonlyMap<string, ResolveInstanceTreeResult>;
   /** Effective graph used by occurrence section collection for this batch. */
   readonly graph: Graph;
   /** Component reader whose active-page source nodes use the effective view. */
@@ -80,65 +85,14 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       ? undefined
       : {
           ...resolution,
-          components: new Proxy(resolution.components, {
-            get(target, property) {
-              if (property === 'resolveComponentSet') {
-                return (address: { pageId: string; nodeId: string }) => {
-                  const source = target.resolveComponentSet(address);
-                  if (
-                    source === undefined ||
-                    source.address.pageId !== resolution.pageId
-                  ) {
-                    return source;
-                  }
-                  return {
-                    ...source,
-                    node: effectiveNode(source.address.nodeId) ?? source.node,
-                    scene: projectionGraph,
-                  };
-                };
-              }
-              if (property === 'getComponentSet') {
-                return (address: { pageId: string; nodeId: string }) => {
-                  const componentSet = target.getComponentSet(address);
-                  return address.pageId === resolution.pageId &&
-                    componentSet !== undefined
-                    ? effectiveNode(componentSet.id)
-                    : componentSet;
-                };
-              }
-              if (property === 'getVariant') {
-                return (address: {
-                  pageId: string;
-                  componentSetId: string;
-                  variantId: string;
-                }) => {
-                  const variant = target.getVariant(address);
-                  return address.pageId === resolution.pageId &&
-                    variant !== undefined
-                    ? effectiveNode(variant.id)
-                    : variant;
-                };
-              }
-              if (property === 'getVariantLayer') {
-                return (
-                  address: Parameters<typeof target.getVariantLayer>[0],
-                ) => {
-                  const layer = target.getVariantLayer(address);
-                  return address.pageId === resolution.pageId &&
-                    layer !== undefined
-                    ? effectiveNode(layer.id)
-                    : layer;
-                };
-              }
-              const value = Reflect.get(target, property, target) as unknown;
-              return typeof value === 'function'
-                ? (value as (...args: unknown[]) => unknown).bind(target)
-                : value;
-            },
-          }),
+          components: projectedComponentIndex(
+            resolution.pageId,
+            projectionGraph,
+            resolution.components,
+          ),
         };
   const nodes = new Map<string, BaseNode>();
+  const occurrences = new Map<string, ResolveInstanceTreeResult>();
   const effective = (source: BaseNode): BaseNode => {
     const existing = nodes.get(source.id);
     if (existing !== undefined) return existing;
@@ -161,6 +115,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
             sourceNode,
           ),
       });
+      occurrences.set(source.id, occurrenceResult);
       if (occurrenceResult.status === 'rejected') {
         throw new Error(
           `Instance ${source.id} layout projection failed; refusing stale native geometry`,
@@ -255,6 +210,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     ) {
       return {
         nodes,
+        occurrences,
         graph: projectionGraph,
         resolution: effectiveResolution,
       };

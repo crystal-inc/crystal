@@ -73,6 +73,7 @@ export async function appendSvgVectorNodes(
   parentId: string | null,
   nodes: BaseNode[],
   warnings: ImportWarning[],
+  decorateRoot?: (root: BaseNode) => void,
 ): Promise<string> {
   const { rect, name, opacity } = placement;
   const { tree, skipReport } = await parseSvg(svg, {
@@ -86,6 +87,7 @@ export async function appendSvgVectorNodes(
   tree.components.transform = { ...tree.components.transform, x: rect.x, y: rect.y };
   tree.components.appearance = { ...tree.components.appearance, opacity };
 
+  decorateRoot?.(tree);
   flattenInto(tree, parentId, nodes);
 
   // Surface anything the SVG importer couldn't represent (embedded text, masks,

@@ -963,3 +963,43 @@ fn snap_contacts_decode_and_truncation_is_rejected() {
     bytes.pop();
     assert!(decode_chrome(&bytes).is_err());
 }
+
+#[test]
+fn scene_reveal_decodes_before_label_blob_and_sanitizes_presentation() {
+    let mut buf =
+        vec![0u8; CHROME_HEADER_SIZE + CHROME_LABEL_RECORD_SIZE + CHROME_SCENE_REVEAL_RECORD_SIZE];
+    buf[CHROME_HEADER_OFFSET_LABELCOUNT..CHROME_HEADER_OFFSET_LABELCOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_SCENEREVEALCOUNT..CHROME_HEADER_OFFSET_SCENEREVEALCOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    let label = CHROME_HEADER_SIZE;
+    buf[label + CHROME_LABEL_OFFSET_TANGENTX..label + CHROME_LABEL_OFFSET_TANGENTX + 4]
+        .copy_from_slice(&1f32.to_le_bytes());
+    buf[label + CHROME_LABEL_OFFSET_NORMALY..label + CHROME_LABEL_OFFSET_NORMALY + 4]
+        .copy_from_slice(&(-1f32).to_le_bytes());
+    buf[label + CHROME_LABEL_OFFSET_TEXTBYTELEN..label + CHROME_LABEL_OFFSET_TEXTBYTELEN + 4]
+        .copy_from_slice(&4u32.to_le_bytes());
+    let base = CHROME_HEADER_SIZE + CHROME_LABEL_RECORD_SIZE;
+    buf[base + CHROME_SCENE_REVEAL_OFFSET_ID..base + CHROME_SCENE_REVEAL_OFFSET_ID + 4]
+        .copy_from_slice(&7u32.to_le_bytes());
+    buf[base + CHROME_SCENE_REVEAL_OFFSET_CLIP..base + CHROME_SCENE_REVEAL_OFFSET_CLIP + 4]
+        .copy_from_slice(&0.5f32.to_le_bytes());
+    buf[base + CHROME_SCENE_REVEAL_OFFSET_OPACITY
+        ..base + CHROME_SCENE_REVEAL_OFFSET_OPACITY + 4]
+        .copy_from_slice(&(-1f32).to_le_bytes());
+    buf.extend_from_slice(b"name");
+    let chrome = decode_chrome(&buf).unwrap();
+    assert_eq!(chrome.labels[0].text, "name");
+    assert_eq!(
+        chrome.scene_reveals,
+        vec![ChromeSceneReveal {
+            id: 7,
+            clip: 0.5,
+            opacity: 0.
+        }]
+    );
+    buf[base + CHROME_SCENE_REVEAL_OFFSET_CLIP..base + CHROME_SCENE_REVEAL_OFFSET_CLIP + 4]
+        .copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(decode_chrome(&buf).unwrap().scene_reveals.is_empty());
+    assert!(decode_chrome(&buf[..base + 4]).is_err());
+}

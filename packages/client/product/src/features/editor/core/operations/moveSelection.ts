@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   MoveSelectionInput,
   OperationResult,
@@ -9,9 +10,12 @@ import {
 } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
-import { materializeSceneGeometry } from '@repo/renderer';
+import {
+  materializeSceneGeometry,
+  type SceneGeometryProjection,
+} from '@repo/renderer';
 
 /**
  * Internal logic for moveSelection — pure work, no atomic boundary.
@@ -24,8 +28,9 @@ import { materializeSceneGeometry } from '@repo/renderer';
  */
 export async function _moveSelection(
   input: MoveSelectionInput,
+  graph: import('@repo/engine/scene').SceneGraph = requireGraph(),
+  projection?: SceneGeometryProjection,
 ): Promise<OperationResult> {
-  const graph = requireGraph();
   if (input.nodeIds.length === 0) return { ok: true };
   const ordered = getLayerTreeOrder(graph, [...input.nodeIds]);
   if (ordered.length === 0) return { ok: true };
@@ -89,6 +94,7 @@ export async function _moveSelection(
   materializeSceneGeometry(
     graph,
     [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
+    projection,
   );
   return { ok: true };
 }
@@ -105,8 +111,9 @@ export async function _moveSelection(
  */
 export async function moveSelection(
   input: MoveSelectionInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
@@ -114,7 +121,12 @@ export async function moveSelection(
     };
   const label = input.nodeIds.length > 1 ? 'Move layers' : 'Move layer';
   try {
-    return await runWorkspaceAction(doc, label, () => _moveSelection(input));
+    return await executeOperationAction(
+      doc,
+      label,
+      () => _moveSelection(input, context?.graph, context?.geometryProjection),
+      context,
+    );
   } catch (e) {
     return {
       ok: false,

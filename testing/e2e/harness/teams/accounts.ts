@@ -1,0 +1,323 @@
+import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
+import { createHarness } from '../index.ts';
+import { waitForUniqueByAccessibleName } from '../core/accessibility/element.ts';
+import { randomUUID } from 'node:crypto';
+import { browser } from '@wdio/globals';
+import { readE2EAccount } from '../../config/e2eAccount.ts';
+import { CONFIRMATION_SUBJECT } from '../../services/authStack/testAccount.ts';
+import {
+  waitForMessageTo,
+  messageLinkForPath,
+} from '../../services/authStack/mailpit.ts';
+import { teamsUi, TEAMS_TIMEOUT, type TeamsBrowser } from './catalog.ts';
+
+export interface AccountCredentials {
+  readonly email: string;
+  readonly password: string;
+}
+
+/** Register and confirm through visible product forms and the actual delivered SMTP link. */
+export async function createConfirmedE2EAccount(
+  credentials: AccountCredentials,
+  driver: TeamsBrowser = browser,
+): Promise<AccountCredentials> {
+  const ui = teamsUi(driver);
+  await ui.navigate('/auth/sign-up');
+  await ui.screen('Create your Crystal account');
+  await ui.fill('Name', credentials.email.split('@')[0]!);
+  await ui.fill('Email', credentials.email);
+  await ui.click('Create account');
+  await ui.screen('Check your inbox');
+  const message = await waitForMessageTo({
+    mailpitApiOrigin: readE2EAccount().mailpitApiOrigin,
+    to: credentials.email,
+    subjectIncludes: CONFIRMATION_SUBJECT,
+    timeoutMs: TEAMS_TIMEOUT,
+  });
+  const link = messageLinkForPath(message.text, '/auth/confirm');
+  await ui.openLink(link.href);
+  await ui.screen('Choose your password');
+  await ui.fill('Password', credentials.password);
+  await ui.fill('Repeat password', credentials.password);
+  await ui.click('Set password');
+  await finishE2EOnboarding(driver);
+  await ui.screen('Dashboard navigation');
+  return credentials;
+}
+
+/** Same profile, real logout/new session; deliberately preserves IndexedDB and outbox. */
+export async function switchE2EAccount(
+  credentials: AccountCredentials,
+  driver: TeamsBrowser = browser,
+): Promise<void> {
+  const ui = teamsUi(driver);
+  await ui.click('Account menu');
+  await ui.activate(
+    driver.$('//*[@role="menuitem"][normalize-space(.)="Sign out"]'),
+  );
+  await ui.screen('Welcome to Crystal');
+  await ui.fill('Email', credentials.email);
+  await ui.fill('Password', credentials.password);
+  await ui.click('Sign in');
+  await driver.waitUntil(
+    async () => {
+      const signed = await driver.execute(
+        async (origin: string, email: string) => {
+          const response = await fetch(`${origin}/auth/session`, {
+            credentials: 'include',
+            signal: AbortSignal.timeout(10000),
+          });
+          if (!response.ok) {
+            await response.body?.cancel();
+            return false;
+          }
+          const session = await response.json();
+          return (
+            typeof session.principal?.email === 'string' &&
+            session.principal.email.toLowerCase() === email.toLowerCase()
+          );
+        },
+        readE2EAccount().apiOrigin,
+        credentials.email,
+      );
+      return (
+        signed &&
+        ((await ui.control('Share').isDisplayed()) ||
+          (await driver
+            .$('[aria-label="Dashboard navigation"]')
+            .isDisplayed()) ||
+          (await driver.$('[aria-label="Resource access"]').isDisplayed()))
+      );
+    },
+    {
+      timeout: TEAMS_TIMEOUT,
+      timeoutMsg:
+        'Actual signed account must resume its editor, dashboard or server-denied preserved resource intent',
+    },
+  );
+}
+
+/** Optional questionnaire is completed only through the product's public Skip action. */
+export async function finishE2EOnboarding(
+  driver: TeamsBrowser = browser,
+): Promise<void> {
+  const ui = teamsUi(driver);
+  await driver.waitUntil(
+    async () =>
+      (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed()) ||
+      (await driver.$('[aria-label="Get started with Crystal"]').isDisplayed()),
+    {
+      timeout: TEAMS_TIMEOUT,
+      timeoutMsg: 'Confirmed account must enter onboarding or dashboard',
+    },
+  );
+  for (let step = 0; step < 6; step++) {
+    if (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed())
+      return;
+    const currentQuestion = () =>
+      driver.$(
+        '[aria-label="Onboarding progress"] button[aria-current="step"]',
+      );
+    const before = await currentQuestion().getAttribute('aria-label');
+    // The stable footer is outside AnimatePresence. Observe the semantic question
+    // marker, because exiting/entering question text can change without a new step.
+    const skip = ui.control('Skip');
+    await skip.waitForEnabled({ timeout: TEAMS_TIMEOUT });
+    // Scroll the real public control into view before checking its physical hit target.
+    await skip.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // The footer uses real layout animation. Wait for its physical hit box,
+    // rather than treating the already-updated progress marker as settled pixels.
+    await driver.waitUntil(
+      () =>
+        driver.execute(async () => {
+          const button = Array.from(document.querySelectorAll('button')).find(
+            (element) => element.textContent?.trim() === 'Skip',
+          );
+          if (!button) return false;
+          // AnimatePresence updates the progress marker before replacing its old
+          // panel. Two stable RAFs can otherwise sample the preceding footer.
+          const form = button.closest('form');
+          const panels = form?.querySelectorAll('fieldset:not([inert])');
+          const current = document
+            .querySelector(
+              '[aria-label="Onboarding progress"] button[aria-current="step"]',
+            )
+            ?.getAttribute('aria-label');
+          if (
+            !panels ||
+            panels.length !== 1 ||
+            !current ||
+            panels[0]?.querySelector('h1')?.textContent?.trim() !==
+              current.replace(/^Question \d+: /, '')
+          )
+            return false;
+          // Footer position is the only motion relevant to the click. Its
+          // layout projection must finish; do not disable product animation.
+          for (
+            let ancestor = button.parentElement;
+            ancestor && ancestor !== form;
+            ancestor = ancestor.parentElement
+          ) {
+            const transform = getComputedStyle(ancestor).transform;
+            if (
+              transform !== 'none' &&
+              !new DOMMatrixReadOnly(transform).isIdentity
+            )
+              return false;
+          }
+          // A later question can grow after the preceding progress marker changed.
+          // Reestablish the physical visibility precondition before measuring its hit target.
+          const buttonRect = button.getBoundingClientRect();
+          if (buttonRect.y < 0 || buttonRect.bottom > innerHeight)
+            button.scrollIntoView({ block: 'center', inline: 'nearest' });
+          const measure = () => {
+            const r = button.getBoundingClientRect();
+            return [r.x, r.y, r.width, r.height].join(',');
+          };
+          const first = measure();
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          const r = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            r.x + r.width / 2,
+            r.y + r.height / 2,
+          );
+          return (
+            first === measure() &&
+            button.matches(':enabled') &&
+            r.width > 0 &&
+            r.height > 0 &&
+            r.y >= 0 &&
+            r.bottom <= innerHeight &&
+            (hit === button || (hit !== null && button.contains(hit)))
+          );
+        }),
+      {
+        timeout: TEAMS_TIMEOUT,
+        timeoutMsg:
+          'Visible Skip physical hit box must settle after the real question layout transition',
+      },
+    );
+    await ui.activate(skip);
+    await driver.waitUntil(
+      async () =>
+        (await driver.$('[aria-label="Dashboard navigation"]').isDisplayed()) ||
+        (await currentQuestion().getAttribute('aria-label')) !== before,
+      {
+        timeout: TEAMS_TIMEOUT,
+        timeoutMsg: 'Onboarding Skip must advance or open dashboard',
+      },
+    );
+  }
+  await ui.screen('Dashboard navigation');
+}
+
+/** Independent scenario owner; every account begins with actual UI logout/registration. */
+export async function createTeamsOwner(
+  credentials?: AccountCredentials,
+): Promise<AccountCredentials> {
+  const ui = teamsUi();
+  await ui.navigate('/');
+  await ui.driver.waitUntil(
+    async () =>
+      (await ui.driver
+        .$('[aria-label="Dashboard navigation"]')
+        .isDisplayed()) ||
+      (await ui.driver
+        .$('[aria-label="Get started with Crystal"]')
+        .isDisplayed()) ||
+      (await ui.driver.$('[aria-label="Welcome to Crystal"]').isDisplayed()),
+    { timeout: TEAMS_TIMEOUT },
+  );
+  if (await ui.driver.$('[aria-label="Welcome to Crystal"]').isDisplayed())
+    await signInTeamsAccount(readE2EAccount(), ui.driver);
+  await finishE2EOnboarding();
+  await ui.click('Account menu');
+  await ui.activate(
+    ui.driver.$('//*[@role="menuitem"][normalize-space(.)="Sign out"]'),
+  );
+  const id = randomUUID();
+  return createConfirmedE2EAccount(
+    credentials ?? {
+      email: `owner-${id}@crystal.test`,
+      password: `Pass-${id}`,
+    },
+  );
+}
+
+/** Native integration uses actual native controls/keyboard, not token injection or the auth fixture bridge. */
+export async function nativeTeamsClick(name: string): Promise<void> {
+  const harness = createHarness();
+  await harness.input.clickControl(
+    await waitForUniqueByAccessibleName(
+      harness.target,
+      harness.automationProfile,
+      name,
+      { timeout: TEAMS_TIMEOUT },
+    ),
+  );
+}
+export async function nativeTeamsVisible(name: string): Promise<boolean> {
+  try {
+    requireNativeRuntimeCommand(browser, 'crystalReadAccessibleControlValue');
+    await browser.crystalReadAccessibleControlValue(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+export async function finishNativeTeamsOnboarding(): Promise<void> {
+  for (let step = 0; step < 7; step++) {
+    await browser.waitUntil(
+      async () =>
+        (await nativeTeamsVisible('Dashboard navigation')) ||
+        (await nativeTeamsVisible('Get started with Crystal')) ||
+        (await nativeTeamsVisible('Go to dashboard')),
+      { timeout: TEAMS_TIMEOUT },
+    );
+    if (await nativeTeamsVisible('Dashboard navigation')) return;
+    // A preceding editor scenario is already onboarded. Return through the
+    // actual navigation control instead of waiting for a questionnaire again.
+    if (await nativeTeamsVisible('Go to dashboard')) {
+      await nativeTeamsClick('Go to dashboard');
+      continue;
+    }
+    await nativeTeamsClick('Skip');
+  }
+  throw new Error('Visible native onboarding must finish');
+}
+export async function signInNativeTeams(
+  credentials: AccountCredentials,
+): Promise<void> {
+  const h = createHarness();
+  for (const [name, value] of [
+    ['Email', credentials.email],
+    ['Password', credentials.password],
+  ]) {
+    const input = await waitForUniqueByAccessibleName(
+      h.target,
+      h.automationProfile,
+      name!,
+      { timeout: TEAMS_TIMEOUT },
+    );
+    await h.input.clickControl(input, { mustBeAimed: 'takes-focus' });
+    await h.input.keyboard.type(value!);
+  }
+  await nativeTeamsClick('Sign in');
+  await finishNativeTeamsOnboarding();
+}
+
+/** Visible password login in another isolated browser; no injected cookie/token setup. */
+export async function signInTeamsAccount(
+  credentials: AccountCredentials,
+  driver: TeamsBrowser,
+): Promise<void> {
+  const ui = teamsUi(driver);
+  await ui.navigate('/auth/sign-in');
+  await ui.screen('Welcome to Crystal');
+  await ui.fill('Email', credentials.email);
+  await ui.fill('Password', credentials.password);
+  await ui.click('Sign in');
+  await finishE2EOnboarding(driver);
+}

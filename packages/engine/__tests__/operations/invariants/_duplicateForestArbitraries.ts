@@ -2,7 +2,10 @@ import fc from 'fast-check';
 import { expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
-import { componentFieldTarget } from '../../../src/nodes/propertySchema/accessors';
+import {
+  componentFieldTarget,
+  propertyTargetKey,
+} from '../../../src/nodes/propertySchema/accessors';
 import { componentLayerId } from '../../../src/scene/componentIdentity';
 import { isComponentSetVariant } from '../../../src/scene/componentHelpers';
 import type { SceneGraphLike } from '../../../src/scene/SceneGraphLike';
@@ -501,16 +504,76 @@ export function assertDuplicateReferencesResolve(
     const copyOverrides = copy.components.instanceOverrides?.properties ?? [];
     const sourceOverrides = source.components.instanceOverrides?.properties;
     const referencedSetId = copyInstance?.componentSetId;
-    if (copyOverrides.length > 0 && referencedSetId !== undefined) {
-      copyOverrides.forEach((override, index) => {
+    if (referencedSetId !== undefined) {
+      const isRootName = (override: InstancePropertyOverride) =>
+        override.layerPath.length === 0 &&
+        override.property.kind === 'node-field' &&
+        override.property.field === 'name';
+      const nameOverrides = copyOverrides.filter(isRootName);
+      expect(nameOverrides).toHaveLength(1);
+      expect(nameOverrides[0]!.value).toEqual({
+        kind: 'value',
+        value: copy.name,
+      });
+
+      const expected = (sourceOverrides ?? [])
+        .filter((override) => !isRootName(override))
+        .map((override) => {
+          const [head] = override.layerPath;
+          const heads = new Set<string>();
+          if (head === undefined) return { override, heads };
+          heads.add(head);
+          expect(
+            layerNodeUnder(graph, sourceInstance!.componentSetId, head),
+          ).toBeDefined();
+          for (const [sourceId, copyId] of pairs) {
+            const layer = graph.getNode(sourceId);
+            if (layer?.components.componentLayer?.id !== head) continue;
+            if (
+              !graph
+                .getAncestors(sourceId)
+                .some(
+                  (ancestor) => ancestor.id === sourceInstance!.componentSetId,
+                )
+            )
+              continue;
+            const copiedLayer = graph.getNode(copyId);
+            expect(copiedLayer?.components.componentLayer).toBeDefined();
+            heads.add(copiedLayer!.components.componentLayer!.id);
+          }
+          return { override, heads };
+        });
+      const retained = copyOverrides.filter(
+        (override) => !isRootName(override),
+      );
+      expect(retained).toHaveLength(expected.length);
+      const matched = new Set<InstancePropertyOverride>();
+      for (const override of retained) {
+        const candidates = expected.filter(
+          (candidate) =>
+            propertyTargetKey(candidate.override.property) ===
+              propertyTargetKey(override.property) &&
+            candidate.override.layerPath.length === override.layerPath.length &&
+            override.layerPath.every((segment, at) =>
+              at === 0
+                ? candidate.heads.has(segment)
+                : segment === candidate.override.layerPath[at] ||
+                  copiedLayerIds.has(segment),
+            ),
+        );
+        expect(candidates).toHaveLength(1);
+        const original = candidates[0]!.override;
+        expect(matched.has(original)).toBe(false);
+        matched.add(original);
         assertOverridePath(
           graph,
           copiedLayerIds,
           referencedSetId,
           override.layerPath,
-          sourceOverrides?.[index]?.layerPath ?? [],
+          original.layerPath,
         );
-      });
+      }
+      expect(matched.size).toBe(expected.length);
     }
   }
 }

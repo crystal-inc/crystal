@@ -1,4 +1,40 @@
+import { measureDevWork } from '@repo/shared';
 import type * as Y from 'yjs';
+
+/** Neutral refusal marker; hosts supply the permission decision. */
+export class LocalMutationDeniedError extends Error {}
+// Registration is owned by the exact Y.Doc lifetime, never by a document ID.
+const localMutationGuards = new WeakMap<Y.Doc, { assert: () => void }>();
+const rollingBack = new WeakSet<Y.Doc>();
+export function installLocalMutationGuard(
+  ydoc: Y.Doc,
+  assert: () => void,
+): () => void {
+  const registration = { assert };
+  localMutationGuards.set(ydoc, registration);
+  return () => {
+    if (localMutationGuards.get(ydoc) === registration)
+      localMutationGuards.delete(ydoc);
+  };
+}
+export function assertLocalMutationAllowed(ydoc: Y.Doc): void {
+  // Only actual remote Yjs execution is exempt; an origin supplied by a caller is not proof.
+  if (ydoc._transaction?.local === false || rollingBack.has(ydoc)) return;
+  localMutationGuards.get(ydoc)?.assert();
+}
+/** @internal Synchronous compensation exclusively for AtomicContext.rollback. */
+export function runLocalMutationRollback(
+  ydoc: Y.Doc,
+  compensate: () => void,
+): void {
+  const nested = rollingBack.has(ydoc);
+  rollingBack.add(ydoc);
+  try {
+    compensate();
+  } finally {
+    if (!nested) rollingBack.delete(ydoc);
+  }
+}
 
 /**
  * Run `fn` inside a Y.Doc transaction whose origin is `origin`.
@@ -15,7 +51,16 @@ import type * as Y from 'yjs';
  * label off the transaction origin.
  */
 export function transact(ydoc: Y.Doc, origin: unknown, fn: () => void): void {
-  ydoc.transact(fn, origin);
+  assertLocalMutationAllowed(ydoc);
+  // Nested writes share the outer transaction. Timing every per-node call
+  // would make profiling itself scale with selection size.
+  if (ydoc._transaction !== null) {
+    ydoc.transact(fn, origin);
+    return;
+  }
+  measureDevWork('yjs.transaction', () => {
+    ydoc.transact(() => measureDevWork('yjs.write-body', fn), origin);
+  });
 }
 
 /**

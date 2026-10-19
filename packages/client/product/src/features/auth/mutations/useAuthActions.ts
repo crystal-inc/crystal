@@ -14,7 +14,9 @@ export type AuthActionResult =
 const OK: AuthActionResult = Object.freeze({ ok: true });
 
 const toActionResult = (result: PasswordAuthResult): AuthActionResult =>
-  result.ok ? OK : Object.freeze({ ok: false, error: mapAuthError(result.code) });
+  result.ok
+    ? OK
+    : Object.freeze({ ok: false, error: mapAuthError(result.code) });
 
 /**
  * The ONE place a screen drives an auth action. Every failure comes back as the same
@@ -56,6 +58,25 @@ export function useAuthActions() {
     const providerSignIn = api.providerSignIn();
 
     return {
+      completeBrowserProviderSignIn: async (
+        signal: AbortSignal,
+      ): Promise<AuthActionResult> => {
+        if (signal.aborted)
+          return {
+            ok: false,
+            error: mapAuthError('AUTH_PROVIDER_SIGN_IN_ABANDONED'),
+          };
+        queryClient.clear();
+        // The popup returning says nothing about identity. Only the verified cookie
+        // session may let AuthBoundary resume the opener's original destination.
+        await session.bootstrap();
+        return session.getSnapshot().status === 'authenticated'
+          ? OK
+          : {
+              ok: false,
+              error: mapAuthError('AUTH_PROVIDER_SIGN_IN_ABANDONED'),
+            };
+      },
       register: async (input: { email: string; displayName: string }) =>
         toActionResult(await api.register(input)),
       confirm: async (input: { token: string; password: string }) =>
@@ -70,7 +91,8 @@ export function useAuthActions() {
       signInWithProvider:
         providerSignIn === null
           ? null
-          : async (startUrl: string) => openSession(await providerSignIn(startUrl)),
+          : async (startUrl: string) =>
+              openSession(await providerSignIn(startUrl)),
       forgotPassword: async (email: string) =>
         toActionResult(await api.forgotPassword(email)),
       resetPassword: async (input: { token: string; newPassword: string }) =>

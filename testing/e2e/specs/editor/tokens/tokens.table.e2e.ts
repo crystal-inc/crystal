@@ -5,7 +5,7 @@ import {
   activateTokenThemes,
   authorToken,
   authorTokenTheme,
-  chooseTableColumns,
+  chooseTableThemeGroup,
   createTokenSet,
   editTableCell,
   prepareTokensLibrary,
@@ -17,7 +17,6 @@ import {
   runTokensCase,
   setTokenSetStatus,
   showTableSet,
-  showTokenSet,
   waitForTableCellTitle,
   withTokensTable,
 } from './_tokensTestKit.ts';
@@ -73,7 +72,7 @@ describe('editor tokens — table', () => {
       });
 
       await withTokensTable(harness, async () => {
-        await chooseTableColumns(harness, 'Columns: Mode');
+        await chooseTableThemeGroup(harness, 'Mode');
         expect(
           (await readTableCell(harness, 'Light value of color.bg')).title,
         ).toMatch(/^#ffffffff\n/i);
@@ -90,16 +89,15 @@ describe('editor tokens — table', () => {
         expect(
           (await readTableCell(harness, 'Light value of color.bg')).title,
         ).toMatch(/^#ffffffff\n/i);
-        await chooseTableColumns(harness, 'Columns: Value');
       });
 
-      await showTokenSet(harness, 'Dark colors');
-      expect(await readTokenChipLines(harness, 'color.bg')).toContain(
-        'Value: #111111',
+      await showTableSet(harness, 'Dark colors');
+      expect((await readTableCell(harness, 'Value of color.bg')).text).toBe(
+        '#111111',
       );
-      await showTokenSet(harness, 'Light colors');
-      expect(await readTokenChipLines(harness, 'color.bg')).not.toContain(
-        'Value: #111111',
+      await showTableSet(harness, 'Light colors');
+      expect((await readTableCell(harness, 'Value of color.bg')).text).toBe(
+        '#ffffffff',
       );
     });
   });

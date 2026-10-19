@@ -1,126 +1,34 @@
-import type {
-  GesturePresence,
-  KeyedPresence,
-  PresenceProvider,
-} from '@repo/renderer';
+import type { PresenceProvider } from '@repo/renderer';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { LocalPresenceProvider } from './localPresence';
+import { getCurrentDoc } from './currentDoc';
+import { getWorkspaceCollaboration } from '../workspace/collaboration/documentPresence';
 
-const LOCAL_USER_ID = 'local';
-
-/** Returns true if `key` matches `pattern` (trailing-`*` prefix wildcard). */
-function matchesPattern(pattern: string, key: string): boolean {
-  if (pattern.endsWith('*')) {
-    return key.startsWith(pattern.slice(0, -1));
-  }
-  return key === pattern;
+const detachedPresence = new LocalPresenceProvider();
+export function getDocumentPresence(doc: WorkspaceDoc, viewId = 'main') {
+  return getWorkspaceCollaboration(doc).getView(viewId);
+}
+export function getCurrentPresence() {
+  const doc = getCurrentDoc();
+  return doc ? getDocumentPresence(doc) : detachedPresence;
 }
 
-interface KeyedSubscriber {
-  pattern: string;
-  cb: (userId: string, key: string, value: unknown) => void;
-}
-
-class LocalPresenceProvider implements PresenceProvider {
-  private localPresence: GesturePresence | null = null;
-  private remotePresences: ReadonlyMap<number, GesturePresence> = new Map();
-  private listeners = new Set<() => void>();
-
-  // Keyed presence: userId → (key → value)
-  private keyedData = new Map<string, Map<string, unknown>>();
-  private keyedSubscribers = new Set<KeyedSubscriber>();
-
-  getLocalPresence(): GesturePresence | null {
-    return this.localPresence;
-  }
-
-  setLocalPresence(next: GesturePresence | null): void {
-    this.localPresence = next;
-    this.notify();
-  }
-
-  getRemotePresences(): ReadonlyMap<number, GesturePresence> {
-    return this.remotePresences;
-  }
-
-  subscribe(cb: () => void): () => void {
-    this.listeners.add(cb);
-    return () => this.listeners.delete(cb);
-  }
-
-  setLocalKey<T>(key: string, value: T | null): void {
-    this.writeAndNotify(key, value);
-  }
-
-  setSharedKey<T>(key: string, value: T | null): void {
-    this.writeAndNotify(key, value);
-  }
-
-  getKeyedPresences(): ReadonlyMap<string, KeyedPresence> {
-    const result = new Map<string, KeyedPresence>();
-    for (const [userId, keys] of this.keyedData) {
-      result.set(userId, Object.fromEntries(keys));
-    }
-    return result;
-  }
-
-  subscribeKeyed(
-    pattern: string,
-    cb: (userId: string, key: string, value: unknown) => void,
-  ): () => void {
-    const sub: KeyedSubscriber = { pattern, cb };
-    this.keyedSubscribers.add(sub);
-    return () => this.keyedSubscribers.delete(sub);
-  }
-
-  clearLocal(): void {
-    const localKeys = [...(this.keyedData.get(LOCAL_USER_ID)?.keys() ?? [])];
-    this.localPresence = null;
-    this.keyedData.delete(LOCAL_USER_ID);
-    this.notify();
-    for (const key of localKeys) {
-      this.notifyKeyedSubscribers(LOCAL_USER_ID, key, null);
-    }
-  }
-
-  private notifyKeyedSubscribers(
-    userId: string,
-    key: string,
-    value: unknown,
-  ): void {
-    for (const sub of this.keyedSubscribers) {
-      if (matchesPattern(sub.pattern, key)) {
-        sub.cb(userId, key, value);
-      }
-    }
-  }
-
-  private writeAndNotify<T>(key: string, value: T | null): void {
-    this.writeKey(LOCAL_USER_ID, key, value);
-    this.notifyKeyedSubscribers(LOCAL_USER_ID, key, value);
-  }
-
-  private writeKey(userId: string, key: string, value: unknown): void {
-    if (value === null) {
-      this.keyedData.get(userId)?.delete(key);
-    } else {
-      let userMap = this.keyedData.get(userId);
-      if (!userMap) {
-        userMap = new Map();
-        this.keyedData.set(userId, userMap);
-      }
-      userMap.set(key, value);
-    }
-  }
-
-  private notify(): void {
-    for (const cb of [...this.listeners]) cb();
-  }
-}
-
-const localPresenceProvider = new LocalPresenceProvider();
-
-export const presenceProvider: PresenceProvider = localPresenceProvider;
-
-/** Clear product-owned transient presence without replacing the provider. */
+/** Non-React operations resolve the current owner at invocation; engines and hooks capture their view. */
+export const presenceProvider: PresenceProvider = {
+  getLocalPresence: () => getCurrentPresence().getLocalPresence(),
+  setLocalPresence: (state) => getCurrentPresence().setLocalPresence(state),
+  getRemotePresences: () => getCurrentPresence().getRemotePresences(),
+  subscribe: (listener) => getCurrentPresence().subscribe(listener),
+  setLocalKey: (key, value) => getCurrentPresence().setLocalKey(key, value),
+  setSharedKey: (key, value) => getCurrentPresence().setSharedKey(key, value),
+  getKeyedPresences: () => getCurrentPresence().getKeyedPresences(),
+  subscribeKeyed: (pattern, listener) =>
+    getCurrentPresence().subscribeKeyed(pattern, listener),
+};
 export function clearLocalPresence(): void {
-  localPresenceProvider.clearLocal();
+  getCurrentPresence().clearLocal();
+}
+
+export function createLocalPresenceProvider(): PresenceProvider {
+  return new LocalPresenceProvider();
 }

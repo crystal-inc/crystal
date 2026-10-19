@@ -358,6 +358,39 @@ describe('current Flex contract', () => {
     });
   });
 
+  it('uses the single-child defaults regardless of its aspect ratio', () => {
+    expect(
+      inferCurrentLayoutFromBounds([{ x: 0, y: 0, width: 10, height: 300 }]),
+    ).toMatchObject({
+      direction: 'horizontal',
+      distribution: { mode: 'packed', gap: 10 },
+    });
+  });
+
+  it('recognizes a column of wide children and a row of tall children from their placement', () => {
+    expect(
+      inferCurrentLayoutFromBounds([
+        { x: 0, y: 0, width: 500, height: 20 },
+        { x: 0, y: 40, width: 500, height: 20 },
+      ]).direction,
+    ).toBe('vertical');
+    expect(
+      inferCurrentLayoutFromBounds([
+        { x: 0, y: 0, width: 20, height: 500 },
+        { x: 40, y: 0, width: 20, height: 500 },
+      ]).direction,
+    ).toBe('horizontal');
+  });
+
+  it('retains a measured fractional gap without rounding away authored precision', () => {
+    expect(
+      inferCurrentLayoutFromBounds([
+        { x: 17.25, y: 20, width: 100, height: 20 },
+        { x: 7.25, y: 47.375, width: 120, height: 30 },
+      ]).distribution.gap,
+    ).toBe(7.375);
+  });
+
   it('infers symmetric physical padding from existing outer geometry', () => {
     expect(
       inferCurrentLayoutFromBounds(

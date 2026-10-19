@@ -23,6 +23,56 @@ import {
   waitUntilValue,
 } from '../core/wait.ts';
 
+interface AdvancedTextOptionsHarness {
+  readonly target: Readonly<E2ETarget>;
+  readonly automationProfile: Readonly<AutomationProfile>;
+  readonly editor: {
+    property(name: string): Promise<{
+      click(): Promise<void>;
+      waitForValue(expected: string): Promise<void>;
+    }>;
+  };
+}
+
+/** Reveal the current text section, including when a previous selection left it open. */
+export async function showAdvancedTextOptions(
+  harness: AdvancedTextOptionsHarness,
+): Promise<void> {
+  const showName = 'Show advanced text options';
+  const hideName = 'Hide advanced text options';
+  const closed = await waitUntilValue(
+    async () => {
+      try {
+        const show = await findAllByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          showName,
+        );
+        const hide = await findAllByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          hideName,
+        );
+        if (show.length + hide.length > 1)
+          throw new Error('Expected one advanced text options disclosure');
+        if (show.length + hide.length === 0)
+          return retryableObservation(
+            new Error('Advanced text options disclosure is not materialized'),
+          );
+        return observedValue(show.length === 1);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error))
+          return retryableObservation(error);
+        throw error;
+      }
+    },
+    () => true,
+    { description: 'advanced text options disclosure' },
+  );
+  if (closed) await (await harness.editor.property(showName)).click();
+  await (await harness.editor.property(hideName)).waitForValue('true');
+}
+
 export interface TextEditorHarness {
   waitForActive(): Promise<void>;
   waitForInactive(): Promise<void>;
@@ -216,7 +266,21 @@ export function createTextEditor(
     selector: '.crystal-caret' | '.crystal-text-selection',
   ): Promise<boolean> {
     if (accessibilityAdapterKey(target, automationProfile) === 'web-aria') {
-      return browser.$(selector).isDisplayed();
+      // Layout snapshots replace these DOM children between frames. Resolve and
+      // inspect the current decoration in one page task; a retained WebDriver
+      // element may already be detached when its visibility command runs.
+      return browser.execute(
+        (currentSelector: string) =>
+          Array.from(document.querySelectorAll(currentSelector)).some(
+            (element) =>
+              element.checkVisibility({
+                contentVisibilityAuto: true,
+                opacityProperty: true,
+                visibilityProperty: true,
+              }),
+          ),
+        selector,
+      );
     }
 
     // XCTest cannot address the DOM-only canvas decoration. On native runs,

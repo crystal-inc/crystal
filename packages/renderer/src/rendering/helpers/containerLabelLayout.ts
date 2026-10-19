@@ -163,7 +163,7 @@ export interface LayoutContainerLabelsInputs {
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
   viewport: ViewportState;
-  selectedIds: Set<string>;
+  selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
   colors: ContainerLabelColors;
   /** Measure the rendered extent of `text` at `fontSize` (CSS px). */

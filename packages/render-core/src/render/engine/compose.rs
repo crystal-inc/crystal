@@ -21,7 +21,10 @@ use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
 use crate::tiles::grid::{Tile, TileGrid, TILE_SIZE};
 use crate::tiles::pending::TileBatch;
 use crate::tiles::pool::TexturePool;
-use skia_safe::{gpu, sampling_options::FilterMode, Color, Paint, SamplingOptions, Surface};
+use skia_safe::{
+    gpu, sampling_options::FilterMode, Color, Paint, PictureRecorder, Rect, SamplingOptions,
+    Surface,
+};
 
 const METATILE_UNITS_PER_SLICE: usize = 1_024;
 const METATILE_SAVE_LAYERS_PER_SLICE: u32 = 8;
@@ -100,6 +103,29 @@ struct DirectPaintPlanKey {
 pub(super) struct DirectPaintPlan {
     key: DirectPaintPlanKey,
     paint: crate::render::paint::ViewportPaintPlan,
+}
+
+fn record_scene(
+    state: &mut RenderState,
+    instance_images: &ResolvedSnapshots,
+    instance_hashes: &InstancePropsHashes,
+    fast_mode: bool,
+) {
+    let vp = state.viewport;
+    let mut recorder = PictureRecorder::new();
+    let canvas = recorder.begin_recording(Rect::from_wh(vp.surface_w, vp.surface_h), false);
+    let sampled_bytes = paint_direct_scene(
+        state,
+        instance_images,
+        instance_hashes,
+        fast_mode,
+        Some(canvas),
+    );
+    let picture = recorder
+        .finish_recording_as_picture(None)
+        .expect("scene recording must finish");
+    state.screen.canvas().draw_picture(&picture, None, None);
+    state.scene_presentation.capture(picture, sampled_bytes);
 }
 
 /// Account for one scheduled tile and ensure it owns a render target. The
@@ -748,6 +774,7 @@ pub(super) fn time_compose_passes(
     instance_images: &ResolvedSnapshots,
     instance_hashes: &InstancePropsHashes,
     fast_mode: bool,
+    canonical_tiles_ready: bool,
 ) {
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
@@ -755,7 +782,40 @@ pub(super) fn time_compose_passes(
     );
 
     let t = crate::metrics::now();
-    blit_visible(state, instance_images, instance_hashes, fast_mode);
+    let vp = state.viewport;
+    let background = state
+        .background
+        .get()
+        .expect("render host must supply background before composition");
+    paint_background(state.screen.canvas(), background, &vp);
+    if !state.chrome.scene_reveals.is_empty() {
+        // Canonical tile caches keep the final scene. Wipes exist only on screen.
+        state.scene_presentation.clear();
+        let _ = paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None);
+    } else if state.scene_presentation.is_pending()
+        && state.modifiers.is_empty()
+        && !canonical_tiles_ready
+    {
+        if !state.scene_presentation.has_picture() {
+            // The final canonical scene is painted atomically once. The same
+            // ordered painter handles partial selections and an unrendered final
+            // pointer update; subsequent partial frames replay its bounded result.
+            if state.scene_presentation.needs_capture() {
+                record_scene(state, instance_images, instance_hashes, fast_mode);
+            } else {
+                // Over the command byte cap, draw through the same ordered
+                // painter without repeatedly allocating a rejected picture.
+                let _ =
+                    paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None);
+            }
+            state.direct_paint_plan = None;
+        } else {
+            state.scene_presentation.replay(state.screen.canvas());
+        }
+    } else {
+        state.scene_presentation.clear();
+        blit_visible(state, instance_images, instance_hashes, fast_mode);
+    }
     crate::metrics::with_metrics(|m| m.blit_visible_us = crate::metrics::elapsed_us(t));
 
     // DEV-TOOLS: tile boundaries on top of the composited tiles (before chrome, so
@@ -818,6 +878,256 @@ fn blit_chrome(state: &mut RenderState) {
     );
 }
 
+/// Allocation refusal falls back to the canonical tile painter on bounded CPU
+/// scratch. Copy only each output cell: retaining a crop of the bleed image
+/// would pin the entire padded allocation per cell. No GPU overscan is required.
+fn paint_release_raster_tiles(
+    state: &mut RenderState,
+    _instance_images: &ResolvedSnapshots,
+    _instance_hashes: &InstancePropsHashes,
+    fast_mode: bool,
+    output: Option<&skia_safe::Canvas>,
+) -> Option<usize> {
+    let vp = state.viewport;
+    let factor = vp.factor();
+    let world = crate::tiles::grid::Bounds {
+        x: -vp.tx,
+        y: -vp.ty,
+        w: vp.surface_w / factor,
+        h: vp.surface_h / factor,
+    };
+    let range = crate::tiles::grid::world_to_tiles(&world, vp.scale, vp.dpr);
+    let canvas = output.unwrap_or_else(|| state.screen.canvas());
+    let images = super::providers::ExportAssets(&state.assets);
+    let instances = crate::render::instances::EmptyInstanceProvider;
+    let text = TextLayouts(&state.text_layout, &state.text_override_layout);
+    let size = TILE_SIZE as i32;
+    let info = skia_safe::ImageInfo::new(
+        (size, size),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Premul,
+        None,
+    );
+    let mut sampled_bytes: usize = 0;
+    for tile in range.tiles() {
+        let region = query_paint_region(
+            &state.grid,
+            &state.pool,
+            crate::tiles::grid::tile_baked_world_rect(tile, factor),
+            factor,
+            &state.modifiers,
+        );
+        let margin = region.bucket;
+        let mut scratch =
+            skia_safe::surfaces::raster_n32_premul((size + 2 * margin, size + 2 * margin))?;
+        prepare_region_with_bleed(&mut scratch, margin, true);
+        let relevant = region
+            .relevant
+            .unwrap_or_else(|| relevant_ids_for_tile(&region.candidates, &state.pool));
+        crate::render::paint::paint_tile(
+            scratch.canvas(),
+            tile,
+            margin,
+            &state.pool,
+            &state.modifiers,
+            &vp,
+            &images,
+            &instances,
+            &text,
+            state.lod_flags,
+            fast_mode,
+            Some(&relevant),
+        );
+        let mut pixels = vec![0; size as usize * size as usize * 4];
+        if !scratch.read_pixels(&info, &mut pixels, size as usize * 4, (margin, margin)) {
+            return None;
+        }
+        let image = skia_safe::images::raster_from_data(
+            &info,
+            skia_safe::Data::new_copy(&pixels),
+            size as usize * 4,
+        )?;
+        canvas.draw_image_rect_with_sampling_options(
+            &image,
+            None,
+            tile_device_rect(tile, factor, &vp),
+            SamplingOptions::from(FilterMode::Linear),
+            &Paint::default(),
+        );
+        sampled_bytes = sampled_bytes.saturating_add(pixels.len());
+    }
+    Some(sampled_bytes)
+}
+
+/// Shared ordered painter for live partial selections and final presentation.
+/// Returns the GPU image bytes retained by an alternate output recording.
+fn paint_direct_scene(
+    state: &mut RenderState,
+    instance_images: &ResolvedSnapshots,
+    instance_hashes: &InstancePropsHashes,
+    fast_mode: bool,
+    output: Option<&skia_safe::Canvas>,
+) -> Option<usize> {
+    let vp = state.viewport;
+    let factor = vp.factor();
+    if factor <= 0.0 {
+        return None;
+    }
+    let key = DirectPaintPlanKey {
+        scene: state.pool.scene_revision(),
+        grid: state.grid.membership_revision(),
+        selection: state.modifiers.translation_group_membership_revision(),
+        viewport: [
+            vp.tx.to_bits(),
+            vp.ty.to_bits(),
+            vp.scale.to_bits(),
+            vp.dpr.to_bits(),
+            vp.surface_w.to_bits(),
+            vp.surface_h.to_bits(),
+        ],
+    };
+    if state
+        .direct_paint_plan
+        .as_ref()
+        .is_none_or(|plan| plan.key != key)
+    {
+        let candidates_start = crate::metrics::now();
+        let world = crate::tiles::grid::Bounds {
+            x: -vp.tx,
+            y: -vp.ty,
+            w: vp.surface_w / factor,
+            h: vp.surface_h / factor,
+        };
+        let region = query_paint_region(&state.grid, &state.pool, world, factor, &state.modifiers);
+        let sampling_outset = region.bucket as f32 / factor;
+        let mut candidates = region.candidates;
+        // The spatial index is committed-space. Explicitly admit every selected
+        // subtree so a root dragged from outside the old viewport can enter the
+        // screen without waiting for a grid rewrite. Selection membership is
+        // stable for the gesture; only the two translation scalars change.
+        super::admit_active_translation_subtrees(&state.pool, &state.modifiers, &mut candidates);
+        let relevant = relevant_ids_for_tile(&candidates, &state.pool);
+        crate::metrics::with_metrics(|m| {
+            m.direct_candidates_us = crate::metrics::elapsed_us(candidates_start)
+        });
+        let tree_start = crate::metrics::now();
+        let mut paint = crate::render::paint::ViewportPaintPlan::new(&relevant, &state.pool);
+        paint.sampling_outset = sampling_outset;
+        crate::metrics::with_metrics(|m| m.direct_tree_us = crate::metrics::elapsed_us(tree_start));
+        state.direct_paint_plan = Some(DirectPaintPlan { key, paint });
+        crate::metrics::with_metrics(|m| m.direct_plan_builds = 1);
+    }
+    let isolate_scene = state.scene_presentation.is_pending() && state.modifiers.is_empty();
+    let margin = if isolate_scene {
+        state
+            .direct_paint_plan
+            .as_ref()
+            .unwrap()
+            .paint
+            .sampling_outset
+            * factor
+    } else {
+        0.
+    };
+    let mut scratch = if margin > 0. {
+        let width = (vp.surface_w + 2. * margin).ceil() as i32;
+        let height = (vp.surface_h + 2. * margin).ceil() as i32;
+        let bytes = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
+        let admitted = state.budget.admits_gpu_allocation(
+            state.ctx.resource_cache_usage().resource_bytes,
+            state.ctx.resource_cache_purgeable_bytes(),
+            bytes,
+        );
+        #[cfg(test)]
+        let admitted = admitted && !state.scene_presentation.reject_gpu_scratch;
+        let scratch = admitted
+            .then(|| super::alloc_render_target(&mut state.ctx, width, height))
+            .flatten();
+        if scratch.is_none() {
+            return paint_release_raster_tiles(
+                state,
+                instance_images,
+                instance_hashes,
+                fast_mode,
+                output,
+            );
+        }
+        scratch
+    } else {
+        None
+    };
+    let lod = state.lod_flags;
+    let RenderState {
+        screen,
+        pool,
+        modifiers,
+        assets,
+        text_layout,
+        text_override_layout,
+        direct_paint_plan,
+        chrome,
+        ..
+    } = &mut *state;
+    let target = output.unwrap_or_else(|| screen.canvas());
+    let has_scratch = scratch.is_some();
+    let canvas = if let Some(surface) = &mut scratch {
+        surface.canvas().clear(Color::TRANSPARENT);
+        surface.canvas().translate((margin, margin));
+        surface.canvas()
+    } else {
+        target
+    };
+    let images = DecodedAssets(assets);
+    let instances = RenderedInstances(instance_images, instance_hashes.as_ref());
+    let text = TextLayouts(text_layout, text_override_layout);
+    let plan = &direct_paint_plan
+        .as_ref()
+        .expect("direct paint plan must exist")
+        .paint;
+    // Canonical tiles render onto transparency, then compose over the page.
+    // Preserve that isolation in both the recorded handoff and cap fallback;
+    // root blend/backdrop operations must not read the page background.
+    if isolate_scene && !has_scratch {
+        canvas.save_layer(&skia_safe::canvas::SaveLayerRec::default());
+    }
+    if !chrome.scene_reveals.is_empty() {
+        crate::render::paint::paint_viewport_revealed(
+            canvas,
+            pool,
+            modifiers,
+            &vp,
+            &images,
+            &instances,
+            &text,
+            lod,
+            fast_mode,
+            plan,
+            &chrome.scene_reveals,
+        );
+    } else if isolate_scene {
+        crate::render::paint::paint_viewport::<true>(
+            canvas, pool, modifiers, &vp, &images, &instances, &text, lod, fast_mode, plan,
+        );
+    } else {
+        crate::render::paint::paint_viewport::<false>(
+            canvas, pool, modifiers, &vp, &images, &instances, &text, lod, fast_mode, plan,
+        );
+    }
+    if isolate_scene && !has_scratch {
+        canvas.restore();
+    }
+    let mut sampled_bytes = 0;
+    if let Some(surface) = &mut scratch {
+        sampled_bytes = (surface.width() as usize)
+            .saturating_mul(surface.height() as usize)
+            .saturating_mul(4);
+        let image = surface.image_snapshot();
+        target.draw_image(&image, (-margin, -margin), None);
+    }
+    Some(sampled_bytes)
+}
 /// STALE-SCALE BLIT (Chrome-cc model). Compose every CACHED tile onto the screen
 /// by mapping its baked WORLD region to the CURRENT device rect — so a texture
 /// baked at one scale is drawn STRETCHED to the current continuous scale
@@ -867,86 +1177,7 @@ fn blit_visible(
     let vp = state.viewport;
     let current_factor = vp.factor();
     if state.direct_modifier_paint {
-        let factor = vp.factor();
-        if factor <= 0.0 {
-            return;
-        }
-        let key = DirectPaintPlanKey {
-            scene: state.pool.scene_revision(),
-            grid: state.grid.membership_revision(),
-            selection: state.modifiers.translation_group_membership_revision(),
-            viewport: [
-                vp.tx.to_bits(),
-                vp.ty.to_bits(),
-                vp.scale.to_bits(),
-                vp.dpr.to_bits(),
-                vp.surface_w.to_bits(),
-                vp.surface_h.to_bits(),
-            ],
-        };
-        if state
-            .direct_paint_plan
-            .as_ref()
-            .is_none_or(|plan| plan.key != key)
-        {
-            let candidates_start = crate::metrics::now();
-            let world = crate::tiles::grid::Bounds {
-                x: -vp.tx,
-                y: -vp.ty,
-                w: vp.surface_w / factor,
-                h: vp.surface_h / factor,
-            };
-            let mut candidates =
-                query_paint_region(&state.grid, &state.pool, world, factor, &state.modifiers)
-                    .candidates;
-            // The spatial index is committed-space. Explicitly admit every selected
-            // subtree so a root dragged from outside the old viewport can enter the
-            // screen without waiting for a grid rewrite. Selection membership is
-            // stable for the gesture; only the two translation scalars change.
-            super::admit_active_translation_subtrees(
-                &state.pool,
-                &state.modifiers,
-                &mut candidates,
-            );
-            let relevant = relevant_ids_for_tile(&candidates, &state.pool);
-            crate::metrics::with_metrics(|m| {
-                m.direct_candidates_us = crate::metrics::elapsed_us(candidates_start)
-            });
-            let tree_start = crate::metrics::now();
-            let paint = crate::render::paint::ViewportPaintPlan::new(&relevant, &state.pool);
-            crate::metrics::with_metrics(|m| {
-                m.direct_tree_us = crate::metrics::elapsed_us(tree_start)
-            });
-            state.direct_paint_plan = Some(DirectPaintPlan { key, paint });
-            crate::metrics::with_metrics(|m| m.direct_plan_builds = 1);
-        }
-        let lod = state.lod_flags;
-        let RenderState {
-            screen,
-            background,
-            pool,
-            modifiers,
-            assets,
-            text_layout,
-            text_override_layout,
-            direct_paint_plan,
-            ..
-        } = &mut *state;
-        let canvas = screen.canvas();
-        let background = background
-            .get()
-            .expect("render host must supply background before composition");
-        paint_background(canvas, background, &vp);
-        let images = DecodedAssets(assets);
-        let instances = RenderedInstances(instance_images, instance_hashes.as_ref());
-        let text = TextLayouts(text_layout, text_override_layout);
-        let plan = &direct_paint_plan
-            .as_ref()
-            .expect("direct paint plan must exist")
-            .paint;
-        crate::render::paint::paint_viewport(
-            canvas, pool, modifiers, &vp, &images, &instances, &text, lod, fast_mode, plan,
-        );
+        let _ = paint_direct_scene(state, instance_images, instance_hashes, fast_mode, None);
         return;
     }
     // GHOST DETECTION: count tiles composed + those drawn with a stale bake factor
@@ -990,25 +1221,11 @@ fn blit_visible(
     let RenderState {
         screen,
         textures,
-        background,
         retained_prev,
         bake_factors,
         ..
     } = &mut *state;
     let canvas = screen.canvas();
-
-    // CANVAS-BACKGROUND PASS (9b.5). Paint the page baseline each frame BEFORE
-    // compositing the content tiles: the document's background color (honored, not
-    // the old hardcoded grey) and the dot grid — in screen space, BEHIND the
-    // content (the fine pixel grid is a separate OVER-content overlay pass). This
-    // both establishes the correct page color AND serves as the required clear (a
-    // stale-scale projection no longer
-    // guarantees the cached tiles tile the screen edge-to-edge — a stretched set
-    // can under-cover when zooming out — so the edge-to-edge fill is mandatory).
-    let background = background
-        .get()
-        .expect("render host must supply background before composition");
-    paint_background(canvas, background, &vp);
 
     // RETAIN UNDER-LAYER (coverage-aware retain). Draw the PREVIOUS generation's tile
     // snapshots (taken at the settle bump) UNDER the fresh tiles, stretched to the
@@ -1493,4 +1710,11 @@ fn paint_filtered_batch(
     }
     publish_metatile(ctx, textures, &mut scratch, batch, bucket);
     TileBatchPaint::Complete
+}
+
+#[cfg(test)]
+impl DirectPaintPlan {
+    pub(super) fn retained_bytes_for_test(&self) -> usize {
+        self.paint.retained_bytes_for_test()
+    }
 }

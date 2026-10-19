@@ -123,6 +123,7 @@ impl RenderState {
             || self.fonts.emoji_alias() == Some(registration.alias());
         let registered = self.fonts.register(registration);
         if registered {
+            self.invalidate_paint_commands();
             // Effective text can own normalized font/style inputs absent from the
             // base node. Font registration invalidates that cache explicitly;
             // unrelated scene edits no longer serve as an implicit eviction.

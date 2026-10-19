@@ -2,36 +2,90 @@ import type { CrystalAttrValue, CrystalTextDoc } from '../model/types';
 import { readTag } from './tokenizer';
 import { escapeText, printAttrValue, unescapeText } from './values';
 
-type Mark = { type: string; attrs: { value: unknown; tokenRef: string | null } };
+type Mark = {
+  type: string;
+  attrs: { value: unknown; tokenRef: string | null };
+};
 type Run = { type: 'text'; text: string; marks?: Mark[] };
-type Paragraph = { type: 'paragraph'; attrs: { textAlign: string; paragraphSpacing: number; paragraphIndent: number }; content?: Run[] };
-type ListItem = { type: 'list_item'; attrs: { listStyle: string | null; listSpacing: number }; content: Block[] };
-type BulletList = { type: 'bullet_list'; attrs: { bulletStyle: string }; content: ListItem[] };
-type OrderedList = { type: 'ordered_list'; attrs: { order: number }; content: ListItem[] };
+type Paragraph = {
+  type: 'paragraph';
+  attrs: {
+    textAlign: string;
+    paragraphSpacing: number;
+    paragraphIndent: number;
+    textWrapStrategy?: 'balance' | 'pretty';
+  };
+  content?: Run[];
+};
+type ListItem = {
+  type: 'list_item';
+  attrs: { listStyle: string | null; listSpacing: number };
+  content: Block[];
+};
+type BulletList = {
+  type: 'bullet_list';
+  attrs: { bulletStyle: string };
+  content: ListItem[];
+};
+type OrderedList = {
+  type: 'ordered_list';
+  attrs: { order: number };
+  content: ListItem[];
+};
 type Block = Paragraph | BulletList | OrderedList;
 type Doc = { type: 'doc'; content: Block[] };
 
 const MARK_ORDER = [
-  'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'color', 'lineHeight', 'letterSpacing',
-  'textDecoration', 'textCase', 'textDecorationStyle', 'textDecorationOffset', 'textDecorationThickness',
-  'textDecorationColor', 'textDecorationSkipInk', 'hyperlink',
+  'fontSize',
+  'fontFamily',
+  'fontWeight',
+  'fontStyle',
+  'color',
+  'lineHeight',
+  'letterSpacing',
+  'textDecoration',
+  'textCase',
+  'textDecorationStyle',
+  'textDecorationOffset',
+  'textDecorationThickness',
+  'textDecorationColor',
+  'textDecorationSkipInk',
+  'hyperlink',
 ] as const;
 
 /** span attribute ⇄ mark type; `<attr>Ref` carries `tokenRef`. */
-const SPAN_ATTRS: readonly (readonly [string, (typeof MARK_ORDER)[number]])[] = [
-  ['size', 'fontSize'], ['family', 'fontFamily'], ['weight', 'fontWeight'], ['style', 'fontStyle'], ['color', 'color'],
-  ['lineHeight', 'lineHeight'], ['letterSpacing', 'letterSpacing'], ['decoration', 'textDecoration'], ['case', 'textCase'],
-  ['decorationStyle', 'textDecorationStyle'], ['decorationOffset', 'textDecorationOffset'],
-  ['decorationThickness', 'textDecorationThickness'], ['decorationColor', 'textDecorationColor'],
-  ['skipInk', 'textDecorationSkipInk'], ['link', 'hyperlink'],
-];
+const SPAN_ATTRS: readonly (readonly [string, (typeof MARK_ORDER)[number]])[] =
+  [
+    ['size', 'fontSize'],
+    ['family', 'fontFamily'],
+    ['weight', 'fontWeight'],
+    ['style', 'fontStyle'],
+    ['color', 'color'],
+    ['lineHeight', 'lineHeight'],
+    ['letterSpacing', 'letterSpacing'],
+    ['decoration', 'textDecoration'],
+    ['case', 'textCase'],
+    ['decorationStyle', 'textDecorationStyle'],
+    ['decorationOffset', 'textDecorationOffset'],
+    ['decorationThickness', 'textDecorationThickness'],
+    ['decorationColor', 'textDecorationColor'],
+    ['skipInk', 'textDecorationSkipInk'],
+    ['link', 'hyperlink'],
+  ];
 const MARK_TO_SPAN = new Map(SPAN_ATTRS.map(([attr, mark]) => [mark, attr]));
 const SPAN_TO_MARK = new Map(SPAN_ATTRS);
 
-const PARAGRAPH_DEFAULTS = { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 };
+const PARAGRAPH_DEFAULTS = {
+  textAlign: 'left',
+  paragraphSpacing: 0,
+  paragraphIndent: 0,
+};
 
 export function emptyTextDoc(): CrystalTextDoc {
-  return { type: 'doc', content: [{ type: 'paragraph', attrs: { ...PARAGRAPH_DEFAULTS } }] } as CrystalTextDoc;
+  return {
+    type: 'doc',
+    content: [{ type: 'paragraph', attrs: { ...PARAGRAPH_DEFAULTS } }],
+  } as CrystalTextDoc;
 }
 
 // ── canonical form ──────────────────────────────────────────────
@@ -44,32 +98,64 @@ function canonicalMarks(marks: unknown): Mark[] | undefined {
   if (!Array.isArray(marks) || marks.length === 0) return undefined;
   const out = (marks as { type: string; attrs?: Record<string, unknown> }[])
     .filter((m) => (MARK_ORDER as readonly string[]).includes(m.type))
-    .map((m) => ({ type: m.type, attrs: { value: m.attrs?.value ?? null, tokenRef: (m.attrs?.tokenRef as string | null | undefined) ?? null } }))
-    .sort((a, b) => MARK_ORDER.indexOf(a.type as never) - MARK_ORDER.indexOf(b.type as never));
+    .map((m) => ({
+      type: m.type,
+      attrs: {
+        value: m.attrs?.value ?? null,
+        tokenRef: (m.attrs?.tokenRef as string | null | undefined) ?? null,
+      },
+    }))
+    .sort(
+      (a, b) =>
+        MARK_ORDER.indexOf(a.type as never) -
+        MARK_ORDER.indexOf(b.type as never),
+    );
   return out.length ? out : undefined;
 }
 
 function canonicalRuns(content: unknown): Run[] | undefined {
   if (!Array.isArray(content)) return undefined;
   const runs: Run[] = [];
-  for (const raw of content as { type: string; text?: string; marks?: unknown }[]) {
-    if (raw.type !== 'text' || typeof raw.text !== 'string' || raw.text === '') continue;
+  for (const raw of content as {
+    type: string;
+    text?: string;
+    marks?: unknown;
+  }[]) {
+    if (raw.type !== 'text' || typeof raw.text !== 'string' || raw.text === '')
+      continue;
     const marks = canonicalMarks(raw.marks);
     const last = runs[runs.length - 1];
     if (last && marksEqual(last.marks, marks)) last.text += raw.text;
-    else runs.push(marks ? { type: 'text', text: raw.text, marks } : { type: 'text', text: raw.text });
+    else
+      runs.push(
+        marks
+          ? { type: 'text', text: raw.text, marks }
+          : { type: 'text', text: raw.text },
+      );
   }
   return runs.length ? runs : undefined;
 }
 
-function canonicalParagraph(raw: { attrs?: Record<string, unknown>; content?: unknown }): Paragraph {
+function canonicalParagraph(raw: {
+  attrs?: Record<string, unknown>;
+  content?: unknown;
+}): Paragraph {
   const attrs = raw.attrs ?? {};
   const paragraph: Paragraph = {
     type: 'paragraph',
     attrs: {
-      textAlign: typeof attrs.textAlign === 'string' ? attrs.textAlign : PARAGRAPH_DEFAULTS.textAlign,
-      paragraphSpacing: typeof attrs.paragraphSpacing === 'number' ? attrs.paragraphSpacing : 0,
-      paragraphIndent: typeof attrs.paragraphIndent === 'number' ? attrs.paragraphIndent : 0,
+      textAlign:
+        typeof attrs.textAlign === 'string'
+          ? attrs.textAlign
+          : PARAGRAPH_DEFAULTS.textAlign,
+      paragraphSpacing:
+        typeof attrs.paragraphSpacing === 'number' ? attrs.paragraphSpacing : 0,
+      paragraphIndent:
+        typeof attrs.paragraphIndent === 'number' ? attrs.paragraphIndent : 0,
+      ...(attrs.textWrapStrategy === 'balance' ||
+      attrs.textWrapStrategy === 'pretty'
+        ? { textWrapStrategy: attrs.textWrapStrategy }
+        : {}),
     },
   };
   const content = canonicalRuns(raw.content);
@@ -77,24 +163,61 @@ function canonicalParagraph(raw: { attrs?: Record<string, unknown>; content?: un
   return paragraph;
 }
 
-function canonicalBlock(raw: { type: string; attrs?: Record<string, unknown>; content?: unknown }): Block | null {
+function canonicalBlock(raw: {
+  type: string;
+  attrs?: Record<string, unknown>;
+  content?: unknown;
+}): Block | null {
   if (raw.type === 'paragraph') return canonicalParagraph(raw);
   if (raw.type === 'bullet_list' || raw.type === 'ordered_list') {
     const items: ListItem[] = [];
-    for (const item of (Array.isArray(raw.content) ? raw.content : []) as { type: string; attrs?: Record<string, unknown>; content?: unknown }[]) {
+    for (const item of (Array.isArray(raw.content) ? raw.content : []) as {
+      type: string;
+      attrs?: Record<string, unknown>;
+      content?: unknown;
+    }[]) {
       if (item.type !== 'list_item') continue;
-      const blocks = ((Array.isArray(item.content) ? item.content : []) as { type: string }[]).map(canonicalBlock).filter((b): b is Block => b !== null);
-      if (blocks.length === 0 || blocks[0]!.type !== 'paragraph') blocks.unshift({ type: 'paragraph', attrs: { ...PARAGRAPH_DEFAULTS } });
+      const blocks = (
+        (Array.isArray(item.content) ? item.content : []) as { type: string }[]
+      )
+        .map(canonicalBlock)
+        .filter((b): b is Block => b !== null);
+      if (blocks.length === 0 || blocks[0]!.type !== 'paragraph')
+        blocks.unshift({ type: 'paragraph', attrs: { ...PARAGRAPH_DEFAULTS } });
       items.push({
         type: 'list_item',
-        attrs: { listStyle: typeof item.attrs?.listStyle === 'string' ? item.attrs.listStyle : null, listSpacing: typeof item.attrs?.listSpacing === 'number' ? item.attrs.listSpacing : 0 },
+        attrs: {
+          listStyle:
+            typeof item.attrs?.listStyle === 'string'
+              ? item.attrs.listStyle
+              : null,
+          listSpacing:
+            typeof item.attrs?.listSpacing === 'number'
+              ? item.attrs.listSpacing
+              : 0,
+        },
         content: blocks,
       });
     }
     if (items.length === 0) return null;
     return raw.type === 'bullet_list'
-      ? { type: 'bullet_list', attrs: { bulletStyle: typeof raw.attrs?.bulletStyle === 'string' ? raw.attrs.bulletStyle : 'dot' }, content: items }
-      : { type: 'ordered_list', attrs: { order: typeof raw.attrs?.order === 'number' ? raw.attrs.order : 1 }, content: items };
+      ? {
+          type: 'bullet_list',
+          attrs: {
+            bulletStyle:
+              typeof raw.attrs?.bulletStyle === 'string'
+                ? raw.attrs.bulletStyle
+                : 'dot',
+          },
+          content: items,
+        }
+      : {
+          type: 'ordered_list',
+          attrs: {
+            order: typeof raw.attrs?.order === 'number' ? raw.attrs.order : 1,
+          },
+          content: items,
+        };
   }
   return null;
 }
@@ -102,7 +225,11 @@ function canonicalBlock(raw: { type: string; attrs?: Record<string, unknown>; co
 /** Fills defaults, sorts marks, merges adjacent identical runs, drops empty `content`. Total: any input yields a doc. */
 export function canonicalizeTextDoc(doc: unknown): CrystalTextDoc {
   const raw = (doc ?? {}) as { content?: unknown };
-  const blocks = ((Array.isArray(raw.content) ? raw.content : []) as { type: string }[]).map(canonicalBlock).filter((b): b is Block => b !== null);
+  const blocks = (
+    (Array.isArray(raw.content) ? raw.content : []) as { type: string }[]
+  )
+    .map(canonicalBlock)
+    .filter((b): b is Block => b !== null);
   if (blocks.length === 0) return emptyTextDoc();
   return { type: 'doc', content: blocks } as CrystalTextDoc;
 }
@@ -115,15 +242,39 @@ function printRun(run: Run): string {
   const wrappers: string[] = [];
   for (const mark of run.marks ?? []) {
     const plain = mark.attrs.tokenRef === null;
-    if (plain && mark.type === 'fontWeight' && mark.attrs.value === 700) wrappers.push('b');
-    else if (plain && mark.type === 'fontStyle' && mark.attrs.value === 'italic') wrappers.push('i');
-    else if (plain && mark.type === 'textDecoration' && mark.attrs.value === 'underline') wrappers.push('u');
-    else if (plain && mark.type === 'textDecoration' && mark.attrs.value === 'strike') wrappers.push('s');
-    else if (plain && mark.type === 'textDecoration' && mark.attrs.value === 'underline-strike') wrappers.push('u', 's');
+    if (plain && mark.type === 'fontWeight' && mark.attrs.value === 700)
+      wrappers.push('b');
+    else if (
+      plain &&
+      mark.type === 'fontStyle' &&
+      mark.attrs.value === 'italic'
+    )
+      wrappers.push('i');
+    else if (
+      plain &&
+      mark.type === 'textDecoration' &&
+      mark.attrs.value === 'underline'
+    )
+      wrappers.push('u');
+    else if (
+      plain &&
+      mark.type === 'textDecoration' &&
+      mark.attrs.value === 'strike'
+    )
+      wrappers.push('s');
+    else if (
+      plain &&
+      mark.type === 'textDecoration' &&
+      mark.attrs.value === 'underline-strike'
+    )
+      wrappers.push('u', 's');
     else {
       const attr = MARK_TO_SPAN.get(mark.type as never)!;
-      spanAttrs.push(`${attr}=${printAttrValue(mark.attrs.value as CrystalAttrValue)}`);
-      if (mark.attrs.tokenRef !== null) spanAttrs.push(`${attr}Ref=${printAttrValue(mark.attrs.tokenRef)}`);
+      spanAttrs.push(
+        `${attr}=${printAttrValue(mark.attrs.value as CrystalAttrValue)}`,
+      );
+      if (mark.attrs.tokenRef !== null)
+        spanAttrs.push(`${attr}Ref=${printAttrValue(mark.attrs.tokenRef)}`);
     }
   }
   if (spanAttrs.length) inner = `<span ${spanAttrs.join(' ')}>${inner}</span>`;
@@ -133,28 +284,39 @@ function printRun(run: Run): string {
 
 function printParagraphAttrs(p: Paragraph): string {
   const parts: string[] = [];
-  if (p.attrs.textAlign !== 'left') parts.push(`align=${printAttrValue(p.attrs.textAlign)}`);
-  if (p.attrs.paragraphSpacing !== 0) parts.push(`spacing=${printAttrValue(p.attrs.paragraphSpacing)}`);
-  if (p.attrs.paragraphIndent !== 0) parts.push(`indent=${printAttrValue(p.attrs.paragraphIndent)}`);
+  if (p.attrs.textAlign !== 'left')
+    parts.push(`align=${printAttrValue(p.attrs.textAlign)}`);
+  if (p.attrs.paragraphSpacing !== 0)
+    parts.push(`spacing=${printAttrValue(p.attrs.paragraphSpacing)}`);
+  if (p.attrs.paragraphIndent !== 0)
+    parts.push(`indent=${printAttrValue(p.attrs.paragraphIndent)}`);
+  if (p.attrs.textWrapStrategy)
+    parts.push(`wrap=${printAttrValue(p.attrs.textWrapStrategy)}`);
   return parts.length ? ` ${parts.join(' ')}` : '';
 }
 
 function printBlock(block: Block, inList: boolean): string {
   if (block.type === 'paragraph') {
     const inner = (block.content ?? []).map(printRun).join('');
-    return inList && printParagraphAttrs(block) === '' ? inner : `<p${printParagraphAttrs(block)}>${inner}</p>`;
+    return inList && printParagraphAttrs(block) === ''
+      ? inner
+      : `<p${printParagraphAttrs(block)}>${inner}</p>`;
   }
   const items = block.content
     .map((item) => {
       const parts: string[] = [];
-      if (item.attrs.listStyle !== null) parts.push(`style=${printAttrValue(item.attrs.listStyle)}`);
-      if (item.attrs.listSpacing !== 0) parts.push(`spacing=${printAttrValue(item.attrs.listSpacing)}`);
+      if (item.attrs.listStyle !== null)
+        parts.push(`style=${printAttrValue(item.attrs.listStyle)}`);
+      if (item.attrs.listSpacing !== 0)
+        parts.push(`spacing=${printAttrValue(item.attrs.listSpacing)}`);
       // The unwrapped (no `<p>`) paragraph shorthand is only unambiguous when it is the
       // SOLE block in the list item — parsing recovers at most one implicit leading
       // paragraph from raw `<li>` text, so a second sibling block (even an empty
       // default-attrs paragraph) must always be explicitly wrapped or it is lost on parse.
       const only = item.content.length === 1 ? item.content[0]! : null;
-      const inner = only ? printBlock(only, true) : item.content.map((b) => printBlock(b, false)).join('');
+      const inner = only
+        ? printBlock(only, true)
+        : item.content.map((b) => printBlock(b, false)).join('');
       return `<li${parts.length ? ` ${parts.join(' ')}` : ''}>${inner}</li>`;
     })
     .join('');
@@ -166,7 +328,8 @@ function printBlock(block: Block, inList: boolean): string {
 export function printRichText(doc: CrystalTextDoc): string {
   const { content } = doc as unknown as Doc;
   const only = content.length === 1 ? content[0]! : null;
-  if (only && only.type === 'paragraph' && printParagraphAttrs(only) === '') return (only.content ?? []).map(printRun).join('');
+  if (only && only.type === 'paragraph' && printParagraphAttrs(only) === '')
+    return (only.content ?? []).map(printRun).join('');
   return content.map((block) => printBlock(block, false)).join('');
 }
 
@@ -175,7 +338,14 @@ export function printRichText(doc: CrystalTextDoc): string {
 const BLOCK_TAGS = new Set(['p', 'ul', 'ol', 'li']);
 const INLINE_TAGS = new Set(['b', 'i', 'u', 's', 'span']);
 
-interface Frame { tag: string; attrs: Record<string, CrystalAttrValue>; runs: Run[]; blocks: Block[]; items: ListItem[]; marks: Mark[] }
+interface Frame {
+  tag: string;
+  attrs: Record<string, CrystalAttrValue>;
+  runs: Run[];
+  blocks: Block[];
+  items: ListItem[];
+  marks: Mark[];
+}
 
 /** Whitespace runs containing a newline are indentation: dropped at the edges, one space inside. Plain spaces are content. */
 function collapse(text: string, atStart: boolean, atEnd: boolean): string {
@@ -185,7 +355,10 @@ function collapse(text: string, atStart: boolean, atEnd: boolean): string {
   return out.replace(/[ \t]*\n[ \t\n]*/g, ' ');
 }
 
-function marksFromSpan(attrs: Record<string, CrystalAttrValue>, errors: string[]): Mark[] {
+function marksFromSpan(
+  attrs: Record<string, CrystalAttrValue>,
+  errors: string[],
+): Mark[] {
   const marks: Mark[] = [];
   for (const [attr, value] of Object.entries(attrs)) {
     if (attr.endsWith('Ref')) continue;
@@ -195,18 +368,35 @@ function marksFromSpan(attrs: Record<string, CrystalAttrValue>, errors: string[]
       continue;
     }
     const ref = attrs[`${attr}Ref`];
-    marks.push({ type, attrs: { value, tokenRef: typeof ref === 'string' ? ref : null } });
+    marks.push({
+      type,
+      attrs: { value, tokenRef: typeof ref === 'string' ? ref : null },
+    });
   }
   return marks;
 }
 
 function inlineMarks(tag: string): Mark[] {
   switch (tag) {
-    case 'b': return [{ type: 'fontWeight', attrs: { value: 700, tokenRef: null } }];
-    case 'i': return [{ type: 'fontStyle', attrs: { value: 'italic', tokenRef: null } }];
-    case 'u': return [{ type: 'textDecoration', attrs: { value: 'underline', tokenRef: null } }];
-    case 's': return [{ type: 'textDecoration', attrs: { value: 'strike', tokenRef: null } }];
-    default: return [];
+    case 'b':
+      return [{ type: 'fontWeight', attrs: { value: 700, tokenRef: null } }];
+    case 'i':
+      return [
+        { type: 'fontStyle', attrs: { value: 'italic', tokenRef: null } },
+      ];
+    case 'u':
+      return [
+        {
+          type: 'textDecoration',
+          attrs: { value: 'underline', tokenRef: null },
+        },
+      ];
+    case 's':
+      return [
+        { type: 'textDecoration', attrs: { value: 'strike', tokenRef: null } },
+      ];
+    default:
+      return [];
   }
 }
 
@@ -215,19 +405,40 @@ function mergeMarks(outer: Mark[], inner: Mark[]): Mark[] {
   const out = [...outer];
   for (const mark of inner) {
     const existing = out.findIndex((m) => m.type === mark.type);
-    if (existing === -1) { out.push(mark); continue; }
+    if (existing === -1) {
+      out.push(mark);
+      continue;
+    }
     const a = out[existing]!.attrs.value;
     const b = mark.attrs.value;
-    if (mark.type === 'textDecoration' && a !== b && ['underline', 'strike'].includes(String(a)) && ['underline', 'strike'].includes(String(b))) {
-      out[existing] = { type: 'textDecoration', attrs: { value: 'underline-strike', tokenRef: null } };
+    if (
+      mark.type === 'textDecoration' &&
+      a !== b &&
+      ['underline', 'strike'].includes(String(a)) &&
+      ['underline', 'strike'].includes(String(b))
+    ) {
+      out[existing] = {
+        type: 'textDecoration',
+        attrs: { value: 'underline-strike', tokenRef: null },
+      };
     } else out[existing] = mark;
   }
   return out;
 }
 
-export function parseRichText(raw: string, lenient: boolean): { doc: CrystalTextDoc; errors: string[] } {
+export function parseRichText(
+  raw: string,
+  lenient: boolean,
+): { doc: CrystalTextDoc; errors: string[] } {
   const errors: string[] = [];
-  const root: Frame = { tag: 'root', attrs: {}, runs: [], blocks: [], items: [], marks: [] };
+  const root: Frame = {
+    tag: 'root',
+    attrs: {},
+    runs: [],
+    blocks: [],
+    items: [],
+    marks: [],
+  };
   const stack: Frame[] = [root];
   let pos = 0;
   let textStart = 0;
@@ -235,11 +446,33 @@ export function parseRichText(raw: string, lenient: boolean): { doc: CrystalText
 
   const flushText = (end: number, atEnd: boolean): void => {
     const frame = top();
-    const chunk = collapse(raw.slice(textStart, end), frame.runs.length === 0, atEnd);
-    if (chunk !== '') frame.runs.push(frame.marks.length ? { type: 'text', text: unescapeText(chunk), marks: [...frame.marks] } : { type: 'text', text: unescapeText(chunk) });
+    const chunk = collapse(
+      raw.slice(textStart, end),
+      frame.runs.length === 0,
+      atEnd,
+    );
+    if (chunk !== '')
+      frame.runs.push(
+        frame.marks.length
+          ? { type: 'text', text: unescapeText(chunk), marks: [...frame.marks] }
+          : { type: 'text', text: unescapeText(chunk) },
+      );
   };
   const closeParagraph = (frame: Frame): Paragraph => {
-    const p: Paragraph = { type: 'paragraph', attrs: { textAlign: typeof frame.attrs.align === 'string' ? frame.attrs.align : 'left', paragraphSpacing: typeof frame.attrs.spacing === 'number' ? frame.attrs.spacing : 0, paragraphIndent: typeof frame.attrs.indent === 'number' ? frame.attrs.indent : 0 } };
+    const p: Paragraph = {
+      type: 'paragraph',
+      attrs: {
+        textAlign:
+          typeof frame.attrs.align === 'string' ? frame.attrs.align : 'left',
+        paragraphSpacing:
+          typeof frame.attrs.spacing === 'number' ? frame.attrs.spacing : 0,
+        paragraphIndent:
+          typeof frame.attrs.indent === 'number' ? frame.attrs.indent : 0,
+        ...(frame.attrs.wrap === 'balance' || frame.attrs.wrap === 'pretty'
+          ? { textWrapStrategy: frame.attrs.wrap }
+          : {}),
+      },
+    };
     if (frame.runs.length) p.content = frame.runs;
     return p;
   };
@@ -249,16 +482,49 @@ export function parseRichText(raw: string, lenient: boolean): { doc: CrystalText
     if (INLINE_TAGS.has(frame.tag)) parent.runs.push(...frame.runs);
     else if (frame.tag === 'p') parent.blocks.push(closeParagraph(frame));
     else if (frame.tag === 'li') {
-      const blocks = frame.runs.length || frame.blocks.length === 0 ? [closeParagraph({ ...frame, attrs: {} }), ...frame.blocks] : frame.blocks;
-      parent.items.push({ type: 'list_item', attrs: { listStyle: typeof frame.attrs.style === 'string' ? frame.attrs.style : null, listSpacing: typeof frame.attrs.spacing === 'number' ? frame.attrs.spacing : 0 }, content: blocks });
-    } else if (frame.tag === 'ul') parent.blocks.push({ type: 'bullet_list', attrs: { bulletStyle: typeof frame.attrs.style === 'string' ? frame.attrs.style : 'dot' }, content: frame.items });
-    else if (frame.tag === 'ol') parent.blocks.push({ type: 'ordered_list', attrs: { order: typeof frame.attrs.start === 'number' ? frame.attrs.start : 1 }, content: frame.items });
+      const blocks =
+        frame.runs.length || frame.blocks.length === 0
+          ? [closeParagraph({ ...frame, attrs: {} }), ...frame.blocks]
+          : frame.blocks;
+      parent.items.push({
+        type: 'list_item',
+        attrs: {
+          listStyle:
+            typeof frame.attrs.style === 'string' ? frame.attrs.style : null,
+          listSpacing:
+            typeof frame.attrs.spacing === 'number' ? frame.attrs.spacing : 0,
+        },
+        content: blocks,
+      });
+    } else if (frame.tag === 'ul')
+      parent.blocks.push({
+        type: 'bullet_list',
+        attrs: {
+          bulletStyle:
+            typeof frame.attrs.style === 'string' ? frame.attrs.style : 'dot',
+        },
+        content: frame.items,
+      });
+    else if (frame.tag === 'ol')
+      parent.blocks.push({
+        type: 'ordered_list',
+        attrs: {
+          order: typeof frame.attrs.start === 'number' ? frame.attrs.start : 1,
+        },
+        content: frame.items,
+      });
   };
 
   while (pos < raw.length) {
-    if (raw[pos] !== '<') { pos += 1; continue; }
+    if (raw[pos] !== '<') {
+      pos += 1;
+      continue;
+    }
     const tag = readTag(raw, pos, lenient);
-    if (!tag) { pos += 1; continue; }
+    if (!tag) {
+      pos += 1;
+      continue;
+    }
     flushText(pos, tag.kind !== 'open' || BLOCK_TAGS.has(tag.name));
     errors.push(...tag.errors);
     if (tag.kind === 'close') {
@@ -266,11 +532,30 @@ export function parseRichText(raw: string, lenient: boolean): { doc: CrystalText
       if (depth === -1) errors.push(`unexpected </${tag.name}>`);
       else while (stack.length > depth) closeFrame();
     } else if (INLINE_TAGS.has(tag.name)) {
-      const marks = mergeMarks(top().marks, tag.name === 'span' ? marksFromSpan(tag.attrs, errors) : inlineMarks(tag.name));
-      stack.push({ tag: tag.name, attrs: tag.attrs, runs: [], blocks: [], items: [], marks });
+      const marks = mergeMarks(
+        top().marks,
+        tag.name === 'span'
+          ? marksFromSpan(tag.attrs, errors)
+          : inlineMarks(tag.name),
+      );
+      stack.push({
+        tag: tag.name,
+        attrs: tag.attrs,
+        runs: [],
+        blocks: [],
+        items: [],
+        marks,
+      });
       if (tag.kind === 'selfClose') closeFrame();
     } else if (BLOCK_TAGS.has(tag.name)) {
-      stack.push({ tag: tag.name, attrs: tag.attrs, runs: [], blocks: [], items: [], marks: [] });
+      stack.push({
+        tag: tag.name,
+        attrs: tag.attrs,
+        runs: [],
+        blocks: [],
+        items: [],
+        marks: [],
+      });
       if (tag.kind === 'selfClose') closeFrame();
     } else {
       errors.push(`unknown tag <${tag.name}> in text`);
@@ -285,6 +570,8 @@ export function parseRichText(raw: string, lenient: boolean): { doc: CrystalText
     closeFrame();
   }
   if (!lenient && errors.length) return { doc: emptyTextDoc(), errors };
-  const blocks: Block[] = root.runs.length ? [closeParagraph({ ...root, attrs: {} }), ...root.blocks] : root.blocks;
+  const blocks: Block[] = root.runs.length
+    ? [closeParagraph({ ...root, attrs: {} }), ...root.blocks]
+    : root.blocks;
   return { doc: canonicalizeTextDoc({ type: 'doc', content: blocks }), errors };
 }

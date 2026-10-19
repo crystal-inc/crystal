@@ -5,6 +5,8 @@ import {
   AgentSendMessageInputSchema,
   AgentSessionEventPayloadSchema,
   AgentSessionEventSchema,
+  AgentSessionStreamItemSchema,
+  AgentCanvasActivitySchema,
   AgentSessionModelChoiceSchema,
   AgentSessionModelOptionSchema,
   AgentSessionSummarySchema,
@@ -215,5 +217,19 @@ describe('agent procedures', () => {
       sessionId: 's1', documentId: 'd1', model: { id: 'crystal:e2e:scripted', executionLocation: 'crystal' },
       title: 'Make a hero', lastTurn: { turnId: 't1', status: 'running' }, createdAt: '2026-10-01T10:00:00.000Z',
     }).success).toBe(true)
+  })
+})
+
+
+describe('canvas activity and connection control', () => {
+  it('accepts bounded activity receipts while keeping connection markers out of the journal', () => {
+    const activity = { kind: 'canvas.activity', activityId: 'c1', phase: 'committed', operation: 'edit', pageId: 'p1', nodeIds: ['n1'], receipt: { generation: 7, serverSequence: 31, stateHash: asset }, createdIds: ['n1'], removedIds: [] }
+    expect(AgentCanvasActivitySchema.parse(activity)).toEqual(activity)
+    expect(AgentSessionEventPayloadSchema.parse(activity)).toEqual(activity)
+    expect(AgentSessionStreamItemSchema.parse({ kind: 'caught-up', seq: 0 })).toEqual({ kind: 'caught-up', seq: 0 })
+    expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'caught-up', seq: 0 }).success).toBe(false)
+    expect(AgentSessionStreamItemSchema.safeParse({ kind: 'caught-up', seq: -1 }).success).toBe(false)
+    expect(AgentCanvasActivitySchema.safeParse({ ...activity, nodeIds: Array(4097).fill('n') }).success).toBe(false)
+    expect(AgentCanvasActivitySchema.safeParse({ ...activity, receipt: { generation: 7, serverSequence: 31, stateHash: 'guessed' } }).success).toBe(false)
   })
 })

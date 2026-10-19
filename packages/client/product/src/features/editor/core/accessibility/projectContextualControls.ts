@@ -9,6 +9,7 @@ import {
   type AccessibleContextualControl,
 } from '@repo/renderer/accessibility';
 import { hasComponent } from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import type { AccessibilityStateProvider } from './CanvasAccessibilityController';
 import {
@@ -43,8 +44,8 @@ import {
  */
 export function projectContextualControls(
   provider: AccessibilityStateProvider,
+  graph: SceneGraphLike = provider.getGraph(),
 ): AccessibleContextualControl[] {
-  const graph = provider.getGraph();
   const viewport = provider.getViewport();
   const selection = provider.getSelection();
   const selectedIds = new Set(selectedNodeIds(selection));
@@ -137,7 +138,18 @@ export function projectContextualControls(
 
   // The selected Auto Layout frame's editable padding and gap knobs, from the
   // same state the canvas chrome paints and hit-tests them with.
-  controls.push(...projectAutoLayoutSpacingControls(provider));
+  controls.push(
+    ...projectAutoLayoutSpacingControls({
+      getGraph: () => graph,
+      getSelection: () => provider.getSelection(),
+      getActiveTool: () => provider.getActiveTool(),
+      getEditingPathId: () => provider.getEditingPathId(),
+      getEditingState: () => provider.getEditingState(),
+      getActivePageId: () => provider.getActivePageId(),
+      getComponentIndex: () => provider.getComponentIndex(),
+      getViewport: () => provider.getViewport(),
+    }),
+  );
 
   // Path-edit mode exposes the editing path node's vertex + bezier-handle
   // controls. The engine helper no-ops for a non-path / absent node, so an

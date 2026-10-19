@@ -1,13 +1,13 @@
-import type { SuiteName } from "../config/suites.ts";
+import type { SuiteName } from '../config/suites.ts';
 
 export interface SuiteTreeGroup {
-  readonly kind: "group";
+  readonly kind: 'group';
   readonly label: string;
   readonly children: readonly SuiteTreeNode[];
 }
 
 export interface SuiteTreeSuite {
-  readonly kind: "suite";
+  readonly kind: 'suite';
   readonly name: SuiteName;
   readonly children?: readonly SuiteTreeNode[];
 }
@@ -16,28 +16,29 @@ export type SuiteTreeNode = SuiteTreeGroup | SuiteTreeSuite;
 
 export const SUITE_TREE = [
   {
-    kind: "group",
-    label: "Current product",
+    kind: 'group',
+    label: 'Current product',
     children: [
       {
-        kind: "suite",
-        name: "full",
+        kind: 'suite',
+        name: 'full',
         children: [
           {
-            kind: "suite",
-            name: "editor",
+            kind: 'suite',
+            name: 'editor',
             children: [
-              { kind: "suite", name: "components" },
+              { kind: 'suite', name: 'components' },
               {
-                kind: "suite",
-                name: "creation",
-                children: [{ kind: "suite", name: "smoke" }],
+                kind: 'suite',
+                name: 'creation',
+                children: [{ kind: 'suite', name: 'smoke' }],
               },
-              { kind: "suite", name: "tokens" },
+              { kind: 'suite', name: 'tokens' },
             ],
           },
-          { kind: "suite", name: "renderer" },
-          { kind: "suite", name: "auth" },
+          { kind: 'suite', name: 'renderer' },
+          { kind: 'suite', name: 'auth' },
+          { kind: 'suite', name: 'teams' },
         ],
       },
     ],
@@ -45,13 +46,13 @@ export const SUITE_TREE = [
 ] as const satisfies readonly SuiteTreeNode[];
 
 export interface FlatSuiteTreeGroup {
-  readonly kind: "group";
+  readonly kind: 'group';
   readonly label: string;
   readonly depth: number;
 }
 
 export interface FlatSuiteTreeSuite {
-  readonly kind: "suite";
+  readonly kind: 'suite';
   readonly name: SuiteName;
   readonly depth: number;
   readonly ancestors: readonly SuiteName[];
@@ -70,14 +71,14 @@ export function flattenSuiteTree(
     ancestors: readonly SuiteName[],
   ): void => {
     for (const node of nodes) {
-      if (node.kind === "group") {
-        entries.push({ kind: "group", label: node.label, depth });
+      if (node.kind === 'group') {
+        entries.push({ kind: 'group', label: node.label, depth });
         visit(node.children, depth + 1, ancestors);
         continue;
       }
 
       entries.push({
-        kind: "suite",
+        kind: 'suite',
         name: node.name,
         depth,
         ancestors,
@@ -105,7 +106,7 @@ export function suiteParentChildEdges(
     parent: SuiteName | undefined,
   ): void => {
     for (const node of nodes) {
-      if (node.kind === "group") {
+      if (node.kind === 'group') {
         visit(node.children, parent);
         continue;
       }

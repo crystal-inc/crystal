@@ -16,7 +16,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CreateBucketCommand, S3Client } from '@aws-sdk/client-s3';
-import { MinioContainer, type StartedMinioContainer } from '@testcontainers/minio';
+import {
+  MinioContainer,
+  type StartedMinioContainer,
+} from '@testcontainers/minio';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { RedisContainer } from '@testcontainers/redis';
 import { GenericContainer, Wait } from 'testcontainers';
@@ -25,16 +28,30 @@ import { resolveE2EApiServer } from '../../config/apiServer.ts';
 import { resolveWebE2EServer } from '../../config/webServer.ts';
 import { AUTH_STACK_IMAGES } from './images.ts';
 import { killProcessGroupOnExit } from './processGroup.ts';
+import {
+  startLocalOidcProvider,
+  type LocalOidcProvider,
+} from './localOidcProvider.ts';
+import {
+  startDocumentTransportFaultProxy,
+  DOCUMENT_FAULT_ORIGIN_ENV,
+  DOCUMENT_FAULT_KEY_ENV,
+  type DocumentTransportFaultProxy,
+} from './documentTransportFaultProxy.ts';
 import { composeServerEnv } from './serverEnv.ts';
 
 export interface RunningAuthStack {
   readonly apiOrigin: string;
   readonly webOrigin: string;
   readonly mailpitApiOrigin: string;
+  readonly localOidc?: LocalOidcProvider;
+  readonly documentTransportFault?: DocumentTransportFaultProxy;
   stop(): Promise<void>;
 }
 
-const SERVER_DIRECTORY = fileURLToPath(new URL('../../../../apps/server/', import.meta.url));
+const SERVER_DIRECTORY = fileURLToPath(
+  new URL('../../../../apps/server/', import.meta.url),
+);
 const SERVER_TSX = fileURLToPath(
   new URL('../../../../apps/server/node_modules/.bin/tsx', import.meta.url),
 );
@@ -64,7 +81,9 @@ const SERVER_OUTPUT_TAIL_LINES = 40;
  * that is bound but refuses connections.
  */
 export async function isPortFree(port: number): Promise<boolean> {
-  const answers = await Promise.all(['127.0.0.1', '::1'].map((host) => acceptsConnection(host, port)));
+  const answers = await Promise.all(
+    ['127.0.0.1', '::1'].map((host) => acceptsConnection(host, port)),
+  );
   if (answers.some(Boolean)) {
     return false;
   }
@@ -103,7 +122,9 @@ function randomSecret(bytes: number): string {
  * Starts every container in parallel. If any of them fails, the ones that did start are
  * stopped before the error propagates — a half-started stack must not outlive its caller.
  */
-async function startContainers(credentials: Readonly<{ minioUser: string; minioPassword: string }>) {
+async function startContainers(
+  credentials: Readonly<{ minioUser: string; minioPassword: string }>,
+) {
   const started = await Promise.allSettled([
     new PostgreSqlContainer(AUTH_STACK_IMAGES.postgres).start(),
     new RedisContainer(AUTH_STACK_IMAGES.redis).start(),
@@ -124,7 +145,9 @@ async function startContainers(credentials: Readonly<{ minioUser: string; minioP
     mailpit.status === 'rejected'
   ) {
     await Promise.allSettled(
-      started.flatMap((result) => (result.status === 'fulfilled' ? [result.value.stop()] : [])),
+      started.flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value.stop()] : [],
+      ),
     );
     throw started.find((result) => result.status === 'rejected')!.reason;
   }
@@ -137,12 +160,17 @@ async function startContainers(credentials: Readonly<{ minioUser: string; minioP
 }
 
 // Same as the server's own integration tests: create the bucket through the S3 API itself.
-async function createArtifactBucket(minio: StartedMinioContainer): Promise<void> {
+async function createArtifactBucket(
+  minio: StartedMinioContainer,
+): Promise<void> {
   const s3 = new S3Client({
     endpoint: minio.getConnectionUrl(),
     region: 'us-east-1',
     forcePathStyle: true,
-    credentials: { accessKeyId: minio.getUsername(), secretAccessKey: minio.getPassword() },
+    credentials: {
+      accessKeyId: minio.getUsername(),
+      secretAccessKey: minio.getPassword(),
+    },
   });
   try {
     await s3.send(new CreateBucketCommand({ Bucket: ARTIFACT_BUCKET }));
@@ -187,7 +215,10 @@ function processGroupAlive(pid: number): boolean {
   }
 }
 
-async function waitForGroupExit(pid: number, timeoutMs: number): Promise<boolean> {
+async function waitForGroupExit(
+  pid: number,
+  timeoutMs: number,
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (processGroupAlive(pid)) {
     if (Date.now() >= deadline) {
@@ -237,7 +268,9 @@ async function waitUntilReady(
   let lastObserved = 'no response yet';
   while (Date.now() < deadline) {
     if (spawnErrors.length > 0) {
-      throw new Error(`The E2E API server could not be started: ${spawnErrors[0]!.message}`);
+      throw new Error(
+        `The E2E API server could not be started: ${spawnErrors[0]!.message}`,
+      );
     }
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(
@@ -265,7 +298,15 @@ async function waitUntilReady(
 }
 
 export async function startAuthStack(
-  input: Readonly<{ log?: (line: string) => void }> = {},
+  input: Readonly<{
+    log?: (line: string) => void;
+    teams?: boolean;
+    nativeProvider?: boolean;
+    documentTransportFault?: boolean;
+    localOidc?:
+      | boolean
+      | Readonly<{ coop: 'same-origin' | 'same-origin-allow-popups' }>;
+  }> = {},
 ): Promise<RunningAuthStack> {
   const log = input.log ?? (() => {});
   const api = resolveE2EApiServer();
@@ -287,6 +328,12 @@ export async function startAuthStack(
 
   log('starting postgres, redis, minio and mailpit containers');
   const containers = await startContainers({ minioUser, minioPassword });
+  let localOidc: LocalOidcProvider | undefined;
+  let documentTransportFault: DocumentTransportFaultProxy | undefined;
+  const previousFaultEnv = {
+    origin: process.env[DOCUMENT_FAULT_ORIGIN_ENV],
+    key: process.env[DOCUMENT_FAULT_KEY_ENV],
+  };
   let child: ChildProcess | undefined;
   let disarmExitGuard: (() => void) | undefined;
   const spawnErrors: Error[] = [];
@@ -298,7 +345,29 @@ export async function startAuthStack(
         await stopServerProcess(child);
       }
       disarmExitGuard?.();
-      await Promise.allSettled(Object.values(containers).map((container) => container.stop()));
+      await localOidc?.close();
+      await documentTransportFault?.stop();
+      if (documentTransportFault)
+        for (const [name, owned, previous] of [
+          [
+            DOCUMENT_FAULT_ORIGIN_ENV,
+            documentTransportFault.controlOrigin,
+            previousFaultEnv.origin,
+          ],
+          [
+            DOCUMENT_FAULT_KEY_ENV,
+            documentTransportFault.capabilityKey,
+            previousFaultEnv.key,
+          ],
+        ] as const) {
+          if (process.env[name] === owned) {
+            if (previous === undefined) delete process.env[name];
+            else process.env[name] = previous;
+          }
+        }
+      await Promise.allSettled(
+        Object.values(containers).map((container) => container.stop()),
+      );
       log('auth stack stopped');
     })();
     return stopping;
@@ -306,10 +375,35 @@ export async function startAuthStack(
 
   try {
     await createArtifactBucket(containers.minio);
+    if (input.localOidc)
+      localOidc = await startLocalOidcProvider({
+        redirectUri: `${api.origin}/auth/oidc/local/callback`,
+        ...(typeof input.localOidc === 'object' ? input.localOidc : {}),
+      });
+
+    if (input.documentTransportFault) {
+      const inner = createServer();
+      const innerPort = await new Promise<number>((resolve, reject) => {
+        inner.once('error', reject);
+        inner.listen(0, '127.0.0.1', () => {
+          const port = (inner.address() as { port: number }).port;
+          inner.close((error) => (error ? reject(error) : resolve(port)));
+        });
+      });
+      documentTransportFault = await startDocumentTransportFaultProxy({
+        publicPort: api.port,
+        backendOrigin: `http://127.0.0.1:${innerPort}`,
+        webOrigin,
+        nativeHandoff: input.nativeProvider === true && !!input.localOidc,
+      });
+    }
 
     const mailpitHost = containers.mailpit.getHost();
     const env = composeServerEnv({
-      envExample: await readFile(join(SERVER_DIRECTORY, '.env.example'), 'utf8'),
+      envExample: await readFile(
+        join(SERVER_DIRECTORY, '.env.example'),
+        'utf8',
+      ),
       endpoints: {
         databaseUrl: containers.postgres.getConnectionUri(),
         redisUrl: containers.redis.getConnectionUrl(),
@@ -321,12 +415,18 @@ export async function startAuthStack(
         },
         smtpUrl: `smtp://${mailpitHost}:${containers.mailpit.getMappedPort(MAILPIT_SMTP_PORT)}`,
       },
-      apiPort: api.port,
+      apiPort: documentTransportFault?.backendPort ?? api.port,
       webOrigin,
+      teams: input.teams,
+      localOidcProvider: localOidc,
+      nativeProvider: input.nativeProvider,
       secrets: {
         // The one secret the production start refuses to run without, even with zero OIDC
         // providers configured.
         AUTH_OIDC_STATE_SIGNING_KEY: randomSecret(32),
+        ...(input.teams
+          ? { INVITATION_DELIVERY_KEY: randomBytes(32).toString('hex') }
+          : {}),
       },
     });
 
@@ -350,14 +450,28 @@ export async function startAuthStack(
       spawnErrors.push(error);
     });
 
-    await waitUntilReady({ apiOrigin: api.origin, webOrigin, child, outputTail, spawnErrors });
+    await waitUntilReady({
+      apiOrigin: api.origin,
+      webOrigin,
+      child,
+      outputTail,
+      spawnErrors,
+    });
     log('API server is ready');
+    if (documentTransportFault) {
+      process.env[DOCUMENT_FAULT_ORIGIN_ENV] =
+        documentTransportFault.controlOrigin;
+      process.env[DOCUMENT_FAULT_KEY_ENV] =
+        documentTransportFault.capabilityKey;
+    }
   } catch (error) {
     await stop();
     throw error;
   }
 
   return {
+    localOidc,
+    documentTransportFault,
     apiOrigin: api.origin,
     webOrigin,
     mailpitApiOrigin: `http://${containers.mailpit.getHost()}:${containers.mailpit.getMappedPort(MAILPIT_HTTP_PORT)}`,

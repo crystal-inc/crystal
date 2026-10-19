@@ -116,6 +116,11 @@ function applyFlexEdit(
           ...(materializedCounterGap === undefined
             ? {}
             : { gap: materializedCounterGap }),
+          // A typed row gap is a fixed one, as a typed gap leaves Auto spacing.
+          ...(materializedCounterGap !== undefined &&
+          edit.counterAxis?.mode === undefined
+            ? { mode: 'auto' as const }
+            : {}),
         },
     stacking: edit.stacking ?? current.stacking,
   };

@@ -20,7 +20,7 @@ export { usePanelResize } from './hooks/usePanelResize';
 export { usePanelController } from './hooks/usePanelController';
 export { usePanelContext } from './context/PanelContext';
 export { PANEL_RESIZE_HANDLE_THICKNESS } from './components/ResizeHandle';
-export { panelAxis, panelGrowsPositive } from './geometry';
+export { panelAxis, panelGrowsPositive, clampPanelSize } from './geometry';
 export type { PanelAxis, PanelSide } from './geometry';
 export type { PanelContextValue } from './context/PanelContext';
 export type {

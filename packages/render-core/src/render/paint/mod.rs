@@ -138,7 +138,8 @@ pub use entry::{
     try_paint_export_subtree,
 };
 pub(crate) use entry::{
-    paint_region, paint_region_root_slice, paint_viewport, RegionPaintPlan, ViewportPaintPlan,
+    paint_region, paint_region_root_slice, paint_viewport, paint_viewport_revealed,
+    RegionPaintPlan, ViewportPaintPlan,
 };
 
 pub(crate) use occurrence::{
@@ -962,6 +963,8 @@ pub(crate) fn apply_instance_body_record(effective: &mut Shape, override_: &Inst
 /// the recursion's signature stays within clippy's argument budget).
 #[derive(Clone, Copy)]
 struct PaintPass<'a> {
+    /// Only the direct screen pass borrows presentation; tiles/exports/snapshots use [].
+    scene_reveals: &'a [crate::scene::chrome_state::ChromeSceneReveal],
     pool: &'a dyn ShapeSource,
     modifiers: &'a Modifiers,
     /// The tile's world-space cell, for AABB culling.
@@ -1053,3 +1056,11 @@ pub(crate) use entry::paint_region_root_slice_with_effects;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod filtered_tests_metal;
+
+#[cfg(test)]
+mod retained_tests;
+
+mod retained;
+
+#[cfg(test)]
+pub(crate) use entry::paint_viewport_oracle;

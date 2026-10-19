@@ -2,11 +2,15 @@
  * Native text autosizing with the production WASM artifact and geometry system.
  * Node supplies `wasmBinary` because this web-targeted module cannot fetch it.
  */
-import { describe, it, expect, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, afterAll } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createNode, hydrateTextFragment, textSchema } from '@repo/engine/nodes';
+import {
+  createNode,
+  hydrateTextFragment,
+  textSchema,
+} from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { SceneGeometrySystem } from '@repo/renderer';
@@ -23,10 +27,7 @@ import {
   type TauriInvoke,
 } from '../../src/host/tauriRenderCoreHost';
 
-const DIST = resolve(
-  process.cwd(),
-  '../../packages/render-core/dist',
-);
+const DIST = resolve(process.cwd(), '../../packages/render-core/dist');
 const GLUE = resolve(DIST, 'render_core.js');
 const BINARY = resolve(DIST, 'render_core.wasm');
 
@@ -106,9 +107,12 @@ function installFrom(
   return serializer;
 }
 
-function sizeOnce(graph: SceneGraph): void {
+const geometrySystems: SceneGeometrySystem[] = [];
+function sizeOnce(graph: SceneGraph): LocalScene {
+  const localScene = new LocalScene(graph);
   const system = new SceneGeometrySystem();
   system.init({
+    localScene,
     state: {
       getGraph: () => graph,
       commitEphemeral: (fn: () => void) => fn(),
@@ -123,99 +127,113 @@ function sizeOnce(graph: SceneGraph): void {
     },
   } as never);
   system.update();
+  geometrySystems.push(system);
+  return localScene;
 }
 
-describe(
-  'a click-created text node sizes on the native host',
-  () => {
-    let measurement: NativeTextMeasurementCore;
-    let host: ReturnType<typeof createTauriRenderCoreHost>;
+describe('a click-created text node sizes on the native host', () => {
+  let measurement: NativeTextMeasurementCore;
+  let host: ReturnType<typeof createTauriRenderCoreHost>;
 
-    beforeAll(async () => {
-      requireArtifact();
-      measurement = createNativeTextMeasurementCore(loadRealMeasurementModule);
-      host = createTauriRenderCoreHost({
-        invoke: (() => Promise.resolve(0)) as TauriInvoke,
-        textMeasurement: measurement,
-      });
-      await host.whenReady();
+  beforeAll(async () => {
+    requireArtifact();
+    measurement = createNativeTextMeasurementCore(loadRealMeasurementModule);
+    host = createTauriRenderCoreHost({
+      invoke: (() => Promise.resolve(0)) as TauriInvoke,
+      textMeasurement: measurement,
     });
+    await host.whenReady();
+  });
 
-    // The provider seam is module-level; leaking one into a sibling file would
-    // make a later test measure through a torn-down wasm module.
-    afterEach(() => setActiveTextLayoutMetricsProvider(null));
+  // The provider seam is module-level; leaking one into a sibling file would
+  // make a later test measure through a torn-down wasm module.
+  afterEach(() => {
+    setActiveTextLayoutMetricsProvider(null);
+    for (const system of geometrySystems.splice(0)) system.destroy();
+  });
+  afterAll(() => host.teardown());
 
-    it('grows a 0 × 0 seeded node to a real line box on its first frame', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = textNode(graph, 'Hello', { width: 0, height: 0 });
-      installFrom(host, graph);
+  it('grows a 0 × 0 seeded node to a real line box on its first frame', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = textNode(graph, 'Hello', { width: 0, height: 0 });
+    installFrom(host, graph);
 
-      sizeOnce(graph);
+    const localScene = sizeOnce(graph);
+    for (const node of graph.getAllNodes().values())
+      expect(node.components.transform).toMatchObject({ width: 0, height: 0 });
 
-      const { width, height } = graph.getNode(id)!.components.transform;
-      expect(
-        { width, height },
-        'the defect was a box that never moved off its 0 × 0 seed',
-      ).not.toEqual({ width: 0, height: 0 });
-      expect(width).toBeGreaterThan(0);
-      expect(height).toBeGreaterThan(0);
-      // Keep this an implementation-independent line-box sanity check.
-      expect(height).toBeGreaterThan(8);
-      expect(height).toBeLessThan(64);
-      expect(width).toBeGreaterThan(height);
+    const { width, height } =
+      localScene.getEffectiveNode(id)!.components.transform;
+    expect(
+      { width, height },
+      'the defect was a box that never moved off its 0 × 0 seed',
+    ).not.toEqual({ width: 0, height: 0 });
+    expect(width).toBeGreaterThan(0);
+    expect(height).toBeGreaterThan(0);
+    // Keep this an implementation-independent line-box sanity check.
+    expect(height).toBeGreaterThan(8);
+    expect(height).toBeLessThan(64);
+    expect(width).toBeGreaterThan(height);
+  });
+
+  it('gives an empty click-created node its style’s line box, not zero height', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = textNode(graph, '', { width: 0, height: 0 });
+    installFrom(host, graph);
+
+    const localScene = sizeOnce(graph);
+    for (const node of graph.getAllNodes().values())
+      expect(node.components.transform).toMatchObject({ width: 0, height: 0 });
+
+    const { height } = localScene.getEffectiveNode(id)!.components.transform;
+    expect(
+      height,
+      'an empty paragraph still occupies the line box its style implies',
+    ).toBeGreaterThan(0);
+  });
+
+  it('measures content rather than returning a constant', () => {
+    const graph = createStandaloneSceneGraph();
+    const short = textNode(graph, 'i', { width: 0, height: 0 });
+    const long = textNode(graph, 'The quick brown fox jumps', {
+      width: 0,
+      height: 0,
     });
+    installFrom(host, graph);
 
-    it('gives an empty click-created node its style’s line box, not zero height', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = textNode(graph, '', { width: 0, height: 0 });
-      installFrom(host, graph);
+    const localScene = sizeOnce(graph);
+    for (const node of graph.getAllNodes().values())
+      expect(node.components.transform).toMatchObject({ width: 0, height: 0 });
 
-      sizeOnce(graph);
+    const shortWidth =
+      localScene.getEffectiveNode(short)!.components.transform.width;
+    const longWidth =
+      localScene.getEffectiveNode(long)!.components.transform.width;
+    expect(longWidth).toBeGreaterThan(shortWidth);
+  });
 
-      const { height } = graph.getNode(id)!.components.transform;
-      expect(
-        height,
-        'an empty paragraph still occupies the line box its style implies',
-      ).toBeGreaterThan(0);
+  it('keeps sizing text after the paint transport has died', async () => {
+    const dying = createNativeTextMeasurementCore(loadRealMeasurementModule);
+    const deadHost = createTauriRenderCoreHost({
+      invoke: (() => Promise.reject(new Error('ipc gone'))) as TauriInvoke,
+      textMeasurement: dying,
+      onHostDead: () => {},
     });
+    await deadHost.whenReady();
+    deadHost.resizeSurface?.(1, 1);
+    await new Promise((r) => setTimeout(r, 0));
 
-    it('measures content rather than returning a constant', () => {
-      const graph = createStandaloneSceneGraph();
-      const short = textNode(graph, 'i', { width: 0, height: 0 });
-      const long = textNode(graph, 'The quick brown fox jumps', {
-        width: 0,
-        height: 0,
-      });
-      installFrom(host, graph);
+    const graph = createStandaloneSceneGraph();
+    const id = textNode(graph, 'Hello', { width: 0, height: 0 });
+    installFrom(deadHost, graph);
 
-      sizeOnce(graph);
+    const localScene = sizeOnce(graph);
+    for (const node of graph.getAllNodes().values())
+      expect(node.components.transform).toMatchObject({ width: 0, height: 0 });
 
-      const shortWidth = graph.getNode(short)!.components.transform.width;
-      const longWidth = graph.getNode(long)!.components.transform.width;
-      expect(longWidth).toBeGreaterThan(shortWidth);
-    });
-
-    it('keeps sizing text after the paint transport has died', async () => {
-      const dying = createNativeTextMeasurementCore(loadRealMeasurementModule);
-      const deadHost = createTauriRenderCoreHost({
-        invoke: (() => Promise.reject(new Error('ipc gone'))) as TauriInvoke,
-        textMeasurement: dying,
-        onHostDead: () => {},
-      });
-      await deadHost.whenReady();
-      deadHost.resizeSurface?.(1, 1);
-      await new Promise((r) => setTimeout(r, 0));
-
-      const graph = createStandaloneSceneGraph();
-      const id = textNode(graph, 'Hello', { width: 0, height: 0 });
-      installFrom(deadHost, graph);
-
-      sizeOnce(graph);
-
-      expect(
-        graph.getNode(id)!.components.transform.height,
-      ).toBeGreaterThan(0);
-      deadHost.teardown();
-    });
-  },
-);
+    expect(
+      localScene.getEffectiveNode(id)!.components.transform.height,
+    ).toBeGreaterThan(0);
+    deadHost.teardown();
+  });
+});

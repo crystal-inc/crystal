@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { flushSync } from 'react-dom';
 import {
   WHITE,
@@ -10,6 +11,7 @@ import {
   type SolidPaint,
 } from '@repo/paint';
 import { FloatingContainer } from '../containers/FloatingContainer';
+import { Pipette } from '../icons';
 import { FloatingPortal, useOverlay } from '../overlays';
 import { cn } from '../utils/cn';
 import { createColorPickerAnchor } from './createColorPickerAnchor';
@@ -49,6 +51,11 @@ export interface ColorPickerExtraTab {
   readonly initiallyActive?: boolean;
 }
 
+export interface ColorPickerSampleContext {
+  readonly paint: Paint;
+  readonly selectedGradientStopId?: string;
+}
+
 export interface ColorPickerPopoverProps {
   anchorElement: HTMLElement;
   sidecarBoundaryElement?: HTMLElement | null;
@@ -59,6 +66,9 @@ export interface ColorPickerPopoverProps {
   advanced?: ReactNode;
   /** An extra tab after the paint categories, shown even for a single paint type. */
   extraTab?: ColorPickerExtraTab;
+  /** A caller-owned control at the end of the opacity slider's row (e.g. the
+   *  editor's opacity Token binding). Shown wherever that slider is. */
+  opacityAccessory?: ReactNode;
   surface: ColorPickerSurface;
   stacking?: ColorPickerStacking;
   /** @deprecated Use `stacking` for typed surface + nested-overlay ordering. */
@@ -67,9 +77,19 @@ export interface ColorPickerPopoverProps {
   imagePreviewSrc?: string;
   onImagePick?: () => Promise<ImagePaint | null>;
   onClose: () => void;
+  /** Caller-owned triggers can switch the picker before an outside press closes it. */
+  outsidePress?: boolean | ((event: MouseEvent) => boolean);
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
   onInteractionCancel?: () => void;
+  /** macOS exposes Control+C even while a picker text field owns focus. */
+  controlCSampling?: boolean;
+  /** Host-owned canvas sampling; cancellation never emits a paint. */
+  requestColorSample?: (
+    onPick: (color: RGBA) => void,
+    onCancel: () => void,
+    context: ColorPickerSampleContext,
+  ) => () => void;
 }
 
 interface ColorPickerDraft {
@@ -97,6 +117,7 @@ export function ColorPickerPopover({
   documentColors = [],
   advanced,
   extraTab,
+  opacityAccessory,
   surface,
   stacking,
   className,
@@ -104,10 +125,16 @@ export function ColorPickerPopover({
   imagePreviewSrc,
   onImagePick,
   onClose,
+  outsidePress = true,
   onInteractionStart,
   onInteractionEnd,
   onInteractionCancel,
+  requestColorSample,
+  controlCSampling = false,
 }: ColorPickerPopoverProps) {
+  const [sampling, setSampling] = useState(false);
+  const cancelSampling = useRef<(() => void) | null>(null);
+  useMountEffect(() => () => cancelSampling.current?.());
   const [draft, setDraft] = useState<ColorPickerDraft | null>(null);
   const [interactionActive, setInteractionActive] = useState(false);
   const [pendingImage, setPendingImage] = useState(false);
@@ -142,6 +169,10 @@ export function ColorPickerPopover({
     gap: surface.gap,
     viewportPadding: surface.viewportPadding,
     role: 'dialog',
+    dismiss: {
+      escapeKey: !sampling,
+      outsidePress: sampling ? false : outsidePress,
+    },
   });
   const controlledMatchesDraftBase =
     draft !== null &&
@@ -300,6 +331,104 @@ export function ColorPickerPopover({
     },
     [displayOpacity, handleSolidChange],
   );
+  const startSampling = (request = requestColorSample) => {
+    if (sampling || !request || displayPaint.type === 'image') return;
+    cancelSampling.current?.();
+    setSampling(true);
+    let active = true;
+    const complete = () => {
+      if (!active) return false;
+      active = false;
+      cancelSampling.current = null;
+      setSampling(false);
+      return true;
+    };
+    const cancel = request(
+      (color) => {
+        if (!complete()) return;
+        if (displayPaint.type === 'solid') {
+          handleSolidChange(
+            { ...displayPaint, color: { ...color, a: displayPaint.color.a } },
+            displayOpacity,
+          );
+        } else {
+          const currentStop =
+            displayPaint.stops.find(
+              (stop) => stop.id === selectedGradientStopId,
+            ) ?? displayPaint.stops[0];
+          if (!currentStop) return;
+          handleGradientChange({
+            ...displayPaint,
+            stops: displayPaint.stops.map((stop) =>
+              stop.id === currentStop.id
+                ? { ...stop, color: { ...color, a: stop.color.a } }
+                : stop,
+            ),
+          });
+        }
+      },
+      complete,
+      {
+        paint: displayPaint,
+        selectedGradientStopId:
+          displayPaint.type === 'solid'
+            ? undefined
+            : (
+                displayPaint.stops.find(
+                  (stop) => stop.id === selectedGradientStopId,
+                ) ?? displayPaint.stops[0]
+              )?.id,
+      },
+    );
+    if (active)
+      cancelSampling.current = () => {
+        cancel();
+        complete();
+      };
+  };
+  const toggleSampling = () => {
+    if (sampling) cancelSampling.current?.();
+    else startSampling();
+  };
+  useKeyDown(
+    (event) => {
+      if (event.key === 'Escape' && cancelSampling.current) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        cancelSampling.current();
+        return;
+      }
+      const target = event.target;
+      const controlC =
+        controlCSampling &&
+        event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'c';
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        (event.ctrlKey && !controlC) ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey ||
+        (!controlC && event.key.toLowerCase() !== 'i')
+      )
+        return;
+      if (
+        !controlC &&
+        target instanceof HTMLElement &&
+        (target.closest('input,textarea,select') || target.isContentEditable)
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      startSampling();
+    },
+    requestColorSample !== undefined,
+    true,
+  );
   const activeCategory = pendingImage ? 'image' : paintCategory(displayPaint);
   const editsSolidColor = activeCategory === 'solid';
   const showExtra = extraActive && extraTab !== undefined;
@@ -323,26 +452,46 @@ export function ColorPickerPopover({
           zIndex: stacking?.surfaceZIndex,
         }}
       >
-        <PaintCategoryControl
-          value={showExtra ? 'extra' : activeCategory}
-          capabilities={capabilities}
-          extra={
-            extraTab
-              ? { title: extraTab.title, icon: extraTab.icon }
-              : undefined
-          }
-          onChange={(next) => {
-            if (next === 'extra') {
-              setExtraActive(true);
-              return;
-            }
-            setExtraActive(false);
-            // Leaving the extra tab for the category already shown changes
-            // nothing — emitting would rewrite (and unbind) an unchanged paint.
-            if (next !== activeCategory) handlePaintCategoryChange(next);
-          }}
-        />
-
+        <div className='flex items-center gap-1'>
+          <div className='min-w-0 flex-1'>
+            <PaintCategoryControl
+              value={showExtra ? 'extra' : activeCategory}
+              capabilities={capabilities}
+              extra={
+                extraTab
+                  ? { title: extraTab.title, icon: extraTab.icon }
+                  : undefined
+              }
+              onChange={(next) => {
+                if (next === 'extra') {
+                  setExtraActive(true);
+                  return;
+                }
+                setExtraActive(false);
+                // Leaving the extra tab for the category already shown changes
+                // nothing — emitting would rewrite (and unbind) an unchanged paint.
+                if (next !== activeCategory) handlePaintCategoryChange(next);
+              }}
+            />
+          </div>
+          {requestColorSample && activeCategory !== 'image' && (
+            <button
+              type='button'
+              title='Eyedropper (I)'
+              aria-label='Eyedropper'
+              aria-pressed={sampling}
+              className={cn(
+                'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md',
+                sampling
+                  ? 'bg-black text-white'
+                  : 'text-foreground-secondary hover:bg-surface-hover',
+              )}
+              onClick={() => toggleSampling()}
+            >
+              <Pipette size={16} aria-hidden='true' />
+            </button>
+          )}
+        </div>
         {showExtra ? (
           extraTab.content
         ) : (
@@ -352,6 +501,7 @@ export function ColorPickerPopover({
                 paint={representativeSolid(displayPaint)}
                 opacity={displayOpacity}
                 opacityMode={capabilities.solidOpacity}
+                opacityAccessory={opacityAccessory}
                 onChange={handleSolidChange}
                 onInteractionStart={handleInteractionStart}
                 onInteractionEnd={handleInteractionEnd}

@@ -56,7 +56,7 @@ export interface CollectContainerLabelsChromeInputs {
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
   viewport: ViewportState;
-  selectedIds: Set<string>;
+  selectedIds: ReadonlySet<string>;
   hoveredId: string | null;
   theme: 'light' | 'dark';
   /** Drives the LOD gate — labels vanish when `showContainerLabels` is false. */
@@ -145,19 +145,23 @@ export function collectContainerLabelsChrome(
   inputs: CollectContainerLabelsChromeInputs,
   prepared?: readonly PreparedContainerLabel[],
 ): FlatChromeLabel[] {
-  return laidOutContainerLabels(inputs, prepared).map((l) => {
-    // 24-bit fill → 0xRRGGBBAA straight. A hovered-but-unselected label dims to
-    // CONTAINER_LABEL_HOVER_ALPHA; everything else is opaque. The wire's only
-    // per-label alpha is the color's A byte, so the dim is baked there.
-    const alpha =
-      l.hovered && !l.selected
-        ? Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255)
-        : 0xff;
-    return {
-      ...labelPlacementFields(l.placement),
-      fontSize: l.fontSize,
-      color: ((l.color << 8) | alpha) >>> 0,
-      text: l.text,
-    };
-  });
+  return laidOutContainerLabels(inputs, prepared).map(containerLabelChrome);
+}
+
+export function containerLabelChrome(
+  l: LaidOutContainerLabel,
+): FlatChromeLabel {
+  // 24-bit fill → 0xRRGGBBAA straight. A hovered-but-unselected label dims to
+  // CONTAINER_LABEL_HOVER_ALPHA; everything else is opaque. The wire's only
+  // per-label alpha is the color's A byte, so the dim is baked there.
+  const alpha =
+    l.hovered && !l.selected
+      ? Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255)
+      : 0xff;
+  return {
+    ...labelPlacementFields(l.placement),
+    fontSize: l.fontSize,
+    color: ((l.color << 8) | alpha) >>> 0,
+    text: l.text,
+  };
 }

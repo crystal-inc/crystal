@@ -30,12 +30,18 @@ vi.mock('@/features/editor/core/engine/currentDoc', () => ({
   getCurrentDoc: mocks.getCurrentDoc,
 }));
 
-vi.mock('@/features/editor/core/stores/scene', () => ({
+vi.mock('@/features/editor/core/stores/scene', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/editor/core/stores/scene')>()),
   requireGraph: () => mocks.graph,
 }));
 
 vi.mock('@/features/editor/core/workspace/workspaceActions', () => ({
   runWorkspaceAction: mocks.runWorkspaceAction,
+}));
+
+// Canonical mark/paragraph operations now enter the same runner through the explicit-context adapter.
+vi.mock('@/features/editor/core/workspace/workspaceOperationContext', () => ({
+  executeOperationAction: mocks.runWorkspaceAction,
 }));
 
 vi.mock(

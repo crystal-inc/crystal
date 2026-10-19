@@ -12,3 +12,4 @@ export { distributeFromSelection } from './distributeFromSelection';
 export { renameFromSelection } from './renameFromSelection';
 export { moveFromSelection } from './moveFromSelection';
 export { exportSelectionFromContext } from './exportSelectionFromContext';
+export { nudgeFromSelection } from './nudgeFromSelection';

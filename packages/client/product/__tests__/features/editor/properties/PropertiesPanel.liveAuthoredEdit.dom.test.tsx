@@ -1,11 +1,25 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { StrictMode } from 'react';
+import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import {
   canonicalLinearSegment,
   getNodeWorldCorners,
   WorldTransformCache,
 } from '@repo/engine/geometry';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  LocalScene,
+  nodeSceneTarget,
+  resolveSceneTargets,
+  type ResolvedSceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { EditIntent } from '@repo/engine/operations';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
@@ -16,6 +30,8 @@ import {
   SelectionHandler,
   type GesturePresence,
 } from '@repo/renderer';
+import * as renderer from '@repo/renderer';
+import { useAuthoredEditProjection } from '@/features/editor/core/hooks/useAuthoredEditProjection';
 import { ChromeProducer } from '@repo/renderer/render-core/chrome/ChromeProducer';
 import { uniformValue } from '@repo/shared';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
@@ -23,7 +39,7 @@ import { Layers } from '@/features/editor/ui/layers';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import {
   clearLocalPresence,
-  presenceProvider,
+  getDocumentPresence,
 } from '@/features/editor/core/engine/presenceProvider';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -47,6 +63,7 @@ import {
 } from '@test/editor/core/engine/_stateProviderInteractionDomFixtures';
 import { renderWithDoc } from '../../../_test-utils';
 
+let canvasPresence: ReturnType<typeof getDocumentPresence> | null = null;
 let activeInteractionLayer: InteractionLayer | null = null;
 let activeProjectionSession: SceneLiveEditSession | null = null;
 const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
@@ -57,11 +74,15 @@ afterEach(() => {
   activeProjectionSession?.cancel();
   activeProjectionSession = null;
   cleanup();
+  if (canvasPresence) {
+    setCurrentLocalScene(null, canvasPresence);
+    canvasPresence.clearLocal();
+    canvasPresence = null;
+  }
   clearLocalPresence();
   useActivePageStore.setState({ activePageId: null });
   useSelectionStore.setState({ selection: createSceneSelection() });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
-  setCurrentLocalScene(null);
   publishCurrentCanvasEngine(null);
 });
 
@@ -134,7 +155,10 @@ function transformIntent(
   }
 }
 
-function publishAuthoredEdit(snapshot: GesturePresence): void {
+function publishAuthoredEdit(
+  presence: ReturnType<typeof getDocumentPresence>,
+  snapshot: GesturePresence,
+): void {
   activeProjectionSession?.cancel();
   const intents: EditIntent[] = [];
   for (const [nodeId, override] of snapshot.overrides) {
@@ -162,7 +186,7 @@ function publishAuthoredEdit(snapshot: GesturePresence): void {
     state: createStateProvider(),
     preview: {
       kind: 'presence',
-      presence: presenceProvider,
+      presence,
       gestureKind: snapshot.kind,
       gestureId: snapshot.gestureId,
       seedNodeIds: snapshot.nodeIds,
@@ -233,7 +257,7 @@ describe('PropertiesPanel — live authored edits', () => {
     const committed = graph.getNode('target')!.components.transform;
 
     act(() => {
-      publishAuthoredEdit({
+      publishAuthoredEdit(rendered.presence, {
         gestureId: 'held-move',
         kind: 'drag',
         nodeIds: ['target'],
@@ -288,7 +312,7 @@ describe('PropertiesPanel — live authored edits', () => {
   ])(
     'shows decoded $kind values in parent-local inspector units',
     async ({ kind, transform, expected }) => {
-      await renderWithDoc(<PrimaryPropertiesPanel />, {
+      const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
         setup: (doc) => {
           const page = doc.getPages()[0]!;
           page.sceneGraph.addNode({
@@ -315,7 +339,7 @@ describe('PropertiesPanel — live authored edits', () => {
       });
 
       act(() => {
-        publishAuthoredEdit({
+        publishAuthoredEdit(rendered.presence, {
           gestureId: `held-${kind}`,
           kind,
           nodeIds: ['target'],
@@ -333,7 +357,7 @@ describe('PropertiesPanel — live authored edits', () => {
     },
   );
 
-  it('shows the effective corner radius before canonical commit', async () => {
+  it('shows authored corner radius without losing untouched private dimensions', async () => {
     const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
@@ -347,13 +371,13 @@ describe('PropertiesPanel — live authored edits', () => {
       },
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
-    // Corner radius reads from inside Appearance, which opens closed.
-    await rendered.user.click(
-      screen.getByRole('button', { name: 'Appearance' }),
-    );
+    // Corner radius reads from inside Appearance, which is open by default.
 
     act(() => {
-      publishAuthoredEdit({
+      rendered.localScene
+        .forOwner('geometry', { role: 'derived-background' })
+        .overrideNode('target', { transform: { width: 153, height: 48 } });
+      publishAuthoredEdit(rendered.presence, {
         gestureId: 'held-corner-radius',
         kind: 'corner-radius',
         nodeIds: ['target'],
@@ -365,6 +389,8 @@ describe('PropertiesPanel — live authored edits', () => {
 
     await waitFor(() => {
       expect(inputValue('Corner radius')).toBe('24');
+      expect(inputValue('Width')).toBe('153');
+      expect(inputValue('Height')).toBe('48');
     });
     expect(
       graph.getNode('target')!.components.cornerRadius?.cornerRadius,
@@ -372,7 +398,7 @@ describe('PropertiesPanel — live authored edits', () => {
   });
 
   it('derives concrete and mixed multi-selection values from effective nodes', async () => {
-    await renderWithDoc(<PrimaryPropertiesPanel />, {
+    const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
         for (const id of ['first', 'second']) {
@@ -399,7 +425,7 @@ describe('PropertiesPanel — live authored edits', () => {
     };
 
     act(() => {
-      publishAuthoredEdit({
+      publishAuthoredEdit(rendered.presence, {
         gestureId: 'held-multi-mixed',
         kind: 'drag',
         nodeIds: ['first', 'second'],
@@ -416,7 +442,7 @@ describe('PropertiesPanel — live authored edits', () => {
     });
 
     act(() => {
-      publishAuthoredEdit({
+      publishAuthoredEdit(rendered.presence, {
         gestureId: 'held-multi-concrete',
         kind: 'drag',
         nodeIds: ['first', 'second'],
@@ -429,7 +455,7 @@ describe('PropertiesPanel — live authored edits', () => {
     await waitFor(() => expect(inputValue('X')).toBe('50'));
   });
 
-  it('ignores LocalScene and keyed AI previews', async () => {
+  it('reads rendered LocalScene geometry without projecting raw keyed AI previews', async () => {
     const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
@@ -446,22 +472,23 @@ describe('PropertiesPanel — live authored edits', () => {
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
     const localScene = new LocalScene(graph);
-    setCurrentLocalScene(localScene);
+    canvasPresence = rendered.presence;
+    setCurrentLocalScene(localScene, rendered.presence);
 
     act(() => {
       localScene.forOwner('local-only-test').overrideNode('target', {
         transform: { x: 999, y: 999, width: 999, height: 999, rotation: 0 },
       });
-      presenceProvider.setLocalKey('plugin/preview/test', {
+      rendered.presence.setLocalKey('plugin/preview/test', {
         nodeId: 'target',
         transform: { x: 777, y: 777, width: 777, height: 777, rotation: 0 },
       });
     });
 
-    expect(inputValue('X')).toBe('10');
-    expect(inputValue('Y')).toBe('20');
-    expect(inputValue('Width')).toBe('100');
-    expect(inputValue('Height')).toBe('80');
+    expect(inputValue('X')).toBe('999');
+    expect(inputValue('Y')).toBe('999');
+    expect(inputValue('Width')).toBe('999');
+    expect(inputValue('Height')).toBe('999');
   });
 
   it('shows effective resize values while the real canvas pointer remains held', async () => {
@@ -485,7 +512,7 @@ describe('PropertiesPanel — live authored edits', () => {
       createStateProvider(),
       graph,
       new WorldTransformCache(),
-      presenceProvider,
+      rendered.presence,
     );
     const handler = new SelectionHandler();
     const canvas = mountCanvasInput(handler, context, rendered.container);
@@ -539,9 +566,10 @@ describe('PropertiesPanel — live authored edits', () => {
       createStateProvider(),
       graph,
       new WorldTransformCache(),
-      presenceProvider,
+      rendered.presence,
     );
-    setCurrentLocalScene(context.localScene);
+    canvasPresence = rendered.presence;
+    setCurrentLocalScene(context.localScene, rendered.presence);
     const handler = new CreationHandler();
     const canvas = mountCanvasInput(handler, context, rendered.container);
 
@@ -658,9 +686,10 @@ describe('PropertiesPanel — live authored edits', () => {
       createStateProvider(),
       graph,
       new WorldTransformCache(),
-      presenceProvider,
+      rendered.presence,
     );
-    setCurrentLocalScene(context.localScene);
+    canvasPresence = rendered.presence;
+    setCurrentLocalScene(context.localScene, rendered.presence);
     const canvas = mountCanvasInput(
       new CreationHandler(),
       context,
@@ -811,9 +840,10 @@ describe('PropertiesPanel — live authored edits', () => {
       createStateProvider(),
       graph,
       new WorldTransformCache(),
-      presenceProvider,
+      rendered.presence,
     );
-    setCurrentLocalScene(context.localScene);
+    canvasPresence = rendered.presence;
+    setCurrentLocalScene(context.localScene, rendered.presence);
     const canvas = mountCanvasInput(
       new CreationHandler(),
       context,
@@ -883,9 +913,10 @@ describe('PropertiesPanel — live authored edits', () => {
       createStateProvider(),
       graph,
       new WorldTransformCache(),
-      presenceProvider,
+      rendered.presence,
     );
-    setCurrentLocalScene(context.localScene);
+    canvasPresence = rendered.presence;
+    setCurrentLocalScene(context.localScene, rendered.presence);
     const canvas = mountCanvasInput(
       new CreationHandler(),
       context,
@@ -972,9 +1003,10 @@ describe('PropertiesPanel — live authored edits', () => {
         createStateProvider(),
         graph,
         new WorldTransformCache(),
-        presenceProvider,
+        rendered.presence,
       );
-      setCurrentLocalScene(context.localScene);
+      canvasPresence = rendered.presence;
+      setCurrentLocalScene(context.localScene, rendered.presence);
       const handler = new CreationHandler();
       const canvas = mountCanvasInput(handler, context, rendered.container);
       const start = { x: 10, y: 10 };
@@ -1091,9 +1123,10 @@ describe('PropertiesPanel — live authored edits', () => {
       createStateProvider(),
       graph,
       new WorldTransformCache(),
-      presenceProvider,
+      rendered.presence,
     );
-    setCurrentLocalScene(context.localScene);
+    canvasPresence = rendered.presence;
+    setCurrentLocalScene(context.localScene, rendered.presence);
     const handler = new CreationHandler();
     const canvas = mountCanvasInput(handler, context, rendered.container);
     const start = { x: 10, y: 10 };
@@ -1142,3 +1175,117 @@ describe('PropertiesPanel — live authored edits', () => {
     );
   });
 });
+
+it('disposes authored projection cache when source teardown throws', async () => {
+  const teardownError = new Error('projection source teardown failed');
+  const subscribe = renderer.subscribeActiveAuthoredEditProjection;
+  const sourceSubscription = vi
+    .spyOn(renderer, 'subscribeActiveAuthoredEditProjection')
+    .mockImplementation((owner, notify) => {
+      const stop = subscribe(owner, notify);
+      return () => {
+        stop();
+        throw teardownError;
+      };
+    });
+  const dispose = vi.spyOn(WorldTransformCache.prototype, 'dispose');
+  let graph!: SceneGraph;
+  let targets!: readonly ResolvedSceneTarget[];
+  function ProjectedPosition() {
+    const projected = useAuthoredEditProjection(graph, targets);
+    return (
+      <output aria-label='Projected X'>
+        {projected[0]?.node.components.transform.x}
+      </output>
+    );
+  }
+  try {
+    const rendered = await renderWithDoc(<ProjectedPosition />, {
+      setup(doc) {
+        const page = doc.getPages()[0]!;
+        graph = page.sceneGraph;
+        graph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 10, y: 20, width: 100, height: 80 },
+          }),
+          id: 'teardown-projection',
+        });
+        attachSceneGraph(graph);
+        useActivePageStore.setState({ activePageId: page.id });
+        targets = resolveSceneTargets({
+          pageId: page.id,
+          graph,
+          components: doc.componentIndex,
+          targets: [nodeSceneTarget('teardown-projection')],
+        });
+      },
+    });
+    act(() => {
+      publishAuthoredEdit(rendered.presence, {
+        gestureId: 'teardown-projection-drag',
+        kind: 'drag',
+        nodeIds: ['teardown-projection'],
+        overrides: new Map([
+          [
+            'teardown-projection',
+            {
+              transform: {
+                ...graph.getNode('teardown-projection')!.components.transform,
+                x: 45,
+                y: 70,
+              },
+            },
+          ],
+        ]),
+      });
+    });
+    expect(screen.getByLabelText('Projected X').textContent).toBe('45');
+    expect(graph.getNode('teardown-projection')!.components.transform.x).toBe(
+      10,
+    );
+    dispose.mockClear();
+    expect(() => rendered.unmount()).toThrow(teardownError);
+    expect(dispose).toHaveBeenCalledOnce();
+  } finally {
+    sourceSubscription.mockRestore();
+    dispose.mockRestore();
+  }
+});
+
+// Exercise the actual subscription lifecycle, including React's cleanup/remount.
+it.each([false, true])(
+  'releases replaced/unmounted inspector caches (StrictMode=%s)',
+  (strict) => {
+    const targets: readonly ResolvedSceneTarget[] = [];
+    const view = renderHook(
+      ({ targets }) => {
+        const main = usePropertyPanelSelection(targets);
+        const style = usePropertyPanelSelection(targets, main);
+        return { main, style };
+      },
+      {
+        initialProps: { targets },
+        wrapper: strict ? StrictMode : undefined,
+      },
+    );
+    const first = view.result.current.main;
+    expect(view.result.current.style).toBe(first);
+    const firstSections = first.sections;
+    expect(first.sections).toBe(firstSections);
+    view.rerender({ targets: [] });
+    const next = view.result.current.main;
+    expect(first.disposed).toBe(true);
+    expect(next).not.toBe(first);
+    expect(next.disposed).toBe(false);
+    expect(view.result.current.style).toBe(next);
+    expect(next.sections).toEqual(firstSections);
+    const sections = next.sections;
+    view.rerender({ targets: next.targets });
+    expect(view.result.current.main).toBe(next);
+    expect(next.sections).toBe(sections);
+    view.unmount();
+    expect(next.disposed).toBe(true);
+    expect(first.sections).not.toBe(firstSections);
+    expect(next.sections).not.toBe(sections);
+  },
+);

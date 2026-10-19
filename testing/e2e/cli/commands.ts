@@ -14,6 +14,8 @@ import {
   assertPackagedNativeBundle,
   type NativeE2EArtifactValidationOptions,
 } from '../config/nativeE2EArtifact.ts';
+import { resolveRunId } from '../config/executionProfile.ts';
+import { resolveWebE2EServer } from '../config/webServer.ts';
 import { resolveE2EApiServer } from '../config/apiServer.ts';
 import { createTargetExecutionPlan } from '../config/executionPlan.ts';
 import {
@@ -35,6 +37,7 @@ export interface ChildCommand {
 }
 
 export interface E2ECommandPlan {
+  readonly prerequisiteBuilds?: readonly ChildCommand[];
   readonly build?: ChildCommand;
   readonly runners: readonly ChildCommand[];
 }
@@ -80,10 +83,22 @@ export function requireNpmExecPath(env: CommandEnvironment): string {
   const npmExecPath = env.npm_execpath;
   if (npmExecPath === undefined || npmExecPath.trim().length === 0) {
     throw new Error(
-      'Cannot build the E2E artifact because npm_execpath is missing. Start this command through pnpm so its pnpm.cjs entry point can be invoked through Node.',
+      'Cannot build the E2E artifact because npm_execpath is missing. Start this command through pnpm so its package-manager entry point is available.',
     );
   }
   return npmExecPath;
+}
+
+function packageManagerInvocation(
+  script: string,
+  env: CommandEnvironment,
+  execPath: string,
+): Pick<ChildCommand, 'executable' | 'args'> {
+  const entryPoint = requireNpmExecPath(env);
+  // pnpm may provide a Node script or its standalone native executable.
+  return /\.[cm]?js$/i.test(entryPoint)
+    ? { executable: execPath, args: [entryPoint, 'run', script] }
+    : { executable: entryPoint, args: ['run', script] };
 }
 
 /**
@@ -136,6 +151,8 @@ export function compileE2EOrchestrationPlan(
             profile: AUTOMATION_PROFILES[options.profile.id],
           },
   });
+  // Resolve once before process fan-out so launchers and workers share log paths.
+  const runId = resolveRunId(env);
   const runnerArgs = runnerForwardedArgs(options);
   const scope = options.profile.mode === 'auto' ? 'owned' : 'eligible';
   const wdioCli = resolve(e2eRoot, 'node_modules/@wdio/cli/bin/wdio.js');
@@ -170,6 +187,11 @@ export function compileE2EOrchestrationPlan(
           cwd: e2eRoot,
           env: {
             WDIO_USE_NATIVE_FETCH: '1',
+            CRYSTAL_E2E_RUN_ID: runId,
+            ...(options.target === 'macos' &&
+            plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
+              ? { CRYSTAL_E2E_TEAMS_BROWSER: 'true' }
+              : {}),
             [WDIO_SPEC_PLAN_ENV]: serializeWdioSpecPlan({
               target,
               automationProfile: profile,
@@ -187,12 +209,11 @@ export function compileE2EOrchestrationPlan(
   const build = options.build
     ? {
         label: `Build ${options.target} E2E artifact`,
-        executable: execPath,
-        args: [
-          requireNpmExecPath(env),
-          'run',
+        ...packageManagerInvocation(
           options.target === 'web' ? 'e2e:build:web' : 'e2e:build:macos',
-        ],
+          env,
+          execPath,
+        ),
         cwd: repoRoot,
         // Vite bakes VITE_API_URL into the bundle, so each artifact must know the E2E API
         // origin at build time. The web page signs in against that server from its own origin;
@@ -200,8 +221,14 @@ export function compileE2EOrchestrationPlan(
         // the same server directly and carries the session as a bearer token.
         env: {
           VITE_API_URL: resolveE2EApiServer(env).origin,
-          ...(options.target === 'web' && plannedSpecs.includes('specs/editor/agent/agent-turn.e2e.ts')
-            ? { VITE_LOCAL_DOCUMENT_CONNECTION: 'true' }
+          // Editor routes always acquire authenticated server documents. The
+          // fixture catalog and document connection must use that same authority,
+          // regardless of which specs select this artifact.
+          VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+          VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+          ...(options.target === 'macos' &&
+          plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
+            ? { VITE_PUBLIC_APP_URL: resolveWebE2EServer(env).baseUrl }
             : {}),
         },
       }
@@ -209,6 +236,24 @@ export function compileE2EOrchestrationPlan(
 
   return {
     ...(build === undefined ? {} : { build }),
+    ...(options.build &&
+    options.target === 'macos' &&
+    plannedSpecs.some((spec) => spec.startsWith('specs/teams/'))
+      ? {
+          prerequisiteBuilds: [
+            {
+              label: 'Build paired Teams browser artifact',
+              ...packageManagerInvocation('e2e:build:web', env, execPath),
+              cwd: repoRoot,
+              env: {
+                VITE_API_URL: resolveE2EApiServer(env).origin,
+                VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+                VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+              },
+            },
+          ],
+        }
+      : {}),
     runners,
     profiles,
   };
@@ -218,9 +263,13 @@ export function compileE2ECommandPlan(
   options: E2ECliOptions,
   runtime: CommandPlanRuntime = {},
 ): E2ECommandPlan {
-  const { build, runners } = compileE2EOrchestrationPlan(options, runtime);
+  const { build, runners, prerequisiteBuilds } = compileE2EOrchestrationPlan(
+    options,
+    runtime,
+  );
   return {
     ...(build === undefined ? {} : { build }),
+    ...(prerequisiteBuilds ? { prerequisiteBuilds } : {}),
     runners,
   };
 }

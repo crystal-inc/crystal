@@ -58,6 +58,7 @@ export interface BoundTokenPillProps {
   readonly onOpen: (anchor: DOMRect) => void;
   readonly onDetach: () => void;
   readonly className?: string;
+  readonly size?: 'default' | 'compact';
 }
 
 /**
@@ -65,7 +66,7 @@ export interface BoundTokenPillProps {
  * the List pill's visual family; ✕ detaches. The ✕ is an overlay at the
  * trailing edge that fades in on hover or keyboard focus — it reserves no
  * width, so the leaf never truncates for it and hovering moves nothing. At h-5
- * the pill sits inside an h-7 field without changing the field's size.
+ * the pill sits inside a control-height field without changing its size.
  *
  * The ✕ takes the pointer only while it is shown (pill hovered or focused), and
  * the pill is never narrower than `PILL_MIN_WIDTH_CLASS`, so on a short leaf
@@ -83,7 +84,9 @@ export function BoundTokenPill({
   onOpen,
   onDetach,
   className,
+  size = 'default',
 }: BoundTokenPillProps) {
+  const compact = size === 'compact';
   const unresolved = useNodeHasUnresolvedBinding(path);
   const style: CSSProperties = {
     ...(unresolved ? UNRESOLVED_EDGE_STYLE : undefined),
@@ -93,8 +96,10 @@ export function BoundTokenPill({
   return (
     <span
       className={cn(
-        'group/pill relative inline-flex h-5 items-center rounded-md text-label font-medium',
-        PILL_MIN_WIDTH_CLASS,
+        'group/pill relative inline-flex items-center font-medium',
+        compact
+          ? 'h-3.5 min-w-6 rounded-[3px] text-[8px]'
+          : `h-5 rounded-md text-control ${PILL_MIN_WIDTH_CLASS}`,
         PILL_BACKGROUND_CLASS[surface],
         // One text colour only: `cn` does not merge, and in CSS order
         // `text-foreground` would override `text-danger`.
@@ -110,9 +115,12 @@ export function BoundTokenPill({
         value={openValue}
         title={unresolved ? `${path} — unresolved` : path}
         onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}
-        className='flex h-full min-w-0 flex-1 items-center gap-1 rounded-[inherit] px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-foreground/30'
+        className={cn(
+          'flex h-full min-w-0 flex-1 items-center rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-foreground/30',
+          compact ? 'gap-0.5 px-0.5' : 'gap-1 px-1.5',
+        )}
       >
-        {showGlyph ? (
+        {showGlyph && !compact ? (
           <SelectPoint3d
             aria-hidden='true'
             size={11}
@@ -132,19 +140,25 @@ export function BoundTokenPill({
       <span className='pointer-events-none absolute inset-y-0 right-0 flex opacity-0 transition-opacity group-hover/pill:opacity-100 group-has-[:focus-visible]/pill:opacity-100'>
         <span
           aria-hidden='true'
-          className='w-2 [mask-image:linear-gradient(to_right,transparent,black)]'
+          className={cn(
+            '[mask-image:linear-gradient(to_right,transparent,black)]',
+            compact ? 'w-1' : 'w-2',
+          )}
           style={overlayBackground}
         />
         <button
           type='button'
           aria-label={detachLabel}
           onClick={onDetach}
-          className='pointer-events-none flex h-full w-4 items-center justify-center rounded-r-md outline-none group-hover/pill:pointer-events-auto group-focus-within/pill:pointer-events-auto focus-visible:ring-2 focus-visible:ring-foreground/30'
+          className={cn(
+            'pointer-events-none flex h-full items-center justify-center rounded-r-md outline-none group-hover/pill:pointer-events-auto group-focus-within/pill:pointer-events-auto focus-visible:ring-2 focus-visible:ring-foreground/30',
+            compact ? 'w-2' : 'w-4',
+          )}
           style={overlayBackground}
         >
           <X
             aria-hidden='true'
-            size={10}
+            size={compact ? 8 : 10}
             strokeWidth={1.5}
             className='opacity-70 hover:opacity-100'
           />

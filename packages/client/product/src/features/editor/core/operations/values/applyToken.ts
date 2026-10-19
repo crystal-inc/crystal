@@ -15,7 +15,10 @@ import {
   narrowBindingTarget,
 } from '@repo/engine/tokens';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
@@ -72,9 +75,7 @@ async function _applyToken(
       };
     }
 
-    const compositeTarget = compositePropertySourceTargetForToken(
-      token.type,
-    );
+    const compositeTarget = compositePropertySourceTargetForToken(token.type);
     if (compositeTarget !== null) {
       const graph = requireGraph();
       const node = graph.getNode(input.nodeId);
@@ -154,11 +155,7 @@ async function _applyToken(
       useActivePageStore.getState().activePageId,
     );
     const sceneTarget = { kind: 'node', nodeId: input.nodeId } as const;
-    if (
-      pageId &&
-      targets.length > 0 &&
-      targets.every(isPropertySourceTarget)
-    ) {
+    if (pageId && targets.length > 0 && targets.every(isPropertySourceTarget)) {
       const result = setPropertySources(
         doc,
         mutation,
@@ -224,6 +221,7 @@ async function _applyToken(
  */
 export async function applyToken(
   input: ApplyTokenInput,
+  context?: WorkspaceOperationContext,
 ): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
@@ -235,7 +233,10 @@ export async function applyToken(
       },
     };
   }
-  return runWorkspaceAction(doc, 'Bind token', (mutation) =>
-    _applyToken(input, mutation),
+  return executeOperationAction(
+    doc,
+    'Bind token',
+    (mutation) => _applyToken(input, mutation),
+    context,
   );
 }

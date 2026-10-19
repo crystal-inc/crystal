@@ -196,6 +196,7 @@ mod tests {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level,
+            wrap_strategy: Default::default(),
             spans: vec![],
         }
     }

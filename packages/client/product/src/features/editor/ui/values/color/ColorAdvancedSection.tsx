@@ -1,3 +1,4 @@
+import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 /**
  * The node-bound end of the colour picker's "Advanced" disclosure: the
  * structured colour modifier (darken / lighten / alpha / mix) on ANY solid
@@ -23,7 +24,7 @@ import { rgbaToHex8, type Paint } from '@repo/paint';
 import type { BindingTarget, ColorModifier } from '@repo/engine/tokens';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
-import { setColorModifier } from '@/features/editor/core/operations/values';
+import { setColorModifier as setColorModifierRaw } from '@/features/editor/core/operations/values';
 import { ColorModifierAdvanced } from './ColorModifierAdvanced';
 
 interface ColorAdvancedSectionProps {
@@ -38,6 +39,7 @@ export function ColorAdvancedSection({
   target,
   paint,
 }: ColorAdvancedSectionProps) {
+  const setColorModifier = useWorkspaceOperation(setColorModifierRaw);
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
   const modifier = entry?.modifier ?? null;

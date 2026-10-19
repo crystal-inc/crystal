@@ -98,7 +98,12 @@ describe('AccessibilityBuildScheduler', () => {
       onComplete: () => {},
     });
 
-    expect(materialized).toEqual(['visible', 'visible-child', 'hidden', 'tail']);
+    expect(materialized).toEqual([
+      'visible',
+      'visible-child',
+      'hidden',
+      'tail',
+    ]);
     expect(materialized).not.toContain('hidden-child');
   });
 
@@ -230,4 +235,72 @@ describe('AccessibilityBuildScheduler', () => {
     expect(materialized).toEqual(['n0', 'n1']);
     expect(onComplete).not.toHaveBeenCalled();
   });
+  it('refreshes attempt-local read state once at each live chunk boundary', () => {
+    let now = 0;
+    let value = 1;
+    let chunkValue = 0;
+    const pending: Array<() => void> = [];
+    const reads: string[] = [];
+    const beforeChunk = vi.fn(() => {
+      chunkValue = value;
+    });
+    const scheduler = new AccessibilityBuildScheduler({
+      now: () => now,
+      scheduleChunk: (run) => pending.push(run),
+    });
+    scheduler.start({
+      scene: sceneReader(['first', 'second']),
+      priorityIds: new Set(),
+      beforeChunk,
+      materialize: (id) => {
+        reads.push(`${id}:${chunkValue}`);
+        now += 12;
+        return true;
+      },
+      onComplete: vi.fn(),
+    });
+    expect(reads).toEqual(['first:1']);
+    value = 2;
+    pending.shift()!();
+    expect(reads).toEqual(['first:1', 'second:2']);
+    expect(beforeChunk).toHaveBeenCalledTimes(2);
+    expect(scheduler.running).toBe(false);
+  });
+
+  it.each(['cancel', 'replace'])(
+    'ignores a chunk whose preparation %s its active generation',
+    (action) => {
+      const writes: string[] = [];
+      const onComplete = vi.fn();
+      const scheduler = new AccessibilityBuildScheduler({
+        now: () => 0,
+        scheduleChunk: vi.fn(),
+      });
+      scheduler.start({
+        scene: sceneReader(['stale']),
+        priorityIds: new Set(),
+        beforeChunk: () => {
+          if (action === 'cancel') scheduler.cancel();
+          else
+            scheduler.start({
+              scene: sceneReader(['replacement']),
+              priorityIds: new Set(),
+              materialize: (id) => {
+                writes.push(id);
+                return true;
+              },
+              onComplete: vi.fn(),
+            });
+        },
+        materialize: (id) => {
+          writes.push(id);
+          return true;
+        },
+        onComplete,
+      });
+      expect(writes).toEqual(action === 'cancel' ? [] : ['replacement']);
+      expect(onComplete).not.toHaveBeenCalled();
+      expect(scheduler.running).toBe(false);
+    },
+  );
 });

@@ -670,6 +670,79 @@ impl RenderHost {
         self.request(|reply| Msg::ReadFrameMetrics { reply })
     }
 
+    pub fn claim_resource_budget(
+        &self,
+        generation: u64,
+    ) -> Result<
+        crate::resource_budget::ResourceBudgetSnapshot,
+        crate::resource_budget::ResourceBudgetError,
+    > {
+        self.request(|reply| Msg::ClaimResourceBudget { generation, reply })
+            .map_err(|_| crate::resource_budget::ResourceBudgetError::HostDead)?
+    }
+    pub fn set_resource_budget(
+        &self,
+        generation: u64,
+        revision: u64,
+        cap_bytes: usize,
+    ) -> Result<
+        crate::resource_budget::ResourceBudgetSnapshot,
+        crate::resource_budget::ResourceBudgetError,
+    > {
+        self.request(|reply| Msg::SetResourceBudget {
+            generation,
+            revision,
+            cap_bytes,
+            reply,
+        })
+        .map_err(|_| crate::resource_budget::ResourceBudgetError::HostDead)?
+    }
+    pub fn read_resource_budget(
+        &self,
+        generation: u64,
+    ) -> Result<
+        crate::resource_budget::ResourceBudgetSnapshot,
+        crate::resource_budget::ResourceBudgetError,
+    > {
+        self.request(|reply| Msg::ReadResourceBudget { generation, reply })
+            .map_err(|_| crate::resource_budget::ResourceBudgetError::HostDead)?
+    }
+    pub fn discard_derived_resources(
+        &self,
+        generation: u64,
+    ) -> Result<
+        crate::resource_budget::ResourceBudgetSnapshot,
+        crate::resource_budget::ResourceBudgetError,
+    > {
+        self.request(|reply| Msg::DiscardDerivedResources { generation, reply })
+            .map_err(|_| crate::resource_budget::ResourceBudgetError::HostDead)?
+    }
+    pub fn set_resource_active(&self, active: bool) -> Result<(), HostDead> {
+        self.send(Msg::SetResourceActive { active })
+    }
+
+    /// Enqueue an experimental target in the normal FIFO; success means only
+    /// accepted by the host channel, not applied, rendered, presented or freed.
+    #[cfg(feature = "test-seams")]
+    pub fn set_memory_experiment_budget(
+        &self,
+        budget: crate::budget::VramBudget,
+    ) -> Result<(), super::MemoryExperimentError> {
+        if !super::memory_experiment::valid_cap(budget.cap_bytes()) {
+            return Err(super::MemoryExperimentError::InvalidBudget);
+        }
+        self.send(Msg::SetMemoryExperimentBudget { budget })
+            .map_err(|_| super::MemoryExperimentError::HostDead)
+    }
+
+    /// Observe the context without forcing rendering or GPU completion.
+    #[cfg(feature = "test-seams")]
+    pub fn read_memory_experiment_evidence(
+        &self,
+    ) -> Result<super::MemoryExperimentEvidence, HostDead> {
+        self.request(|reply| Msg::ReadMemoryExperimentEvidence { reply })
+    }
+
     pub fn caret_rect_for(&self, id: u32, pm_pos: u32) -> Result<[f32; 3], HostDead> {
         self.request(|reply| Msg::CaretRectFor { id, pm_pos, reply })
     }

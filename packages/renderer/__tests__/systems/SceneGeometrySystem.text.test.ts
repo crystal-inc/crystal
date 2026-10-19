@@ -1,3 +1,4 @@
+import { geometryTestScene } from './_geometryTestScene';
 /**
  * `SceneGeometrySystem`'s text behaviour as a SYSTEM: what it commits, what it
  * refuses to touch, and when it runs at all.
@@ -75,7 +76,7 @@ function writeContent(
   nodeId: string,
   json: object,
 ) {
-  const node = graph.getNode(nodeId);
+  const node = geometryTestScene(graph).getEffectiveNode(nodeId);
   if (!node || !('text' in node.components) || !node.components.text) {
     throw new Error('Not a text node: ' + nodeId);
   }
@@ -103,10 +104,12 @@ function setAutoResize(
  * canonical decoder tests. This system suite observes that the provider sees
  * the request and that its answer drives the geometry policy.
  */
-function installProvider(options: {
-  readonly width?: number;
-  readonly height?: number;
-} = {}) {
+function installProvider(
+  options: {
+    readonly width?: number;
+    readonly height?: number;
+  } = {},
+) {
   const width = options.width ?? 50;
   const height = options.height ?? 20;
   const requests: TextLayoutMetricsRequest[] = [];
@@ -186,15 +189,15 @@ describe('SceneGeometrySystem', () => {
       installProvider();
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       expect(after.components.transform.width).toBe(50);
       expect(after.components.transform.height).toBe(20);
     });
 
-    it('uses commitEphemeral — no undo entry created (commit never called)', () => {
+    it('keeps startup sizing private — no commit or undo entry', () => {
       const g = createStandaloneSceneGraph();
       const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
@@ -206,10 +209,10 @@ describe('SceneGeometrySystem', () => {
       installProvider();
       const { state, commitEphemeralMock, commitMock } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      expect(commitEphemeralMock.mock.calls.length).toBeGreaterThan(0);
+      expect(commitEphemeralMock.mock.calls.length).toBe(0);
       expect(commitMock.mock.calls.length).toBe(0);
     });
 
@@ -225,7 +228,7 @@ describe('SceneGeometrySystem', () => {
       const { requests } = installProvider();
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
       expect(requests[0]).toMatchObject({
@@ -254,10 +257,10 @@ describe('SceneGeometrySystem', () => {
       installProvider({ height: 40 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       // Width must remain exactly what the user set
       expect(after.components.transform.width).toBe(userWidth);
       // Height must have grown from the initial 1px
@@ -278,10 +281,10 @@ describe('SceneGeometrySystem', () => {
       installProvider({ width: 110 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       expect(after.components.transform.width).toBe(110);
       expect(after.components.transform.height).toBe(20);
     });
@@ -302,10 +305,10 @@ describe('SceneGeometrySystem', () => {
       installProvider();
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       expect(after.components.transform.height).toBe(20);
     });
   });
@@ -323,10 +326,10 @@ describe('SceneGeometrySystem', () => {
       const { requests } = installProvider();
       const { state, commitEphemeralMock } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       expect(after.components.transform.width).toBe(200);
       expect(after.components.transform.height).toBe(50);
       expect(commitEphemeralMock.mock.calls.length).toBe(0);
@@ -349,10 +352,10 @@ describe('SceneGeometrySystem', () => {
       setActiveTextLayoutMetricsProvider(null);
       const { state, commitEphemeralMock } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       expect(after.components.transform.width).toBe(7);
       expect(after.components.transform.height).toBe(3);
       expect(commitEphemeralMock.mock.calls.length).toBe(0);
@@ -372,10 +375,10 @@ describe('SceneGeometrySystem', () => {
       const { requests } = installProvider({ width: 0 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       expect(after.components.transform.width).toBe(0);
       expect(after.components.transform.height).toBe(20);
       // The paragraph reaches the provider carrying a run, not empty-handed —
@@ -396,10 +399,10 @@ describe('SceneGeometrySystem', () => {
       installProvider();
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       expect(after.components.transform.width).toBe(100);
       expect(after.components.transform.height).toBe(20);
     });
@@ -423,7 +426,7 @@ describe('SceneGeometrySystem', () => {
         },
       });
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
       // The same empty paragraph, encoded WITHOUT the caret's style, is a
@@ -455,10 +458,10 @@ describe('SceneGeometrySystem', () => {
       installProvider({ height: 60 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(node.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(node.id)!;
       expect(after.components.transform.height).toBe(60);
     });
 
@@ -475,12 +478,15 @@ describe('SceneGeometrySystem', () => {
       const { requests } = installProvider({ height: 60 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
       expect(requests).toHaveLength(1);
       expect(requests[0]!.document.byteLength).toBeGreaterThan(0);
-      expect(g.getNode(node.id)!.components.transform.height).toBe(60);
+      expect(
+        geometryTestScene(g).getEffectiveNode(node.id)!.components.transform
+          .height,
+      ).toBe(60);
     });
   });
 
@@ -497,12 +503,12 @@ describe('SceneGeometrySystem', () => {
       installProvider();
       const { state, commitEphemeralMock } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
 
       // First update: transform written back
       system.update();
       const firstCount = commitEphemeralMock.mock.calls.length;
-      expect(firstCount).toBeGreaterThan(0);
+      expect(firstCount).toBe(0);
 
       // Second update: graph version unchanged (no external mutations); system
       // detects same version via lastVersion guard and skips.
@@ -522,7 +528,7 @@ describe('SceneGeometrySystem', () => {
       const { requests } = installProvider();
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
       const settled = requests.length;
@@ -543,10 +549,10 @@ describe('SceneGeometrySystem', () => {
       installProvider();
       const { state, commitEphemeralMock } = makeContext(g);
       const system = new SceneGeometrySystem();
-      system.init({ state } as never);
+      system.init({ state, localScene: geometryTestScene(g) } as never);
       system.update();
 
-      const after = g.getNode(rect.id)!;
+      const after = geometryTestScene(g).getEffectiveNode(rect.id)!;
       expect(after.components.transform.width).toBe(100);
       expect(after.components.transform.height).toBe(100);
       expect(commitEphemeralMock.mock.calls.length).toBe(0);

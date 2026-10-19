@@ -212,6 +212,16 @@ describe('convertLayout — primary axis distribution', () => {
     ).toBeUndefined();
   });
 
+  it('reads a NaN row gap on a wrapping frame as unset', () => {
+    // Real .fig files store an unset Kiwi row gap as NaN.
+    const layout = convertLayout(
+      nc({ stackWrap: 'WRAP', stackCounterSpacing: Number.NaN }),
+    );
+
+    expect(layout?.wrap).toBe(true);
+    expect(layout?.counterAxis.gap).toBeUndefined();
+  });
+
   it('ignores the unused counter-axis gap when wrap is off', () => {
     const layout = convertLayout(
       nc({ stackWrap: 'NO_WRAP', stackCounterSpacing: Number.NaN }),
@@ -461,9 +471,6 @@ describe('convertLayout — primary axis distribution', () => {
     expect(() =>
       convertLayout(nc({ stackCounterAlignContent: 'CENTER' })),
     ).toThrow('Invalid Figma Auto Layout stackCounterAlignContent');
-    expect(() =>
-      convertLayout(nc({ stackWrap: 'WRAP', stackCounterSpacing: Number.NaN })),
-    ).toThrow('Invalid Figma Auto Layout stackCounterSpacing');
     expect(() =>
       convertLayout(nc({ stackWrap: 'WRAP', stackCounterSpacing: -1 })),
     ).toThrow('Invalid Figma Auto Layout stackCounterSpacing');
@@ -1431,6 +1438,19 @@ describe('convertLayoutChild — min/max sizing (L3-minmax)', () => {
         vertical: { min: 3, max: 40 },
       },
     });
+  });
+
+  it('reads a NaN raw Kiwi vector axis as no bound on that axis', () => {
+    // Figma writes an unclamped axis as a non-finite number.
+    const child = convertLayoutChild(
+      nc({
+        minSize: { value: { x: Number.NaN, y: 24 } },
+        maxSize: { value: { x: 840, y: Number.POSITIVE_INFINITY } },
+      }),
+      'horizontal',
+    );
+    expect(child?.bounds.horizontal).toEqual({ max: 840 });
+    expect(child?.bounds.vertical).toEqual({ min: 24 });
   });
 
   it('carries Figma min/max width/height 1:1', () => {

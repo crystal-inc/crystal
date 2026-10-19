@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <head>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      .hero, .after { height: 600px; }
+      /* A pinned story: its scene sticks to the top for two more screens of scrolling. */
+      .story { height: 1800px; }
+      .scene { position: sticky; top: 0; height: 600px; width: 100%; }
+      /* A paint Crystal imports as pixels, on frames no unfolded state shows. */
+      .hero, .after { background: conic-gradient(#e33, #33e) fixed; }
+    </style>
+  </head>
+  <body>
+    <section class="hero"><h1 style="margin: 0">Story</h1></section>
+    <section class="story">
+      <div class="scene"><h2 style="margin: 0">Scene</h2></div>
+    </section>
+    <section class="after"><p>After the story</p></section>
+  </body>
+</html>

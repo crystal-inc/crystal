@@ -1,5 +1,6 @@
 import {
   createNode,
+  createInstanceNode,
   createStandaloneTextFragment,
   type NodeComponents,
   type NodeType,
@@ -689,25 +690,38 @@ export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(ATTR_SPECS.ma
 
 // ── defaults ────────────────────────────────────────────────────
 
-const defaultsByType = new Map<NodeType, ReadonlyMap<string, string>>();
+/** Finite node/instance default catalogue, valid for the process lifetime. */
+const defaultsByType = new Map<NodeType | 'instance', ReadonlyMap<string, string>>();
 
-/** Canonical JSON of every attribute read from a fresh `createNode(type)`, keyed by attr name. */
-function typeDefaults(type: NodeType): ReadonlyMap<string, string> {
-  let cached = defaultsByType.get(type);
+function createAttrNode(type: NodeType, instance: boolean) {
+  const base = createNode(type);
+  return type === 'frame' && instance
+    ? createInstanceNode({
+        transform: base.components.transform,
+        componentSetId: '',
+        variantId: '',
+      })
+    : base;
+}
+
+/** Canonical JSON of every creation default, keyed by attr name. */
+function typeDefaults(type: NodeType, instance: boolean): ReadonlyMap<string, string> {
+  const key = type === 'frame' && instance ? 'instance' : type;
+  let cached = defaultsByType.get(key);
   if (cached) return cached;
-  const fresh = createNode(type).components;
+  const fresh = createAttrNode(type, instance).components;
   cached = new Map(
     ATTR_SPECS.flatMap((spec) => {
       const value = (spec as AttrSpec).read(fresh);
       return value === undefined ? [] : [[spec.attr, canonicalString(canonicalizeValue(value))] as const];
     }),
   );
-  defaultsByType.set(type, cached);
+  defaultsByType.set(key, cached);
   return cached;
 }
 
 export function attrsFromComponents(type: NodeType, name: string, components: NodeComponents): CrystalAttrs {
-  const defaults = typeDefaults(type);
+  const defaults = typeDefaults(type, components.instance !== undefined);
   const out: Record<string, CrystalAttrValue> = { name };
 
   // Pass 1: read every spec once (in table order) and note whether each one's
@@ -745,7 +759,8 @@ export function componentsFromAttrs(
   text: CrystalTextDoc | null,
 ): { components: NodeComponents; name: string; diagnostics: AttrDiagnostic[] } {
   const diagnostics: AttrDiagnostic[] = [];
-  const draft = createNode(type).components as Draft;
+  const base = createAttrNode(type, attrs.of !== undefined || attrs.ofSet !== undefined);
+  const draft = base.components as Draft;
   if (type === 'text' && text !== null && draft.text) {
     draft.text.doc = createStandaloneTextFragment(text);
   }
@@ -764,6 +779,6 @@ export function componentsFromAttrs(
       diagnostics.push({ code: 'unknown-attr', attr: key, message: `unknown attribute "${key}"` });
     }
   }
-  const name = typeof attrs.name === 'string' ? attrs.name : createNode(type).name;
+  const name = typeof attrs.name === 'string' ? attrs.name : base.name;
   return { components: draft, name, diagnostics };
 }

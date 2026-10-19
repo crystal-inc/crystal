@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the activate_main_window command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-activate-main-window",
+          "markdownDescription": "Enables the activate_main_window command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the activate_main_window command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-activate-main-window",
+          "markdownDescription": "Denies the activate_main_window command without any pre-configured scope."
+        },
+        {
           "description": "Enables the begin_held command without any pre-configured scope.",
           "type": "string",
           "const": "allow-begin-held",

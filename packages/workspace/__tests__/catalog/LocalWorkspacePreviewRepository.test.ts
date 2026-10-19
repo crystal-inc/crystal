@@ -72,6 +72,7 @@ describe('LocalWorkspacePreviewRepository', () => {
     try {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       const id = workspaceId('crypto-namespace-workspace');
       await catalog.createWorkspace({
         id,
@@ -130,6 +131,7 @@ describe('LocalWorkspacePreviewRepository', () => {
     try {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       const id = workspaceId('delayed-marker-workspace');
       await catalog.createWorkspace({
         id,
@@ -220,6 +222,7 @@ describe('LocalWorkspacePreviewRepository', () => {
     try {
       const identity = await first.getLocalIdentity();
       const team = await first.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       const id = workspaceId('cross-tab-authority-workspace');
       const workspaceSynced = new Promise<void>((resolve) => {
         const unsubscribe = second.subscribe(() => {
@@ -320,6 +323,7 @@ describe('LocalWorkspacePreviewRepository', () => {
     try {
       const identity = await first.getLocalIdentity();
       const team = await first.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       const id = workspaceId('asset-copy-workspace');
       await first.createWorkspace({
         id,

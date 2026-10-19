@@ -145,6 +145,20 @@ describe('profile session records', () => {
     // This catches a render-frame serializer that hand-picks today's fields and
     // silently drops present or future profiler evidence.
     const frame: ProfilerFrame = {
+      workTiming: {
+        dropped: 2,
+        spans: [
+          {
+            id: 42,
+            parentId: 40,
+            stage: 'drag.plan',
+            startedMs: 100,
+            durationMs: 19,
+            outcome: 'completed',
+            details: { roots: 400 },
+          },
+        ],
+      },
       snapshot: populatedSnapshot(),
       timestampMs: 125.5,
       deltaMs: 16.7,

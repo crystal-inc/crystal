@@ -9,5 +9,7 @@ export function WorkspaceSurfaceProvider({
   readonly value: WorkspaceSurface;
   readonly children: ReactNode;
 }) {
-  return <WorkspaceSurfaceContext value={value}>{children}</WorkspaceSurfaceContext>;
+  return (
+    <WorkspaceSurfaceContext value={value}>{children}</WorkspaceSurfaceContext>
+  );
 }

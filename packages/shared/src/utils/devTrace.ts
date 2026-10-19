@@ -18,6 +18,7 @@ export const DEV_TRACE_CHANNELS = Object.freeze([
   'node-live-edit',
   'node-projection',
   'pointer',
+  'properties-panel',
   'scene-graph',
   'state-provider',
   'workspace',

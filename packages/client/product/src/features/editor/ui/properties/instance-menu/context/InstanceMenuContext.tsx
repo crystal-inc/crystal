@@ -1,3 +1,4 @@
+import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { createContext, use, type ReactNode } from 'react';
 import type { SceneTarget } from '@repo/engine/scene';
 import type { OperationResult } from '@repo/workspace/operations';
@@ -7,12 +8,12 @@ import {
   type InstanceOverrideRow,
 } from '@/features/editor/core/hooks';
 import {
-  resetInstance,
-  resetInstanceOverrideGroup,
+  resetInstance as resetInstanceRaw,
+  resetInstanceOverrideGroup as resetInstanceOverrideGroupRaw,
 } from '@/features/editor/core/operations/component-nodes/resetInstance';
 import {
   DETACH_FAILED_MESSAGE,
-  detachInstances,
+  detachInstances as detachInstancesRaw,
 } from '@/features/editor/core/operations/component-nodes/detachInstance';
 
 /**
@@ -91,6 +92,11 @@ export function InstanceMenuProvider({
   targets: readonly SceneTarget[];
   children: ReactNode;
 }) {
+  const detachInstances = useWorkspaceOperation(detachInstancesRaw);
+  const resetInstance = useWorkspaceOperation(resetInstanceRaw);
+  const resetInstanceOverrideGroup = useWorkspaceOperation(
+    resetInstanceOverrideGroupRaw,
+  );
   const { rows, hasOverrides } = useInstanceOverrideRows(targets);
   const instanceIds = [
     ...new Set(

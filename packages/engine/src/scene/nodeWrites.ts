@@ -39,6 +39,7 @@ import {
   textFragmentToPmJson,
 } from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';
+import { reanchorTextColorSources } from './textColorSourceHydration';
 import { shallowEqual } from '../utils/equality';
 import { indexAfter } from '../crdt/FractionalIndex';
 import { decodeCanonicalConstraints } from './constraintsSchema';
@@ -268,8 +269,22 @@ export function populateNestedYTypes(
   node: BaseNode,
 ): void {
   if (node.components.text) writeText(yNode, node.components.text);
-  if (node.components.valueSources)
-    writeValueSources(yNode, node.components.valueSources);
+  if (node.components.valueSources) {
+    const text = node.components.text;
+    const live = yNode.get(TEXT_DOC);
+    writeValueSources(
+      yNode,
+      text && live instanceof Y.XmlFragment
+        ? {
+            sources: reanchorTextColorSources(
+              text.doc,
+              live,
+              node.components.valueSources.sources,
+            ),
+          }
+        : node.components.valueSources,
+    );
+  }
   if (node.components.themeOverrides)
     writeModeOverrides(yNode, node.components.themeOverrides);
   if (node.components.componentPropertyDefs) {

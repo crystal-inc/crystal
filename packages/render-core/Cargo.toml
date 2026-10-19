@@ -36,6 +36,8 @@ sha2 = "=0.10.9"
 [features]
 default = []
 test-seams = []
+# Compiler-only verification: published rust-skia guard prevents source-build fallback.
+compile-only = ["skia-safe/no-compile"]
 # The published rust-skia prebuilt binaries for aarch64-apple-darwin always
 # bundle `textlayout` alongside `metal` (the `…-metal-pdf` set without textlayout
 # is NOT published, so requesting metal alone 404s and falls back to a from-source
@@ -53,6 +55,11 @@ required-features = ["metal"]
 [[example]]
 name = "bench"
 required-features = ["metal"]
+
+# Explicit experiment only; no policy or measurement is installed in the app.
+[[example]]
+name = "split_memory"
+required-features = ["metal", "test-seams"]
 
 [[test]]
 name = "golden_metal"

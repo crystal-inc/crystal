@@ -52,6 +52,10 @@ export class TokenPreviewStore {
     return this.revision;
   }
 
+  getOwnerContextRevision(owner: TokenPreviewOwner): number {
+    return this.ownerContextRevisions.get(owner) ?? 0;
+  }
+
   getContextRevision(excludingOwner?: TokenPreviewOwner): number {
     return (
       this.contextRevision -
@@ -76,6 +80,14 @@ export class TokenPreviewStore {
     return this.owners.size > 0;
   }
 
+  /** Canonical data plus exactly this owner's substitutions. */
+  getForOwner(
+    canonical: MaterializedToken,
+    owner: TokenPreviewOwner,
+  ): MaterializedToken {
+    return this.owners.get(owner)?.get(canonical.id)?.token ?? canonical;
+  }
+
   getEffective(
     canonical: MaterializedToken,
     excludingOwner?: TokenPreviewOwner,
@@ -95,18 +107,13 @@ export class TokenPreviewStore {
     return () => this.listeners.delete(listener);
   }
 
-  private set(
-    owner: TokenPreviewOwner,
-    token: MaterializedToken,
-  ): void {
+  private set(owner: TokenPreviewOwner, token: MaterializedToken): void {
     let entries = this.owners.get(owner);
     if (!entries) {
       entries = new Map();
       this.owners.set(owner, entries);
     }
-    const owned = deepFreeze(
-      deepClone(token),
-    ) as MaterializedToken;
+    const owned = deepFreeze(deepClone(token)) as MaterializedToken;
     entries.set(token.id, { sequence: ++this.sequence, token: owned });
     this.changed(owner, token.id);
   }
@@ -161,5 +168,8 @@ export class TokenPreviewStore {
     this.pendingIds.clear();
     this.pendingOwners.clear();
     for (const listener of [...this.listeners]) listener(change);
+    for (const owner of affectedOwners) {
+      if (!this.owners.has(owner)) this.ownerContextRevisions.delete(owner);
+    }
   }
 }

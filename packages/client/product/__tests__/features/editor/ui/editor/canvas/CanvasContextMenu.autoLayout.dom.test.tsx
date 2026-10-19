@@ -20,6 +20,9 @@ vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
     </div>
   ),
 }));
+vi.mock('@/features/agent/ui/AgentCanvasOverlay', () => ({
+  AgentCanvasOverlay: () => null,
+}));
 vi.mock('@/features/editor/ui/editor/canvas/EditorDropOverlay', () => ({
   EditorDropOverlay: () => null,
 }));

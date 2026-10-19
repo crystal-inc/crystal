@@ -1,4 +1,5 @@
 export * from './types';
+export { getNodeAuthoredPosition } from './authoredPosition';
 export { DEFAULT_VIEWPORT } from './defaults';
 export {
   affineBoxTransform,
@@ -19,6 +20,8 @@ export {
   concatAffine,
   decomposeAffine,
   mapAffinePoint,
+  extendAffineBoxEnvelope,
+  type AffineBoxEnvelope,
   mapAffineVector,
   invertAffine,
   wrapSignedDegrees,

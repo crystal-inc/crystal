@@ -27,6 +27,13 @@ fn capabilities<R: Runtime>(_webview: Webview<R>) -> InputCapabilities {
 }
 
 #[tauri::command]
+async fn activate_main_window<R: Runtime>(webview: Webview<R>) -> Result<(), String> {
+    macos::wait_until_appkit_ready(&webview)
+        .await
+        .map_err(|error| error.message)
+}
+
+#[tauri::command]
 async fn perform<R: Runtime>(
     webview: Webview<R>,
     executors: State<'_, macos::ExecutorRegistry<R>>,
@@ -72,6 +79,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .invoke_handler(tauri::generate_handler![
             runtime::runtime_identity,
             capabilities,
+            activate_main_window,
             perform,
             begin_held,
             release_all
@@ -113,7 +121,7 @@ mod tests {
     fn blank_ids_serialize_as_null_in_structured_validation_errors() {
         for blank_id in ["", " \t\n"] {
             let error = validation_error(json!({
-                "protocolVersion": 4,
+                "protocolVersion": 5,
                 "coordinateSpace": "viewport-css-pixels",
                 "programId": blank_id,
                 "ticks": [{
@@ -127,7 +135,7 @@ mod tests {
                 serde_json::to_value(error).unwrap(),
                 json!({
                     "status": "error",
-                    "protocolVersion": 4,
+                    "protocolVersion": 5,
                     "command": "perform",
                     "code": "invalid-request",
                     "message": "programId must be a non-whitespace string",
@@ -151,7 +159,7 @@ mod tests {
     #[test]
     fn non_blank_correlation_preserves_the_original_id() {
         let error = validation_error(json!({
-            "protocolVersion": 4,
+            "protocolVersion": 5,
             "coordinateSpace": "viewport-css-pixels",
             "programId": "  original id  ",
             "ticks": []

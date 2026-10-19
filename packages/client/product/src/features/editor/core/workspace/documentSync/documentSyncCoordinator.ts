@@ -6,6 +6,9 @@ import {
 } from '@/features/auth/authorizedFetch';
 import {
   DocumentSyncOutbox,
+  documentSyncSourceKey,
+  hasCompleteDocumentSyncOrigin,
+  type DocumentSyncOrigin,
   type OutboxRecord,
   type SeedInput,
   type UpdateInput,
@@ -37,13 +40,20 @@ export type DocumentSyncReceipt =
   | z.infer<typeof updateReceipt>;
 type Dependencies = {
   outbox: DocumentSyncOutbox;
-  transport: TusTransport;
+  transport: {
+    upload(
+      record: OutboxRecord,
+      signal?: AbortSignal,
+    ): ReturnType<TusTransport['upload']>;
+  };
   getAccountId(): string | null;
   createTicket(
     record: OutboxRecord,
     signal: AbortSignal,
   ): Promise<{ uploadId: string; url: string }>;
   commit(record: OutboxRecord, signal: AbortSignal): Promise<unknown>;
+  authorizeRecovery?(record: OutboxRecord): Promise<void>;
+  onBlocked?(record: OutboxRecord, error: unknown): void;
   onReceipt?(record: OutboxRecord, receipt: DocumentSyncReceipt): void;
 };
 
@@ -55,6 +65,112 @@ export class DocumentSyncCoordinator {
     promise: Promise<void>;
   } | null = null;
   private readonly dependencies: Dependencies;
+  private readonly realtime = new Map<
+    string,
+    {
+      workspaceId: string;
+      accountId: string;
+      origin?: DocumentSyncOrigin;
+      operationId?: string;
+      released: boolean;
+      frozen: Promise<OutboxRecord>;
+    }
+  >();
+  private updateKey(input: UpdateInput): string {
+    return JSON.stringify([
+      input.accountId,
+      input.workspaceId,
+      input.generation,
+      input.updateId,
+    ]);
+  }
+  private realtimeHolds(
+    operationId: string,
+    workspaceId: string,
+    accountId: string,
+    origin?: DocumentSyncOrigin,
+  ): boolean {
+    return [...this.realtime.values()].some(
+      (value) =>
+        !value.released &&
+        value.accountId === accountId &&
+        (value.operationId === operationId ||
+          (!value.operationId &&
+            value.workspaceId === workspaceId &&
+            (!hasCompleteDocumentSyncOrigin(value.origin) ||
+              !hasCompleteDocumentSyncOrigin(origin) ||
+              documentSyncSourceKey(accountId, workspaceId, value.origin) ===
+                documentSyncSourceKey(accountId, workspaceId, origin)))),
+    );
+  }
+  freezeRealtimeUpdate(input: UpdateInput): Promise<void> {
+    // Capture bytes/origin and reserve the WS owner before the first await. IDB also freezes synchronously.
+    const key = this.updateKey(input);
+    const frozen = this.dependencies.outbox.freezeUpdate(input);
+    const value = {
+      workspaceId: input.workspaceId,
+      accountId: input.accountId,
+      origin: input.origin,
+      released: false,
+      frozen,
+      operationId: undefined as string | undefined,
+    };
+    this.realtime.set(key, value);
+    return frozen.then(
+      (record) => {
+        value.operationId = record.operationId;
+        if (
+          record.origin?.endpoint !== input.origin?.endpoint ||
+          record.origin?.sessionId !== input.origin?.sessionId ||
+          record.origin?.linkId !== input.origin?.linkId
+        )
+          throw Object.assign(
+            new Error(
+              'The frozen operation belongs to a different original connection.',
+            ),
+            { status: 409 },
+          );
+      },
+      (error) => {
+        if (this.realtime.get(key) === value) this.realtime.delete(key);
+        throw error;
+      },
+    );
+  }
+  releaseRealtimeUpdate(input: UpdateInput): void {
+    const key = this.updateKey(input);
+    const value = this.realtime.get(key);
+    if (!value) return;
+    value.released = true;
+    this.realtime.delete(key);
+  }
+  /** The caller has proved this exact receipt against the canonical hash chain/op-log. */
+  async acknowledgeRealtimeUpdate(
+    input: UpdateInput,
+    receipt: Extract<DocumentSyncReceipt, { updateId: string }>,
+  ): Promise<void> {
+    const parsed = updateReceipt.parse(receipt);
+    if (
+      parsed.generation !== input.generation ||
+      parsed.updateId !== input.updateId
+    )
+      throw new Error('The realtime receipt does not match the frozen update.');
+    const value = this.realtime.get(this.updateKey(input));
+    if (!value) return; // Staged recovery may already have consumed this exact identity.
+    const record = await value.frozen;
+    if (value.released || this.realtime.get(this.updateKey(input)) !== value)
+      return;
+    if (this.dependencies.getAccountId() !== input.accountId)
+      throw new Error('The upload account changed.');
+    if (
+      record.bytes.length !== input.bytes.length ||
+      record.bytes.some((byte, index) => byte !== input.bytes[index])
+    )
+      throw new Error('The realtime receipt bytes do not match.');
+    await this.dependencies.outbox.remove(record.operationId);
+    this.releaseRealtimeUpdate(input);
+    this.dependencies.onReceipt?.(record, parsed);
+  }
 
   constructor(dependencies: Dependencies) {
     this.dependencies = dependencies;
@@ -68,12 +184,76 @@ export class DocumentSyncCoordinator {
     return this.dependencies.outbox.hasSeed(accountId, workspaceId);
   }
 
+  async hasPendingRecovery(
+    accountId: string,
+    workspaceId: string,
+    origin?: DocumentSyncOrigin,
+  ): Promise<boolean> {
+    const entries = (
+      await this.dependencies.outbox.listEntries(accountId)
+    ).filter((entry) => entry.workspaceId === workspaceId);
+    if (!hasCompleteDocumentSyncOrigin(origin))
+      return entries.some(
+        (entry) =>
+          entry.kind === 'update' &&
+          !this.realtimeHolds(entry.operationId, workspaceId, accountId),
+      );
+    const source = documentSyncSourceKey(accountId, workspaceId, origin);
+    for (const entry of entries) {
+      if (entry.kind === 'seed') return true; // Server identity remains a workspace-wide prerequisite.
+      const metadata = await this.dependencies.outbox.getMetadata(
+        entry.operationId,
+      );
+      if (!metadata) continue;
+      if (entry.legacy || !hasCompleteDocumentSyncOrigin(metadata.origin))
+        return true;
+      if (
+        documentSyncSourceKey(accountId, workspaceId, metadata.origin) ===
+          source &&
+        !this.realtimeHolds(
+          entry.operationId,
+          workspaceId,
+          accountId,
+          metadata.origin,
+        )
+      )
+        return true;
+    }
+    return false;
+  }
+
   hasPendingUpdate(accountId: string, workspaceId: string): Promise<boolean> {
     return this.dependencies.outbox.hasUpdate(accountId, workspaceId);
   }
 
   async enqueueUpdate(input: UpdateInput): Promise<void> {
     await this.dependencies.outbox.freezeUpdate(input);
+    this.releaseRealtimeUpdate(input);
+  }
+
+  /** Deliberate retry retains each immutable operation and checks its original authority. */
+  async retryDocument(accountId: string, workspaceId: string): Promise<void> {
+    if (this.dependencies.getAccountId() !== accountId)
+      throw new Error('The upload account changed.');
+    if (!this.dependencies.authorizeRecovery)
+      throw new Error('Fresh recovery authorization is unavailable.');
+    const entries = await this.dependencies.outbox.listEntries(accountId);
+    for (const entry of entries.filter(
+      (entry) => entry.workspaceId === workspaceId,
+    )) {
+      const record = await this.dependencies.outbox.get(entry.operationId);
+      if (!record) continue;
+      await this.dependencies.authorizeRecovery(record);
+      if (this.dependencies.getAccountId() !== accountId)
+        throw new Error('The upload account changed.');
+    }
+    for (const [key, value] of this.realtime) {
+      if (value.workspaceId === workspaceId && value.accountId === accountId) {
+        value.released = true;
+        this.realtime.delete(key);
+      }
+    }
+    await this.resume(accountId);
   }
 
   resume(accountId: string): Promise<void> {
@@ -111,12 +291,36 @@ export class DocumentSyncCoordinator {
     for (;;) {
       assertAccount();
       const records = await outbox.listEntries(accountId);
+      const metadata = new Map<
+        string,
+        Awaited<ReturnType<DocumentSyncOutbox['getMetadata']>>
+      >();
+      const conservativeWorkspaces = new Set<string>();
+      for (const entry of records) {
+        const value = await outbox.getMetadata(entry.operationId);
+        assertAccount();
+        metadata.set(entry.operationId, value);
+        if (
+          entry.kind === 'seed' ||
+          entry.legacy ||
+          (value && !hasCompleteDocumentSyncOrigin(value.origin))
+        )
+          conservativeWorkspaces.add(entry.workspaceId);
+      }
+      const lane = (entry: { workspaceId: string; operationId: string }) =>
+        documentSyncSourceKey(
+          accountId,
+          entry.workspaceId,
+          conservativeWorkspaces.has(entry.workspaceId)
+            ? undefined
+            : metadata.get(entry.operationId)?.origin,
+        );
       const legacyUpdates = new Set<string>();
       for (const entry of records) {
         if (entry.kind !== 'update' || !entry.legacy) continue;
         if (legacyUpdates.has(entry.workspaceId))
           blockedDocuments.set(
-            entry.workspaceId,
+            lane(entry),
             Object.assign(
               new Error(
                 'Pending updates from an older app have unknown order. This document needs recovery; its local bytes are preserved.',
@@ -132,9 +336,26 @@ export class DocumentSyncCoordinator {
           Number(a.kind !== 'seed') - Number(b.kind !== 'seed') ||
           a.sequence - b.sequence,
       );
-      const entry = records.find(
-        (candidate) => !blockedDocuments.has(candidate.workspaceId),
-      );
+      const heldDocuments = new Set<string>();
+      const entry = records.find((candidate) => {
+        if (
+          blockedDocuments.has(lane(candidate)) ||
+          heldDocuments.has(lane(candidate))
+        )
+          return false;
+        if (
+          this.realtimeHolds(
+            candidate.operationId,
+            candidate.workspaceId,
+            accountId,
+            metadata.get(candidate.operationId)?.origin,
+          )
+        ) {
+          heldDocuments.add(lane(candidate));
+          return false;
+        }
+        return true;
+      });
       if (!entry) {
         // Report the retained failure only after unrelated documents have drained.
         if (blockedDocuments.size) throw blockedDocuments.values().next().value;
@@ -148,10 +369,19 @@ export class DocumentSyncCoordinator {
         // Keep that operation for a later retry, but let unrelated documents
         // reach the server instead of stalling the entire account behind it.
         if (!isLocalBlobReadFailure(error)) throw error;
-        blockedDocuments.set(entry.workspaceId, error);
+        blockedDocuments.set(lane(entry), error);
         continue;
       }
       if (!record) continue;
+      if (
+        this.realtimeHolds(
+          record.operationId,
+          record.workspaceId,
+          accountId,
+          record.origin,
+        )
+      )
+        continue;
       try {
         assertAccount();
         if (!record.uploadUrl) {
@@ -245,7 +475,8 @@ export class DocumentSyncCoordinator {
         if (!isDocumentFailure(error)) throw error;
         // Retain the failed operation and every later operation for this document.
         // A future explicit drain may retry it; this pass must not spin on it.
-        blockedDocuments.set(record.workspaceId, error);
+        blockedDocuments.set(lane(record), error);
+        this.dependencies.onBlocked?.(record, error);
       }
     }
   }
@@ -288,6 +519,8 @@ export function createDocumentSyncHttp(input: {
   session: RpcSessionAuthority;
   getAccountId(): string | null;
   fetch?: SendRequest;
+  authorizeOrigin?(record: OutboxRecord): Promise<Record<string, string>>;
+  assertOrigin?(record: OutboxRecord): void;
 }): Pick<Dependencies, 'createTicket' | 'commit'> {
   const base = new URL(input.baseUrl);
   async function request(
@@ -298,9 +531,11 @@ export function createDocumentSyncHttp(input: {
   ): Promise<unknown> {
     const assertAccount = () => {
       signal.throwIfAborted();
+      input.assertOrigin?.(record);
       if (input.getAccountId() !== record.accountId)
         throw new Error('The upload account changed.');
     };
+    const originHeaders = await input.authorizeOrigin?.(record);
     // Fenced again right before each send: authorizing may wait on a rotation.
     const fetch = createAuthorizedFetch(input.session, {
       fetch: input.fetch,
@@ -315,7 +550,7 @@ export function createDocumentSyncHttp(input: {
       {
         method: 'POST',
         signal,
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...originHeaders },
         body: JSON.stringify(body),
       },
     );
@@ -330,7 +565,9 @@ export function createDocumentSyncHttp(input: {
         },
       );
     }
-    return response.json();
+    const value: unknown = await response.json();
+    assertAccount();
+    return value;
   }
   return {
     async createTicket(record, signal) {

@@ -14,6 +14,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import { projectedSceneGraph } from './projectedSceneGraph';
+import { projectedComponentIndex } from './projectedComponentIndex';
 
 export type EffectiveTransformPatches = ReadonlyMap<
   string,
@@ -22,6 +23,8 @@ export type EffectiveTransformPatches = ReadonlyMap<
 
 export interface ResolvedInstanceGeometryGraph extends SceneGraphLike {
   /** First instance whose occurrence projection exceeded the shared budget. */
+  /** Resolution reads overrides, variants and possibly another page without exact source permits. */
+  readonly hasUnprovedGeometryInput: (nodeId: string) => boolean;
   readonly rejectedInstanceId: () => string | undefined;
 }
 
@@ -66,47 +69,12 @@ export function effectiveSceneGraph(
     project(localScene.getEffectiveNode(id));
   const getChildIds = (parentId: string | null): readonly string[] =>
     localScene.getEffectiveChildIds(parentId);
-  const getChildren = (parentId: string): BaseNode[] =>
-    getChildIds(parentId)
-      .map(getNode)
-      .filter((node): node is BaseNode => node !== undefined);
-  const getParent = (id: string): BaseNode | null => {
-    const parentId = getNode(id)?.parentId;
-    return parentId ? (getNode(parentId) ?? null) : null;
-  };
-  const getAncestors = (id: string): BaseNode[] => {
-    const ancestors: BaseNode[] = [];
-    let current = getParent(id);
-    while (current) {
-      ancestors.push(current);
-      current = getParent(current.id);
-    }
-    return ancestors;
-  };
-  const getDescendants = (id: string): BaseNode[] => {
-    const descendants: BaseNode[] = [];
-    const visit = (parentId: string): void => {
-      for (const child of getChildren(parentId)) {
-        descendants.push(child);
-        visit(child.id);
-      }
-    };
-    visit(id);
-    return descendants;
-  };
-
-  return Object.assign(Object.create(graph) as SceneGraphLike, {
-    getNode,
-    getNodeLive: getNode,
-    getParent,
-    getChildren,
+  return projectedSceneGraph(graph, getNode, {
     getChildIds,
     getChildEntries: (parentId: string | null) =>
       localScene
         .getEffectiveChildEntries(parentId)
         .map(({ id, index }) => ({ id, index })),
-    getAncestors,
-    getDescendants,
     getRootIds: () => getChildIds(null),
     getAllNodes: () => {
       const nodes = new Map<string, BaseNode>();
@@ -144,42 +112,7 @@ export function effectiveInstanceRootGraph(input: {
     projected.set(id, node);
     return node;
   };
-  const getChildren = (parentId: string): BaseNode[] =>
-    input.graph
-      .getChildIds(parentId)
-      .map(getNode)
-      .filter((node): node is BaseNode => node !== undefined);
-  const getParent = (id: string): BaseNode | null => {
-    const parentId = getNode(id)?.parentId;
-    return parentId ? (getNode(parentId) ?? null) : null;
-  };
-  const getAncestors = (id: string): BaseNode[] => {
-    const ancestors: BaseNode[] = [];
-    let current = getParent(id);
-    while (current) {
-      ancestors.push(current);
-      current = getParent(current.id);
-    }
-    return ancestors;
-  };
-  const getDescendants = (id: string): BaseNode[] => {
-    const descendants: BaseNode[] = [];
-    const visit = (parentId: string): void => {
-      for (const child of getChildren(parentId)) {
-        descendants.push(child);
-        visit(child.id);
-      }
-    };
-    visit(id);
-    return descendants;
-  };
-  return Object.assign(Object.create(input.graph) as SceneGraphLike, {
-    getNode,
-    getNodeLive: getNode,
-    getChildren,
-    getParent,
-    getAncestors,
-    getDescendants,
+  return projectedSceneGraph(input.graph, getNode, {
     getAllNodes: () => {
       const nodes = new Map<string, BaseNode>();
       for (const [id, node] of input.graph.getAllNodes()) {
@@ -204,6 +137,11 @@ export function resolvedInstanceGeometryGraph(input: {
   /** Caller-owned aggregate guard for all instance roots projected by this view. */
   readonly workBudget?: InstanceTreeWorkBudget;
 }): ResolvedInstanceGeometryGraph {
+  const components = projectedComponentIndex(
+    input.pageId,
+    input.graph,
+    input.components,
+  );
   const projected = new Map<string, BaseNode | undefined>();
   const workBudget = input.workBudget ?? createInstanceTreeWorkBudget();
   let rejectedInstanceId: string | undefined;
@@ -217,7 +155,7 @@ export function resolvedInstanceGeometryGraph(input: {
     const result = resolveInstanceTreeResult({
       pageId: input.pageId,
       graph: input.graph,
-      components: input.components,
+      components,
       instanceId: id,
       workBudget,
     });
@@ -228,5 +166,24 @@ export function resolvedInstanceGeometryGraph(input: {
   });
   return Object.assign(graph, {
     rejectedInstanceId: () => rejectedInstanceId,
+    hasUnprovedGeometryInput: (id: string) =>
+      isInstanceGeometryInput(input.graph, id),
   });
+}
+
+/** Instance-root inputs also depend on overrides and component sources. */
+export function isInstanceGeometryInput(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  nodeId: string,
+): boolean {
+  return Boolean(graph.getNode(nodeId)?.components.instance);
+}
+
+/** Explicit adapter metadata; equality to a canonical box does not prove provenance. */
+export function hasUnprovedInstanceGeometry(
+  graph: SceneGraphLike,
+  id: string,
+): boolean {
+  const resolved = graph as Partial<ResolvedInstanceGeometryGraph>;
+  return resolved.hasUnprovedGeometryInput?.(id) ?? false;
 }

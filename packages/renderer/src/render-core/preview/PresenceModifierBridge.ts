@@ -1,3 +1,5 @@
+import { createCacheScope, measureDevWork } from '@repo/shared';
+import type { PreparedTranslationTransport } from '../../core/PreparedRootTranslation';
 /**
  * Bridges the gesture PRESENCE overlay (the live-preview channel the transform
  * gestures already write) to render-core's modifier API (spec §7e.1).
@@ -23,12 +25,16 @@
  *     directly to `set_modifier_box`, with no offset or hybrid decoding.
  *   - `set_modifier(id, tx, ty)` is a LOCAL translation DELTA off the node's local
  *     position: `tx = override_world − bodyParentOffset − base` (base = the local
- *     box, same transform the serializer mirrored). Zero when the override has no x/y.
+ *     box after the serializer's layout projection). Zero when the override has no x/y.
  *   - `set_modifier_box(id, x, y, w, h, rotation, skew, flipHorizontal)` replaces
  *     the LOCAL box WHOLE — the exact output of the shared hybrid decoder.
  *
  * PER-FRAME DISCIPLINE: `apply()` resolves the calls it would send and compares
- * them with the previous frame. An unchanged snapshot costs zero FFI calls. A
+ * them with the previous frame. An unchanged snapshot costs zero FFI calls.
+ * A prepared, unchanged root operation certifies its exact f32 translation:
+ * that path interns membership once and carries only two numbers thereafter.
+ * Its resolver belongs to the graph binding, which rejects changed scene or
+ * LocalScene projection state. Uncertified frames use the ordinary resolver. A
  * homogeneous drag starts one shared translation group (membership crosses the
  * boundary once), then sends only `{tx, ty}` while that membership stays fixed.
  * Heterogeneous transforms and sinks without the group API retain the exact
@@ -72,7 +78,7 @@ import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import type { NodeIdResolver } from '../readback/ReadbackChannel';
 
 /**
- * The committed LOCAL box of a node, used to (a) compute a drag translation delta
+ * The LOCAL box mirrored in render-core, used to (a) compute a drag translation delta
  * and (b) fill box fields a partial gesture override omits. Returns `undefined`
  * when the node isn't known (the bridge then skips that id).
  */
@@ -88,7 +94,7 @@ export interface BaseLocalBox {
   flipHorizontal: boolean;
 }
 
-/** Resolves a string node id to its committed local box. */
+/** Resolves a string node id to its mirrored local box, including wire layout. */
 export type BaseLocalBoxResolver = (nodeId: string) => BaseLocalBox | undefined;
 
 /** Resolves the committed composed world transform needed by the hybrid inverse. */
@@ -154,6 +160,9 @@ export interface PresenceModifierBridge {
    * `presence.getLocalPresence()`. `null` ends the gesture (clears all overlays).
    */
   apply(presence: GesturePresence | null): void;
+  /** Forget both numeric membership and per-node diffs after a host reseed. */
+  invalidateBaseline(): void;
+  dispose(): void;
 }
 
 /**
@@ -213,6 +222,9 @@ export function createPresenceModifierBridge(
   baseWorldTransform: BaseWorldTransformResolver = (nodeId) =>
     baseLocalBox(nodeId),
   committedParentOffset: CommittedParentOffsetResolver = bodyParentOffset,
+  preparedTranslation?: (
+    presence: GesturePresence,
+  ) => PreparedTranslationTransport | null,
 ): PresenceModifierBridge {
   // `null` = UNKNOWN baseline: this bridge has never applied a frame, so it
   // can't assume render-core's overlay maps are empty (see the module doc's
@@ -231,8 +243,108 @@ export function createPresenceModifierBridge(
   let previousGestureId: string | null = null;
   let previousWasGroup = false;
   let previousGroupTranslation: { tx: number; ty: number } | null = null;
+  // Owner: this graph binding. Validity: one immutable prepared operation and
+  // gesture id; at most its selected membership. Clear on gesture/plan changes,
+  // and dispose with the binding, including page replacement and terminal exit.
+  const scope = createCacheScope();
+  const preparedGroup = scope.slot<{
+    readonly membership: readonly string[];
+    readonly gestureId: string;
+    readonly ids: Uint32Array;
+    readonly tx: number;
+    readonly ty: number;
+  } | null>(null);
+  const invalidateBaseline = (): void => {
+    scope.clear();
+    previous = null;
+    previousGestureId = null;
+    previousWasGroup = false;
+    previousGroupTranslation = null;
+  };
   return {
+    invalidateBaseline,
+    dispose(): void {
+      invalidateBaseline();
+      scope.dispose();
+    },
     apply(presence: GesturePresence | null): void {
+      if (scope.disposed)
+        throw new Error('Presence modifier bridge is disposed');
+      if (!presence && preparedGroup.current) {
+        if (preparedGroup.current.ids.length > 0) sink.cleanModifiers();
+        scope.clear();
+        previous = new Map();
+        previousGestureId = null;
+        previousWasGroup = false;
+        previousGroupTranslation = null;
+      }
+      if (presence && sink.setModifierGroup && sink.updateModifierGroup) {
+        const transport = preparedTranslation?.(presence);
+        if (transport) {
+          measureDevWork(
+            'bridge.apply-prepared-translation',
+            () => {
+              const prior = preparedGroup.current;
+              if (
+                prior?.membership === transport.membership &&
+                prior.gestureId === presence.gestureId
+              ) {
+                if (
+                  prior.ids.length > 0 &&
+                  (prior.tx !== transport.tx || prior.ty !== transport.ty)
+                )
+                  sink.updateModifierGroup!(transport.tx, transport.ty);
+                preparedGroup.current = {
+                  ...prior,
+                  tx: transport.tx,
+                  ty: transport.ty,
+                };
+              } else {
+                const ids: number[] = [];
+                for (const id of transport.membership) {
+                  const interned = idResolver(id);
+                  if (interned !== undefined) ids.push(interned);
+                }
+                if (
+                  ids.length > 0 ||
+                  previous === null ||
+                  previous.size > 0 ||
+                  (prior?.ids.length ?? 0) > 0
+                )
+                  sink.cleanModifiers();
+                const interned = new Uint32Array(ids);
+                if (interned.length > 0)
+                  sink.setModifierGroup!(interned, transport.tx, transport.ty);
+                preparedGroup.current = {
+                  membership: transport.membership,
+                  gestureId: presence.gestureId,
+                  ids: interned,
+                  tx: transport.tx,
+                  ty: transport.ty,
+                };
+              }
+            },
+            () => ({
+              gestureId: presence.gestureId,
+              members: transport.membership.length,
+            }),
+          );
+          previous = new Map();
+          previousGestureId = presence.gestureId;
+          previousWasGroup = false;
+          previousGroupTranslation = null;
+          return;
+        }
+      }
+      if (preparedGroup.current) {
+        scope.clear();
+        // The generic path must not trust an empty per-node map as the baseline
+        // of a previously published group (rounding boundary or graph edit).
+        previous = null;
+        previousGestureId = null;
+        previousWasGroup = false;
+        previousGroupTranslation = null;
+      }
       if (!presence) {
         if (previous === null) {
           // Unknown baseline, and idle: still a defensive clean (page-switch
@@ -254,21 +366,30 @@ export function createPresenceModifierBridge(
       // WITHOUT touching the sink yet, so unresolvable ids (bad id, missing
       // base) are simply absent from `current`, same as the old skip-'em logic.
       const current = new Map<string, ResolvedCall>();
-      for (const [nodeId, override] of presence.overrides) {
-        const internedId = idResolver(nodeId);
-        if (internedId === undefined) continue;
-        const resolved = resolveOne(
-          presence.kind,
-          internedId,
-          nodeId,
-          override,
-          baseLocalBox,
-          bodyParentOffset,
-          baseWorldTransform,
-          committedParentOffset,
-        );
-        if (resolved) current.set(nodeId, resolved);
-      }
+      measureDevWork(
+        'bridge.resolve-overrides',
+        () => {
+          for (const [nodeId, override] of presence.overrides) {
+            const internedId = idResolver(nodeId);
+            if (internedId === undefined) continue;
+            const resolved = resolveOne(
+              presence.kind,
+              internedId,
+              nodeId,
+              override,
+              baseLocalBox,
+              bodyParentOffset,
+              baseWorldTransform,
+              committedParentOffset,
+            );
+            if (resolved) current.set(nodeId, resolved);
+          }
+        },
+        () => ({
+          gestureId: presence.gestureId,
+          overrides: presence.overrides.size,
+        }),
+      );
 
       const unknownBaseline = previous === null;
       const gestureSwitched =
@@ -285,51 +406,65 @@ export function createPresenceModifierBridge(
         }
       }
 
-      const group = homogeneousTranslationGroup(current);
+      const group = measureDevWork(
+        'bridge.find-group',
+        () => homogeneousTranslationGroup(current),
+        () => ({ gestureId: presence.gestureId, resolved: current.size }),
+      );
       const canGroup =
         group !== null &&
         sink.setModifierGroup !== undefined &&
         sink.updateModifierGroup !== undefined;
 
-      if (canGroup) {
-        const sameMembership =
-          previousWasGroup &&
-          !unknownBaseline &&
-          !shrank &&
-          !gestureSwitched &&
-          previous!.size === current.size &&
-          [...current.keys()].every((id) => previous!.has(id));
-        if (!sameMembership) {
-          sink.cleanModifiers();
-          sink.setModifierGroup!(group.ids, group.tx, group.ty);
-        } else if (
-          previousGroupTranslation?.tx !== group.tx ||
-          previousGroupTranslation.ty !== group.ty
-        ) {
-          sink.updateModifierGroup!(group.tx, group.ty);
-        }
-        previousWasGroup = true;
-        previousGroupTranslation = { tx: group.tx, ty: group.ty };
-      } else if (
-        unknownBaseline ||
-        shrank ||
-        gestureSwitched ||
-        previousWasGroup
-      ) {
-        // No per-id clean export exists (render-core audit P0 #20) — fall back
-        // to the full clean+reapply, reserved for exactly these cases (unknown
-        // baseline / shrink / back-to-back gesture switch with no null frame).
-        sink.cleanModifiers();
-        for (const call of current.values()) dispatch(sink, call);
-        previousWasGroup = false;
-        previousGroupTranslation = null;
-      } else {
-        for (const [id, call] of current) {
-          const prevCall = previous!.get(id);
-          if (!prevCall || !sameCall(prevCall, call)) dispatch(sink, call);
-        }
-      }
-
+      measureDevWork(
+        'bridge.diff-and-submit',
+        () => {
+          if (canGroup) {
+            const sameMembership =
+              previousWasGroup &&
+              !unknownBaseline &&
+              !shrank &&
+              !gestureSwitched &&
+              previous!.size === current.size &&
+              [...current.keys()].every((id) => previous!.has(id));
+            if (!sameMembership) {
+              sink.cleanModifiers();
+              sink.setModifierGroup!(group.ids, group.tx, group.ty);
+            } else if (
+              previousGroupTranslation?.tx !== group.tx ||
+              previousGroupTranslation.ty !== group.ty
+            ) {
+              sink.updateModifierGroup!(group.tx, group.ty);
+            }
+            previousWasGroup = true;
+            previousGroupTranslation = { tx: group.tx, ty: group.ty };
+          } else if (
+            unknownBaseline ||
+            shrank ||
+            gestureSwitched ||
+            previousWasGroup
+          ) {
+            // No per-id clean export exists (render-core audit P0 #20) — fall back
+            // to the full clean+reapply, reserved for exactly these cases (unknown
+            // baseline / shrink / back-to-back gesture switch with no null frame).
+            sink.cleanModifiers();
+            for (const call of current.values()) dispatch(sink, call);
+            previousWasGroup = false;
+            previousGroupTranslation = null;
+          } else {
+            for (const [id, call] of current) {
+              const prevCall = previous!.get(id);
+              if (!prevCall || !sameCall(prevCall, call)) dispatch(sink, call);
+            }
+          }
+        },
+        () => ({
+          gestureId: presence.gestureId,
+          resolved: current.size,
+          grouped: canGroup,
+          previous: previous?.size ?? 0,
+        }),
+      );
       previous = current;
       previousGestureId = presence.gestureId;
     },
@@ -346,9 +481,16 @@ function homogeneousTranslationGroup(
   let index = 0;
   for (const call of calls.values()) {
     if (call.kind !== 'modifier') return null;
-    tx ??= call.tx;
-    ty ??= call.ty;
-    if (call.tx !== tx || call.ty !== ty) return null;
+    // Both the native codec and WASM ABI carry f32 translations. Recovering
+    // a delta from different world positions can produce unequal JS doubles
+    // for the exact same host value. Group by that transport value, without
+    // an epsilon that could merge translations the renderer distinguishes.
+    const hostTx = Math.fround(call.tx);
+    const hostTy = Math.fround(call.ty);
+    if (!Number.isFinite(hostTx) || !Number.isFinite(hostTy)) return null;
+    tx ??= hostTx;
+    ty ??= hostTy;
+    if (hostTx !== tx || hostTy !== ty) return null;
     ids[index++] = call.internedId;
   }
   return { ids, tx: tx!, ty: ty! };
@@ -381,7 +523,7 @@ function resolveOne(
       const base = baseLocalBox(nodeId);
       if (!base) return null;
       // A transform override's x/y are WORLD; the modifier wants a LOCAL delta off
-      // the committed position. Convert: committed-local target = world −
+      // the mirrored position. Convert: effective-parent-local target = world −
       // bodyParentOffset, delta = that − base. No transform x/y → no translation.
       const t = override.transform;
       const off = bodyParentOffset(nodeId);

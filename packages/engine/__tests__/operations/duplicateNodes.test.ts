@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+} from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import type { BaseNode } from '../../src/nodes/types';
+import { hasComponent } from '../../src/nodes/guards';
+import { resolveEffectiveInstanceRoot } from '../../src/scene/resolvedInstanceTree';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
 import { LocalScene } from '../../src/scene/LocalScene';
@@ -108,6 +113,194 @@ function maxCornerDistance(
 }
 
 describe('prepareDuplicateForest + materialize — clone content and geometry', () => {
+  it('numbers effective instance labels without changing the source or an earlier duplicate preview', () => {
+    const { graph, externalInstance } = componentFamilyWithInstance();
+    graph.updateNode(externalInstance.id, { name: 'Instance A' });
+    graph.updateComponent(externalInstance.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: { kind: 'node-field', field: 'name' },
+          value: { kind: 'value', value: 'Instance A' },
+        },
+        {
+          layerPath: [],
+          property: componentFieldTarget('appearance', ['opacity']),
+          value: { kind: 'value', value: 0.4 },
+        },
+      ],
+    });
+    const source = graph.getNode(externalInstance.id)!;
+    const sourceOverridesBefore = structuredClone(
+      source.components.instanceOverrides,
+    );
+    const components = createTestComponentIndex(graph);
+    const effective = (node: BaseNode) => {
+      if (!hasComponent(node, 'instance'))
+        throw new Error('Expected an instance');
+      return resolveEffectiveInstanceRoot({
+        pageId: 'page',
+        components,
+        rootInstance: node,
+      }).node;
+    };
+    expect(effective(source).name).toBe('Instance A');
+
+    const prepared = prepareOrThrow(graph, [source.id]);
+    const { localScene, overlay } = overlayOver(graph);
+    expect(prepared.project(overlay, NO_PLACEMENT).ok).toBe(true);
+    const preview = localScene.getEffectiveNode(prepared.roots[0]!.resultId)!;
+    expect(preview.name).toBe('Instance A 1');
+    expect(effective(preview).name).toBe('Instance A 1');
+
+    graph.addNode({ ...createNode('rect'), name: 'Instance A 1' });
+    const result = prepared.materialize(graph, NO_PLACEMENT);
+    if (!result.ok) throw new Error(result.error.kind);
+    const copy = graph.getNode(result.rootIds[0]!)!;
+    expect(copy.name).toBe('Instance A 2');
+    expect(effective(copy).name).toBe('Instance A 2');
+    expect(effective(copy).components.appearance.opacity).toBe(0.4);
+    expect(effective(preview).name).toBe('Instance A 1');
+    expect(graph.getNode(source.id)?.name).toBe('Instance A');
+    expect(effective(graph.getNode(source.id)!).name).toBe('Instance A');
+    expect(graph.getNode(source.id)?.components.instanceOverrides).toEqual(
+      sourceOverridesBefore,
+    );
+  });
+
+  it('reserves authored instance labels while preserving raw names and an earlier preview', () => {
+    const { graph, externalInstance } = componentFamilyWithInstance();
+    graph.updateNode(externalInstance.id, { name: 'Card 2' });
+    graph.updateComponent(externalInstance.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: { kind: 'node-field', field: 'name' },
+          value: { kind: 'value', value: 'Hero 9' },
+        },
+      ],
+    });
+    const source = graph.getNode(externalInstance.id)!;
+    const prepared = prepareOrThrow(graph, [source.id]);
+    const { localScene, overlay } = overlayOver(graph);
+    expect(prepared.project(overlay, NO_PLACEMENT).ok).toBe(true);
+    const preview = localScene.getEffectiveNode(prepared.roots[0]!.resultId)!;
+    expect(preview.name).toBe('Hero 10');
+
+    graph.addNode({
+      ...createNode('frame', {
+        instance: source.components.instance,
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [],
+              property: { kind: 'node-field', field: 'name' },
+              value: { kind: 'value', value: 'Hero 12' },
+            },
+          ],
+        },
+      }),
+      name: 'Card 3',
+    });
+    const result = prepared.materialize(graph, NO_PLACEMENT);
+    if (!result.ok) throw new Error(result.error.kind);
+    const copy = graph.getNode(result.rootIds[0]!)!;
+    if (!hasComponent(copy, 'instance'))
+      throw new Error('Expected an instance');
+    expect(copy.name).toBe('Hero 13');
+    expect(
+      resolveEffectiveInstanceRoot({
+        pageId: 'page',
+        components: createTestComponentIndex(graph),
+        rootInstance: copy,
+      }).node.name,
+    ).toBe('Hero 13');
+    expect(preview.name).toBe('Hero 10');
+    expect(graph.getNode(source.id)!.name).toBe('Card 2');
+    expect(graph.getNode(source.id)!.components.instanceOverrides).toEqual(
+      source.components.instanceOverrides,
+    );
+  });
+
+  it('numbers the effective label of an instance that still inherits its source name', () => {
+    const { graph, externalInstance } = componentFamilyWithInstance();
+    graph.updateNode(externalInstance.id, { name: 'Set' });
+    const components = createTestComponentIndex(graph);
+    const source = graph.getNode(externalInstance.id)!;
+    if (!hasComponent(source, 'instance'))
+      throw new Error('Expected an instance');
+    expect(
+      resolveEffectiveInstanceRoot({
+        pageId: 'page',
+        components,
+        rootInstance: source,
+      }).node.name,
+    ).toBe('Set');
+    expect(source.components.instanceOverrides).toBeUndefined();
+
+    const [copyId] = materializeOrThrow(graph, [source.id]);
+    const copy = graph.getNode(copyId!)!;
+    if (!hasComponent(copy, 'instance'))
+      throw new Error('Expected an instance');
+    expect(
+      resolveEffectiveInstanceRoot({
+        pageId: 'page',
+        components,
+        rootInstance: copy,
+      }).node.name,
+    ).toBe('Set 1');
+    expect(
+      graph.getNode(source.id)?.components.instanceOverrides,
+    ).toBeUndefined();
+  });
+
+  it('keeps projected duplicate names immutable when final names resolve a later collision', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = { ...createNode('frame'), name: 'Frame 1' };
+    graph.addNode(frame);
+    const prepared = prepareOrThrow(graph, [frame.id]);
+    const { overlay } = overlayOver(graph);
+    const projected: BaseNode[] = [];
+    expect(
+      prepared.project(overlay, new Map(), {
+        mapNode: (node) => {
+          projected.push(node);
+          return node;
+        },
+      }).ok,
+    ).toBe(true);
+    graph.addNode({ ...createNode('frame'), name: 'Frame 2' });
+    const result = prepared.materialize(graph, new Map());
+    if (!result.ok) throw new Error(result.error.kind);
+    expect(graph.getNode(result.rootIds[0]!)?.name).toBe('Frame 3');
+    expect(projected[0]?.name).toBe('Frame 2');
+  });
+
+  it('rechecks name reservations after another node is created while a duplicate is prepared', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = { ...createNode('frame'), name: 'Frame 1' };
+    graph.addNode(frame);
+    const prepared = prepareOrThrow(graph, [frame.id]);
+    graph.addNode({ ...createNode('frame'), name: 'Frame 2' });
+    const result = prepared.materialize(graph, new Map());
+    if (!result.ok) throw new Error(result.error.kind);
+    expect(graph.getNode(result.rootIds[0]!)?.name).toBe('Frame 3');
+  });
+
+  it('numbers copies and descendants after the highest currently used name without renaming their sources', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = { ...createNode('frame'), name: 'Frame 1' };
+    const child = { ...createNode('rect'), name: 'Rectangle 1' };
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    graph.addNode({ ...createNode('frame'), name: 'Frame 3' });
+    const [copyId] = materializeOrThrow(graph, [frame.id]);
+    expect(graph.getNode(copyId!)?.name).toBe('Frame 4');
+    expect(graph.getChildren(copyId!)[0]?.name).toBe('Rectangle 2');
+    expect(graph.getNode(frame.id)?.name).toBe('Frame 1');
+    expect(graph.getNode(child.id)?.name).toBe('Rectangle 1');
+  });
+
   it('prepares an independent current Flex and local-stroke snapshot', () => {
     const graph = createStandaloneSceneGraph();
     const source = createNode('frame', {
@@ -169,12 +362,12 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     }
     Reflect.set(cloneStroke.weight.values, 'left', 66);
 
-    expect(graph.getNode(source.id)?.components.children?.flexLayout).toMatchObject(
-      {
-        distribution: { gap: 12 },
-        padding: { left: 4 },
-      },
-    );
+    expect(
+      graph.getNode(source.id)?.components.children?.flexLayout,
+    ).toMatchObject({
+      distribution: { gap: 12 },
+      padding: { left: 4 },
+    });
     expect(
       graph.getNode(source.id)?.components.strokes?.strokes[0]?.weight,
     ).toEqual({
@@ -1065,6 +1258,16 @@ function materializeOrThrow(
   return result.rootIds;
 }
 
+/** The single addressed layer override, separate from the copy's root name. */
+function onlyLayerOverride(node: BaseNode) {
+  const overrides =
+    node.components.instanceOverrides?.properties.filter(
+      (override) => override.layerPath.length > 0,
+    ) ?? [];
+  expect(overrides).toHaveLength(1);
+  return overrides[0]!;
+}
+
 function overlayOver(graph: StandaloneGraph) {
   const localScene = new LocalScene(graph);
   return { localScene, overlay: localScene.forOwner(Symbol('forest-test')) };
@@ -1753,9 +1956,9 @@ describe('duplicate forest component references', () => {
 
     // Its overrides address the copied inner family's LOGICAL layer ids.
     expect(copiedInnerLayerPath).not.toEqual([INNER_CAPTION_LAYER]);
-    expect(
-      copiedSlot.components.instanceOverrides?.properties[0]?.layerPath,
-    ).toEqual(copiedInnerLayerPath);
+    expect(onlyLayerOverride(copiedSlot).layerPath).toEqual(
+      copiedInnerLayerPath,
+    );
 
     // ComponentSet defaults and the instance-swap definition follow the copies.
     expect(copiedOuterSet.components.componentSet?.defaultVariantId).toBe(
@@ -1785,8 +1988,7 @@ describe('duplicate forest component references', () => {
       copiedOuterInstance.components.componentProperties?.values[SWAP_DEF_ID],
     ).toBe(copiedInnerSet.id);
 
-    const copiedOverride =
-      copiedOuterInstance.components.instanceOverrides!.properties[0]!;
+    const copiedOverride = onlyLayerOverride(copiedOuterInstance);
     expect(copiedOverride.layerPath).toEqual([
       copiedSlot.components.componentLayer!.id,
     ]);
@@ -1812,8 +2014,9 @@ describe('duplicate forest component references', () => {
     if (!result.ok) return;
     expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
 
-    const copiedOverride = graph.getNode(result.prepared.roots[2]!.resultId)!
-      .components.instanceOverrides!.properties[0]!;
+    const copiedOverride = onlyLayerOverride(
+      graph.getNode(result.prepared.roots[2]!.resultId)!,
+    );
 
     expect(
       graph.getNode(outerInstance.id)!.components.instanceOverrides!
@@ -1844,9 +2047,9 @@ describe('duplicate forest component references', () => {
 
     // Resolved through the instance's OWN family, so the other family's copy of
     // the same persisted id cannot capture it.
-    expect(
-      copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
-    ).toEqual([copiedSecondLayer.components.componentLayer!.id]);
+    expect(onlyLayerOverride(copiedInstance).layerPath).toEqual([
+      copiedSecondLayer.components.componentLayer!.id,
+    ]);
   });
 
   it('leaves an override path alone when only an unrelated family sharing the id is copied', () => {
@@ -1863,9 +2066,7 @@ describe('duplicate forest component references', () => {
     expect(copiedInstance.components.instance?.componentSetId).toBe(
       second.set.id,
     );
-    expect(
-      copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
-    ).toEqual([SHARED_LAYER]);
+    expect(onlyLayerOverride(copiedInstance).layerPath).toEqual([SHARED_LAYER]);
   });
 
   it('rewrites a DEEP override segment onto the copy of the family that claims it', () => {
@@ -1895,9 +2096,7 @@ describe('duplicate forest component references', () => {
 
     // Segment 0 through the instance's own family; segment 1 — the one the
     // unscoped union answers — through the copied inner family.
-    expect(
-      copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
-    ).toEqual([
+    expect(onlyLayerOverride(copiedInstance).layerPath).toEqual([
       copiedSlot.components.componentLayer!.id,
       copiedCaption.components.componentLayer!.id,
     ]);
@@ -1932,9 +2131,10 @@ describe('duplicate forest component references', () => {
 
     // Segment 0 is still exact — its family is named by the instance itself.
     // Segment 1 is left EXACTLY as it was rather than guessed between families.
-    expect(
-      copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
-    ).toEqual([copiedSlot.components.componentLayer!.id, DEEP_CAPTION_LAYER]);
+    expect(onlyLayerOverride(copiedInstance).layerPath).toEqual([
+      copiedSlot.components.componentLayer!.id,
+      DEEP_CAPTION_LAYER,
+    ]);
   });
 
   it('rewrites an instance-swap value but never a text value equal to the same copied ComponentSet id', () => {

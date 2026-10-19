@@ -45,6 +45,7 @@
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/ui-kit": "workspace:^",
+    "@repo/web-capture": "workspace:*",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-deep-link": "^2.4.10",
     "@tauri-apps/plugin-dialog": "^2.7.1",
@@ -55,6 +56,9 @@
     "react-dom": "catalog:react-19"
   },
   "devDependencies": {
+    "@repo/workspace": "workspace:*",
+    "@testing-library/react": "catalog:testing",
+    "@testing-library/user-event": "catalog:testing",
     "@babel/core": "^7.29.0",
     "@repo/eslint-config": "workspace:*",
     "@repo/platform-resolution": "workspace:*",
@@ -69,8 +73,10 @@
     "babel-plugin-react-compiler": "catalog:react-19",
     "commander": "14.0.3",
     "eslint": "catalog:eslint-9",
+    "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",
     "jsdom": "catalog:testing",
+    "playwright": "1.60.0",
     "tailwindcss": "catalog:tailwind-4",
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",

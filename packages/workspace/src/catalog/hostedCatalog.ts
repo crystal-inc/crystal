@@ -140,7 +140,10 @@ export function remapWorkspaceCatalogTeams(
       }
       for (const record of roots.workspaces.values()) {
         const workspace = decodeWorkspace(record.get('record'));
-        if (workspace.location.teamId === from)
+        if (
+          workspace.location.kind === 'project' &&
+          workspace.location.teamId === from
+        )
           record.set(
             'record',
             encodeWorkspace({

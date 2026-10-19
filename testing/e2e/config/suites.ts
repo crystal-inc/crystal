@@ -46,7 +46,7 @@ export function e2eSpec(relativePath: string): string {
   return resolve(e2eRoot, relativePath);
 }
 
-export type PrimarySuiteName = 'editor' | 'renderer' | 'auth';
+export type PrimarySuiteName = 'editor' | 'renderer' | 'auth' | 'teams';
 export type ComposedSuiteName =
   | 'full'
   | 'components'
@@ -70,6 +70,13 @@ interface PrimarySuiteDef {
  * Empty or expected-red product domains are deliberately not public CLI choices.
  */
 export const PRIMARY_SUITES = {
+  teams: {
+    dir: 'specs/teams',
+    platforms: ['web', 'macos'],
+    cost: 'cheap',
+    expectedRed: false,
+    execution: 'resettable',
+  },
   editor: {
     dir: 'specs/editor',
     cost: 'cheap',
@@ -99,6 +106,7 @@ export const PRIMARY_SUITE_NAMES = [
   'editor',
   'renderer',
   'auth',
+  'teams',
 ] as const satisfies readonly PrimarySuiteName[];
 
 export const COMPOSED_SUITE_NAMES = [
@@ -119,12 +127,14 @@ export const SUITE_NAMES = [
   'tokens',
   'renderer',
   'auth',
+  'teams',
 ] as const satisfies readonly SuiteName[];
 
 export const FULL_SUITE_MEMBERS = [
   'editor',
   'renderer',
   'auth',
+  'teams',
 ] as const satisfies readonly PrimarySuiteName[];
 
 export interface SpecEligibility {
@@ -145,6 +155,7 @@ interface SpecProfileDomain {
  * second registry edit.
  */
 export const SPEC_PROFILE_DOMAINS = [
+  { dir: 'specs/teams', automationProfiles: WEB_OR_EMBEDDED_PROFILES },
   {
     dir: COMPONENT_SPECS_DIR,
     automationProfiles: ['web-chromium', 'macos-mac2'],
@@ -210,6 +221,39 @@ export function pageSessionForSpec(_spec: string): PageSession {
 }
 
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
+  // Separate drivers exercise each renderer's actual held-input transport.
+  'specs/teams/live-collaboration.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/live-collaboration-tools.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/live-collaboration-text.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/live-collaboration-tokens.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/live-collaboration-native.e2e.ts': {
+    platforms: ['macos'],
+    automationProfiles: ['macos-embedded'],
+  },
+  'specs/teams/pending-origins.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/provider-login.e2e.ts': {
+    platforms: ['web'],
+    automationProfiles: ['web-chromium'],
+  },
+  'specs/teams/native-links.e2e.ts': {
+    platforms: ['macos'],
+    automationProfiles: ['macos-mac2'],
+  },
   'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts':
     {
       automationProfiles: ['web-chromium', 'macos-embedded'],
@@ -603,8 +647,9 @@ export function wdioSuitesForTarget(
   const renderer =
     primarySuitePatterns('renderer', target, automationProfile) ?? [];
   const auth = primarySuitePatterns('auth', target, automationProfile) ?? [];
+  const teams = primarySuitePatterns('teams', target, automationProfile) ?? [];
   return {
-    full: [...editor, ...renderer, ...auth],
+    full: [...editor, ...renderer, ...auth, ...teams],
     editor,
     components: domainSuitePatterns(
       COMPONENT_SPECS_DIR,
@@ -620,7 +665,36 @@ export function wdioSuitesForTarget(
     tokens: domainSuitePatterns(TOKEN_SPECS_DIR, target, automationProfile),
     renderer,
     auth,
+    teams,
   };
 }
 
 export type { WdioSpecEntry, WdioSuiteSpecs } from './suitePatterns.ts';
+
+/** Selected concrete/glob spec entries only; exclusions do not opt a stack into Teams. */
+export function specEntriesUseTeams(
+  entries: readonly (string | readonly string[])[],
+): boolean {
+  return entries
+    .flatMap((entry) => (typeof entry === 'string' ? [entry] : [...entry]))
+    .some(
+      (entry) =>
+        !entry.startsWith('!') &&
+        entry.replaceAll('\\', '/').includes('specs/teams/'),
+    );
+}
+
+/** Faults are explicit for the maintained pending/native-link cases; other selected runs keep direct transport. */
+export function specEntriesUseDocumentTransportFault(
+  entries: readonly (string | readonly string[])[],
+): boolean {
+  return entries
+    .flatMap((entry) => (typeof entry === 'string' ? [entry] : [...entry]))
+    .some(
+      (entry) =>
+        !entry.startsWith('!') &&
+        ['pending-origins.e2e.ts', 'native-links.e2e.ts'].some((file) =>
+          entry.replaceAll('\\', '/').endsWith(`/teams/${file}`),
+        ),
+    );
+}

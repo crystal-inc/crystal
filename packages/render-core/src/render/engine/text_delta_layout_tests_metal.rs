@@ -1,0 +1,251 @@
+//! Exercise paragraph lifetime at the wire mutation boundary, including readbacks
+//! between apply and the next rendered frame.
+use super::*;
+use crate::delta::generated_layout_v2::{DELTA_MAGIC_LE, DELTA_V2_VERSION, OP_POSITION, OP_REMOVE};
+
+fn fresh() -> RenderState {
+    let (ctx, surface) = crate::platform::metal::offscreen_pair(256, 128)
+        .expect("Metal required; skipping is not a result");
+    let mut state = RenderState::new(
+        ctx,
+        surface,
+        Viewport {
+            scale: 1.,
+            dpr: 1.,
+            surface_w: 256.,
+            surface_h: 128.,
+            ..Default::default()
+        },
+    );
+    crate::testing::configure_test_background(&mut state);
+    let (pool, _) = text_nodes::testing::five_text_nodes();
+    state.pool.upsert(pool.get(1).unwrap().clone());
+    tiles::reindex_grid(&mut state);
+    assert!(state.prepare_text_read(1));
+    state
+}
+
+fn packet(op: u8, body: &[u8], bulk: bool) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&DELTA_MAGIC_LE.to_le_bytes());
+    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(if body.is_empty() { 0u32 } else { 1u32 }).to_le_bytes());
+    bytes.extend_from_slice(&u16::from(bulk).to_le_bytes());
+    if !body.is_empty() {
+        bytes.extend_from_slice(&[op, 0, 0, 0]);
+        bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(body);
+    }
+    bytes
+}
+
+fn position(state: &mut RenderState) {
+    let shape = state.pool.get(1).unwrap();
+    let mut body = 1u32.to_le_bytes().to_vec();
+    body.extend_from_slice(&(shape.x + 13.375).to_le_bytes());
+    body.extend_from_slice(&(shape.y + 17.625).to_le_bytes());
+    assert_eq!(state.apply_deltas(&packet(OP_POSITION, &body, false)), 0);
+}
+
+fn populate_cold(state: &mut RenderState, stale: bool) {
+    let mut cached = state.text_layout.remove(&1).unwrap();
+    if stale {
+        cached.version = cached.version.wrapping_add(1);
+    }
+    state.retained_text_layout.insert(1, cached, 1024);
+}
+
+#[test]
+fn position_preserves_layout_with_fresh_readback_revision() {
+    for cold in [false, true] {
+        let mut state = fresh();
+        let before = state.text_layout_snapshot(1);
+        let caret = state.caret_rect_for(1, 2);
+        let selection = state.selection_rects_for(1, 0, 5);
+        let point = state.pm_pos_at_point(1, 20., 20.);
+        if cold {
+            populate_cold(&mut state, false);
+        }
+        position(&mut state);
+        assert!(
+            !state.prepare_text_read(1),
+            "position must not reshape text"
+        );
+        assert_eq!(state.text_layout.contains_key(&1), !cold);
+        assert_eq!(state.retained_text_layout.get(1).is_some(), cold);
+        let after = state.text_layout_snapshot(1);
+        assert_ne!(&after[1..9], &before[1..9], "source revision must advance");
+        assert_eq!(
+            u64::from_le_bytes(after[1..9].try_into().unwrap()),
+            state.pool.text_readback_revision(1)
+        );
+        assert_eq!(after[0], before[0]);
+        assert_eq!(
+            &after[9..],
+            &before[9..],
+            "local geometry must stay the same"
+        );
+        assert_eq!(state.caret_rect_for(1, 2), caret);
+        assert_eq!(state.selection_rects_for(1, 0, 5), selection);
+        assert_eq!(state.pm_pos_at_point(1, 20., 20.), point);
+    }
+}
+
+#[test]
+fn hot_and_cold_validity_are_independent() {
+    for stale_hot in [false, true] {
+        let mut state = fresh();
+        let hot = state.text_layout.remove(&1).unwrap();
+        assert!(state.prepare_text_read(1));
+        populate_cold(&mut state, !stale_hot);
+        state.text_layout.insert(1, hot);
+        if stale_hot {
+            state.text_layout.get_mut(&1).unwrap().version += 1;
+        }
+        position(&mut state);
+        assert_eq!(state.text_layout.contains_key(&1), !stale_hot);
+        assert_eq!(state.retained_text_layout.get(1).is_some(), stale_hot);
+        assert!(!state.prepare_text_read(1));
+    }
+}
+
+#[test]
+fn layout_changes_still_rebuild_hot_and_cold_text() {
+    for cold in [false, true] {
+        for change in ["width", "height", "text", "stroke", "modifier", "no-text"] {
+            let mut state = fresh();
+            if cold {
+                populate_cold(&mut state, false);
+            }
+            let mut shape = state.pool.get(1).unwrap().clone();
+            match change {
+                "width" => shape.w = 47.,
+                "height" => shape.h = 17.,
+                "text" => {
+                    shape.text.as_mut().unwrap().paragraphs[0].spans[0].text =
+                        "Different wrapping words".into()
+                }
+                "stroke" => shape.strokes.push(crate::scene::paint_data::Stroke {
+                    width: 2.,
+                    visible: true,
+                    blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                    position: crate::scene::paint_data::StrokePosition::Center,
+                    cap: crate::scene::paint_data::StrokeCap::Butt,
+                    opacity: 1.,
+                    dash: Vec::new(),
+                    dash_phase: 0.,
+                    paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000ff },
+                    border_contour: None,
+                }),
+                "modifier" => {
+                    state.set_modifier_box(1, 0., 0., 47., 17., 0., 0., false);
+                }
+                "no-text" => shape.text = None,
+                _ => unreachable!(),
+            }
+            state.pool.upsert(shape);
+            position(&mut state);
+            assert!(!state.text_layout.contains_key(&1), "hot {change}");
+            assert!(state.retained_text_layout.get(1).is_none(), "cold {change}");
+            assert_eq!(
+                state.prepare_text_read(1),
+                change != "no-text",
+                "rebuild {change}"
+            );
+        }
+    }
+}
+
+#[test]
+fn removal_bulk_and_rejected_delta_release_paragraphs() {
+    for cold in [false, true] {
+        for operation in ["remove", "bulk", "reject"] {
+            let mut state = fresh();
+            if cold {
+                populate_cold(&mut state, false);
+            }
+            match operation {
+                "remove" => assert_eq!(
+                    state.apply_deltas(&packet(OP_REMOVE, &1u32.to_le_bytes(), false)),
+                    0
+                ),
+                "bulk" => assert_eq!(state.apply_deltas(&packet(OP_POSITION, &[], true)), 0),
+                "reject" => assert_ne!(
+                    state.apply_deltas(&packet(255, &1u32.to_le_bytes(), false)),
+                    0
+                ),
+                _ => unreachable!(),
+            }
+            assert!(!state.text_layout.contains_key(&1), "{operation}");
+            assert!(state.retained_text_layout.get(1).is_none(), "{operation}");
+            if operation == "remove" {
+                let (pool, _) = text_nodes::testing::five_text_nodes();
+                state.pool.upsert(pool.get(1).unwrap().clone());
+                assert!(
+                    state.prepare_text_read(1),
+                    "reused id needs a new paragraph"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn fallback_font_registration_still_invalidates_both_owners() {
+    for cold in [false, true] {
+        let mut state = fresh();
+        if cold {
+            populate_cold(&mut state, false);
+        }
+        state.register_font(
+            99,
+            1,
+            include_bytes!("../../text/text_fonts/Inter-Regular.ttf"),
+            400,
+            0,
+            1,
+        );
+        assert!(!state.text_layout.contains_key(&1));
+        assert!(state.retained_text_layout.get(1).is_none());
+        assert!(state.prepare_text_read(1));
+    }
+}
+
+#[test]
+fn translated_text_pixels_match_forced_fresh_layout() {
+    fn settle(state: &mut RenderState) {
+        let clock = crate::render::InstantClock::new();
+        let mut quiet = 0;
+        for _ in 0..300 {
+            quiet = if state.render(1000., &clock) == crate::render::FrameType::Full {
+                quiet + 1
+            } else {
+                0
+            };
+            if quiet == 6 {
+                return;
+            }
+        }
+        panic!("text rendering did not settle");
+    }
+    let mut retained = fresh();
+    let mut reference = fresh();
+    settle(&mut retained);
+    settle(&mut reference);
+    position(&mut retained);
+    position(&mut reference);
+    reference.text_layout.remove(&1);
+    reference.retained_text_layout.take(1);
+    assert!(reference.prepare_text_read(1));
+    assert!(!retained.prepare_text_read(1));
+    settle(&mut retained);
+    settle(&mut reference);
+    retained.ctx.flush_submit_and_sync_cpu();
+    reference.ctx.flush_submit_and_sync_cpu();
+    let actual = retained.read_screen_rgba_for_test();
+    assert!(
+        actual.chunks_exact(4).any(|pixel| pixel != &actual[..4]),
+        "oracle must contain visible text"
+    );
+    assert_eq!(actual, reference.read_screen_rgba_for_test());
+}

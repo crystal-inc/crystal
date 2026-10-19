@@ -1,12 +1,12 @@
-import { constants } from "node:os";
-import { spawn } from "node:child_process";
+import { constants } from 'node:os';
+import { spawn } from 'node:child_process';
 
-import type { ChildCommand, E2EOrchestrationPlan } from "./commands.ts";
-import type { AutomationProfileId } from "../harness/core/runtime/automationProfile.ts";
+import type { ChildCommand, E2EOrchestrationPlan } from './commands.ts';
+import type { AutomationProfileId } from '../harness/core/runtime/automationProfile.ts';
 
 export type ProcessResult =
-  | Readonly<{ kind: "exited"; exitCode: number }>
-  | Readonly<{ kind: "signaled"; signal: NodeJS.Signals }>;
+  | Readonly<{ kind: 'exited'; exitCode: number }>
+  | Readonly<{ kind: 'signaled'; signal: NodeJS.Signals }>;
 
 export interface ProcessExecutor {
   run(command: ChildCommand): Promise<ProcessResult>;
@@ -14,11 +14,11 @@ export interface ProcessExecutor {
 }
 
 export type ProfileRunStatus =
-  | "passed"
-  | "failed"
-  | "skipped-empty"
-  | "not-started-build-failed"
-  | "interrupted";
+  | 'passed'
+  | 'failed'
+  | 'skipped-empty'
+  | 'not-started-build-failed'
+  | 'interrupted';
 
 export interface ProfileRunResult {
   readonly profileId: AutomationProfileId;
@@ -34,21 +34,21 @@ export interface E2EProcessRunResult {
 }
 
 export interface SignalSource {
-  on(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
-  off(signal: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+  on(signal: 'SIGINT' | 'SIGTERM', listener: () => void): unknown;
+  off(signal: 'SIGINT' | 'SIGTERM', listener: () => void): unknown;
 }
 
 export interface SpawnInvocationOptions {
   readonly cwd: string;
-  readonly stdio: "inherit";
+  readonly stdio: 'inherit';
   readonly shell: false;
   readonly env: NodeJS.ProcessEnv;
 }
 
 export interface SpawnChild {
-  once(event: "error", listener: (error: Error) => void): this;
+  once(event: 'error', listener: (error: Error) => void): this;
   once(
-    event: "exit",
+    event: 'exit',
     listener: (exitCode: number | null, signal: NodeJS.Signals | null) => void,
   ): this;
   kill(signal?: NodeJS.Signals): boolean;
@@ -69,12 +69,12 @@ class SpawnProcessExecutor implements ProcessExecutor {
 
   run(command: ChildCommand): Promise<ProcessResult> {
     if (this.activeChild !== undefined) {
-      return Promise.reject(new Error("A child process is already active"));
+      return Promise.reject(new Error('A child process is already active'));
     }
 
     const child = this.spawnChild(command.executable, command.args, {
       cwd: command.cwd,
-      stdio: "inherit",
+      stdio: 'inherit',
       shell: false,
       env: { ...process.env, ...command.env },
     });
@@ -89,13 +89,13 @@ class SpawnProcessExecutor implements ProcessExecutor {
         callback();
       };
 
-      child.once("error", (error) => {
+      child.once('error', (error) => {
         settle(() => rejectResult(error));
       });
-      child.once("exit", (exitCode, signal) => {
+      child.once('exit', (exitCode, signal) => {
         settle(() => {
           if (signal !== null) {
-            resolveResult({ kind: "signaled", signal });
+            resolveResult({ kind: 'signaled', signal });
             return;
           }
           if (exitCode === null) {
@@ -106,7 +106,7 @@ class SpawnProcessExecutor implements ProcessExecutor {
             );
             return;
           }
-          resolveResult({ kind: "exited", exitCode });
+          resolveResult({ kind: 'exited', exitCode });
         });
       });
     });
@@ -130,18 +130,18 @@ function signalExitCode(signal: NodeJS.Signals): number {
 
 function processFailed(result: ProcessResult): boolean {
   switch (result.kind) {
-    case "exited":
+    case 'exited':
       return result.exitCode !== 0;
-    case "signaled":
+    case 'signaled':
       return true;
   }
 }
 
 function ordinaryFailureExitCode(result: ProcessResult): number {
   switch (result.kind) {
-    case "exited":
+    case 'exited':
       return result.exitCode;
-    case "signaled":
+    case 'signaled':
       return signalExitCode(result.signal);
   }
 }
@@ -153,7 +153,7 @@ export interface RunE2EProcessPlanOptions {
 }
 
 export async function runE2EProcessPlan(
-  plan: Pick<E2EOrchestrationPlan, "build" | "profiles">,
+  plan: Pick<E2EOrchestrationPlan, 'build' | 'prerequisiteBuilds' | 'profiles'>,
   {
     executor,
     signalSource = process,
@@ -161,31 +161,34 @@ export async function runE2EProcessPlan(
   }: RunE2EProcessPlanOptions,
 ): Promise<E2EProcessRunResult> {
   let interruptedBy: NodeJS.Signals | undefined;
-  const interrupt = (signal: "SIGINT" | "SIGTERM") => (): void => {
+  const interrupt = (signal: 'SIGINT' | 'SIGTERM') => (): void => {
     interruptedBy ??= signal;
     executor.terminate(signal);
   };
-  const onSigint = interrupt("SIGINT");
-  const onSigterm = interrupt("SIGTERM");
-  signalSource.on("SIGINT", onSigint);
-  signalSource.on("SIGTERM", onSigterm);
+  const onSigint = interrupt('SIGINT');
+  const onSigterm = interrupt('SIGTERM');
+  signalSource.on('SIGINT', onSigint);
+  signalSource.on('SIGTERM', onSigterm);
 
   try {
     let build: ProcessResult | undefined;
-    if (plan.build !== undefined) {
-      build = await executor.run(plan.build);
-      if (interruptedBy !== undefined || build.kind === "signaled") {
+    for (const buildCommand of [
+      ...(plan.prerequisiteBuilds ?? []),
+      ...(plan.build ? [plan.build] : []),
+    ]) {
+      build = await executor.run(buildCommand);
+      if (interruptedBy !== undefined || build.kind === 'signaled') {
         const signal =
           interruptedBy ??
-          (build.kind === "signaled" ? build.signal : undefined);
+          (build.kind === 'signaled' ? build.signal : undefined);
         if (signal === undefined) {
-          throw new Error("Interrupted build has no terminating signal");
+          throw new Error('Interrupted build has no terminating signal');
         }
         return {
           build,
           profiles: plan.profiles.map(({ profileId }) => ({
             profileId,
-            status: "interrupted",
+            status: 'interrupted',
           })),
           exitCode: signalExitCode(signal),
           interruptedBy: signal,
@@ -196,7 +199,7 @@ export async function runE2EProcessPlan(
           build,
           profiles: plan.profiles.map(({ profileId }) => ({
             profileId,
-            status: "not-started-build-failed",
+            status: 'not-started-build-failed',
           })),
           exitCode: ordinaryFailureExitCode(build),
         };
@@ -211,30 +214,30 @@ export async function runE2EProcessPlan(
       if (interruptedBy !== undefined) {
         profiles.push({
           profileId: profile.profileId,
-          status: "interrupted",
+          status: 'interrupted',
         });
         continue;
       }
       if (profile.command === undefined) {
         profiles.push({
           profileId: profile.profileId,
-          status: "skipped-empty",
+          status: 'skipped-empty',
         });
         continue;
       }
 
       const result = await executor.run(profile.command);
-      if (interruptedBy !== undefined || result.kind === "signaled") {
+      if (interruptedBy !== undefined || result.kind === 'signaled') {
         const signal =
           interruptedBy ??
-          (result.kind === "signaled" ? result.signal : undefined);
+          (result.kind === 'signaled' ? result.signal : undefined);
         if (signal === undefined) {
-          throw new Error("Interrupted runner has no terminating signal");
+          throw new Error('Interrupted runner has no terminating signal');
         }
         interruptedBy = signal;
         profiles.push({
           profileId: profile.profileId,
-          status: "interrupted",
+          status: 'interrupted',
           process: result,
         });
         continue;
@@ -244,17 +247,17 @@ export async function runE2EProcessPlan(
       anyRunnerFailed ||= failed;
       profiles.push({
         profileId: profile.profileId,
-        status: failed ? "failed" : "passed",
+        status: failed ? 'failed' : 'passed',
         process: result,
       });
     }
 
     const processSignal = profiles.find(
-      ({ process: result }) => result?.kind === "signaled",
+      ({ process: result }) => result?.kind === 'signaled',
     )?.process;
     const finalSignal =
       interruptedBy ??
-      (processSignal?.kind === "signaled" ? processSignal.signal : undefined);
+      (processSignal?.kind === 'signaled' ? processSignal.signal : undefined);
     return {
       ...(build === undefined ? {} : { build }),
       profiles,
@@ -267,7 +270,7 @@ export async function runE2EProcessPlan(
       ...(finalSignal === undefined ? {} : { interruptedBy: finalSignal }),
     };
   } finally {
-    signalSource.off("SIGINT", onSigint);
-    signalSource.off("SIGTERM", onSigterm);
+    signalSource.off('SIGINT', onSigint);
+    signalSource.off('SIGTERM', onSigterm);
   }
 }

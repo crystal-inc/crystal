@@ -1,4 +1,24 @@
-import { lazy, Suspense, useState } from 'react';
+import { createEditorResourceOrigin } from '@/features/editor/core/workspace/createEditorResourceOrigin';
+import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
+import {
+  RequireWorkspaceCatalog,
+  WorkspaceCatalogProvider,
+  createResourceOriginTransport,
+} from '@/features/workspace-catalog';
+
+import {
+  WorkspaceViewRevokedError,
+  type WorkspaceRealtimeProviderProps,
+  WorkspaceRealtimeProvider,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
+import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
+import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
+import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/PersonalCollectionPage';
+import { TeamPage } from '@/features/teams/ui/TeamPage';
+import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
@@ -71,10 +91,7 @@ import { installEditorDevtools } from '@/features/editor/devtools/installEditorD
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
-import {
-  RequireWorkspaceCatalog,
-  WorkspaceCatalogProvider,
-} from '@/features/workspace-catalog';
+
 import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewRuntimeProvider,
@@ -87,20 +104,34 @@ import { SettingsScreen } from '@/features/settings/SettingsScreen';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { env } from '@/env';
-import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
+import { restoreBrowserContent } from '@/features/editor/core/browser/browserContent';
+import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
+import { useSession } from '@/features/auth/core/hooks/useSession';
+import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
-import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
+import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
 import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
 import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
-import type {
-  ProductAuthService,
-  ProductComposition,
-  ProductScreens,
+
+import { type BrowserAuthSession } from '@/features/auth/authSession';
+import {
+  type ProductAuthService,
+  type ProductComposition,
+  type ProductScreens,
 } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
 if (import.meta.env.DEV) installEditorDevtools();
+
+function workspaceRealtimeEndpoint(apiUrl: string): string {
+  const endpoint = new URL('/realtime/workspace', apiUrl);
+  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
+  return endpoint.href;
+}
 
 function maybeInstallProfilerFeed(): void {
   if (!import.meta.env.DEV) return;
@@ -112,10 +143,54 @@ function maybeInstallProfilerFeed(): void {
   );
 }
 
-function workspaceRealtimeEndpoint(apiUrl: string): string {
-  const endpoint = new URL('/realtime/workspace', apiUrl);
-  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
-  return endpoint.toString();
+function EditorOrigin({
+  workspaceId,
+  linkId,
+  session,
+  children,
+}: {
+  workspaceId: string;
+  linkId?: string;
+  session: BrowserAuthSession;
+  children(
+    origin: ReturnType<typeof createResourceOriginTransport> &
+      Pick<
+        WorkspaceRealtimeProviderProps,
+        | 'readAccess'
+        | 'subscribeAccessChanges'
+        | 'cacheKey'
+        | 'resolveDocumentConfiguration'
+      >,
+  ): ReactNode;
+}) {
+  const [origin, setOrigin] = useState<
+    | (ReturnType<typeof createResourceOriginTransport> &
+        Pick<
+          WorkspaceRealtimeProviderProps,
+          | 'readAccess'
+          | 'subscribeAccessChanges'
+          | 'cacheKey'
+          | 'resolveDocumentConfiguration'
+        >)
+    | null
+  >(null);
+  useMountEffect(() => {
+    const captured = createEditorResourceOrigin(session, workspaceId, linkId);
+    setOrigin({
+      ...captured,
+      resolveDocumentConfiguration: (id) =>
+        createEditorResourceOrigin(
+          session,
+          id,
+          id === workspaceId ? linkId : undefined,
+        ),
+    });
+    return () => {
+      setOrigin(null);
+      captured.releaseOrigin();
+    };
+  });
+  return origin ? children(origin) : null;
 }
 
 function AppRoutes({
@@ -128,7 +203,6 @@ function AppRoutes({
   const { route, navigate } = useNavigation();
   useSettingsShortcut();
   const EditorScreen = screens.editor ?? PrimaryLayout;
-  const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   // Read when an update arrives, never captured: the session can change under an open editor.
   const currentUserId = () => {
     const snapshot = auth.session.getSnapshot();
@@ -139,9 +213,31 @@ function AppRoutes({
   const backToDashboard = () => navigate({ screen: 'dashboard' });
 
   switch (route.screen) {
+    case 'team':
+    case 'team-settings':
+    case 'drafts':
+    case 'shared-with-me':
+    case 'favorites':
+    case 'resource-trash':
     case 'dashboard':
     case 'project':
       return <WorkspaceDashboard route={route} />;
+    case 'invitation':
+      return (
+        <RequireWorkspaceCatalog
+          pending={
+            <EditorLoadingScreen
+              message='Loading invitation…'
+              onBack={backToDashboard}
+            />
+          }
+          failed={() => (
+            <p role='alert'>Invitation could not load. Reload to try again.</p>
+          )}
+        >
+          <InvitationLanding key={route.token} token={route.token} />
+        </RequireWorkspaceCatalog>
+      );
     case 'editor':
       // `key` forces a clean remount when the user navigates to a
       // different workspace — `useBootstrapWorkspace` then runs its
@@ -149,48 +245,68 @@ function AppRoutes({
       // choreography. The editor opens over the realtime document the server
       // owns, on the session the boundary above has already established.
       return (
-        <WorkspaceRealtimeProvider
-          key={`${route.workspaceId}:${route.conversationId ?? ''}`}
-          documentId={route.workspaceId}
-          endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
-          webSocketProtocols={auth.session.requireRealtimeProtocols}
-          reauthorizeWebSocketProtocols={
-            auth.session.reauthorizeRealtimeProtocols
-          }
-          fetchDocument={documentFetch}
-          currentUserId={currentUserId}
-          failed={(error, retry) => (
-            <EditorFailureScreen
-              title='Workspace failed to open'
-              message={workspaceOpenErrorMessage(error)}
-              onBack={backToDashboard}
-              action={
-                retry
-                  ? { label: 'Retry connection', onClick: retry }
-                  : undefined
-              }
-            />
-          )}
-          offline={(retry) => (
-            <EditorFailureScreen
-              severity='warning'
-              title="Can't reach the server"
-              message='Still trying to open this workspace…'
-              onBack={backToDashboard}
-              action={{ label: 'Retry connection', onClick: retry }}
-            />
-          )}
-          fallback={
-            <main className='min-h-screen bg-bg flex items-center justify-center'>
-              <InlineNotice appearance='plain' severity='info'>Opening workspace…</InlineNotice>
-            </main>
-          }
+        <EditorOrigin
+          key={`${route.workspaceId}:${route.conversationId ?? ''}:${route.linkId ?? ''}`}
+          workspaceId={route.workspaceId}
+          linkId={route.linkId}
+          session={auth.session}
         >
-          <EditorScreen
-            workspaceId={route.workspaceId}
-            conversationId={route.conversationId}
-          />
-        </WorkspaceRealtimeProvider>
+          {(origin) => (
+            <WorkspaceRealtimeProvider
+              key={`${route.workspaceId}:${route.conversationId ?? ''}`}
+              documentId={route.workspaceId}
+              endpoint={origin.realtimeEndpoint(
+                new URL('/realtime/workspace', env.VITE_API_URL).href,
+              )}
+              webSocketProtocols={origin.webSocketProtocols}
+              reauthorizeWebSocketProtocols={
+                origin.reauthorizeWebSocketProtocols
+              }
+              fetchDocument={origin.fetch}
+              resolveDocumentConfiguration={origin.resolveDocumentConfiguration}
+              readAccess={origin.readAccess}
+              cacheKey={origin.cacheKey}
+              subscribeAccessChanges={origin.subscribeAccessChanges}
+              currentUserId={currentUserId}
+              failed={(error, retry) =>
+                error instanceof WorkspaceAccessDeniedError ? (
+                  <AccessRequestScreen
+                    accessRemoved={error instanceof WorkspaceViewRevokedError}
+                    resource={{ kind: 'workspace', id: route.workspaceId }}
+                    onBack={backToDashboard}
+                    onRetry={retry ?? undefined}
+                  />
+                ) : (
+                  <EditorFailureScreen
+                    title='File failed to open'
+                    message={workspaceOpenErrorMessage(error)}
+                    onBack={backToDashboard}
+                    action={
+                      retry
+                        ? { label: 'Retry connection', onClick: retry }
+                        : undefined
+                    }
+                  />
+                )
+              }
+              offline={(retry) => (
+                <EditorFailureScreen
+                  severity='warning'
+                  title="Can't reach the server"
+                  message='Still trying to open this file…'
+                  onBack={backToDashboard}
+                  action={{ label: 'Retry connection', onClick: retry }}
+                />
+              )}
+              fallback={<EditorLoadingScreen onBack={backToDashboard} />}
+            >
+              <EditorScreen
+                workspaceId={route.workspaceId}
+                conversationId={route.conversationId}
+              />
+            </WorkspaceRealtimeProvider>
+          )}
+        </EditorOrigin>
       );
     case 'bench':
       return (
@@ -243,6 +359,56 @@ function AppRoutes({
   return assertNeverRoute(route);
 }
 
+/** Durable content lives above the keyed Main document and every route. */
+function ProductEditorLifetime({
+  auth,
+  children,
+}: {
+  auth: ProductAuthService;
+  children: React.ReactNode;
+}) {
+  const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
+  const session = useSession();
+  if (session.status !== 'authenticated') return null;
+  return (
+    <WorkspaceRealtimeScope
+      configuration={{
+        endpoint: workspaceRealtimeEndpoint(env.VITE_API_URL),
+        webSocketProtocols: auth.session.requireRealtimeProtocols,
+        reauthorizeWebSocketProtocols:
+          auth.session.reauthorizeRealtimeProtocols,
+        fetchDocument: documentFetch,
+        resolveDocumentConfiguration: (id) =>
+          createEditorResourceOrigin(auth.session, id),
+        currentUserId: () => {
+          const snapshot = auth.session.getSnapshot();
+          return snapshot.status === 'authenticated'
+            ? snapshot.principal.userId
+            : null;
+        },
+      }}
+    >
+      <EditorSpaceProvider
+        persistence={{
+          ownerId: session.principal.userId,
+          content: {
+            browser: (tab) =>
+              restoreBrowserContent(tab, getClientHost().browser, (request) => (
+                <BrowserView request={request} />
+              )),
+            canvas: (tab) =>
+              restoreWorkspaceCanvasContent(tab, (request) => (
+                <WorkspaceCanvas request={request} />
+              )),
+          },
+        }}
+      >
+        {children}
+      </EditorSpaceProvider>
+    </WorkspaceRealtimeScope>
+  );
+}
+
 function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   // Catalog and preview storage are dashboard PRECONDITIONS — every screen
   // below reads them through hooks that require them, so they are stated here
@@ -290,7 +456,25 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
     case 'dashboard':
       return <DashboardPage />;
     case 'project':
-      return <ProjectPage projectId={route.projectId} />;
+      return <ProjectPage projectId={route.projectId} linkId={route.linkId} />;
+    case 'team':
+      return <TeamPage key={route.teamId} teamId={route.teamId} />;
+    case 'team-settings':
+      return (
+        <TeamPage
+          key={route.teamId}
+          teamId={route.teamId}
+          section={route.section}
+        />
+      );
+    case 'drafts':
+      return <DraftsPage />;
+    case 'shared-with-me':
+      return <SharedWithMePage />;
+    case 'favorites':
+      return <PersonalCollectionPage kind='favorites' />;
+    case 'resource-trash':
+      return <PersonalCollectionPage kind='resource-trash' />;
   }
 
   return assertNeverRoute(route);
@@ -353,7 +537,9 @@ function ProductRuntime({ composition }: ProductAppProps) {
                 session={auth.session}
                 createDocumentSync={composition.services.createDocumentSync}
               >
-                {product}
+                <ProductEditorLifetime auth={auth}>
+                  {product}
+                </ProductEditorLifetime>
               </DocumentSyncProvider>
             </AuthenticatedOnboardingBoundary>
           </AuthBoundary>
@@ -366,7 +552,11 @@ function ProductRuntime({ composition }: ProductAppProps) {
       </ApiProvider>
       {/* One route-independent profiler shell. It sits outside the product
           boundary so opening the profiler never records the tool itself. */}
-      {import.meta.env.DEV ? <EditorDevtools /> : null}
+      {import.meta.env.DEV ? (
+        <AgentSessionProvider service={composition.services.agent}>
+          <EditorDevtools />
+        </AgentSessionProvider>
+      ) : null}
     </RouterProvider>
   );
 }

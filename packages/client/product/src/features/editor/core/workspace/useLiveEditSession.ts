@@ -1,9 +1,17 @@
+import { useOptionalCanvasPropertyEditBinding } from './CanvasPropertyEditScope';
+import { useOptionalCanvasSession } from './CanvasSessionContext';
 import { SceneLiveEditSession } from '@repo/renderer';
 import type { EditIntent } from '@repo/engine/operations';
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { createViewStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { generateId } from '@repo/shared';
+import type { WorkspaceDoc } from '@repo/workspace';
+import type { PresenceProvider } from '@repo/renderer';
+import { useOptionalWorkspaceDoc } from './WorkspaceDocContext';
+import { useWorkspacePresence } from './collaboration/useWorkspacePresence';
 import {
   getCurrentLocalScene,
   subscribeCurrentLocalScene,
@@ -11,7 +19,6 @@ import {
 import { CanvasBackgroundLiveEditSession } from './projections/CanvasBackgroundLiveEditSession';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import type { CanvasBackgroundState } from '@repo/renderer';
-import { commitEditIntents } from './semanticEdits';
 
 export type LiveEditOwner = symbol;
 
@@ -44,136 +51,164 @@ export interface OwnedCanvasBackgroundLiveEditSessionBinding {
   cancel(): void;
 }
 
-const state = createStateProvider();
-let session: SceneLiveEditSession | null = null;
-let active = false;
-let activeOwner: LiveEditOwner | null = null;
-let lastLabel = 'Edit';
+// Exact document/view ownership; weak keys release bindings with their provider.
+const bindings = new WeakMap<PresenceProvider, LiveEditSessionBinding>();
 
-function ownsActiveSession(owner?: LiveEditOwner): boolean {
-  return owner === undefined || owner === activeOwner;
-}
-
-function begin(): LiveEditOwner {
-  session?.cancel();
-  activeOwner = Symbol('node-live-edit-owner');
-  const localScene = getCurrentLocalScene();
-  session = localScene
-    ? new SceneLiveEditSession({
-        state,
-        preview: {
-          kind: 'local-scene',
-          scene: localScene.forOwner(activeOwner),
-        },
-      })
-    : null;
-  session?.begin();
-  active = true;
-  return activeOwner;
-}
-
-function preview(intents: readonly EditIntent[], owner?: LiveEditOwner): void {
-  if (!active || !ownsActiveSession(owner)) return;
-  session?.preview(intents);
-}
-
-function write(
-  label: string,
-  intents: readonly EditIntent[],
-  owner?: LiveEditOwner,
-): void {
-  if (!ownsActiveSession(owner)) return;
-  if (active) {
-    lastLabel = label;
-    session?.preview(intents);
-    return;
-  }
-  if (intents.length === 0) return;
-  void commitEditIntents(label, intents);
-}
-
-async function commit(label?: string, owner?: LiveEditOwner): Promise<void> {
-  if (!ownsActiveSession(owner)) return;
-  const current = session;
-  session = null;
-  active = false;
-  activeOwner = null;
-  if (current) await current.commit(label ?? lastLabel);
-}
-
-function cancel(owner?: LiveEditOwner): void {
-  if (!ownsActiveSession(owner)) return;
-  session?.cancel();
-  session = null;
-  active = false;
-  activeOwner = null;
-}
-
-/** Cancel the product-wide node live-edit session during an editor reset. */
-export function cancelCurrentLiveEditSession(): void {
-  cancel();
-}
-
-function end(owner?: LiveEditOwner): void {
-  void commit(undefined, owner).catch((error: unknown) => {
-    console.error('[useLiveEditSession] commit failed', error);
-  });
-}
-
-subscribeCurrentLocalScene(() => cancel());
-
-const binding: LiveEditSessionBinding = {
-  begin,
-  preview,
-  write,
-  commit,
-  cancel,
-  end,
-};
-
-export function useLiveEditSession(): LiveEditSessionBinding {
+function scopedBinding(
+  presence: PresenceProvider,
+  doc: WorkspaceDoc | null,
+): LiveEditSessionBinding {
+  const existing = bindings.get(presence);
+  if (existing) return existing;
+  const state = createViewStateProvider(doc, presence);
+  let session: SceneLiveEditSession | null = null;
+  let active = false;
+  let activeOwner: LiveEditOwner | null = null;
+  let lastLabel = 'Edit';
+  let unsubscribeScene: (() => void) | undefined;
+  let unsubscribeInvalidation: (() => void) | undefined;
+  const owns = (owner?: LiveEditOwner) =>
+    owner === undefined || owner === activeOwner;
+  const cancel = (owner?: LiveEditOwner): void => {
+    if (!owns(owner)) return;
+    session?.cancel();
+    session = null;
+    active = false;
+    activeOwner = null;
+    unsubscribeScene?.();
+    unsubscribeScene = undefined;
+    unsubscribeInvalidation?.();
+    unsubscribeInvalidation = undefined;
+  };
+  const commit = async (
+    label?: string,
+    owner?: LiveEditOwner,
+  ): Promise<void> => {
+    if (!owns(owner)) return;
+    const current = session;
+    session = null;
+    active = false;
+    activeOwner = null;
+    unsubscribeScene?.();
+    unsubscribeScene = undefined;
+    unsubscribeInvalidation?.();
+    unsubscribeInvalidation = undefined;
+    if (current) await current.commit(label ?? lastLabel);
+  };
+  const binding: LiveEditSessionBinding = {
+    begin() {
+      cancel();
+      activeOwner = Symbol('node-live-edit-owner');
+      lastLabel = 'Edit';
+      const localScene = getCurrentLocalScene(presence);
+      session = localScene
+        ? new SceneLiveEditSession({
+            state,
+            preview: {
+              kind: 'local-scene',
+              scene: localScene.forOwner(activeOwner),
+              presence,
+              publishAuthoredEdit: true,
+              gestureId: generateId(),
+            },
+          })
+        : null;
+      session?.begin();
+      active = true;
+      unsubscribeScene = subscribeCurrentLocalScene(() => cancel(), presence);
+      unsubscribeInvalidation = presence.subscribeLocalEditInvalidation?.(() =>
+        cancel(),
+      );
+      return activeOwner;
+    },
+    preview(intents, owner) {
+      if (active && owns(owner)) session?.preview(intents);
+    },
+    write(label, intents, owner) {
+      if (!owns(owner)) return;
+      if (active) {
+        lastLabel = label;
+        session?.preview(intents);
+      } else if (intents.length > 0) {
+        void state.commitEditIntents(label, intents);
+      }
+    },
+    commit,
+    cancel,
+    end(owner) {
+      void commit(undefined, owner).catch((error: unknown) => {
+        console.error('[useLiveEditSession] commit failed', error);
+      });
+    },
+  };
+  bindings.set(presence, binding);
   return binding;
 }
 
+/** Cancel only the foreground document/view session during an editor reset. */
+export function cancelCurrentLiveEditSession(
+  presence: PresenceProvider = getCurrentPresence(),
+): void {
+  bindings.get(presence)?.cancel();
+}
+
+export function useLiveEditSession(): LiveEditSessionBinding {
+  const presence = useWorkspacePresence();
+  const doc = useOptionalWorkspaceDoc() ?? getCurrentDoc();
+  return useOptionalCanvasPropertyEditBinding() ?? scopedBinding(presence, doc);
+}
+
 export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
-  const owner = useRef<LiveEditOwner | null>(null);
+  const binding = useLiveEditSession();
+  const owner = useRef<{
+    binding: LiveEditSessionBinding;
+    token: LiveEditOwner;
+  } | null>(null);
   const beginOwned = useCallback(() => {
-    owner.current = binding.begin();
-  }, []);
-  const previewOwned = useCallback((intents: readonly EditIntent[]) => {
-    if (owner.current) binding.preview(intents, owner.current);
-  }, []);
+    const previous = owner.current;
+    previous?.binding.cancel(previous.token);
+    owner.current = { binding, token: binding.begin() };
+  }, [binding]);
+  const previewOwned = useCallback(
+    (intents: readonly EditIntent[]) => {
+      const current = owner.current;
+      if (current?.binding === binding)
+        current.binding.preview(intents, current.token);
+    },
+    [binding],
+  );
   const writeOwned = useCallback(
     (label: string, intents: readonly EditIntent[]) => {
-      binding.write(label, intents, owner.current ?? undefined);
+      const current = owner.current;
+      if (current && current.binding !== binding) {
+        current.binding.cancel(current.token);
+        owner.current = null;
+      }
+      binding.write(label, intents, owner.current?.token);
     },
-    [],
+    [binding],
   );
   const commitOwned = useCallback(async (label?: string) => {
-    const token = owner.current;
-    if (!token) return;
+    const current = owner.current;
+    if (!current) return;
     owner.current = null;
-    await binding.commit(label, token);
+    await current.binding.commit(label, current.token);
   }, []);
   const cancelOwned = useCallback(() => {
-    const token = owner.current;
-    if (!token) return;
+    const current = owner.current;
     owner.current = null;
-    binding.cancel(token);
+    current?.binding.cancel(current.token);
   }, []);
   const endOwned = useCallback(() => {
-    const token = owner.current;
-    if (!token) return;
+    const current = owner.current;
     owner.current = null;
-    binding.end(token);
+    current?.binding.end(current.token);
   }, []);
-
   useMountEffect(() => () => {
-    const token = owner.current;
-    if (token) binding.cancel(token);
+    const current = owner.current;
     owner.current = null;
+    current?.binding.cancel(current.token);
   });
-
   return useMemo(
     () => ({
       begin: beginOwned,
@@ -187,16 +222,25 @@ export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
   );
 }
 
-export function useOwnedCanvasBackgroundLiveEditSession(): OwnedCanvasBackgroundLiveEditSessionBinding {
+export function useOwnedCanvasBackgroundLiveEditSession(
+  commitTo?: (background: CanvasBackgroundState) => void,
+): OwnedCanvasBackgroundLiveEditSessionBinding {
+  const canvas = useOptionalCanvasSession();
   const current = useRef<CanvasBackgroundLiveEditSession | null>(null);
+  // A drag commits where it began: the target is captured when it starts.
   const beginCanvasEdit = useCallback(() => {
     current.current?.cancel();
     current.current = new CanvasBackgroundLiveEditSession({
-      presence: presenceProvider,
-      preferences: useCanvasPreferencesStore.getState(),
+      presence: canvas?.presence ?? getCurrentPresence(),
+      preferences: {
+        setBackground: (background) =>
+          (commitTo ?? useCanvasPreferencesStore.getState().setBackground)(
+            background,
+          ),
+      },
     });
     current.current.begin();
-  }, []);
+  }, [canvas, commitTo]);
   const previewCanvasEdit = useCallback((background: CanvasBackgroundState) => {
     current.current?.preview(background);
   }, []);

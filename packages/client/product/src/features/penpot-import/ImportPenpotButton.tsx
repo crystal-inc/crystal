@@ -1,105 +1,96 @@
-import { useRef, useState } from 'react';
-import { useMountEffect } from '@repo/shared/react';
+import type { WorkspaceLocation } from '@repo/workspace';
+import {
+  CommittedWorkspaceRecovery,
+  type ResourceOrigin,
+} from '@/features/workspace-catalog';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
-import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { notifyFailure } from '@/shared/notifyFailure';
-import type { PenpotImportResult } from './importPenpotFile';
 import { useImportPenpotFileMutation } from './mutations/useImportPenpotFileMutation';
-
-interface ImportPenpotButtonProps {
-  readonly onImported: (workspaceId: string) => void;
-  readonly location: WorkspaceLocation;
+interface Props {
+  onImported(id: string): void;
+  location: WorkspaceLocation;
+  origin?: ResourceOrigin;
+  disabled?: boolean;
 }
-
 export function ImportPenpotButton({
   onImported,
   location,
-}: ImportPenpotButtonProps) {
-  const [pending, setPending] = useState<PenpotImportResult | null>(null);
-  const pendingRef = useRef<PenpotImportResult | null>(null);
-  const mountedRef = useRef(true);
-  const generationRef = useRef(0);
-  const mutation = useImportPenpotFileMutation(location);
-
-  useMountEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      generationRef.current += 1;
-      pendingRef.current?.dispose();
-      pendingRef.current = null;
-    };
-  });
-
-  const discard = () => {
-    pendingRef.current?.dispose();
-    pendingRef.current = null;
-    setPending(null);
-  };
-
-  const open = () => {
-    const result = pendingRef.current;
-    if (!result) return;
-    pendingRef.current = null;
-    setPending(null);
-    onImported(result.workspaceId);
-  };
-
-  const handleImport = async () => {
-    let generation: number | null = null;
+  origin,
+  disabled = false,
+}: Props) {
+  const {
+    begin,
+    run,
+    failed,
+    pending,
+    incomplete,
+    busy,
+    isPending,
+    accept,
+    discardPending,
+    another,
+    triggerRef,
+  } = useImportPenpotFileMutation(
+    location,
+    origin,
+    onImported,
+    disabled,
+    (error) => {
+      console.error('.penpot import error:', error);
+      notifyFailure(error, 'Import failed');
+    },
+  );
+  const pick = async () => {
+    const attempt = begin();
+    if (!attempt) return;
     try {
       const files = await pickFilesWithFeedback({
         selection: 'single',
         filters: [{ label: 'Penpot', extensions: ['penpot'] }],
       });
-      if (!files) return;
+      attempt.assertOwned();
+      if (!files) {
+        discardPending();
+        return;
+      }
       const file = await files[0].toFile();
-      generation = ++generationRef.current;
-      discard();
-      mutation.reset();
-      const result = await mutation.mutateAsync(file);
-      if (!mountedRef.current || generation !== generationRef.current) {
-        result.dispose();
-      } else if (result.warnings.length > 0) {
-        pendingRef.current = result;
-        setPending(result);
-      } else {
-        onImported(result.workspaceId);
-      }
+      attempt.assertOwned();
+      await run(attempt, file);
     } catch (error) {
-      if (
-        mountedRef.current &&
-        (generation === null || generation === generationRef.current)
-      ) {
-        console.error('.penpot import error:', error);
-        notifyFailure(error, 'Import failed');
-      }
+      failed(attempt, error);
     }
   };
-
   return (
     <>
       <Button
         icon={<FileUp aria-hidden='true' size={15} />}
-        onClick={() => void handleImport()}
-        disabled={mutation.isPending}
+        ref={triggerRef}
+        disabled={disabled || busy || !!incomplete}
+        onClick={() => void pick()}
       >
-        {mutation.isPending ? 'Importing…' : 'Import .penpot'}
+        {isPending ? 'Importing…' : 'Import .penpot'}
       </Button>
+      {incomplete ? (
+        <CommittedWorkspaceRecovery
+          error={incomplete}
+          anotherLabel='Import another file'
+          onAnother={another}
+        />
+      ) : null}
       {pending ? (
         <div className='flex flex-col gap-2'>
           <ImportWarningsSummary
-            warnings={pending.warnings.map((entry) => entry.reason)}
+            warnings={pending.warnings.map((w) => w.reason)}
           />
           <div className='flex items-center justify-end gap-2'>
-            <Button variant='ghost' onClick={discard}>
+            <Button variant='ghost' onClick={discardPending}>
               Dismiss
             </Button>
-            <Button variant='primary' onClick={open}>
-              Open workspace
+            <Button variant='primary' disabled={disabled} onClick={accept}>
+              Open file
             </Button>
           </div>
         </div>

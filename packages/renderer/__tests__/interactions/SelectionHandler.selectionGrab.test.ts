@@ -1,3 +1,4 @@
+import { canvasStateFixture } from '../_canvasStateFixture';
 /**
  * SelectionHandler — the selection box as a DRAG surface.
  *
@@ -22,10 +23,7 @@ import {
   createStandaloneSceneGraph,
   createTestSceneGraphsByPage,
 } from '@repo/engine/testing';
-import {
-  createNode,
-  DEFAULT_TEXT_CREATION_PROPERTIES,
-} from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import {
   affineBoxCenter,
   WorldTransformCache,
@@ -45,11 +43,7 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
-import {
-  emptyComponentIndex,
-  nodeIdsFromTargets,
-  nodeSelection,
-} from '../_sceneSelection';
+import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
 /**
  * The fixture, in world units at viewport scale 1.
@@ -88,15 +82,14 @@ function makeProvider(
   rec: Recording,
 ): CanvasStateProvider {
   const noop = () => {};
-  return {
+  return canvasStateFixture({
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
     }),
+    isEditable: () => true,
     getGraph: () => graph,
-    getComponentIndex: () => emptyComponentIndex,
     getSelection: () => nodeSelection(selectedIds),
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light',
@@ -107,17 +100,8 @@ function makeProvider(
       backgroundPattern: 'dots',
       canvasColor: '#fff',
     }),
-    getEditingPathId: () => null,
-    getCreationProperties: ((type) =>
-      type === 'text'
-        ? DEFAULT_TEXT_CREATION_PROPERTIES
-        : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
-    getLocks: () => ({
-      isEscapeLocked: () => false,
-      isEnterLocked: () => false,
-    }),
     addNode: (n, p) => graph.addNode(n, p),
     removeNode: (id) => graph.removeNode(id),
     moveNode: (id, p, i) => graph.moveNode(id, p, i),
@@ -129,7 +113,6 @@ function makeProvider(
     insertCollectionItem: (id, c, item, i) =>
       graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
-    toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
       rec.commits.push({ label });
       graph.batchUpdate(() =>
@@ -137,8 +120,6 @@ function makeProvider(
       );
       return Promise.resolve();
     },
-    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
-    commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => fn(),
     select: vi.fn((targets) => {
       selectedIds.clear();
@@ -155,20 +136,7 @@ function makeProvider(
     clearSelection: vi.fn(() => {
       selectedIds.clear();
     }),
-    setHovered: vi.fn(),
-    setDropTargetFrame: vi.fn(),
-    setViewport: vi.fn(),
-    setActiveTool: vi.fn(),
-    setActiveSubTool: vi.fn(),
-    setCursor: vi.fn(),
-    setActivePage: vi.fn(),
-    setLock: vi.fn(),
-    clearLock: vi.fn(),
-    tryReleaseLock: vi.fn(),
-    setEditingPathId: vi.fn(),
-    createComponentFromSelection: vi.fn(),
     createInstance: vi.fn(() => null),
-    removeComponent: vi.fn(),
     getEditingState: () => ({
       nodeId: null,
       cursorPos: 0,
@@ -176,11 +144,8 @@ function makeProvider(
       selectionEnd: null,
       cursorVisible: true,
     }),
-    enterEditing: vi.fn(),
-    exitEditing: vi.fn(),
-    updateEditingCursor: vi.fn(),
     subscribe: () => noop,
-  };
+  });
 }
 
 interface Setup {
@@ -652,7 +617,10 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
 
       await click(s, ON_A, { shiftKey: true });
 
-      expect(s.state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
+      expect(s.state.toggleSelect).toHaveBeenCalledWith(
+        nodeSceneTarget('a'),
+        'preview',
+      );
       expect(s.selectedIds).toEqual(new Set(['b']));
     });
 

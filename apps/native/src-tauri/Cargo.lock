@@ -800,7 +800,10 @@ name = "crystal-native"
 version = "0.1.0"
 dependencies = [
  "atomic-write-file",
+ "base64 0.22.1",
+ "block2",
  "crystal-plugin-runtime-native",
+ "dispatch2",
  "eventsource-stream",
  "flate2",
  "futures-util",
@@ -812,7 +815,9 @@ dependencies = [
  "objc2-foundation",
  "objc2-metal",
  "objc2-quartz-core",
+ "objc2-screen-capture-kit",
  "objc2-ui-kit",
+ "objc2-web-kit",
  "plist",
  "raw-window-handle",
  "render-core",
@@ -2903,6 +2908,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-screen-capture-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74b7c5390f477482f001bc354d6571a70db7e4f8d5288e860c45521fbce11394"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-security"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4748,6 +4766,7 @@ dependencies = [
 name = "tauri-plugin-crystal-e2e-runtime"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "objc2",
  "objc2-app-kit",
  "objc2-core-graphics",

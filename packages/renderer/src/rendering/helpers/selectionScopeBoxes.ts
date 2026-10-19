@@ -44,7 +44,7 @@ export interface SelectionScopeBox {
 }
 
 export interface SelectionScopeBoxInputs {
-  selectedIds: Set<string>;
+  selectedIds: ReadonlySet<string>;
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;

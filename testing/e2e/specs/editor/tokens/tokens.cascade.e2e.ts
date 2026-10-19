@@ -30,9 +30,9 @@ import {
   runTokensCase,
   selectNode,
   setTokenSetStatus,
-  showTokenSet,
   waitForPropertyValue,
   waitForTokenBinding,
+  waitForTokenChipAbsent,
 } from './_tokensTestKit.ts';
 
 /**
@@ -183,11 +183,8 @@ describe('editor tokens — the Set cascade', () => {
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
 
-      // Clicked in the EARLIER Set, deliberately. A chip is a way of naming a
-      // PATH, not a way of naming the Token under the pointer: what a Property
-      // is given is `{color.surface}`, and which Set answers to that is the
-      // cascade's decision rather than the click's.
-      await showTokenSet(harness, EARLIER.set);
+      // The effective List names the path once. Its winning Set supplies the
+      // value, and the binding remains to the path rather than that Set.
       await applyToken(harness, SHARED_PATH);
 
       await waitForTokenBinding(harness, FILL_COLOUR, SHARED_PATH);
@@ -295,11 +292,13 @@ describe('editor tokens — the Set cascade', () => {
         'deleting a Set must leave the layers it drove painted as they were',
       );
 
-      // Nothing exploded: the editor still answers about another layer, and the
-      // Sets that survived are still there to be shown.
+      // The editor still answers about another layer. The surviving Set remains
+      // inspectable in Manage with its status intact.
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
       expect(await readTokenBinding(harness, FILL_COLOUR)).toBe(UNBOUND);
-      await showTokenSet(harness, TOKENS_LIBRARY_SETS.primitives.name);
+      expect(
+        await readTokenSetStatus(harness, TOKENS_LIBRARY_SETS.primitives.name),
+      ).toBe('reference-only');
     });
   });
 
@@ -315,7 +314,7 @@ describe('editor tokens — the Set cascade', () => {
       await setTokenSetStatus(harness, THEMED.set, 'disabled');
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await applyToken(harness, THEMED.path);
+      await waitForTokenChipAbsent(harness, THEMED.path);
 
       // The precondition, stated rather than assumed: a Set switched off is a
       // Set whose Tokens can go nowhere.
@@ -380,13 +379,12 @@ describe('editor tokens — the Set cascade', () => {
       await activateTokenThemes(harness, [SURFACE.theme]);
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      await showTokenSet(harness, SURFACE.set);
+
       await applyToken(harness, SURFACE.path);
       await waitForTokenBinding(harness, FILL_COLOUR, SURFACE.path);
       await waitForPropertyValue(harness, FILL_COLOUR, SURFACE.hex);
 
-      await showTokenSet(harness, ACCENT.set);
-      await applyToken(harness, ACCENT.path);
+      await waitForTokenChipAbsent(harness, ACCENT.path);
       expect(await readTokenBinding(harness, FILL_COLOUR)).toBe(SURFACE.path);
       expect(await readPropertyValue(harness, FILL_COLOUR)).toBe(SURFACE.hex);
 
@@ -402,7 +400,7 @@ describe('editor tokens — the Set cascade', () => {
       // whole of "independently": a second Set, still reachable, on a layer the
       // first case never touched.
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
-      await showTokenSet(harness, SURFACE.set);
+
       await applyToken(harness, SURFACE.path);
       await waitForTokenBinding(harness, FILL_COLOUR, SURFACE.path);
       await waitForPropertyValue(harness, FILL_COLOUR, SURFACE.hex);

@@ -1,0 +1,38 @@
+{
+  "name": "@repo/web-capture",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./bridge/protocol": "./src/bridge/protocol.ts",
+    "./fonts/node": "./src/fonts/node-font-loaders.ts",
+    "./fonts/browser": "./src/fonts/browser-font-loaders.ts",
+    "./hosts/webview": "./src/hosts/webview.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "lint": "eslint . --max-warnings 0",
+    "check-types": "tsc --noEmit",
+    "build:bundle": "vite build --config vite.bundle.config.ts"
+  },
+  "dependencies": {
+    "@repo/api-contracts": "workspace:*",
+    "@repo/engine": "workspace:*",
+    "@repo/paint": "workspace:*",
+    "harfbuzzjs": "^1.2.0",
+    "wawoff2": "2.0.1"
+  },
+  "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "eslint": "catalog:eslint-9",
+    "jsdom": "catalog:testing",
+    "playwright": "1.60.0",
+    "typescript": "catalog:typescript-5",
+    "vite": "catalog:vite-8",
+    "vitest": "catalog:testing"
+  }
+}

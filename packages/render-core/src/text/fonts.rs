@@ -3,7 +3,9 @@ use skia_safe::{
     textlayout::{FontCollection, TypefaceFontProvider},
     Font, FontMgr, FontStyle, Typeface,
 };
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 #[derive(Default)]
 struct FamilyFaces {
@@ -72,6 +74,15 @@ pub fn font_face_alias(family_id: u32, face_id: u32, weight: u32, style: u8) -> 
     }
 }
 
+/// One current physical face. The store owns its exact source bytes and native
+/// handle until replacement or Drop; repeated registration retains no old versions.
+struct RegisteredFace {
+    alias: String,
+    bytes: Arc<[u8]>,
+    typeface: Typeface,
+    table_bytes: usize,
+}
+
 /// The font registry. EMSCRIPTEN-SAFE PATTERN:
 /// `FontMgr::new()` is used ONLY to decode bytes into a `Typeface`
 /// (`new_from_data` works for that even on wasm, where building a font manager
@@ -83,7 +94,6 @@ pub fn font_face_alias(family_id: u32, face_id: u32, weight: u32, style: u8) -> 
 pub struct FontStore {
     /// Decode-only manager. Never resolves families; just `new_from_data`.
     decoder: FontMgr,
-    provider: TypefaceFontProvider,
     collection: FontCollection,
     /// The one logical text-fallback family, with one alias per registered
     /// weight/slant. Physical unicode-subset faces remain in `family_faces`.
@@ -92,9 +102,15 @@ pub struct FontStore {
     aliases: HashSet<String>,
     /// Physical faces that jointly implement one logical family alias.
     family_faces: HashMap<String, FamilyFaces>,
-    /// Exact reconstructed-sfnt bytes for each registered physical face. PDF
-    /// export uses these sizes to admit text layout before shaping allocates.
-    face_table_bytes: std::collections::HashMap<String, usize>,
+    /// Latest faces in first-registration order, including the original default
+    /// family. Indexes and source bytes belong to this FontStore, released by Drop.
+    faces: Vec<RegisteredFace>,
+    face_index: HashMap<String, usize>,
+    /// Registration dirties the provider; one collection read installs the whole
+    /// current batch. Clean reads and identical-byte registrations never rebuild it.
+    provider_dirty: Cell<bool>,
+    #[cfg(test)]
+    provider_rebuilds: Cell<usize>,
     /// The single emoji alias, if registered (one emoji font, all platforms).
     emoji_alias: Option<String>,
     /// The bundled Inter regular `Typeface`, kept decoded so single-line label
@@ -109,15 +125,18 @@ impl FontStore {
         let decoder = FontMgr::new();
         let provider = TypefaceFontProvider::new();
         let mut collection = FontCollection::new();
-        collection.set_default_font_manager(FontMgr::from(provider.clone()), None);
+        collection.set_default_font_manager(FontMgr::from(provider), None);
         Self {
             decoder,
-            provider,
             collection,
             text_fallback: None,
             aliases: HashSet::new(),
             family_faces: HashMap::new(),
-            face_table_bytes: HashMap::new(),
+            faces: Vec::new(),
+            face_index: HashMap::new(),
+            provider_dirty: Cell::new(false),
+            #[cfg(test)]
+            provider_rebuilds: Cell::new(0),
             emoji_alias: None,
             inter_typeface: None,
         }
@@ -168,22 +187,46 @@ impl FontStore {
         style: FontFaceStyle,
         flags: FontFlags,
     ) -> bool {
-        let Some(typeface) = self.decoder.new_from_data(bytes, None) else {
-            return false;
-        };
-        let table_bytes = typeface
-            .read_table_tags()
-            .and_then(|tags| {
-                let directory = 12usize.checked_add(tags.len().checked_mul(16)?)?;
-                tags.iter().try_fold(directory, |total, &tag| {
-                    let size = typeface.get_table_size(tag)?;
-                    total.checked_add(size.checked_add(3)? & !3)
+        let previous = self.face_index.get(face_alias).copied();
+        // Admission is byte-exact, not a family-name/style/hash comparison.
+        // Metadata below still applies even when the physical face is unchanged.
+        if previous.is_none_or(|index| self.faces[index].bytes.as_ref() != bytes) {
+            let Some(typeface) = self.decoder.new_from_data(bytes, None) else {
+                return false;
+            };
+            let table_bytes = typeface
+                .read_table_tags()
+                .and_then(|tags| {
+                    let directory = 12usize.checked_add(tags.len().checked_mul(16)?)?;
+                    tags.iter().try_fold(directory, |total, &tag| {
+                        let size = typeface.get_table_size(tag)?;
+                        total.checked_add(size.checked_add(3)? & !3)
+                    })
                 })
-            })
-            .unwrap_or(0);
-        self.provider.register_typeface(typeface, Some(face_alias));
-        self.face_table_bytes
-            .insert(face_alias.to_string(), table_bytes);
+                .unwrap_or(0);
+            // Consecutive slots for one physical font (the bundled Inter styles)
+            // share their byte witness. This checks one resource, never scans fonts.
+            let bytes = self
+                .faces
+                .last()
+                .filter(|face| face.bytes.as_ref() == bytes)
+                .map(|face| Arc::clone(&face.bytes))
+                .unwrap_or_else(|| Arc::from(bytes));
+            let face = RegisteredFace {
+                alias: face_alias.to_string(),
+                bytes,
+                typeface,
+                table_bytes,
+            };
+            if let Some(index) = previous {
+                self.faces[index] = face;
+            } else {
+                self.face_index
+                    .insert(face_alias.to_string(), self.faces.len());
+                self.faces.push(face);
+            }
+            self.provider_dirty.set(true);
+        }
         // SkParagraph caches family-resolution misses inside FontCollection. A
         // paragraph laid out before this face arrived may therefore keep resolving
         // the now-registered alias to Inter even after its own layout is rebuilt.
@@ -230,6 +273,8 @@ impl FontStore {
         }
         if flags.is_emoji {
             self.emoji_alias = Some(face_alias.to_string());
+        } else if self.emoji_alias.as_deref() == Some(face_alias) {
+            self.emoji_alias = None;
         }
         true
     }
@@ -330,7 +375,7 @@ impl FontStore {
             physical.insert(emoji);
         }
         physical.into_iter().try_fold(0usize, |total, alias| {
-            total.checked_add(self.face_table_bytes.get(alias).copied().unwrap_or(0))
+            total.checked_add(self.registered_table_bytes(alias))
         })
     }
 
@@ -386,12 +431,32 @@ impl FontStore {
             physical.insert(emoji);
         }
         physical.into_iter().try_fold(0usize, |total, alias| {
-            total.checked_add(self.face_table_bytes.get(alias).copied().unwrap_or(0))
+            total.checked_add(self.registered_table_bytes(alias))
         })
+    }
+
+    fn registered_table_bytes(&self, alias: &str) -> usize {
+        self.face_index
+            .get(alias)
+            .map(|&index| self.faces[index].table_bytes)
+            .unwrap_or(0)
     }
 
     /// The collection ParagraphBuilder is constructed against.
     pub fn collection(&self) -> &FontCollection {
+        if self.provider_dirty.replace(false) {
+            let mut provider = TypefaceFontProvider::new();
+            for face in &self.faces {
+                provider.register_typeface(face.typeface.clone(), Some(face.alias.as_str()));
+            }
+            // FontCollection is a ref-counted native handle. Updating its clone
+            // replaces the same collection's manager and releases the old provider.
+            let mut collection = self.collection.clone();
+            collection.set_default_font_manager(FontMgr::from(provider), None);
+            collection.clear_caches();
+            #[cfg(test)]
+            self.provider_rebuilds.set(self.provider_rebuilds.get() + 1);
+        }
         &self.collection
     }
 
@@ -471,12 +536,307 @@ mod tests {
     }
 
     #[test]
+    fn same_alias_registration_replaces_the_physical_face() {
+        let alias = "1-400-normal";
+        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let noto =
+            include_bytes!("../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf");
+        let read_face = |store: &FontStore| {
+            let mut collection = store.collection().clone();
+            let face = collection
+                .find_typefaces(&[alias], font_style(400, false))
+                .into_iter()
+                .next()
+                .expect("registered physical face");
+            (
+                face.family_name(),
+                measure_label_width(&face, "ABC", 40.0),
+                measure_label_width(&face, "DEF", 18.0),
+            )
+        };
+        let mut reference = FontStore::new();
+        assert!(reference.register(inter, alias, FontFlags::default()));
+        let expected = read_face(&reference);
+        let mut store = FontStore::new();
+        assert!(store.register(
+            noto,
+            alias,
+            FontFlags {
+                is_fallback: true,
+                is_emoji: false
+            }
+        ));
+        let before = read_face(&store);
+        assert!(
+            (before.1 - expected.1).abs() > 1.0,
+            "the two real faces differ"
+        );
+        assert!(store.register(inter, alias, FontFlags::default()));
+        let actual = read_face(&store);
+        assert_eq!(
+            actual.0, expected.0,
+            "re-registration must select the new physical face"
+        );
+        assert!(
+            (actual.1 - expected.1).abs() < 0.01,
+            "ABC40 must use the replacement face"
+        );
+        assert!(
+            (actual.2 - expected.2).abs() < 0.01,
+            "DEF18 must use the replacement face"
+        );
+    }
+
+    fn face_for(store: &FontStore, alias: &str) -> Typeface {
+        store
+            .collection()
+            .clone()
+            .find_typefaces(&[alias], font_style(400, false))
+            .into_iter()
+            .next()
+            .expect("registered face")
+    }
+
+    fn shaped_width(store: &FontStore, alias: &str, text: &str) -> f32 {
+        use crate::text::doc::{TextData, TextParagraph, TextSpan};
+        let text = TextData {
+            paragraphs: vec![TextParagraph {
+                align: Default::default(),
+                list_style: Default::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                wrap_strategy: Default::default(),
+                spans: vec![TextSpan {
+                    font_id: 1,
+                    font_alias: alias.to_string(),
+                    pm_start: 1,
+                    text: text.to_string(),
+                    font_size: 40.0,
+                    font_weight: 400,
+                    color: 0x000000ff,
+                    letter_spacing: 0.0,
+                    letter_spacing_unit: Default::default(),
+                    line_height: 0.0,
+                    line_height_unit: Default::default(),
+                    italic: false,
+                    text_case: Default::default(),
+                    decoration: Default::default(),
+                    decoration_style: 0,
+                    decoration_color: 0,
+                    decoration_thickness: 0.0,
+                    decoration_offset: 0.0,
+                }],
+            }],
+            ..Default::default()
+        };
+        crate::render::text::layout_text(store, &text, 1000.0, f32::MAX, 1, None).content_width
+    }
+
+    #[test]
+    fn same_family_name_with_changed_bytes_replaces_glyph_metrics() {
+        let alias = "1-400-normal";
+        let regular = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let bold =
+            include_bytes!("../../../client/product/src/assets/fonts/InterVariable-Bold.ttf");
+        let mut store = FontStore::new();
+        assert!(store.register(regular, alias, FontFlags::default()));
+        let old = face_for(&store, alias);
+        let mut reference = FontStore::new();
+        assert!(reference.register(bold, alias, FontFlags::default()));
+        let expected = face_for(&reference, alias);
+        assert_eq!(old.family_name(), expected.family_name());
+        let before = measure_label_width(&old, "ABCDEF", 40.0);
+        let after = measure_label_width(&expected, "ABCDEF", 40.0);
+        assert!(
+            (before - after).abs() > 1.0,
+            "same-name faces have different glyphs"
+        );
+        assert!(store.register(bold, alias, FontFlags::default()));
+        assert!(
+            (measure_label_width(&face_for(&store, alias), "ABCDEF", 40.0) - after).abs() < 0.01
+        );
+    }
+
+    #[test]
+    fn replacing_a_secondary_face_keeps_the_canonical_face() {
+        let family = "1-400-normal";
+        let secondary = "1-400-normal@2147483648";
+        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let noto =
+            include_bytes!("../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf");
+        let mut store = FontStore::new();
+        assert!(store.register(inter, family, FontFlags::default()));
+        let canonical_width = shaped_width(&store, family, "ABC");
+        assert!(store.register_family_face(noto, family, secondary, false, FontFlags::default()));
+        assert!(store.register_family_face(inter, family, secondary, false, FontFlags::default()));
+        assert_eq!(
+            face_for(&store, secondary).family_name(),
+            face_for(&store, family).family_name()
+        );
+        assert!((shaped_width(&store, family, "ABC") - canonical_width).abs() < 0.01);
+        assert_eq!(
+            store
+                .collection()
+                .fallback_manager()
+                .unwrap()
+                .match_family(secondary)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn face_batches_rebuild_once_and_identical_registrations_do_not_grow() {
+        const FACES: usize = 64;
+        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let noto =
+            include_bytes!("../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf");
+        let mut store = FontStore::new();
+        for index in 0..FACES {
+            assert!(store.register(noto, &format!("{index}-400-normal"), FontFlags::default()));
+        }
+        assert_eq!(store.provider_rebuilds.get(), 0);
+        assert_eq!(
+            store
+                .collection()
+                .fallback_manager()
+                .unwrap()
+                .count_families(),
+            FACES
+        );
+        assert_eq!(store.provider_rebuilds.get(), 1);
+        for index in 0..FACES {
+            assert!(store.register(inter, &format!("{index}-400-normal"), FontFlags::default()));
+        }
+        assert_eq!(store.provider_rebuilds.get(), 1);
+        let manager = store.collection().fallback_manager().unwrap();
+        assert_eq!(manager.count_families(), FACES);
+        for index in 0..FACES {
+            let alias = format!("{index}-400-normal");
+            assert_eq!(manager.match_family(&alias).count(), 1);
+            assert_eq!(face_for(&store, &alias).family_name(), "Inter Variable");
+            assert!(store.register(inter, &alias, FontFlags::default()));
+            store.collection();
+        }
+        assert_eq!(
+            store.provider_rebuilds.get(),
+            2,
+            "one rebuild per actual batch, none for identical bytes/clean reads"
+        );
+    }
+
+    #[test]
+    fn rebuilding_preserves_the_original_default_family() {
+        let noto =
+            include_bytes!("../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf");
+        let mut store = FontStore::with_bundled();
+        let expected = measure_label_width(&face_for(&store, "inter-400-normal"), "ABC", 40.0);
+        assert!(store.register(noto, "1-400-normal", FontFlags::default()));
+        let actual = measure_label_width(&face_for(&store, "not-registered"), "ABC", 40.0);
+        assert!(
+            (actual - expected).abs() < 0.01,
+            "numeric aliases cannot reorder the bundled default"
+        );
+    }
+
+    #[test]
+    fn failed_replacement_decode_keeps_the_current_face() {
+        let alias = "1-400-normal";
+        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let mut store = FontStore::new();
+        assert!(store.register(inter, alias, FontFlags::default()));
+        let expected = measure_label_width(&face_for(&store, alias), "ABC", 40.0);
+        assert!(!store.register(
+            b"invalid-font",
+            alias,
+            FontFlags {
+                is_fallback: true,
+                is_emoji: true
+            }
+        ));
+        assert_eq!(store.fallback_for(400, false), None);
+        assert_eq!(store.emoji_alias(), None);
+        assert_eq!(
+            measure_label_width(&face_for(&store, alias), "ABC", 40.0),
+            expected
+        );
+        assert_eq!(store.provider_rebuilds.get(), 1);
+    }
+
+    #[test]
+    fn canonical_replacement_keeps_independently_registered_secondary_glyphs() {
+        let family = "1-400-normal";
+        let secondary = "1-400-normal@2147483648";
+        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let noto =
+            include_bytes!("../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf");
+        let mut store = FontStore::new();
+        assert!(store.register(noto, family, FontFlags::default()));
+        assert!(store.register_family_face(noto, family, secondary, false, FontFlags::default()));
+        let before = shaped_width(&store, family, "سلام");
+        assert!(store.register(inter, family, FontFlags::default()));
+        assert_eq!(face_for(&store, family).family_name(), "Inter Variable");
+        assert!(
+            (shaped_width(&store, family, "سلام") - before).abs() < 0.01,
+            "replacing one physical face keeps the independently registered subset"
+        );
+    }
+
+    #[test]
+    fn unmarking_the_current_emoji_registration_releases_the_role() {
+        let alias = "1-400-normal";
+        let inter = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let mut store = FontStore::new();
+        assert!(store.register(
+            inter,
+            alias,
+            FontFlags {
+                is_fallback: false,
+                is_emoji: true
+            }
+        ));
+        assert_eq!(store.emoji_alias(), Some(alias));
+        assert!(store.register(inter, alias, FontFlags::default()));
+        assert_eq!(store.emoji_alias(), None);
+        let other = "2-400-normal";
+        let emoji = FontFlags {
+            is_fallback: false,
+            is_emoji: true,
+        };
+        assert!(store.register(inter, alias, emoji));
+        assert!(store.register(inter, other, emoji));
+        assert!(store.register(inter, alias, FontFlags::default()));
+        assert_eq!(
+            store.emoji_alias(),
+            Some(other),
+            "old role owner cannot release the current owner"
+        );
+        assert!(store.register(inter, other, FontFlags::default()));
+        assert_eq!(store.emoji_alias(), None);
+    }
+
+    #[test]
     fn bundled_defaults_cover_inter_slots() {
         let store = FontStore::with_bundled();
         assert!(store.uses_family("inter-400-normal"));
         assert!(store.uses_family("inter-700-normal"));
         assert!(store.uses_family("inter-400-italic"));
         assert!(store.uses_family("inter-700-italic"));
+        let source = Arc::clone(&store.faces[0].bytes);
+        assert!(
+            store
+                .faces
+                .iter()
+                .all(|face| Arc::ptr_eq(&source, &face.bytes)),
+            "bundled slots share one exact-byte allocation"
+        );
+        drop(store);
+        assert_eq!(
+            Arc::strong_count(&source),
+            1,
+            "Drop releases every owned byte witness"
+        );
         // CJK + emoji are NOT bundled (size) — they arrive via register_font (A.4).
     }
 

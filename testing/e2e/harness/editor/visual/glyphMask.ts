@@ -8,11 +8,31 @@ export interface GlyphMask {
   readonly inkPixels: number;
 }
 
+/** Normalize dark glyph ink from a capture with background padding. */
 export function glyphMaskFromPng(png: Buffer): GlyphMask {
   const image = decode(png);
   if (image.depth !== 8 || (image.channels !== 3 && image.channels !== 4)) {
     throw new Error('Glyph probe requires an 8-bit RGB or RGBA PNG');
   }
+  // The padded corners observe the canvas behind the glyphs. Their median
+  // tolerates a grid line through one corner. Preserve the original ink
+  // coverage cutoff (160 on white) while scaling it to the actual background;
+  // otherwise a dark canvas itself becomes a filled rectangle of "ink".
+  const corners = [
+    0,
+    (image.width - 1) * image.channels,
+    (image.height - 1) * image.width * image.channels,
+    (image.width * image.height - 1) * image.channels,
+  ];
+  const inkCutoff = (channel: number): number =>
+    ((corners
+      .map((offset) => image.data[offset + channel] ?? 255)
+      .sort((a, b) => a - b)[1] ?? 255) *
+      160) /
+    255;
+  const redCutoff = inkCutoff(0);
+  const greenCutoff = inkCutoff(1);
+  const blueCutoff = inkCutoff(2);
   let left = image.width;
   let top = image.height;
   let right = -1;
@@ -24,7 +44,8 @@ export function glyphMaskFromPng(png: Buffer): GlyphMask {
       const red = image.data[offset] ?? 255;
       const green = image.data[offset + 1] ?? 255;
       const blue = image.data[offset + 2] ?? 255;
-      if (red >= 160 && green >= 160 && blue >= 160) continue;
+      if (red >= redCutoff && green >= greenCutoff && blue >= blueCutoff)
+        continue;
       sourceInk.push([x, y]);
       left = Math.min(left, x);
       top = Math.min(top, y);

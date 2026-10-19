@@ -188,6 +188,7 @@ function buildLines(
   wrap: boolean,
   gap: number,
   available: number,
+  equalTracks: boolean,
 ): AxisItem[][] {
   if (!wrap || items.length === 0)
     return items.length === 0 ? [] : [[...items]];
@@ -197,7 +198,24 @@ function buildLines(
   const exactAvailable = decimalTerm(available);
   let exactUsed = decimalTerm(0);
   for (const item of items) {
-    const exactItemSize = decimalTerm(reservationMainSize(item, horizontal));
+    // A Fill allocation is derived geometry, not a new authored wrap threshold.
+    // Captured/inferred bases keep row membership stable across resize histories.
+    const basis =
+      item.item.sizing.horizontal === 'fill' ? item.item.wrapBasis : undefined;
+    const lineSize =
+      basis === undefined
+        ? reservationMainSize(item, horizontal)
+        : resolveTransformedFlowReservation({
+            ...item.item.geometry,
+            x: 0,
+            y: 0,
+            // A grid track minimum is independent from the card painted in it.
+            width: equalTracks
+              ? basis
+              : clampAxisSize(basis, item.min, item.max),
+            height: item.crossSize,
+          }).width;
+    const exactItemSize = decimalTerm(lineSize);
     const exactAdvance =
       line.length === 0
         ? exactItemSize
@@ -474,12 +492,14 @@ export function resolveFlexLayout(
     state.container.distribution.mode === 'packed'
       ? state.container.distribution.gap
       : 0;
+  const equalTracks = wraps && state.container.wrapTrackSizing === 'equal';
   const lines = buildLines(
     flowItems,
     horizontal,
     wraps,
     lineGap,
     fixedMainAvailable,
+    equalTracks,
   );
   if (
     wraps &&
@@ -490,6 +510,25 @@ export function resolveFlexLayout(
     return fail('unsupported-configuration', 'items.cross-fill-with-wrap');
   }
 
+  if (
+    equalTracks &&
+    flowItems.some(
+      ({ item }) =>
+        item.sizing.horizontal !== 'fill' ||
+        (item.geometry.rotation ?? 0) % 180 !== 0 ||
+        (item.geometry.skew ?? 0) !== 0,
+    )
+  )
+    return fail('unsupported-configuration', 'container.wrapTrackSizing');
+  const trackCount = lines.reduce(
+    (count, line) => Math.max(count, line.length),
+    0,
+  );
+  const equalTrackWidth =
+    equalTracks && trackCount > 0
+      ? (fixedMainAvailable - Math.max(0, trackCount - 1) * lineGap) /
+        trackCount
+      : undefined;
   const lineStats: {
     itemCount: number;
     flexibleItemCount: number;
@@ -507,24 +546,33 @@ export function resolveFlexLayout(
     );
     let allocationPasses = 0;
     if (fillItems.length > 0 && mainContainerSizing === 'fixed') {
-      const fillSet = new Set(fillItems);
-      const fixedTotal = line
-        .filter((entry) => !fillSet.has(entry))
-        .reduce(
-          (sum, entry) => sum + reservationMainSize(entry, horizontal),
-          0,
+      if (equalTrackWidth !== undefined) {
+        // A partial final row retains the same outer tracks as a full row.
+        for (const entry of fillItems)
+          entry.size = clampAxisSize(equalTrackWidth, entry.min, entry.max);
+        allocationPasses = 1;
+      } else {
+        const fillSet = new Set(fillItems);
+        const fixedTotal = line
+          .filter((entry) => !fillSet.has(entry))
+          .reduce(
+            (sum, entry) => sum + reservationMainSize(entry, horizontal),
+            0,
+          );
+        allocationPasses = allocateFillLine(
+          fillItems,
+          fixedMainAvailable - explicitGapTotal - fixedTotal,
         );
-      allocationPasses = allocateFillLine(
-        fillItems,
-        fixedMainAvailable - explicitGapTotal - fixedTotal,
-      );
+      }
       for (const entry of fillItems) updateReservation(entry, horizontal);
     }
     const packedMain =
-      line.reduce(
-        (sum, item) => sum + reservationMainSize(item, horizontal),
-        0,
-      ) + explicitGapTotal;
+      equalTrackWidth !== undefined
+        ? equalTrackWidth * trackCount + Math.max(0, trackCount - 1) * lineGap
+        : line.reduce(
+            (sum, item) => sum + reservationMainSize(item, horizontal),
+            0,
+          ) + explicitGapTotal;
     // Fill consumes the resolved cross extent; its previous allocation is not
     // an intrinsic input to Hug. Including it feeds rotated Fill back into
     // the parent measurement and makes repeated projections keep resizing.
@@ -645,7 +693,7 @@ export function resolveFlexLayout(
     const placement = primaryPlacement(
       state.container.distribution.mode,
       alignment.main,
-      line.length,
+      equalTrackWidth !== undefined ? trackCount : line.length,
       mainAvailable - packedMainSize,
       state.container.distribution.gap,
     );
@@ -699,7 +747,8 @@ export function resolveFlexLayout(
           normalized(horizontal ? crossSize : mainSize),
         ),
       );
-      const next = cursor + mainReservationSize + placement.spacing;
+      const next =
+        cursor + (equalTrackWidth ?? mainReservationSize) + placement.spacing;
       if (!Number.isFinite(next)) {
         return fail('numeric-overflow', `items[${flowIndex}].cursor`);
       }

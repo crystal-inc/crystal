@@ -99,17 +99,20 @@ describe('CP-D — text (characters) component property', () => {
       />,
     );
     await user.click(
-      await screen.findByRole('button', { name: '+ Text property' }),
+      await screen.findByRole('button', { name: 'Add to component' }),
     );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Text property' }),
+    );
+    const nameField = await screen.findByRole('textbox', {
+      name: 'Property 1 name',
+    });
+    await user.clear(nameField);
+    await user.type(nameField, 'Label{Enter}');
     await user.type(
-      await screen.findByRole('textbox', { name: 'Text property name' }),
-      'Label',
+      await screen.findByRole('textbox', { name: 'Label default' }),
+      'Button{Enter}',
     );
-    await user.type(
-      await screen.findByRole('textbox', { name: 'Default value' }),
-      'Button',
-    );
-    await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
       const text = defsOf(doc, setId).find((d) => d.type === 'text');

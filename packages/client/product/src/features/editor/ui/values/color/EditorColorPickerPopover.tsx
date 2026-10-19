@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import type { RGBA } from '@repo/paint';
 import {
   ColorPickerPopover,
   type ColorPickerCapabilities,
   type ColorPickerPopoverProps,
+  type ColorPickerSampleContext,
 } from '@repo/ui-kit/color';
 import {
   PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -13,7 +16,14 @@ import { useDocumentColors } from '@/features/editor/ui/properties/color/useDocu
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
+import {
+  sampledColorSource,
+  type SampledColorSource,
+} from '@/features/editor/core/eyedropper/sampledColorSource';
+import { startColorSampling } from '@/features/editor/core/eyedropper/startColorSampling';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { registerColorSamplingShortcutScope } from '@/features/editor/core/eyedropper/colorSamplingShortcutScope';
+import { isApplePlatform } from '@/shared/utils/keyboard';
 
 export const EDITOR_COLOR_PICKER_SURFACE = {
   width: PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -42,6 +52,16 @@ export const MIXED_PAINT_PICKER: ColorPickerCapabilities = {
   advanced: false,
 };
 
+/** Text runs take one solid colour plus a separate opacity, never a gradient
+ *  or an image — the `color` / `colorOpacity` marks. */
+export const TEXT_COLOR_PICKER: ColorPickerCapabilities = {
+  paintTypes: ['solid'],
+  solidOpacity: 'paint-opacity',
+  documentColors: true,
+  advanced: false,
+  placement: 'inspector-sidecar',
+};
+
 export const CANVAS_COLOR_PICKER = {
   paintTypes: ['solid'],
   solidOpacity: 'none',
@@ -65,6 +85,16 @@ interface EditorColorPickerPopoverProps extends Omit<
   | 'surface'
 > {
   advanced?: ReactNode;
+  /** Shift sampling offers the existing canvas source before raw RGB. */
+  onSampleSource?: (
+    source: SampledColorSource,
+    context: ColorPickerSampleContext,
+  ) => boolean | void;
+  /** Opens a caller-owned create editor without applying a temporary raw color. */
+  onCreateSampledSource?: (
+    color: RGBA,
+    context: ColorPickerSampleContext,
+  ) => boolean | void;
 }
 
 export function EditorColorPickerPopover({
@@ -72,9 +102,12 @@ export function EditorColorPickerPopover({
   paint,
   capabilities,
   advanced,
+  onSampleSource,
+  onCreateSampledSource,
   ...props
 }: EditorColorPickerPopoverProps) {
   const doc = useWorkspaceDoc();
+  useMountEffect(registerColorSamplingShortcutScope);
   const documentColors = useDocumentColors();
   const sidecarBoundaryElement =
     capabilities.placement === 'inspector-sidecar'
@@ -86,6 +119,32 @@ export function EditorColorPickerPopover({
   return (
     <ColorPickerPopover
       {...props}
+      controlCSampling={isApplePlatform}
+      requestColorSample={(onPick, onCancel, context) =>
+        startColorSampling((color, sample) => {
+          if (
+            sample?.createToken &&
+            onCreateSampledSource &&
+            onCreateSampledSource(color, context) !== false
+          ) {
+            onCancel();
+            return;
+          }
+          const source =
+            sample?.shiftKey && !sample.createToken
+              ? sampledColorSource(sample)
+              : null;
+          if (
+            source &&
+            onSampleSource &&
+            onSampleSource(source, context) !== false
+          ) {
+            onCancel();
+            return;
+          }
+          onPick(color);
+        }, onCancel)
+      }
       anchorElement={anchorElement}
       sidecarBoundaryElement={sidecarBoundaryElement}
       paint={paint}

@@ -6,7 +6,10 @@ vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 // Browser Vitest cannot fetch HarfBuzz's sidecar wasm. This fixture contains no
 // text, so keep the product provider wired while replacing only that external
 // shaping boundary with an inert layout.
-vi.mock('@repo/renderer/shapes/text/layout', () => ({
+vi.mock('@repo/renderer/shapes/text/layout', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@repo/renderer/shapes/text/layout')
+  >()),
   layoutTextDoc: () => ({ lines: [] }),
 }));
 vi.mock('@repo/renderer/shapes/text/caretPosition', () => ({

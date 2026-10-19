@@ -10,7 +10,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { SizeInputs } from '@/features/editor/ui/properties/sections/SizeInputs';
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
 
@@ -37,10 +37,7 @@ async function renderInstanceTransformInputs() {
   const instanceId = instance.data!.instanceId;
 
   rendered.rerender(
-    <PropertyPanelSelectionHarness
-      ids={[instanceId]}
-      component={TransformInputs}
-    />,
+    <PropertyPanelSelectionHarness ids={[instanceId]} component={SizeInputs} />,
   );
   return { rendered, graph, instanceId };
 }
@@ -64,6 +61,8 @@ describe('TransformInputs — instance root size', () => {
   it('typing Width stores a canonical Size override on the instance', async () => {
     const { rendered, graph, instanceId } =
       await renderInstanceTransformInputs();
+    const namedOverride = graph.getNode(instanceId)!.components.instanceOverrides!.properties.find((entry) => entry.property.kind === 'node-field' && entry.property.field === 'name');
+    expect(namedOverride).toMatchObject({value: {kind: 'value', value: 'Component 2'}});
     await typeWidth(rendered, '200');
 
     await waitFor(() => {
@@ -74,7 +73,8 @@ describe('TransformInputs — instance root size', () => {
           node.components.instanceOverrides?.properties ?? [],
           [],
         ),
-      ).toEqual([{ kind: 'size' }]);
+      ).toEqual([{kind: 'size'}, {kind: 'property', property: {kind: 'node-field', field: 'name'}}]);
+      expect(node.components.instanceOverrides!.properties).toContainEqual(namedOverride);
     });
   });
 

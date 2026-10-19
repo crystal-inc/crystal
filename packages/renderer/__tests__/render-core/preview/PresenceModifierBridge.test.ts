@@ -144,6 +144,48 @@ function presence(
 }
 
 describe('PresenceModifierBridge', () => {
+  it('groups a rigid fractional drag using the exact f32 values received by both hosts', () => {
+    const { sink, calls } = groupedRecordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+    const dx = 5.017125;
+    const dy = -3.017125;
+    const expectedX = Math.fround(10 + dx - 10);
+    const expectedY = Math.fround(20 + dy - 20);
+    // Subtracting different committed positions recovers different doubles,
+    // although the native codec and WASM ABI send the identical f32 delta.
+    expect(10 + dx - 10).not.toBe(100 + dx - 100);
+    expect(Math.fround(100 + dx - 100)).toBe(expectedX);
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(10 + dx, 20 + dy, 40, 50, 0)],
+        ['b', boxOverride(100 + dx, 200 + dy, 80, 90, 0)],
+      ]),
+    );
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'group', ids: [1, 2], tx: expectedX, ty: expectedY },
+    ]);
+  });
+
+  it('keeps translations with different f32 values separate even when their difference is tiny', () => {
+    const { sink, calls } = groupedRecordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+    const dx = 5.017125;
+    const otherDx = dx + 0.000001;
+    expect(Math.fround(dx)).not.toBe(Math.fround(otherDx));
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(10 + dx, 20, 40, 50, 0)],
+        ['b', boxOverride(100 + otherDx, 200, 80, 90, 0)],
+      ]),
+    );
+    expect(calls.map((call) => call.kind)).toEqual([
+      'clean',
+      'modifier',
+      'modifier',
+    ]);
+  });
+
   it('sends shared drag membership once and only scalar updates afterwards', () => {
     const { sink, calls } = groupedRecordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);

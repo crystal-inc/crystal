@@ -1,3 +1,4 @@
+import { canvasStateFixture } from '../_canvasStateFixture';
 /**
  * NodeDragInteraction — OVERLAY model (read-only-core compatible).
  *
@@ -19,10 +20,7 @@ import {
   createStandaloneSceneGraph,
   createTestSceneGraphsByPage,
 } from '@repo/engine/testing';
-import {
-  createNode,
-  DEFAULT_TEXT_CREATION_PROPERTIES,
-} from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import {
   WorldTransformCache,
   SpatialIndex,
@@ -35,6 +33,8 @@ import {
 } from '@repo/engine/layout';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { EMPTY_MODIFIERS, normalizeCanvasModifiers } from '@repo/shared';
+import { getPreparedTranslationReadout } from '../../src/core/PreparedTranslationReadout';
+import { oracle as translationPositionOracle } from './_translationReadoutFixtures';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
@@ -49,11 +49,7 @@ import {
   type DragSample,
 } from '../../src/interactions/gestures/NodeDragInteraction/CanvasNodeDragSession';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
-import {
-  emptyComponentIndex,
-  nodeIdsFromTargets,
-  nodeSelection,
-} from '../_sceneSelection';
+import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 import {
   beginInteractionOps,
   drainInteractionOps,
@@ -71,15 +67,14 @@ function makeProvider(
   rec: Recording,
 ): CanvasStateProvider {
   const noop = () => {};
-  return {
+  return canvasStateFixture({
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
     }),
+    isEditable: () => true,
     getGraph: () => graph,
-    getComponentIndex: () => emptyComponentIndex,
     getSelection: () => nodeSelection(selectedIds),
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light',
@@ -89,17 +84,8 @@ function makeProvider(
       backgroundPattern: 'dots',
       canvasColor: '#fff',
     }),
-    getEditingPathId: () => null,
-    getCreationProperties: ((type) =>
-      type === 'text'
-        ? DEFAULT_TEXT_CREATION_PROPERTIES
-        : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
-    getLocks: () => ({
-      isEscapeLocked: () => false,
-      isEnterLocked: () => false,
-    }),
     addNode: (n, p) => graph.addNode(n, p),
     removeNode: (id) => graph.removeNode(id),
     moveNode: (id, p, i) => graph.moveNode(id, p, i),
@@ -111,14 +97,11 @@ function makeProvider(
     insertCollectionItem: (id, c, item, i) =>
       graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
-    toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
       rec.commits.push({ label });
       fn(graph, createTestSceneGraphsByPage(graph, 'page-1'));
       return Promise.resolve();
     },
-    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
-    commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => {
       rec.commitEphemeralCount++;
       fn();
@@ -138,31 +121,9 @@ function makeProvider(
     clearSelection: vi.fn(() => {
       selectedIds.clear();
     }),
-    setHovered: vi.fn(),
-    setDropTargetFrame: vi.fn(),
-    setViewport: vi.fn(),
-    setActiveTool: vi.fn(),
-    setActiveSubTool: vi.fn(),
-    setCursor: vi.fn(),
-    setActivePage: vi.fn(),
-    setLock: vi.fn(),
-    clearLock: vi.fn(),
-    tryReleaseLock: vi.fn(),
-    setEditingPathId: vi.fn(),
-    createComponentFromSelection: vi.fn(),
     createInstance: vi.fn(() => null),
-    removeComponent: vi.fn(),
-    getEditingState: () => ({
-      nodeId: null,
-      cursorPos: 0,
-      selectionStart: null,
-      selectionEnd: null,
-    }),
-    enterEditing: vi.fn(),
-    exitEditing: vi.fn(),
-    updateEditingCursor: vi.fn(),
     subscribe: () => noop,
-  };
+  });
 }
 
 interface PresenceRecorder {
@@ -1539,6 +1500,21 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     expect(localScene.isEmpty()).toBe(true);
   });
 
+  it('releases a no-change gesture even if releasing its document lock throws', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(90, 80));
+    session.sample(at(50, 50));
+    expect(s.presence.current).not.toBeNull();
+    s.state.tryReleaseLock = () => {
+      throw new Error('lock release failed');
+    };
+    await expect(session.finish()).rejects.toThrow('lock release failed');
+    expect(s.presence.current).toBeNull();
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.rec.commits).toHaveLength(0);
+  });
+
   it('clears an active gesture when the interaction is destroyed', () => {
     const { drag, presence, localScene, canvasRect } = setup({
       select: ['r1'],
@@ -1742,6 +1718,8 @@ function startSession(
   anchor: { x: number; y: number },
   rootIds?: readonly string[],
 ): CanvasNodeDragSession {
+  s.ctx.insertionIndexGraph = s.graph;
+  s.ctx.insertionIndexVersion = s.graph.getVersion();
   return startCanvasNodeDrag(s.ctx, {
     primaryId,
     rootIds: rootIds ?? [primaryId],
@@ -1972,6 +1950,87 @@ describe('CanvasNodeDragSession — Move', () => {
       x: 50,
       y: 50,
     });
+    expect(s.presence.current).toBeNull();
+  });
+
+  it('publishes one bounded translation for a rigid multi-drag and releases it on finish', async () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    s.ctx.insertionIndexGraph = s.graph;
+    s.ctx.insertionIndexVersion = s.graph.getVersion();
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+
+    session.sample(at(70, 70));
+    const translation = s.presence.current?.rigidTranslation;
+    expect(translation?.sourceGraph).toBe(s.graph);
+    expect(translation).toMatchObject({
+      sourceVersion: s.graph.getVersion(),
+      dx: 20,
+      dy: 20,
+    });
+    expect(translation?.nodeIds).toEqual(new Set(['r1', 'r2']));
+
+    await session.finish();
+    expect(s.presence.current).toBeNull();
+  });
+
+  it('falls back when the committed graph changes during a drag', () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    s.ctx.insertionIndexGraph = s.graph;
+    s.ctx.insertionIndexVersion = s.graph.getVersion();
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+
+    s.graph.updateComponent('r2', 'appearance', { opacity: 0.8 });
+    session.sample(at(70, 70));
+    expect(s.presence.current?.rigidTranslation).toBeUndefined();
+    session.cancel('pointer-cancel');
+  });
+
+  it('refreshes placement values after a committed change following a prepared frame', () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+    session.sample(at(70, 70));
+    const previous = s.presence.current!;
+    expect(previous.rigidTranslation).toBeDefined();
+    const previousWidth = previous.overrides.get('r2')!.transform!.width;
+    s.graph.updateComponent('r2', 'transform', { width: 123 });
+    session.sample(at(90, 90));
+    expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(123);
+    expect(s.presence.current!.rigidTranslation).toBeUndefined();
+    expect(previous.overrides.get('r2')!.transform!.width).toBe(previousWidth);
+    session.cancel('pointer-cancel');
+  });
+
+  it('reads a new local overlay instead of retaining prepared transforms', () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+    session.sample(at(70, 70));
+    const previous = s.presence.current!;
+    const transform = s.graph.getNode('r2')!.components.transform;
+    const overlay = s.localScene.forOwner(Symbol('other-preview'));
+    overlay.overrideNode('r2', { transform: { ...transform, width: 123 } });
+    session.sample(at(90, 90));
+    expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(123);
+    expect(previous.overrides.get('r2')!.transform!.width).toBe(
+      transform.width,
+    );
+    session.cancel('pointer-cancel');
+    overlay.clear();
+  });
+
+  it('releases a prepared gesture and derives a fresh next gesture without mutating retained snapshots', () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    const first = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+    first.sample(at(70, 70));
+    const retained = s.presence.current!;
+    first.cancel('pointer-cancel');
+    expect(s.presence.current).toBeNull();
+    s.graph.updateComponent('r2', 'transform', { width: 123 });
+    const second = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+    second.sample(at(90, 90));
+    expect(s.presence.current!.overrides.get('r2')!.transform!.width).toBe(123);
+    expect(retained.overrides.get('r2')!.transform!.x).toBe(220);
+    expect(retained.rigidTranslation!.nodeIds).toEqual(new Set(['r1', 'r2']));
+    second.cancel('pointer-cancel');
     expect(s.presence.current).toBeNull();
   });
 
@@ -2703,5 +2762,346 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
       x: 10,
       y: 10,
     });
+  });
+});
+
+describe('root normalized-local no-op guard', () => {
+  it('does not commit an already canonical root pose when held world Y has a two-ulp residual', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      session.sample({
+        pointerWorld: { x: 4350, y: 4350.000000000002 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      const override = s.presence.current!.overrides.get('r1')!.transform!;
+      expect(override.y).not.toBe(Math.round(override.y!));
+      // Genuine canonical checkpoint through the ordinary scene writer, while
+      // keeping this real Canvas live session and its frozen pointer anchor.
+      s.graph.updateComponent('r1', 'transform', {
+        x: override.x,
+        y: override.y,
+      });
+      const exact = s.graph.getNode('r1')!.components.transform;
+      expect(exact.y).toBe(Math.round(override.y!));
+      const outcome = await session.finish();
+      expect(outcome).toEqual({ kind: 'no-change' });
+      expect(s.rec.commits).toEqual([]);
+      expect(s.graph.getNode('r1')!.components.transform).toBe(exact);
+      expect(s.presence.current).toBeNull();
+    } finally {
+      session.cancel('pointer-cancel');
+      s.graph.destroy();
+    }
+  });
+  it('retains a real subpixel move for exact line geometry rather than rounding every root', async () => {
+    const s = setup({ select: ['r1'] });
+    s.graph.removeNode('r1');
+    s.graph.addNode({
+      ...createNode('line', {
+        transform: { x: 10, y: 10, width: 100, height: 0 },
+      }),
+      id: 'r1',
+    });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      session.sample({
+        pointerWorld: { x: 90.137, y: 90.211 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      const expected = {
+        ...s.presence.current!.overrides.get('r1')!.transform!,
+      };
+      expect(expected.x).not.toBe(Math.round(expected.x!));
+      expect(expected.y).not.toBe(Math.round(expected.y!));
+      const result = await session.finish();
+      expect(result.kind).toBe('committed');
+      expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+      const transform = s.graph.getNode('r1')!.components.transform;
+      expect(transform.x).toBe(expected.x);
+      expect(transform.y).toBe(expected.y);
+    } finally {
+      session.cancel('pointer-cancel');
+      s.graph.destroy();
+    }
+  });
+});
+
+import * as NoopNativeY from 'yjs';
+import { SceneGraph as NoopNativeSceneGraph } from '@repo/engine/scene';
+
+it.each([0, -0])(
+  'root canonical signed zero %s produces no changed transaction, Yjs update or native Undo entry',
+  async (canonicalZero) => {
+    const s = setup({ select: ['r1'] });
+    s.graph.destroy();
+    const doc = new NoopNativeY.Doc(),
+      nodes = doc.getMap<NoopNativeY.Map<unknown>>('nodes'),
+      origin = { kind: 'noop-test' };
+    const graph = new NoopNativeSceneGraph(doc, nodes, origin);
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 10, y: 10, width: 100, height: 100 },
+      }),
+      id: 'r1',
+    });
+    s.graph = graph;
+    s.state = makeProvider(graph, s.selectedIds, s.rec);
+    s.ctx.state = s.state;
+    s.localScene = new LocalScene(graph);
+    s.ctx.localScene = s.localScene;
+    s.ctx.spatialIndex.clear();
+    reconcileSpatialIndex(graph, s.ctx.spatialIndex, new Set(['__all__']));
+    s.ctx.worldTransformCache.clear();
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    let manager: NoopNativeY.UndoManager | undefined;
+    try {
+      session.sample({
+        pointerWorld: { x: 40, y: 50 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      // Canonicalcheckpoint with exact negative/positive zero through ordinary writer.
+      graph.updateComponent('r1', 'transform', { x: canonicalZero, y: 10 });
+      expect(
+        Object.is(nodes.get('r1')!.get('transform:x'), canonicalZero),
+      ).toBe(true);
+      manager = new NoopNativeY.UndoManager(nodes, {
+        trackedOrigins: new Set([origin]),
+        captureTimeout: 0,
+      });
+      const updates: Uint8Array[] = [],
+        changedTransactions: number[] = [];
+      doc.on('update', (update) => updates.push(update));
+      doc.on('afterTransaction', (transaction) => {
+        if (transaction.changed.size > 0)
+          changedTransactions.push(transaction.changed.size);
+      });
+      const beforeVector = NoopNativeY.encodeStateVector(doc);
+      expect(await session.finish()).toEqual({ kind: 'no-change' });
+      expect(s.rec.commits).toEqual([]);
+      expect(updates).toEqual([]);
+      expect(changedTransactions).toEqual([]);
+      expect(manager.undoStack).toHaveLength(0);
+      expect(NoopNativeY.encodeStateVector(doc)).toEqual(beforeVector);
+      expect(
+        Object.is(nodes.get('r1')!.get('transform:x'), canonicalZero),
+      ).toBe(true);
+    } finally {
+      session.cancel('pointer-cancel');
+      manager?.destroy();
+      graph.destroy();
+      doc.destroy();
+    }
+  },
+);
+
+it.each([false, true])(
+  'preserves a click-created fractional root at exact world target (travelled=%s) with0TX/update/nativeUndo',
+  async (travelled) => {
+    const s = setup({ select: ['r1'] });
+    s.graph.destroy();
+    const doc = new NoopNativeY.Doc(),
+      nodes = doc.getMap<NoopNativeY.Map<unknown>>('nodes'),
+      origin = { kind: 'fractional-noop' };
+    const graph = new NoopNativeSceneGraph(doc, nodes, origin),
+      node = createNode('rect');
+    node.id = 'r1';
+    node.components.transform = {
+      ...node.components.transform,
+      x: 10.25,
+      y: 20.75,
+      width: 100.4,
+      height: 50.6,
+    };
+    graph.addNode(node, null, undefined, { preserveFractionalPosition: true });
+    expect(graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10.25,
+      y: 20.75,
+      width: 100,
+      height: 51,
+    });
+    s.graph = graph;
+    s.state = makeProvider(graph, s.selectedIds, s.rec);
+    s.ctx.state = s.state;
+    s.localScene = new LocalScene(graph);
+    s.ctx.localScene = s.localScene;
+    s.ctx.spatialIndex.clear();
+    reconcileSpatialIndex(graph, s.ctx.spatialIndex, new Set(['__all__']));
+    s.ctx.worldTransformCache.clear();
+    const manager = new NoopNativeY.UndoManager(nodes, {
+        trackedOrigins: new Set([origin]),
+        captureTimeout: 0,
+      }),
+      updates: Uint8Array[] = [],
+      changedTransactions: number[] = [];
+    doc.on('update', (update) => updates.push(update));
+    doc.on('afterTransaction', (transaction) => {
+      if (transaction.changed.size > 0)
+        changedTransactions.push(transaction.changed.size);
+    });
+    const vector = NoopNativeY.encodeStateVector(doc),
+      session = startSession(s, 'r1', { x: 50, y: 50 });
+    try {
+      if (travelled) {
+        const modifiers = normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        });
+        session.sample({ pointerWorld: { x: 90, y: 90 }, modifiers });
+        session.sample({ pointerWorld: { x: 50, y: 50 }, modifiers });
+      }
+      expect(await session.finish()).toEqual({
+        kind: travelled ? 'no-change' : 'click',
+      });
+      expect(s.rec.commits).toEqual([]);
+      expect(updates).toEqual([]);
+      expect(changedTransactions).toEqual([]);
+      expect(manager.undoStack).toHaveLength(0);
+      expect(NoopNativeY.encodeStateVector(doc)).toEqual(vector);
+      expect(Object.is(nodes.get('r1')!.get('transform:x'), 10.25)).toBe(true);
+      expect(Object.is(nodes.get('r1')!.get('transform:y'), 20.75)).toBe(true);
+      expect(s.presence.current).toBeNull();
+    } finally {
+      session.cancel('pointer-cancel');
+      manager.destroy();
+      graph.destroy();
+      doc.destroy();
+    }
+  },
+);
+
+describe('Move readout while the spatial index is behind the canonical scene', () => {
+  function fixture() {
+    const s = setup({
+      second: true,
+      withFrame: true,
+      select: ['r1', 'r2', 'f1'],
+    });
+    const indexedVersion = s.graph.getVersion();
+    s.graph.removeNode('r2');
+    s.graph.addNode(
+      {
+        ...createNode('line', {
+          transform: { x: 200.25, y: 10.25, width: 40, height: 5 },
+        }),
+        id: 'r2',
+      },
+      null,
+      undefined,
+      { preserveFractionalPosition: true },
+    );
+    s.graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 2, y: 3, width: 5, height: 6 },
+        }),
+        id: 'carried-child',
+      },
+      'f1',
+    );
+    // A real canonical edit occurred since the last index reconciliation.
+    s.ctx.insertionIndexGraph = s.graph;
+    s.ctx.insertionIndexVersion = indexedVersion;
+    const session = startCanvasNodeDrag(s.ctx, {
+      primaryId: 'r1',
+      rootIds: ['r1', 'r2', 'f1'],
+      anchorWorld: { x: 50, y: 50 },
+    });
+    session.sample({
+      pointerWorld: { x: 90.137, y: 90.211 },
+      modifiers: normalizeCanvasModifiers({
+        ...EMPTY_MODIFIERS,
+        ctrlKey: true,
+      }),
+    });
+    return { s, session };
+  }
+
+  it('keeps the canonical position reader without offering a stale index query hint', () => {
+    const { s, session } = fixture();
+    try {
+      const presence = s.presence.current!;
+      expect(s.ctx.insertionIndexVersion).toBeLessThan(s.graph.getVersion());
+      expect(presence.rigidTranslation).toBeUndefined();
+      const reader = getPreparedTranslationReadout(s.graph, presence);
+      expect(reader).not.toBeNull();
+      const nodes = ['r1', 'r2', 'f1'].map((id) => s.graph.getNode(id)!);
+      expect(reader!.read(nodes, presence)).toEqual(
+        translationPositionOracle(s.graph, nodes, presence),
+      );
+      expect(s.rec.commits).toEqual([]);
+      session.cancel('pointer-cancel');
+      expect(reader!.read(nodes, presence)).toBeNull();
+      expect(s.presence.current).toBeNull();
+    } finally {
+      session.cancel('pointer-cancel');
+      s.ctx.worldTransformCache.dispose();
+      s.graph.destroy();
+    }
+  });
+
+  it('offers the rigid query hint once the actual index catches up', () => {
+    const { s, session } = fixture();
+    try {
+      expect(
+        getPreparedTranslationReadout(s.graph, s.presence.current),
+      ).not.toBeNull();
+      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+      s.ctx.insertionIndexVersion = s.graph.getVersion();
+      session.sample({
+        pointerWorld: { x: 91.213, y: 92.217 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      const presence = s.presence.current!;
+      expect(presence.rigidTranslation?.sourceGraph).toBe(s.graph);
+      expect(presence.rigidTranslation?.sourceVersion).toBe(
+        s.graph.getVersion(),
+      );
+      const nodes = ['r1', 'r2', 'f1'].map((id) => s.graph.getNode(id)!);
+      expect(
+        getPreparedTranslationReadout(s.graph, presence)!.read(nodes, presence),
+      ).toEqual(translationPositionOracle(s.graph, nodes, presence));
+    } finally {
+      session.cancel('pointer-cancel');
+      s.ctx.worldTransformCache.dispose();
+      s.graph.destroy();
+    }
+  });
+
+  it('invalidates the position reader when canonical geometry changes during the drag', () => {
+    const { s, session } = fixture();
+    try {
+      const old = s.presence.current!;
+      expect(getPreparedTranslationReadout(s.graph, old)).not.toBeNull();
+      s.graph.updateComponent('r2', 'transform', { width: 57 });
+      expect(getPreparedTranslationReadout(s.graph, old)).toBeNull();
+      session.sample({
+        pointerWorld: { x: 93, y: 93 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      expect(
+        getPreparedTranslationReadout(s.graph, s.presence.current),
+      ).toBeNull();
+      expect(s.presence.current!.rigidTranslation).toBeUndefined();
+    } finally {
+      session.cancel('pointer-cancel');
+      s.ctx.worldTransformCache.dispose();
+      s.graph.destroy();
+    }
   });
 });

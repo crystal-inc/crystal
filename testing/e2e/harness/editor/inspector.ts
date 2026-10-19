@@ -5,6 +5,8 @@ import type { ControlActivationOptions } from '../core/input/controlActivation.t
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 
+export const MAIN_LAYERS_ACCESSIBLE_NAME = 'Main layers';
+
 /**
  * The Inspector's scroll viewport, named so a control inside it can be brought
  * into view before it is clicked.
@@ -29,7 +31,11 @@ export function sidebarScrollContainer(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<Pick<ControlActivationOptions, 'scrollContainer'>> {
-  return panelScrollContainer(target, automationProfile, 'Layer tree');
+  return panelScrollContainer(
+    target,
+    automationProfile,
+    MAIN_LAYERS_ACCESSIBLE_NAME,
+  );
 }
 
 async function panelScrollContainer(

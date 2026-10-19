@@ -1,6 +1,15 @@
+import { componentNodeAddressKey } from '@repo/engine/scene';
+import {
+  publishWorkspaceCanonicalActivity,
+  type WorkspaceCanonicalActivity,
+} from './workspaceCanonicalActivity';
+import {
+  CollaborationServerFrameSchema,
+  type CollaborationState,
+} from '@repo/api-contracts';
+import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
   inspectRawWorkspaceUpdateProtection,
-  type UndoStackItem,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import {
@@ -28,20 +37,12 @@ import {
   transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
-import {
-  MAX_RETRY_AFTER_MS,
-  parseRetryAfter,
-} from './documentSync/retryAfter';
+import { MAX_RETRY_AFTER_MS, parseRetryAfter } from './documentSync/retryAfter';
 import {
   agentOriginFor,
   isAgentOrigin,
   releaseAgentOrigins,
 } from './agentOrigins';
-import {
-  agentStepLabel,
-  DEFAULT_AGENT_STEP_LABEL,
-  whenAgentStepLabelPublished,
-} from './agentStepLabels';
 import { rememberPreApplySelection } from './useUndo';
 import type {
   AppliedWorkspaceAuthorityV1,
@@ -228,6 +229,7 @@ export type WorkspaceRealtimeClientUpdateFrameV1 = Readonly<{
   generation: number;
   updateId: string;
   update: string;
+  gesture?: { readonly viewId: string; readonly gestureId: string };
 }>;
 
 export type WorkspaceRealtimeServerUpdateFrameV1 =
@@ -252,6 +254,7 @@ export type WorkspaceRealtimeServerUpdateFrameV1 =
 
 export interface WorkspaceRealtimeSocket {
   readonly readyState: number;
+  readonly bufferedAmount?: number;
   addEventListener(type: string, listener: (event: unknown) => void): void;
   removeEventListener(type: string, listener: (event: unknown) => void): void;
   send(data: string): void;
@@ -260,9 +263,16 @@ export interface WorkspaceRealtimeSocket {
 
 export interface WorkspaceRealtimeClient {
   start(): Promise<void>;
-  retryConnection(): Promise<void>;
+  /** Normal retries join a pending connection; authority invalidation requires a fresh admission. */
+  retryConnection(options?: {
+    readonly refreshAdmission?: boolean;
+  }): Promise<void>;
   dispose(): Promise<void>;
 }
+
+export type WorkspaceAccessRefreshReason =
+  | 'reconnect'
+  | Readonly<{ kind: 'room-permission'; access: RoomAccess }>;
 
 export interface WorkspaceRealtimeClientOptions {
   readonly document: WorkspaceDoc;
@@ -273,6 +283,12 @@ export interface WorkspaceRealtimeClientOptions {
     | readonly [string, ...string[]]
     | (() => Promise<readonly [string, ...string[]]>);
   readonly head: WorkspaceHeadController;
+  /** Refresh actual current resource capabilities before resuming local publication. */
+  readonly refreshAccess?: (
+    reason?: WorkspaceAccessRefreshReason,
+  ) => Promise<void>;
+  /** Compatibility host consumes only authenticated room access; V2 uses current resource reads. */
+  readonly onRoomAccess?: (access: RoomAccess) => void;
   readonly webSocketFactory?: (
     endpoint: string,
     protocols: readonly string[],
@@ -283,6 +299,11 @@ export interface WorkspaceRealtimeClientOptions {
   readonly reconnectBackoff?: ReconnectBackoff;
   /** Delay policy for retrying a transiently failed replay on the same socket. */
   readonly replayRetryBackoff?: ReconnectBackoff;
+  readonly freezeRealtimeUpdate?: (input: LargeUpdateInput) => Promise<void>;
+  readonly acknowledgeRealtimeUpdate?: (
+    input: LargeUpdateInput,
+    receipt: LargeUpdateReceipt,
+  ) => Promise<void>;
   readonly enqueueLargeUpdate?: (
     input: LargeUpdateInput,
   ) => Promise<LargeUpdateReceipt>;
@@ -320,6 +341,8 @@ export class WorkspaceRealtimeProtocolError extends Error {
 type PendingUpdate = Readonly<{
   updateId: string;
   update: Uint8Array;
+  generation: number | null;
+  durable: { ready: boolean };
 }>;
 
 type ReconcileTarget = Readonly<{
@@ -477,10 +500,47 @@ function advanceStateHash(previous: string, update: Uint8Array): string {
   return chainStateHash(previous, hashUpdate(update));
 }
 
-function hasUpdateContent(update: Uint8Array): boolean {
+/** Only the cached replay diff: a state vector alone cannot prove known deletions. */
+function hasUpdateContent(
+  update: Uint8Array,
+  serverUpdate: Uint8Array,
+): boolean {
   try {
     const decoded = Y.decodeUpdate(update);
-    return decoded.structs.length > 0 || decoded.ds.clients.size > 0;
+    if (decoded.structs.length > 0) return true;
+    if (decoded.ds.clients.size === 0) return false;
+    const known = Y.decodeUpdate(serverUpdate).ds.clients;
+    for (const [clientId, ranges] of decoded.ds.clients) {
+      const serverRanges = [...(known.get(clientId) ?? [])].sort(
+        (a, b) => a.clock - b.clock,
+      );
+      for (const range of ranges) {
+        let covered = range.clock;
+        const end = range.clock + range.len;
+        if (
+          !Number.isSafeInteger(covered) ||
+          !Number.isSafeInteger(end) ||
+          range.len <= 0
+        )
+          return true;
+        for (const serverRange of serverRanges) {
+          const serverEnd = serverRange.clock + serverRange.len;
+          if (
+            !Number.isSafeInteger(serverRange.clock) ||
+            !Number.isSafeInteger(serverEnd) ||
+            serverRange.len <= 0
+          )
+            return true;
+          if (serverRange.clock > covered) break;
+          covered = Math.max(covered, serverEnd);
+          if (covered >= end) break;
+        }
+        if (covered < end) return true;
+      }
+    }
+    // Durable rows and live producer updates are outside this cache-only
+    // predicate and retain their original bytes and identities.
+    return false;
   } catch (error) {
     throw new WorkspaceRealtimeProtocolError(
       error instanceof Error ? error.message : 'INVALID_YJS_UPDATE',
@@ -608,6 +668,64 @@ export function createWorkspaceRealtimeClient(
   const setTimer = options.setTimer ?? defaultSetTimer;
   const fetchDocument: AuthorizedFetch =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const collaboration = getWorkspaceCollaboration(options.document);
+  const flushCollaboration = (): boolean => {
+    if (
+      !collaborationProtocol ||
+      socket?.readyState !== 1 ||
+      !handshakeAccepted ||
+      latestCollaboration === undefined
+    )
+      return false;
+    if ((socket.bufferedAmount ?? 0) > 64 * 1024) return false;
+    const state = latestCollaboration;
+    latestCollaboration = undefined;
+    socket.send(
+      JSON.stringify({ kind: 'collaboration', version: 1, documentId, state }),
+    );
+    return true;
+  };
+  const scheduleCollaboration = (): void => {
+    if (!collaborationProtocol || disposed || cancelCollaborationTick) return;
+    cancelCollaborationTick = setTimer(() => {
+      cancelCollaborationTick = null;
+      flushCollaboration();
+      if (latestCollaboration !== undefined && handshakeAccepted)
+        scheduleCollaboration();
+    }, 33);
+  };
+  const detachCollaboration = collaboration.attachTransport(
+    (state) => {
+      latestCollaboration = state;
+      scheduleCollaboration();
+    },
+    (receipt) => {
+      if (
+        !collaborationProtocol ||
+        socket?.readyState !== 1 ||
+        !handshakeAccepted
+      )
+        return;
+      flushCollaboration();
+      socket.send(
+        JSON.stringify({
+          kind: 'collaboration',
+          version: 1,
+          event: 'finish',
+          documentId,
+          viewId: receipt.viewId,
+          gestureId: receipt.gestureId,
+          updateId: receipt.updateId,
+          generation: receipt.generation,
+          serverSeq: receipt.serverSeq,
+          stateHash: receipt.stateHash,
+        }),
+      );
+    },
+  );
+  const detachCollaborationHead = options.head.store.subscribe(() =>
+    collaboration.publishApplied(options.head.store.getSnapshot()),
+  );
   const pending: PendingUpdate[] = [];
   // Pending items are frozen, so each large local update is hashed once.
   const pendingHashes = new WeakMap<PendingUpdate, string>();
@@ -627,6 +745,11 @@ export function createWorkspaceRealtimeClient(
   let socketProtocols: readonly [string, ...string[]] | null = null;
   let detachSocketListeners: (() => void) | null = null;
   let socketEpoch = 0;
+  let collaborationProtocol = false;
+  let legacyFallback = false;
+  let handshakeAccepted = false;
+  let latestCollaboration: CollaborationState | null | undefined;
+  let cancelCollaborationTick: (() => void) | null = null;
   let access: RoomAccess | null = null;
   let inFlightUpdateId: string | null = null;
   let cancelReconnect: (() => void) | null = null;
@@ -705,6 +828,11 @@ export function createWorkspaceRealtimeClient(
 
   // Every path that drops a socket passes here, so no replay outlives it.
   const clearSocketListeners = (): void => {
+    handshakeAccepted = false;
+    cancelCollaborationTick?.();
+    cancelCollaborationTick = null;
+    latestCollaboration = undefined;
+    collaboration.connectionLost();
     abortReconciliation();
     snapshotDownload?.abort();
     snapshotDownload = null;
@@ -746,7 +874,14 @@ export function createWorkspaceRealtimeClient(
     cancelSettledDwell = cancel;
   };
 
+  let hasOpened = false;
   const resolveHandshake = (): void => {
+    handshakeAccepted = true;
+    if (collaborationProtocol) {
+      latestCollaboration = collaboration.getLocalState();
+      scheduleCollaboration();
+    }
+    hasOpened = true;
     resolveConnection?.();
     resolveConnection = null;
     rejectConnection = null;
@@ -766,7 +901,10 @@ export function createWorkspaceRealtimeClient(
     socket = null;
     socketProtocols = null;
     clearSocketListeners();
-    failedSocket?.close(CLOSE.protocolViolation, 'workspace protocol violation');
+    failedSocket?.close(
+      CLOSE.protocolViolation,
+      'workspace protocol violation',
+    );
   };
 
   const currentGeneration = (): number | null =>
@@ -801,6 +939,7 @@ export function createWorkspaceRealtimeClient(
   const enqueueLocalUpdate = (
     update: Uint8Array,
     placement: 'front' | 'back' = 'back',
+    capturedGeneration = options.head.store.getSnapshot().generation,
   ): string => {
     const protection = inspectRawWorkspaceUpdateProtection(
       options.document,
@@ -822,14 +961,42 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_ID_REUSED');
     }
-    const item = { updateId, update: update.slice() };
+    const generation = capturedGeneration;
+    const item = {
+      updateId,
+      update: update.slice(),
+      generation,
+      durable: { ready: !options.freezeRealtimeUpdate },
+    };
     if (placement === 'front') pending.unshift(item);
     else pending.push(item);
+    if (options.freezeRealtimeUpdate) {
+      if (generation === null)
+        throw new WorkspaceRealtimeProtocolError(
+          'AUTHORITATIVE_GENERATION_REQUIRED',
+        );
+      const frozen = options.freezeRealtimeUpdate({
+        workspaceId: documentId,
+        generation,
+        updateId,
+        bytes: item.update.slice(),
+      });
+      void frozen
+        .then(() => {
+          item.durable.ready = true;
+          if (!disposed) pump();
+        })
+        .catch((error) => {
+          if (!disposed) failProtocol(error);
+        });
+    }
     return updateId;
   };
 
   const queueCachedStateMissingFromServer = (
     serverStateVector: Uint8Array,
+    generation: number,
+    serverUpdate: Uint8Array,
   ): void => {
     if (!outgoingReady) {
       bootstrapWhileWaiting = true;
@@ -840,57 +1007,83 @@ export function createWorkspaceRealtimeClient(
     try {
       Y.applyUpdate(cachedDocument, cachedStateAtAttach);
       const missing = Y.encodeStateAsUpdate(cachedDocument, serverStateVector);
-      if (!hasUpdateContent(missing)) {
+      if (!hasUpdateContent(missing, serverUpdate)) {
         cachedStateAtAttach = null;
         return;
       }
-      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front');
+      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front', generation);
     } finally {
       cachedDocument.destroy();
     }
   };
 
-  /** Unsubscribes of agent entries still waiting for their step label; released on dispose. */
-  const pendingStepLabels = new Set<() => void>();
-
   /**
-   * Applies one canonical row. A row a design run wrote for THIS user lands under the run's
+   * Applies one canonical row. A row an agent wrote for THIS user lands under its run's
    * tracked origin, as its own labelled undo entry; everything else stays remote.
    */
   const applyCanonicalUpdate = (
     update: Uint8Array,
     author: RealtimeAuthor | undefined,
-    serverSeq: number,
   ): void => {
     const me = options.currentUserId?.() ?? null;
     if (author?.kind !== 'agent' || me === null || author.onBehalfOf !== me) {
       Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
       return;
     }
-    const label = agentStepLabel(documentId, serverSeq);
-    const origin = agentOriginFor(options.document, author.runId, label);
-    rememberPreApplySelection();
+    // The unified agent event log does not publish canonical-row step labels.
+    // Default labels are immediate; no listener retains old Undo stack items.
+    const origin = agentOriginFor(options.document, author.runId, 'Agent');
+    rememberPreApplySelection(options.document);
     // Close the capture window on both sides: within it Y.UndoManager merges any tracked
     // writes, which would fold a step into the user's own edit or the next step.
     options.document.undo.stopCapturing();
-    const topBefore = options.document.undo.peekUndoEntry();
     Y.applyUpdate(options.document.ydoc, update, origin);
     options.document.undo.stopCapturing();
-    const entry = options.document.undo.peekUndoEntry();
-    if (label === DEFAULT_AGENT_STEP_LABEL && entry && entry !== topBefore)
-      relabelWhenNamed(entry, serverSeq);
   };
 
-  /**
-   * The row usually lands before the run's event stream names its step, so its entry was
-   * written with the default label; give it the step's label once that is published.
-   */
-  const relabelWhenNamed = (entry: UndoStackItem, serverSeq: number): void => {
-    const stop = whenAgentStepLabelPublished(documentId, serverSeq, (named) => {
-      pendingStepLabels.delete(stop);
-      options.document.undo.relabel(entry, named);
+  const observeCanonicalApply = (
+    update: Uint8Array,
+    author: RealtimeAuthor | undefined,
+    receipt: Pick<
+      WorkspaceCanonicalActivity,
+      'generation' | 'serverSequence' | 'stateHash'
+    >,
+  ): {
+    nodeIds: readonly string[];
+    targets: readonly { pageId: string; nodeId: string }[];
+  } => {
+    publishWorkspaceCanonicalActivity(options.document, {
+      ...receipt,
+      author,
+      phase: 'before',
+      nodeIds: [],
+      delivery: hasOpened ? 'live' : 'backfill',
     });
-    pendingStepLabels.add(stop);
+    const changed = new Map<string, { pageId: string; nodeId: string }>();
+    const record = (target: { pageId: string; nodeId: string }) => {
+      if (changed.size < 4096)
+        changed.set(componentNodeAddressKey(target), target);
+    };
+    const releases = options.document.getPages().map((page) =>
+      page.sceneGraph.subscribeAll((ids) => {
+        for (const id of ids) record({ pageId: page.id, nodeId: id });
+      }),
+    );
+    releases.push(
+      options.document.componentRegistry.subscribeComponentIndex((change) => {
+        for (const address of options.document.componentRegistry.affectedInstances(
+          change,
+        ))
+          record(address);
+      }),
+    );
+    try {
+      applyCanonicalUpdate(update, author);
+    } finally {
+      for (const release of releases) release();
+    }
+    const targets = [...changed.values()];
+    return { nodeIds: [...new Set(targets.map((t) => t.nodeId))], targets };
   };
 
   const applyAuthoritativeUpdate = (
@@ -908,21 +1101,52 @@ export function createWorkspaceRealtimeClient(
     if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    applyCanonicalUpdate(update, author, frame.serverSeq);
-    seenUpdates.set(
-      frame.updateId,
-      {
-        serverSequence: frame.serverSeq,
-        updateHash: hashUpdate(update),
-        stateHash: frame.stateHash,
-      },
-    );
+    const changed = observeCanonicalApply(update, author, {
+      generation: frame.generation,
+      serverSequence: frame.serverSeq,
+      stateHash: frame.stateHash,
+    });
+    seenUpdates.set(frame.updateId, {
+      serverSequence: frame.serverSeq,
+      updateHash: hashUpdate(update),
+      stateHash: frame.stateHash,
+    });
     publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+    publishWorkspaceCanonicalActivity(options.document, {
+      generation: frame.generation,
+      serverSequence: frame.serverSeq,
+      stateHash: frame.stateHash,
+      author,
+      phase: 'applied',
+      nodeIds: changed.nodeIds,
+      targets: changed.targets,
+      delivery: hasOpened ? 'live' : 'backfill',
+    });
     return 'applied';
   };
 
-  const settleLocalUpdate = (updateId: string): void => {
+  const settleLocalUpdate = (
+    updateId: string,
+    receipt: LargeUpdateReceipt,
+  ): void => {
     const index = pending.findIndex((item) => item.updateId === updateId);
+    const item = pending[index];
+    if (item && options.acknowledgeRealtimeUpdate) {
+      void options
+        .acknowledgeRealtimeUpdate(
+          {
+            workspaceId: documentId,
+            generation: receipt.generation,
+            updateId,
+            bytes: item.update.slice(),
+          },
+          receipt,
+        )
+        .catch((error) => {
+          if (!disposed) failProtocol(error);
+        });
+    }
+    if (item) collaboration.acknowledgeQueuedUpdate({ ...receipt, updateId });
     if (index >= 0) pending.splice(index, 1);
     stagedReceipts.delete(updateId);
     stagedUpdates.delete(updateId);
@@ -976,16 +1200,36 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
-    applyCanonicalUpdate(row.update, row.author, row.serverSeq);
+    const changed = observeCanonicalApply(row.update, row.author, {
+      generation: row.generation,
+      serverSequence: row.serverSeq,
+      stateHash: row.stateHash,
+    });
     if (row.updateId !== null) {
       seenUpdates.set(row.updateId, {
         serverSequence: row.serverSeq,
         updateHash: row.updateHash,
         stateHash: row.stateHash,
       });
-      if (local) settleLocalUpdate(row.updateId);
+      if (local)
+        settleLocalUpdate(row.updateId, {
+          generation: row.generation,
+          updateId: row.updateId,
+          serverSeq: row.serverSeq,
+          stateHash: row.stateHash,
+        });
     }
     publishApplied(row.generation, row.serverSeq, row.stateHash);
+    publishWorkspaceCanonicalActivity(options.document, {
+      generation: row.generation,
+      serverSequence: row.serverSeq,
+      stateHash: row.stateHash,
+      author: row.author,
+      phase: 'applied',
+      nodeIds: changed.nodeIds,
+      targets: changed.targets,
+      delivery: hasOpened ? 'reconcile' : 'backfill',
+    });
   };
 
   const runReconciliation = async (
@@ -1192,13 +1436,15 @@ export function createWorkspaceRealtimeClient(
     ) {
       return;
     }
-    if (access !== 'owner' && access !== 'editor') {
+    if (access !== 'owner' && access !== 'editor') return;
+    const next = pending[0]!;
+    if (!next.durable.ready) return;
+    if (next.generation !== null && next.generation !== head.generation) {
       failProtocol(
-        new WorkspaceRealtimeProtocolError('DOCUMENT_WRITE_ACCESS_REQUIRED'),
+        new WorkspaceRealtimeProtocolError('DOCUMENT_GENERATION_MISMATCH'),
       );
       return;
     }
-    const next = pending[0]!;
     const receipt = stagedReceipts.get(next.updateId);
     if (receipt) {
       handleAcceptedUpdate(
@@ -1219,12 +1465,30 @@ export function createWorkspaceRealtimeClient(
       stageUpdate(next, head.generation);
       return;
     }
+    let frameGesture: WorkspaceRealtimeClientUpdateFrameV1['gesture'];
+    if (collaborationProtocol) {
+      const gesture = collaboration.queuedAssociation(next.updateId);
+      if (gesture) {
+        latestCollaboration = collaboration.getLocalState();
+        const advertised = latestCollaboration.views.some(
+          (view) =>
+            view.viewId === gesture.viewId &&
+            (view.gesture?.id === gesture.gestureId ||
+              view.pendingGestures?.some(
+                (entry) => entry.gesture.id === gesture.gestureId,
+              )),
+        );
+        if (advertised && flushCollaboration()) frameGesture = gesture;
+        // Durable correlation survives a dropped transient frame; exact receipt validation owns finish.
+      }
+    }
     const frame: WorkspaceRealtimeClientUpdateFrameV1 = {
       kind: 'update',
       documentId,
       generation: head.generation,
       updateId: next.updateId,
       update: bytesToBase64(next.update),
+      ...(frameGesture ? { gesture: frameGesture } : {}),
     };
     inFlightUpdateId = next.updateId;
     socket.send(JSON.stringify(frame));
@@ -1279,15 +1543,12 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    seenUpdates.set(
-      frame.updateId,
-      {
-        serverSequence: frame.serverSeq,
-        updateHash: hashOfPending(update),
-        stateHash: frame.stateHash,
-      },
-    );
-    settleLocalUpdate(frame.updateId);
+    seenUpdates.set(frame.updateId, {
+      serverSequence: frame.serverSeq,
+      updateHash: hashOfPending(update),
+      stateHash: frame.stateHash,
+    });
+    settleLocalUpdate(frame.updateId, frame);
     inFlightUpdateId = null;
     if (frame.serverSeq > head.serverSequence)
       publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
@@ -1370,7 +1631,7 @@ export function createWorkspaceRealtimeClient(
         stateVector,
       );
       Y.applyUpdate(options.document.ydoc, sync, REMOTE_WORKSPACE_ORIGIN);
-      queueCachedStateMissingFromServer(stateVector);
+      queueCachedStateMissingFromServer(stateVector, frame.generation, sync);
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else if (frame.kind === 'needsFullSnapshot') {
       const snapshot = base64ToBytes(frame.snapshot);
@@ -1387,7 +1648,11 @@ export function createWorkspaceRealtimeClient(
         stateVector,
       );
       Y.applyUpdate(options.document.ydoc, snapshot, REMOTE_WORKSPACE_ORIGIN);
-      queueCachedStateMissingFromServer(stateVector);
+      queueCachedStateMissingFromServer(
+        stateVector,
+        frame.generation,
+        snapshot,
+      );
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else {
       if (
@@ -1424,6 +1689,7 @@ export function createWorkspaceRealtimeClient(
         applied.stateHash!,
       );
     }
+    if (access !== null) options.onRoomAccess?.(access);
     resolveHandshake();
     markConnectionSettled();
     pump();
@@ -1531,7 +1797,8 @@ export function createWorkspaceRealtimeClient(
     }, revoked);
   };
 
-  const retryFromServer = (): void => {
+  const retryFromServer = (): Promise<void> => {
+    if (disposed) return connect();
     // Supersede even a still-pending bootstrap: it may describe the head from
     // before an application-owned update committed. Preserve the start caller.
     const resolve = resolveConnection;
@@ -1540,7 +1807,9 @@ export function createWorkspaceRealtimeClient(
     resolveConnection = null;
     rejectConnection = null;
     options.head.setConnectivity('reconnecting');
-    void connect().then(resolve ?? undefined, reject ?? (() => undefined));
+    const pending = connect();
+    void pending.then(resolve ?? undefined, reject ?? (() => undefined));
+    return pending;
   };
 
   const handleSnapshotPointer = async (
@@ -1586,7 +1855,9 @@ export function createWorkspaceRealtimeClient(
       if (!isCurrent()) return;
       if (!response.ok) {
         const code =
-          response.status === 500 ? await readDocumentErrorCode(response) : null;
+          response.status === 500
+            ? await readDocumentErrorCode(response)
+            : null;
         // A stop or dispose during the body read aborted it; nothing may retry.
         if (!isCurrent()) return;
         if (code === DOCUMENT_UPDATE_INTEGRITY) {
@@ -1653,8 +1924,9 @@ export function createWorkspaceRealtimeClient(
     );
     Y.applyUpdate(options.document.ydoc, bytes, REMOTE_WORKSPACE_ORIGIN);
     access = frame.access;
-    queueCachedStateMissingFromServer(stateVector);
+    queueCachedStateMissingFromServer(stateVector, frame.generation, bytes);
     publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
+    if (access !== null) options.onRoomAccess?.(access);
     resolveHandshake();
     markConnectionSettled();
     pump();
@@ -1696,7 +1968,25 @@ export function createWorkspaceRealtimeClient(
           throw new WorkspaceRealtimeProtocolError('UNKNOWN_UPDATE_REJECTION');
         }
         inFlightUpdateId = null;
-        if (frame.reason === 'stale-permission') retryFromServer();
+        if (frame.reason === 'forbidden') {
+          access = 'viewer';
+          if (options.refreshAccess) {
+            const epoch = socketEpoch;
+            const activeSocket = socket;
+            return options
+              .refreshAccess({ kind: 'room-permission', access: 'viewer' })
+              .then(() => {
+                if (
+                  disposed ||
+                  epoch !== socketEpoch ||
+                  socket !== activeSocket
+                )
+                  return;
+                if (access !== null) options.onRoomAccess?.(access);
+              });
+          }
+          if (access !== null) options.onRoomAccess?.(access);
+        } else if (frame.reason === 'stale-permission') retryFromServer();
         else
           failProtocol(
             new WorkspaceRealtimeProtocolError(
@@ -1711,6 +2001,19 @@ export function createWorkspaceRealtimeClient(
       case 'permissionChanged':
         assertDocumentFence(frame, documentId, currentGeneration());
         access = frame.access;
+        if (options.refreshAccess) {
+          const epoch = socketEpoch;
+          const activeSocket = socket;
+          return options
+            .refreshAccess({ kind: 'room-permission', access: frame.access })
+            .then(() => {
+              if (disposed || epoch !== socketEpoch || socket !== activeSocket)
+                return;
+              if (access !== null) options.onRoomAccess?.(access);
+              pump();
+            });
+        }
+        if (access !== null) options.onRoomAccess?.(access);
         pump();
         return;
       case 'kicked':
@@ -1787,11 +2090,22 @@ export function createWorkspaceRealtimeClient(
       origin === REMOTE_WORKSPACE_ORIGIN ||
       isAgentOrigin(origin) ||
       disposed ||
-      !outgoingReady
+      (!outgoingReady && !options.freezeRealtimeUpdate)
     )
       return;
     try {
-      enqueueLocalUpdate(update);
+      const updateId = enqueueLocalUpdate(update);
+      if (
+        collaborationProtocol &&
+        (origin === options.document ||
+          (origin !== null &&
+            typeof origin === 'object' &&
+            'kind' in origin &&
+            (origin.kind === 'local' ||
+              origin.kind === 'action' ||
+              origin.kind === 'drag')))
+      )
+        collaboration.captureQueuedUpdate(updateId, origin);
       pump();
     } catch (error) {
       failProtocol(error);
@@ -1800,9 +2114,10 @@ export function createWorkspaceRealtimeClient(
 
   const attachDocument = (): void => {
     if (attached) return;
-    cachedStateAtAttach = outgoingReady
-      ? Y.encodeStateAsUpdate(options.document.ydoc)
-      : null;
+    cachedStateAtAttach =
+      outgoingReady || options.freezeRealtimeUpdate
+        ? Y.encodeStateAsUpdate(options.document.ydoc)
+        : null;
     options.document.ydoc.on('update', onLocalUpdate);
     attached = true;
   };
@@ -1832,7 +2147,8 @@ export function createWorkspaceRealtimeClient(
           outgoingReady = true;
           // Include edits made during the wait, then ask for the server's vector
           // after its original durable operation; never re-upload the old diff.
-          cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+          if (!options.freezeRealtimeUpdate)
+            cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
           if (bootstrapWhileWaiting) retryFromServer();
         })
         .catch((error: unknown) => {
@@ -1863,6 +2179,12 @@ export function createWorkspaceRealtimeClient(
           'SESSION_SUBPROTOCOL_PROOF_REQUIRED',
         );
       }
+      if (legacyFallback && protocols[0].endsWith('-v3'))
+        protocols = [
+          protocols[0].replace(/-v3$/, '-v2'),
+          ...protocols.slice(1),
+        ];
+      collaborationProtocol = protocols[0].endsWith('-v3');
       const nextSocket = createSocket(options.endpoint, protocols);
       socket = nextSocket;
       const armHandshakeTimer = (delayMs: number, reason: string): void => {
@@ -1886,7 +2208,10 @@ export function createWorkspaceRealtimeClient(
 
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
-        armHandshakeTimer(FIRST_FRAME_TIMEOUT_MS, 'workspace handshake timeout');
+        armHandshakeTimer(
+          FIRST_FRAME_TIMEOUT_MS,
+          'workspace handshake timeout',
+        );
         if (!outgoingReady) bootstrapWhileWaiting = true;
         nextSocket.send(
           JSON.stringify({
@@ -1904,9 +2229,21 @@ export function createWorkspaceRealtimeClient(
       const onMessage = (event: unknown): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
         try {
-          const parsed = serverFrameSchema.parse(
-            JSON.parse(socketMessageData(event)) as unknown,
-          );
+          const wire: unknown = JSON.parse(socketMessageData(event));
+          if (
+            wire !== null &&
+            typeof wire === 'object' &&
+            'kind' in wire &&
+            wire.kind === 'collaboration'
+          ) {
+            if (!collaborationProtocol)
+              throw new WorkspaceRealtimeProtocolError(
+                'UNNEGOTIATED_COLLABORATION_FRAME',
+              );
+            collaboration.receive(CollaborationServerFrameSchema.parse(wire));
+            return;
+          }
+          const parsed = serverFrameSchema.parse(wire);
           // Any valid frame proves the server processed `hello`.
           clearHandshakeTimer();
           // A terminal stop jumps the queue: the server closes right after it,
@@ -1937,11 +2274,24 @@ export function createWorkspaceRealtimeClient(
       };
       const onClose = (event: unknown): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        const wasAccepted = handshakeAccepted;
         socket = null;
         socketProtocols = null;
         clearSocketListeners();
         releaseSocketInFlight();
         const code = socketCloseCode(event);
+        if (
+          collaborationProtocol &&
+          !legacyFallback &&
+          !wasAccepted &&
+          code !== CLOSE.unauthenticated &&
+          code !== CLOSE.forbidden &&
+          code !== CLOSE.protocolRetired
+        ) {
+          legacyFallback = true;
+          scheduleReconnectAfterLoss();
+          return;
+        }
         if (code === CLOSE.protocolRetired) {
           options.head.setConnectivity('failed', 'protocol-retired');
           rejectHandshake(
@@ -1990,10 +2340,22 @@ export function createWorkspaceRealtimeClient(
       if (typeof options.webSocketProtocols === 'function') {
         void options
           .webSocketProtocols()
-          .then(openSocket)
+          .then((protocols) =>
+            options.refreshAccess
+              ? options
+                  .refreshAccess('reconnect')
+                  .then(() => openSocket(protocols))
+              : openSocket(protocols),
+          )
           .catch(failConnection);
       } else {
-        openSocket(options.webSocketProtocols);
+        const protocols = options.webSocketProtocols;
+        if (options.refreshAccess)
+          void options
+            .refreshAccess('reconnect')
+            .then(() => openSocket(protocols))
+            .catch(failConnection);
+        else openSocket(protocols);
       }
     } catch (error) {
       failConnection(error);
@@ -2003,16 +2365,17 @@ export function createWorkspaceRealtimeClient(
 
   return {
     start: connect,
-    retryConnection: connect,
+    retryConnection: (retry) =>
+      retry?.refreshAdmission ? retryFromServer() : connect(),
     async dispose() {
       if (disposed) return;
       disposed = true;
       outgoingReadinessController.abort();
+      detachCollaboration();
+      detachCollaborationHead();
       cancelReconnect?.();
       cancelReconnect = null;
       detachDocument();
-      for (const stop of pendingStepLabels) stop();
-      pendingStepLabels.clear();
       releaseAgentOrigins(options.document);
       const active = socket;
       socket = null;

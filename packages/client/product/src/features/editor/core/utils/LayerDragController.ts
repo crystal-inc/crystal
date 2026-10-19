@@ -22,6 +22,8 @@ export interface LayerDragControllerOptions {
   canDrop?(sourceId: string, newParentId: string | null): boolean;
   /** e.g. 'data-layer-id' */
   rowAttribute: string;
+  /** Keep a drag inside the tree whose canonical scene owns it. */
+  rowRoot?(): Element | null;
   onIntentChange(intent: DropIntent): void;
 }
 
@@ -79,10 +81,16 @@ export class LayerDragController {
     if (!this.sourceId) return null;
 
     const el = document.elementFromPoint(clientX, clientY);
-    const rowEl = el?.closest(`[${this.options.rowAttribute}]`) as HTMLElement | null;
+    const rowEl = el?.closest(
+      `[${this.options.rowAttribute}]`,
+    ) as HTMLElement | null;
     if (!rowEl) return null;
+    if (this.options.rowRoot && !this.options.rowRoot()?.contains(rowEl))
+      return null;
 
-    const targetId = (rowEl.dataset as Record<string, string | undefined>)[this.datasetKey];
+    const targetId = (rowEl.dataset as Record<string, string | undefined>)[
+      this.datasetKey
+    ];
     if (!targetId) return null;
     if (targetId === this.sourceId) return null;
     if (this.descendantIds.has(targetId)) return null;
@@ -122,7 +130,8 @@ export class LayerDragController {
     // forbid — same `canAcceptChild` check the canvas drag path uses, so layer-
     // panel and canvas behave consistently (e.g. slice nodes refuse any parent).
     if (this.options.canDrop) {
-      const newParentId = intent.type === 'into' ? intent.frameId : intent.newParentId;
+      const newParentId =
+        intent.type === 'into' ? intent.frameId : intent.newParentId;
       if (!this.options.canDrop(this.sourceId, newParentId)) return null;
     }
     return intent;

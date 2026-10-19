@@ -11,28 +11,45 @@ vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
   AccountMenu: () => null,
 }));
 const pageView = vi.hoisted(() => ({
-  current: { pages: [{ id: 'page-1', name: 'Page 1', emptyCanvasIntroPending: false }], activePageId: 'page-1' },
+  current: {
+    pages: [{ id: 'page-1', name: 'Page 1', emptyCanvasIntroPending: false }],
+    activePageId: 'page-1',
+  },
 }));
 const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
-const navigation = vi.hoisted(() => ({ navigate: vi.fn(), back: vi.fn(), forward: vi.fn() }));
+const navigation = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+}));
 
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => ({ state: 'ready', doc: {}, surface: {} }),
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   useOptionalWorkspaceDoc: () => null,
-  WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) => children,
+  WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
   useWorkspaceDoc: () => ({ id: 'workspace-1' }),
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
-  WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) => children,
+  WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
 }));
-vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({ CanvasAutocomplete: () => null }));
+vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
+  CanvasAutocomplete: () => null,
+}));
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
   useInspectorContent: () => 'selection',
   usePages: () => pageView.current,
+  // The canvas shows the reader's default background in these tests.
+  usePageCanvasBackground: () => ({
+    background: { pattern: 'plain', color: '#ffffff' },
+    own: false,
+    setBackground: vi.fn(),
+  }),
   useSceneRootIds: () => sceneRootIds.current,
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
@@ -42,41 +59,77 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useWorkspaceSyncStatus: () => null,
 }));
 vi.mock('@/navigation/RouterProvider', () => ({
-  useNavigation: () => ({ route: { screen: 'editor', workspaceId: 'workspace-1' }, ...navigation }),
+  useNavigation: () => ({
+    route: { screen: 'editor', workspaceId: 'workspace-1' },
+    ...navigation,
+  }),
 }));
 vi.mock('@/features/editor/ui/editor', async () => {
-  const { EditorContent } = await import('@/features/editor/ui/editor/components/Content');
-  return { Editor: {
-    Provider: ({ children }: { children: React.ReactNode }) => children,
-    Content: EditorContent,
-    Canvas: () => <div data-testid='editor-canvas' />,
-  } };
+  const { EditorContent } =
+    await import('@/features/editor/ui/editor/components/Content');
+  return {
+    Editor: {
+      Provider: ({ children }: { children: React.ReactNode }) => children,
+      Content: EditorContent,
+      Canvas: () => <div data-testid='editor-canvas' />,
+    },
+  };
 });
 vi.mock('@/features/editor/ui/layers', () => ({
-  Layers: { Provider: ({ children }: { children: React.ReactNode }) => children, Tree: () => null },
+  Layers: {
+    Provider: ({ children }: { children: React.ReactNode }) => children,
+    Tree: () => null,
+  },
 }));
-vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({ CanvasTokensModule: () => null }));
+vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
+  CanvasTokensModule: () => null,
+}));
 vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
-  useActiveSetApplicableTokens: () => ({ setName: null, tokens: [], applicable: false, emptyReason: 'no-sets' as const }),
+  useActiveSetApplicableTokens: () => ({
+    setName: null,
+    tokens: [],
+    applicable: false,
+    emptyReason: 'no-sets' as const,
+  }),
 }));
 vi.mock('@/features/tokens/panel', () => ({
-  TokensView: () => <div>Tokens panel</div>, TokensTitlebarActions: () => null,
+  TokensView: () => <div>Tokens panel</div>,
+  TokensTitlebarActions: () => null,
 }));
 vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
-  PrimaryToolbar: ({ onSubmitAiPrompt }: { onSubmitAiPrompt(content: string): boolean }) =>
-    <button type='button' style={{ pointerEvents: 'auto' }} onClick={() => onSubmitAiPrompt('Build a pricing page')}>Send canvas prompt</button>,
+  PrimaryToolbar: ({
+    onSubmitAiPrompt,
+  }: {
+    onSubmitAiPrompt(content: string): boolean;
+  }) => (
+    <button
+      type='button'
+      style={{ pointerEvents: 'auto' }}
+      onClick={() => onSubmitAiPrompt('Build a pricing page')}
+    >
+      Send canvas prompt
+    </button>
+  ),
 }));
 vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
   PrimaryPropertiesPanel: () => <div>Inspector content</div>,
 }));
-vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({ TopBarPages: () => <div data-testid='topbar-pages'>Pages</div> }));
-vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({ TopBarResources: () => null }));
-vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({ TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div> }));
+vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
+  TopBarPages: () => <div data-testid='topbar-pages'>Pages</div>,
+}));
+vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
+  TopBarResources: () => null,
+}));
+vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
+  TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div>,
+}));
 
 function renderEditor(fake = createFakeAgentSessionService()) {
-  return renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />, { agentService: fake.service })
-    .then((result) => ({ ...result, fake }));
+  return renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />, {
+    agentService: fake.service,
+    workspaceId: 'workspace-1',
+  }).then((result) => ({ ...result, fake }));
 }
 
 afterEach(() => {
@@ -94,21 +147,32 @@ describe('editor work space', () => {
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     const space = screen.getByRole('region', { name: 'Tokens' });
     const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
-    const canvasFrame = document.querySelector<HTMLElement>('[data-work-surface-frame]');
+    const canvasFrame = document.querySelector<HTMLElement>(
+      '[data-work-surface-frame]',
+    );
     expect(space.parentElement).toBe(canvasFrame?.parentElement);
-    expect(titlebar.compareDocumentPosition(space) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Tokens' })).toBeTruthy();
+    expect(
+      titlebar.compareDocumentPosition(space) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Tokens' }),
+    ).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
   it('opens a draft chat in the same slot', async () => {
     const { user } = await renderEditor();
-    const add = screen.getByRole<HTMLButtonElement>('button', { name: 'New task' });
+    const add = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'New task',
+    });
     await waitFor(() => expect(add.disabled).toBe(false));
     await user.click(add);
     const chat = screen.getByRole('region', { name: 'AI chat' });
-    expect(within(chat).getByRole('log', { name: 'Agent conversation' })).toBeTruthy();
+    expect(
+      within(chat).getByRole('log', { name: 'Agent conversation' }),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Close AI chat' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
@@ -117,24 +181,41 @@ describe('editor work space', () => {
     const fake = createFakeAgentSessionService();
     const { user } = await renderEditor(fake);
     await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
-    await user.click(screen.getByRole('button', { name: 'Send canvas prompt' }));
-    await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ text: 'Build a pricing page' })));
+    await user.click(
+      screen.getByRole('button', { name: 'Send canvas prompt' }),
+    );
+    await waitFor(() =>
+      expect(fake.service.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'Build a pricing page' }),
+      ),
+    );
     expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
     expect(fake.service.createSession).toHaveBeenCalledOnce();
   });
 
   it('restores a refused canvas prompt in the draft composer', async () => {
     const fake = createFakeAgentSessionService();
-    fake.service.createSession = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    fake.service.createSession = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
     const { user } = await renderEditor(fake);
     await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
-    await user.click(screen.getByRole('button', { name: 'Send canvas prompt' }));
-    await waitFor(() => expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value).toBe('Build a pricing page'));
+    await user.click(
+      screen.getByRole('button', { name: 'Send canvas prompt' }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+          .value,
+      ).toBe('Build a pricing page'),
+    );
   });
 
   it('resets an open AI panel through the editor lifetime port', async () => {
     const { user } = await renderEditor();
-    const add = screen.getByRole<HTMLButtonElement>('button', { name: 'New task' });
+    const add = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'New task',
+    });
     await waitFor(() => expect(add.disabled).toBe(false));
     await user.click(add);
     expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();

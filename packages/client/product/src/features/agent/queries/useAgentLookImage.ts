@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAgentSessionService } from '../context/AgentSessionContext';
 import { agentQueryKeys } from './queryKeys';
@@ -5,8 +6,16 @@ import { agentQueryKeys } from './queryKeys';
 /** A `look` render as a data URL. Content-addressed, so it never goes stale. */
 export function useAgentLookImage(sessionId: string | null, assetRef: string) {
   const service = useAgentSessionService();
+  const revision = useSyncExternalStore(
+    service.timelines.subscribeRevision,
+    () => service.timelines.getRevision(sessionId ?? ''),
+    () => service.timelines.getRevision(sessionId ?? ''),
+  );
   return useQuery({
-    queryKey: agentQueryKeys.lookImage(sessionId ?? '', assetRef),
+    queryKey: [
+      ...agentQueryKeys.lookImage(sessionId ?? '', assetRef),
+      revision,
+    ],
     queryFn: () => service.readLookImage({ sessionId: sessionId!, assetRef }),
     enabled: sessionId !== null,
     staleTime: Infinity,

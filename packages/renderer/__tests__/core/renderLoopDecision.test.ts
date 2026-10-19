@@ -1,3 +1,4 @@
+import { canvasStateFixture } from '../_canvasStateFixture';
 // packages/renderer/__tests__/core/renderLoopDecision.test.ts
 //
 // RenderCoreCanvasEngine.tick() combines two pure, individually-tested pieces to decide
@@ -24,27 +25,18 @@
 // re-arm/sleep decision is correct for the critical scenarios from the perf
 // plan: idle sleeps, a wake re-arms one frame, a markAll fired mid-frame keeps
 // the loop alive, and a mid-render invalidate re-arms.
-import { describe, it, expect, vi } from 'vitest';
-import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
+import { describe, it, expect } from 'vitest';
+
 import { RenderScheduler } from '../../src/core/RenderScheduler';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
-import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
+
+import { createNodeChangesGraph } from '../_nodeChanges';
 
 function mockProvider(
   overrides: Partial<CanvasStateProvider> = {},
 ): CanvasStateProvider {
-  return {
-    getScene: () => ({ nodes: new Map(), rootIds: [] }),
-    getGraph: () =>
-      ({
-        getVersion: () => 0,
-        getRecentChangedNodeIds: () => new Set<string>(),
-        getRecentTouchedComponents: () => new Map(),
-      }) as any,
-    getComponentIndex: () => emptyComponentIndex,
-    getSelection: () => nodeSelection(),
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+  return canvasStateFixture({
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light' as const,
@@ -54,61 +46,10 @@ function mockProvider(
       backgroundPattern: 'dots' as const,
       canvasColor: '#fff',
     }),
-    getLocks: () => ({
-      isEscapeLocked: () => false,
-      isEnterLocked: () => false,
-    }),
     getPages: () => [{ id: 'p', name: 'P' }],
     getActivePageId: () => 'p',
-    subscribe: () => () => {},
-    addNode: vi.fn(),
-    removeNode: vi.fn(),
-    moveNode: vi.fn(),
-    reorderChildren: vi.fn(),
-    updateNode: vi.fn(),
-    updateComponent: vi.fn(),
-    updateCollectionItem: vi.fn(),
-    insertCollectionItem: vi.fn(),
-    removeCollectionItem: vi.fn(),
-    toggleAutoLayoutOnSelection: vi.fn(),
-    commit: async () => undefined,
-    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
-    commitEditIntents: async () => undefined,
-    commitEphemeral: (fn: () => void) => fn(),
-    select: vi.fn(),
-    deselect: vi.fn(),
-    toggleSelect: vi.fn(),
-    clearSelection: vi.fn(),
-    setHovered: vi.fn(),
-    setDropTargetFrame: vi.fn(),
-    setViewport: vi.fn(),
-    setActiveTool: vi.fn(),
-    setActiveSubTool: vi.fn(),
-    setCursor: vi.fn(),
-    setActivePage: vi.fn(),
-    setLock: vi.fn(),
-    clearLock: vi.fn(),
-    tryReleaseLock: vi.fn(),
-    getEditingPathId: () => null,
-    setEditingPathId: vi.fn(),
-    getEditingState: () => ({
-      nodeId: null,
-      cursorPos: 0,
-      selectionStart: null,
-      selectionEnd: null,
-    }),
-    getCreationProperties: ((type) =>
-      type === 'text'
-        ? DEFAULT_TEXT_CREATION_PROPERTIES
-        : null) as CanvasStateProvider['getCreationProperties'],
-    enterEditing: vi.fn(),
-    exitEditing: vi.fn(),
-    updateEditingCursor: vi.fn(),
-    createComponentFromSelection: vi.fn(),
-    createInstance: vi.fn().mockReturnValue(null),
-    removeComponent: vi.fn(),
     ...overrides,
-  };
+  });
 }
 
 /**
@@ -199,26 +140,17 @@ describe('render loop re-arm decision', () => {
 
   it('a scene version bump detected by poll renders this frame then sleeps', () => {
     let version = 0;
-    const changed = new Set<string>();
+    const graph = createNodeChangesGraph(() => version);
     const tracker = new DirtyTracker(
       mockProvider({
-        getGraph: () =>
-          ({
-            getVersion: () => version,
-            getRecentChangedNodeIds: () => {
-              const r = new Set(changed);
-              changed.clear();
-              return r;
-            },
-            getRecentTouchedComponents: () => new Map(),
-          }) as any,
+        getGraph: () => graph as any,
       }),
     );
     const scheduler = new RenderScheduler();
 
     // A store push woke us; the underlying scene also changed.
     version = 1;
-    changed.add('n1');
+    graph.changes.set('n1', { touched: undefined, positionOnly: undefined });
     scheduler.invalidate();
     // shouldRun must be true (dirty non-empty); after the frame, drained → sleep.
     tracker.poll();

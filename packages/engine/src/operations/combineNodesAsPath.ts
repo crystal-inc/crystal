@@ -1,3 +1,4 @@
+import { assignNumberedNodeNames } from './assignNumberedNodeNames';
 import { nodeWorldAffine, mapAffinePoint, invertAffine } from '../geometry';
 import type { Affine2D } from '../geometry';
 import { createNode } from '../nodes/factory';
@@ -115,6 +116,7 @@ export function combineNodesAsPath(
   }
 
   graph.batchUpdate(() => {
+    assignNumberedNodeNames(graph, [result]);
     graph.addNode(result, parentId);
     for (const node of nodes) graph.removeNode(node!.id);
   });
@@ -171,7 +173,9 @@ function mapSubPath(subPath: SubPath, matrix: Affine2D): SubPath {
         // Handles are offsets from their vertex, so they carry the matrix's
         // linear part only — mapping them as points would add the translation
         // twice.
-        ...(vertex.handleIn && { handleIn: mapOffset(matrix, vertex.handleIn) }),
+        ...(vertex.handleIn && {
+          handleIn: mapOffset(matrix, vertex.handleIn),
+        }),
         ...(vertex.handleOut && {
           handleOut: mapOffset(matrix, vertex.handleOut),
         }),

@@ -9,9 +9,10 @@ import type { OutboundUpdateBroadcaster } from './types';
  * via `Y.mergeUpdates` and shipped as a single packet to the registered
  * broadcaster. On discard, the buffer is dropped without broadcasting.
  *
- * When `broadcaster` is null (single-user, no multiplayer wired), commit is
- * a no-op — we still buffer to keep `discard` honest for the rollback path
- * (no half-flushed bytes after a failed atomic).
+ * Without a broadcaster there is nothing to capture or send. Keep the open /
+ * commit / discard lifecycle, but install no update listener: its mere presence
+ * makes Yjs encode bytes even when nobody consumes them. Other update receivers
+ * (persistence or realtime) retain their own independent subscriptions.
  */
 export class NetworkUpdateBuffer {
   private readonly ydoc: Y.Doc;
@@ -21,7 +22,8 @@ export class NetworkUpdateBuffer {
   private readonly localOrigin: unknown;
   private active = false;
   private buffer: Uint8Array[] = [];
-  private listener: ((update: Uint8Array, origin: unknown) => void) | null = null;
+  private listener: ((update: Uint8Array, origin: unknown) => void) | null =
+    null;
 
   constructor(
     ydoc: Y.Doc,
@@ -36,6 +38,10 @@ export class NetworkUpdateBuffer {
   open(): void {
     if (this.active) throw new Error('NetworkUpdateBuffer already open');
     this.buffer = [];
+    if (this.broadcaster === null) {
+      this.active = true;
+      return;
+    }
     const handler = (update: Uint8Array, origin: unknown) => {
       if (this.matches(origin)) {
         this.buffer.push(update);

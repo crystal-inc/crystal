@@ -61,13 +61,20 @@ export interface PersistedProjectWorkspaceLocation extends PersistedRecord {
   projectId: string;
 }
 
-export type PersistedWorkspaceLocation = PersistedProjectWorkspaceLocation;
+export interface PersistedDraftWorkspaceLocation extends PersistedRecord {
+  recordType: 'workspace-location';
+  locationKind: 'draft';
+  userId: string;
+}
+
+export type PersistedWorkspaceLocation =
+  | PersistedProjectWorkspaceLocation
+  | PersistedDraftWorkspaceLocation;
 
 interface PersistedWorkspaceBase extends PersistedRecord {
   recordType: 'workspace';
   id: string;
   name: string;
-  teamId: string;
   sortKey: string;
   createdBy: string;
   updatedBy: string;
@@ -78,10 +85,18 @@ interface PersistedWorkspaceBase extends PersistedRecord {
 
 export interface PersistedProjectWorkspace extends PersistedWorkspaceBase {
   locationKind: 'project';
+  teamId: string;
   projectId: string;
 }
 
-export type PersistedWorkspace = PersistedProjectWorkspace;
+export interface PersistedDraftWorkspace extends PersistedWorkspaceBase {
+  locationKind: 'draft';
+  userId: string;
+}
+
+export type PersistedWorkspace =
+  | PersistedProjectWorkspace
+  | PersistedDraftWorkspace;
 
 /**
  * Identity only. `lastOpenedAt` is derived from the visit's grow-only timestamp
@@ -181,6 +196,14 @@ export function decodeProject(raw: unknown): Project {
 export function encodeWorkspaceLocation(
   location: WorkspaceLocation,
 ): PersistedWorkspaceLocation {
+  if (location.kind === 'draft') {
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      recordType: 'workspace-location',
+      locationKind: 'draft',
+      userId: location.userId,
+    };
+  }
   return {
     schemaVersion: SCHEMA_VERSION,
     recordType: 'workspace-location',
@@ -193,6 +216,18 @@ export function encodeWorkspaceLocation(
 export function decodeWorkspaceLocation(raw: unknown): WorkspaceLocation {
   const record = requireRecord(raw);
   requireHeader(record, 'workspace-location');
+  if (record.locationKind === 'draft') {
+    const draft = requireExactRecord(record, [
+      'schemaVersion',
+      'recordType',
+      'locationKind',
+      'userId',
+    ]);
+    return {
+      kind: 'draft',
+      userId: requireId(draft.userId, 'userId') as UserId,
+    };
+  }
   if (record.locationKind === 'project') {
     const project = requireExactRecord(record, [
       'schemaVersion',
@@ -207,7 +242,7 @@ export function decodeWorkspaceLocation(raw: unknown): WorkspaceLocation {
       projectId: requireId(project.projectId, 'projectId') as ProjectId,
     };
   }
-  throw new CatalogCodecError('locationKind must be project');
+  throw new CatalogCodecError('locationKind must be project or draft');
 }
 
 export function encodeWorkspace(workspace: Workspace): PersistedWorkspace {
@@ -216,7 +251,6 @@ export function encodeWorkspace(workspace: Workspace): PersistedWorkspace {
     recordType: 'workspace',
     id: workspace.id,
     name: workspace.name,
-    teamId: workspace.location.teamId,
     sortKey: workspace.sortKey,
     createdBy: workspace.createdBy,
     updatedBy: workspace.updatedBy,
@@ -224,9 +258,17 @@ export function encodeWorkspace(workspace: Workspace): PersistedWorkspace {
     updatedAt: workspace.updatedAt,
     trashedAt: workspace.trashedAt,
   };
+  if (workspace.location.kind === 'draft') {
+    return {
+      ...base,
+      locationKind: 'draft',
+      userId: workspace.location.userId,
+    };
+  }
   return {
     ...base,
     locationKind: 'project',
+    teamId: workspace.location.teamId,
     projectId: workspace.location.projectId,
   };
 }
@@ -239,7 +281,6 @@ export function decodeWorkspace(raw: unknown): Workspace {
     'recordType',
     'id',
     'name',
-    'teamId',
     'locationKind',
     'sortKey',
     'createdBy',
@@ -248,16 +289,28 @@ export function decodeWorkspace(raw: unknown): Workspace {
     'updatedAt',
     'trashedAt',
   ];
-  if (record.locationKind !== 'project') {
-    throw new CatalogCodecError('locationKind must be project');
+  let location: WorkspaceLocation;
+  let workspace: Record<string, unknown>;
+  if (record.locationKind === 'draft') {
+    workspace = requireExactRecord(record, [...baseKeys, 'userId']);
+    location = {
+      kind: 'draft',
+      userId: requireId(workspace.userId, 'userId') as UserId,
+    };
+  } else if (record.locationKind === 'project') {
+    workspace = requireExactRecord(record, [
+      ...baseKeys,
+      'teamId',
+      'projectId',
+    ]);
+    location = {
+      kind: 'project',
+      teamId: requireId(workspace.teamId, 'teamId') as TeamId,
+      projectId: requireId(workspace.projectId, 'projectId') as ProjectId,
+    };
+  } else {
+    throw new CatalogCodecError('locationKind must be project or draft');
   }
-  const workspace = requireExactRecord(record, [...baseKeys, 'projectId']);
-  const teamId = requireId(workspace.teamId, 'teamId') as TeamId;
-  const location: WorkspaceLocation = {
-    kind: 'project',
-    teamId,
-    projectId: requireId(workspace.projectId, 'projectId') as ProjectId,
-  };
   return {
     id: requireId(workspace.id, 'id') as WorkspaceId,
     name: requireString(workspace.name, 'name'),
@@ -336,6 +389,7 @@ export function isWorkspaceLocationAllowed(
   location: WorkspaceLocation,
   project: Project | undefined,
 ): boolean {
+  if (location.kind === 'draft') return project === undefined;
   return (
     project !== undefined &&
     project.trashedAt === null &&
@@ -378,7 +432,11 @@ export function selectRecentWorkspaces(
   for (const workspace of workspaces) {
     if (
       workspace.trashedAt !== null ||
-      workspace.location.teamId !== query.teamId
+      (query.teamId === null
+        ? workspace.location.kind !== 'draft' ||
+          workspace.location.userId !== query.userId
+        : workspace.location.kind !== 'project' ||
+          workspace.location.teamId !== query.teamId)
     ) {
       continue;
     }

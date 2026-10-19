@@ -1,6 +1,6 @@
-import type { BaseNode, TransformComponent } from "../nodes";
-import type { SceneGraphLike } from "../scene/SceneGraphLike";
-import type { Point } from "./types";
+import type { BaseNode, TransformComponent } from '../nodes';
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import type { Bounds, Point } from './types';
 
 export interface Affine2D {
   readonly a: number;
@@ -22,12 +22,14 @@ export const IDENTITY_AFFINE: Affine2D = Object.freeze({
 
 /** Whether every cell of an affine matrix is finite. */
 export function isFiniteAffine(affine: Affine2D): boolean {
-  return Number.isFinite(affine.a) &&
+  return (
+    Number.isFinite(affine.a) &&
     Number.isFinite(affine.b) &&
     Number.isFinite(affine.c) &&
     Number.isFinite(affine.d) &&
     Number.isFinite(affine.tx) &&
-    Number.isFinite(affine.ty);
+    Number.isFinite(affine.ty)
+  );
 }
 
 const normalize = (value: number): number =>
@@ -143,7 +145,8 @@ export const MAX_ABS_SKEW_DEG = 90;
 export function isPersistableSkew(skewDeg: number): boolean {
   return (
     Math.abs(skewDeg) < MAX_ABS_SKEW_DEG &&
-    Math.abs(Math.cos((skewDeg * Math.PI) / 180)) >= SINGULAR_DETERMINANT_EPSILON
+    Math.abs(Math.cos((skewDeg * Math.PI) / 180)) >=
+      SINGULAR_DETERMINANT_EPSILON
   );
 }
 
@@ -177,21 +180,36 @@ export function transformAffine(t: TransformComponent): Affine2D {
   const cosSkew = Math.cos(skewRadians);
   const sinSkew = Math.sin(skewRadians);
   const flip = flipHorizontal ? -1 : 1;
-  const center = { x: width / 2, y: height / 2 };
-  const translateToCenter = translateAffine(x + center.x, y + center.y);
-  const rotateSkew = {
-    a: cos,
-    b: sin,
-    c: -sin * cosSkew + cos * sinSkew,
-    d: cos * cosSkew + sin * sinSkew,
-    tx: 0,
-    ty: 0,
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const skewX = -sin * cosSkew + cos * sinSkew;
+  const skewY = cos * cosSkew + sin * sinSkew;
+
+  // Compose in scalars so each node allocates only its final matrix. Keep
+  // concatAffine's association and normalization at every composition stage.
+  // Zero factors matter for non-finite inputs and must not be simplified away.
+  const centeredA = normalize(1 * cos + 0 * sin);
+  const centeredB = normalize(0 * cos + 1 * sin);
+  const centeredC = normalize(1 * skewX + 0 * skewY);
+  const centeredD = normalize(0 * skewX + 1 * skewY);
+  const centeredX = normalize(1 * 0 + 0 * 0 + (x + centerX));
+  const centeredY = normalize(0 * 0 + 1 * 0 + (y + centerY));
+
+  const reflectedA = normalize(centeredA * flip + centeredC * 0);
+  const reflectedB = normalize(centeredB * flip + centeredD * 0);
+  const reflectedC = normalize(centeredA * 0 + centeredC * 1);
+  const reflectedD = normalize(centeredB * 0 + centeredD * 1);
+  const reflectedX = normalize(centeredA * 0 + centeredC * 0 + centeredX);
+  const reflectedY = normalize(centeredB * 0 + centeredD * 0 + centeredY);
+
+  return {
+    a: normalize(reflectedA * 1 + reflectedC * 0),
+    b: normalize(reflectedB * 1 + reflectedD * 0),
+    c: normalize(reflectedA * 0 + reflectedC * 1),
+    d: normalize(reflectedB * 0 + reflectedD * 1),
+    tx: normalize(reflectedA * -centerX + reflectedC * -centerY + reflectedX),
+    ty: normalize(reflectedB * -centerX + reflectedD * -centerY + reflectedY),
   };
-  const reflect = { a: flip, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
-  return concatAffine(
-    concatAffine(concatAffine(translateToCenter, rotateSkew), reflect),
-    translateAffine(-center.x, -center.y),
-  );
 }
 
 /** What {@link decomposeAffine} reads back out of a matrix. Angles in degrees. */
@@ -303,6 +321,86 @@ export function mapAffinePoint(matrix: Affine2D, point: Point): Point {
     x: normalize(matrix.a * point.x + matrix.c * point.y + matrix.tx),
     y: normalize(matrix.b * point.x + matrix.d * point.y + matrix.ty),
   };
+}
+
+/** Extremes kept while unioning affine boxes. One envelope belongs to one walk. */
+export interface AffineBoxEnvelope {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Append exactly the four mapAffinePoint corner mappings without point objects.
+ * Keep corner order, zero products and comparison semantics: non-finite inputs
+ * and floating-point query boundaries must match a union of mapped points. */
+export function extendAffineBoxEnvelope(
+  envelope: AffineBoxEnvelope,
+  matrix: Affine2D,
+  width: number,
+  height: number,
+): void {
+  includeAffinePoint(envelope, matrix, 0, 0);
+  includeAffinePoint(envelope, matrix, width, 0);
+  includeAffinePoint(envelope, matrix, width, height);
+  includeAffinePoint(envelope, matrix, 0, height);
+}
+
+function includeAffinePoint(
+  envelope: AffineBoxEnvelope,
+  matrix: Affine2D,
+  x: number,
+  y: number,
+): void {
+  const mappedX = normalize(matrix.a * x + matrix.c * y + matrix.tx);
+  const mappedY = normalize(matrix.b * x + matrix.d * y + matrix.ty);
+  if (mappedX < envelope.minX) envelope.minX = mappedX;
+  if (mappedY < envelope.minY) envelope.minY = mappedY;
+  if (mappedX > envelope.maxX) envelope.maxX = mappedX;
+  if (mappedY > envelope.maxY) envelope.maxY = mappedY;
+}
+
+/** Bounds of the same four normalized corner mappings as mapAffinePoint.
+ * Keep the products (including zero terms) and their association unchanged;
+ * a centre/extent shortcut can round differently at a query boundary. */
+export function mapAffineBoxBounds(
+  matrix: Affine2D,
+  width: number,
+  height: number,
+  envelope?: AffineBoxEnvelope,
+): Bounds | null {
+  const x0 = normalize(matrix.a * 0 + matrix.c * 0 + matrix.tx);
+  const y0 = normalize(matrix.b * 0 + matrix.d * 0 + matrix.ty);
+  const x1 = normalize(matrix.a * width + matrix.c * 0 + matrix.tx);
+  const y1 = normalize(matrix.b * width + matrix.d * 0 + matrix.ty);
+  const x2 = normalize(matrix.a * width + matrix.c * height + matrix.tx);
+  const y2 = normalize(matrix.b * width + matrix.d * height + matrix.ty);
+  const x3 = normalize(matrix.a * 0 + matrix.c * height + matrix.tx);
+  const y3 = normalize(matrix.b * 0 + matrix.d * height + matrix.ty);
+  if (
+    !Number.isFinite(x0) ||
+    !Number.isFinite(y0) ||
+    !Number.isFinite(x1) ||
+    !Number.isFinite(y1) ||
+    !Number.isFinite(x2) ||
+    !Number.isFinite(y2) ||
+    !Number.isFinite(x3) ||
+    !Number.isFinite(y3)
+  ) {
+    return null;
+  }
+
+  const x = Math.min(x0, x1, x2, x3);
+  const y = Math.min(y0, y1, y2, y3);
+  const maxX = Math.max(x0, x1, x2, x3);
+  const maxY = Math.max(y0, y1, y2, y3);
+  if (envelope) {
+    if (x < envelope.minX) envelope.minX = x;
+    if (y < envelope.minY) envelope.minY = y;
+    if (maxX > envelope.maxX) envelope.maxX = maxX;
+    if (maxY > envelope.maxY) envelope.maxY = maxY;
+  }
+  return { x, y, width: maxX - x, height: maxY - y };
 }
 
 /** Map a direction or translation vector, intentionally ignoring translation. */

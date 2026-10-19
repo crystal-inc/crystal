@@ -1,3 +1,4 @@
+import { assignNumberedNodeNames } from './assignNumberedNodeNames';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { resolveDropPoint } from '../scene/hierarchy';
@@ -16,6 +17,8 @@ export interface InsertAtWorldPointOptions {
    * or descend from a component).
    */
   parentPredicate?: (parent: BaseNode) => boolean;
+  /** Keep a name explicitly authored by an API/import caller. */
+  preserveName?: boolean;
   /** Skip `attachTransientChildren` (parser-emitted `_children` subtree). Default: false. */
   skipTransientChildren?: boolean;
   /** Skip `maybeAbsorbAfterPlace`. Default: false. */
@@ -58,24 +61,42 @@ export function insertAtWorldPoint(
   worldY: number,
   opts: InsertAtWorldPointOptions = {},
 ): string {
-  const { parentId, localX, localY } = resolveDropPoint(graph, worldX, worldY, opts.parentPredicate);
-  node.components.transform = { ...node.components.transform, x: localX, y: localY };
-  graph.addNode(node, parentId ?? undefined);
-
-  if (!opts.skipTransientChildren) {
-    // Clone the transient subtree with fresh ids before attaching. Callers
-    // that hold parsed trees in state (`pendingDrop`, AI retries) may pass
-    // the same source tree multiple times — without cloning, the second
-    // attach would call `graph.addNode` with ids already present in the
-    // graph and crash. Cloning makes every insert produce its own copy.
-    const transient = (node as { _children?: BaseNode[] })._children;
-    if (transient && transient.length > 0) {
-      (node as { _children?: BaseNode[] })._children = transient.map((c) =>
-        cloneTransientSubtree(c, node.id),
-      );
-    }
-    attachTransientChildren(graph, node, node.id);
+  const { parentId, localX, localY } = resolveDropPoint(
+    graph,
+    worldX,
+    worldY,
+    opts.parentPredicate,
+  );
+  node.components.transform = {
+    ...node.components.transform,
+    x: localX,
+    y: localY,
+  };
+  const transient = (node as { _children?: BaseNode[] })._children;
+  if (!opts.skipTransientChildren && transient?.length) {
+    // Parser trees may be reused. Clone before naming so their authored
+    // descendants stay untouched and every insertion gets fresh identities.
+    (node as { _children?: BaseNode[] })._children = transient.map((child) =>
+      cloneTransientSubtree(child, node.id),
+    );
   }
+  if (!opts.preserveName) {
+    const named: BaseNode[] = [];
+    const pending = [node];
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      named.push(current);
+      if (opts.skipTransientChildren) continue;
+      const children = (current as { _children?: BaseNode[] })._children;
+      if (children)
+        for (let index = children.length - 1; index >= 0; index--)
+          pending.push(children[index]!);
+    }
+    assignNumberedNodeNames(graph, named);
+  }
+  graph.addNode(node, parentId ?? undefined);
+  if (!opts.skipTransientChildren)
+    attachTransientChildren(graph, node, node.id);
   if (!opts.skipAbsorb) {
     maybeAbsorbAfterPlace(graph, node.id);
   }

@@ -1,3 +1,4 @@
+import { measureDevWork } from '@repo/shared';
 import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
@@ -37,9 +38,18 @@ export interface InputHandler extends EnginePlugin {
   readonly priority: number;
   isActiveInMode(mode: InteractionMode): boolean;
   canHandle(event: PointerEvent, canvas: HTMLCanvasElement): boolean;
-  onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
-  onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
-  onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
+  onPointerDown(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
+  onPointerMove(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
+  onPointerUp(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
   onEscape(context: EscapeContext): EscapeResolution;
   onCancel(
     reason: InteractionCancelReason,
@@ -140,9 +150,15 @@ export class InteractionLayer extends EngineLayer {
   private activePageId: string | null = null;
   private activeGraph: unknown = null;
   private context: SharedEngineContext | null = null;
+  private activeEditable = false;
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeKeyboard: (() => void) | null = null;
-  private escapeTaskPending = false;
+  /** Routed pointer streams own their Escape terminal independently. */
+  private pointerStream = 0;
+  private pendingEscape: {
+    readonly stream: number;
+    readonly task: Promise<void>;
+  } | null = null;
   private readonly pendingLatencyReservations =
     new Set<OwnedInputLatencyReservation>();
   private readonly handleWindowBlur = (): void => {
@@ -169,15 +185,19 @@ export class InteractionLayer extends EngineLayer {
     }
     event.preventDefault();
 
-    if (this.escapeTaskPending) return;
+    if (this.pendingEscape?.stream === this.pointerStream) return;
     const handler = this.escapeHandler();
     if (handler) {
+      const stream = this.pointerStream;
       const resolution = handler.onEscape(this.escapeContext());
       if (resolution.handled) {
-        if (resolution.releasePointer) this.clearActive();
-        this.trackEscapeTask(resolution.task);
+        if (resolution.releasePointer && this.pointerStream === stream)
+          this.clearActive();
+        this.trackEscapeTask(resolution.task, stream);
         return;
       }
+      // A synchronous callback may already have accepted another pointer stream.
+      if (this.pointerStream !== stream) return;
       if (handler === this.activeHandler && !handler.isInteractionActive()) {
         this.clearActive();
       }
@@ -236,13 +256,22 @@ export class InteractionLayer extends EngineLayer {
     const started = measuring ? performance.now() : 0;
     let dispatched: InteractionDispatchResult;
     try {
-      dispatched = this.dispatch(event, canvas, (handler) => {
-        if (latencyReservation !== null) return;
-        const gesture = handler.latencyGesture?.(event) ?? null;
-        if (gesture !== null) {
-          latencyReservation = this.reserveLatency(gesture, event, canvas);
-        }
-      });
+      dispatched = measureDevWork(
+        'input.dispatch',
+        () =>
+          this.dispatch(event, canvas, (handler) => {
+            if (latencyReservation !== null) return;
+            const gesture = handler.latencyGesture?.(event) ?? null;
+            if (gesture !== null) {
+              latencyReservation = this.reserveLatency(gesture, event, canvas);
+            }
+          }),
+        () => ({
+          eventType: event.type,
+          eventTimestampMs: event.timeStamp,
+          activeHandler: activeBefore?.name ?? null,
+        }),
+      );
     } catch (error) {
       if (measuring) drainInteractionOps();
       if (latencyReservation !== null) {
@@ -320,6 +349,7 @@ export class InteractionLayer extends EngineLayer {
       }
       const activeHandler = this.activeHandler;
       if (activeHandler?.isInteractionActive()) {
+        this.pointerStream += 1;
         this.activePointerId = event.pointerId;
         this.activeEvent = event;
         this.activeCanvas = canvas;
@@ -328,14 +358,20 @@ export class InteractionLayer extends EngineLayer {
           handler: activeHandler.name,
         }));
         beforeHandle(activeHandler);
-        return this.handled(this.track(activeHandler.onPointerDown(event, canvas)));
+        return this.handled(
+          this.track(activeHandler.onPointerDown(event, canvas)),
+        );
       }
       for (const plugin of this.plugins) {
         const handler = plugin as InputHandler;
         if (
+          (this.context?.state.isEditable() ||
+            handler.name === 'selection' ||
+            handler.name === 'navigation') &&
           handler.isActiveInMode(this.mode) &&
           handler.canHandle(event, canvas)
         ) {
+          this.pointerStream += 1;
           this.activeHandler = handler;
           this.activePointerId = event.pointerId;
           this.activeEvent = event;
@@ -436,6 +472,7 @@ export class InteractionLayer extends EngineLayer {
     event?: PointerEvent,
     canvas: HTMLCanvasElement | null = this.activeCanvas,
   ): void {
+    this.context?.interactionTasks.cancelPresentation();
     const handler = this.activeHandler;
     const cancellationEvent = event ?? this.activeEvent ?? undefined;
     const latencyCanvas = canvas ?? this.context?.canvas ?? null;
@@ -546,18 +583,22 @@ export class InteractionLayer extends EngineLayer {
     return tracked;
   }
 
-  private trackEscapeTask(task: Promise<void> | undefined): void {
+  private trackEscapeTask(
+    task: Promise<void> | undefined,
+    stream: number,
+  ): void {
     if (!task) return;
-    this.escapeTaskPending = true;
+    const pending = { stream, task };
+    if (this.pointerStream === stream) this.pendingEscape = pending;
     const tracked = this.context?.interactionTasks.track(task);
     void tracked?.catch(() => {});
     void task
       .finally(() => {
-        this.escapeTaskPending = false;
+        if (this.pendingEscape === pending) this.pendingEscape = null;
       })
       .catch((error: unknown) => {
         console.error('[InteractionLayer] Escape finalization failed', error);
-      })
+      });
   }
 
   private escapeContext(): EscapeContext {
@@ -585,17 +626,18 @@ export class InteractionLayer extends EngineLayer {
   private escapeHandler(): InputHandler | null {
     if (this.activeHandler) return this.activeHandler;
     return (
-      this.plugins.find((plugin) => {
+      (this.plugins.find((plugin) => {
         const handler = plugin as InputHandler;
         return handler.isActiveInMode(this.mode) && handler.isEscapeActive();
-      }) as InputHandler | undefined
-    ) ?? null;
+      }) as InputHandler | undefined) ?? null
+    );
   }
 
   private captureContext(): void {
     const state = this.context?.state;
     this.activePageId = state?.getActivePageId() ?? null;
     this.activeGraph = state?.getGraph() ?? null;
+    this.activeEditable = state?.isEditable() ?? false;
   }
 
   private reconcileContext(): void {
@@ -621,6 +663,10 @@ export class InteractionLayer extends EngineLayer {
       this.cancelPendingLatencyReservations(context.canvas);
     }
     if (!handler) return;
+    if (this.activeEditable && !state.isEditable()) {
+      this.cancelActive('context-changed');
+      return;
+    }
     if (pageId !== this.activePageId || graph !== this.activeGraph) {
       devTrace('interaction.context-changed', () => ({
         handler: handler.name,
@@ -654,6 +700,7 @@ export class InteractionLayer extends EngineLayer {
 
   destroy(): void {
     this.cancelActive('destroy');
+    this.pendingEscape = null;
     this.unsubscribeKeyboard?.();
     this.unsubscribeKeyboard = null;
     window.removeEventListener('blur', this.handleWindowBlur);

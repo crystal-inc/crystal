@@ -8,9 +8,28 @@ import { afterEach, describe, expect, it } from 'vitest';
 const execFileAsync = promisify(execFile);
 const renderCoreRoot = resolve(process.cwd(), '../../packages/render-core');
 const fixtures: string[] = [];
+const measurementWrapper = `
+export default async function createRenderCore() {
+  return {
+    _measure_register_font() { return 0; },
+    _measure_text_layout_metrics() { return 0; },
+    _measure_text_layout_metrics_len() { return 0; },
+    _measure_text_layout_snapshot() { return 0; },
+    _measure_text_layout_snapshot_len() { return 0; },
+  };
+}
+`;
+const wrapperWithoutSnapshotLength = measurementWrapper.replace(
+  '    _measure_text_layout_snapshot_len() { return 0; },\n',
+  '',
+);
 
 afterEach(async () => {
-  await Promise.all(fixtures.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+  await Promise.all(
+    fixtures
+      .splice(0)
+      .map((path) => rm(path, { recursive: true, force: true })),
+  );
 });
 
 describe('render-core WASM artifact fingerprint', () => {
@@ -18,25 +37,33 @@ describe('render-core WASM artifact fingerprint', () => {
     const root = await createFixture();
 
     await ensureWasm(root);
-    const firstStamp = await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8');
+    const firstStamp = await readFile(
+      join(root, 'dist/.wasm-build-fingerprint'),
+      'utf8',
+    );
     expect(await buildCount(root)).toBe(1);
 
     await ensureWasm(root);
     expect(await buildCount(root)).toBe(1);
-    expect(await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8')).toBe(firstStamp);
+    expect(
+      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
+    ).toBe(firstStamp);
 
     await writeFile(join(root, 'src/lib.rs'), 'pub fn changed() {}\n');
     await ensureWasm(root);
     expect(await buildCount(root)).toBe(2);
-    expect(await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8')).not.toBe(
-      firstStamp,
-    );
+    expect(
+      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
+    ).not.toBe(firstStamp);
   });
 
   it('treats the render-core build identity binder as a WASM input', async () => {
     const root = await createFixture();
     await ensureWasm(root);
-    const firstStamp = await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8');
+    const firstStamp = await readFile(
+      join(root, 'dist/.wasm-build-fingerprint'),
+      'utf8',
+    );
 
     await writeFile(
       join(root, 'build.rs'),
@@ -45,9 +72,9 @@ describe('render-core WASM artifact fingerprint', () => {
     await ensureWasm(root);
 
     expect(await buildCount(root)).toBe(2);
-    expect(await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8')).not.toBe(
-      firstStamp,
-    );
+    expect(
+      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
+    ).not.toBe(firstStamp);
   });
 
   it('does not advance the fingerprint stamp when rebuilding fails', async () => {
@@ -62,9 +89,63 @@ describe('render-core WASM artifact fingerprint', () => {
     await writeFile(join(root, 'scripts/fake-build.sh'), 'exit 23\n');
 
     await expect(ensureWasm(root)).rejects.toThrow();
-    expect(await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8')).toBe(
-      successfulStamp,
+    expect(
+      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
+    ).toBe(successfulStamp);
+  });
+
+  it('verifies cached artifacts without rebuilding or advancing their stamp', async () => {
+    const root = await createFixture();
+    await ensureWasm(root);
+    const successfulStamp = await readFile(
+      join(root, 'dist/.wasm-build-fingerprint'),
+      'utf8',
     );
+    await writeFile(
+      join(root, 'dist/render_core.js'),
+      wrapperWithoutSnapshotLength,
+    );
+
+    await expect(ensureWasm(root)).rejects.toMatchObject({
+      stdout: expect.stringContaining(
+        '_measure_text_layout_snapshot_len must be exported to JavaScript',
+      ),
+    });
+    expect(await buildCount(root)).toBe(1);
+    expect(
+      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
+    ).toBe(successfulStamp);
+  });
+
+  it('advances a rebuilt fingerprint only after the real measurement export verification passes', async () => {
+    const root = await createFixture();
+    await ensureWasm(root);
+    const successfulStamp = await readFile(
+      join(root, 'dist/.wasm-build-fingerprint'),
+      'utf8',
+    );
+    await writeFile(join(root, 'src/lib.rs'), 'pub fn changed() {}\n');
+    await writeFile(
+      join(root, 'fixture/render_core.js'),
+      wrapperWithoutSnapshotLength,
+    );
+
+    await expect(ensureWasm(root)).rejects.toMatchObject({
+      stdout: expect.stringContaining(
+        '_measure_text_layout_snapshot_len must be exported to JavaScript',
+      ),
+    });
+    expect(await buildCount(root)).toBe(2);
+    expect(
+      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
+    ).toBe(successfulStamp);
+
+    await writeFile(join(root, 'fixture/render_core.js'), measurementWrapper);
+    await ensureWasm(root);
+    expect(await buildCount(root)).toBe(3);
+    expect(
+      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
+    ).not.toBe(successfulStamp);
   });
 
   it('changes when a vendored path dependency source changes', async () => {
@@ -80,14 +161,17 @@ describe('render-core WASM artifact fingerprint', () => {
   it('rebuilds when the resolved toolchain version changes', async () => {
     const root = await createFixture();
     await ensureWasm(root);
-    const firstStamp = await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8');
+    const firstStamp = await readFile(
+      join(root, 'dist/.wasm-build-fingerprint'),
+      'utf8',
+    );
 
     await ensureWasm(root, { rustcVersion: 'rustc fixture 2' });
 
     expect(await buildCount(root)).toBe(2);
-    expect(await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8')).not.toBe(
-      firstStamp,
-    );
+    expect(
+      await readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8'),
+    ).not.toBe(firstStamp);
   });
 
   it('fails clearly when a required tool version cannot be discovered', async () => {
@@ -95,15 +179,19 @@ describe('render-core WASM artifact fingerprint', () => {
 
     let failure: unknown;
     try {
-      await execFileAsync('bash', [join(root, 'scripts/wasm-input-fingerprint.sh')], {
-        cwd: root,
-        env: {
-          PATH: '/usr/bin:/bin',
-          RENDER_CORE_WASM_ROOT: root,
-          RENDER_CORE_WASM_CARGO_VERSION: 'cargo fixture 1',
-          RENDER_CORE_WASM_EMCC_VERSION: 'emcc fixture 1',
+      await execFileAsync(
+        'bash',
+        [join(root, 'scripts/wasm-input-fingerprint.sh')],
+        {
+          cwd: root,
+          env: {
+            PATH: '/usr/bin:/bin',
+            RENDER_CORE_WASM_ROOT: root,
+            RENDER_CORE_WASM_CARGO_VERSION: 'cargo fixture 1',
+            RENDER_CORE_WASM_EMCC_VERSION: 'emcc fixture 1',
+          },
         },
-      });
+      );
     } catch (error) {
       failure = error;
     }
@@ -132,20 +220,39 @@ async function createFixture(): Promise<string> {
   await mkdir(join(root, 'src'), { recursive: true });
   await mkdir(join(root, 'scripts'), { recursive: true });
   await mkdir(join(root, 'tests'), { recursive: true });
+  await mkdir(join(root, 'fixture'), { recursive: true });
+  await writeFile(join(root, 'package.json'), '{"type":"module"}\n');
+  await writeFile(join(root, 'fixture/render_core.js'), measurementWrapper);
+  await cp(
+    join(renderCoreRoot, 'tests/wasm_measurement_exports.test.mjs'),
+    join(root, 'tests/wasm_measurement_exports.test.mjs'),
+  );
   await mkdir(join(root, 'dist'), { recursive: true });
   await mkdir(join(root, 'vendor/dependency/src'), { recursive: true });
   await writeFile(join(root, 'src/lib.rs'), 'pub fn initial() {}\n');
-  await writeFile(join(root, 'Cargo.toml'), '[package]\nname = "fixture"\nversion = "0.0.0"\n');
+  await writeFile(
+    join(root, 'Cargo.toml'),
+    '[package]\nname = "fixture"\nversion = "0.0.0"\n',
+  );
   await writeFile(join(root, 'Cargo.lock'), 'version = 4\n');
   await writeFile(join(root, 'build.rs'), 'fn main() {}\n');
-  await writeFile(join(root, 'rust-toolchain.toml'), '[toolchain]\nchannel = "fixture"\n');
+  await writeFile(
+    join(root, 'rust-toolchain.toml'),
+    '[toolchain]\nchannel = "fixture"\n',
+  );
   await writeFile(
     join(root, 'vendor/dependency/Cargo.toml'),
     '[package]\nname = "dependency"\nversion = "0.0.0"\n',
   );
   await writeFile(join(root, 'vendor/dependency/LICENSE'), 'fixture license\n');
-  await writeFile(join(root, 'vendor/dependency/src/lib.rs'), 'pub fn vendored() {}\n');
-  await writeFile(join(root, 'scripts/build-wasm.sh'), '# fixture build input\n');
+  await writeFile(
+    join(root, 'vendor/dependency/src/lib.rs'),
+    'pub fn vendored() {}\n',
+  );
+  await writeFile(
+    join(root, 'scripts/build-wasm.sh'),
+    '# fixture build input\n',
+  );
   await writeFile(
     join(root, 'scripts/fake-build.sh'),
     [
@@ -154,25 +261,14 @@ async function createFixture(): Promise<string> {
       'count=0',
       '[ ! -f build-count ] || count=$(cat build-count)',
       'printf "%s\\n" "$((count + 1))" > build-count',
-      // The fingerprint test fakes the compiler, while the real build gate now
-      // also qualifies the measurement ABI on both cold and warm paths.
-      "cat > dist/render_core.js <<'JS'",
-      'export default async () => ({',
-      '  _measure_register_font() {},',
-      '  _measure_text_layout_metrics() {},',
-      '  _measure_text_layout_metrics_len() {},',
-      '  _measure_text_layout_snapshot() {},',
-      '  _measure_text_layout_snapshot_len() {},',
-      '});',
-      'JS',
+      'cp fixture/render_core.js dist/render_core.js',
       'printf "wasm\\n" > dist/render_core.wasm',
       '',
     ].join('\n'),
   );
-  await cp(join(renderCoreRoot, 'scripts/ensure-wasm.sh'), join(root, 'scripts/ensure-wasm.sh'));
   await cp(
-    join(renderCoreRoot, 'tests/wasm_measurement_exports.test.mjs'),
-    join(root, 'tests/wasm_measurement_exports.test.mjs'),
+    join(renderCoreRoot, 'scripts/ensure-wasm.sh'),
+    join(root, 'scripts/ensure-wasm.sh'),
   );
   await cp(
     join(renderCoreRoot, 'scripts/wasm-input-fingerprint.sh'),
@@ -202,7 +298,10 @@ async function buildCount(root: string): Promise<number> {
   return Number.parseInt(await readFile(join(root, 'build-count'), 'utf8'), 10);
 }
 
-async function fingerprint(root: string, env: NodeJS.ProcessEnv): Promise<string> {
+async function fingerprint(
+  root: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string> {
   const { stdout } = await execFileAsync(
     'bash',
     [join(root, 'scripts/wasm-input-fingerprint.sh')],

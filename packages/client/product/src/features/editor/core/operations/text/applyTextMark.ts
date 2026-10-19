@@ -1,8 +1,12 @@
-import type { ApplyTextMarkInput, OperationResult } from '@repo/workspace/operations';
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
+import type {
+  ApplyTextMarkInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import { applyMarkToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 import { captureEditedTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 
@@ -11,21 +15,32 @@ import { captureEditedTextCreationProperties } from '@/features/editor/core/text
  * Use `applyTextMark` (without underscore) from external callers.
  * Exported for sibling ops to compose without re-entering an atomic.
  */
-export function _applyTextMark(input: ApplyTextMarkInput): OperationResult {
+export function _applyTextMark(
+  input: ApplyTextMarkInput,
+  context?: WorkspaceSceneContext,
+): OperationResult {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
     const options = { tokenRef: input.tokenRef, range: input.range };
     for (const id of input.nodeIds) {
       const node = graph.getNode(id);
       if (!node?.components.text) continue;
-      applyMarkToYFragment(node.components.text.doc, input.markName, input.value, options);
+      applyMarkToYFragment(
+        node.components.text.doc,
+        input.markName,
+        input.value,
+        options,
+      );
     }
     return { ok: true };
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'apply-text-mark-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'apply-text-mark-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
@@ -37,18 +52,27 @@ export function _applyTextMark(input: ApplyTextMarkInput): OperationResult {
  * the rest of the property panel. Nodes without a text component are skipped
  * silently — callers needn't pre-filter.
  */
-export async function applyTextMark(input: ApplyTextMarkInput): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  const result = await runWorkspaceAction(
+export async function applyTextMark(
+  input: ApplyTextMarkInput,
+  context?: WorkspaceSceneContext,
+): Promise<OperationResult> {
+  const doc = context?.doc ?? getCurrentDoc();
+  if (!doc)
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  const result = await executeOperationAction(
     doc,
     editLabelFor(input.markName),
-    () => _applyTextMark(input),
+    () => _applyTextMark(input, context),
+    context,
   );
   if (result.ok) {
     captureEditedTextCreationProperties(
       input.nodeIds,
       input.range === undefined ? 'canvas' : 'active-editor',
+      context,
     );
   }
   return result;

@@ -9,7 +9,8 @@
 
 import * as Y from 'yjs';
 import { createCacheScope } from '@repo/shared';
-import { SYS_INDEX, SYS_PARENT_ID } from './keys';
+import { SYS_INDEX } from './keys';
+import type { BaseNode } from '../nodes/types';
 import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import type { NodeIndex } from './NodeIndex';
 
@@ -17,6 +18,7 @@ export class BatchSiblingAllocator {
   private readonly ydoc: Y.Doc;
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly nodeIndex: NodeIndex;
+  private readonly readLiveNodes: () => ReadonlyMap<string, BaseNode>;
 
   /** Depth counter for addNode/moveNode calls that entered while a Yjs
    *  transaction was already active (i.e. nested inside a `batchUpdate`,
@@ -43,10 +45,12 @@ export class BatchSiblingAllocator {
     ydoc: Y.Doc,
     yNodes: Y.Map<Y.Map<unknown>>,
     nodeIndex: NodeIndex,
+    readLiveNodes: () => ReadonlyMap<string, BaseNode>,
   ) {
     this.ydoc = ydoc;
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
+    this.readLiveNodes = readLiveNodes;
   }
 
   /**
@@ -121,14 +125,17 @@ export class BatchSiblingAllocator {
     if (this.batchSiblingsTx.current !== this.ydoc._transaction) {
       this.cacheScope.clear();
       this.batchSiblingsTx.current = this.ydoc._transaction;
-      for (const [id, yNode] of this.yNodes) {
-        const parent = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
+      for (const [id, node] of this.readLiveNodes()) {
+        const parent = node.parentId;
         let siblings = this.batchSiblingsCache.get(parent);
         if (!siblings) {
           siblings = [];
           this.batchSiblingsCache.set(parent, siblings);
         }
-        siblings.push({ id, sysIndex: yNode.get(SYS_INDEX) as string });
+        siblings.push({
+          id,
+          sysIndex: this.yNodes.get(id)!.get(SYS_INDEX) as string,
+        });
       }
       for (const siblings of this.batchSiblingsCache.values()) {
         siblings.sort((a, b) =>

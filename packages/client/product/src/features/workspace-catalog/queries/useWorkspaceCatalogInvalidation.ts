@@ -1,14 +1,7 @@
 import { useCallback } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { workspaceCatalogQueryKeys } from './queryKeys';
+import { useWorkspaceCatalogResourceCache } from './useWorkspaceCatalogResourceCache';
 
 export function useWorkspaceCatalogInvalidation() {
-  const queryClient = useQueryClient();
-  return useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: workspaceCatalogQueryKeys.all,
-      }),
-    [queryClient],
-  );
+  const cache = useWorkspaceCatalogResourceCache();
+  return useCallback(() => cache.invalidate(), [cache]);
 }

@@ -1,3 +1,4 @@
+import { geometryTestScene } from './_geometryTestScene';
 /**
  * SceneGeometrySystem — the generalized "refit container bounds to children" pass.
  *
@@ -17,6 +18,7 @@ function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   return {
     commitEphemeral,
     context: {
+      localScene: geometryTestScene(g),
       state: {
         getGraph: () => g,
         getEditingState: () => ({ nodeId: null }),
@@ -44,17 +46,19 @@ describe('SceneGeometrySystem — group (tight, no padding)', () => {
     const { context, commitEphemeral } = makeContext(g);
     system.init(context);
     system.update();
-    expect(commitEphemeral).toHaveBeenCalledTimes(1);
+    expect(commitEphemeral).not.toHaveBeenCalled();
 
     // Origin shifts to the child's min, size hugs the child EXACTLY (padding 0).
-    const t = g.getNode(group.id)?.components.transform;
+    const t = geometryTestScene(g).getEffectiveNode(group.id)?.components
+      .transform;
     expect(t?.x).toBe(30);
     expect(t?.y).toBe(40);
     expect(t?.width).toBe(100);
     expect(t?.height).toBe(80);
 
     // Child offset-compensated so it doesn't visually move (now local 0,0).
-    const ct = g.getNode(child.id)?.components.transform;
+    const ct = geometryTestScene(g).getEffectiveNode(child.id)?.components
+      .transform;
     expect(ct?.x).toBe(0);
     expect(ct?.y).toBe(0);
   });
@@ -85,13 +89,17 @@ describe('SceneGeometrySystem — componentSet', () => {
     system.update();
 
     // A single variant is hugged tightly: no wrapper means no wrapper padding.
-    expect(g.getNode(set.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(set.id)?.components.transform,
+    ).toMatchObject({
       x: 30,
       y: 40,
       width: 100,
       height: 80,
     });
-    expect(g.getNode(variant.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(variant.id)?.components.transform,
+    ).toMatchObject({
       x: 0,
       y: 0,
     });
@@ -104,18 +112,25 @@ describe('SceneGeometrySystem — componentSet', () => {
     system.update();
 
     // The second variant activates the canonical 20-unit inset on every side.
-    expect(g.getNode(set.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(set.id)?.components.transform,
+    ).toMatchObject({
       x: 10,
-      y: 20,
-      width: 280,
-      height: 120,
+      y: -20,
+      width: 250,
+      height: 160,
     });
-    expect(g.getNode(variant.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(variant.id)?.components.transform,
+    ).toMatchObject({
       x: 20,
-      y: 20,
+      y: 60,
     });
-    expect(g.getNode(secondVariant.id)?.components.transform).toMatchObject({
-      x: 160,
+    expect(
+      geometryTestScene(g).getEffectiveNode(secondVariant.id)?.components
+        .transform,
+    ).toMatchObject({
+      x: 130,
       y: 20,
     });
 
@@ -123,13 +138,17 @@ describe('SceneGeometrySystem — componentSet', () => {
     system.update();
 
     // Returning to one variant removes the inset without moving the content.
-    expect(g.getNode(set.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(set.id)?.components.transform,
+    ).toMatchObject({
       x: 30,
       y: 40,
       width: 100,
       height: 80,
     });
-    expect(g.getNode(variant.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(variant.id)?.components.transform,
+    ).toMatchObject({
       x: 0,
       y: 0,
     });
@@ -147,7 +166,8 @@ describe('SceneGeometrySystem — componentSet', () => {
     system.update();
 
     // No children → `continue`; the box keeps its author-set bounds.
-    const t = g.getNode(group.id)?.components.transform;
+    const t = geometryTestScene(g).getEffectiveNode(group.id)?.components
+      .transform;
     expect(t?.x).toBe(5);
     expect(t?.width).toBe(200);
   });

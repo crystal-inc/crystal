@@ -83,7 +83,11 @@ describe('findStickyComment', () => {
 
 describe('rediffOpenPullRequests', () => {
   it('re-diffs a pull request with a valid embed and updates its comment in place', async () => {
-    const headResults = [rec({ value: 130 })];
+    const headResults = [
+      rec({ value: 130 }),
+      rec({ script: 'drag-all', scene: 'mixed-15006', phase: 'cold-release',
+        metric: 'deltaRecords', label: 'elements sent to the renderer', value: 10_005, unit: 'count' }),
+    ];
     const original = renderComment({
       comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
       baseline: { kind: 'merge-base', sha: 'old-sha', distance: 0 },
@@ -108,6 +112,8 @@ describe('rediffOpenPullRequests', () => {
     expect(md).toContain('**1 action got more expensive.**'); // 100 -> 130 is a regression
     // The original head results ride forward so a LATER rediff still works.
     expect(extractEmbeddedResults(md)).toEqual(headResults);
+    expect(md).toContain('cold-release new 10.0K');
+    expect(md).not.toContain('Release ms');
   });
 
   it('skips a pull request whose comment has no embed at all', async () => {

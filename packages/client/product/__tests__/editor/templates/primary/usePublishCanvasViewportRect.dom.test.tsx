@@ -4,11 +4,15 @@ import {
   StrictMode,
   useImperativeHandle,
   type Ref,
-  type RefObject,
+  type RefCallback,
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
+import {
+  EditorSpaceProvider,
+  useEditorSpace,
+} from '@/features/editor/core/workspace/EditorSpaceContext';
 
 class FakeResizeObserver {
   static instances: FakeResizeObserver[] = [];
@@ -32,7 +36,7 @@ class FakeResizeObserver {
 let measuredRect = new DOMRect(0, 0, 0, 0);
 
 interface FixtureHandle {
-  surfaceRef: RefObject<HTMLDivElement | null>;
+  surfaceRef: RefCallback<HTMLDivElement>;
 }
 
 interface FixtureProps {
@@ -68,19 +72,57 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+type EditorSpace = NonNullable<ReturnType<typeof useEditorSpace>>;
+
+/** Main's pane for a lone canvas: the measured work area, inset 6px all round. */
+const nested = (x: number, y: number, width: number, height: number) => ({
+  x: x + 6,
+  y: y + 6,
+  width: width - 12,
+  height: height - 12,
+});
+
+function CaptureSpace({ onSpace }: { onSpace: (space: EditorSpace) => void }) {
+  const space = useEditorSpace();
+  if (space) onSpace(space);
+  return null;
+}
+
 describe('usePublishCanvasViewportRect', () => {
+  it("publishes Main's NESTED pane while split, so the camera fits inside it", () => {
+    const captured: { space: EditorSpace | null } = { space: null };
+    render(
+      <EditorSpaceProvider>
+        <CaptureSpace onSpace={(space) => (captured.space = space)} />
+        <Fixture />
+      </EditorSpaceProvider>,
+    );
+    act(() => captured.space?.openTools());
+
+    // 640 × 480 work area, 6px margins: the panes share 640 - 18 = 622px and
+    // Main takes its default two thirds of that, inset 6px on every side.
+    const visible = useCanvasViewportSizeStore.getState().visible;
+    expect(visible.x).toBe(18);
+    expect(visible.y).toBe(24);
+    expect(visible.width).toBeCloseTo((622 * 2) / 3, 9);
+    expect(visible.height).toBe(468);
+
+    // Alone again, Main is still nested — in the whole room.
+    act(() => captured.space?.hide());
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual(
+      nested(12, 18, 640, 480),
+    );
+  });
+
   it('returns a stable surface ref and publishes its rect immediately', () => {
     const fixtureRef = createRef<FixtureHandle>();
     const view = render(<Fixture ref={fixtureRef} />);
     const initialSurfaceRef = fixtureRef.current?.surfaceRef;
 
-    expect(initialSurfaceRef?.current).toBe(view.getByTestId('surface'));
-    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
-      x: 12,
-      y: 18,
-      width: 640,
-      height: 480,
-    });
+    expect(initialSurfaceRef).toBeTypeOf('function');
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual(
+      nested(12, 18, 640, 480),
+    );
     expect(FakeResizeObserver.instances).toHaveLength(1);
     expect(FakeResizeObserver.instances[0]?.observe).toHaveBeenCalledWith(
       view.getByTestId('surface'),
@@ -88,9 +130,6 @@ describe('usePublishCanvasViewportRect', () => {
 
     view.rerender(<Fixture ref={fixtureRef} />);
     expect(fixtureRef.current?.surfaceRef).toBe(initialSurfaceRef);
-    expect(fixtureRef.current?.surfaceRef.current).toBe(
-      view.getByTestId('surface'),
-    );
   });
 
   it('publishes ResizeObserver size changes and window-driven position changes', () => {
@@ -99,32 +138,23 @@ describe('usePublishCanvasViewportRect', () => {
 
     measuredRect = new DOMRect(12, 18, 800, 600);
     act(() => observer?.publish());
-    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
-      x: 12,
-      y: 18,
-      width: 800,
-      height: 600,
-    });
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual(
+      nested(12, 18, 800, 600),
+    );
 
     measuredRect = new DOMRect(80, 42, 800, 600);
     act(() => window.dispatchEvent(new Event('resize')));
-    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
-      x: 80,
-      y: 42,
-      width: 800,
-      height: 600,
-    });
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual(
+      nested(80, 42, 800, 600),
+    );
   });
 
   it('gives a docked space back to the reserved rect, so it stays where the shell put the canvas', () => {
     const view = render(<Fixture />);
 
-    expect(useCanvasViewportSizeStore.getState().reserved).toEqual({
-      x: 12,
-      y: 18,
-      width: 640,
-      height: 480,
-    });
+    expect(useCanvasViewportSizeStore.getState().reserved).toEqual(
+      nested(12, 18, 640, 480),
+    );
 
     // A space docking at the leading edge takes its width out of this frame,
     // so the measurement narrows and moves. Re-subscribing republishes on the
@@ -132,17 +162,16 @@ describe('usePublishCanvasViewportRect', () => {
     measuredRect = new DOMRect(432, 18, 220, 480);
     act(() => view.rerender(<Fixture dockedLeadingInset={420} />));
 
-    expect(useCanvasViewportSizeStore.getState().visible).toEqual({
-      x: 432,
-      y: 18,
-      width: 220,
-      height: 480,
-    });
+    expect(useCanvasViewportSizeStore.getState().visible).toEqual(
+      nested(432, 18, 220, 480),
+    );
+    // The reserved rect starts where the docked space does, so it widens
+    // Main's pane leftwards by exactly the space's width.
     expect(useCanvasViewportSizeStore.getState().reserved).toEqual({
-      x: 12,
-      y: 18,
-      width: 640,
-      height: 480,
+      x: 438 - 420,
+      y: 24,
+      width: 208 + 420,
+      height: 468,
     });
   });
 

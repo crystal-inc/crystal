@@ -26,6 +26,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import type { EditIntent } from '@repo/engine/operations';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import {
@@ -60,7 +61,10 @@ import {
 } from '../../src/core/effectiveTransform';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { nodeSelection } from '../_sceneSelection';
-import { testCanvasStateProvider } from './_testCanvasStateProvider';
+import {
+  applyEditIntentsToGraph,
+  testCanvasStateProvider,
+} from './_testCanvasStateProvider';
 import { selectionBoxPlacement } from '../../src/interactions/selectionBoxPlacement';
 import { createPresenceModifierBridge } from '../../src/render-core/preview/PresenceModifierBridge';
 import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
@@ -115,6 +119,13 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
       fn(graph);
     },
     commitEphemeral: (write: () => void) => write(),
+    commitEditIntents: async (
+      label: string,
+      intents: readonly EditIntent[],
+    ): Promise<void> => {
+      commits.push(label);
+      applyEditIntentsToGraph(graph, intents);
+    },
   });
 
   const presence = {
@@ -758,8 +769,7 @@ describe('TransformInteraction resize — Hug parent transitions', () => {
     await Promise.resolve();
 
     expect(
-      graph.getNode('parent')?.components.children?.flexLayout?.sizing
-        .vertical,
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing.vertical,
     ).toBe('hug');
     expect(graph.getNode('a')?.components.layoutChild?.sizing.vertical).toBe(
       'fill',
@@ -805,6 +815,303 @@ describe('TransformInteraction resize — Hug parent transitions', () => {
         .horizontal,
     ).toBe('hug');
     expect(commits).toEqual(['Resize to Hug']);
+  });
+});
+
+/** A Fixed × Fixed auto-layout parent with the default 10px padding and gap. */
+function addPaddedAutoLayoutFrame(
+  graph: Graph,
+  id: string,
+  box: { x: number; y: number; width: number; height: number },
+  sizing: { horizontal: 'fixed' | 'hug'; vertical: 'fixed' | 'hug' } = {
+    horizontal: 'fixed',
+    vertical: 'fixed',
+  },
+): void {
+  addFrame(graph, id, box);
+  graph.updateComponent(id, 'children', {
+    flexLayout: { ...DEFAULT_FLEX_LAYOUT, sizing },
+  });
+}
+
+/** Press a handle as the second click of a double-click. */
+async function doubleClickHandle(
+  graph: Graph,
+  ctx: SharedEngineContext,
+  selectedIds: Set<string>,
+  position: HandlePosition,
+  altKey = false,
+): Promise<boolean> {
+  const grab = handlePoint(graph, ctx, selectedIds, position);
+  const consumed = new TransformInteraction(ctx).onPointerDown(
+    ptr('pointerdown', grab.x, grab.y, { detail: 2, altKey }),
+    grab,
+    RECT,
+  );
+  await Promise.resolve();
+  return consumed;
+}
+
+const itemSizingOf = (graph: Graph, id: string) =>
+  graph.getNode(id)?.components.layoutChild?.sizing;
+const containerSizingOf = (graph: Graph, id: string) =>
+  graph.getNode(id)?.components.children?.flexLayout?.sizing;
+
+describe('TransformInteraction resize — a child resized to its full available space fills', () => {
+  it('turns the counter axis to Fill when the drag lands near the parent content height', async () => {
+    const graph = createStandaloneSceneGraph();
+    addPaddedAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+    });
+    addRect(
+      graph,
+      { id: 'child', x: 10, y: 10, width: 100, height: 50 },
+      'parent',
+    );
+    const selectedIds = new Set(['child']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    // 50 + 127 = 177 lands within the snap threshold of 200 − 2 × 10 = 180.
+    await resize(graph, ctx, selectedIds, 's', { x: 0, y: 127 });
+
+    expect(transformOf(graph, 'child').height).toBe(180);
+    expect(itemSizingOf(graph, 'child')).toEqual({
+      horizontal: 'fixed',
+      vertical: 'fill',
+    });
+    expect(commits).toEqual(['Resize']);
+  });
+
+  it('turns the main axis to Fill at the space the siblings and gaps leave', async () => {
+    const graph = createStandaloneSceneGraph();
+    addPaddedAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+    });
+    addRect(graph, { id: 'a', x: 10, y: 10, width: 100, height: 50 }, 'parent');
+    addRect(graph, { id: 'b', x: 120, y: 10, width: 50, height: 50 }, 'parent');
+    const selectedIds = new Set(['a']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    // 400 − 20 padding − 50 sibling − 10 gap = 320; 100 + 222 = 322.
+    await resize(graph, ctx, selectedIds, 'e', { x: 222, y: 0 });
+
+    expect(transformOf(graph, 'a').width).toBe(320);
+    expect(itemSizingOf(graph, 'a')?.horizontal).toBe('fill');
+    expect(itemSizingOf(graph, 'b')).toBeUndefined();
+    expect(commits).toEqual(['Resize']);
+  });
+
+  it('keeps Fixed away from the extent, and under the snap bypass', async () => {
+    const graph = createStandaloneSceneGraph();
+    addPaddedAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+    });
+    addRect(
+      graph,
+      { id: 'child', x: 10, y: 10, width: 100, height: 50 },
+      'parent',
+    );
+    const selectedIds = new Set(['child']);
+    const { ctx } = makeCtx(graph, selectedIds);
+
+    await resize(graph, ctx, selectedIds, 's', { x: 0, y: 100 });
+    expect(transformOf(graph, 'child').height).toBe(150);
+    expect(itemSizingOf(graph, 'child')?.vertical ?? 'fixed').toBe('fixed');
+
+    const grab = handlePoint(graph, ctx, selectedIds, 's');
+    const interaction = new TransformInteraction(ctx);
+    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT);
+    const target = { x: grab.x, y: grab.y + 28 };
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y, { ctrlKey: true }),
+      target,
+      RECT,
+    );
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+    expect(transformOf(graph, 'child').height).toBe(178);
+    expect(itemSizingOf(graph, 'child')?.vertical ?? 'fixed').toBe('fixed');
+  });
+
+  it('offers no Fill extent on an axis the parent hugs', async () => {
+    const graph = createStandaloneSceneGraph();
+    addPaddedAutoLayoutFrame(
+      graph,
+      'parent',
+      { x: 0, y: 0, width: 400, height: 200 },
+      { horizontal: 'fixed', vertical: 'hug' },
+    );
+    addRect(
+      graph,
+      { id: 'child', x: 10, y: 10, width: 100, height: 50 },
+      'parent',
+    );
+    const selectedIds = new Set(['child']);
+    const { ctx } = makeCtx(graph, selectedIds);
+
+    await resize(graph, ctx, selectedIds, 's', { x: 0, y: 130 });
+
+    expect(transformOf(graph, 'child').height).toBe(180);
+    expect(itemSizingOf(graph, 'child')).toBeUndefined();
+  });
+});
+
+describe('TransformInteraction — double-clicking a handle sets sizing', () => {
+  it('returns both axes of an auto-layout frame to Hug from a corner, in one edit', async () => {
+    const graph = createStandaloneSceneGraph();
+    addPaddedAutoLayoutFrame(graph, 'frame', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 200,
+    });
+    const selectedIds = new Set(['frame']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'se')).toBe(true);
+
+    expect(containerSizingOf(graph, 'frame')).toEqual({
+      horizontal: 'hug',
+      vertical: 'hug',
+    });
+    expect(commits).toEqual(['Resize to Hug']);
+  });
+
+  it('makes a Fill child frame Hug on the edge axis, item and container together', async () => {
+    const graph = createStandaloneSceneGraph();
+    addPaddedAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+    });
+    addPaddedAutoLayoutFrame(
+      graph,
+      'inner',
+      { x: 10, y: 10, width: 380, height: 50 },
+      { horizontal: 'fixed', vertical: 'fixed' },
+    );
+    graph.moveNode('inner', 'parent');
+    graph.updateComponent('inner', 'layoutChild', {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+    });
+    const selectedIds = new Set(['inner']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'e')).toBe(true);
+
+    expect(containerSizingOf(graph, 'inner')?.horizontal).toBe('hug');
+    expect(itemSizingOf(graph, 'inner')?.horizontal).toBe('hug');
+    expect(containerSizingOf(graph, 'inner')?.vertical).toBe('fixed');
+    expect(commits).toEqual(['Resize to Hug']);
+  });
+
+  it('sets a child to Fill on Alt+double-click and fixes a Hug parent on that axis', async () => {
+    const graph = createStandaloneSceneGraph();
+    addPaddedAutoLayoutFrame(
+      graph,
+      'parent',
+      { x: 0, y: 0, width: 400, height: 200 },
+      { horizontal: 'hug', vertical: 'fixed' },
+    );
+    addRect(
+      graph,
+      { id: 'child', x: 10, y: 10, width: 100, height: 50 },
+      'parent',
+    );
+    const selectedIds = new Set(['child']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'w', true)).toBe(
+      true,
+    );
+
+    expect(itemSizingOf(graph, 'child')).toEqual({
+      horizontal: 'fill',
+      vertical: 'fixed',
+    });
+    expect(containerSizingOf(graph, 'parent')?.horizontal).toBe('fixed');
+    expect(commits).toEqual(['Resize to Fill']);
+  });
+
+  it('fills both axes from a corner on Alt+double-click', async () => {
+    const graph = createStandaloneSceneGraph();
+    addPaddedAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 200,
+    });
+    addRect(
+      graph,
+      { id: 'child', x: 10, y: 10, width: 100, height: 50 },
+      'parent',
+    );
+    const selectedIds = new Set(['child']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'ne', true)).toBe(
+      true,
+    );
+
+    expect(itemSizingOf(graph, 'child')).toEqual({
+      horizontal: 'fill',
+      vertical: 'fill',
+    });
+    expect(commits).toEqual(['Resize to Fill']);
+  });
+
+  it.each([
+    ['e', 'fixed', 'auto-width'],
+    ['s', 'fixed', 'auto-height'],
+    ['e', 'auto-height', 'auto-both'],
+    ['se', 'fixed', 'auto-both'],
+  ] as const)(
+    'hugs text on the %s handle: %s becomes %s',
+    async (position, from, to) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode({
+        ...createNode('text', {
+          transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+        }),
+        id: 't',
+      });
+      graph.updateComponent('t', 'text', { autoResize: from });
+      const selectedIds = new Set(['t']);
+      const { ctx, commits } = makeCtx(graph, selectedIds);
+
+      expect(await doubleClickHandle(graph, ctx, selectedIds, position)).toBe(
+        true,
+      );
+
+      expect(graph.getNode('t')?.components.text?.autoResize).toBe(to);
+      expect(commits).toEqual(['Resize to Hug']);
+    },
+  );
+
+  it('leaves a node without auto layout or text to an ordinary resize', async () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, { id: 'r', x: 0, y: 0, width: 100, height: 50 });
+    const selectedIds = new Set(['r']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'e')).toBe(true);
+    expect(await doubleClickHandle(graph, ctx, selectedIds, 'e', true)).toBe(
+      true,
+    );
+
+    expect(graph.getNode('r')?.components.layoutChild).toBeUndefined();
+    expect(transformOf(graph, 'r').width).toBe(100);
+    expect(commits).toEqual([]);
   });
 });
 

@@ -15,13 +15,14 @@ import {
 } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { EditorState } from 'prosemirror-state';
-import type { EditorView } from 'prosemirror-view';
+import { EditorView } from 'prosemirror-view';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
   attachSceneGraph,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
 import { PropertyInput } from '@/features/editor/ui/properties/inputs';
 import {
@@ -54,8 +55,12 @@ describe('useTextMarkNumberEditBinding', () => {
   it('routes a typography scrub through LocalScene and commits one latest semantic edit', async () => {
     const requestPointerLock = HTMLElement.prototype.requestPointerLock;
     const exitPointerLock = document.exitPointerLock;
-    HTMLElement.prototype.requestPointerLock = vi.fn();
-    document.exitPointerLock = vi.fn();
+    HTMLElement.prototype.requestPointerLock = vi.fn(async function (this: HTMLElement) {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: this });
+    });
+    document.exitPointerLock = vi.fn(() => {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: null });
+    });
     let localScene: LocalScene;
     let nodeId = '';
     let originalFragment: ReturnType<typeof buildTextDocFragment>;
@@ -126,9 +131,9 @@ describe('useTextMarkNumberEditBinding', () => {
     }
   });
 
-  it('returns focus to the active text editor after a direct range value commit', async () => {
-    const focus = vi.fn();
-    await renderWithDoc(<RangeHarness />, {
+  it('consumes Enter while queueing a range value behind external I/O and returns focus to its active text editor', async () => {
+    let view!: EditorView;
+    const { user, doc } = await renderWithDoc(<RangeHarness />, {
       setup(doc) {
         const page = doc.getPages()[0]!;
         const node = createNode('text', {
@@ -160,23 +165,69 @@ describe('useTextMarkNumberEditBinding', () => {
             textSchema.nodes.paragraph!.create(null, textSchema.text('Hello')),
           ]),
         });
-        const view = { state: editorState, focus } as unknown as EditorView;
+        view = new EditorView(
+          document.body.appendChild(document.createElement('div')),
+          { state: editorState },
+        );
         setActiveTextEditingContext({
           nodeId: node.id,
           view,
-          fragment: node.components.text!.doc,
+          fragment: page.sceneGraph.getNode(node.id)!.components.text!.doc,
         });
       },
     });
 
-    const input = screen.getByLabelText('Size');
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: '30' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-
-    await waitFor(() => {
-      expect(focus).toHaveBeenCalledOnce();
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
     });
+    const pending = runWorkspaceAction(doc, 'External I/O', () => hold);
+    const input = screen.getByLabelText('Size');
+    try {
+      await user.click(input);
+      await user.clear(input);
+      await user.type(input, '30');
+      // Observe Enter after React handles it, before a browser default could
+      // insert a newline into the text editor that the queued commit refocuses.
+      const keys: KeyboardEvent[] = [];
+      const observeEnter = (event: KeyboardEvent) => {
+        if (event.key === 'Enter') keys.push(event);
+      };
+      document.addEventListener('keydown', observeEnter);
+      try {
+        await user.keyboard('{Enter}');
+      } finally {
+        document.removeEventListener('keydown', observeEnter);
+      }
+      expect(keys).toHaveLength(1);
+      expect(keys[0]!.defaultPrevented).toBe(true);
+      expect(
+        fontSize(
+          doc
+            .getPages()[0]!
+            .sceneGraph.getNode(doc.getPages()[0]!.sceneGraph.getRootIds()[0]!)!
+            .components.text!.doc,
+        ),
+      ).toBe(16);
+      release();
+      await pending;
+      await waitFor(() =>
+        expect(
+          fontSize(
+            doc
+              .getPages()[0]!
+              .sceneGraph.getNode(
+                doc.getPages()[0]!.sceneGraph.getRootIds()[0]!,
+              )!.components.text!.doc,
+          ),
+        ).toBe(30),
+      );
+      await waitFor(() => expect(view.hasFocus()).toBe(true));
+    } finally {
+      release();
+      await pending;
+      view.destroy();
+    }
   });
 });
 

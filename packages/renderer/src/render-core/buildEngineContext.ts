@@ -56,6 +56,7 @@ export interface BuildEngineContextDeps {
    * so a `ctx.requestRender()` and a wake-source signal are the same operation.
    */
   requestRender: () => void;
+  getTextLayoutMetricsProvider?: SharedEngineContext['getTextLayoutMetricsProvider'];
 }
 
 /**
@@ -80,7 +81,9 @@ export function buildEngineContext(
   } = deps;
 
   const interactionTasks = new InteractionTaskScope();
-  const keyboard = new KeyboardEmitter(() => interactionTasks.canStart());
+  const keyboard = new KeyboardEmitter(
+    () => interactionTasks.canStart() && (state.acceptsCommands?.() ?? true),
+  );
   keyboard.start();
 
   const worldTransformCache = new WorldTransformCache();
@@ -103,6 +106,7 @@ export function buildEngineContext(
     dirtyTracker,
     getPlugin: <T>(name: string) => plugins.get(name) as T | undefined,
     requestRender,
+    getTextLayoutMetricsProvider: deps.getTextLayoutMetricsProvider,
     textEditing,
     worldTransformCache,
     spatialIndex,

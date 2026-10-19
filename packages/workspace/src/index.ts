@@ -21,6 +21,11 @@ export {
 } from '@repo/engine/scene';
 
 export type {
+  DraftWorkspaceLocation,
+  DraftWorkspaceQuery,
+  SharedWorkspaceQuery,
+  FavoriteWorkspaceQuery,
+  TeamSummary,
   CreateProjectInput,
   CreateWorkspaceInput,
   LocalIdentity,
@@ -84,6 +89,11 @@ export {
   WorkspaceSchemaVersionError,
 } from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
+export {
+  parsePageCanvasBackground,
+  type PageCanvasBackground,
+  type PageCanvasBackgroundPattern,
+} from './doc/pageCanvasBackground';
 export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
@@ -184,3 +194,8 @@ export {
 export * from './operations/tokenThemes';
 export * from './operations/tokenSets';
 export * from './operations/tokens';
+
+export {
+  planValueSourcePreviews,
+  type ValueSourcePreviewOptions,
+} from './operations/values/planValueSourcePreviews';

@@ -94,7 +94,9 @@ describe('useWorkspaceName', () => {
       trashedAt: null,
       lastOpenedAt: 2,
     };
-    vi.mocked(fake.catalog.listWorkspaces).mockResolvedValue([summary]);
+    vi.mocked(fake.catalog.getWorkspace).mockImplementation(async (id) =>
+      id === workspaceId ? summary : null,
+    );
     const { result } = renderHook(() => useWorkspaceName(workspaceId), {
       wrapper: wrapperFor(fake.catalog),
     });
@@ -111,6 +113,7 @@ describe('useWorkspaceName', () => {
       }),
     );
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    expect(fake.catalog.getWorkspace).toHaveBeenCalledWith(workspaceId);
   });
 
   it('falls back to Untitled without creating metadata for an unknown id', async () => {
@@ -120,7 +123,9 @@ describe('useWorkspaceName', () => {
     });
 
     await waitFor(() =>
-      expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce(),
+      expect(fake.catalog.getWorkspace).toHaveBeenCalledWith(
+        'unknown-workspace',
+      ),
     );
     expect(result.current.name).toBe('Untitled');
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
@@ -133,6 +138,7 @@ describe('useWorkspaceName', () => {
     });
 
     expect(result.current.name).toBe('Untitled');
+    expect(fake.catalog.getWorkspace).not.toHaveBeenCalled();
     expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
     expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
   });

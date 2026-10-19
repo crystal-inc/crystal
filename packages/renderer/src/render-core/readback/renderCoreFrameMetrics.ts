@@ -1,3 +1,4 @@
+import { type DevWorkTimingBatch } from '@repo/shared';
 // packages/renderer/src/render-core/readback/renderCoreFrameMetrics.ts
 //
 // The frame-metrics VALUE types the `RenderCoreCanvasEngine` shell speaks to its
@@ -12,7 +13,11 @@ import type { InputLatencySample } from '../latency';
 import type { InteractionEventCost } from '../../interactions/interactionCost';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
 
-export { NO_STAGE_TIMINGS, totalStageMs, type StageTiming } from '../../core/frameTiming';
+export {
+  NO_STAGE_TIMINGS,
+  totalStageMs,
+  type StageTiming,
+} from '../../core/frameTiming';
 
 /**
  * The TS-ENGINE per-stage timing (ms) the shell measures around its own per-frame
@@ -109,10 +114,12 @@ export interface FrameMetricsCapabilities {
  * and samples come one per paint. A host that declares nothing is read as this —
  * the shape the profiler was originally written against.
  */
-export const IN_PROCESS_FRAME_METRICS: FrameMetricsCapabilities = Object.freeze({
-  rendererCostMeasured: true,
-  frameIntervalMeaning: 'paint-interval',
-});
+export const IN_PROCESS_FRAME_METRICS: FrameMetricsCapabilities = Object.freeze(
+  {
+    rendererCostMeasured: true,
+    frameIntervalMeaning: 'paint-interval',
+  },
+);
 
 /**
  * The TS-ENGINE per-frame COUNTERS — what the shell's stages DID, as opposed to
@@ -369,6 +376,8 @@ export interface FrameMetricsSample {
    * effective scene graph more than once.
    */
   interactions: readonly InteractionEventCost[];
+  /** DEV JS work completed since the previous sample; inclusive nested spans. */
+  workTiming?: DevWorkTimingBatch;
   /**
    * WHY this tick ran — the per-source wake counts accumulated since the
    * previous sample. On an idle document this is the whole question: either

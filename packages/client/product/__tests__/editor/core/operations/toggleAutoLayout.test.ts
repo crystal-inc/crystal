@@ -141,7 +141,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     ).toBe(true);
   });
 
-  it('multi-selection of horizontally-arranged rects → horizontal layout, gap inferred, children sorted by x', async () => {
+  it('multi-selection of horizontally-arranged rects → Auto spacing with paint order preserved', async () => {
     const scene = useSceneStore.getState();
     const r1 = createNode('rect', {
       transform: { x: 240, y: 0, width: 100, height: 100, rotation: 0 },
@@ -167,11 +167,11 @@ describe('toggleAutoLayoutFromSelection', () => {
     const layout = wrapper.components.children!.flexLayout!;
 
     expect(layout.direction).toBe('horizontal');
-    expect(layout.distribution.gap).toBe(20);
+    expect(layout.distribution).toEqual({ mode: 'between', gap: 0 });
     expect(layout.alignment.vertical).toBe('start');
     expect([
       ...useSceneStore.getState().graph!.getChildIds(wrapper.id),
-    ]).toEqual([r2.id, r3.id, r1.id]);
+    ]).toEqual([r1.id, r2.id, r3.id]);
   });
 
   it('multi-selection of vertically-arranged rects → vertical layout', async () => {
@@ -193,7 +193,7 @@ describe('toggleAutoLayoutFromSelection', () => {
       .graph!.getNode(useSceneStore.getState().graph!.getRootIds()[0]!)!;
     const layout = wrapper.components.children!.flexLayout!;
     expect(layout.direction).toBe('vertical');
-    expect(layout.distribution.gap).toBe(20);
+    expect(layout.distribution).toEqual({ mode: 'between', gap: 0 });
   });
 
   it('multi-selection of mixed types (rect + text + ellipse) → wraps all', async () => {
@@ -256,7 +256,7 @@ describe('toggleAutoLayoutFromSelection', () => {
     expect(wrapperChildren).toContain(sibling.id);
   });
 
-  it('uses current basic start alignment when wrapping centered items', async () => {
+  it('preserves cross-axis centering when wrapping centered items', async () => {
     const scene = useSceneStore.getState();
     const a = createNode('rect', {
       transform: { x: 0, y: 25, width: 50, height: 50, rotation: 0 },
@@ -274,10 +274,10 @@ describe('toggleAutoLayoutFromSelection', () => {
       .getState()
       .graph!.getNode(useSceneStore.getState().graph!.getRootIds()[0]!)!;
     expect(wrapper.components.children!.flexLayout!.alignment.vertical).toBe(
-      'start',
+      'center',
     );
     expect(wrapper.components.children!.flexLayout).toMatchObject({
-      alignment: { horizontal: 'start', vertical: 'start' },
+      alignment: { horizontal: 'start', vertical: 'center' },
     });
   });
 });
@@ -309,7 +309,7 @@ describe('applyAutoLayout (pure ADD)', () => {
     expect(after.components.children!.flexLayout).toBeTruthy();
   });
 
-  it('rejects instance layout apply/removal before the first write', async () => {
+  it('wraps instance roots but rejects changing their source-owned layout', async () => {
     const scene = useSceneStore.getState();
     const instance = createNode('frame', {
       instance: { componentSetId: 'set', variantId: 'variant' },
@@ -325,21 +325,22 @@ describe('applyAutoLayout (pure ADD)', () => {
     scene.addNode(instance);
     const before = useSceneStore.getState().graph!.getNode(instance.id);
 
-    await expect(
-      applyAutoLayout({ nodeIds: [instance.id] }),
-    ).resolves.toMatchObject({
-      ok: false,
-      error: { code: 'restricted-by-instance' },
-    });
+    const added = await applyAutoLayout({ nodeIds: [instance.id] });
+    expect(added.ok).toBe(true);
+    const after = useSceneStore.getState().graph!.getNode(instance.id)!;
+    expect(after.parentId).toBe(added.data!.frameIds[0]);
+    expect(after.components.children).toEqual(before!.components.children);
+    expect(after.components.instance).toEqual(before!.components.instance);
+    expect(after.components.instanceOverrides).toEqual(
+      before!.components.instanceOverrides,
+    );
     await expect(
       removeAutoLayout({ nodeIds: [instance.id] }),
     ).resolves.toMatchObject({
       ok: false,
       error: { code: 'restricted-by-instance' },
     });
-    expect(useSceneStore.getState().graph!.getNode(instance.id)).toEqual(
-      before,
-    );
+    expect(useSceneStore.getState().graph!.getNode(instance.id)).toEqual(after);
   });
 
   it.each([
@@ -511,7 +512,7 @@ describe('applyAutoLayout (pure ADD)', () => {
     expect(childIds).toHaveLength(2);
   });
 
-  it('an explicit wrapped direction drives inference and child order', async () => {
+  it('an explicit wrapped direction reflows every child and preserves paint order', async () => {
     const scene = useSceneStore.getState();
     const lowerLeft = createNode('rect', {
       transform: { x: 0, y: 100, width: 20, height: 20, rotation: 0 },
@@ -532,12 +533,17 @@ describe('applyAutoLayout (pure ADD)', () => {
       .graph!.getNode(result.data!.frameIds[0]!)!;
     expect(wrapper.components.children?.flexLayout).toMatchObject({
       direction: 'vertical',
-      distribution: { mode: 'packed', gap: 80 },
+      distribution: { mode: 'between', gap: 0 },
     });
     expect(useSceneStore.getState().graph!.getChildIds(wrapper.id)).toEqual([
-      upperRight.id,
       lowerLeft.id,
+      upperRight.id,
     ]);
+    // Creation reflows the pair without silently excluding either child.
+    expect(
+      useSceneStore.getState().graph!.getNode(upperRight.id)!.components
+        .layoutChild?.participation ?? 'flow',
+    ).toBe('flow');
   });
 });
 

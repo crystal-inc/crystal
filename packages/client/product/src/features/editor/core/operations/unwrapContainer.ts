@@ -1,8 +1,14 @@
-import type { UnwrapContainerInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  UnwrapContainerInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { unwrapContainer as engineUnwrapContainer } from '@repo/engine/operations';
 import { getParentingConfig } from '@repo/engine/nodes';
 
@@ -10,7 +16,9 @@ import { getParentingConfig } from '@repo/engine/nodes';
  * Internal logic for unwrapContainer — pure work, no atomic boundary.
  * Use `unwrapContainer` (without underscore) from external callers.
  */
-async function _unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>> {
+async function _unwrapContainer(
+  input: UnwrapContainerInput,
+): Promise<OperationResult<{ childIds: NodeId[] }>> {
   try {
     const graph = requireGraph();
     const promoted: NodeId[] = [];
@@ -22,7 +30,13 @@ async function _unwrapContainer(input: UnwrapContainerInput): Promise<OperationR
     }
     return { ok: true, data: { childIds: promoted } };
   } catch (e) {
-    return { ok: false, error: { code: 'unwrap-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'unwrap-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
@@ -37,10 +51,21 @@ async function _unwrapContainer(input: UnwrapContainerInput): Promise<OperationR
  * containers. Commits through one `runWorkspaceAction('Ungroup')` so every
  * unwrapped container lands as a single undo step.
  */
-export async function unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>> {
+export async function unwrapContainer(
+  input: UnwrapContainerInput,
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult<{ childIds: NodeId[] }>> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Ungroup', () => _unwrapContainer(input));
+  return executeOperationAction(
+    doc,
+    'Ungroup',
+    () => _unwrapContainer(input),
+    context,
+  );
 }

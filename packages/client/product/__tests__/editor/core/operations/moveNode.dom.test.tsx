@@ -132,7 +132,12 @@ describe('moveNode (canonical)', () => {
     await applyAutoLayout({ nodeIds: [source.data!.nodeId] });
     await applyAutoLayout({
       nodeIds: [target.data!.nodeId],
-      config: { direction: 'vertical' },
+      // This test exercises a Hug target, independently of inferred defaults.
+      config: {
+        direction: 'vertical',
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      },
     });
     page.sceneGraph.updateComponent(child.data!.nodeId, 'layoutChild', {
       sizing: { horizontal: 'fixed', vertical: 'hug' },
@@ -350,7 +355,14 @@ describe('moveNode (canonical)', () => {
         },
       } as never,
     });
-    await applyAutoLayout({ nodeIds: [outer.data!.nodeId] });
+    await applyAutoLayout({
+      nodeIds: [outer.data!.nodeId],
+      // Keep the surviving child's size as the authored Hug result after pruning.
+      config: {
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    });
 
     const result = await moveNode({
       nodeId: moved.data!.nodeId,

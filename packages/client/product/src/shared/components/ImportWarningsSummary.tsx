@@ -6,7 +6,7 @@ import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
  * Both importers surface fidelity losses through this box: web-import (URL →
  * design) passes its `string[]` warnings straight through; the `.fig` importer
  * maps its richer `ImportWarning[]` to the `reason` line. The consuming surface
- * owns the surrounding layout + the "Open workspace" gate button — this renders
+ * owns the surrounding layout + the "Open file" gate button — this renders
  * only the shared warning notice so all call sites stay consistent.
  */
 interface ImportWarningsSummaryProps {

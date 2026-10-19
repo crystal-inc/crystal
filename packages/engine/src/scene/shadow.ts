@@ -9,6 +9,7 @@
  */
 
 import * as Y from 'yjs';
+import type { NodePlacement } from './nodePlacement';
 import type {
   AppearanceComponent,
   ArrowheadComponent,
@@ -30,6 +31,7 @@ import type {
   ValueSource,
   ValueSourcesComponent,
   TokenThemeOverridesComponent,
+  TransformComponent,
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { FlexItemLayout, FlexLayout } from '../layout/types';
@@ -102,6 +104,7 @@ import {
   TEXT_MAX_LINES,
   TEXT_TRUNCATION,
   TEXT_VERTICAL_ALIGN,
+  componentPrefixOf,
 } from './keys';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
@@ -110,6 +113,73 @@ import { decodeCanonicalTransformBasis } from './transformBasisSchema';
 import { decodeStrokeWeight } from './strokeWeightSchema';
 import { SceneSchemaError } from './errors';
 import { decodeCornerRadius } from './cornerRadiusSchema';
+
+// These slots decode nested Y types into POJOs. The text document itself is
+// retained by reference, so editing its children requires no shadow rebuild.
+const NESTED_COMPONENT_KEYS = [
+  FILLS,
+  STROKES,
+  EFFECTS,
+  VALUE_SOURCES,
+  TOKEN_THEME_OVERRIDES,
+  COMPONENT_PROPERTIES,
+] as const;
+
+function changedWithin(
+  type: Y.AbstractType<unknown>,
+  transaction: Y.Transaction,
+): boolean {
+  const changes: ReadonlyMap<
+    object,
+    ReadonlySet<string | null>
+  > = transaction.changed;
+  if (changes.has(type)) return true;
+  // A row edit is recorded on the row, not its array or owning node. Walk only
+  // nested Y types; JSON values need no traversal because Yjs replaces them.
+  if (type instanceof Y.Map || type instanceof Y.Array) {
+    for (const value of type instanceof Y.Map ? type.values() : type) {
+      if (value instanceof Y.AbstractType && changedWithin(value, transaction))
+        return true;
+    }
+  }
+  return false;
+}
+
+/** Read preceding writes without decoding untouched component slots again.
+ * `prev` must describe this same Y.Map at the beginning of the transaction;
+ * callers omit it for a new/replaced node. No derived data survives this call.
+ */
+export function rebuildTransactionShadow(
+  yNode: Y.Map<unknown>,
+  prev: BaseNode | undefined,
+  transaction: Y.Transaction,
+): BaseNode | null {
+  if (!prev) return rebuildShadow(yNode);
+  const changes: ReadonlyMap<
+    object,
+    ReadonlySet<string | null>
+  > = transaction.changed;
+  const keys = changes.get(yNode);
+  if (keys?.has(SYS_ID) || keys?.has(SYS_TYPE)) return rebuildShadow(yNode);
+  const touched = new Set<keyof NodeComponents>();
+  if (keys) {
+    for (const key of keys) {
+      if (typeof key !== 'string') continue;
+      const component = componentPrefixOf(key);
+      if (component) touched.add(component);
+    }
+  }
+  for (const key of NESTED_COMPONENT_KEYS) {
+    const component = componentPrefixOf(key)!;
+    if (touched.has(component)) continue;
+    const value = yNode.get(key);
+    if (value instanceof Y.AbstractType && changedWithin(value, transaction))
+      touched.add(component);
+  }
+  return !keys?.size && touched.size === 0
+    ? prev
+    : rebuildShadow(yNode, prev, touched);
+}
 
 /**
  * Build a fresh `BaseNode` POJO from a Y.Map, reusing unchanged component
@@ -161,6 +231,66 @@ export function rebuildShadow(
   return node;
 }
 
+/** Rebuild a shadow whose exact canonical changes are only transform:x/y.
+ * The scene observer must exclude full/structural changes and retain the same
+ * node identity before using this path. Unchanged fields have already been
+ * decoded and validated by this owner; no derived cache or approximation is
+ * introduced. Every component except transform retains its previous identity.
+ */
+export function rebuildPositionShadow(
+  yNode: Y.Map<unknown>,
+  previous: BaseNode,
+): BaseNode {
+  return {
+    ...previous,
+    components: {
+      ...previous.components,
+      transform: {
+        ...previous.components.transform,
+        x: yNode.get(TRANSFORM_X) as number,
+        y: yNode.get(TRANSFORM_Y) as number,
+      },
+    },
+  };
+}
+
+/** Decode the same canonical geometry for full nodes and placement reads. */
+function readTransformComponent(yNode: Y.Map<unknown>): TransformComponent {
+  const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined);
+  // Like `flipHorizontal`, the default is omitted from the POJO so an
+  // unsheared node reads back exactly as it was authored. Decoded rather
+  // than cast: this is where bytes written by a REMOTE peer or by an
+  // earlier session first become a TransformComponent the geometry layer
+  // will trust, and the local write guard cannot speak for those.
+  const basis = decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS));
+  const transform: TransformComponent = {
+    x: yNode.get(TRANSFORM_X) as number,
+    y: yNode.get(TRANSFORM_Y) as number,
+    width: yNode.get(TRANSFORM_WIDTH) as number,
+    height: yNode.get(TRANSFORM_HEIGHT) as number,
+    rotation: basis.rotation,
+    ...(basis.skew === 0 ? {} : { skew: basis.skew }),
+    ...(flipH ? { flipHorizontal: true } : {}),
+  };
+  return transform;
+}
+
+/** Authoritative transaction placement; intentionally does not inspect paint
+ * collections or text documents which cannot influence this projection. */
+export function rebuildNodePlacement(
+  yNode: Y.Map<unknown>,
+): NodePlacement | undefined {
+  if (
+    typeof yNode.get(SYS_ID) !== 'string' ||
+    typeof yNode.get(SYS_TYPE) !== 'string'
+  )
+    return undefined;
+  return {
+    parentId: (yNode.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
+    transform: readTransformComponent(yNode),
+  };
+}
+
 /** Read one component's POJO from its Y.Map keys into the passed slot. */
 function assignComponent(
   components: { [K in keyof NodeComponents]?: NodeComponents[K] },
@@ -168,27 +298,9 @@ function assignComponent(
   prefix: keyof NodeComponents,
 ): void {
   switch (prefix) {
-    case 'transform': {
-      const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as
-        | boolean
-        | undefined);
-      // Like `flipHorizontal`, the default is omitted from the POJO so an
-      // unsheared node reads back exactly as it was authored. Decoded rather
-      // than cast: this is where bytes written by a REMOTE peer or by an
-      // earlier session first become a TransformComponent the geometry layer
-      // will trust, and the local write guard cannot speak for those.
-      const basis = decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS));
-      components.transform = {
-        x: yNode.get(TRANSFORM_X) as number,
-        y: yNode.get(TRANSFORM_Y) as number,
-        width: yNode.get(TRANSFORM_WIDTH) as number,
-        height: yNode.get(TRANSFORM_HEIGHT) as number,
-        rotation: basis.rotation,
-        ...(basis.skew === 0 ? {} : { skew: basis.skew }),
-        ...(flipH ? { flipHorizontal: true } : {}),
-      };
+    case 'transform':
+      components.transform = readTransformComponent(yNode);
       return;
-    }
     case 'appearance':
       components.appearance = {
         opacity: yNode.get(APPEARANCE_OPACITY) as number,

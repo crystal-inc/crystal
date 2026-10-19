@@ -2,20 +2,24 @@ import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
 // Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import { viteExtensions } from '../../packages/tooling/platform-resolution/src/index';
-import { nativePlatformTarget } from './vite.config';
+import { harfbuzzjsDist, nativePlatformTarget } from './vite.config';
 
 const resolution = {
   alias: {
     '@': resolve(__dirname, '../../packages/client/product/src'),
+    // The app's own alias for harfbuzz-subset's wasm (`fontNormalizerHost.ts`).
+    '@harfbuzzjs-dist': harfbuzzjsDist,
   },
   extensions: viteExtensions(nativePlatformTarget),
 };
 
 export default defineConfig({
+  envDir: false,
   resolve: resolution,
   test: {
     projects: [
       {
+        envDir: false,
         define: {
           __NATIVE_PLATFORM_PROBE__: JSON.stringify('tauri'),
         },
@@ -27,6 +31,7 @@ export default defineConfig({
         },
       },
       {
+        envDir: false,
         resolve: resolution,
         test: {
           name: 'dom',

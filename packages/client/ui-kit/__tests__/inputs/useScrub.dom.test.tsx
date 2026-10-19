@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Input } from '../../src/inputs/Input';
 import { useScrub } from '../../src/inputs/Input/hooks/useScrub';
 
@@ -17,12 +24,33 @@ function Harness({ onCancel }: { onCancel: () => void }) {
 function InputHarness({
   value = 10,
   onChange,
+  min,
+  max,
+  step = 1,
+  precision,
+  onScrubCancel,
+  onScrubEnd,
 }: {
   value?: number;
   onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  precision?: number;
+  onScrubCancel?: () => void;
+  onScrubEnd?: () => void;
 }) {
   return (
-    <Input.Provider value={value} onChange={onChange} step={1}>
+    <Input.Provider
+      value={value}
+      onChange={onChange}
+      step={step}
+      precision={precision}
+      min={min}
+      max={max}
+      onScrubCancel={onScrubCancel}
+      onScrubEnd={onScrubEnd}
+    >
       <Input.Root>
         <Input.DragLabel>Width</Input.DragLabel>
         <Input.Value aria-label='Width value' />
@@ -33,8 +61,27 @@ function InputHarness({
 
 describe('useScrub ownership', () => {
   beforeEach(() => {
-    HTMLElement.prototype.requestPointerLock = vi.fn();
-    Document.prototype.exitPointerLock = vi.fn();
+    Object.defineProperty(document, 'pointerLockElement', {
+      configurable: true,
+      writable: true,
+      value: null,
+    });
+    HTMLElement.prototype.requestPointerLock = vi.fn(async function (
+      this: HTMLElement,
+    ) {
+      Object.defineProperty(document, 'pointerLockElement', {
+        configurable: true,
+        writable: true,
+        value: this,
+      });
+    });
+    Document.prototype.exitPointerLock = vi.fn(() => {
+      Object.defineProperty(document, 'pointerLockElement', {
+        configurable: true,
+        writable: true,
+        value: null,
+      });
+    });
   });
   afterEach(cleanup);
 
@@ -84,5 +131,314 @@ describe('useScrub ownership', () => {
     expect(
       (screen.getByLabelText('Width value') as HTMLInputElement).value,
     ).toBe('10');
+  });
+
+  it('follows cursor distance before pointer lock is granted', async () => {
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    render(<InputHarness onChange={() => {}} />);
+    const user = userEvent.setup();
+    await user.pointer({
+      target: screen.getByText('Width'),
+      keys: '[MouseLeft>]',
+      coords: { clientX: 100, clientY: 100 },
+    });
+
+    // Outside pointer lock the cursor travels in CSS pixels. movementX can
+    // instead use device pixels (here: a 2x display).
+    fireEvent(
+      window,
+      Object.assign(
+        new MouseEvent('pointermove', {
+          clientX: 103,
+          clientY: 100,
+          movementX: 6,
+          buttons: 1,
+        }),
+        { pointerId: 1 },
+      ),
+    );
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
+    fireEvent(
+      window,
+      Object.assign(
+        new MouseEvent('pointermove', {
+          clientX: 101,
+          clientY: 100,
+          movementX: -4,
+          buttons: 1,
+        }),
+        { pointerId: 1 },
+      ),
+    );
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('11');
+    await user.pointer('[/MouseLeft]');
+  });
+
+  it('follows a held primary pointer drag and ends on its release', async () => {
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    const writes: number[] = [];
+    const end = vi.fn();
+    render(
+      <InputHarness onChange={(next) => writes.push(next)} onScrubEnd={end} />,
+    );
+    const user = userEvent.setup();
+    const label = screen.getByText('Width');
+    label.setPointerCapture = vi.fn();
+    label.hasPointerCapture = vi.fn(() => true);
+    label.releasePointerCapture = vi.fn();
+    await user.pointer({
+      target: label,
+      keys: '[MouseLeft>]',
+      coords: { clientX: 100 },
+    });
+    expect(label.setPointerCapture).toHaveBeenCalledWith(1);
+    await user.pointer({ target: document.body, coords: { clientX: 103 } });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
+    await user.pointer({ target: document.body, coords: { clientX: 101 } });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('11');
+    await user.pointer('[/MouseLeft]');
+    expect(end).toHaveBeenCalledOnce();
+    expect(label.releasePointerCapture).toHaveBeenCalledWith(1);
+    await user.pointer({ target: label, coords: { clientX: 120 } });
+    expect(writes).toEqual([13, 11]);
+  });
+
+  it('ends a release delivered before React renders the active gesture', () => {
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    const end = vi.fn();
+    const change = vi.fn();
+    render(<InputHarness onChange={change} onScrubEnd={end} />);
+    act(() => {
+      fireEvent.pointerDown(screen.getByText('Width'));
+      fireEvent.pointerUp(window);
+    });
+    expect(end).toHaveBeenCalledOnce();
+    fireEvent.mouseMove(window, { clientX: 120 });
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'ends when left is released while another mouse button remains held (pointer lock: %s)',
+    async (locked) => {
+      if (!locked) HTMLElement.prototype.requestPointerLock = vi.fn();
+      const writes: number[] = [];
+      const end = vi.fn();
+      render(
+        <InputHarness
+          onChange={(next) => writes.push(next)}
+          onScrubEnd={end}
+        />,
+      );
+      const user = userEvent.setup();
+      const label = screen.getByText('Width');
+      await user.pointer({
+        target: label,
+        keys: '[MouseLeft>]',
+        coords: { clientX: 100 },
+      });
+      if (locked) {
+        fireEvent.mouseMove(window, { movementX: 3, buttons: 1 });
+      } else {
+        await user.pointer({ target: label, coords: { clientX: 103 } });
+      }
+      await user.pointer('[MouseRight>]');
+      await user.pointer('[/MouseLeft]');
+      await user.pointer({ target: label, coords: { clientX: 120 } });
+      expect(end).toHaveBeenCalledOnce();
+      await user.pointer('[/MouseRight]');
+      expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
+      expect(writes).toEqual([13]);
+      expect(end).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('cancels the owning pointer and ignores another pointer release', async () => {
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    const cancel = vi.fn();
+    const end = vi.fn();
+    render(
+      <InputHarness
+        onChange={() => {}}
+        onScrubEnd={end}
+        onScrubCancel={cancel}
+      />,
+    );
+    const user = userEvent.setup();
+    const label = screen.getByText('Width');
+    await user.pointer({
+      target: label,
+      keys: '[MouseLeft>]',
+      coords: { clientX: 100 },
+    });
+    fireEvent(
+      window,
+      Object.assign(new MouseEvent('pointerup'), { pointerId: 2 }),
+    );
+    await user.pointer({ target: label, coords: { clientX: 103 } });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
+    fireEvent(
+      window,
+      Object.assign(new MouseEvent('pointercancel'), { pointerId: 1 }),
+    );
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('10');
+    expect(cancel).toHaveBeenCalledOnce();
+    await user.pointer('[/MouseLeft]');
+    expect(end).not.toHaveBeenCalled();
+  });
+
+  it('does not turn a click into scrubbing on subsequent hover', async () => {
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    const writes: number[] = [];
+    render(<InputHarness onChange={(next) => writes.push(next)} />);
+    const user = userEvent.setup();
+    const label = screen.getByText('Width');
+    await user.pointer({
+      target: label,
+      keys: '[MouseLeft>]',
+      coords: { clientX: 100 },
+    });
+    await user.pointer('[/MouseLeft]');
+    await user.pointer({ target: label, coords: { clientX: 120 } });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('10');
+    expect(writes).toEqual([]);
+  });
+
+  it('keeps scrubbing by cursor position when pointer lock is rejected', async () => {
+    HTMLElement.prototype.requestPointerLock = vi.fn(() =>
+      Promise.reject(new Error('Pointer lock unavailable')),
+    );
+    render(<InputHarness onChange={() => {}} />);
+    const user = userEvent.setup();
+    await user.pointer({
+      target: screen.getByText('Width'),
+      keys: '[MouseLeft>]',
+      coords: { clientX: 100 },
+    });
+    await user.pointer({ target: document.body, coords: { clientX: 105 } });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('15');
+    await user.pointer('[/MouseLeft]');
+  });
+
+  it('switches to relative motion when the cursor becomes locked', async () => {
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    render(<InputHarness onChange={() => {}} />);
+    const label = screen.getByText('Width');
+    const user = userEvent.setup();
+    await user.pointer({
+      target: label,
+      keys: '[MouseLeft>]',
+      coords: { clientX: 100 },
+    });
+    await user.pointer({ target: label, coords: { clientX: 103 } });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
+    Object.defineProperty(document, 'pointerLockElement', {
+      configurable: true,
+      writable: true,
+      value: label,
+    });
+    await user.pointer({ target: label, coords: { clientX: 105 } });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
+    fireEvent.mouseMove(window, { clientX: 103, movementX: 2 });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('15');
+    await user.pointer('[/MouseLeft]');
+  });
+
+  it('cancels when the browser releases pointer lock without delivering Escape', () => {
+    const cancel = vi.fn();
+    render(<InputHarness onChange={() => {}} onScrubCancel={cancel} />);
+    fireEvent.pointerDown(screen.getByText('Width'));
+    document.dispatchEvent(new Event('pointerlockchange'));
+    fireEvent.mouseMove(window, { movementX: 3 });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('13');
+
+    Object.defineProperty(document, 'pointerLockElement', {
+      configurable: true,
+      value: null,
+    });
+    fireEvent(document, new Event('pointerlockchange'));
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('10');
+    expect(cancel).toHaveBeenCalledOnce();
+    fireEvent.mouseUp(window);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('releases a legacy pointer lock granted after the gesture ended', () => {
+    // Older WebViews return void and report the asynchronous grant via an event.
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    render(<InputHarness onChange={() => {}} />);
+    const label = screen.getByText('Width');
+    fireEvent.pointerDown(label);
+    fireEvent.pointerUp(window);
+    Object.defineProperty(document, 'pointerLockElement', {
+      configurable: true,
+      value: label,
+    });
+    fireEvent(document, new Event('pointerlockchange'));
+    expect(document.pointerLockElement).toBeNull();
+  });
+
+  it('accumulates small motions without rounding each movement away', () => {
+    render(<InputHarness value={10} step={0.1} onChange={() => {}} />);
+    fireEvent.pointerDown(screen.getByText('Width'));
+    for (let i = 0; i < 6; i++) fireEvent.mouseMove(window, { movementX: 1 });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('11');
+    fireEvent.mouseMove(window, { movementX: -6 });
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('10');
+    fireEvent.mouseUp(window);
+  });
+
+  it.each([
+    {
+      value: 98,
+      min: 0,
+      max: 100,
+      outward: 30,
+      inward: -1,
+      boundary: '100',
+      reversed: '99',
+    },
+    {
+      value: 2,
+      min: 0,
+      max: 100,
+      outward: -30,
+      inward: 1,
+      boundary: '0',
+      reversed: '1',
+    },
+  ])(
+    'responds immediately on reversing at a limit ($boundary)',
+    ({ value, min, max, outward, inward, boundary, reversed }) => {
+      render(
+        <InputHarness value={value} min={min} max={max} onChange={() => {}} />,
+      );
+      fireEvent.pointerDown(screen.getByText('Width'));
+      fireEvent.mouseMove(window, { movementX: outward });
+      expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe(
+        boundary,
+      );
+      fireEvent.mouseMove(window, { movementX: inward });
+      expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe(
+        reversed,
+      );
+      fireEvent.mouseUp(window);
+    },
+  );
+
+  it('shows the live scrub when the number was already focused for typing', async () => {
+    const writes: number[] = [];
+    const view = render(
+      <InputHarness onChange={(next) => writes.push(next)} />,
+    );
+    const user = userEvent.setup();
+    const input = screen.getByRole<HTMLInputElement>('textbox');
+    await user.click(input);
+    fireEvent.pointerDown(screen.getByText('Width'));
+    fireEvent.mouseMove(window, { movementX: 3 });
+    expect(input.value).toBe('13');
+    fireEvent.mouseUp(window);
+    expect(input.value).toBe('13');
+    view.unmount();
+    expect(writes).toEqual([13]);
   });
 });

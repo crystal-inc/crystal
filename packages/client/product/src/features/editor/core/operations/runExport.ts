@@ -1,3 +1,5 @@
+import { effectiveSceneGraph } from '@repo/renderer';
+import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
 import {
@@ -13,7 +15,9 @@ import { createTextGeometryProvider } from '@/features/editor/core/operations/te
 import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
+import { effectiveExportReader } from './effectiveExportReader';
 import { saveFile } from '@/platform/saveFile';
+import { exportFilename } from './exportFilename';
 
 export interface RunExportInput {
   nodeId: string;
@@ -68,41 +72,6 @@ function mapExportError(
   }
 }
 
-/** `${name}${suffix}${@Nx if scale>1}.${format}`, name sanitized for a filename
- *  (matches common design-tool naming). The `@Nx` tag is RASTER-only — svg and pdf
- *  are resolution-independent, so a scale never enters their filename. */
-function exportFilename(name: string, setting: ExportSetting): string {
-  const isRaster = setting.format === 'png' || setting.format === 'jpg';
-  const scaleTag = isRaster && setting.scale > 1 ? `@${setting.scale}x` : '';
-  const extension = `.${setting.format}`;
-  let stem = Array.from(
-    `${name || 'export'}${setting.suffix}${scaleTag}`,
-    (char) => {
-      const code = char.codePointAt(0)!;
-      return code <= 0x1f ||
-        (code >= 0x7f && code <= 0x9f) ||
-        /[\\/:*?"<>|]/.test(char)
-        ? '-'
-        : char;
-    },
-  )
-    .join('')
-    .replace(/\.{2,}/g, '-')
-    .replace(/[. ]+$/g, '')
-    .trim();
-  if (!stem || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem))
-    stem = 'export';
-  const maxStemBytes = 128 - new TextEncoder().encode(extension).length;
-  let boundedStem = '';
-  for (const char of stem) {
-    if (new TextEncoder().encode(boundedStem + char).length > maxStemBytes)
-      break;
-    boundedStem += char;
-  }
-  stem = boundedStem.replace(/[. ]+$/g, '') || 'export';
-  return `${stem}${extension}`;
-}
-
 /**
  * EXPORT one node in one format, then save the file via the host-aware `saveFile`
  * (a browser download on web, the native save dialog + fs write under Tauri —
@@ -127,9 +96,10 @@ function exportFilename(name: string, setting: ExportSetting): string {
  */
 export async function runExport(
   input: RunExportInput,
+  canvas?: CanvasSession,
 ): Promise<OperationResult<ExportPayload>> {
   try {
-    return await runExportUnsafe(input);
+    return await runExportUnsafe(input, canvas);
   } catch (error) {
     console.error('runExport: export failed', error);
     notify('Export failed', { severity: 'error' });
@@ -145,9 +115,14 @@ export async function runExport(
 
 async function runExportUnsafe(
   input: RunExportInput,
+  canvas?: CanvasSession,
 ): Promise<OperationResult<ExportPayload>> {
   const { nodeId, setting } = input;
-  const graph = requireGraph();
+  const doc = canvas?.document ?? getCurrentDoc();
+  const canonicalGraph = canvas?.binding.getGraph() ?? requireGraph();
+  const graph = canvas?.getLocalScene()
+    ? effectiveSceneGraph(canonicalGraph, canvas.getLocalScene()!)
+    : effectiveExportReader(doc, canonicalGraph);
   const node = graph.getNode(nodeId);
   if (!node) {
     return {
@@ -159,9 +134,12 @@ async function runExportUnsafe(
 
   if (setting.format === 'svg') {
     const result = serializeNodeToSvg(graph, nodeId, {
-      text: createTextGeometryProvider(graph),
+      text: createTextGeometryProvider(
+        graph,
+        canvas ? canvas.getTextLayoutSource() : undefined,
+      ),
       contentsOnly: setting.contentsOnly ?? true,
-      scene: svgExportSceneContext(getCurrentDoc(), graph),
+      scene: svgExportSceneContext(doc, canonicalGraph),
     });
     if (!result.ok) {
       const mapped = mapExportError('svg', result.error);
@@ -190,7 +168,9 @@ async function runExportUnsafe(
   // png / jpg (raster) AND pdf (vector) all lower through the SAME render-core
   // export channel — one typed, never-silent path. SVG is the only format that
   // stays pure-engine (handled above).
-  const channel = readEditorExportChannel();
+  const channel = canvas
+    ? canvas.getExportChannel()
+    : readEditorExportChannel();
   if (!channel) {
     // No active channel — the engine is not up yet. Every render-core export
     // (raster + PDF/krilla) genuinely needs the

@@ -118,17 +118,20 @@ describe('CP-E — instance-swap component property', () => {
       />,
     );
     await user.click(
-      await screen.findByRole('button', { name: '+ Instance-swap property' }),
-    );
-    await user.type(
-      await screen.findByRole('textbox', { name: 'Swap property name' }),
-      'Icon',
+      await screen.findByRole('button', { name: 'Add to component' }),
     );
     await user.click(
-      await screen.findByRole('combobox', { name: 'Default target component' }),
+      await screen.findByRole('menuitem', { name: 'Instance swap property' }),
     );
-    await user.click(await screen.findByRole('option', { name: 'Alpha' }));
-    await user.click(screen.getByRole('button', { name: 'Create' }));
+    const nameField = await screen.findByRole('textbox', {
+      name: 'Property 1 name',
+    });
+    await user.clear(nameField);
+    await user.type(nameField, 'Icon{Enter}');
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Icon default' }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'Alpha 1' }));
 
     await waitFor(() => {
       expect(
@@ -174,7 +177,7 @@ describe('CP-E — instance-swap component property', () => {
       />,
     );
     await user.click(await screen.findByRole('combobox', { name: 'Icon' }));
-    await user.click(await screen.findByRole('option', { name: 'Beta' }));
+    await user.click(await screen.findByRole('option', { name: 'Beta 1' }));
 
     await waitFor(() => {
       expect(

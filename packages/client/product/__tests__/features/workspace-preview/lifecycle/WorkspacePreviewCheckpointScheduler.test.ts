@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspacePreviewCheckpointScheduler } from '@/features/workspace-preview/lifecycle/WorkspacePreviewCheckpointScheduler';
 import type {
   WorkspacePreviewCheckpoint,
+  WorkspacePreviewGenerationResult,
   WorkspacePreviewGenerator,
 } from '@/features/workspace-preview/generation/types';
 
@@ -249,5 +250,297 @@ describe('WorkspacePreviewCheckpointScheduler', () => {
 
     expect(f.generator.generateSnapshot).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+});
+
+// These contracts use only the supported scheduler/capture/generator methods.
+// Ownership must be acquired before a synchronous callback can throw or reenter.
+function ownershipFixture() {
+  vi.useFakeTimers();
+  const f = fixture();
+  return {
+    ...f,
+    capture: f.captureCheckpoint,
+    generate: vi.mocked(f.generator.generateSnapshot),
+  };
+}
+async function settleCapture(): Promise<void> {
+  for (let n = 0; n < 8; n++) await Promise.resolve();
+}
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('capture ownership before calling the synchronous checkpoint owner', () => {
+  it('recovers on a future observation after the checkpoint throws before any await', async () => {
+    const f = ownershipFixture();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.capture.mockImplementationOnce(() => {
+      throw new Error('checkpoint-failed');
+    });
+    f.edit('r1');
+    f.advance(20_000);
+    await settleCapture();
+    expect(f.capture).toHaveBeenCalledOnce();
+    expect(f.generate).not.toHaveBeenCalled();
+    f.edit('r2');
+    f.advance(20_000);
+    await settleCapture();
+    expect(f.capture).toHaveBeenCalledTimes(2);
+    expect(f.generate).toHaveBeenCalledOnce();
+    expect(f.generate.mock.calls[0]?.[0].snapshot.revision).toBe('r2');
+    f.scheduler.dispose();
+  });
+
+  it('can force a fresh checkpoint after a failed synchronous forced capture', async () => {
+    const f = ownershipFixture();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.capture.mockImplementationOnce(() => {
+      throw new Error('checkpoint-failed');
+    });
+    f.edit('r1');
+    await expect(f.scheduler.flushBestEffort()).resolves.toBeUndefined();
+    await settleCapture();
+    expect(f.generate).not.toHaveBeenCalled();
+    await expect(f.scheduler.flushBestEffort()).resolves.toBeUndefined();
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledOnce();
+    expect(f.generate.mock.calls[0]?.[1]).toEqual({ bypassMinInterval: true });
+    f.scheduler.dispose();
+  });
+
+  it('releases the owner when generateSnapshot throws synchronously instead of returning a promise', async () => {
+    const f = ownershipFixture();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.generate.mockImplementationOnce(() => {
+      throw new Error('generator-failed');
+    });
+    f.edit('r1');
+    f.advance(20_000);
+    await settleCapture();
+    f.edit('r2');
+    f.advance(20_000);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.generate.mock.calls[1]?.[0].snapshot.revision).toBe('r2');
+    f.scheduler.dispose();
+  });
+
+  it('clears a forced follow-up that fails before await, then accepts later work', async () => {
+    const f = ownershipFixture();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let finish: (() => void) | undefined;
+    f.generate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ status: 'committed' });
+        }),
+    );
+    f.generate.mockImplementationOnce(() => {
+      throw new Error('forced-generator-failed');
+    });
+    f.edit('r1');
+    f.advance(20_000);
+    await settleCapture();
+    f.edit('r2');
+    await f.scheduler.flushBestEffort();
+    expect(f.generate).toHaveBeenCalledOnce();
+    finish?.();
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.generate.mock.calls[1]?.[1]).toEqual({ bypassMinInterval: true });
+    f.edit('r3');
+    f.advance(20_000);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(3);
+    expect(f.generate.mock.calls[2]?.[0].snapshot.revision).toBe('r3');
+    f.scheduler.dispose();
+  });
+
+  it('does not overlap capture when checkpoint creation reenters the timer path', async () => {
+    const f = ownershipFixture();
+    let finish: (() => void) | undefined;
+    f.generate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ status: 'committed' });
+        }),
+    );
+    f.capture.mockImplementationOnce(() => {
+      f.edit('r2');
+      f.advance(20_000);
+      return checkpointFor('r1');
+    });
+    f.edit('r1');
+    f.advance(20_000);
+    expect(f.capture).toHaveBeenCalledOnce();
+    expect(f.generate).toHaveBeenCalledOnce();
+    finish?.();
+    await settleCapture();
+    f.advance(0);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.generate.mock.calls[1]?.[0].snapshot.revision).toBe('r2');
+    f.scheduler.dispose();
+  });
+
+  it('keeps one in-flight owner when forced checkpoint creation fails, then follows a changed document', async () => {
+    const f = ownershipFixture();
+    let finish: (() => void) | undefined;
+    f.generate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ status: 'committed' });
+        }),
+    );
+    f.edit('r1');
+    f.advance(20_000);
+    await settleCapture();
+    f.edit('r2');
+    f.capture.mockImplementationOnce(() => {
+      throw new Error('final-checkpoint-failed');
+    });
+    await f.scheduler.flushBestEffort();
+    expect(f.generate).toHaveBeenCalledOnce();
+    finish?.();
+    await settleCapture();
+    f.advance(20_000);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.generate.mock.calls[1]?.[0].snapshot.revision).toBe('r2');
+    f.scheduler.dispose();
+  });
+
+  it('preserves forced follow-up after disposal and does not acquire again on its retry result', async () => {
+    const f = ownershipFixture();
+    let finish: (() => void) | undefined;
+    f.generate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ status: 'committed' });
+        }),
+    );
+    f.generate.mockResolvedValueOnce({ status: 'retry', retryAt: 100_000 });
+    f.edit('r1');
+    f.advance(20_000);
+    await settleCapture();
+    f.edit('r2');
+    await f.scheduler.flushBestEffort();
+    f.scheduler.dispose();
+    finish?.();
+    await settleCapture();
+    f.advance(200_000);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.generate.mock.calls[1]?.[0].snapshot.revision).toBe('r2');
+    expect(f.generate.mock.calls[1]?.[1]).toEqual({ bypassMinInterval: true });
+  });
+});
+
+describe('capture ownership scheduling compatibility', () => {
+  it('reacquires after synchronous failure when visibility allows the pending document', async () => {
+    const f = ownershipFixture();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    f.capture.mockImplementationOnce(() => {
+      throw new Error('checkpoint-failed');
+    });
+    f.edit('r1');
+    f.advance(20_000);
+    await settleCapture();
+    expect(f.capture).toHaveBeenCalledOnce();
+    f.scheduler.setCaptureAllowed(false);
+    f.edit('r2');
+    f.advance(20_000);
+    await settleCapture();
+    expect(f.generate).not.toHaveBeenCalled();
+    f.scheduler.setCaptureAllowed(true);
+    f.advance(0);
+    await settleCapture();
+    expect(f.capture).toHaveBeenCalledTimes(2);
+    expect(f.generate).toHaveBeenCalledOnce();
+    expect(f.generate.mock.calls[0]?.[0]).toEqual(checkpointFor('r2'));
+    f.scheduler.dispose();
+  });
+
+  it('keeps the idle deadline after an asynchronous generation rejection', async () => {
+    const f = ownershipFixture();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let reject!: (error: Error) => void;
+    f.generate.mockImplementationOnce(
+      () =>
+        new Promise<WorkspacePreviewGenerationResult>((_resolve, fail) => {
+          reject = fail;
+        }),
+    );
+    f.edit('r1');
+    f.advance(20_000);
+    f.edit('r2');
+    reject(new Error('render-failed'));
+    await settleCapture();
+    expect(log).toHaveBeenCalledOnce();
+    expect(f.generate).toHaveBeenCalledOnce();
+    f.advance(19_999);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledOnce();
+    f.advance(1);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.generate.mock.calls[1]?.[0]).toEqual(checkpointFor('r2'));
+    f.scheduler.dispose();
+  });
+
+  it('keeps the last accepted final checkpoint when a newer final capture fails', async () => {
+    const f = ownershipFixture();
+    let finish!: (result: WorkspacePreviewGenerationResult) => void;
+    f.generate.mockImplementationOnce(
+      () =>
+        new Promise<WorkspacePreviewGenerationResult>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    f.edit('r1');
+    f.advance(20_000);
+    f.edit('r2');
+    await f.scheduler.flushBestEffort();
+    f.edit('r3');
+    f.capture.mockImplementationOnce(() => {
+      throw new Error('teardown-unreadable');
+    });
+    await f.scheduler.flushBestEffort();
+    f.scheduler.dispose();
+    finish({ status: 'committed' });
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.generate.mock.calls[1]).toEqual([
+      checkpointFor('r2'),
+      { bypassMinInterval: true },
+    ]);
+    f.edit('r4');
+    await f.scheduler.flushBestEffort();
+    f.advance(200_000);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a durable retry deadline across hidden and visible states', async () => {
+    const f = ownershipFixture();
+    f.scheduler.setCaptureAllowed(false);
+    f.generate.mockResolvedValueOnce({ status: 'retry', retryAt: 100_000 });
+    f.edit('r1');
+    f.advance(60_000);
+    expect(f.capture).not.toHaveBeenCalled();
+    await f.scheduler.flushBestEffort();
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledOnce();
+    f.scheduler.setCaptureAllowed(true);
+    f.advance(39_999);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledOnce();
+    f.advance(1);
+    await settleCapture();
+    expect(f.generate).toHaveBeenCalledTimes(2);
+    expect(f.generate.mock.calls[1]).toEqual([checkpointFor('r1')]);
+    f.scheduler.dispose();
   });
 });

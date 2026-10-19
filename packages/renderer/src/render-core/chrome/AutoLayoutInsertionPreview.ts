@@ -143,12 +143,6 @@ export function findCanvasInsertionTarget(
       bounds.y <= query.y + query.height &&
       bounds.y + bounds.height >= query.y;
     const presence = context.presence.getLocalPresence();
-    const liveRoots = new Set([
-      ...context.localScene.overriddenIds(),
-      ...context.localScene.reparentedIds(),
-      ...context.localScene.ghostIds(),
-      ...(presence?.overrides.keys() ?? []),
-    ]);
     const seen = new Set<string>();
     const visitLive = (id: string): void => {
       if (seen.has(id) || options.excluded?.has(id)) return;
@@ -166,11 +160,18 @@ export function findCanvasInsertionTarget(
       }
       for (const child of graph.getChildIds(id)) visitLive(child);
     };
-    for (const id of liveRoots) visitLive(id);
+    // Visit each source lazily. `visitLive` already deduplicates and excludes
+    // subtrees, so materializing a union of thousands of drag overrides only
+    // to discard those excluded ids repeats work on every pointer sample.
+    for (const id of context.localScene.overriddenIds()) visitLive(id);
+    for (const id of context.localScene.reparentedIds()) visitLive(id);
+    for (const id of context.localScene.ghostIds()) visitLive(id);
+    if (presence) for (const id of presence.overrides.keys()) visitLive(id);
   }
   const path = candidates === null ? null : new Set<string>();
   if (path && candidates) {
     for (const id of candidates) {
+      if (options.excluded?.has(id)) continue;
       let current: string | null = id;
       while (current && !path.has(current)) {
         const node = graph.getNode(current);

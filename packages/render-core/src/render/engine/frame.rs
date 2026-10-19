@@ -1,7 +1,4 @@
-use super::assets::{
-    decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets,
-    CPU_ASSET_BUDGET_BYTES,
-};
+use super::assets::{decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets};
 use super::compose::{
     continue_metatile_with_effects, paint_tile_batch_with_effects, time_compose_passes,
     MetatilePaintKey, TileBatchPaint,
@@ -143,6 +140,16 @@ fn update_lod_flags(state: &mut RenderState) {
     // over-eviction — an extra re-bake storm on the next far-zoom frame).
 }
 
+/// Cancelling private metatile pixels must return its consumed tile work to
+/// the canonical dirty grid, even when old current-factor textures still exist.
+pub(super) fn cancel_inflight_metatile(state: &mut RenderState) {
+    if let Some(job) = state.inflight_metatile.take() {
+        for tile in job.batch().tiles() {
+            mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
+        }
+    }
+}
+
 impl RenderState {
     /// Live viewport for committed content pixels. A compositor translation is
     /// equivalent to extra world pan for tile visibility/culling, while the real
@@ -236,16 +243,20 @@ impl RenderState {
         //     `FAST_MODE_VIEWPORT_SUSTAIN_FRAMES` consecutive frames (hysteresis), so
         //     a single jittery frame never flips effects, while a continuous sweep
         //     crosses it in ~2 frames (preserving ARCH-2's heavy-zoom jank fix).
-        // A motion-engaged frame resets the idle counter; a fully-idle frame climbs
-        // it. `interacting` is true while the idle counter is under the settle
-        // window OR an explicit shell override forces it on. Interaction mode
+        // Each channel owns its settle counter. Without CLEAN, the minimum of
+        // these counters equals the former combined counter on every frame.
+        // CLEAN ends only presence; viewport and explicit overrides retain their
+        // existing lifetimes. `interacting` is true while either channel is under
+        // its settle window OR an explicit shell override forces it on. Interaction mode
         // changes edge anti-aliasing only; shadows and blur remain full-fidelity
         // so moving content never changes its authored appearance. False at rest
         // keeps goldens byte-identical (a golden frame moves nothing + sets no
         // override).
-        let presence_motion = state.fast_presence_this_frame;
+        let presence_motion =
+            state.fast_presence_this_frame && !state.fast_presence_ended_this_frame;
         let viewport_motion = state.fast_viewport_motion_this_frame;
         state.fast_presence_this_frame = false;
+        state.fast_presence_ended_this_frame = false;
         state.fast_viewport_motion_this_frame = false;
         // Sustain / hysteresis on the VIEWPORT channel only.
         if viewport_motion {
@@ -255,17 +266,20 @@ impl RenderState {
         }
         let viewport_engaged =
             state.fast_viewport_motion_frames >= FAST_MODE_VIEWPORT_SUSTAIN_FRAMES;
-        // A frame counts as "in motion" for the idle/settle counter when EITHER
-        // channel engages this frame (presence immediately, viewport once sustained).
-        let motion_engaged = presence_motion || viewport_engaged;
-        if motion_engaged {
-            state.fast_idle_frames = 0;
+        if presence_motion {
+            state.fast_presence_idle_frames = 0;
         } else {
-            state.fast_idle_frames = state.fast_idle_frames.saturating_add(1);
+            state.fast_presence_idle_frames = state.fast_presence_idle_frames.saturating_add(1);
         }
-        let interacting = state
-            .fast_mode_override
-            .unwrap_or(state.fast_idle_frames < FAST_MODE_IDLE_FRAMES);
+        if viewport_engaged {
+            state.fast_viewport_idle_frames = 0;
+        } else {
+            state.fast_viewport_idle_frames = state.fast_viewport_idle_frames.saturating_add(1);
+        }
+        let interacting = state.fast_mode_override.unwrap_or(
+            state.fast_presence_idle_frames < FAST_MODE_IDLE_FRAMES
+                || state.fast_viewport_idle_frames < FAST_MODE_IDLE_FRAMES,
+        );
         // TEST-ONLY mirror of the fast-mode decision (see the field doc).
         state.last_interacting_for_test = interacting;
 
@@ -433,10 +447,7 @@ impl RenderState {
                     .tiles()
                     .any(|tile| visible.contains(tile) || interest.contains(tile))
         }) {
-            let job = state.inflight_metatile.take().expect("checked above");
-            for tile in job.batch().tiles() {
-                mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
-            }
+            cancel_inflight_metatile(state);
         }
 
         // BLANK-ON-SCREEN metric (dev-tools) — computed EVERY frame. Visible tiles
@@ -612,7 +623,11 @@ impl RenderState {
             .compositor_translation
             .is_some()
             .then(crate::scene::modifiers::Modifiers::new);
-        let defer_direct_tile_raster = state.direct_modifier_paint && !pending.is_empty();
+        // Build the atomic release image before spending this frame on its
+        // replaceable tile cache. The following frames drain the same schedule.
+        let defer_direct_tile_raster = (state.direct_modifier_paint && !pending.is_empty())
+            || (state.scene_presentation.needs_capture()
+                && (!pending.is_empty() || state.inflight_metatile.is_some()));
         let allow_resumable_metatile = deferred_decodes.is_empty()
             && state.deferred_bake_ids.is_empty()
             && state.deferred_text_ids.is_empty()
@@ -856,7 +871,13 @@ impl RenderState {
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
         // pass (blit_visible / blit_chrome / flush_submit).
-        time_compose_passes(state, &instance_images, &instance_hashes, interacting);
+        time_compose_passes(
+            state,
+            &instance_images,
+            &instance_hashes,
+            interacting,
+            pending_remaining == 0,
+        );
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
         // the deferred first-decode (the `from_encoded` stall) runs OFF the visible
@@ -892,7 +913,7 @@ impl RenderState {
         enforce_cpu_asset_budget(
             &mut state.assets,
             state.frame_counter,
-            CPU_ASSET_BUDGET_BYTES,
+            state.budget.cpu_decoded_limit_bytes(),
         );
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
@@ -1038,7 +1059,9 @@ impl RenderState {
         // has scheduled full-fidelity tiles. An explicit override is owned by
         // its caller and must not create an endless render loop.
         let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
-        let effective_type = if deferred_bakes
+        let handoff_bake_owed = state.scene_presentation.is_pending() && pending_remaining > 0;
+        let effective_type = if handoff_bake_owed
+            || deferred_bakes
             || upgraded_assets
             || retile_owed
             || fidelity_restore_owed

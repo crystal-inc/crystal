@@ -1,3 +1,4 @@
+import { type DevWorkTimingBatch } from '@repo/shared';
 /**
  * PURE reducers for the DEV-only render-core perf overlay (profiler). They turn a
  * rolling window of per-frame {@link FrameMetricsSnapshot}s (each tagged with the
@@ -74,6 +75,8 @@ export interface ProfilerFrame {
   gpu?: readonly GpuFrameTiming[];
   /** What each pointer event routed on this tick cost, and what it triggered. */
   interactions?: readonly InteractionEventCost[];
+  /** DEV JS work, including queue wait and post-release writes outside rAF. */
+  workTiming?: DevWorkTimingBatch;
   /**
    * Input→paint latencies that resolved on this tick, confirmed against painted
    * pixels. Empty on most ticks — a mark resolves on the frame that shows it.
@@ -961,9 +964,10 @@ export const EMPTY_GPU_READOUT: GpuReadout = {
  * TWO SOURCES, one readout. The web host resolves timings on a channel and hands
  * them to the sample, several at a time and a frame or two late. The native host
  * has already measured its own and rides the number on the frame snapshot. Both
- * are the GPU's own account of a frame and both use `gpuMs`, so the overlay has
- * one lane and the two platforms compare directly — which was the point of T12
- * matching T5's field name rather than inventing a second one.
+ * use GPU timestamps, but they measure different intervals. A web timer query
+ * surrounds submitted GPU work; native's empty command-buffer markers also
+ * surround CPU preparation gaps before submission. Native is therefore an
+ * upper bound on GPU work, not a directly comparable GPU execution measurement.
  */
 export function computeGpuReadout(
   frames: readonly ProfilerFrame[],
@@ -992,7 +996,7 @@ export function computeGpuReadout(
   if (!newest) return { ...EMPTY_GPU_READOUT, samples };
   return {
     gpuMs: newest.gpuMs,
-    measured: newest.kind === 'measured',
+    measured: newest.kind === 'measured' && newest.method === 'timer-query',
     lagFrames: newest.lagFrames,
     samples,
   };

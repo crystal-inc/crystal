@@ -58,6 +58,7 @@ fn text_shape_with_layout(id: u32, s: &str, w: f32, h: f32) -> (Shape, HashMap<u
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span],
         }],
         ..Default::default()
@@ -201,6 +202,7 @@ fn multiple_weights_each_embed() {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span(text, weight)],
         }
     }

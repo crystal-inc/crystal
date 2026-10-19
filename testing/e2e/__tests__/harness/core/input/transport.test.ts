@@ -8,6 +8,7 @@ import {
 } from '../../../../harness/core/input/actionTrace.ts';
 import {
   createInputProgramTransport,
+  beginInputProgram,
   performInputProgram,
 } from '../../../../harness/core/input/transport/transport.ts';
 import {
@@ -114,7 +115,13 @@ class NativeDualFailureServiceBrowser {
                   'viewport-css-pixels',
                   'screen-points',
                 ],
-                supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+                supportedDevices: [
+                  'pointer',
+                  'modifier-state',
+                  'physical-key',
+                  'scroll-wheel',
+                ],
+                scrollDeltaRange: [-2_147_483_647, 2_147_483_647],
               },
             };
           }
@@ -142,6 +149,8 @@ class NativeDualFailureServiceBrowser {
 }
 
 function browserDriver(driver: object): WebdriverIO.Browser {
+  if (!('$$' in driver))
+    Object.defineProperty(driver, '$$', { value: async () => [] });
   return driver as unknown as WebdriverIO.Browser;
 }
 
@@ -591,7 +600,183 @@ test('selects native keyboard transport for embedded macOS clipboard chords', ()
   }
 });
 
-test('keeps embedded wheel-only programs on the macOS W3C transport', () => {
+test('delivers an embedded modifier wheel through the owned native tick stream', async () => {
+  const program = wheelGesture(viewportPoint(956, 343), {
+    deltaX: 60,
+    deltaY: -80,
+    whileHolding: ['Control'],
+  });
+  const calls: unknown[] = [];
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    browserDriver({
+      async crystalPerformNativePointer(request: unknown) {
+        calls.push(request);
+        return {
+          status: 'success',
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: 'perform',
+          programId: program.id,
+          executedEventCount: 1,
+          elapsedDurationMs: 100,
+          finalPointerState: {
+            position: null,
+            pressedButtons: [],
+            pressedModifiers: [],
+            pressedKeys: [],
+          },
+          nativeDispatchLog: [],
+        } as const;
+      },
+      async performActions() {
+        assert.fail(
+          'modifier wheel must not use the driver that loses its modifier state',
+        );
+      },
+      async releaseActions() {},
+    }),
+  );
+  await transport.perform(program);
+  assert.equal(transport.key, 'macos-native-pointer');
+  assert.deepEqual(calls, [
+    {
+      protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+      coordinateSpace: 'viewport-css-pixels',
+      programId: 'wheel',
+      ticks: [
+        {
+          durationMs: 0,
+          actions: [{ type: 'modifierDown', modifier: 'control' }],
+        },
+        {
+          durationMs: 100,
+          actions: [
+            { type: 'scroll', x: 956, y: 343, deltaX: 60, deltaY: -80 },
+          ],
+        },
+        {
+          durationMs: 0,
+          actions: [{ type: 'modifierUp', modifier: 'control' }],
+        },
+      ],
+    },
+  ]);
+});
+
+test('delivers sequential pointer and wheel ticks as one native program', async () => {
+  for (const withControl of [false, true]) {
+    const program = createInputProgram('sequential-pointer-wheel', [
+      ...(withControl ? [inputTick([keyDown('Control')])] : []),
+      inputTick([pointerMove(viewportPoint(10, 20))]),
+      inputTick([pointerDown('left')]),
+      inputTick([wheelScroll(viewportPoint(30, 40), 60, -80)], 100),
+      inputTick([pointerUp('left')]),
+      ...(withControl ? [inputTick([keyUp('Control')])] : []),
+    ]);
+    const calls: unknown[] = [];
+    const transport = createInputProgramTransport(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      program,
+      browserDriver({
+        async crystalPerformNativePointer(request: unknown) {
+          calls.push(request);
+          return {
+            status: 'success',
+            protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+            command: 'perform',
+            programId: program.id,
+            executedEventCount: 4,
+            elapsedDurationMs: 100,
+            finalPointerState: {
+              position: { x: 10, y: 20 },
+              pressedButtons: [],
+              pressedModifiers: [],
+              pressedKeys: [],
+            },
+            nativeDispatchLog: [],
+          } as const;
+        },
+        async performActions() {
+          assert.fail(
+            'sequential native ticks must not split across driver transports',
+          );
+        },
+      }),
+    );
+    assert.equal(transport.key, 'macos-native-pointer');
+    await transport.perform(program);
+    assert.deepEqual(calls, [
+      {
+        protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+        coordinateSpace: 'viewport-css-pixels',
+        programId: program.id,
+        ticks: [
+          ...(withControl
+            ? [
+                {
+                  durationMs: 0,
+                  actions: [{ type: 'modifierDown', modifier: 'control' }],
+                },
+              ]
+            : []),
+          { durationMs: 0, actions: [{ type: 'pointerMove', x: 10, y: 20 }] },
+          {
+            durationMs: 0,
+            actions: [{ type: 'pointerDown', button: 'primary' }],
+          },
+          {
+            durationMs: 100,
+            actions: [
+              { type: 'scroll', x: 30, y: 40, deltaX: 60, deltaY: -80 },
+            ],
+          },
+          {
+            durationMs: 0,
+            actions: [{ type: 'pointerUp', button: 'primary' }],
+          },
+          ...(withControl
+            ? [
+                {
+                  durationMs: 0,
+                  actions: [{ type: 'modifierUp', modifier: 'control' }],
+                },
+              ]
+            : []),
+        ],
+      },
+    ]);
+  }
+});
+
+test('rejects physical wheel range overflow before any driver access', () => {
+  for (const delta of [
+    2_147_483_648,
+    -2_147_483_648,
+    Number.MAX_SAFE_INTEGER,
+  ]) {
+    const program = wheelGesture(viewportPoint(10, 20), {
+      deltaY: delta,
+      whileHolding: ['Control'],
+    });
+    const recording = inaccessibleDriver();
+    assert.throws(
+      () =>
+        createInputProgramTransport(
+          MACOS_TARGET,
+          MACOS_EMBEDDED_PROFILE,
+          program,
+          recording.driver,
+        ),
+      /scroll delta within \[-2147483647, 2147483647\]/,
+    );
+    assert.deepEqual(recording.accesses, []);
+  }
+});
+
+test('selects the native wheel transport for embedded wheel-only programs', () => {
   const program = createInputProgram('embedded-wheel', [
     inputTick([wheelScroll(viewportPoint(10, 20), 0, 120)]),
   ]);
@@ -604,7 +789,7 @@ test('keeps embedded wheel-only programs on the macOS W3C transport', () => {
     recording.driver,
   );
 
-  assert.equal(transport.key, 'macos-w3c');
+  assert.equal(transport.key, 'macos-native-pointer');
   assert.deepEqual(recording.accesses, []);
 });
 
@@ -730,7 +915,7 @@ test('explicitly rejects embedded native pointer plus W3C keyboard programs with
   assert.deepEqual(recording.accesses, []);
 });
 
-test('explicitly rejects embedded native pointer plus W3C wheel programs without driver access', () => {
+test('explicitly rejects embedded simultaneous pointer and wheel programs without driver access', () => {
   const program = createInputProgram('mixed-pointer-wheel', [
     inputTick([
       pointerMove(viewportPoint(1, 2)),
@@ -1045,6 +1230,93 @@ test('Mac2 sends a pointer-only program as one complete canonical W3C payload an
     ['perform', encodeW3cInputProgram(program)],
     ['release'],
   ]);
+  // A dispatch acknowledgement is not a DOM-delivery acknowledgement.
+  let finishReceipt: (() => void) | undefined;
+  let arrived = false;
+  const pendingReceipt = new Promise<void>((resolve) => {
+    finishReceipt = resolve;
+  });
+  const canvasDriver = browserDriver({
+    $$: async () => [{ elementId: 'canvas' }],
+    getElementRect: async () => ({ x: 0, y: 0, width: 800, height: 600 }),
+    crystalCanvasPointerReceipt: async (request: { phase: string }) => {
+      if (request.phase === 'wait') await pendingReceipt;
+      return {
+        kind: 'canvas-pointer-receipt',
+        status: request.phase === 'begin' ? 'armed' : 'complete',
+        token: 'receipt',
+      };
+    },
+    performActions: async () => {},
+    releaseActions: async () => {},
+  });
+  const pending = createMac2InputTransport(canvasDriver)
+    .perform(program)
+    .then(() => {
+      arrived = true;
+    });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(
+    arrived,
+    false,
+    'must not allow following native keyboard input before physical pointer delivery',
+  );
+  finishReceipt?.();
+  await pending;
+  assert.equal(arrived, true);
+
+  const failedCalls: string[] = [];
+  const failure = new Error('physical dispatch failed');
+  const failingDriver = browserDriver({
+    $$: async () => [{ elementId: 'canvas' }],
+    getElementRect: async () => ({ x: 0, y: 0, width: 800, height: 600 }),
+    crystalCanvasPointerReceipt: async (request: { phase: string }) => {
+      failedCalls.push(request.phase);
+      return {
+        kind: 'canvas-pointer-receipt',
+        status: request.phase === 'begin' ? 'armed' : 'cancelled',
+        token: 'receipt',
+      };
+    },
+    performActions: async () => {
+      failedCalls.push('perform');
+      throw failure;
+    },
+    releaseActions: async () => {
+      failedCalls.push('release');
+    },
+  });
+  await assert.rejects(
+    createMac2InputTransport(failingDriver).perform(program),
+    (error) => error === failure,
+  );
+  assert.deepEqual(failedCalls, ['begin', 'perform', 'release', 'cancel']);
+
+  // Chorded buttons dispatch pointermove for intermediate button transitions.
+  const chord = createInputProgram('mac2-chord', [
+    inputTick([pointerMove(viewportPoint(10, 20))]),
+    inputTick([pointerDown('left')]),
+    inputTick([pointerDown('right')]),
+    inputTick([pointerUp('left')]),
+    inputTick([pointerUp('right')]),
+  ]);
+  const chordCalls: unknown[] = [];
+  const chordDriver = browserDriver({
+    $$: async () => {
+      throw new Error('Chord must skip canvas receipt preflight');
+    },
+    performActions: async (sources: unknown) => {
+      chordCalls.push(['perform', sources]);
+    },
+    releaseActions: async () => {
+      chordCalls.push(['release']);
+    },
+  });
+  await createMac2InputTransport(chordDriver).perform(chord);
+  assert.deepEqual(chordCalls, [
+    ['perform', encodeW3cInputProgram(chord)],
+    ['release'],
+  ]);
 });
 
 test('Mac2 sends a key-only program as one complete canonical W3C payload and releases once', async () => {
@@ -1204,6 +1476,7 @@ test('embedded macOS sends one encoded pointer program and leaves timing and cle
 });
 
 test('embedded macOS begins one held pointer program and releases it exactly once', async () => {
+  clearActionTrace();
   const program = beginDragGesture(
     viewportPoint(10, 20),
     viewportPoint(80, 90),
@@ -1226,7 +1499,7 @@ test('embedded macOS begins one held pointer program and releases it exactly onc
             pressedModifiers: [],
             pressedKeys: [],
           },
-          nativeDispatchLog: [],
+          nativeDispatchLog: ['held native coordinates verified'],
         } satisfies NativePerformSuccess;
       },
       async crystalReleaseNativePointer() {
@@ -1237,8 +1510,18 @@ test('embedded macOS begins one held pointer program and releases it exactly onc
 
   const beginHeld = transport.beginHeld;
   assert.ok(beginHeld);
-  const held = await beginHeld(program);
+  const held = await beginInputProgram(transport, program);
   assert.deepEqual(calls, [['begin', encodeNativeHeldPointerProgram(program)]]);
+
+  const trace = readActionTrace();
+  assert.equal(trace.length, 1);
+  assert.equal(trace[0]?.outcome, 'succeeded');
+  assert.deepEqual(
+    trace[0] && 'nativeDispatchLog' in trace[0]
+      ? trace[0].nativeDispatchLog
+      : undefined,
+    ['held native coordinates verified'],
+  );
 
   await Promise.all([held.release(), held.release()]);
   assert.deepEqual(calls, [

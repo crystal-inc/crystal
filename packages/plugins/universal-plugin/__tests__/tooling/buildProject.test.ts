@@ -1,5 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { authorizeRpcRequest } from '@crystal/plugin-runtime';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PluginManifest } from '@crystal/plugin-runtime';
@@ -12,6 +14,50 @@ afterEach(async () => {
 });
 
 describe('buildUniversalPlugin', () => {
+  it('the actual compiled Golden source stages the frame, nested title and variables through pinned guest RPC', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'crystal-golden-execution-'));
+    temporaryRoots.push(root);
+    const output = join(root, 'generated');
+    const manifest: PluginManifest = {
+      manifestVersion: 1, id: 'golden.universal', name: 'Golden universal plugin',
+      version: '1.0.0', dialect: 'universal', main: { path: 'main.js' },
+      permissions: ['document.write', 'tokens.write'],
+    };
+    expect(authorizeRpcRequest({ method: 'document.selection', params: null, declaredPermissions: manifest.permissions, grantedPermissions: manifest.permissions })).toMatchObject({ ok: true });
+    expect(authorizeRpcRequest({ method: 'document.hydrate', params: { nodeIds: [] }, declaredPermissions: manifest.permissions, grantedPermissions: manifest.permissions })).toMatchObject({ ok: true });
+    await buildUniversalPlugin({
+      sourceEntry: fileURLToPath(new URL('../../fixtures/golden/source/main.ts', import.meta.url)),
+      outputDirectory: output, manifest, description: 'Crystal universal plugin compatibility fixture.',
+      figmaPluginId: '__FIGMA_PLUGIN_ID__', figmaPluginIdStatus: 'fixture-placeholder',
+    });
+    const loaderPath = '../../../plugin-runtime/src/web/generated/quickjsGuestLoader';
+    const loader = (await import(loaderPath)) as {
+      loadQuickJsGuest(bytes: Uint8Array): Promise<{
+        start(program: { entryModule: string; modules: Record<string, string> }): { status: string; rpcCalls?: readonly unknown[] };
+        resolve(sequence: number, ok: boolean, payload: unknown): { status: string; rpcCalls?: readonly unknown[] };
+        stop(): unknown;
+      }>;
+    };
+    const guest = await loader.loadQuickJsGuest(await readFile(new URL('../../../plugin-runtime/src/web/generated/quickjsGuest.wasm', import.meta.url)));
+    try {
+      expect(guest.start({ entryModule: 'main.js', modules: { 'main.js': await readFile(join(output, 'crystal/main.js'), 'utf8') } })).toMatchObject({
+        status: 'waiting', rpcCalls: [{ sequence: 0, method: 'document.selection', payload: null }],
+      });
+      expect(guest.resolve(0, true, { nodeIds: [] })).toMatchObject({
+        status: 'waiting', rpcCalls: [{ sequence: 1, method: 'workspace.applyOperations', payload: {
+          label: 'Build golden fixture', operations: expect.arrayContaining([
+            expect.objectContaining({ kind: 'create', ref: 'crystal-tmp-1', nodeKind: 'frame', config: expect.objectContaining({ name: 'Golden frame', width: 320, height: 180 }) }),
+            expect.objectContaining({ kind: 'create', ref: 'crystal-tmp-2', nodeKind: 'text', config: expect.objectContaining({ name: 'Golden title', characters: 'Universal plugin', x: 24, y: 24 }) }),
+            { kind: 'place-node', ref: 'crystal-tmp-2', parent: 'crystal-tmp-1' },
+            { kind: 'create-variable-set', ref: 'crystal-tmp-3', name: 'Golden variables' },
+            { kind: 'create-variable', ref: 'crystal-tmp-4', set: 'crystal-tmp-3', name: 'spacing/base', value: { type: 'number', value: 8 } },
+          ]),
+        } }],
+      });
+      expect(guest.resolve(1, true, { warnings: [] })).toMatchObject({ status: 'completed', result: null, rpcCalls: [] });
+    } finally { guest.stop(); }
+    expect(JSON.parse(await readFile(join(output, 'crystal/manifest.json'), 'utf8'))).toEqual(manifest);
+  });
   it('builds Crystal, Figma, and Penpot from one source and one manifest', async () => {
     const root = await mkdtemp(join(tmpdir(), 'crystal-universal-build-'));
     temporaryRoots.push(root);

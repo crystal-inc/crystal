@@ -1,4 +1,7 @@
-export const NATIVE_POINTER_PROTOCOL_VERSION = 4;
+export const NATIVE_POINTER_PROTOCOL_VERSION = 5;
+export const NATIVE_SCROLL_DELTA_RANGE = [
+  -2_147_483_647, 2_147_483_647,
+] as const;
 
 export const NATIVE_POINTER_ERROR_CODES = [
   'version-mismatch',
@@ -15,7 +18,7 @@ export type NativePointerErrorCode =
 export type NativePointerCommand = 'capabilities' | 'perform' | 'release_all';
 export type NativePointerButton = 'primary' | 'auxiliary' | 'secondary';
 export type NativePointerModifier = 'shift' | 'control' | 'alt' | 'meta';
-export type NativePointerKey = 'escape' | 'c' | 'v' | 'x';
+export type NativePointerKey = 'escape' | 'tab' | 'c' | 'v' | 'x' | 'z';
 export type NativePointerCoordinateSpace =
   | 'viewport-css-pixels'
   | 'screen-points';
@@ -41,11 +44,20 @@ export interface NativePointerKeyAction {
   readonly key: NativePointerKey;
 }
 
+export interface NativePointerScrollAction {
+  readonly type: 'scroll';
+  readonly x: number;
+  readonly y: number;
+  readonly deltaX: number;
+  readonly deltaY: number;
+}
+
 export type NativePointerAction =
   | NativePointerMoveAction
   | NativePointerButtonAction
   | NativePointerModifierAction
-  | NativePointerKeyAction;
+  | NativePointerKeyAction
+  | NativePointerScrollAction;
 
 export interface NativePointerTick {
   readonly durationMs: number;
@@ -53,14 +65,14 @@ export interface NativePointerTick {
 }
 
 export interface NativePointerProgramRequest {
-  readonly protocolVersion: 4;
+  readonly protocolVersion: 5;
   readonly coordinateSpace: NativePointerCoordinateSpace;
   readonly programId: string;
   readonly ticks: readonly NativePointerTick[];
 }
 
 export interface NativePointerCapabilities {
-  readonly protocolVersion: 4;
+  readonly protocolVersion: 5;
   readonly platform: 'macos';
   readonly supportedCoordinateSpaces: readonly [
     'viewport-css-pixels',
@@ -70,7 +82,9 @@ export interface NativePointerCapabilities {
     'pointer',
     'modifier-state',
     'physical-key',
+    'scroll-wheel',
   ];
+  readonly scrollDeltaRange: typeof NATIVE_SCROLL_DELTA_RANGE;
 }
 
 export interface NativePointerPosition {
@@ -95,7 +109,7 @@ export interface NativeClearedPointerState {
 interface NativeCommandResult<
   FinalPointerState extends NativePointerState = NativePointerState,
 > {
-  readonly protocolVersion: 4;
+  readonly protocolVersion: 5;
   readonly executedEventCount: number;
   readonly elapsedDurationMs: number;
   readonly finalPointerState: FinalPointerState;
@@ -155,7 +169,7 @@ function exactKeys(
   }
 }
 
-function protocolVersion(value: unknown, path: string): 4 {
+function protocolVersion(value: unknown, path: string): 5 {
   if (value !== NATIVE_POINTER_PROTOCOL_VERSION) {
     fail(path, `expected protocol version ${NATIVE_POINTER_PROTOCOL_VERSION}`);
   }
@@ -223,9 +237,26 @@ function nativeModifier(value: unknown, path: string): NativePointerModifier {
 }
 
 function nativeKey(value: unknown, path: string): NativePointerKey {
-  if (value !== 'escape' && value !== 'c' && value !== 'v' && value !== 'x') {
-    fail(path, 'expected escape, c, v, or x');
+  if (
+    value !== 'escape' &&
+    value !== 'tab' &&
+    value !== 'c' &&
+    value !== 'v' &&
+    value !== 'x' &&
+    value !== 'z'
+  ) {
+    fail(path, 'expected escape, tab, c, v, x, or z');
   }
+  return value;
+}
+
+function scrollDelta(value: unknown, path: string): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    Math.abs(value) > NATIVE_SCROLL_DELTA_RANGE[1]
+  )
+    fail(path, 'expected a scroll delta within [-2147483647, 2147483647]');
   return value;
 }
 
@@ -237,6 +268,20 @@ function nativeAction(value: unknown, path: string): NativePointerAction {
       type: 'pointerMove',
       x: nonNegativeSafeInteger(candidate.x, `${path}.x`),
       y: nonNegativeSafeInteger(candidate.y, `${path}.y`),
+    };
+  }
+  if (candidate.type === 'scroll') {
+    exactKeys(candidate, path, ['type', 'x', 'y', 'deltaX', 'deltaY']);
+    const deltaX = scrollDelta(candidate.deltaX, `${path}.deltaX`);
+    const deltaY = scrollDelta(candidate.deltaY, `${path}.deltaY`);
+    if (deltaX === 0 && deltaY === 0)
+      fail(path, 'scroll requires a nonzero delta');
+    return {
+      type: 'scroll',
+      x: nonNegativeSafeInteger(candidate.x, `${path}.x`),
+      y: nonNegativeSafeInteger(candidate.y, `${path}.y`),
+      deltaX,
+      deltaY,
     };
   }
   if (candidate.type === 'pointerDown' || candidate.type === 'pointerUp') {
@@ -262,7 +307,7 @@ function nativeAction(value: unknown, path: string): NativePointerAction {
   }
   fail(
     `${path}.type`,
-    'expected pointerMove, pointerDown, pointerUp, modifierDown, modifierUp, keyDown, or keyUp',
+    'expected pointerMove, pointerDown, pointerUp, modifierDown, modifierUp, keyDown, keyUp, or scroll',
   );
 }
 
@@ -301,7 +346,7 @@ function validatePointerTransitions(
   for (const [tickIndex, tick] of ticks.entries()) {
     for (const [actionIndex, action] of tick.actions.entries()) {
       actionCount += 1;
-      if (action.type === 'pointerMove') {
+      if (action.type === 'pointerMove' || action.type === 'scroll') {
         continue;
       }
       if (action.type === 'modifierDown' || action.type === 'modifierUp') {
@@ -425,6 +470,7 @@ export function parseNativePointerCapabilities(
     'platform',
     'supportedCoordinateSpaces',
     'supportedDevices',
+    'scrollDeltaRange',
   ]);
   protocolVersion(candidate.protocolVersion, 'capabilities.protocolVersion');
   if (candidate.platform !== 'macos') {
@@ -443,21 +489,39 @@ export function parseNativePointerCapabilities(
   }
   if (
     !Array.isArray(candidate.supportedDevices) ||
-    candidate.supportedDevices.length !== 3 ||
+    candidate.supportedDevices.length !== 4 ||
     candidate.supportedDevices[0] !== 'pointer' ||
     candidate.supportedDevices[1] !== 'modifier-state' ||
-    candidate.supportedDevices[2] !== 'physical-key'
+    candidate.supportedDevices[2] !== 'physical-key' ||
+    candidate.supportedDevices[3] !== 'scroll-wheel'
   ) {
     fail(
       'capabilities.supportedDevices',
-      'expected exactly ["pointer", "modifier-state", "physical-key"]',
+      'expected exactly ["pointer", "modifier-state", "physical-key", "scroll-wheel"]',
+    );
+  }
+  if (
+    !Array.isArray(candidate.scrollDeltaRange) ||
+    candidate.scrollDeltaRange.length !== 2 ||
+    candidate.scrollDeltaRange[0] !== NATIVE_SCROLL_DELTA_RANGE[0] ||
+    candidate.scrollDeltaRange[1] !== NATIVE_SCROLL_DELTA_RANGE[1]
+  ) {
+    fail(
+      'capabilities.scrollDeltaRange',
+      'expected the physical pixel-scroll range [-2147483647, 2147483647]',
     );
   }
   return {
     protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     platform: 'macos',
     supportedCoordinateSpaces: ['viewport-css-pixels', 'screen-points'],
-    supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+    supportedDevices: [
+      'pointer',
+      'modifier-state',
+      'physical-key',
+      'scroll-wheel',
+    ],
+    scrollDeltaRange: NATIVE_SCROLL_DELTA_RANGE,
   };
 }
 

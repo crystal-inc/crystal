@@ -4,6 +4,7 @@ import {
   type GeometryProjectionEnvironment,
 } from '@repo/renderer/geometry-projection';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { SOURCE_IMPORT_LIMITS } from '@repo/engine/import';
 import { normalizePenpotAutoLayout } from '@/features/penpot-import/normalizeAutoLayout';
 import { settlePenpotAutoLayout } from '@/features/penpot-import/settleAutoLayout';
 
@@ -59,7 +60,15 @@ describe('settlePenpotAutoLayout', () => {
     const normalized = normalizedEmpty();
     expect(normalized.status).toBe('normalized');
     if (normalized.status !== 'normalized') return;
-    const nodes = Array.from({ length: 10_001 }, () => normalized.container);
+    const nodes = Array.from(
+      { length: SOURCE_IMPORT_LIMITS.maxNodesPerPage + 1 },
+      () => normalized.container,
+    );
+    Object.defineProperty(nodes, '0', {
+      get() {
+        throw new Error('over-budget entries must not be inspected or cloned');
+      },
+    });
     expect(
       settlePenpotAutoLayout({
         normalized,

@@ -1,3 +1,5 @@
+import { getCurrentDoc } from '../engine/currentDoc';
+import { isWorkspaceEditable } from '../workspace/workspaceEditAuthority';
 /**
  * Global keyboard shortcuts for selection-driven actions:
  *
@@ -11,6 +13,7 @@
  * Mounted ONCE at the editor root (alongside `useUndoKeyboard`).
  */
 
+import type { CanvasStateBinding } from '../engine/canvasStateBinding';
 import { useCallback } from 'react';
 import { useKeyDown } from '@repo/shared/react';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
@@ -109,57 +112,94 @@ const DISTRIBUTE_COMBOS: DistributeCombo[] = [
   },
 ];
 
-export function useSelectionShortcuts(): void {
+/** Existing selection shortcuts against the accepted view target. */
+export function handleSelectionShortcut(
+  e: KeyboardEvent,
+  binding?: CanvasStateBinding,
+): void {
+  if ((binding && !binding.isCurrent()) || isTypingInInput()) return;
+
+  const graph = binding ? binding.getGraph() : useSceneStore.getState().graph;
+  if (!graph) return;
+
+  const { selection, setSelection } = (
+    binding?.state.selection ?? useSelectionStore
+  ).getState();
+  const context = binding
+    ? { doc: binding.document, page: binding.getPage(), graph }
+    : undefined;
+  const selectedIds = sceneSelectionNodeIds(selection);
+  const ids = [...selectedIds];
+
+  // --- Distribute (Alt+Cmd+H/V) — checked BEFORE align so it wins on H/V.
+  for (const combo of DISTRIBUTE_COMBOS) {
+    if (matchesShortcut(e, combo)) {
+      if (
+        ids.length < 3 ||
+        !isWorkspaceEditable(binding?.document ?? getCurrentDoc())
+      )
+        return;
+      e.preventDefault();
+      void distributeFromSelection(combo.axis, context, selection);
+      return;
+    }
+  }
+
+  // --- Align (Alt+A/D/W/S/H/V)
+  for (const combo of ALIGN_COMBOS) {
+    if (matchesShortcut(e, combo)) {
+      if (
+        ids.length < 2 ||
+        !isWorkspaceEditable(binding?.document ?? getCurrentDoc())
+      )
+        return;
+      e.preventDefault();
+      void alignFromSelection(combo.axis, combo.anchor, context, selection);
+      return;
+    }
+  }
+
+  // --- Cmd/Ctrl+A — select all in current scope.
+  if (matchesShortcut(e, { key: 'a', modifiers: ['ctrl'] })) {
+    e.preventDefault();
+    const scope = currentScopeChildren(graph, selectedIds);
+    setSelection(nodeSceneTargets(scope));
+    return;
+  }
+
+  // --- Tab / Shift+Tab — cycle sibling (single selection only).
+  if (isKey(e, 'tab') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    // Focused inspector controls keep native form navigation. Canvas surfaces,
+    // the public spatial mirror, and layer rows retain sibling traversal.
+    const focused = document.activeElement;
+    if (
+      focused &&
+      focused !== document.body &&
+      focused.tagName !== 'CANVAS' &&
+      focused.getAttribute('role') !== 'treeitem' &&
+      !focused.closest('[data-canvas-accessibility-root]')
+    )
+      return;
+    if (selectedIds.size !== 1) return;
+    e.preventDefault();
+    const [only] = ids;
+    const next = e.shiftKey
+      ? prevSibling(graph, only)
+      : nextSibling(graph, only);
+    if (next.length > 0) setSelection(nodeSceneTargets(next));
+    return;
+  }
+}
+
+export function useSelectionShortcuts(
+  isCurrent: () => boolean = () => true,
+): void {
   useKeyDown(
-    useCallback((e: KeyboardEvent) => {
-      if (isTypingInInput()) return;
-
-      const graph = useSceneStore.getState().graph;
-      if (!graph) return;
-
-      const { selection, setSelection } = useSelectionStore.getState();
-      const selectedIds = sceneSelectionNodeIds(selection);
-      const ids = [...selectedIds];
-
-      // --- Distribute (Alt+Cmd+H/V) — checked BEFORE align so it wins on H/V.
-      for (const combo of DISTRIBUTE_COMBOS) {
-        if (matchesShortcut(e, combo)) {
-          if (ids.length < 3) return;
-          e.preventDefault();
-          distributeFromSelection(combo.axis);
-          return;
-        }
-      }
-
-      // --- Align (Alt+A/D/W/S/H/V)
-      for (const combo of ALIGN_COMBOS) {
-        if (matchesShortcut(e, combo)) {
-          if (ids.length < 2) return;
-          e.preventDefault();
-          alignFromSelection(combo.axis, combo.anchor);
-          return;
-        }
-      }
-
-      // --- Cmd/Ctrl+A — select all in current scope.
-      if (matchesShortcut(e, { key: 'a', modifiers: ['ctrl'] })) {
-        e.preventDefault();
-        const scope = currentScopeChildren(graph, selectedIds);
-        setSelection(nodeSceneTargets(scope));
-        return;
-      }
-
-      // --- Tab / Shift+Tab — cycle sibling (single selection only).
-      if (isKey(e, 'tab') && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (selectedIds.size !== 1) return;
-        e.preventDefault();
-        const [only] = ids;
-        const next = e.shiftKey
-          ? prevSibling(graph, only)
-          : nextSibling(graph, only);
-        if (next.length > 0) setSelection(nodeSceneTargets(next));
-        return;
-      }
-    }, []),
+    useCallback(
+      (event: KeyboardEvent) => {
+        if (isCurrent()) handleSelectionShortcut(event);
+      },
+      [isCurrent],
+    ),
   );
 }

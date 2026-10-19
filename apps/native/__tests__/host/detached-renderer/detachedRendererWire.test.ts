@@ -131,6 +131,20 @@ describe('detached renderer wire v2', () => {
     );
   });
 
+  it('keeps malformed fixture cases on the current delta ABI except the wrong-version case', () => {
+    const versionOf = (body: string) => {
+      const data = bytes(body);
+      return new DataView(data.buffer).getUint16(4, true);
+    };
+    const currentVersion = versionOf(fixture.binary.applyDeltas.bodyHex);
+    for (const [name, body] of Object.entries(
+      fixture.binary.applyDeltas.invalidBodyHex,
+    )) {
+      if (name === 'wrongVersion')
+        expect(versionOf(body)).not.toBe(currentVersion);
+      else expect(versionOf(body), name).toBe(currentVersion);
+    }
+  });
   it('keeps distinct font-family and font-face ids in the Metal payload', () => {
     const packed = packRegisterFont({
       sessionId: fixture.session.decimal,

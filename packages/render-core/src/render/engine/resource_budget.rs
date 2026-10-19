@@ -1,0 +1,135 @@
+use super::{
+    assets::enforce_cpu_asset_budget, frame::cancel_inflight_metatile, tiles::drop_tile,
+    RenderState,
+};
+use crate::budget::VramBudget;
+use crate::resource_budget::{valid_budget, ResourceBudgetError, ResourceBudgetSnapshot};
+use skia_safe::gpu;
+impl RenderState {
+    pub fn claim_resource_budget(
+        &mut self,
+        generation: u64,
+    ) -> Result<ResourceBudgetSnapshot, ResourceBudgetError> {
+        if generation == 0 || generation <= self.resource_owner_generation {
+            return Err(ResourceBudgetError::StaleOwner);
+        }
+        self.resource_owner_generation = generation;
+        self.resource_budget_revision = 0;
+        Ok(self.resource_budget_snapshot())
+    }
+    pub fn apply_resource_budget(
+        &mut self,
+        generation: u64,
+        revision: u64,
+        cap_bytes: usize,
+    ) -> Result<ResourceBudgetSnapshot, ResourceBudgetError> {
+        let budget = self.reference_budget.with_runtime_cap(cap_bytes);
+        if !valid_budget(budget) {
+            return Err(ResourceBudgetError::InvalidBudget);
+        }
+        if generation != self.resource_owner_generation || revision <= self.resource_budget_revision
+        {
+            return Err(ResourceBudgetError::StaleOwner);
+        }
+        self.set_resource_budget(budget);
+        self.resource_budget_revision = revision;
+        Ok(self.resource_budget_snapshot())
+    }
+    pub(crate) fn set_resource_budget(&mut self, budget: VramBudget) {
+        if budget.cap_bytes() < self.budget.cap_bytes() {
+            // Derived scratch may retain an allocation sized for the old quota.
+            // A continuation's private pixels are discarded and its full-fidelity
+            // tile group will be scheduled again; canonical scene is unchanged.
+            self.coverage.clear();
+            cancel_inflight_metatile(self);
+            self.bleed_scratches = Default::default();
+        }
+        if let Some(executor) = self.effect_executor.as_mut() {
+            executor.set_budget(budget);
+        }
+        self.ctx
+            .set_resource_cache_limit(budget.skia_cache_limit_bytes());
+        self.textures.set_budget_bytes(budget.tile_pool_bytes());
+        self.retained_text_layout
+            .set_working_byte_limit(budget.retained_text_limit_bytes());
+        enforce_cpu_asset_budget(
+            &mut self.assets,
+            self.frame_counter,
+            budget.cpu_decoded_limit_bytes(),
+        );
+        // Snapshot admission, soft pressure, coverage, effects and export all
+        // consume this live field. Visible working sets and active jobs remain protected.
+        self.budget = budget;
+    }
+    pub fn read_resource_budget(
+        &self,
+        generation: u64,
+    ) -> Result<ResourceBudgetSnapshot, ResourceBudgetError> {
+        if generation != self.resource_owner_generation {
+            return Err(ResourceBudgetError::StaleOwner);
+        }
+        Ok(self.resource_budget_snapshot())
+    }
+    pub fn discard_derived_resources(
+        &mut self,
+        generation: u64,
+    ) -> Result<ResourceBudgetSnapshot, ResourceBudgetError> {
+        if generation != self.resource_owner_generation {
+            return Err(ResourceBudgetError::StaleOwner);
+        }
+        let tiles: Vec<_> = self.bake_factors.keys().copied().collect();
+        for tile in tiles {
+            drop_tile(self, tile);
+        }
+        self.retained_prev.clear();
+        self.coverage.clear();
+        cancel_inflight_metatile(self);
+        self.bleed_scratches = Default::default();
+        self.phantom_temp = None;
+        self.direct_paint_plan = None;
+        self.snapshot_pool.clear();
+        self.retained_text_layout.clear();
+        self.text_layout.clear();
+        self.text_override_layout.clear();
+        self.resource_needs = Default::default();
+        self.variant_facts.clear();
+        self.instance_groups = None;
+        self.pending = None;
+        let asset_ids: Vec<_> = self.assets.iter().map(|(id, _)| *id).collect();
+        for id in asset_ids {
+            let entry = self.assets.get_mut(&id).expect("registered asset");
+            entry.gpu_texture = None;
+            entry.mipmapped = false;
+            entry.upload_px = (0, 0);
+            if entry.is_encoded() {
+                entry.cpu_source = None;
+            }
+        }
+        // Canonical ShapesPool, immutable asset/font registrations, modifiers,
+        // document-side history and independently pinned export jobs survive.
+        self.ctx
+            .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
+        // No GPU drain, completion or physical reclaim credit is inferred here.
+        Ok(self.resource_budget_snapshot())
+    }
+    pub fn resource_budget_snapshot(&self) -> ResourceBudgetSnapshot {
+        let usage = self.ctx.resource_cache_usage();
+        let (encoded, rgba) = self.cpu_asset_bytes();
+        ResourceBudgetSnapshot {
+            host_instance: None,
+            owner_generation: self.resource_owner_generation,
+            revision: self.resource_budget_revision,
+            reference_bytes: self.reference_budget.cap_bytes(),
+            cap_bytes: self.budget.cap_bytes(),
+            cache_limit_bytes: self.budget.skia_cache_limit_bytes(),
+            tile_pool_bytes: self.budget.tile_pool_bytes(),
+            cpu_decoded_limit_bytes: self.budget.cpu_decoded_limit_bytes(),
+            retained_text_limit_bytes: self.budget.retained_text_limit_bytes(),
+            context_budgeted_bytes: usage.resource_bytes,
+            context_purgeable_bytes: self.ctx.resource_cache_purgeable_bytes(),
+            external_effect_bytes: self.effect_transient_bytes(),
+            cpu_encoded_bytes_estimate: encoded,
+            cpu_rgba_bytes_estimate: rgba,
+        }
+    }
+}

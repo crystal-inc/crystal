@@ -211,12 +211,18 @@ describe('native debug profile recording boundary', () => {
     ).toHaveLength(3);
 
     expect(appleHost).toMatch(
-      /#\[cfg\(debug_assertions\)\]\s*trace: NativeTraceRuntime/,
+      /#\[cfg\(debug_assertions\)\]\s*trace: Option<NativeTraceRuntime>/,
     );
     expect(
       productAppleHost.match(/RenderHost::spawn_with_trace\(/g),
     ).toHaveLength(1);
-    expect(productAppleHost.match(/RenderHost::spawn\(/g)).toHaveLength(1);
+    expect(productAppleHost.match(/RenderHost::spawn\(/g)).toHaveLength(2);
+    expect(productAppleHost).toMatch(
+      /Some\(trace\) => RenderHost::spawn_with_trace\(build, config, trace\),\s*None => RenderHost::spawn\(build, config\)/,
+    );
+    expect(rustCompositionRoot).toMatch(
+      /#\[cfg\(debug_assertions\)\]\s*Some\(runtime\)/,
+    );
     expect(productAppleHost).toMatch(
       /#\[cfg\(not\(debug_assertions\)\)\]\s*\{\s*RenderHost::spawn\(build, config\)\s*\}/,
     );

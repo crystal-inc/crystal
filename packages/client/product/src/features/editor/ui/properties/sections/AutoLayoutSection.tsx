@@ -1,9 +1,10 @@
 import { useState, type ComponentType } from 'react';
 import { PropertyInput } from '../inputs';
 import { PaddingPairInputs } from '../inputs/PaddingPairInputs';
-import { PropertyModeButton } from '../components/PropertyModeButton';
+import { PanelToggleButton } from '../components/PanelToggleButton';
 import { useAutoLayout } from '../hooks/useAutoLayout';
-import { type FlexDistribution } from '@repo/engine/layout';
+import { autoLayoutCreationAvailability } from '@/features/editor/core/operations/autoLayoutSelectionAction';
+import { type FlexDistribution, type FlexStacking } from '@repo/engine/layout';
 import { Select, type SelectOption } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
@@ -16,15 +17,24 @@ import {
   PaddingBottomIcon,
   PaddingLeftIcon,
   Rows3,
+  Settings2,
   UnlinkCornersIcon,
   WrapText,
   type IconProps,
 } from '@repo/ui-kit/icons';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { PANEL_TOGGLE_ACTIVE_CLASS } from '../components/PanelToggleButton';
 import { Properties } from '../index';
 import { AlignmentGrid } from './AlignmentGrid';
 import { NoLayoutIcon } from './icons/NoLayoutIcon';
+import {
+  FirstOnTopIcon,
+  LastOnTopIcon,
+  StrokeExcludedIcon,
+  StrokeIncludedIcon,
+} from './icons/AutoLayoutSettingsIcons';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
@@ -52,6 +62,51 @@ const DISTRIBUTION_OPTIONS: SelectOption[] = [
   { value: 'around', label: 'Around' },
   { value: 'evenly', label: 'Evenly' },
 ];
+
+/** Figma's "Canvas stacking": which end of the flow paints on top. */
+const STACKING_OPTIONS: readonly {
+  value: FlexStacking;
+  label: string;
+  title: string;
+  Icon: ModeIcon;
+}[] = [
+  {
+    value: 'last-on-top',
+    label: 'Last on top',
+    title: 'Last on top: later layers cover earlier ones',
+    Icon: LastOnTopIcon,
+  },
+  {
+    value: 'first-on-top',
+    label: 'First on top',
+    title: 'First on top: earlier layers cover later ones',
+    Icon: FirstOnTopIcon,
+  },
+];
+
+type InsideStroke = 'included' | 'excluded';
+
+/** Figma's "Inside stroke": whether Inside strokes count as layout insets. */
+const INSIDE_STROKE_OPTIONS: readonly {
+  value: InsideStroke;
+  label: string;
+  title: string;
+  Icon: ModeIcon;
+}[] = [
+  {
+    value: 'included',
+    label: 'Included',
+    title: 'Inside stroke included: it pushes content in like padding',
+    Icon: StrokeIncludedIcon,
+  },
+  {
+    value: 'excluded',
+    label: 'Excluded',
+    title: 'Inside stroke excluded: content runs under it',
+    Icon: StrokeExcludedIcon,
+  },
+];
+
 export function AutoLayoutModeSelector({
   selection,
 }: {
@@ -96,33 +151,47 @@ export function AutoLayoutModeSelector({
     ? valueOrFallback<boolean>(layout!.wrap, false)
     : false;
 
+  const modeAvailability = selection.property(
+    PROPERTY_TARGET.children.flexLayout,
+  );
   return (
-    <Properties.Field
-      gutter={
-        showWrap ? (
-          <ToolIconButton
-            icon={<WrapText size={12} />}
-            active={wrapActive}
-            showIndicator={false}
-            aria-label='Wrap'
-            aria-pressed={isMixed(layout!.wrap) ? 'mixed' : wrapActive}
-            title={wrapActive ? 'Disable wrap' : 'Enable wrap'}
-            className='h-5 w-5 rounded-md'
-            onClick={() => setWrap(isMixed(layout!.wrap) || !layout!.wrap)}
-          />
-        ) : undefined
+    <PropertyDecisionBoundary
+      availability={
+        !hasAutoLayout && !modeAvailability.decision.enabled
+          ? autoLayoutCreationAvailability(selection.targets)
+          : modeAvailability
       }
     >
-      <SegmentedControl<ModeOption>
-        value={currentMode}
-        onChange={handleModeClick}
-        options={MODE_BUTTONS.map(({ value, title, Icon }) => ({
-          value,
-          title,
-          content: <Icon size={14} />,
-        }))}
-      />
-    </Properties.Field>
+      <Properties.Field
+        gutter={
+          showWrap ? (
+            <ToolIconButton
+              icon={<WrapText size={12} />}
+              active={wrapActive}
+              showIndicator={false}
+              aria-label='Wrap'
+              aria-pressed={isMixed(layout!.wrap) ? 'mixed' : wrapActive}
+              title={wrapActive ? 'Disable wrap' : 'Enable wrap'}
+              className={cn(
+                'h-5 w-5 rounded-md',
+                wrapActive && PANEL_TOGGLE_ACTIVE_CLASS,
+              )}
+              onClick={() => setWrap(isMixed(layout!.wrap) || !layout!.wrap)}
+            />
+          ) : undefined
+        }
+      >
+        <SegmentedControl<ModeOption>
+          value={currentMode}
+          onChange={handleModeClick}
+          options={MODE_BUTTONS.map(({ value, title, Icon }) => ({
+            value,
+            title,
+            content: <Icon size={14} />,
+          }))}
+        />
+      </Properties.Field>
+    </PropertyDecisionBoundary>
   );
 }
 
@@ -142,6 +211,7 @@ export function AutoLayoutDetails({
     setGap,
     gapEdit,
     setCounterAxisSpacing,
+    setCounterAxisMode,
     counterAxisGapEdit,
     patchPadding,
     paddingHorizontalEdit,
@@ -192,6 +262,20 @@ export function AutoLayoutDetails({
   const rowGap = isMixed(layout!.counterAxisSpacing)
     ? layout!.counterAxisSpacing
     : (layout!.counterAxisSpacing ?? layout!.counterAxisLinkedGap);
+  // Auto row gap shares the free cross space between rows (space-between).
+  const rowGapMode = isMixed(layout!.counterAxisMode)
+    ? layout!.counterAxisMode
+    : layout!.counterAxisMode === 'space-between'
+      ? 'auto'
+      : 'fixed';
+  const autoRowGap = rowGapMode === 'auto';
+  const rowGapModeOptions: SelectOption[] = [
+    {
+      value: 'fixed',
+      label: isMixed(rowGap) ? 'Mixed' : String(Number(rowGap.toFixed(2))),
+    },
+    { value: 'auto', label: 'Auto' },
+  ];
   const rowGapInput = layout!.hasCounterAxis ? (
     <InputRow
       className={
@@ -208,8 +292,16 @@ export function AutoLayoutDetails({
             label={<AlignVerticalDistributeCenter size={12} />}
             ariaLabel='Row gap'
             value={valueOrFallback<number>(rowGap, 0)}
-            mixed={isMixed(rowGap)}
+            mixed={
+              isMixed(rowGapMode) || (rowGapMode === 'fixed' && isMixed(rowGap))
+            }
+            displayValueOverride={autoRowGap ? 'Auto' : undefined}
             onChange={setCounterAxisSpacing}
+            onSpecialTextCommit={(text) => {
+              if (text.toLowerCase() !== 'auto') return false;
+              setCounterAxisMode('space-between');
+              return true;
+            }}
             editBinding={counterAxisGapEdit}
             precision={2}
             nodeId={firstId}
@@ -219,7 +311,24 @@ export function AutoLayoutDetails({
           />
         </div>
       </PropertyDecisionBoundary>
-      <span aria-hidden='true' className='w-4 shrink-0' />
+      <PropertyDecisionBoundary
+        availability={selection.property(
+          PROPERTY_TARGET.children.flexLayoutLeaf.counterAxis.mode,
+        )}
+      >
+        <Select
+          aria-label='Row gap mode'
+          appearance='plain'
+          className='w-4 shrink-0 [&>span]:sr-only'
+          menuMinWidth={104}
+          value={isMixed(rowGapMode) ? '' : rowGapMode}
+          placeholder='Mixed'
+          options={rowGapModeOptions}
+          onChange={(value) =>
+            setCounterAxisMode(value === 'auto' ? 'space-between' : 'auto')
+          }
+        />
+      </PropertyDecisionBoundary>
     </InputRow>
   ) : null;
   const gapInput = (
@@ -289,7 +398,6 @@ export function AutoLayoutDetails({
       <Properties.Field className='!items-start'>
         <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'>
           <Properties.Stack gap='1' className='min-w-0 pr-2'>
-            <Properties.Label>Alignment</Properties.Label>
             <PropertyDecisionBoundary
               availability={selection.property(
                 PROPERTY_TARGET.children.flexLayoutLeaf.alignment.horizontal,
@@ -310,12 +418,10 @@ export function AutoLayoutDetails({
             )}
           </Properties.Stack>
           <Properties.Stack gap='1' className='min-w-0 pl-2'>
-            <Properties.Label>Gap</Properties.Label>
             <Properties.Stack gap='1.5'>
               {gapInput}
               {rowGapInput}
             </Properties.Stack>
-            <Properties.Label className='mt-1'>Spacing</Properties.Label>
             <Properties.Stack gap='1.5'>
               <PropertyDecisionBoundary
                 availability={selection.property(
@@ -342,7 +448,6 @@ export function AutoLayoutDetails({
       </Properties.Field>
 
       <Properties.Stack gap='1.5'>
-        <Properties.Label>Padding</Properties.Label>
         <PropertyDecisionBoundary
           availability={selection.property(
             PROPERTY_TARGET.children.flexLayoutLeaf.padding.top,
@@ -352,16 +457,24 @@ export function AutoLayoutDetails({
             className='!items-stretch'
             gutter={
               <div className='flex h-full flex-col justify-between'>
-                <PropertyModeButton
-                  onClick={() => setPerSidePadding((value) => !value)}
-                  title={
-                    perSidePadding ? 'Combined padding' : 'Per-side padding'
-                  }
-                  active={perSidePadding}
-                  icon={
-                    perSidePadding ? <LinkCornersIcon /> : <UnlinkCornersIcon />
-                  }
-                />
+                {/* As tall as a padding row, so the 20px toggle sits on its
+                    centre — the constraints toggle's shape and place. */}
+                <div className='flex h-control items-center'>
+                  <PanelToggleButton
+                    onClick={() => setPerSidePadding((value) => !value)}
+                    label={
+                      perSidePadding ? 'Combined padding' : 'Per-side padding'
+                    }
+                    active={perSidePadding}
+                    icon={
+                      perSidePadding ? (
+                        <LinkCornersIcon />
+                      ) : (
+                        <UnlinkCornersIcon />
+                      )
+                    }
+                  />
+                </div>
               </div>
             }
           >
@@ -432,5 +545,95 @@ export function AutoLayoutDetails({
         </PropertyDecisionBoundary>
       </Properties.Stack>
     </Properties.Stack>
+  );
+}
+
+/** The header toggle that opens {@link AutoLayoutSettings}. */
+export function AutoLayoutSettingsToggle({
+  open,
+  onToggle,
+}: {
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <ToolIconButton
+      icon={<Settings2 size={12} />}
+      active={open}
+      showIndicator={false}
+      aria-label='Auto layout settings'
+      aria-pressed={open}
+      title='Auto layout settings'
+      className={cn('h-5 w-5 rounded-md', open && PANEL_TOGGLE_ACTIVE_CLASS)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+    />
+  );
+}
+
+/**
+ * The rarely-changed auto layout settings — canvas stacking and inside-stroke
+ * inclusion — as two pictured choices on one line, opened from the Layout
+ * section header.
+ */
+export function AutoLayoutSettings({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const { hasAutoLayout, layout, setStacking, setStrokesIncludedInLayout } =
+    useAutoLayout(selection.targets);
+  if (!hasAutoLayout || !layout) return null;
+  return (
+    <Properties.Field>
+      <div className='grid grid-cols-2 gap-1.5'>
+        <PropertyDecisionBoundary
+          availability={selection.property(
+            PROPERTY_TARGET.children.flexLayoutLeaf.stacking,
+          )}
+        >
+          <SegmentedControl<FlexStacking>
+            ariaLabel='Canvas stacking'
+            value={isMixed(layout!.stacking) ? null : layout!.stacking}
+            onChange={setStacking}
+            options={STACKING_OPTIONS.map(({ value, label, title, Icon }) => ({
+              value,
+              ariaLabel: label,
+              title,
+              content: <Icon size={14} />,
+            }))}
+          />
+        </PropertyDecisionBoundary>
+        <PropertyDecisionBoundary
+          availability={selection.property(
+            PROPERTY_TARGET.children.flexLayoutLeaf.strokesIncludedInLayout,
+          )}
+        >
+          <SegmentedControl<InsideStroke>
+            ariaLabel='Inside stroke'
+            value={
+              isMixed(layout!.strokesIncludedInLayout)
+                ? null
+                : layout!.strokesIncludedInLayout
+                  ? 'included'
+                  : 'excluded'
+            }
+            onChange={(value) =>
+              setStrokesIncludedInLayout(value === 'included')
+            }
+            options={INSIDE_STROKE_OPTIONS.map(
+              ({ value, label, title, Icon }) => ({
+                value,
+                ariaLabel: label,
+                title,
+                content: <Icon size={14} />,
+              }),
+            )}
+          />
+        </PropertyDecisionBoundary>
+      </div>
+    </Properties.Field>
   );
 }

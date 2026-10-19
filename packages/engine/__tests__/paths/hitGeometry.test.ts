@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { distanceToSubPaths } from '../../src/paths/hitGeometry';
+import {
+  distanceToSubPaths,
+  distanceToDrawnOutline,
+} from '../../src/paths/hitGeometry';
 import {
   rectToSubPath,
   ellipseToSubPath,
@@ -22,6 +25,22 @@ function ring(points: readonly (readonly [number, number])[]): SubPath {
     closed: true,
   };
 }
+
+it('measures stroke distance inside a fill and omits an open contour closing edge', () => {
+  const closed = ring([
+    [0, 0],
+    [100, 0],
+    [100, 100],
+  ]);
+  expect(distanceToSubPaths([closed], { x: 50, y: 25 }, 'nonzero')).toBe(0);
+  expect(distanceToDrawnOutline([closed], { x: 50, y: 25 })).toBeCloseTo(
+    25 / Math.sqrt(2),
+  );
+  expect(
+    distanceToDrawnOutline([{ ...closed, closed: false }], { x: 50, y: 50 }),
+  ).toBe(50);
+  expect(distanceToDrawnOutline([closed], { x: NaN, y: 0 })).toBe(Infinity);
+});
 
 /** The average of a contour's anchors — inside every shape used here. */
 function centroid(subPath: SubPath): Point {
@@ -55,7 +74,10 @@ function contains(
   outset = 0,
   tolerance = 0,
 ): boolean {
-  return distanceToSubPaths(subPaths, point, fillRule, outset, tolerance) <= tolerance;
+  return (
+    distanceToSubPaths(subPaths, point, fillRule, outset, tolerance) <=
+    tolerance
+  );
 }
 
 describe('distanceToSubPaths — a straight-edged contour', () => {
@@ -103,8 +125,12 @@ describe('distanceToSubPaths — a straight-edged contour', () => {
     };
 
     expect(contains([triangle], middle, 'nonzero')).toBe(true);
-    expect(contains([triangle], along(middle, edgeMidpoint, 0.95), 'nonzero')).toBe(true);
-    expect(contains([triangle], along(middle, edgeMidpoint, 1.05), 'nonzero')).toBe(false);
+    expect(
+      contains([triangle], along(middle, edgeMidpoint, 0.95), 'nonzero'),
+    ).toBe(true);
+    expect(
+      contains([triangle], along(middle, edgeMidpoint, 1.05), 'nonzero'),
+    ).toBe(false);
     // A triangle inscribed in its box leaves the top-left box corner empty.
     expect(contains([triangle], { x: 1, y: 1 }, 'nonzero')).toBe(false);
   });
@@ -145,22 +171,47 @@ describe('distanceToSubPaths — curves', () => {
 describe('distanceToSubPaths — holes', () => {
   // An outer 100×100 ring with an inner 40×40 ring at (30,30). `innerReversed`
   // is wound the other way, which is what makes it a hole under `nonzero` too.
-  const outer = ring([[0, 0], [100, 0], [100, 100], [0, 100]]);
-  const innerReversed = ring([[30, 30], [30, 70], [70, 70], [70, 30]]);
-  const innerSameWay = ring([[30, 30], [70, 30], [70, 70], [30, 70]]);
+  const outer = ring([
+    [0, 0],
+    [100, 0],
+    [100, 100],
+    [0, 100],
+  ]);
+  const innerReversed = ring([
+    [30, 30],
+    [30, 70],
+    [70, 70],
+    [70, 30],
+  ]);
+  const innerSameWay = ring([
+    [30, 30],
+    [70, 30],
+    [70, 70],
+    [30, 70],
+  ]);
 
   it('passes a click through the hole under evenodd', () => {
-    expect(contains([outer, innerSameWay], { x: 50, y: 50 }, 'evenodd')).toBe(false);
-    expect(contains([outer, innerSameWay], { x: 10, y: 50 }, 'evenodd')).toBe(true);
+    expect(contains([outer, innerSameWay], { x: 50, y: 50 }, 'evenodd')).toBe(
+      false,
+    );
+    expect(contains([outer, innerSameWay], { x: 10, y: 50 }, 'evenodd')).toBe(
+      true,
+    );
   });
 
   it('passes a click through the hole under nonzero when the inner ring is wound back', () => {
-    expect(contains([outer, innerReversed], { x: 50, y: 50 }, 'nonzero')).toBe(false);
-    expect(contains([outer, innerReversed], { x: 10, y: 50 }, 'nonzero')).toBe(true);
+    expect(contains([outer, innerReversed], { x: 50, y: 50 }, 'nonzero')).toBe(
+      false,
+    );
+    expect(contains([outer, innerReversed], { x: 10, y: 50 }, 'nonzero')).toBe(
+      true,
+    );
   });
 
   it('leaves a shape without a hole alone — a co-wound inner ring is not a hole under nonzero', () => {
-    expect(contains([outer, innerSameWay], { x: 50, y: 50 }, 'nonzero')).toBe(true);
+    expect(contains([outer, innerSameWay], { x: 50, y: 50 }, 'nonzero')).toBe(
+      true,
+    );
   });
 });
 
@@ -182,7 +233,9 @@ describe('distanceToSubPaths — an open subpath', () => {
   it('draws no stroke along the segment it never draws', () => {
     // 2.8 units from the IMPLIED closing edge and 52 from every drawn one: a
     // 3-unit stroke reaches the drawn edges and not that one.
-    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 3)).toBe(false);
+    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 3)).toBe(
+      false,
+    );
     expect(contains([openTriangle], { x: 50, y: -2 }, 'nonzero', 3)).toBe(true);
   });
 
@@ -193,23 +246,37 @@ describe('distanceToSubPaths — an open subpath', () => {
     expect(
       distanceToSubPaths([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 10),
     ).toBeCloseTo(2 * Math.SQRT2, 6);
-    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 3)).toBe(true);
-    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 2)).toBe(false);
+    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 3)).toBe(
+      true,
+    );
+    expect(contains([openTriangle], { x: 48, y: 52 }, 'nonzero', 0, 2)).toBe(
+      false,
+    );
   });
 });
 
 describe('distanceToSubPaths — the measurement itself', () => {
   it('is zero on the region and the straight line to it outside', () => {
-    expect(distanceToSubPaths([BOX], { x: 50, y: 50 }, 'nonzero', 0, 100)).toBe(0);
-    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 100)).toBeCloseTo(3, 6);
+    expect(distanceToSubPaths([BOX], { x: 50, y: 50 }, 'nonzero', 0, 100)).toBe(
+      0,
+    );
+    expect(
+      distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 100),
+    ).toBeCloseTo(3, 6);
     // Off a corner it is the straight line, not the larger of the two axes —
     // 3 and 4 away on the two axes is 5 away, not 4.
-    expect(distanceToSubPaths([BOX], { x: 104, y: 103 }, 'nonzero', 0, 100)).toBeCloseTo(5, 6);
+    expect(
+      distanceToSubPaths([BOX], { x: 104, y: 103 }, 'nonzero', 0, 100),
+    ).toBeCloseTo(5, 6);
   });
 
   it('credits a drawn segment with its stroke rather than adding a rule for it', () => {
-    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 4, 100)).toBe(0);
-    expect(distanceToSubPaths([BOX], { x: 110, y: 50 }, 'nonzero', 4, 100)).toBeCloseTo(6, 6);
+    expect(
+      distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 4, 100),
+    ).toBe(0);
+    expect(
+      distanceToSubPaths([BOX], { x: 110, y: 50 }, 'nonzero', 4, 100),
+    ).toBeCloseTo(6, 6);
   });
 
   it('measures a curve to the tolerance it was asked for, not its box', () => {
@@ -217,7 +284,13 @@ describe('distanceToSubPaths — the measurement itself', () => {
     // The box corner is 50·√2 − 50 past a circle of radius 50. Flattening is a
     // hundredth of the distance in play, so that is the error it may carry.
     const exact = 50 * Math.SQRT2 - 50;
-    const measured = distanceToSubPaths([ellipse], { x: 100, y: 100 }, 'nonzero', 0, 25);
+    const measured = distanceToSubPaths(
+      [ellipse],
+      { x: 100, y: 100 },
+      'nonzero',
+      0,
+      25,
+    );
     expect(Math.abs(measured - exact)).toBeLessThanOrEqual(0.25);
   });
 
@@ -226,14 +299,24 @@ describe('distanceToSubPaths — the measurement itself', () => {
       [0, 0],
       [100, 0],
     ]);
-    expect(distanceToSubPaths([hair], { x: 50, y: 0 }, 'nonzero', 0, 20)).toBe(0);
-    expect(distanceToSubPaths([hair], { x: 50, y: 4 }, 'nonzero', 0, 20)).toBeCloseTo(4, 6);
-    expect(distanceToSubPaths([hair], { x: 108, y: 0 }, 'nonzero', 0, 20)).toBeCloseTo(8, 6);
+    expect(distanceToSubPaths([hair], { x: 50, y: 0 }, 'nonzero', 0, 20)).toBe(
+      0,
+    );
+    expect(
+      distanceToSubPaths([hair], { x: 50, y: 4 }, 'nonzero', 0, 20),
+    ).toBeCloseTo(4, 6);
+    expect(
+      distanceToSubPaths([hair], { x: 108, y: 0 }, 'nonzero', 0, 20),
+    ).toBeCloseTo(8, 6);
   });
 
   it('reports Infinity beyond the distance it was asked to look', () => {
-    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 4)).toBeCloseTo(3, 6);
-    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 2)).toBe(Infinity);
+    expect(
+      distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 4),
+    ).toBeCloseTo(3, 6);
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 2)).toBe(
+      Infinity,
+    );
     // A segment whose own BOX holds the point though the segment is nowhere
     // near it: nothing can be skipped, so the ceiling itself is what refuses
     // the answer rather than a number nobody asked for.
@@ -241,18 +324,26 @@ describe('distanceToSubPaths — the measurement itself', () => {
       [0, 0],
       [100, 100],
     ]);
-    expect(distanceToSubPaths([diagonal], { x: 100, y: 0 }, 'nonzero', 0, 200)).toBeCloseTo(
-      50 * Math.SQRT2,
-      6,
-    );
-    expect(distanceToSubPaths([diagonal], { x: 100, y: 0 }, 'nonzero', 0, 5)).toBe(Infinity);
+    expect(
+      distanceToSubPaths([diagonal], { x: 100, y: 0 }, 'nonzero', 0, 200),
+    ).toBeCloseTo(50 * Math.SQRT2, 6);
+    expect(
+      distanceToSubPaths([diagonal], { x: 100, y: 0 }, 'nonzero', 0, 5),
+    ).toBe(Infinity);
     // Zero reach and no stroke: nothing outside the outline qualifies.
-    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 0)).toBe(Infinity);
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero', 0, 0)).toBe(
+      Infinity,
+    );
     // But a point ON the outline is at distance zero, and zero is within zero —
     // the ceiling decides the ANSWER and never whether to look.
-    expect(distanceToSubPaths([BOX], { x: 100, y: 50 }, 'nonzero', 0, 0)).toBe(0);
+    expect(distanceToSubPaths([BOX], { x: 100, y: 50 }, 'nonzero', 0, 0)).toBe(
+      0,
+    );
     // Asked without a ceiling, it measures.
-    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero')).toBeCloseTo(3, 6);
+    expect(distanceToSubPaths([BOX], { x: 103, y: 50 }, 'nonzero')).toBeCloseTo(
+      3,
+      6,
+    );
   });
 });
 
@@ -268,17 +359,34 @@ describe('distanceToSubPaths — the stroke band', () => {
     const diagonal = Math.SQRT1_2;
     // 2 units past the circle on the diagonal — inside a 4-unit band.
     expect(
-      contains([ellipse], { x: 50 + 52 * diagonal, y: 50 + 52 * diagonal }, 'nonzero', 4),
+      contains(
+        [ellipse],
+        { x: 50 + 52 * diagonal, y: 50 + 52 * diagonal },
+        'nonzero',
+        4,
+      ),
     ).toBe(true);
     // The box corner is ~21 units past the circle — far outside it.
     expect(contains([ellipse], { x: 100, y: 100 }, 'nonzero', 4)).toBe(false);
   });
 
   it('reaches into a hole from its rim, because the rim is drawn', () => {
-    const outer = ring([[0, 0], [100, 0], [100, 100], [0, 100]]);
-    const inner = ring([[30, 30], [30, 70], [70, 70], [70, 30]]);
+    const outer = ring([
+      [0, 0],
+      [100, 0],
+      [100, 100],
+      [0, 100],
+    ]);
+    const inner = ring([
+      [30, 30],
+      [30, 70],
+      [70, 70],
+      [70, 30],
+    ]);
     expect(contains([outer, inner], { x: 32, y: 50 }, 'nonzero', 4)).toBe(true);
-    expect(contains([outer, inner], { x: 50, y: 50 }, 'nonzero', 4)).toBe(false);
+    expect(contains([outer, inner], { x: 50, y: 50 }, 'nonzero', 4)).toBe(
+      false,
+    );
   });
 });
 
@@ -292,7 +400,15 @@ describe('distanceToSubPaths — degenerate input', () => {
 
   it('a lone vertex still carries its stroke band', () => {
     const dot: SubPath = {
-      vertices: [{ x: 10, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' }],
+      vertices: [
+        {
+          x: 10,
+          y: 10,
+          handleIn: null,
+          handleOut: null,
+          vertexType: 'straight',
+        },
+      ],
       closed: false,
     };
     expect(contains([dot], { x: 12, y: 10 }, 'nonzero', 3)).toBe(true);
@@ -323,7 +439,9 @@ describe('distanceToSubPaths — degenerate input', () => {
         },
       ],
     };
-    expect(distanceToSubPaths([speck], { x: 3, y: 4 }, 'nonzero', 0, 20)).toBeCloseTo(5, 6);
+    expect(
+      distanceToSubPaths([speck], { x: 3, y: 4 }, 'nonzero', 0, 20),
+    ).toBeCloseTo(5, 6);
   });
 
   it('refuses a non-finite probe', () => {

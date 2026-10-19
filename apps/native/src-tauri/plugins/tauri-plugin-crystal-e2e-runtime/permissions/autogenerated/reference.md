@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`crystal-e2e-runtime:allow-activate-main-window`
+
+</td>
+<td>
+
+Enables the activate_main_window command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`crystal-e2e-runtime:deny-activate-main-window`
+
+</td>
+<td>
+
+Denies the activate_main_window command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `crystal-e2e-runtime:allow-begin-held`
 
 </td>

@@ -8,6 +8,14 @@ import type { BaseNode, NodeComponents } from '../nodes/types';
  * add so index-maintaining hooks stay consistent).
  */
 export interface NodeLifecycleHooks {
+  /** Wrap one complete hook phase. Invoke publish synchronously exactly once,
+   * and release any publication scope in finally. Indexes must be current
+   * before returning: graph subscriptions run immediately afterward. */
+  withBatch?(publish: () => void): void;
+  /** Once for an existing touched node whose canonical non-component fields
+   * require a full shadow update (for example name or type). The final shadow
+   * is already current. Added/recreated nodes use onNodeAdded instead. */
+  onNodeMetadataChanged?(nodeId: string): void;
   onNodeAdded?(node: BaseNode): void;
   onNodeRemoved?(nodeId: string, node: BaseNode): void;
   onComponentChanged?(nodeId: string, componentKey: keyof NodeComponents): void;

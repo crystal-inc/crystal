@@ -10,10 +10,14 @@ import { SelectAllWithSameFillItem } from './components/SelectAllWithSameFillIte
 import { SelectAllWithSameStrokeItem } from './components/SelectAllWithSameStrokeItem';
 import { SelectAllWithSameTypeItem } from './components/SelectAllWithSameTypeItem';
 import { SelectSameSeparator } from './components/SelectSameSeparator';
+import { OpenInBrowserItem } from './components/OpenInBrowserItem';
 import { ExportItem } from './components/ExportItem';
 import { AutoLayoutItem } from './components/AutoLayoutItem';
 
-export { useCanvasContextMenu, CanvasContextMenuProvider } from './context/CanvasContextMenuContext';
+export {
+  useCanvasContextMenu,
+  CanvasContextMenuProvider,
+} from './context/CanvasContextMenuContext';
 
 export const CanvasContextMenu = {
   Root,
@@ -26,6 +30,7 @@ export const CanvasContextMenu = {
   UngroupItem,
   AutoLayoutItem,
   ExportItem,
+  OpenInBrowserItem,
   SelectSameSeparator,
   SelectAllWithSameFillItem,
   SelectAllWithSameStrokeItem,

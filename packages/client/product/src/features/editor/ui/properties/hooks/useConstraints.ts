@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { getParentingConfig, type ConstraintValue } from '@repo/engine/nodes';
 import { getNodeConstraints, hasAutoLayout } from '@repo/engine/layout';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useSceneNodes } from '@/features/editor/core/hooks/useCanvasSceneNodes';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import type { WithMixed } from '@/features/editor/core/utils/mixed';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';

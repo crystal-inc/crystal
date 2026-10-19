@@ -1,3 +1,4 @@
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
 import type { ReactNode } from 'react';
 import type { WorkspaceSummary } from '@repo/workspace';
 import { MoveWorkspaceDialog } from '../move-workspace/MoveWorkspaceDialog';
@@ -24,6 +25,12 @@ export function WorkspaceActionDialogs({
       ) : null}
       {openDialog === 'move' ? (
         <MoveWorkspaceDialog workspace={workspace} onClose={onClose} />
+      ) : null}
+      {openDialog === 'share' ? (
+        <ShareDialog
+          resource={{ kind: 'workspace', id: workspace.id }}
+          onClose={onClose}
+        />
       ) : null}
       {confirmation}
     </>

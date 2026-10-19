@@ -1,12 +1,17 @@
-import { getRotatedCornersWorld, type Bounds, type Point } from '../geometry';
+import {
+  extendAffineBoxEnvelope,
+  getRotatedCornersWorld,
+  transformAffine,
+  type Bounds,
+  type Point,
+} from '../geometry';
 import type { ScopeMember } from './types';
 
 /**
  * A member's four corners, in the parent's local space.
  *
- * THE ONE outline derivation in this module. `boundsOfMembers` unions these
- * points to measure a scope in parent space; a second derivation would let a
- * skewed or mirrored member be measured differently elsewhere.
+ * `boundsOfMembers` unions the same canonical affine corner mappings directly;
+ * it does not need to allocate the points returned to outline consumers here.
  *
  * `getRotatedCornersWorld` is named for its usual caller but is pure box maths:
  * it returns corners in whichever space `x`/`y` are expressed in, here the
@@ -20,20 +25,24 @@ export function memberCorners(member: ScopeMember): Point[] {
   return getRotatedCornersWorld(x, y, width, height, rotation, skew ?? 0);
 }
 
-/** Union member corners without materializing one giant point array per scope. */
+/** Union the canonical corners using one envelope per scope. */
 export function boundsOfMembers(members: readonly ScopeMember[]): Bounds {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
+  const envelope = {
+    minX: Infinity,
+    minY: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+  };
   for (const member of members) {
-    for (const point of memberCorners(member)) {
-      if (point.x < minX) minX = point.x;
-      if (point.y < minY) minY = point.y;
-      if (point.x > maxX) maxX = point.x;
-      if (point.y > maxY) maxY = point.y;
-    }
+    const { x, y, width, height, rotation, skew } = member.transform;
+    extendAffineBoxEnvelope(
+      envelope,
+      transformAffine({ x, y, width, height, rotation, skew: skew ?? 0 }),
+      width,
+      height,
+    );
   }
+  const { minX, minY, maxX, maxY } = envelope;
   if (minX === Infinity) return { x: 0, y: 0, width: 0, height: 0 };
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }

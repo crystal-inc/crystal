@@ -42,19 +42,25 @@ export function measurePageTabWorkSurfaceCutout(
   };
 }
 
+/**
+ * `frameCornerRadius` is the frame's OUTER corner radius — larger than the
+ * standard one while the frame holds split panes — since a tab's shoulder has
+ * to clear whichever corner the frame actually draws.
+ */
 export function resolvePageTabWorkSurfaceCutout(
   cutout: PageTabWorkSurfaceCutout | null,
   frameRect: Pick<RectLike, 'width' | 'height'>,
+  frameCornerRadius: number = WORK_SURFACE_CORNER_RADIUS,
 ): WorkSurfaceTopExtension | null {
   if (!cutout || frameRect.width <= 0 || frameRect.height <= 0) return null;
 
   const right = cutout.left + cutout.width;
   const safeLeft =
-    WORK_SURFACE_GUTTER + WORK_SURFACE_CORNER_RADIUS + cutout.shoulderRadius;
+    WORK_SURFACE_GUTTER + frameCornerRadius + cutout.shoulderRadius;
   const safeRight =
     frameRect.width -
     WORK_SURFACE_GUTTER -
-    WORK_SURFACE_CORNER_RADIUS -
+    frameCornerRadius -
     cutout.shoulderRadius;
 
   if (cutout.left < safeLeft || right > safeRight) return null;

@@ -17,7 +17,7 @@ import {
   type GeometryProjectionEnvironment,
 } from '@repo/renderer/geometry-projection';
 import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
-import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { createDefaultStroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
@@ -42,7 +42,7 @@ function CurrentFlexControls({
   return (
     <>
       <TransformInputs selection={selection} />
-      <LayoutChildInputs selection={selection} />
+      <LayoutSection selection={selection} />
     </>
   );
 }
@@ -174,6 +174,13 @@ describe('current Flex basic authoring', () => {
         strokesIncludedInLayout: true,
       });
     });
+    for (const [id, expected] of [
+      ['frame', { x: 0, y: 0, width: 70, height: 14 }],
+      ['first', { x: 20, y: 0, width: 10, height: 12 }],
+      ['second', { x: 30, y: 0, width: 20, height: 14 }],
+    ] as const) {
+      expect(graph.getNode(id)!.components.transform).toMatchObject(expected);
+    }
     const gap = await screen.findByLabelText('Gap');
     await user.clear(gap);
     await user.type(gap, '8');

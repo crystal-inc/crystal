@@ -375,6 +375,8 @@ fn invalid_geometry_appends_status_without_renumbering_existing_errors() {
     assert_eq!(DeltaError::BodyLenMismatch.code(), -7);
     assert_eq!(DeltaError::ParentCycle.code(), -8);
     assert_eq!(DeltaError::InvalidGeometry.code(), -10);
+    assert_eq!(DeltaError::MissingPositionNode.code(), -11);
+    assert_eq!(DeltaError::MissingPositionNode.name(), "MissingPositionNode");
     assert_eq!(DeltaError::InvalidGeometry.name(), "InvalidGeometry");
 }
 

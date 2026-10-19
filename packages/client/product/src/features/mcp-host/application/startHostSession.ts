@@ -1,0 +1,242 @@
+import {
+  mcpHostBindingSchema,
+  mcpHostGrantSchema,
+} from '@repo/api-contracts/mcp-host/authority';
+import {
+  isJsonObject,
+  McpToolError,
+  parseHostCommand,
+  MCP_HOST_MAX_BODY_BYTES,
+  toolError,
+  type McpExecutionPort,
+} from '@repo/api-contracts/mcp-host/relay';
+import type { BrowserAuthSession } from '../../auth/authSession';
+import { createAuthorizedFetch } from '../../auth/authorizedFetch';
+
+/** Owns the transport, never the native document or the model's reasoning. */
+export function startHostSession(options: {
+  relayOrigin: string;
+  apiOrigin: string;
+  session: BrowserAuthSession;
+  execution: McpExecutionPort;
+  surface?: 'app' | 'plugin';
+  onStatus?(phase: string, detail?: string): void;
+}) {
+  const initial = options.session.getSnapshot();
+  if (initial.status !== 'authenticated')
+    throw new Error('Sign in before connecting Crystal to MCP.');
+  const actor = initial.principal;
+  const controller = new AbortController();
+  const running = new Map<
+    string,
+    { connectionId: string; controller: AbortController }
+  >();
+  const callers = new Set<string>();
+  let hostToken: string | undefined;
+  const hostId = crypto.randomUUID();
+  let closed = false;
+  const active = () => {
+    const snapshot = options.session.getSnapshot();
+    return (
+      !closed &&
+      snapshot.status === 'authenticated' &&
+      snapshot.principal.userId === actor.userId &&
+      snapshot.principal.sessionId === actor.sessionId
+    );
+  };
+  const backend = createAuthorizedFetch(options.session, {
+    beforeSend() {
+      if (!active()) throw new Error('Crystal MCP account changed.');
+    },
+  });
+  const relay = (path: string, init: RequestInit = {}) =>
+    fetch(new URL(path, options.relayOrigin), {
+      ...init,
+      signal: controller.signal,
+      credentials: 'omit',
+      headers: {
+        ...(hostToken ? { Authorization: 'Bearer ' + hostToken } : {}),
+        ...init.headers,
+      },
+    });
+  async function register(renew = false) {
+    options.onStatus?.('challenge');
+    const challenge = await relay('/host/challenge');
+    if (!challenge.ok) throw new Error('Crystal MCP relay is unavailable.');
+    const value: unknown = await challenge.json();
+    if (!isJsonObject(value))
+      throw new Error('Invalid Crystal MCP relay challenge.');
+    const binding = mcpHostBindingSchema.parse({ ...value, hostId });
+    if (binding.relayOrigin !== options.relayOrigin)
+      throw new Error('Crystal MCP relay origin mismatch.');
+    options.onStatus?.('authorize');
+    const issued = await backend(
+      new URL('/rpc/mcp/host-grants', options.apiOrigin),
+      {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(binding),
+      },
+    );
+    if (!issued.ok)
+      throw new Error('Crystal MCP host authorization is unavailable.');
+    const grant = mcpHostGrantSchema.parse(await issued.json());
+    if (!active()) throw new Error('Crystal MCP account changed.');
+    options.onStatus?.('register');
+    const response = await relay(renew ? '/host/renew' : '/host/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(
+        renew
+          ? { grant: grant.token }
+          : { hostId, surface: options.surface ?? 'app', grant: grant.token },
+      ),
+    });
+    if (!response.ok)
+      throw new Error('Crystal MCP relay did not accept the host.');
+    const registered: unknown = await response.json();
+    if (
+      !isJsonObject(registered) ||
+      (!renew && typeof registered.hostToken !== 'string') ||
+      typeof registered.expiresAt !== 'number'
+    )
+      throw new Error('Invalid Crystal MCP host registration.');
+    if (!renew && typeof registered.hostToken === 'string')
+      hostToken = registered.hostToken;
+    options.onStatus?.('connected');
+    return registered.expiresAt;
+  }
+  async function execute(
+    command: Extract<ReturnType<typeof parseHostCommand>, { kind: 'call' }>,
+  ) {
+    const call = new AbortController();
+    callers.add(command.connectionId);
+    running.set(command.callId, {
+      connectionId: command.connectionId,
+      controller: call,
+    });
+    const timeout = setTimeout(
+      () => call.abort(),
+      Math.max(0, command.deadline - Date.now()),
+    );
+    try {
+      let result;
+      try {
+        result = active()
+          ? await options.execution.execute(command.name, command.input, {
+              connectionId: command.connectionId,
+              signal: AbortSignal.any([controller.signal, call.signal]),
+            })
+          : toolError('Crystal MCP account changed.');
+      } catch (error) {
+        result = toolError(
+          error instanceof McpToolError
+            ? error.message
+            : 'The tool could not complete. Inspect the document before repeating a write.',
+        );
+      }
+      if (closed) return;
+      let body = JSON.stringify({ callId: command.callId, result });
+      if (new TextEncoder().encode(body).byteLength > MCP_HOST_MAX_BODY_BYTES) {
+        body = JSON.stringify({
+          callId: command.callId,
+          result: toolError(
+            'The result exceeded the MCP transport byte limit. Inspect the document before repeating a write.',
+          ),
+        });
+      }
+      const response = await relay('/host/results', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      await response.body?.cancel();
+    } finally {
+      clearTimeout(timeout);
+      running.delete(command.callId);
+    }
+  }
+  async function releaseConnection(connectionId: string) {
+    for (const call of running.values())
+      if (call.connectionId === connectionId) call.controller.abort();
+    await options.execution.releaseConnection?.(connectionId);
+    callers.delete(connectionId);
+  }
+  async function releaseOwnedConnections() {
+    for (const call of running.values()) call.controller.abort();
+    const owned = [...callers];
+    callers.clear();
+    const results = await Promise.allSettled(
+      owned.map(async (id) => {
+        await options.execution.releaseConnection?.(id);
+      }),
+    );
+    if (results.some((result) => result.status === 'rejected'))
+      options.onStatus?.('cleanup-failed', 'Host working cleanup failed.');
+  }
+  async function loop() {
+    let delay = 250;
+    while (active()) {
+      try {
+        let expiresAt = await register();
+        delay = 250;
+        while (active() && Date.now() < expiresAt) {
+          // Renew ahead of the relay's 25s poll and bounded backend verification.
+          if (Date.now() >= expiresAt - 40_000)
+            expiresAt = await register(true);
+          const response = await relay('/host/poll');
+          if (response.status === 204) continue;
+          if (!response.ok) throw new Error('Crystal MCP relay disconnected.');
+          const command = parseHostCommand(await response.json());
+          if (command.kind === 'cancel')
+            running.get(command.callId)?.controller.abort();
+          else if (command.kind === 'release-connection')
+            await releaseConnection(command.connectionId);
+          else void execute(command).catch(() => undefined);
+        }
+      } catch (error) {
+        options.onStatus?.(
+          'retry',
+          error instanceof Error ? error.message : 'Host connection failed',
+        );
+        if (!active()) break;
+        await new Promise<void>((resolve) => {
+          const timeout = setTimeout(done, delay);
+          function done() {
+            clearTimeout(timeout);
+            controller.signal.removeEventListener('abort', done);
+            resolve();
+          }
+          controller.signal.addEventListener('abort', done, { once: true });
+          if (controller.signal.aborted) done();
+        });
+        delay = Math.min(delay * 2, 5000);
+      } finally {
+        await releaseOwnedConnections();
+      }
+    }
+  }
+  const unsubscribe = options.session.subscribe(() => {
+    if (!active()) close();
+  });
+  function close() {
+    if (closed) return;
+    closed = true;
+    unsubscribe();
+    options.onStatus?.('closed');
+    controller.abort();
+    for (const call of running.values()) call.controller.abort();
+    void releaseOwnedConnections();
+    if (hostToken)
+      void fetch(new URL('/host/disconnect', options.relayOrigin), {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { Authorization: 'Bearer ' + hostToken },
+      })
+        .then((response) => response.body?.cancel())
+        .catch(() => undefined);
+  }
+  void loop();
+  return close;
+}

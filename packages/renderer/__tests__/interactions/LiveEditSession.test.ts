@@ -25,7 +25,13 @@ function harness() {
   const release = vi.fn(() => {
     preview.value = null;
   });
-  const projection: LiveEditProjection<number, number, CanonicalState, Plan, Mutation> = {
+  const projection: LiveEditProjection<
+    number,
+    number,
+    CanonicalState,
+    Plan,
+    Mutation
+  > = {
     capture: (read) => read.value,
     begin: (_owner, snapshot) => {
       preview.value = snapshot;
@@ -39,14 +45,19 @@ function harness() {
     applyCommit: (plan, mutation) => mutation.setValue(plan.value),
     release,
   };
-  const runAction = vi.fn(async (_label: string, action: (mutation: Mutation) => void | Promise<void>) => {
-    await action({
-      setValue(value) {
-        canonical.value = value;
-        canonical.writes += 1;
-      },
-    });
-  });
+  const runAction = vi.fn(
+    async (
+      _label: string,
+      action: (mutation: Mutation) => void | Promise<void>,
+    ) => {
+      await action({
+        setValue(value) {
+          canonical.value = value;
+          canonical.writes += 1;
+        },
+      });
+    },
+  );
   const session = new LiveEditSession({
     owner,
     projection,
@@ -54,7 +65,16 @@ function harness() {
     getCommitIdentity: () => identity.current,
     runAction,
   });
-  return { canonical, identity, preview, owner, release, projection, runAction, session };
+  return {
+    canonical,
+    identity,
+    preview,
+    owner,
+    release,
+    projection,
+    runAction,
+    session,
+  };
 }
 
 describe('LiveEditSession', () => {
@@ -71,17 +91,15 @@ describe('LiveEditSession', () => {
 
     expect(canonical).toEqual({ value: 40, writes: 1 });
     expect(runAction).toHaveBeenCalledTimes(1);
-    expect(runAction).toHaveBeenCalledWith('Adjust value', expect.any(Function));
+    expect(runAction).toHaveBeenCalledWith(
+      'Adjust value',
+      expect.any(Function),
+    );
     expect(preview.value).toBeNull();
   });
 
   it('runs the post-commit projection only after the action resolves', async () => {
-    const {
-      canonical,
-      projection,
-      runAction,
-      session,
-    } = harness();
+    const { canonical, projection, runAction, session } = harness();
     const afterCommit = vi.fn();
     Object.assign(projection, { afterCommit });
     let resolveAction: (() => void) | undefined;
@@ -130,18 +148,30 @@ describe('LiveEditSession', () => {
     expect(afterCommit).not.toHaveBeenCalled();
   });
 
-  it('cancels back to the exact canonical view without opening an action', () => {
-    const { canonical, preview, release, runAction, session } = harness();
-    session.begin();
-    session.preview(99);
-
-    session.cancel();
-
-    expect(canonical).toEqual({ value: 10, writes: 0 });
-    expect(preview.value).toBeNull();
-    expect(runAction).not.toHaveBeenCalled();
-    expect(release).toHaveBeenCalledTimes(1);
-  });
+  it.each([false, true])(
+    'cancels back to the exact canonical view without an action, duringPublication=%s',
+    (duringPublication) => {
+      const { canonical, preview, release, projection, runAction, session } =
+        harness();
+      session.begin();
+      if (duringPublication) {
+        const publish = projection.preview;
+        projection.preview = (owner, intent) => {
+          publish(owner, intent);
+          session.cancel();
+        };
+      }
+      session.preview(99);
+      if (!duringPublication) session.cancel();
+      expect(canonical).toEqual({ value: 10, writes: 0 });
+      expect(preview.value).toBeNull();
+      expect(runAction).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledTimes(1);
+      for (const key of ['latestIntent', 'snapshot', 'commitIdentity'])
+        expect(Reflect.get(session, key)).toBeUndefined();
+      expect(Reflect.get(session, 'hasIntent')).toBe(false);
+    },
+  );
 
   it('releases exactly once when cancellation wins before begin', () => {
     const { release, session } = harness();
@@ -171,12 +201,36 @@ describe('LiveEditSession', () => {
 
   it('consumes commit/cancel/release exactly once across duplicate terminal calls', async () => {
     const { canonical, release, runAction, session } = harness();
+    let execute!: () => Promise<void>;
+    runAction.mockImplementation(
+      (_label, action) =>
+        new Promise<void>((resolve, reject) => {
+          execute = async () => {
+            try {
+              await action({
+                setValue(value) {
+                  canonical.value = value;
+                  canonical.writes += 1;
+                },
+              });
+              resolve();
+            } catch (error) {
+              reject(error);
+            }
+          };
+        }),
+    );
     session.begin();
     session.preview(20);
 
     const first = session.commit('Adjust');
     const duplicate = session.commit('Adjust again');
     session.cancel('pointer-loss');
+    expect(Reflect.get(session, 'latestIntent')).toBeUndefined();
+    expect(Reflect.get(session, 'snapshot')).toBeUndefined();
+    expect(Reflect.get(session, 'commitIdentity')).toBeUndefined();
+    expect(canonical.writes).toBe(0);
+    await execute();
     await Promise.all([first, duplicate]);
 
     expect(canonical.writes).toBe(1);
@@ -246,7 +300,8 @@ describe('LiveEditSession', () => {
         begin: () => {},
         preview: () => {},
         prepareCommit: (intent: number) => ({ value: intent }),
-        applyCommit: (plan: Plan, mutation: Mutation) => mutation.setValue(plan.value),
+        applyCommit: (plan: Plan, mutation: Mutation) =>
+          mutation.setValue(plan.value),
         release,
       },
       readLatest: () => canonical,

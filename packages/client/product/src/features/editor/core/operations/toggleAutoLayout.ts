@@ -2,12 +2,14 @@ import type {
   ToggleAutoLayoutInput,
   OperationResult,
 } from '@repo/workspace/operations';
+import type { SceneGeometryProjection } from '@repo/renderer';
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import { filterToTopLevel } from '@repo/engine/scene';
+import { filterToTopLevel, type SceneGraph } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import { _applyAutoLayout } from './applyAutoLayout';
 import { _removeAutoLayout } from './removeAutoLayout';
 
@@ -17,8 +19,9 @@ import { _removeAutoLayout } from './removeAutoLayout';
  */
 async function _toggleAutoLayout(
   input: ToggleAutoLayoutInput,
+  graph: SceneGraph,
+  projection?: SceneGeometryProjection,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  const graph = requireGraph();
   const topLevel = filterToTopLevel(graph, input.nodeIds);
   if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
   if (
@@ -68,15 +71,19 @@ async function _toggleAutoLayout(
 
   const frameIds: NodeId[] = [];
   if (toRemove.length > 0) {
-    const r = await _removeAutoLayout({ nodeIds: toRemove });
+    const r = await _removeAutoLayout({ nodeIds: toRemove }, graph, projection);
     if (!r.ok) return { ok: false, error: r.error! };
     frameIds.push(...r.data!.frameIds);
   }
   if (toApply.length > 0) {
-    const r = await _applyAutoLayout({
-      nodeIds: toApply,
-      config: input.config,
-    });
+    const r = await _applyAutoLayout(
+      {
+        nodeIds: toApply,
+        config: input.config,
+      },
+      graph,
+      projection,
+    );
     if (!r.ok) return r;
     frameIds.push(...r.data!.frameIds);
   }
@@ -98,8 +105,9 @@ async function _toggleAutoLayout(
  */
 export async function toggleAutoLayout(
   input: ToggleAutoLayoutInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -107,8 +115,12 @@ export async function toggleAutoLayout(
     };
   }
   try {
-    return await runWorkspaceAction(doc, 'Toggle auto-layout', () =>
-      _toggleAutoLayout(input),
+    const graph = context?.graph ?? requireGraph();
+    return await executeOperationAction(
+      doc,
+      'Toggle auto-layout',
+      () => _toggleAutoLayout(input, graph, context?.geometryProjection),
+      context,
     );
   } catch (e) {
     return {

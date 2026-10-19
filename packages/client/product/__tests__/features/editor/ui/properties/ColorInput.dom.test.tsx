@@ -1,323 +1,263 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useRef, type MouseEvent } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { useMountEffect } from '@repo/shared/react';
-
-const gesture = vi.hoisted(() => ({
-  activeOwner: null as symbol | null,
-  begin: vi.fn(() => {
-    const owner = Symbol('owner');
-    gesture.activeOwner = owner;
-    return owner;
-  }),
-  end: vi.fn((owner?: symbol) => {
-    if (owner === undefined || owner === gesture.activeOwner)
-      gesture.activeOwner = null;
-  }),
-  cancel: vi.fn((owner?: symbol) => {
-    if (owner === undefined || owner === gesture.activeOwner)
-      gesture.activeOwner = null;
-  }),
-  write: vi.fn(),
-}));
-const fixture = vi.hoisted(() => ({
-  node: undefined as
-    | undefined
-    | { components: { valueSources?: { sources: Record<string, unknown> } } },
-  binding: undefined as undefined | { source: string },
-  imageBytes: null as Uint8Array | null,
-}));
-
-vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
-  useLiveEditSession: () => gesture,
-  useOwnedLiveEditSession: () => {
-    const owner = useRef<symbol | null>(null);
-    useMountEffect(() => {
-      return () => {
-        if (owner.current) gesture.cancel(owner.current);
-        owner.current = null;
-      };
-    });
-    return {
-      begin: () => {
-        owner.current = gesture.begin();
-      },
-      end: () => {
-        const token = owner.current;
-        owner.current = null;
-        if (token) gesture.end(token);
-      },
-      cancel: () => {
-        const token = owner.current;
-        owner.current = null;
-        if (token) gesture.cancel(token);
-      },
-      write: gesture.write,
-    };
-  },
-}));
-vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  // The layout asks for the realtime document the route may have opened; a
-  // test shell opens none.
-  useOptionalWorkspaceDoc: () => null,
-  useWorkspaceDoc: () => ({
-    tokenStore: { getResolutionContext: () => ({}) },
-    getImage: () => fixture.imageBytes,
-  }),
-}));
-vi.mock('@/features/editor/core/stores/scene', () => ({
-  useSceneNode: () => fixture.node,
-}));
-vi.mock('@/features/editor/core/values/hooks', () => ({
-  useTokenPicker: () => ({
-    binding: fixture.binding,
-    anchorRect: null,
-    openPicker: vi.fn(),
-    closePicker: vi.fn(),
-    bind: vi.fn(),
-    detach: vi.fn(),
-  }),
-}));
-vi.mock('@repo/ui-kit/color', () => ({
-  ColorSwatch: ({
-    onClick,
-    imagePreviewSrc,
-  }: {
-    onClick?: (e: MouseEvent) => void;
-    imagePreviewSrc?: string;
-  }) => (
-    <button
-      aria-label='Open color'
-      data-image-preview-src={imagePreviewSrc}
-      onClick={onClick}
-    >
-      open
-    </button>
-  ),
-  ColorPickerPopover: ({
-    anchorElement,
-    capabilities,
-    documentColors,
-    surface,
-    onChange,
-    onClose,
-    onInteractionStart,
-    onInteractionEnd,
-    onInteractionCancel,
-    imagePreviewSrc,
-  }: {
-    anchorElement?: HTMLElement;
-    capabilities?: { placement?: string };
-    documentColors?: readonly unknown[];
-    surface?: {
-      width: number;
-      radius: number;
-      gap: number;
-      viewportPadding: number;
-    };
-    onChange: (next: typeof paint, opacity: number) => void;
-    onClose: () => void;
-    onInteractionStart: () => void;
-    onInteractionEnd: () => void;
-    onInteractionCancel: () => void;
-    imagePreviewSrc?: string;
-  }) => (
-    <div
-      data-testid='editor-color-picker'
-      data-anchor-tag={anchorElement?.tagName}
-      data-document-colors={documentColors?.length}
-      data-gap={surface?.gap}
-      data-placement={capabilities?.placement}
-      data-radius={surface?.radius}
-      data-viewport-padding={surface?.viewportPadding}
-      data-width={surface?.width}
-      data-image-preview-src={imagePreviewSrc}
-    >
-      <button aria-label='Start color gesture' onClick={onInteractionStart}>
-        start
-      </button>
-      <button aria-label='Change color' onClick={() => onChange(paint, 0.5)}>
-        change
-      </button>
-      <button aria-label='End color gesture' onClick={onInteractionEnd}>
-        end
-      </button>
-      <button aria-label='Cancel color gesture' onClick={onInteractionCancel}>
-        cancel
-      </button>
-      <button aria-label='Close color' onClick={onClose}>
-        close
-      </button>
-    </div>
-  ),
-}));
-vi.mock('@/features/editor/ui/properties/color/useDocumentColors', () => ({
-  useDocumentColors: () => [],
-}));
-vi.mock('@/features/editor/ui/values/color/ColorAdvancedSection', () => ({
-  ColorAdvancedSection: () => null,
-}));
-vi.mock('@/features/tokens/picker/components/TokenPicker', () => ({
-  TokenPicker: () => null,
-}));
-
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { createNode } from '@repo/engine/nodes';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { ColorInput } from '@/features/editor/ui/properties/inputs/ColorInput';
+import { useFill } from '@/features/editor/ui/properties/hooks/useFill';
+import { useResolvedSceneTargets } from '@/features/editor/core/hooks/useSelectedScene';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
+import { renderWithDoc } from '../../../../_test-utils';
+import { addTestSet } from '../../../../_tokenTestUtils';
 
-const paint = { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } };
-
+const documents: WorkspaceDoc[] = [];
+let localScene: LocalScene;
+let releaseGraph = () => {};
 beforeEach(() => {
-  vi.clearAllMocks();
-  gesture.activeOwner = null;
-  fixture.node = undefined;
-  fixture.binding = undefined;
-  fixture.imageBytes = null;
+  // jsdom has no layout; sliders need a measured host rectangle for pointer input.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    function (this: HTMLElement) {
+      return new DOMRect(
+        0,
+        0,
+        this.getAttribute('role') === 'slider' ? 100 : 264,
+        30,
+      );
+    },
+  );
 });
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  setCurrentLocalScene(null);
+  setCurrentDoc(null);
+  releaseGraph();
+  vi.restoreAllMocks();
+  for (const doc of documents.splice(0)) await doc.destroy();
+});
 
-describe('ColorInput live-edit lifecycle', () => {
-  it('passes the workspace image preview to the swatch and open picker', async () => {
-    fixture.imageBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-    const imagePaint = {
-      type: 'image' as const,
-      imageHash: 'image-hash',
-      scaleMode: 'fill' as const,
-    };
-    const user = userEvent.setup();
+function ColorField({ nodeId }: { nodeId: string }) {
+  const { targets } = useResolvedSceneTargets([nodeSceneTarget(nodeId)]);
+  const fill = useFill(targets);
+  const item = fill.fills[0];
+  if (!item?.referenceId) return null;
+  return (
+    <ColorInput
+      paint={item.paint}
+      opacity={item.opacity}
+      nodeId={nodeId}
+      target={{ kind: 'fill', fillKey: item.referenceId, field: 'paint' }}
+      ariaLabel={`Edit ${nodeId} color`}
+      onPaintChange={(paint, opacity) => fill.updateFill(0, { paint, opacity })}
+    />
+  );
+}
+async function setup({ image = false, bound = false, second = false } = {}) {
+  const result = await renderWithDoc(<ColorFields showA second={second} />, {
+    setup(doc) {
+      const page = doc.getPages()[0]!;
+      for (const id of second ? ['a', 'b'] : ['a']) {
+        const node = createNode('rect');
+        node.id = id;
+        const fill = node.components.fills!.fills[0]!;
+        fill.referenceId = `${id}-fill`;
+        fill.paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
+        if (image) {
+          doc.addImage('image-hash', new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+          fill.paint = {
+            type: 'image',
+            imageHash: 'image-hash',
+            scaleMode: 'fill',
+          };
+        }
+        if (bound) {
+          addTestSet(doc.tokenStore, {
+            id: 'core',
+            name: 'Core',
+            tokens: {
+              'theme.primary': {
+                name: 'theme.primary',
+                type: 'color',
+                value: { type: 'color', source: '#ff0000ff' },
+              },
+            },
+          });
+          node.components.valueSources = {
+            sources: {
+              [`fill:${fill.referenceId}:paint`]: { source: '{theme.primary}' },
+              'transform:width': { source: '100' },
+            },
+          };
+        }
+        page.sceneGraph.addNode(node);
+      }
+      releaseGraph = attachSceneGraph(page.sceneGraph);
+      useActivePageStore.getState().setActivePageId(page.id);
+      localScene = new LocalScene(page.sceneGraph);
+      setCurrentLocalScene(localScene);
+      doc.undo.stopCapturing();
+    },
+  });
+  documents.push(result.doc);
+  return result;
+}
+function ColorFields({ showA, second }: { showA: boolean; second: boolean }) {
+  return (
+    <>
+      {showA ? <ColorField key='a' nodeId='a' /> : null}
+      {second ? <ColorField key='b' nodeId='b' /> : null}
+    </>
+  );
+}
+function paint(doc: WorkspaceDoc, id = 'a') {
+  return doc.getPages()[0]!.sceneGraph.getNode(id)!.components.fills!.fills[0]!
+    .paint;
+}
+async function startHue(
+  user: Awaited<ReturnType<typeof setup>>['user'],
+  picker = screen.getByRole('dialog', { name: 'Color picker' }),
+) {
+  const hue = within(picker).getByRole('slider', { name: 'Hue' });
+  await user.pointer({
+    keys: '[MouseLeft>]',
+    target: hue,
+    coords: { clientX: 40, clientY: 10 },
+  });
+  return hue;
+}
 
-    render(
-      <ColorInput paint={imagePaint} opacity={1} onPaintChange={vi.fn()} />,
-    );
-
-    expect(screen.getByLabelText('Open color').dataset.imagePreviewSrc).toBe(
+describe('ColorInput with its real document and controls', () => {
+  it('passes workspace image bytes to the swatch and the open image editor', async () => {
+    const { user } = await setup({ image: true });
+    expect(screen.getByAltText('Image fill preview').getAttribute('src')).toBe(
       'data:image/png;base64,iVBORw==',
     );
-    await user.click(screen.getByLabelText('Open color'));
+    await user.click(screen.getByRole('button', { name: 'Edit a color' }));
+    const picker = screen.getByRole('dialog', { name: 'Color picker' });
     expect(
-      screen.getByTestId('editor-color-picker').dataset.imagePreviewSrc,
+      within(picker).getByAltText('Image fill preview').getAttribute('src'),
     ).toBe('data:image/png;base64,iVBORw==');
   });
 
-  it('opens the editor adapter from the live swatch element with app-shell metrics', async () => {
-    const user = userEvent.setup();
-    render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
-
-    await user.click(screen.getByLabelText('Open color'));
-
-    const picker = screen.getByTestId('editor-color-picker');
-    expect(picker.dataset.anchorTag).toBe('BUTTON');
-    expect(picker.dataset.width).toBe('264');
-    expect(picker.dataset.radius).toBe('12');
-    expect(picker.dataset.gap).toBe('12');
-    expect(picker.dataset.viewportPadding).toBe('12');
-    expect(picker.dataset.placement).toBe('inspector-sidecar');
+  it('opens the existing color surface with the shared shell width and real controls', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'Edit a color' }));
+    const picker = screen.getByRole('dialog', { name: 'Color picker' });
+    expect(picker.style.width).toBe('264px');
+    expect(within(picker).getByRole('slider', { name: 'Hue' })).toBeTruthy();
+    expect(
+      within(picker).getByRole('application', {
+        name: 'Color saturation and brightness',
+      }),
+    ).toBeTruthy();
   });
 
-  it('cancels an in-flight gesture when the popover closes', async () => {
-    const user = userEvent.setup();
-    render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
-    await user.click(screen.getByLabelText('Open color'));
-    await user.click(screen.getByLabelText('Start color gesture'));
-    await user.click(screen.getByLabelText('Close color'));
-    expect(gesture.cancel).toHaveBeenCalledTimes(1);
+  it('cancels an in-flight preview when the popover closes', async () => {
+    const { user, doc } = await setup();
+    const original = paint(doc);
+    await user.click(screen.getByRole('button', { name: 'Edit a color' }));
+    const hue = await startHue(user);
+    expect(
+      localScene.getEffectiveNode('a')!.components.fills!.fills[0]!.paint,
+    ).not.toEqual(original);
+    await user.keyboard('{Escape}');
+    await user.pointer({ keys: '[/MouseLeft]', target: hue });
+    expect(localScene.isEmpty()).toBe(true);
+    expect(paint(doc)).toEqual(original);
   });
 
-  it('cancels an in-flight gesture when the owning input unmounts', async () => {
-    const user = userEvent.setup();
-    const view = render(
-      <ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />,
+  it('cancels an in-flight preview when its input unmounts', async () => {
+    const { user, doc, unmount } = await setup();
+    const original = paint(doc);
+    await user.click(screen.getByRole('button', { name: 'Edit a color' }));
+    await startHue(user);
+    unmount();
+    expect(localScene.isEmpty()).toBe(true);
+    expect(paint(doc)).toEqual(original);
+  });
+
+  it('keeps the active picker preview when an earlier completed input unmounts', async () => {
+    const { user, doc, rerender } = await setup({ second: true });
+    const originalA = paint(doc);
+    const originalB = paint(doc, 'b');
+    await user.click(screen.getByRole('button', { name: 'Edit a color' }));
+    const a = await startHue(user);
+    await user.pointer({ keys: '[/MouseLeft]', target: a });
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Edit b color' }));
+    const hue = await startHue(user);
+    rerender(<ColorFields showA={false} second />);
+    expect(
+      localScene.getEffectiveNode('b')!.components.fills!.fills[0]!.paint,
+    ).not.toEqual(originalB);
+    await user.pointer({ keys: '[/MouseLeft]', target: hue });
+    await awaitWorkspaceActionsIdle(doc);
+    await waitFor(() => expect(paint(doc, 'b')).not.toEqual(originalB));
+    expect(paint(doc)).not.toEqual(originalA);
+  });
+
+  it('cancels without committing when the color surface loses pointer ownership', async () => {
+    const { user, doc } = await setup();
+    const original = paint(doc);
+    const undo = doc.undo.undoStackLength;
+    await user.click(screen.getByRole('button', { name: 'Edit a color' }));
+    const hue = await startHue(user);
+    // Lost native pointer capture is a host event userEvent cannot model.
+    fireEvent(
+      hue,
+      new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }),
     );
-    await user.click(screen.getByLabelText('Open color'));
-    await user.click(screen.getByLabelText('Start color gesture'));
-    view.unmount();
-    expect(gesture.cancel).toHaveBeenCalledTimes(1);
+    await user.pointer({ keys: '[/MouseLeft]', target: hue });
+    expect(localScene.isEmpty()).toBe(true);
+    expect(paint(doc)).toEqual(original);
+    expect(doc.undo.undoStackLength).toBe(undo);
   });
 
-  it('does not cancel picker B when superseded picker A unmounts', async () => {
-    const user = userEvent.setup();
-    const Inputs = ({ showA }: { showA: boolean }) => (
-      <>
-        {showA && (
-          <ColorInput
-            key='a'
-            paint={paint}
-            opacity={1}
-            onPaintChange={vi.fn()}
-          />
-        )}
-        <ColorInput key='b' paint={paint} opacity={1} onPaintChange={vi.fn()} />
-      </>
+  it('previews binding removal and paint together and commits one undoable edit', async () => {
+    const { user, doc } = await setup({ bound: true });
+    const original = paint(doc);
+    const source = doc.getPages()[0]!.sceneGraph.getNode('a')!.components
+      .valueSources!.sources;
+    const colorKey = Object.keys(source).find((key) =>
+      key.startsWith('fill:'),
+    )!;
+    const undo = doc.undo.undoStackLength;
+    await user.click(screen.getByRole('button', { name: 'Edit a color' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Color picker' })).getByRole(
+        'button',
+        { name: 'Solid' },
+      ),
     );
-    const view = render(<Inputs showA />);
-
-    await user.click(screen.getAllByLabelText('Open color')[0]!);
-    await user.click(screen.getByLabelText('Start color gesture'));
-    await user.click(screen.getAllByLabelText('Open color')[1]!);
-    await user.click(screen.getAllByLabelText('Start color gesture')[1]!);
-    const secondOwner = gesture.activeOwner;
-
-    view.rerender(<Inputs showA={false} />);
-    expect(gesture.activeOwner).toBe(secondOwner);
-
-    await user.click(screen.getByLabelText('End color gesture'));
-    expect(gesture.end).toHaveBeenCalledWith(secondOwner);
-    expect(gesture.activeOwner).toBeNull();
-  });
-
-  it('cancels instead of committing when a color surface loses pointer ownership', async () => {
-    const user = userEvent.setup();
-    render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
-    await user.click(screen.getByLabelText('Open color'));
-    await user.click(screen.getByLabelText('Start color gesture'));
-    await user.click(screen.getByLabelText('Cancel color gesture'));
-
-    expect(gesture.cancel).toHaveBeenCalledTimes(1);
-    expect(gesture.end).not.toHaveBeenCalled();
-  });
-
-  it('previews binding removal and paint inside the same owned gesture', async () => {
-    const user = userEvent.setup();
-    const target = {
-      kind: 'fill' as const,
-      fillKey: 'fill-1',
-      field: 'paint' as const,
-    };
-    const source = { source: 'theme.primary' };
-    fixture.binding = source;
-    fixture.node = {
-      components: {
-        valueSources: {
-          sources: {
-            'fill:fill-1:paint': source,
-            'transform:width': { source: '100' },
-          },
-        },
-      },
-    };
-    const onPaintChange = vi.fn();
-    render(
-      <ColorInput
-        paint={paint}
-        opacity={1}
-        onPaintChange={onPaintChange}
-        nodeId='node-1'
-        target={target}
-      />,
-    );
-
-    await user.click(screen.getByLabelText('Open color'));
-    await user.click(screen.getByLabelText('Start color gesture'));
-    await user.click(screen.getByLabelText('Change color'));
-    await user.click(screen.getByLabelText('End color gesture'));
-
-    expect(gesture.write).toHaveBeenCalledWith('Edit color', [
-      {
-        kind: 'clear-binding',
-        target: { kind: 'node', nodeId: 'node-1' },
-        binding: target,
-      },
-    ]);
-    expect(onPaintChange).toHaveBeenCalledWith(paint, 0.5);
-    expect(gesture.end).toHaveBeenCalledTimes(1);
+    const hue = await startHue(user);
+    expect(
+      doc.getPages()[0]!.sceneGraph.getNode('a')!.components.valueSources!
+        .sources[colorKey],
+    ).toBeDefined();
+    expect(
+      localScene.getEffectiveNode('a')!.components.valueSources?.sources[
+        colorKey
+      ],
+    ).toBeUndefined();
+    await user.pointer({ keys: '[/MouseLeft]', target: hue });
+    await waitFor(() => expect(paint(doc)).not.toEqual(original));
+    expect(
+      doc.getPages()[0]!.sceneGraph.getNode('a')!.components.valueSources!
+        .sources[colorKey],
+    ).toBeUndefined();
+    expect(
+      doc.getPages()[0]!.sceneGraph.getNode('a')!.components.valueSources!
+        .sources['transform:width'],
+    ).toBeDefined();
+    expect(doc.undo.undoStackLength).toBe(undo + 1);
   });
 });

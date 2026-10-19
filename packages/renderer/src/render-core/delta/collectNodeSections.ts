@@ -1,4 +1,4 @@
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraph, ResolveInstanceTreeResult } from '@repo/engine/scene';
 import {
   getGeometryConfig,
   type ArrowheadComponent,
@@ -62,6 +62,7 @@ export function sectionsOf(
   registry: DeltaWireRegistry,
   instanceResolution?: InstanceOverrideResolutionContext,
   textProjection?: InstanceTextLayoutProjection,
+  resolvedOccurrence?: ResolveInstanceTreeResult,
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
@@ -105,6 +106,7 @@ export function sectionsOf(
       registry,
       instanceResolution,
       textProjection,
+      resolvedOccurrence,
     );
     if (overrides !== undefined) {
       sections.instanceOverrides = overrides;

@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import type { WorkspaceSummary } from '@repo/workspace';
+import { type WorkspaceSummary } from '@repo/workspace';
 import { WorkspaceActionButtonMenu } from './components/WorkspaceActionButtonMenu';
 import { WorkspaceActionDialogs } from './components/WorkspaceActionDialogs';
 import { WorkspaceActionItems } from './components/WorkspaceActionItems';
 import { useWorkspaceActions } from './hooks/useWorkspaceActions';
-import type { WorkspaceActionSurface } from './types';
+import { type WorkspaceActionSurface } from './types';
 
 export type { WorkspaceActionSurface } from './types';
 

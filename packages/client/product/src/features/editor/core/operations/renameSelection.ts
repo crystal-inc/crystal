@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
 import type {
   RenameSelectionInput,
   OperationResult,
@@ -14,9 +15,10 @@ import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrde
  */
 export async function _renameSelection(
   input: RenameSelectionInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   try {
-    const graph = requireGraph();
+    const graph = context?.graph ?? requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
     const ordered = getLayerTreeOrder(graph, [...input.nodeIds]);
     const hasPlaceholder = input.pattern.includes('%n');
@@ -34,6 +36,10 @@ export async function _renameSelection(
       input.nodeIds.length > 1 ? 'Rename layers' : 'Rename layer',
       intents,
       graph,
+      context?.doc,
+      context?.captureSelection,
+      false,
+      context,
     );
     return { ok: true };
   } catch (e) {
@@ -59,6 +65,7 @@ export async function _renameSelection(
  */
 export async function renameSelection(
   input: RenameSelectionInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  return _renameSelection(input);
+  return _renameSelection(input, context);
 }

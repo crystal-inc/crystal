@@ -70,7 +70,9 @@ export interface RpcSessionAuthority {
    * nothing about the refresh token — and N parallel refreshes would each spend the token the
    * previous one was handed, which the server treats as theft and answers by revoking the family.
    */
-  reauthorize(rejected: RequestAuthorization): Promise<RequestAuthorization | null>;
+  reauthorize(
+    rejected: RequestAuthorization,
+  ): Promise<RequestAuthorization | null>;
   invalidate(): void;
 }
 
@@ -81,6 +83,8 @@ export interface BrowserAuthSession extends RpcSessionAuthority {
   getProviders(): readonly BrowserAuthProvider[];
   subscribe(listener: () => void): () => void;
   bootstrap(): Promise<void>;
+  /** Passive current-cookie proof; it establishes neither provider attribution nor a new identity. */
+  hasVerifiedCookieSession(signal: AbortSignal): Promise<boolean>;
   /**
    * Opens the session a sign-in or confirmation just issued, given that response's body. A cookie
    * carrier ignores the body — the cookie already landed in the jar — and reads the session; a
@@ -325,6 +329,7 @@ export function createBrowserAuthSession(
   let refreshInFlight: Promise<void> | null = null;
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let authorityGeneration = 0;
+  let bearerWriteInFlight: Promise<void> = Promise.resolve();
 
   const cancelRefreshTimer = (): void => {
     if (refreshTimer !== null) clearTimeout(refreshTimer);
@@ -415,10 +420,20 @@ export function createBrowserAuthSession(
   const keepIssued = async (
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
     issued: unknown,
-  ): Promise<string> => {
+    mayPersist: () => boolean | Promise<boolean>,
+  ): Promise<string | null> => {
     const tokens = parseIssuedTokens(issued);
-    await bearer.saveRefreshToken(tokens.refreshToken);
-    return tokens.accessToken;
+    const write = bearerWriteInFlight.then(async () => {
+      if (!(await mayPersist())) return null;
+      await bearer.saveRefreshToken(tokens.refreshToken);
+      return tokens.accessToken;
+    });
+    // A failed previous host write cannot poison a later owned establishment.
+    bearerWriteInFlight = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    return write;
   };
 
   /**
@@ -431,18 +446,33 @@ export function createBrowserAuthSession(
   ): Promise<string | null> => {
     const refreshToken = await bearer.loadRefreshToken();
     if (refreshToken === null) return null;
-    const response = await fetchRequest(`${input.baseUrl}/auth/native/refresh`, {
-      method: 'POST',
-      credentials: 'omit',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
+    const response = await fetchRequest(
+      `${input.baseUrl}/auth/native/refresh`,
+      {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      },
+    );
     if (response.status === 401) {
-      await bearer.clearRefreshToken();
+      const clear = bearerWriteInFlight.then(async () => {
+        if ((await bearer.loadRefreshToken()) === refreshToken)
+          await bearer.clearRefreshToken();
+      });
+      bearerWriteInFlight = clear.then(
+        () => undefined,
+        () => undefined,
+      );
+      await clear;
       return null;
     }
     if (!response.ok) throw new Error(`AUTH_SESSION_HTTP_${response.status}`);
-    return keepIssued(bearer, await response.json());
+    return keepIssued(
+      bearer,
+      await response.json(),
+      async () => (await bearer.loadRefreshToken()) === refreshToken,
+    );
   };
 
   /** A cold start: resume from the cookie jar, or from the token the host kept. */
@@ -469,8 +499,12 @@ export function createBrowserAuthSession(
     if (current.kind === 'cookie') return loadSession();
     const generation = authorityGeneration;
     try {
-      const accessToken = await keepIssued(current, issued);
-      if (generation !== authorityGeneration) return;
+      const accessToken = await keepIssued(
+        current,
+        issued,
+        () => generation === authorityGeneration,
+      );
+      if (generation !== authorityGeneration || accessToken === null) return;
       await loadSession(accessToken);
     } catch (error) {
       if (generation === authorityGeneration) clearAuthority(failed(error));
@@ -506,11 +540,14 @@ export function createBrowserAuthSession(
       // Keep the editor mounted while rotating this same session's credential.
       return loadSession(accessToken);
     }
-    const response = await fetchRequest(`${input.baseUrl}/auth/session/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: proof.headers,
-    });
+    const response = await fetchRequest(
+      `${input.baseUrl}/auth/session/refresh`,
+      {
+        method: 'POST',
+        credentials: 'include',
+        headers: proof.headers,
+      },
+    );
     if (generation !== authorityGeneration) return;
     if (!response.ok) throw new AuthSessionUnavailableError();
     // Keep the editor mounted while rotating this same session's proof.
@@ -573,7 +610,8 @@ export function createBrowserAuthSession(
     ]) as readonly [string, string];
 
   const startOpening = (open: () => Promise<void>): Promise<void> => {
-    publish(BOOTSTRAPPING);
+    // A new opening owns a new authority generation; superseded responses cannot publish.
+    clearAuthority(BOOTSTRAPPING);
     const pending = open().finally(() => {
       if (bootstrapInFlight === pending) bootstrapInFlight = null;
     });
@@ -587,6 +625,30 @@ export function createBrowserAuthSession(
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    async hasVerifiedCookieSession(signal: AbortSignal): Promise<boolean> {
+      if (signal.aborted || carrier().kind !== 'cookie') return false;
+      const generation = authorityGeneration;
+      try {
+        const response = await fetchRequest(`${input.baseUrl}/auth/session`, {
+          credentials: 'include',
+          signal,
+        });
+        if (
+          !response.ok ||
+          signal.aborted ||
+          generation !== authorityGeneration
+        )
+          return false;
+        const verified = parseSessionPayload(await response.json(), 'cookie');
+        return (
+          !signal.aborted &&
+          generation === authorityGeneration &&
+          verified.expiresAt > Date.now()
+        );
+      } catch {
+        return false;
+      }
     },
     bootstrap() {
       if (snapshot.status === 'authenticated') return Promise.resolve();
@@ -614,7 +676,8 @@ export function createBrowserAuthSession(
           `${input.baseUrl}/auth/native/sign-out`,
           { method: 'POST', credentials: 'omit', headers: proof.headers },
         );
-        if (!response.ok) throw new Error(`AUTH_SIGN_OUT_HTTP_${response.status}`);
+        if (!response.ok)
+          throw new Error(`AUTH_SIGN_OUT_HTTP_${response.status}`);
       } finally {
         // Forgotten whether or not the server heard: this device no longer speaks for the
         // account either way, and a kept token would quietly sign it back in at next launch.

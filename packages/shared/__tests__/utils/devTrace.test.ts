@@ -41,6 +41,7 @@ describe('devTrace', () => {
       'node-live-edit',
       'node-projection',
       'pointer',
+      'properties-panel',
       'scene-graph',
       'state-provider',
       'workspace',

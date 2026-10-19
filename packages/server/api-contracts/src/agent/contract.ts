@@ -161,10 +161,24 @@ export const AGENT_SESSION_NOTICE_CODES = [
 export const AgentSessionNoticeCodeSchema = z.enum(AGENT_SESSION_NOTICE_CODES)
 export type AgentSessionNoticeCode = (typeof AGENT_SESSION_NOTICE_CODES)[number]
 
+export const AgentCanvasActivitySchema = z.object({
+  kind: z.literal('canvas.activity'),
+  activityId: ToolCallId,
+  phase: z.enum(['started', 'committed', 'completed']),
+  operation: z.enum(['read', 'look', 'edit', 'review']),
+  pageId: NodeIdSchema.nullable(),
+  nodeIds: z.array(NodeIdSchema).max(4096),
+  receipt: z.object({ generation: Count, serverSequence: Count.min(1), stateHash: z.string().regex(/^sha256:[0-9a-f]{64}$/) }).strict().optional(),
+  createdIds: z.array(NodeIdSchema).max(4096).optional(),
+  removedIds: z.array(NodeIdSchema).max(4096).optional(),
+}).strict()
+export type AgentCanvasActivity = z.infer<typeof AgentCanvasActivitySchema>
+
 /** The closed event vocabulary (spec §8 + `turn.queued`, which carries the user's own message). */
 export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
   /** Transient stream replay boundary; never appended to the durable journal. */
   z.object({ kind: z.literal('stream.ready') }).strict(),
+  AgentCanvasActivitySchema,
   z
     .object({
       kind: z.literal('turn.queued'),
@@ -274,6 +288,13 @@ export const AgentSessionEventSchema = z
   })
 export type AgentSessionEvent = z.infer<typeof AgentSessionEventSchema>
 
+/** Connection control, emitted once after journal history has drained; never persisted. */
+export const AgentSessionStreamItemSchema = z.union([
+  AgentSessionEventSchema,
+  z.object({ kind: z.literal('caught-up'), seq: Count }).strict(),
+])
+export type AgentSessionStreamItem = z.infer<typeof AgentSessionStreamItemSchema>
+
 export const AgentLookImageSchema = z
   .object({ mediaType: z.enum(['image/png', 'image/jpeg']), base64: z.string().min(1).max(16_000_000) })
   .strict()
@@ -295,7 +316,7 @@ export const agentContract = {
   /** Every event after `sinceSeq`, then live ones until the caller aborts; resume with the last `seq` seen. */
   events: oc
     .input(z.object({ sessionId: AgentSessionIdSchema, sinceSeq: z.number().int().min(0) }).strict())
-    .output(eventIterator(AgentSessionEventSchema)),
+    .output(eventIterator(AgentSessionStreamItemSchema)),
   cancelTurn: oc
     .input(z.object({ turnId: AgentTurnIdSchema }).strict())
     .output(z.object({ result: z.enum(['requested', 'already-ended']) }).strict()),

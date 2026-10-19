@@ -618,3 +618,83 @@ fn f32_precision_stays_subpixel_within_the_document_envelope() {
          f32 quantization pushed the edge past 1 device px inside the envelope"
     );
 }
+
+#[test]
+fn released_translation_never_flashes_pixels_at_the_old_position() {
+    use render_core::delta::generated_layout_v2::{OP_POSITION, POSITION_RECORD_SIZE};
+    let (ctx, screen) = render_core::platform::metal::offscreen_pair(2048, 1024)
+        .expect("release ghost regression requires real Metal");
+    let mut state = RenderState::with_budget(
+        ctx,
+        screen,
+        Viewport {
+            scale: 1.,
+            dpr: 1.,
+            surface_w: 2048.,
+            surface_h: 1024.,
+            ..Default::default()
+        },
+        VramBudget::desktop(),
+    );
+    render_core::testing::configure_test_background(&mut state);
+    let roots = [(1u32, 100f32, 100f32)];
+    let mut initial = header(1, HEADER_FLAG_BULK);
+    for (id, x, y) in roots {
+        let mut core = core_bytes(id, 0, KIND_RECT, x, y, 200., 200., SECTION_BIT_FILLS);
+        core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&0.5f32.to_le_bytes());
+        write_upsert(&mut initial, &core, &fills_section(GREEN));
+    }
+    assert_eq!(state.apply_deltas(&initial), 0);
+    let full = StepClock::new(0.);
+    for _ in 0..8 {
+        state.render(1000., &full);
+    }
+    let background = state.sample_pixels(20, 20, 1, 1);
+    assert_ne!(state.sample_pixels(150, 150, 1, 1), background);
+    assert!(state.set_modifier_group(&[1], 256., 0.));
+    for _ in 0..4 {
+        state.render(1000., &full);
+    }
+    assert_eq!(
+        state.sample_pixels(150, 150, 1, 1),
+        background,
+        "live preview must already clear the old position"
+    );
+    let mut committed = header(1, 0);
+    for (id, x, y) in roots {
+        committed.push(OP_POSITION);
+        committed.extend_from_slice(&[0; 3]);
+        committed.extend_from_slice(&(POSITION_RECORD_SIZE as u32).to_le_bytes());
+        committed.extend_from_slice(&id.to_le_bytes());
+        committed.extend_from_slice(&(x + 256.).to_le_bytes());
+        committed.extend_from_slice(&y.to_le_bytes());
+    }
+    assert_eq!(state.apply_deltas(&committed), 0);
+    assert!(state.clean_modifiers());
+    let starved = StepClock::new(40.);
+    let kind = state.render(0., &starved);
+    let old_positions = [(150, 150)];
+    let first_frame: Vec<_> = old_positions
+        .iter()
+        .map(|&(x, y)| state.sample_pixels(x, y, 1, 1))
+        .collect();
+    // Distinguish a transient presentation bug from incorrect committed data.
+    for _ in 0..4 {
+        state.render(1000., &full);
+    }
+    for (x, y) in old_positions {
+        assert_eq!(
+            state.sample_pixels(x, y, 1, 1),
+            background,
+            "full frame must clear old canonical positions"
+        );
+        assert_ne!(
+            state.sample_pixels(x + 256, y, 1, 1),
+            background,
+            "committed destination must be present"
+        );
+    }
+    for ((x, y), actual) in old_positions.into_iter().zip(first_frame) {
+        assert_eq!(actual, background, "released old position ({x},{y}), kind={kind:?}: stale/faded source pixels are visible only in the first partial frame");
+    }
+}

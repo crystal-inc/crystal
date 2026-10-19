@@ -5,8 +5,18 @@ import { inputAdapterKey } from '../runtime/adapters.ts';
 import type { AutomationProfile } from '../runtime/automationProfile.ts';
 import type { E2ETarget } from '../runtime/target.ts';
 import { domElementBounds } from '../accessibility/element.ts';
+import { createKeyboard, type Keyboard } from './keyboard.ts';
+import {
+  canFocusControlWithKeyboard,
+  focusControlWithKeyboard,
+} from './controlKeyboardFocus.ts';
 import { clickGesture, rightClickGesture } from './gesture.ts';
-import type { HeldKey } from './program.ts';
+import {
+  viewportPoint,
+  type HeldKey,
+  type InputProgram,
+  type ViewportPoint,
+} from './program.ts';
 import { clickMac2ControlById } from './transport/mac2.ts';
 import type { InputBinding } from './binding.ts';
 import type { InputProgramExecutor } from './composer.ts';
@@ -14,7 +24,6 @@ import {
   encodeW3cInputProgram,
   type W3cPointerInputSource,
 } from './encoding/w3c.ts';
-import type { InputProgram } from './program.ts';
 import { pointInBounds } from './geometry.ts';
 import { observedValue, waitUntilValue } from '../wait.ts';
 import { requireNativeRuntimeCommand } from '../../../services/nativeRuntime/runtimeCommands.ts';
@@ -57,8 +66,10 @@ export interface ControlActivationOptions {
    * - `'requires-pointer-event'` — the native accessibility action is accepted
    *   but the WebKit control does not receive the pointer event it handles.
    *
-   * Either way the click is aimed at a point instead, which is only sound where
-   * the reported geometry is the control's own.
+   * These controls need a verified pointer aim. A covered text input can
+   * instead take focus through native keyboard navigation: Tab on the web,
+   * Option-Tab on embedded macOS. Subsequent typing still waits for that exact
+   * input to own focus.
    */
   readonly mustBeAimed?:
     | 'takes-focus'
@@ -286,9 +297,9 @@ async function firstReachableAim(
 ): Promise<AimOutcome> {
   let lastMiss: PointerAimMiss | null = null;
   for (const relative of AIM_CANDIDATES) {
-    const miss = await describePointerAimMiss(element, relative);
-    if (miss === null) return { reached: relative };
-    lastMiss = miss;
+    const observation = await describePointerAim(element, relative);
+    if (!('hit' in observation)) return { reached: observation.point };
+    lastMiss = observation;
   }
   return { miss: lastMiss };
 }
@@ -313,12 +324,41 @@ type AimOutcome =
 async function prepareControlForPointer(
   key: InputAdapterKey,
   element: ControlElement,
-): Promise<Readonly<{ x: number; y: number }> | null> {
+  keyboard?: Pick<Keyboard, 'press'>,
+): Promise<
+  Readonly<{ x: number; y: number }> | PreparedControlActivation | null
+> {
   if (key !== 'web-bidi' && key !== 'macos-native-pointer') return null;
   const domElement = element as WebdriverIO.Element;
+  // Native activation must precede layout observation: WebKit stops animation
+  // frames while the window is inactive, before a pointer event can activate it.
+  if (key === 'macos-native-pointer') {
+    requireNativeRuntimeCommand(browser, 'crystalActivateMainWindow');
+    await browser.crystalActivateMainWindow();
+  }
   await scrollControlIntoView(domElement, 'nearest');
+  // Layout in a sibling can move the control too. Observe its actual bounds,
+  // then authorize the point, rather than predicting which animation affects it.
+  if (key === 'macos-native-pointer')
+    await domElement.waitForStable({ timeout: POINTER_AIM_TIMEOUT_MS });
   const near = await firstReachableAim(domElement);
   if (near.reached !== undefined) return near.reached;
+
+  // The field's value can be deliberately covered by a binding pill. Typing
+  // needs focus, which normal Tab navigation can provide through that layout.
+  if (keyboard !== undefined) {
+    if (await canFocusControlWithKeyboard(domElement))
+      return {
+        activate: () =>
+          focusControlWithKeyboard(
+            domElement,
+            keyboard,
+            key === 'web-bidi'
+              ? { next: 'Tab', previous: 'Shift+Tab' }
+              : { next: 'Alt+Tab', previous: 'Alt+Shift+Tab' },
+          ),
+      };
+  }
 
   await scrollControlIntoView(domElement, 'center');
   let settled: Readonly<{ x: number; y: number }> | null = null;
@@ -372,20 +412,24 @@ function describeMiss(miss: PointerAimMiss | null): string {
  */
 export const POINTER_AIM_QUESTION = 'pointer-aim';
 
-/** The aim the DOM reports, or `null` when the point is the control's own. */
-async function describePointerAimMiss(
+/** The hit-tested point, or the obstruction explaining why it is unreachable. */
+async function describePointerAim(
   element: WebdriverIO.Element,
   relative: Readonly<{ x: number; y: number }> = { x: 0.5, y: 0.5 },
-): Promise<PointerAimMiss | null> {
+): Promise<
+  PointerAimMiss | Readonly<{ point: Readonly<{ x: number; y: number }> }>
+> {
   const serialized = await element.execute(
     (domElement, _question: string, at: { x: number; y: number }) => {
       const rect = domElement.getBoundingClientRect();
+      // Hit-test the same integer coordinates the physical input program uses.
       const point = {
-        x: rect.x + rect.width * at.x,
-        y: rect.y + rect.height * at.y,
+        x: Math.round(rect.x + rect.width * at.x),
+        y: Math.round(rect.y + rect.height * at.y),
       };
       const hit = document.elementFromPoint(point.x, point.y);
-      if (hit !== null && domElement.contains(hit)) return 'null';
+      if (hit !== null && domElement.contains(hit))
+        return JSON.stringify({ point });
       return JSON.stringify({
         point,
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
@@ -400,7 +444,9 @@ async function describePointerAimMiss(
     relative,
   );
   const parsed: unknown = JSON.parse(serialized);
-  return parsed === null ? null : (parsed as PointerAimMiss);
+  return parsed as
+    | PointerAimMiss
+    | Readonly<{ point: Readonly<{ x: number; y: number }> }>;
 }
 
 const MAC2_AIMED_CONTROL_BOTTOM_EDGE_FRACTION = 0.2;
@@ -503,7 +549,20 @@ export function createControlActivation(
       element: ControlElement,
       activationOptions: ControlActivationOptions = {},
     ): Promise<PreparedControlActivation> {
-      const verifiedAim = await prepareControlForPointer(key, element);
+      const needsTextFocus =
+        activationOptions.mustBeAimed === 'takes-focus' &&
+        activationOptions.button !== 'secondary' &&
+        (activationOptions.whileHolding?.length ?? 0) === 0;
+      const verifiedAim = await prepareControlForPointer(
+        key,
+        element,
+        // Covered editable fields may use the profile's real form-navigation
+        // keys; activation verifies that the requested field owns focus.
+        needsTextFocus && (key === 'web-bidi' || key === 'macos-native-pointer')
+          ? createKeyboard(options.executeProgram)
+          : undefined,
+      );
+      if (verifiedAim !== null && 'activate' in verifiedAim) return verifiedAim;
       // Scrolling happens only inside a container the caller named — see
       // `scrollMac2ControlIntoView` for why nothing else is scrolled.
       const aimed =
@@ -526,23 +585,18 @@ export function createControlActivation(
       const aims = key !== 'macos-w3c' || aimed;
       let program: InputProgram | undefined;
       if (aims) {
-        const bounds =
-          scrolledBounds ?? (await resolveBounds(element, options.driver));
-        const point =
-          key === 'macos-w3c' && activationOptions.mustBeAimed === 'menu-item'
-            ? mac2MenuItemPoint(bounds)
-            : pointInBounds(
-                bounds,
-                // Mac2's aimed controls expose their own geometry. Aim at its
-                // centre: sourceable property inputs share a row with a scrub
-                // label and affordance, so an arbitrary left-side fraction can
-                // hit the neighbouring interaction instead of the text field.
-                // Everywhere else the aim comes from
-                // `prepareControlForPointer`, which just PROVED the pointer
-                // reaches the control there. The two must be the same point or
-                // the proof is about somewhere else — see that function.
-                key === 'macos-w3c' ? undefined : (verifiedAim ?? undefined),
-              );
+        let point: ViewportPoint;
+        if (verifiedAim !== null) {
+          // The document already measured and hit-tested this exact point.
+          point = viewportPoint(verifiedAim.x, verifiedAim.y);
+        } else {
+          const bounds =
+            scrolledBounds ?? (await resolveBounds(element, options.driver));
+          point =
+            key === 'macos-w3c' && activationOptions.mustBeAimed === 'menu-item'
+              ? mac2MenuItemPoint(bounds)
+              : pointInBounds(bounds);
+        }
         const held = { whileHolding: activationOptions.whileHolding };
         program =
           activationOptions.button === 'secondary'

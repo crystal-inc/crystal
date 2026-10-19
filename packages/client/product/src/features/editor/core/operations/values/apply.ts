@@ -25,9 +25,23 @@
  * `composite/` plan helpers.
  */
 
+import type { SceneGraph } from '@repo/engine/scene';
 import { requireGraph } from '../../stores/scene';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import { bindingTargetKey, defaultTargetsForToken, asPureReference, resolveAndWriteSource, writeValueSourceEntries, clearValueSourceEntry, clearValueSourceEntries, type BindingTarget, type TokenStore, type TokenType, compositePropertySourceTargetForToken, nodeAcceptsCompositePropertySource } from '@repo/engine/tokens';
+import {
+  bindingTargetKey,
+  defaultTargetsForToken,
+  asPureReference,
+  resolveAndWriteSource,
+  writeValueSourceEntries,
+  clearValueSourceEntry,
+  clearValueSourceEntries,
+  type BindingTarget,
+  type TokenStore,
+  type TokenType,
+  compositePropertySourceTargetForToken,
+  nodeAcceptsCompositePropertySource,
+} from '@repo/engine/tokens';
 import { materializeInheritedTargetCollection } from './instanceCollectionOverride';
 
 export interface ApplyOptions {
@@ -45,6 +59,7 @@ interface ApplyContext {
    *  lands — without it the binding entry exists but the property keeps
    *  its pre-binding value. */
   tokenStore: TokenStore;
+  graph?: SceneGraph;
 }
 
 interface TokenRef {
@@ -92,7 +107,7 @@ export function applyToken(
   ctx: ApplyContext,
   options?: ApplyOptions,
 ): boolean {
-  const graph = requireGraph();
+  const graph = ctx.graph ?? requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
@@ -102,8 +117,7 @@ export function applyToken(
   const context = ctx.tokenStore.getFlatContext();
   const baseFontSize = ctx.tokenStore.getBaseFontSize();
 
-  if (compositePropertySourceTargetForToken(token.type) !== null)
-    return false;
+  if (compositePropertySourceTargetForToken(token.type) !== null) return false;
 
   // Atomic. Without an explicit `target` the apply fans out to every
   // default target (e.g. `sizing` → width AND height; `borderWidth` → every
@@ -172,8 +186,11 @@ export function removeToken(
  * Used by the auto-detach-on-edit flow where the user typed a new value and
  * we kill whatever binding was driving the property.
  */
-export function clearBindingAt(nodeId: string, target: BindingTarget): void {
-  const graph = requireGraph();
+export function clearBindingAt(
+  nodeId: string,
+  target: BindingTarget,
+  graph: SceneGraph = requireGraph(),
+): void {
   clearValueSourceEntry(graph, nodeId, bindingTargetKey(target));
 }
 
@@ -228,9 +245,7 @@ export function isTokenApplied(
   const sources = node.components.valueSources.sources;
   const boundTo = (key: string): boolean => {
     const entry = sources[key];
-    return (
-      entry !== undefined && asPureReference(entry.source) === token.name
-    );
+    return entry !== undefined && asPureReference(entry.source) === token.name;
   };
 
   if (compositePropertySourceTargetForToken(token.type) !== null) {

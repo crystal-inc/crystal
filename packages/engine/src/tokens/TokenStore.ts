@@ -151,6 +151,7 @@ export type {
 export type {
   TokenResolutionSnapshot,
   TokenResolutionSnapshotOptions,
+  TokenPreviewSelection,
 } from './ResolutionCache';
 
 export class TokenStore {
@@ -664,7 +665,24 @@ export class TokenStore {
     return this.resolutionCache.getResolutionSnapshot(options);
   }
 
-  getAffectedTokenPaths(changedPaths: Iterable<string>): readonly string[] {
+  getAffectedTokenPaths(
+    changedPaths: Iterable<string>,
+    options?: TokenResolutionSnapshotOptions,
+  ): readonly string[] {
+    if (options?.previewSelection) {
+      const index = new TokenDependencyIndex();
+      const selection = options.previewSelection;
+      index.rebuild(
+        [...this.getSets()].flatMap(([, set]) =>
+          [...set.tokens.values()].map((token) =>
+            selection.kind === 'canonical'
+              ? token
+              : this.getPreviewStore().getForOwner(token, selection.owner),
+          ),
+        ),
+      );
+      return index.getAffectedPaths(changedPaths);
+    }
     return this.dependencyIndex.getAffectedPaths(changedPaths);
   }
 

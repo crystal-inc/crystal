@@ -23,6 +23,9 @@ export interface WorkspacePreviewView {
 /** Everything a preview consumer reads, whether it bakes or only displays. */
 export interface WorkspacePreviewRuntime {
   repository: WorkspacePreviewRepository;
+  policy?: 'hosted-passive';
+  scopeKey?: string;
+  assertActive?: () => void;
   /** `null` when this host cannot bake previews — see `previewRenderer.ts`. */
   generator: WorkspacePreviewGenerator | null;
   urlRegistry: WorkspacePreviewUrlRegistry;

@@ -6,6 +6,7 @@
     "core:default",
     "core:window:allow-start-dragging",
     "dialog:default",
+    "deep-link:allow-get-current",
     "fs:allow-read-file",
     "fs:allow-write-file",
     {

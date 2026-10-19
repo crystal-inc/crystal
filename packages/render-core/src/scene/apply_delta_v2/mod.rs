@@ -33,12 +33,13 @@ mod upsert;
 pub use error::DeltaError;
 pub(crate) use reader::Cursor;
 
-use reader::{u16_at, u32_at};
+use reader::{f32_at, u16_at, u32_at};
 use upsert::parse_upsert;
 
 use crate::delta::generated_layout_v2::{
     DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_REMOVE, OP_REORDER,
-    OP_UPSERT, RECORD_TAG_V2_SIZE, REMOVE_SIZE,
+    OP_UPSERT, OP_POSITION, POSITION_RECORD_SIZE, POSITION_OFFSET_ID, POSITION_OFFSET_X,
+    POSITION_OFFSET_Y, RECORD_TAG_V2_SIZE, REMOVE_SIZE,
 };
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 
@@ -184,6 +185,31 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                     }
                     applied.upserted.push(shape.id);
                     pool.upsert(shape);
+                }
+            }
+            OP_POSITION => {
+                // A reset cannot attest an existing receiver identity, even if
+                // an earlier UPSERT in this same bulk created it.
+                if bulk {
+                    return Err(DeltaError::UnknownOp(OP_POSITION));
+                }
+                if body_len != POSITION_RECORD_SIZE {
+                    return Err(DeltaError::BodyLenMismatch);
+                }
+                let id = u32_at(buf, body_off + POSITION_OFFSET_ID);
+                let is_text = matches!(
+                    pool.get(id).ok_or(DeltaError::MissingPositionNode)?.kind,
+                    crate::scene::shape::Kind::Text
+                );
+                // Every accepted POSITION acknowledges the wire readback, even
+                // a no-op. The pool owns revision, pinning and mutation precision.
+                pool.acknowledge_text_upsert(id, is_text);
+                if pool.update_position(
+                    id,
+                    f32_at(buf, body_off + POSITION_OFFSET_X),
+                    f32_at(buf, body_off + POSITION_OFFSET_Y),
+                ) == Some(true) {
+                    applied.upserted.push(id);
                 }
             }
             OP_REMOVE => {

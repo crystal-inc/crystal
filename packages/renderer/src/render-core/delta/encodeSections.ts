@@ -675,6 +675,7 @@ export interface FlatTextSpan {
 
 export interface FlatTextParagraph {
   textAlign: 'left' | 'center' | 'right' | 'justify';
+  textWrapStrategy?: 'wrap' | 'balance' | 'pretty';
   listStyle:
     | 'none'
     | 'dot'
@@ -793,7 +794,15 @@ export function encodeText(
       paragraph.listLevel,
       true,
     );
-    // _pad u16 @14 stays zero.
+    view.setUint16(
+      off + TEXT_PARAGRAPH_OFFSETS.flags,
+      paragraph.textWrapStrategy === 'balance'
+        ? 1
+        : paragraph.textWrapStrategy === 'pretty'
+          ? 2
+          : 0,
+      true,
+    );
     off += TEXT_PARAGRAPH_HEADER_SIZE;
 
     for (const span of paragraph.spans) {

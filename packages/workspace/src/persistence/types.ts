@@ -36,6 +36,11 @@ export class WorkspacePersistenceError extends Error {
  * consumers that need to directly drop the db (e.g. "delete workspace" UX)
  * don't duplicate the naming convention.
  */
-export function workspaceDbName(workspaceId: string): string {
-  return `designer-workspace-${workspaceId}`;
+export function workspaceDbName(
+  workspaceId: string,
+  cacheKey?: string,
+): string {
+  return cacheKey === undefined
+    ? `designer-workspace-${workspaceId}`
+    : `designer-acquisition-${JSON.stringify([workspaceId, cacheKey])}`;
 }

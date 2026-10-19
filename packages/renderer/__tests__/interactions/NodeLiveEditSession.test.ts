@@ -57,6 +57,7 @@ function setup(commit?: CanvasStateProvider['commit']) {
   const localScene = new LocalScene(graph);
   const presence = new FakePresence();
   const state = {
+    isEditable: () => true,
     getGraph: () => graph,
     commit:
       commit ??
@@ -68,7 +69,7 @@ function setup(commit?: CanvasStateProvider['commit']) {
 }
 
 describe('NodeLiveEditSession', () => {
-  it('publishes one coherent presence frame for a batch preview', () => {
+  it('publishes one coherent presence frame for multiple nodes', () => {
     const { localScene, presence, state } = setup();
     const publish = vi.spyOn(presence, 'setLocalPresence');
     const session = new NodeLiveEditSession({
@@ -81,22 +82,20 @@ describe('NodeLiveEditSession', () => {
     });
 
     session.begin();
-    session.previewBatch([
-      {
-        kind: 'node',
-        id: 'rect-a',
-        patch: {
-          transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
-        },
-      },
-      {
-        kind: 'node',
-        id: 'rect-b',
-        patch: {
-          transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 },
-        },
-      },
-    ]);
+    session.previewPresenceFrame({
+      nodeIds: ['rect-a', 'rect-b'],
+      overrides: new Map([
+        [
+          'rect-a',
+          { transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 } },
+        ],
+        [
+          'rect-b',
+          { transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 } },
+        ],
+      ]),
+      transformSpace: 'world',
+    });
 
     expect(publish).toHaveBeenCalledOnce();
     expect(presence.getLocalPresence()?.nodeIds).toEqual(['rect-a', 'rect-b']);
@@ -116,7 +115,7 @@ describe('NodeLiveEditSession', () => {
     session.cancel();
   });
 
-  it('replaces a coherent batch so omitted nodes cannot keep stale overrides', () => {
+  it('replaces a coherent frame so omitted nodes cannot keep stale overrides', () => {
     const { localScene, presence, state } = setup();
     const session = new NodeLiveEditSession({
       presence,
@@ -135,14 +134,20 @@ describe('NodeLiveEditSession', () => {
     });
 
     session.begin();
-    session.previewBatch([
-      { kind: 'node', id: 'rect-a', patch: { transform: transform(10) } },
-      { kind: 'node', id: 'rect-b', patch: { transform: transform(20) } },
-    ]);
+    session.previewPresenceFrame({
+      nodeIds: ['rect-a', 'rect-b'],
+      overrides: new Map([
+        ['rect-a', { transform: transform(10) }],
+        ['rect-b', { transform: transform(20) }],
+      ]),
+      transformSpace: 'world',
+    });
     const firstFrame = presence.getLocalPresence();
-    session.previewBatch([
-      { kind: 'node', id: 'rect-a', patch: { transform: transform(30) } },
-    ]);
+    session.previewPresenceFrame({
+      nodeIds: ['rect-a'],
+      overrides: new Map([['rect-a', { transform: transform(30) }]]),
+      transformSpace: 'world',
+    });
 
     expect(presence.getLocalPresence()?.nodeIds).toEqual(['rect-a']);
     expect(presence.getLocalPresence()?.overrides.has('rect-b')).toBe(false);
@@ -156,7 +161,7 @@ describe('NodeLiveEditSession', () => {
     expect(firstFrame?.overrides.get('rect-a')?.transform?.x).toBe(10);
   });
 
-  it('rejects a batch atomically before publishing any partial preview', async () => {
+  it('rejects a frame atomically before publishing any partial preview', async () => {
     const { localScene, presence, state } = setup();
     const session = new NodeLiveEditSession({
       presence,
@@ -168,23 +173,24 @@ describe('NodeLiveEditSession', () => {
     session.begin();
 
     expect(() =>
-      session.previewBatch([
-        {
-          kind: 'node',
-          id: 'valid',
-          patch: {
-            transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
-          },
-        },
-        {
-          kind: 'node',
-          id: 'invalid',
-          patch: {
-            transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 },
-          },
-          transformSpace: 'local',
-        },
-      ]),
+      session.previewPresenceFrame({
+        nodeIds: ['valid', 'invalid'],
+        overrides: new Map([
+          [
+            'valid',
+            {
+              transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+            },
+          ],
+          [
+            'invalid',
+            {
+              transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 },
+            },
+          ],
+        ]),
+        transformSpace: 'local',
+      }),
     ).toThrow(/transform space/i);
     expect(presence.getLocalPresence()).toBeNull();
 
@@ -534,5 +540,139 @@ describe('NodeLiveEditSession', () => {
     expect(finalize).not.toHaveBeenCalled();
     expect(graph.getNode('rect')?.components.transform).toEqual(original);
     expect(state.commit).not.toHaveBeenCalled();
+  });
+});
+
+it('drops the gesture preview and never commits when edit is revoked before pointer release', async () => {
+  const { graph, localScene, presence, state } = setup();
+  const session = new NodeLiveEditSession({
+    state,
+    presence,
+    localScene: localScene.forOwner(Symbol('revoked')),
+  });
+  session.begin(['rect']);
+  session.preview({
+    kind: 'node',
+    id: 'rect',
+    patch: {
+      transform: { ...graph.getNode('rect')!.components.transform, x: 70 },
+    },
+  });
+  state.isEditable = () => false;
+  await expect(
+    session.commit('Denied drag', (scene) =>
+      scene.updateComponent('rect', 'transform', { x: 70 }),
+    ),
+  ).rejects.toThrow();
+  expect(state.commit).not.toHaveBeenCalled();
+  expect(graph.getNode('rect')?.components.transform.x).toBe(0);
+  expect(localScene.isOverridden('rect')).toBe(false);
+});
+
+it('scopes only the actual authored commit and ends its scope before releasing preview', async () => {
+  const f = setup();
+  const events: string[] = [];
+  const presence: PresenceProvider = f.presence;
+  presence.beginAuthoredCommit = (id) => {
+    events.push(`begin:${id}`);
+    return () => {
+      expect(presence.getLocalPresence()?.gestureId).toBe('causal');
+      events.push('end');
+    };
+  };
+  const session = new NodeLiveEditSession({
+    presence,
+    state: f.state,
+    localScene: f.localScene.forOwner('causal'),
+    overlay: 'presence',
+    gestureId: 'causal',
+  });
+  session.begin(['rect']);
+  session.preview({
+    kind: 'node',
+    id: 'rect',
+    patch: {
+      transform: { ...f.graph.getNode('rect')!.components.transform, x: 20 },
+    },
+  });
+  expect(events).toEqual([]);
+  await session.commit('Move', () => events.push('apply'));
+  expect(events).toEqual(['begin:causal', 'apply', 'end']);
+  expect(presence.getLocalPresence()).toBeNull();
+});
+
+describe('complete presence preview frames', () => {
+  it('publishes a complete frame without expanding its members and preserves old snapshots on replacement/cancel', () => {
+    const { localScene, presence, state } = setup();
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('complete-frame')),
+      overlay: 'presence',
+      gestureId: 'complete-frame',
+      kind: 'drag',
+    });
+    session.begin();
+    const transform = { x: 10, y: 20, width: 100, height: 100, rotation: 0 };
+    const overrides = new Map([['rect', { transform }]]);
+    const ids = ['rect'];
+    const iterate = vi.spyOn(overrides, Symbol.iterator);
+    session.previewPresenceFrame({
+      nodeIds: ids,
+      overrides,
+      transformSpace: 'world',
+    });
+    const first = presence.getLocalPresence()!;
+    expect(first.nodeIds).toBe(ids);
+    expect(first.overrides).toBe(overrides);
+    expect(iterate).not.toHaveBeenCalled();
+    session.previewPresenceFrame({
+      nodeIds: [],
+      overrides: new Map(),
+      transformSpace: 'world',
+    });
+    expect(presence.getLocalPresence()!.overrides.size).toBe(0);
+    expect(first.overrides.get('rect')!.transform).toEqual(transform);
+    session.cancel();
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(first.overrides.size).toBe(1);
+  });
+  it('uses the same commit/error cleanup lifecycle and rejects the wrong coordinate space', async () => {
+    const { localScene, presence, state } = setup(
+      vi.fn(async () => {
+        throw new Error('commit failed');
+      }),
+    );
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('frame-commit')),
+      overlay: 'presence',
+      kind: 'drag',
+    });
+    session.begin();
+    expect(() =>
+      session.previewPresenceFrame({
+        nodeIds: ['rect'],
+        overrides: new Map(),
+        transformSpace: 'local',
+      }),
+    ).toThrow(/space/);
+    const overrides = new Map([
+      [
+        'rect',
+        { transform: { x: 1, y: 2, width: 100, height: 100, rotation: 0 } },
+      ],
+    ]);
+    session.previewPresenceFrame({
+      nodeIds: ['rect'],
+      overrides,
+      transformSpace: 'world',
+    });
+    await expect(session.commit('Move', () => undefined)).rejects.toThrow(
+      'commit failed',
+    );
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(overrides.size).toBe(1);
   });
 });

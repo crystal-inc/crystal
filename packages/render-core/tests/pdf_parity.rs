@@ -2042,6 +2042,7 @@ fn text_scene_and_layout(
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span],
         }],
         ..Default::default()
@@ -2112,6 +2113,7 @@ fn instance_island_projection_uses_override_text_extent() {
                 paragraph_spacing: 0.0,
                 paragraph_indent: 0.0,
                 list_level: 0,
+                wrap_strategy: Default::default(),
                 spans: vec![TextSpan {
                     font_id: 0,
                     font_alias: "inter-400-normal".to_string(),
@@ -2421,4 +2423,38 @@ fn embedded_text_pdf_uses_the_corrected_auto_width_origin() {
     let natural = leftmost_ink(0.0);
     assert_eq!(leftmost_ink(20.0), natural);
     assert_eq!(leftmost_ink(-10.0), natural);
+}
+
+#[test]
+fn embedded_text_pdf_preserves_fractional_authored_line_advance() {
+    use render_core::scene::paint_data::LineHeightUnit;
+    let (mut scene, mut layout) = text_scene_and_layout(
+        "Test\nTest\nTest\nTest\nTest\nTest", 120.0, 160.0, AutoResize::Fixed, 0.0,
+    );
+    let mut shape = scene.pool.get(1).unwrap().clone();
+    let text = shape.text.as_mut().unwrap();
+    let span = &mut text.paragraphs[0].spans[0];
+    span.font_size = 17.0;
+    span.line_height = 23.25;
+    span.line_height_unit = LineHeightUnit::Px;
+    let cached = render_core::render::text::layout_text(
+        &FontStore::with_bundled(), text, 120.0, 160.0, 2, None,
+    );
+    assert_eq!(cached.total_height, 139.5);
+    layout.insert(1, cached);
+    scene.pool.upsert(shape);
+    let (png, _, _) = text_pdf_raster(&scene, &mut layout, 4.0);
+    let (width, height, pixels) = decode(&png);
+    let mut line_starts = Vec::new();
+    let mut preceding_ink = false;
+    for y in 0..height {
+        let row = &pixels[y as usize * width as usize * 4..(y as usize + 1) * width as usize * 4];
+        let has_ink = row.chunks_exact(4).any(|pixel| pixel[0] < 128);
+        if has_ink && !preceding_ink { line_starts.push(y); }
+        preceding_ink = has_ink;
+    }
+    assert_eq!(line_starts.len(), 6, "six embedded visual lines must paint");
+    for pair in line_starts.windows(2) {
+        assert_eq!(pair[1] - pair[0], 93, "23.25 authored pixels at DPR 4");
+    }
 }

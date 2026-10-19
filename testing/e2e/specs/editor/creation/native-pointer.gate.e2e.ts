@@ -1,19 +1,19 @@
-import { browser, expect } from "@wdio/globals";
+import { browser, expect } from '@wdio/globals';
 
 import {
   E2E_WORKSPACE_LAUNCHER_NAME,
   prepareScenarioLabel,
-} from "../../../harness/core/lifecycle/scenario.ts";
+} from '../../../harness/core/lifecycle/scenario.ts';
 import {
   readResetStatus,
   type E2EResetStatus,
-} from "../../../harness/core/lifecycle/reset.ts";
-import type { Point, Rect } from "../../../harness/core/input/input.ts";
-import { createHarness, type Harness } from "../../../harness/index.ts";
-import { expectedClickBoxSize } from "./creation.contracts.ts";
+} from '../../../harness/core/lifecycle/reset.ts';
+import type { Point, Rect } from '../../../harness/core/input/input.ts';
+import { createHarness, type Harness } from '../../../harness/index.ts';
+import { expectedClickBoxSize } from './creation.contracts.ts';
 
 interface ObservedPointerEvent {
-  readonly type: "pointerdown" | "pointermove" | "pointerup";
+  readonly type: 'pointerdown' | 'pointermove' | 'pointerup';
   readonly isTrusted: boolean;
   readonly pointerId: number;
   readonly buttons: number;
@@ -38,9 +38,9 @@ let previousResetGeneration = -1;
 async function clickTestControlByAriaLabel(name: string): Promise<void> {
   const matchCount = await browser.execute((accessibleName: string) => {
     const matches = Array.from(
-      document.querySelectorAll<HTMLButtonElement>("button"),
+      document.querySelectorAll<HTMLButtonElement>('button'),
     ).filter(
-      (candidate) => candidate.getAttribute("aria-label") === accessibleName,
+      (candidate) => candidate.getAttribute('aria-label') === accessibleName,
     );
     if (matches.length === 1) matches[0]?.click();
     return matches.length;
@@ -62,7 +62,7 @@ function pointAt(bounds: Rect, x: number, y: number): Point {
 async function installCanvasObservation(): Promise<void> {
   await browser.execute(() => {
     const candidates = Array.from(
-      document.querySelectorAll<HTMLCanvasElement>("canvas"),
+      document.querySelectorAll<HTMLCanvasElement>('canvas'),
     );
     const canvas = candidates.find((candidate) => {
       const bounds = candidate.getBoundingClientRect();
@@ -70,7 +70,7 @@ async function installCanvasObservation(): Promise<void> {
     });
     if (canvas === undefined) {
       throw new Error(
-        "Native pointer gate could not resolve the visible canvas",
+        'Native pointer gate could not resolve the visible canvas',
       );
     }
 
@@ -80,17 +80,17 @@ async function installCanvasObservation(): Promise<void> {
 
     const observe = (event: PointerEvent): void => {
       let captureRequested = false;
-      if (event.type === "pointerdown") {
+      if (event.type === 'pointerdown') {
         captureRequested = true;
         canvas.setPointerCapture(event.pointerId);
         observationWindow.__crystalNativePointerPointerId = event.pointerId;
       }
       const events = observationWindow.__crystalNativePointerEvents;
       if (events === undefined) {
-        throw new Error("Native pointer observation state disappeared");
+        throw new Error('Native pointer observation state disappeared');
       }
       events.push({
-        type: event.type as ObservedPointerEvent["type"],
+        type: event.type as ObservedPointerEvent['type'],
         isTrusted: event.isTrusted,
         pointerId: event.pointerId,
         buttons: event.buttons,
@@ -100,9 +100,9 @@ async function installCanvasObservation(): Promise<void> {
       });
     };
 
-    canvas.addEventListener("pointerdown", observe);
-    canvas.addEventListener("pointermove", observe);
-    canvas.addEventListener("pointerup", observe);
+    canvas.addEventListener('pointerdown', observe);
+    canvas.addEventListener('pointermove', observe);
+    canvas.addEventListener('pointerup', observe);
   });
 }
 
@@ -112,14 +112,14 @@ async function readCanvasObservation(): Promise<PointerObservation> {
     const events = observationWindow.__crystalNativePointerEvents ?? [];
     const pointerId = observationWindow.__crystalNativePointerPointerId;
     const candidates = Array.from(
-      document.querySelectorAll<HTMLCanvasElement>("canvas"),
+      document.querySelectorAll<HTMLCanvasElement>('canvas'),
     );
     const canvas = candidates.find((candidate) => {
       const bounds = candidate.getBoundingClientRect();
       return bounds.width > 0 && bounds.height > 0;
     });
     if (canvas === undefined) {
-      throw new Error("Native pointer gate lost the visible canvas");
+      throw new Error('Native pointer gate lost the visible canvas');
     }
     return {
       events,
@@ -141,10 +141,10 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
         browser.execute(
           (label: string) =>
             Array.from(
-              document.querySelectorAll<HTMLButtonElement>("button"),
+              document.querySelectorAll<HTMLButtonElement>('button'),
             ).some(
               (candidate) =>
-                candidate.getAttribute("aria-label") === label ||
+                candidate.getAttribute('aria-label') === label ||
                 candidate.textContent?.trim() === label,
             ),
           workspaceLabel,
@@ -157,10 +157,10 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
     );
     await browser.execute((label: string) => {
       const workspace = Array.from(
-        document.querySelectorAll<HTMLButtonElement>("button"),
+        document.querySelectorAll<HTMLButtonElement>('button'),
       ).find(
         (candidate) =>
-          candidate.getAttribute("aria-label") === label ||
+          candidate.getAttribute('aria-label') === label ||
           candidate.textContent?.trim() === label,
       );
       if (workspace === undefined) {
@@ -174,7 +174,7 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
           () =>
             document.querySelector('[aria-label="Canvas renderer: Metal"]') !==
               null &&
-            Array.from(document.querySelectorAll("canvas")).some(
+            Array.from(document.querySelectorAll('canvas')).some(
               (candidate) => {
                 const bounds = candidate.getBoundingClientRect();
                 return bounds.width > 0 && bounds.height > 0;
@@ -184,26 +184,82 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
       {
         timeout: 30_000,
         interval: 250,
-        timeoutMsg: "Metal canvas did not become ready",
+        timeoutMsg: 'Metal canvas did not become ready',
       },
     );
 
-    const accessibilityControlName = "Adapt canvas for screen readers";
+    const accessibilityControlName = 'Adapt canvas for screen readers';
     const hasAccessibilityControl = await browser.execute(
       (name: string) =>
-        Array.from(document.querySelectorAll<HTMLLabelElement>("label")).some(
+        Array.from(document.querySelectorAll<HTMLLabelElement>('label')).some(
           (label) =>
             label.textContent?.trim() === name && label.control !== null,
         ),
       accessibilityControlName,
     );
     if (!hasAccessibilityControl) {
+      const inspectorVisible = await browser.execute(() => {
+        const inspector = document.querySelector<HTMLElement>(
+          'aside[aria-label="Inspector"]',
+        );
+        if (inspector?.getAttribute('aria-hidden') !== 'false') return false;
+        const bounds = inspector.getBoundingClientRect();
+        const style = getComputedStyle(inspector);
+        return (
+          bounds.width > 0 &&
+          bounds.height > 0 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden'
+        );
+      });
+      if (!inspectorVisible)
+        await clickTestControlByAriaLabel('Show inspector');
+      await browser.waitUntil(
+        () =>
+          browser.execute(() => {
+            const inspector = document.querySelector<HTMLElement>(
+              'aside[aria-label="Inspector"]',
+            );
+            if (inspector?.getAttribute('aria-hidden') !== 'false')
+              return false;
+            const bounds = inspector.getBoundingClientRect();
+            const style = getComputedStyle(inspector);
+            const preferences = Array.from(
+              inspector.querySelectorAll<HTMLButtonElement>('button'),
+            ).find(
+              (candidate) => candidate.textContent?.trim() === 'Preferences',
+            );
+            const controlBounds = preferences?.getBoundingClientRect();
+            return (
+              bounds.width > 0 &&
+              bounds.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              controlBounds !== undefined &&
+              controlBounds.width > 0 &&
+              controlBounds.height > 0
+            );
+          }),
+        {
+          timeout: 10_000,
+          interval: 100,
+          timeoutMsg:
+            'Visible inspector Preferences control did not materialize',
+        },
+      );
       await browser.execute(() => {
-        const preferences = Array.from(
-          document.querySelectorAll<HTMLButtonElement>("button"),
-        ).find((candidate) => candidate.textContent?.trim() === "Preferences");
-        if (preferences === undefined) {
-          throw new Error("Missing Preferences control");
+        const inspector = document.querySelector<HTMLElement>(
+          'aside[aria-label="Inspector"][aria-hidden="false"]',
+        );
+        const preferences =
+          inspector &&
+          Array.from(
+            inspector.querySelectorAll<HTMLButtonElement>('button'),
+          ).find(
+            (candidate) => candidate.textContent?.trim() === 'Preferences',
+          );
+        if (!preferences) {
+          throw new Error('Missing visible inspector Preferences control');
         }
         preferences.click();
       });
@@ -213,7 +269,7 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
         browser.execute(
           (name: string) =>
             Array.from(
-              document.querySelectorAll<HTMLLabelElement>("label"),
+              document.querySelectorAll<HTMLLabelElement>('label'),
             ).some(
               (label) =>
                 label.textContent?.trim() === name && label.control !== null,
@@ -223,17 +279,17 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
       {
         timeout: 10_000,
         interval: 100,
-        timeoutMsg: "Canvas accessibility control did not materialize",
+        timeoutMsg: 'Canvas accessibility control did not materialize',
       },
     );
     await browser.execute((name: string) => {
       const label = Array.from(
-        document.querySelectorAll<HTMLLabelElement>("label"),
+        document.querySelectorAll<HTMLLabelElement>('label'),
       ).find((candidate) => candidate.textContent?.trim() === name);
       const control =
         label?.control instanceof HTMLInputElement ? label.control : null;
       if (control === null) {
-        throw new Error("Canvas accessibility control disappeared");
+        throw new Error('Canvas accessibility control disappeared');
       }
       if (!control.checked) control.click();
     }, accessibilityControlName);
@@ -245,7 +301,7 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
       {
         timeout: 10_000,
         interval: 100,
-        timeoutMsg: "Accessible canvas root did not materialize",
+        timeoutMsg: 'Accessible canvas root did not materialize',
       },
     );
     status = await readResetStatus(harness.target, harness.automationProfile);
@@ -254,7 +310,7 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
       harness.target,
       harness.automationProfile,
     );
-    await clickTestControlByAriaLabel(prepareScenarioLabel("empty"));
+    await clickTestControlByAriaLabel(prepareScenarioLabel('empty'));
     status = previous;
     await browser.waitUntil(
       async () => {
@@ -263,7 +319,7 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
           harness.automationProfile,
         );
         if (
-          status.state === "failed" &&
+          status.state === 'failed' &&
           status.generation > previous.generation
         ) {
           throw new Error(
@@ -271,8 +327,8 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
           );
         }
         return (
-          status.state === "ready" &&
-          status.scenarioId === "empty" &&
+          status.state === 'ready' &&
+          status.scenarioId === 'empty' &&
           status.generation > previous.generation
         );
       },
@@ -283,14 +339,14 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
   }
 
   if (initialBootId === undefined) {
-    if (status.state !== "idle" && status.state !== "ready") {
+    if (status.state !== 'idle' && status.state !== 'ready') {
       throw new Error(
         `Native pointer cold workspace requires idle or ready reset status, received ${status.state}`,
       );
     }
     initialBootId = status.bootId;
   } else {
-    if (status.state !== "ready") {
+    if (status.state !== 'ready') {
       throw new Error(
         `Native pointer cheap reset requires ready status, received ${status.state}`,
       );
@@ -303,7 +359,7 @@ async function prepareEmptyScenario(harness: Harness): Promise<void> {
 
 function expectTrustedCapturedStream(
   observation: PointerObservation,
-  expectedMotion: "click" | "drag",
+  expectedMotion: 'click' | 'drag',
 ): void {
   const events = observation.events;
   expect(events.length).toBeGreaterThanOrEqual(3);
@@ -318,8 +374,8 @@ function expectTrustedCapturedStream(
   expect(pointerId).toBeDefined();
   expect(pointerId).not.toBe(0);
 
-  const downIndex = events.findIndex((event) => event.type === "pointerdown");
-  const upIndex = events.findIndex((event) => event.type === "pointerup");
+  const downIndex = events.findIndex((event) => event.type === 'pointerdown');
+  const upIndex = events.findIndex((event) => event.type === 'pointerup');
   expect(downIndex).toBeGreaterThanOrEqual(0);
   expect(upIndex).toBeGreaterThan(downIndex);
 
@@ -332,9 +388,9 @@ function expectTrustedCapturedStream(
 
   const capturedMoves = events.filter(
     (event, index) =>
-      index > downIndex && index < upIndex && event.type === "pointermove",
+      index > downIndex && index < upIndex && event.type === 'pointermove',
   );
-  if (expectedMotion === "drag") {
+  if (expectedMotion === 'drag') {
     expect(capturedMoves.length).toBeGreaterThan(0);
     expect(capturedMoves.every((event) => event.buttons === 1)).toBe(true);
     expect(capturedMoves.every((event) => event.captureHeld)).toBe(true);
@@ -355,8 +411,8 @@ async function numericProperty(
   return value;
 }
 
-describe("macOS embedded native pointer acceptance gate", () => {
-  it("creates one rectangle by trusted captured native click", async () => {
+describe('macOS embedded native pointer acceptance gate', () => {
+  it('creates one rectangle by trusted captured native click', async () => {
     const harness = createHarness();
     await prepareEmptyScenario(harness);
 
@@ -365,11 +421,11 @@ describe("macOS embedded native pointer acceptance gate", () => {
     const click = pointAt(canvas, 0.45, 0.45);
     await installCanvasObservation();
 
-    await harness.editor.selectTool("rectangle");
+    await harness.editor.selectTool('rectangle');
     await harness.editor.clickCanvas(click);
 
     const observation = await readCanvasObservation();
-    expectTrustedCapturedStream(observation, "click");
+    expectTrustedCapturedStream(observation, 'click');
 
     await expectSingleSelectedNode(harness);
     const expectedSize = expectedClickBoxSize(
@@ -380,14 +436,14 @@ describe("macOS embedded native pointer acceptance gate", () => {
       1,
       { width: 100, height: 100 },
     );
-    expect(await numericProperty(harness, "Width")).toBe(expectedSize.width);
-    expect(await numericProperty(harness, "Height")).toBe(expectedSize.height);
+    expect(await numericProperty(harness, 'Width')).toBe(expectedSize.width);
+    expect(await numericProperty(harness, 'Height')).toBe(expectedSize.height);
   });
 
-  it("cheap-resets the same boot and creates one rectangle by trusted captured native drag", async () => {
+  it('cheap-resets the same boot and creates one rectangle by trusted captured native drag', async () => {
     const harness = createHarness();
     if (initialBootId === undefined) {
-      throw new Error("The independent click gate did not establish a boot id");
+      throw new Error('The independent click gate did not establish a boot id');
     }
     await prepareEmptyScenario(harness);
 
@@ -396,14 +452,20 @@ describe("macOS embedded native pointer acceptance gate", () => {
     const to = pointAt(canvas, 0.55, 0.5);
     await installCanvasObservation();
 
-    await harness.editor.selectTool("rectangle");
+    await harness.editor.selectTool('rectangle');
     await harness.editor.dragCanvas(from, to);
 
     const observation = await readCanvasObservation();
-    expectTrustedCapturedStream(observation, "drag");
+    expectTrustedCapturedStream(observation, 'drag');
 
     await expectSingleSelectedNode(harness);
-    expect(await numericProperty(harness, "Width")).toBeCloseTo(to.x - from.x, 5);
-    expect(await numericProperty(harness, "Height")).toBeCloseTo(to.y - from.y, 5);
+    expect(await numericProperty(harness, 'Width')).toBeCloseTo(
+      to.x - from.x,
+      5,
+    );
+    expect(await numericProperty(harness, 'Height')).toBeCloseTo(
+      to.y - from.y,
+      5,
+    );
   });
 });

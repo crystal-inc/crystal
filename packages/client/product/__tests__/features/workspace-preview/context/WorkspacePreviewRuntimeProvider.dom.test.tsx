@@ -40,38 +40,42 @@ function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
         activeSubscriptions -= 1;
       };
     }),
-    markStale: vi.fn(async (input: {
-      workspaceId: string;
-      sourceRevision: string;
-      firstPageId: string | null;
-    }) => ({
-      workspaceId: input.workspaceId,
-      preset: 'workspace-card-v1',
-      rendererVersion: '1',
-      width: 960,
-      height: 600,
-      targetRevision: input.sourceRevision,
-      renderedRevision: null,
-      firstPageId: input.firstPageId,
-      reference: null,
-      status: 'stale',
-      generatedAt: null,
-      lastFailureAt: null,
-      lease: null,
-    })),
-    beginGeneration: vi.fn(async (input: {
-      workspaceId: string;
-      sourceRevision: string;
-      firstPageId: string | null;
-      at: number;
-      leaseMs: number;
-    }) => ({
-      id: 'lease-1',
-      workspaceId: input.workspaceId,
-      sourceRevision: input.sourceRevision,
-      firstPageId: input.firstPageId,
-      expiresAt: input.at + input.leaseMs,
-    })),
+    markStale: vi.fn(
+      async (input: {
+        workspaceId: string;
+        sourceRevision: string;
+        firstPageId: string | null;
+      }) => ({
+        workspaceId: input.workspaceId,
+        preset: 'workspace-card-v1',
+        rendererVersion: '1',
+        width: 960,
+        height: 600,
+        targetRevision: input.sourceRevision,
+        renderedRevision: null,
+        firstPageId: input.firstPageId,
+        reference: null,
+        status: 'stale',
+        generatedAt: null,
+        lastFailureAt: null,
+        lease: null,
+      }),
+    ),
+    beginGeneration: vi.fn(
+      async (input: {
+        workspaceId: string;
+        sourceRevision: string;
+        firstPageId: string | null;
+        at: number;
+        leaseMs: number;
+      }) => ({
+        id: 'lease-1',
+        workspaceId: input.workspaceId,
+        sourceRevision: input.sourceRevision,
+        firstPageId: input.firstPageId,
+        expiresAt: input.at + input.leaseMs,
+      }),
+    ),
     commitGeneration: vi.fn(async () => null),
     failGeneration: vi.fn(async () => null),
   } as unknown as WorkspacePreviewRepository;
@@ -201,7 +205,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
 
     // Reading and displaying previews another host generated stays available,
     // so the repository subscription is still wired.
-    expect(publishedGenerator).toBeNull();
+    await waitFor(() => expect(publishedGenerator).toBeNull());
     expect(f.subscriptions()).toBe(1);
     expect(f.service.createSource).not.toHaveBeenCalled();
   });
@@ -288,7 +292,11 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     let generator: WorkspacePreviewGenerator | null = null;
     const view = setup.renderTree(
       <RequireWorkspacePreviewRuntime>
-        <RuntimeProbe onRuntime={(value) => { generator = value; }} />
+        <RuntimeProbe
+          onRuntime={(value) => {
+            generator = value;
+          }}
+        />
       </RequireWorkspacePreviewRuntime>,
     );
     await screen.findByText('Preview runtime ready');

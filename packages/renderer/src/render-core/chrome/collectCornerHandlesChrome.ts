@@ -28,7 +28,7 @@ import {
 import { degToRad, type FlatCornerHandles } from './encodeChrome';
 
 export interface CollectCornerHandlesChromeInputs {
-  selectedIds: Set<string>;
+  selectedIds: ReadonlySet<string>;
   /** True while a transform gesture is live (handles hidden, matches the renderer). */
   transformActive: boolean;
   /** Viewport scale — drives the ≥40px screen-size gate. */

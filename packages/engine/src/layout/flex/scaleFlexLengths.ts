@@ -2,7 +2,9 @@ import type { FlexItemLayout, FlexLayout } from './types';
 
 function assertScaleFactor(factor: number): void {
   if (!Number.isFinite(factor) || factor <= 0) {
-    throw new RangeError('Flex length scale factor must be positive and finite');
+    throw new RangeError(
+      'Flex length scale factor must be positive and finite',
+    );
   }
 }
 
@@ -49,4 +51,13 @@ export function scaleFlexItemBounds(
     horizontal: scaleAxis(item.bounds.horizontal),
     vertical: scaleAxis(item.bounds.vertical),
   };
+}
+
+/** Scale the authored wrap threshold independently from derived item geometry. */
+export function scaleFlexItemWrapBasis(
+  item: FlexItemLayout,
+  factor: number,
+): number | undefined {
+  assertScaleFactor(factor);
+  return item.wrapBasis === undefined ? undefined : item.wrapBasis * factor;
 }

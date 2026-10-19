@@ -14,7 +14,7 @@ export function ProjectWorkspaceGrid({
   onNavigate,
 }: ProjectWorkspaceGridProps) {
   return (
-    <WorkspaceGrid aria-label={`${projectName} workspaces`}>
+    <WorkspaceGrid aria-label={`${projectName} files`}>
       {workspaces.map((workspace) => (
         <WorkspaceCard
           key={workspace.id}

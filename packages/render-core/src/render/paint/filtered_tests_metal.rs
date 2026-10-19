@@ -33,6 +33,10 @@ impl CheckedExecutor {
     }
 }
 impl EffectExecutor for CheckedExecutor {
+    fn set_budget(&mut self, budget: VramBudget) {
+        self.backend.set_budget(budget);
+    }
+
     fn begin_frame(&mut self) {
         self.backend.begin_frame();
     }
@@ -305,9 +309,23 @@ fn native_layer_blur_keeps_its_authored_radius_at_high_zoom() {
     let mut actual = offscreen_surface(&mut metal.skia, 768, 768).unwrap();
     assert_eq!(
         paint_region_root_slice(
-            expected.canvas(), (0, 0), 1, 1, 0, &pool, &modifiers, &viewport,
-            &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
-            LodFlags::default(), false, Some(&plan), 0..1, u32::MAX, true,
+            expected.canvas(),
+            (0, 0),
+            1,
+            1,
+            0,
+            &pool,
+            &modifiers,
+            &viewport,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            LodFlags::default(),
+            false,
+            Some(&plan),
+            0..1,
+            u32::MAX,
+            true,
         ),
         1
     );
@@ -319,14 +337,32 @@ fn native_layer_blur_keeps_its_authored_radius_at_high_zoom() {
     executor.begin_frame();
     assert_eq!(
         paint_region_root_slice_with_effects(
-            actual.canvas(), (0, 0), 1, 1, 128, &pool, &modifiers, &viewport,
-            &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
-            LodFlags::default(), false, Some(&plan), 0..1, u32::MAX, true,
-            &mut metal.skia, &mut executor,
+            actual.canvas(),
+            (0, 0),
+            1,
+            1,
+            128,
+            &pool,
+            &modifiers,
+            &viewport,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            LodFlags::default(),
+            false,
+            Some(&plan),
+            0..1,
+            u32::MAX,
+            true,
+            &mut metal.skia,
+            &mut executor,
         ),
         1
     );
-    assert!(executor.calls > 0, "large authored blur must reach the native executor");
+    assert!(
+        executor.calls > 0,
+        "large authored blur must reach the native executor"
+    );
     assert!(
         executor.backend.bytes() <= crate::platform::metal::gaussian::IN_FLIGHT_BYTES,
         "large single-source page exceeded the bounded in-flight budget"
@@ -344,7 +380,11 @@ fn native_layer_blur_keeps_its_authored_radius_at_high_zoom() {
         "zoom changed blur center alpha: old={center_before}, native={center_after}"
     );
     executor.backend.poll();
-    assert_eq!(executor.backend.bytes(), 0, "completed page retained textures");
+    assert_eq!(
+        executor.backend.bytes(),
+        0,
+        "completed page retained textures"
+    );
 }
 
 fn large_layer_blur_scene(rotation: f32) -> ShapesPool {
@@ -391,10 +431,25 @@ fn native_layer_blur_with_multiple_fills_remains_visible_at_extreme_zoom() {
         executor.begin_frame();
         assert_eq!(
             paint_region_root_slice_with_effects(
-                surface.canvas(), (0, 0), 1, 1, 128, &pool, &Modifiers::new(), &viewport,
-                &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
-                LodFlags::default(), false, Some(&plan), 0..1, u32::MAX, true,
-                &mut metal.skia, &mut executor,
+                surface.canvas(),
+                (0, 0),
+                1,
+                1,
+                128,
+                &pool,
+                &Modifiers::new(),
+                &viewport,
+                &EmptyImageProvider,
+                &EmptyInstanceProvider,
+                &EmptyTextLayoutProvider,
+                LodFlags::default(),
+                false,
+                Some(&plan),
+                0..1,
+                u32::MAX,
+                true,
+                &mut metal.skia,
+                &mut executor,
             ),
             1
         );
@@ -402,14 +457,23 @@ fn native_layer_blur_with_multiple_fills_remains_visible_at_extreme_zoom() {
         assert!(surface.read_pixels(&info, &mut bytes, 768 * 4, (0, 0)));
         let sample = (16.0 * scale) as usize;
         let alpha = bytes[(sample * 768 + sample) * 4 + 3];
-        assert!(executor.calls > calls_before, "blur at {scale}x missed the native executor");
-        assert!(alpha >= 5, "large layered blur vanished at {scale}x: {alpha}");
+        assert!(
+            executor.calls > calls_before,
+            "blur at {scale}x missed the native executor"
+        );
+        assert!(
+            alpha >= 5,
+            "large layered blur vanished at {scale}x: {alpha}"
+        );
         alphas.push(alpha);
         executor.backend.poll();
     }
     let min = *alphas.iter().min().unwrap();
     let max = *alphas.iter().max().unwrap();
-    assert!(max - min <= 3, "authored blur changed opacity with zoom: {alphas:?}");
+    assert!(
+        max - min <= 3,
+        "authored blur changed opacity with zoom: {alphas:?}"
+    );
 }
 
 #[test]
@@ -431,10 +495,25 @@ fn large_layer_blur_has_the_same_pixels_across_tile_sizes_at_extreme_zoom() {
         executor.begin_frame();
         assert_eq!(
             paint_region_root_slice_with_effects(
-                group.canvas(), (0, 0), 2, 2, 128, &pool, &Modifiers::new(), &viewport,
-                &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
-                LodFlags::default(), false, Some(&plan), 0..1, u32::MAX, true,
-                &mut metal.skia, &mut executor,
+                group.canvas(),
+                (0, 0),
+                2,
+                2,
+                128,
+                &pool,
+                &Modifiers::new(),
+                &viewport,
+                &EmptyImageProvider,
+                &EmptyInstanceProvider,
+                &EmptyTextLayoutProvider,
+                LodFlags::default(),
+                false,
+                Some(&plan),
+                0..1,
+                u32::MAX,
+                true,
+                &mut metal.skia,
+                &mut executor,
             ),
             1
         );
@@ -443,17 +522,37 @@ fn large_layer_blur_has_the_same_pixels_across_tile_sizes_at_extreme_zoom() {
             executor.begin_frame();
             assert_eq!(
                 paint_region_root_slice_with_effects(
-                    single.canvas(), tile, 1, 1, 128, &pool, &Modifiers::new(), &viewport,
-                    &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
-                    LodFlags::default(), false, Some(&plan), 0..1, u32::MAX, true,
-                    &mut metal.skia, &mut executor,
+                    single.canvas(),
+                    tile,
+                    1,
+                    1,
+                    128,
+                    &pool,
+                    &Modifiers::new(),
+                    &viewport,
+                    &EmptyImageProvider,
+                    &EmptyInstanceProvider,
+                    &EmptyTextLayoutProvider,
+                    LodFlags::default(),
+                    false,
+                    Some(&plan),
+                    0..1,
+                    u32::MAX,
+                    true,
+                    &mut metal.skia,
+                    &mut executor,
                 ),
                 1
             );
             let info = ImageInfo::new((768, 768), ColorType::RGBA8888, AlphaType::Premul, None);
             let mut group_bytes = vec![0; 768 * 768 * 4];
             let mut single_bytes = vec![0; 768 * 768 * 4];
-            assert!(group.read_pixels(&info, &mut group_bytes, 768 * 4, (tile.0 * 512, tile.1 * 512)));
+            assert!(group.read_pixels(
+                &info,
+                &mut group_bytes,
+                768 * 4,
+                (tile.0 * 512, tile.1 * 512)
+            ));
             assert!(single.read_pixels(&info, &mut single_bytes, 768 * 4, (0, 0)));
             let max = group_bytes
                 .iter()
@@ -461,7 +560,10 @@ fn large_layer_blur_has_the_same_pixels_across_tile_sizes_at_extreme_zoom() {
                 .map(|(a, b)| a.abs_diff(*b))
                 .max()
                 .unwrap();
-            assert!(max <= 3, "tile {tile:?} changed a large blur at {rotation}°: max pixel difference {max}");
+            assert!(
+                max <= 3,
+                "tile {tile:?} changed a large blur at {rotation}°: max pixel difference {max}"
+            );
             executor.backend.poll();
         }
     }

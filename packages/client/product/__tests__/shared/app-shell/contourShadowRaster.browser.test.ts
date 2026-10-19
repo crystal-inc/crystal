@@ -33,6 +33,7 @@ describe('work-surface contour shadow raster', () => {
       tight: 'rgba(0, 0, 0, 0.08)',
       ambient: 'rgba(0, 0, 0, 0.04)',
       dpr: 1,
+      cornerRadius: 12,
       tabHeight: 36,
       shoulderRadius: 10,
       topRadius: 10,
@@ -54,6 +55,7 @@ describe('work-surface contour shadow raster', () => {
       tight: 'rgba(0, 0, 0, 0.08)',
       ambient: 'rgba(0, 0, 0, 0.04)',
       dpr: 1,
+      cornerRadius: 12,
       tabHeight: 36,
       shoulderRadius: 10,
       topRadius: 10,
@@ -71,12 +73,7 @@ describe('work-surface contour shadow raster', () => {
     );
 
     expect(
-      alphaColumn(
-        left,
-        0,
-        rasters.spriteRise,
-        rasters.spriteHeight,
-      ),
+      alphaColumn(left, 0, rasters.spriteRise, rasters.spriteHeight),
     ).toEqual(bandAlpha);
     expect(
       alphaColumn(
@@ -86,5 +83,29 @@ describe('work-surface contour shadow raster', () => {
         rasters.spriteHeight,
       ),
     ).toEqual(bandAlpha);
+  });
+});
+
+describe('work-surface contour shadow raster corner radius', () => {
+  it('slices the rounded rect at the radius it was baked for', async () => {
+    const input = {
+      tight: 'rgba(0, 0, 0, 0.08)',
+      ambient: 'rgba(0, 0, 0, 0.04)',
+      dpr: 1,
+      tabHeight: 36,
+      shoulderRadius: 12,
+      topRadius: 12,
+    };
+    const standard = await createContourShadowRasters({
+      ...input,
+      cornerRadius: 12,
+    });
+    const split = await createContourShadowRasters({
+      ...input,
+      cornerRadius: 18,
+    });
+    // The 9-slice cap is the corner plus the blur reach plus the bleed, so a
+    // wider corner widens it by exactly the difference.
+    expect(split.cap - standard.cap).toBe(6);
   });
 });

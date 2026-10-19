@@ -23,6 +23,8 @@ describe('saveFile', () => {
         navigation: {
           currentPath: () => '/',
           currentQuery: () => '',
+          currentHash: () => '',
+          replace: (_path: string) => {},
           push: () => {},
           back: () => {},
           forward: () => {},
@@ -96,6 +98,8 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
     navigation: {
       currentPath: () => '/',
       currentQuery: () => '',
+      currentHash: () => '',
+      replace: (_path: string) => {},
       push: () => {},
       back: () => {},
       forward: () => {},

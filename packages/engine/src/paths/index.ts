@@ -5,7 +5,7 @@ export {
   lineToSubPath,
   type RectCorners,
 } from './conversion';
-export { distanceToSubPaths } from './hitGeometry';
+export { distanceToSubPaths, distanceToDrawnOutline } from './hitGeometry';
 export { editPathSubPaths } from './editing';
 export type { PathEdit, PathVertexRef } from './editing';
 export {

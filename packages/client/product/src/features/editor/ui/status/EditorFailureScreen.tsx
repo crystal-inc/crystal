@@ -3,14 +3,7 @@ import {
   type InlineNoticeSeverity,
 } from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
-import {
-  APP_SHELL_BAR_HEIGHT,
-  APP_SHELL_FOREGROUND_Z_INDEX,
-} from '@/shared/app-shell';
-import {
-  EDITOR_BACK_BUTTON_LEADING_OFFSET,
-  EditorBackButton,
-} from './EditorBackButton';
+import { EditorStatusFrame } from './EditorStatusFrame';
 
 interface EditorFailureAction {
   readonly label: string;
@@ -45,31 +38,7 @@ export function EditorFailureScreen({
   const overlay = placement === 'overlay';
 
   return (
-    <div
-      className={cn(
-        'w-full overflow-hidden',
-        overlay
-          ? 'absolute inset-0 min-h-0 bg-[var(--background)]/80 backdrop-blur-sm'
-          : 'relative min-h-screen bg-bg',
-      )}
-      style={overlay ? { zIndex: APP_SHELL_FOREGROUND_Z_INDEX } : undefined}
-    >
-      <div
-        aria-hidden='true'
-        className='macos-titlebar-drag-region absolute inset-x-0 top-0'
-        data-tauri-drag-region
-        style={{ height: APP_SHELL_BAR_HEIGHT }}
-      />
-      <div
-        className='pointer-events-auto absolute left-0 top-0 z-10 flex items-center'
-        style={{
-          height: APP_SHELL_BAR_HEIGHT,
-          marginLeft: EDITOR_BACK_BUTTON_LEADING_OFFSET,
-        }}
-      >
-        <EditorBackButton onClick={onBack} />
-      </div>
-
+    <EditorStatusFrame onBack={onBack} placement={placement}>
       <div className='absolute inset-0 flex items-center justify-center px-6'>
         <InlineNotice
           appearance='surface'
@@ -86,6 +55,6 @@ export function EditorFailureScreen({
           {detail ? <p className='mt-2'>{detail}</p> : null}
         </InlineNotice>
       </div>
-    </div>
+    </EditorStatusFrame>
   );
 }

@@ -511,12 +511,14 @@ describe('detachInstanceInPlace', () => {
     expect(detached.components.instance).toBeUndefined();
     expect(detached.components.componentProperties).toBeUndefined();
     const detachedChildren = graph.getDescendants(instance.id);
-    const detachedIcon = detachedChildren.find(({ name }) => name === 'Icon')!;
+    const detachedIcon = detachedChildren.find(
+      ({ name }) => name === 'Icon 1',
+    )!;
     const detachedLabel = detachedChildren.find(
-      ({ name }) => name === 'Label',
+      ({ name }) => name === 'Label 1',
     )!;
     const detachedNested = detachedChildren.find(
-      ({ name }) => name === 'Nested icon',
+      ({ name }) => name === 'Nested icon 1',
     )!;
     expect(detachedIcon.components.appearance.visible).toBe(false);
     expect(readPlainText(detachedLabel.components.text?.doc)).toBe(
@@ -756,10 +758,10 @@ describe('detachInstanceInPlace', () => {
     expect(detach(graph, instance.id)).toBeNull();
 
     const descendants = graph.getDescendants(instance.id);
-    const detachedPanel = descendants.find(({ name }) => name === 'Panel')!;
-    const detachedLabel = descendants.find(({ name }) => name === 'Label')!;
+    const detachedPanel = descendants.find(({ name }) => name === 'Panel 1')!;
+    const detachedLabel = descendants.find(({ name }) => name === 'Label 1')!;
     const detachedNested = descendants.find(
-      ({ name }) => name === 'Nested instance',
+      ({ name }) => name === 'Nested instance 1',
     )!;
     expect(detachedPanel.components.appearance.opacity).toBe(0.5);
     expect(

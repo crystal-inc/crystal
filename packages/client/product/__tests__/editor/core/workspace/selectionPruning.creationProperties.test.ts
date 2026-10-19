@@ -1,9 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import {
-  nodeSceneTarget,
-  nodeSceneTargets,
-  sceneTargetKey,
-} from '@repo/engine/scene';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
@@ -22,7 +18,7 @@ afterEach(() => {
 });
 
 it.each(['removal', 'reparent'] as const)(
-  'captures the remaining frame after %s while preserving the surviving primary',
+  'captures the remaining frame after %s while preserving the surviving members',
   async (change) => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `selection-capture-${crypto.randomUUID()}`,
@@ -61,10 +57,8 @@ it.each(['removal', 'reparent'] as const)(
         width: 220,
         height: 140,
       });
-      const primaryKey = sceneTargetKey(nodeSceneTarget('a'));
       useSelectionStore.getState().restoreSelection({
         targets: nodeSceneTargets(['a', 'b', 'c']),
-        primaryKey,
       });
 
       if (change === 'removal') {
@@ -78,7 +72,6 @@ it.each(['removal', 'reparent'] as const)(
       expect(sceneSelectionTargets(selection)).toEqual(
         nodeSceneTargets(['a', 'c']),
       );
-      expect(selection.primaryKey).toBe(primaryKey);
       expect(creationPropertyMemory.get('frame')).toEqual({
         width: 240,
         height: 160,
@@ -87,7 +80,7 @@ it.each(['removal', 'reparent'] as const)(
       creationPropertyMemory.capture('frame', { width: 220, height: 140 });
       useSelectionStore
         .getState()
-        .restoreSelection({ targets: nodeSceneTargets(['a']), primaryKey });
+        .restoreSelection({ targets: nodeSceneTargets(['a']) });
       expect(
         sceneSelectionTargets(useSelectionStore.getState().selection),
       ).toEqual(nodeSceneTargets(['a']));

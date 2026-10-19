@@ -706,7 +706,10 @@ describe('editor tokens — edge cases', () => {
       );
       expect(await readTokenBinding(harness, FILL_1_COLOR)).toBe(BRAND_COLOUR);
       expect(
-        await readBoundTokenPillTitle(harness, tokenBindingControl(FILL_1_COLOR)),
+        await readBoundTokenPillTitle(
+          harness,
+          tokenBindingControl(FILL_1_COLOR),
+        ),
       ).toBe(`${BRAND_COLOUR} — unresolved`);
       expect(await readPaint(harness, 'fill', 1)).toBe(
         librarySwatch(BRAND_COLOUR),
@@ -730,6 +733,7 @@ describe('editor tokens — edge cases', () => {
 
   it('TOK-EDGE-013 — a Token applies to a shape that has only just been drawn', async () => {
     await runTokensCase(async (harness) => {
+      const createdName = 'Ellipse 1';
       // The document is panned out of frame first, because the fixture's canvas
       // has no room left to draw in — see TOKENS_EMPTY_CANVAS_VIEWPORT. The
       // four subjects stay in the document and stay addressable by name; they
@@ -747,7 +751,7 @@ describe('editor tokens — edge cases', () => {
         { x: FRESH_SHAPE_DRAG.from.x, y: FRESH_SHAPE_DRAG.from.y },
         { x: FRESH_SHAPE_DRAG.to.x, y: FRESH_SHAPE_DRAG.to.y },
       );
-      await harness.editor.waitForSelectedNames(['Ellipse']);
+      await harness.editor.waitForSelectedNames([createdName]);
 
       // Untouched: no property edited, no fill opened, nothing that would make
       // the fill acquire an identity before the Token needs one.
@@ -759,7 +763,7 @@ describe('editor tokens — edge cases', () => {
       await waitForPaint(harness, 'fill', 1, librarySwatch(BRAND_COLOUR));
       const painted = solidPixel(librarySwatch(BRAND_COLOUR));
       expectSamePixel(
-        await harness.editor.canvas.waitForNodePixel('Ellipse', painted, {
+        await harness.editor.canvas.waitForNodePixel(createdName, painted, {
           tolerance: PIXEL_TOLERANCE,
         }),
         painted,

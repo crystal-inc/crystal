@@ -43,6 +43,9 @@ pub fn draw_effects_at(
     scope: EffectScope,
     world_opacity: f32,
 ) {
+    if shape.effects.is_empty() {
+        return;
+    }
     for kind in EffectKind::ALL {
         if !acts_here(shape, kind, scope, EffectApplication::Draw) {
             continue;
@@ -68,6 +71,9 @@ pub fn push_effect_layers_at(
     sigma_cap: f32,
     bounds: Option<Rect>,
 ) -> usize {
+    if shape.effects.is_empty() {
+        return 0;
+    }
     let mut pushed = 0;
     for kind in EffectKind::ALL {
         if !acts_here(shape, kind, scope, EffectApplication::Layer) {

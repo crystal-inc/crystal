@@ -28,6 +28,8 @@ const activeResourcesForTests = new Map<string, PooledCatalogResource>();
 
 export interface LocalWorkspaceCatalogOptions {
   dbName?: string;
+  /** Isolate a remote transport lifetime without changing its persisted database. */
+  resourceKey?: string;
   generateId?: () => string;
   generatePreviewLeaseNamespace?: () => string;
   teamAliases?: readonly CatalogTeamAlias[];
@@ -66,7 +68,8 @@ export async function acquireCatalogResource(
   options: LocalWorkspaceCatalogOptions,
 ): Promise<CatalogResource> {
   const dbName = options.dbName ?? DEFAULT_DATABASE_NAME;
-  const resource = await catalogPool.acquire(dbName, () =>
+  const resourceKey = options.resourceKey ?? dbName;
+  const resource = await catalogPool.acquire(resourceKey, () =>
     buildCatalogResource(
       dbName,
       options.generateId ?? defaultGenerateId,
@@ -78,7 +81,7 @@ export async function acquireCatalogResource(
   );
   return {
     ...resource,
-    release: () => catalogPool.release(dbName, resource.teardown),
+    release: () => catalogPool.release(resourceKey, resource.teardown),
   };
 }
 

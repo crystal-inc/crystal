@@ -30,6 +30,9 @@ export function Value(props: ValueProps) {
   const [editingDraft, setEditingDraft] = useState('');
   const editingTouchedRef = useRef(false);
   const editingStartedWithOverrideRef = useRef(false);
+  // A scrub replaces the typing draft. Discard it before the unmount cleanup
+  // can commit the old text over the number produced by the gesture.
+  if (state.scrubbing && editingDraft !== '') setEditingDraft('');
   const [mixedDraft, setMixedDraft] = useState('');
   const [focused, setFocused] = useState(false);
   // Mirror the MIXED draft synchronously (in render), because Enter and Escape
@@ -134,7 +137,7 @@ export function Value(props: ValueProps) {
               (e.currentTarget as HTMLInputElement).blur();
             }
           }}
-          className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label placeholder:text-foreground-muted'
+          className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control placeholder:text-foreground-muted'
         />
         {focused && meta.mixedDetails && inputEl ? (
           <Popover
@@ -196,7 +199,7 @@ export function Value(props: ValueProps) {
             setEditingDraft('');
           }
         }}
-        className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
+        className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control tabular-nums'
       />
     );
   }
@@ -221,7 +224,7 @@ export function Value(props: ValueProps) {
       onChange={() => {
         /* read-only — intercepted into edit-mode via onFocus */
       }}
-      className='flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-label tabular-nums focus:outline-none'
+      className='flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-control tabular-nums focus:outline-none'
     />
   );
 }

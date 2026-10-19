@@ -17,8 +17,8 @@ Deeper background for a group lives in a README beside its specs — currently
 The auth stack serves a deterministic agent model on loopback. The test drives the real session,
 event stream, document writes and realtime canvas without an external model.
 
-| test | what it checks |
-| --- | --- |
+| test                                                                                      | what it checks                                                                                                                          |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `AGENT-TURN-001 — streams a design and undoes its layers after reload and in another tab` | the turn writes editable layers; after reload, Undo removes the turn's writes in both open tabs and the other tab loses the Undo action |
 
 ## editor / creation — making a shape
@@ -304,8 +304,8 @@ input on the way in and a download on the way out. The committed input is
 `fixtures/documents/round-trip.crystal`, written by
 `scripts/writeCrystalFixture.ts`.
 
-| test | what it checks |
-| --- | --- |
+| test                                                                                                                                             | what it checks                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name` | importing the file from the project page opens it as a new workspace named after the file, a layer inside it can be selected, and Export .crystal from the editor's crumbs downloads a `.crystal` container under the workspace's name |
 
 ---
@@ -316,8 +316,8 @@ Web only: the provider is replaced through the E2E bridge's hidden controls with
 one that answers every request with a staged reply, so the suggestion is
 deterministic and no model is called.
 
-| test | what it checks |
-| --- | --- |
+| test                                                                                | what it checks                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AUTO-001 — a staged completion appears as a ghost and Tab commits it as a sibling` | a staged provider reply is previewed as a ghost after creating a rectangle, and Tab commits it as the next sibling with its own name, selected and listed above the rectangle in the layers panel |
 
 ---
@@ -471,13 +471,13 @@ Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: positio
 - `TOK-SCOPE-016` — A shadow Token offers no single property to choose between: it is the whole shadow, applied by one left click.
 - `TOK-SCOPE-017` — A stroke Token offers no single property to choose between: it is the whole border, applied by one left click.
 - `TOK-SET-001` — A Token in an enabled Set can be put on a property: clicking it with a rectangle chosen paints the rectangle's fill in the Token's colour, in the fill row and on the canvas.
-- `TOK-SET-002` — A Token in a disabled Set can go nowhere: narrowed to its Set the pill is listed, dimmed and inert, and clicking it leaves the chosen layer's fill exactly as it was.
-- `TOK-SET-003` — A Token in a reference-only Set cannot be put on a property directly, for the same reason and with the same outcome: the fill does not change.
+- `TOK-SET-002` — A disabled Set keeps its authored Tokens visible in Manage, but the effective List offers no apply action; the selected property keeps its value and binding.
+- `TOK-SET-003` — A reference-only Set keeps its authored Tokens visible in Manage without offering them for direct application; the selected property keeps its value and binding.
 - `TOK-SET-004` — But a reference-only Set still lends its Tokens to other Tokens: an enabled colour Token whose whole value is a reference into that Set applies, the fill reports the referenced colour, and the canvas shows it — which is what makes reference-only a different thing from disabled rather than a broken version of it.
-- `TOK-CASCADE-001` — With one path held by two enabled Sets, a layer gets the LATER Set's Token: a chip names a path and never a Set, so clicking the earlier Set's chip still lands the later Set's colour, in the fill row and on the canvas.
+- `TOK-CASCADE-001` — With one path held by two enabled Sets, applying that path binds the later Set's value in the fill row and on the canvas; the binding names the path, not a Set.
 - `TOK-CASCADE-002` — Reordering the Sets changes what the same untouched binding is worth: nothing is applied again and nothing is edited — the two Sets swap places and the layer repaints, because the last Set in the cascade is the one the path resolves in.
 - `TOK-CASCADE-003` — Deleting a Set leaves the layers it drove showing what it last gave them: the binding stays visible, naming a Token that is no longer there, and the shape keeps the paint and the size it was given — a break a designer can see and repair, not a silent revert.
-- `TOK-CASCADE-004` — An active Token Theme overrides the Set statuses set by hand: a Set switched off by hand refuses its Tokens, and a Theme that includes that Set puts them back in use — the Set's status in the Table now reads Enabled, though nobody touched it.
+- `TOK-CASCADE-004` — An active Token Theme overrides manual Set statuses: a disabled path is absent from the effective List, then becomes applicable when its Set is included by a Theme; Manage reports Enabled.
 - `TOK-CASCADE-005` — Two Token Theme Groups are active at once, each deciding its own Sets: with one Group active the Set no active Theme speaks for is off, and switching the second Group on adds its Set without taking the first Group's away.
 - `TOK-SEL-001` — Choosing two layers and clicking a Token once applies it to both: each shows the Token's colour in its fill row and on the canvas, and neither has anything else bound as a side effect.
 - `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
@@ -520,3 +520,44 @@ Keychain.
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `survives the cheap scenario reset`                                      | the session the application signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out. The product itself proves it by refreshing the session from what it kept — the cookie jar on web, the Keychain behind the packaged macOS app — and the server answering with a session                                                            |
 | `takes a new account from sign-up to sign-out through the UI` (web only) | a visitor with no session signs up with an address and a name, opens the link the server actually mailed, chooses a password and lands in the product as that account; a display name changed on the profile is still there after a reload; signing out draws the sign-in screen and the chosen password opens the product again. Afterwards the run's own account is signed back in for the specs that follow |
+
+## teams — current server authority across real accounts
+
+The maintained `teams` suite is included in `full`. Membership, file guests,
+private projects, transfers and trash use the real isolated API and Mailpit.
+Scenario actors register, confirm a delivered email, choose a password and
+accept delivered invitations through product UI. Concurrent actors own separate
+Chrome profiles; the primary UI runs on web-chromium and macos-embedded.
+
+| Spec                                     | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `teams/live-collaboration.e2e.ts`        | COLLAB-001 (web): two real accounts share one document; the peer canvas paints two held drag positions and coloured cursor/selection while canonical bytes/history stay unchanged; release settles without snapback; author Undo retains the peer's independent fill; held Option duplication paints both original and translated copy before settlement, and one Undo removes only the copy.                                                           |
+| `teams/live-collaboration-tools.e2e.ts`  | COLLAB-002 (web): actual Width drag label acquires pointer lock; two held authored scrubs paint on the peer without durable writes, followed by commit, Undo, Escape cancellation and no-op. COLLAB-003 exercises two held resize-handle poses and one Undo.                                                                                                                                                                                            |
+| `teams/live-collaboration-tokens.e2e.ts` | COLLAB-004 (web): a global sizing token edited on one page paints a bound shape on another page in an independent account, before commit-on-close; one Undo and invalid-name abandonment settle without stray writes.                                                                                                                                                                                                                                   |
+| `teams/live-collaboration-text.e2e.ts`   | COLLAB-005 (web): actual text entry paints peer glyphs; moving carets and selection ranges leave durable bytes unchanged; two held font-size edits paint before release; SHA-verified snapshots and each contiguous history row classify one semantic font edit plus bounded derived geometry; one Undo restores font, full geometry and raster.                                                                                                        |
+| `teams/live-collaboration-native.e2e.ts` | COLLAB-NATIVE-001 (macos-embedded): packaged native bearer author and independent web peer exchange held previews, settlement and Undo; incoming native paint is sampled from Metal RGBA rather than the WebView snapshot. Sharing is prepared and reopened through the same owner's ordinary web UI because embedded OPTION.click does not perform the native select default action; native creation, physical held input and Cmd+Z remain under test. |
+| `teams/membership-journey.e2e.ts`        | A member opens the shared file, a file guest sees only that file, live revoke closes the open editor, and Drafts remain personal.                                                                                                                                                                                                                                                                                                                       |
+| `teams/guest-file-access.e2e.ts`         | Editor Share and nested invite keyboard focus; a real edit link creates exactly the returned child while a view link cannot create.                                                                                                                                                                                                                                                                                                                     |
+| `teams/private-projects.e2e.ts`          | Private project discovery, automatic admin viewing and separately granted editing.                                                                                                                                                                                                                                                                                                                                                                      |
+| `teams/transfer-and-revoke.e2e.ts`       | Stable actual file ID, canonical content/history, inherited-access loss and surviving independent grants.                                                                                                                                                                                                                                                                                                                                               |
+| `teams/trash-recovery.e2e.ts`            | Actual original 720-hour UTC expiry, owner recovery, admin limits and no renewal of revoked grants/canceled invitations.                                                                                                                                                                                                                                                                                                                                |
+| `teams/native-links.e2e.ts`              | macos-mac2 only: actual native account/Share/clipboard and authenticated paired browser entry.                                                                                                                                                                                                                                                                                                                                                          |
+
+Ordinary route setup uses the product history subscription. Email, invitation,
+shared/copied URL and provider entry use actual browser navigation. These are
+separate from assertions that a user clicked a particular route control. Tests
+retain intentional same-profile account/session and pending-data transitions;
+observers do not write authority or repair canonical data.
+
+`teams/provider-login.e2e.ts` is web-only: real loopback provider consent preserves exact shared-file and invitation targets in fresh immutable COOP modes. The provider actor is the actually SMTP-confirmed per-run setup identity; other Teams actors retain UI signup proof.
+
+`teams/pending-origins.e2e.ts` is web-only: a selected run-owned loopback transport proxy must prove failed delivery and original frozen outbox identity/bytes/FIFO before real Draft transfer or same-account logout/new SID. Fresh opening/publication cannot adopt or discard old pending authority. Native transport proof remains separate.
+
+The pending-origin proxy keeps the public API/Host/callback/upload namespace and forwards real protocol bytes unchanged. It retires both ends of the positively acquired actor writer, refuses that credential's reconnects, and blocks only its document publication HTTP. Other actors/new credentials, auth, catalog and transfer stay online. Selection uses a per-run HMAC of the actual cookie or native opaque second protocol credential matched to HTTP Bearer; it does not infer a SID. A separate runner-only loopback capability owns exact fault leases/cleanup; no page hooks or IDB/authority mutations. Native transport support alone is not native UI/outbox evidence.
+
+Runtime acceptance is deferred by explicit user instruction. The macos-mac2 file
+currently maintains the native login/Share/clipboard/paired-browser case; native
+picker/plugin and native provider-return bodies still need implementation after
+E2E resumes. E2E-only provider capture and safe handoff transport are implemented
+and independently tested, but are not proof of native UI or OS callback delivery.
+No suite eligibility, Node check or skipped profile is reported as a runtime pass.

@@ -1,4 +1,12 @@
-import type { DashboardRoute } from '@/navigation/routes';
+import { NotificationCenter } from '@/features/notifications/ui/NotificationCenter';
+import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import { useState } from 'react';
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import { useProjectRoute } from '../projects/queries/useProjectRoute';
+import { type ProjectId } from '@repo/workspace';
+import { type DashboardRoute } from '@/navigation/routes';
 import {
   AppShell,
   DASHBOARD_BAR_HEIGHT,
@@ -45,8 +53,69 @@ export function WorkspaceTopBar({ route }: { route: DashboardRoute }) {
         </div>
         {/* The empty run stays a drag region. */}
         <div className='min-w-0 flex-1' />
+        {route.screen === 'project' ? (
+          <ProjectShare
+            key={`${route.projectId}:${route.linkId ?? ''}`}
+            projectId={route.projectId}
+            linkId={route.linkId}
+          />
+        ) : null}
+        <NotificationsButton />
         <NewWorkspaceButton route={route} />
       </div>
     </AppShell.TopBar>
   );
+}
+
+export function ProjectShare({
+  projectId,
+  linkId,
+}: {
+  projectId: ProjectId;
+  linkId?: string;
+}) {
+  const { hosted } = useWorkspaceCatalog();
+  const query = useProjectRoute(projectId, linkId);
+  const [open, setOpen] = useState(false);
+  if (
+    hosted?.version !== 2 ||
+    query.isError ||
+    !query.data ||
+    !query.data.project.capabilities.canView
+  )
+    return null;
+  return (
+    <>
+      <Button disabled={query.isFetching} onClick={() => setOpen(true)}>
+        Share project
+      </Button>
+      {open ? (
+        <ShareDialog
+          resource={{ kind: 'project', id: projectId }}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function NotificationsButton() {
+  const { hosted } = useWorkspaceCatalog();
+  const [open, setOpen] = useState(false);
+  return hosted?.version === 2 ? (
+    <>
+      <Button onClick={() => setOpen(true)}>Notifications</Button>
+      {open ? (
+        <Dialog
+          open
+          onClose={() => setOpen(false)}
+          ariaLabel='Notifications'
+          className='w-[520px] max-w-[calc(100vw-32px)] max-h-[calc(100dvh-48px)] overflow-y-auto p-4'
+        >
+          <Button onClick={() => setOpen(false)}>Close</Button>
+          <NotificationCenter key={hosted.scope.key} />
+        </Dialog>
+      ) : null}
+    </>
+  ) : null;
 }

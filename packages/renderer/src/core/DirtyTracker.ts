@@ -1,6 +1,10 @@
 // packages/renderer/src/core/DirtyTracker.ts
 import type { NodeComponents } from '@repo/engine/nodes';
-import { sceneTargetKey, type SceneTargetKey } from '@repo/engine/scene';
+import {
+  sceneTargetKey,
+  type SceneTargetKey,
+  type SceneChangeReader,
+} from '@repo/engine/scene';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import {
   CANVAS_BACKGROUND_GESTURE_SLOT,
@@ -40,6 +44,7 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
 }
 
 export class DirtyTracker {
+  private pollDepth = 0;
   private _nodes = new Set<string>();
   /**
    * Accumulates the engine's per-node touched component keys across polls,
@@ -49,6 +54,7 @@ export class DirtyTracker {
    */
   private _nodeTouches = new Map<string, Set<keyof NodeComponents>>();
   private _transformPositionOnly = new Map<string, boolean>();
+  private _fullUpdateNodes = new Set<string>();
   private _viewport = false;
   private _selection = false;
   private _background = false;
@@ -57,13 +63,18 @@ export class DirtyTracker {
   private _tokens = false;
   private _presence = false;
 
+  private changeReader: SceneChangeReader | null = null;
   private lastSceneVersion = 0;
   private lastGraph: unknown = null;
   private lastViewportX = 0;
   private lastViewportY = 0;
   private lastViewportScale = 1;
+  // The provider publishes an immutable target map. Keep its canonical identity
+  // so pointer/presence-only wakes do not re-enumerate the entire selection.
+  private lastSelectedTargets:
+    | ReturnType<CanvasStateProvider['getSelection']>['targets']
+    | null = null;
   private lastSelectedTargetKeys: Set<SceneTargetKey> = new Set();
-  private lastPrimaryTargetKey: SceneTargetKey | null = null;
   private lastHoveredTargetKey: SceneTargetKey | null = null;
   private lastDropTargetId: string | null = null;
   private lastTool = '';
@@ -79,7 +90,8 @@ export class DirtyTracker {
   private lastEditingSelEnd: number | null = null;
   private lastTokenVersion = 0;
   private lastLocalPresence: GesturePresence | null = null;
-  private lastRemotePresences: ReadonlyMap<number, GesturePresence> | null = null;
+  private lastRemotePresences: ReadonlyMap<number, GesturePresence> | null =
+    null;
   private lastRemotePresenceSize = 0;
   /**
    * Last value of the ephemeral canvas-background override keyed slot
@@ -110,53 +122,78 @@ export class DirtyTracker {
   }
 
   poll(): void {
+    this.pollDepth += 1;
+    try {
+      this.pollState();
+    } finally {
+      this.pollDepth -= 1;
+    }
+  }
+
+  private pollState(): void {
     const graph = this.state.getGraph();
+    // Observer failure can leave a partial shadow without a version advance.
+    // Revoke already-polled witnesses before checking that version so a later
+    // flush cannot publish changed geometry through the position-only path.
+    if (graph.hasCompleteShadowProjection?.() === false) {
+      for (const id of this._transformPositionOnly.keys())
+        this._transformPositionOnly.set(id, false);
+    }
 
     // Detect graph instance change (page switch) → full re-render
     if (graph !== this.lastGraph) {
       this._nodes.add(ALL_SENTINEL);
+      this.changeReader?.dispose();
+      this.changeReader = graph.createChangeReader?.() ?? null;
       this.lastGraph = graph;
       this.lastSceneVersion = graph.getVersion();
-      // Drain BOTH accumulators on the new graph so stale touched keys don't
-      // leak into the next poll. (Draining ids alone clears the engine's
-      // touched accumulator as a side effect, but call the touched getter too
-      // for symmetry / future-proofing, and crucially DON'T merge it into
-      // `_nodeTouches` — `__all__` is always a full resync.)
-      graph.getRecentTouchedComponents(); // discard stale touched (not merged)
-      graph.getRecentTransformPositionOnly?.();
-      graph.getRecentChangedNodeIds(); // drain stale changes
+      // A page switch discards the whole coherent journal, including precision.
+      graph.getRecentNodeChanges();
     } else {
       const v = graph.getVersion();
       if (v !== this.lastSceneVersion) {
-        // ORDER MATTERS: `getRecentChangedNodeIds()` clears the engine's
-        // touched accumulator as a side effect, so the touched getter MUST be
-        // called FIRST or it returns empty (see SceneGraph JSDoc).
-        const touched = graph.getRecentTouchedComponents();
-        const positions = graph.getRecentTransformPositionOnly?.();
-        for (const [id, positionOnly] of positions ?? []) {
-          this._transformPositionOnly.set(
-            id,
-            (this._transformPositionOnly.get(id) ?? true) && positionOnly,
-          );
+        const independent = this.changeReader?.read();
+        // Keep the coherent journal bounded. Draining it cannot steal another
+        // view's independent delivery; graph adapters consume it directly.
+        const journal = graph.getRecentNodeChanges();
+        const changes = independent ?? journal;
+        for (const [id, row] of changes) {
+          this._nodes.add(id);
+          if (row.touched === undefined) {
+            this.markNode(id);
+            continue;
+          }
+          if (this._fullUpdateNodes.has(id)) continue;
+          if (row.positionOnly !== undefined)
+            this._transformPositionOnly.set(
+              id,
+              (this._transformPositionOnly.get(id) ?? true) && row.positionOnly,
+            );
         }
-        for (const [id, keys] of touched) {
+        // Populate node ids and precision before iterating borrowed prefix sets:
+        // a supported reentrant flush must see the complete change membership.
+        for (const [id, row] of changes) {
+          if (row.touched === undefined || this._fullUpdateNodes.has(id))
+            continue;
           let acc = this._nodeTouches.get(id);
           if (!acc) {
             acc = new Set<keyof NodeComponents>();
             this._nodeTouches.set(id, acc);
           }
-          for (const k of keys) acc.add(k);
-        }
-        const changed = graph.getRecentChangedNodeIds();
-        for (const id of changed) {
-          this._nodes.add(id);
+          // The renderer owns its metadata; no borrowed set can be mutated by
+          // a later observer, consumer or reentrant poll.
+          for (const key of row.touched) acc.add(key);
         }
         this.lastSceneVersion = v;
       }
     }
 
     const vp = this.state.getViewport();
-    if (vp.x !== this.lastViewportX || vp.y !== this.lastViewportY || vp.scale !== this.lastViewportScale) {
+    if (
+      vp.x !== this.lastViewportX ||
+      vp.y !== this.lastViewportY ||
+      vp.scale !== this.lastViewportScale
+    ) {
       this._viewport = true;
       this.lastViewportX = vp.x;
       this.lastViewportY = vp.y;
@@ -164,27 +201,36 @@ export class DirtyTracker {
     }
 
     const sel = this.state.getSelection();
-    const selectedTargetKeys = new Set(sel.targets.keys());
+    const selectedTargetKeys =
+      sel.targets === this.lastSelectedTargets
+        ? this.lastSelectedTargetKeys
+        : new Set(sel.targets.keys());
+    const membershipChanged =
+      selectedTargetKeys !== this.lastSelectedTargetKeys &&
+      !setsEqual(selectedTargetKeys, this.lastSelectedTargetKeys);
+    this.lastSelectedTargets = sel.targets;
+    this.lastSelectedTargetKeys = selectedTargetKeys;
     const hoveredTargetKey = sel.hoveredTarget
       ? sceneTargetKey(sel.hoveredTarget)
       : null;
-    if (!setsEqual(selectedTargetKeys, this.lastSelectedTargetKeys) ||
-        sel.primaryKey !== this.lastPrimaryTargetKey ||
-        hoveredTargetKey !== this.lastHoveredTargetKey ||
-        sel.dropTargetFrameId !== this.lastDropTargetId) {
+    if (
+      membershipChanged ||
+      hoveredTargetKey !== this.lastHoveredTargetKey ||
+      sel.dropTargetFrameId !== this.lastDropTargetId
+    ) {
       this._selection = true;
-      this.lastSelectedTargetKeys = selectedTargetKeys;
-      this.lastPrimaryTargetKey = sel.primaryKey;
       this.lastHoveredTargetKey = hoveredTargetKey;
       this.lastDropTargetId = sel.dropTargetFrameId;
     }
 
     const theme = this.state.getTheme();
-    if (theme.theme !== this.lastTheme ||
-        theme.dotColor !== this.lastDotColor ||
-        theme.background !== this.lastBackground ||
-        theme.backgroundPattern !== this.lastBackgroundPattern ||
-        theme.canvasColor !== this.lastCanvasColor) {
+    if (
+      theme.theme !== this.lastTheme ||
+      theme.dotColor !== this.lastDotColor ||
+      theme.background !== this.lastBackground ||
+      theme.backgroundPattern !== this.lastBackgroundPattern ||
+      theme.canvasColor !== this.lastCanvasColor
+    ) {
       this._background = true;
       this.lastTheme = theme.theme;
       this.lastDotColor = theme.dotColor;
@@ -194,23 +240,29 @@ export class DirtyTracker {
     }
 
     const tool = this.state.getActiveTool();
-    if (tool.activeTool !== this.lastTool || tool.activeSubTool !== this.lastSubTool) {
+    if (
+      tool.activeTool !== this.lastTool ||
+      tool.activeSubTool !== this.lastSubTool
+    ) {
       this._cursor = true;
       this.lastTool = tool.activeTool;
       this.lastSubTool = tool.activeSubTool;
     }
 
     const editing = this.state.getEditingState();
+    const editingNodeChanged = editing.nodeId !== this.lastEditingNodeId;
     if (
-      editing.nodeId !== this.lastEditingNodeId ||
+      editingNodeChanged ||
       editing.cursorPos !== this.lastEditingCursorPos ||
       editing.selectionStart !== this.lastEditingSelStart ||
       editing.selectionEnd !== this.lastEditingSelEnd
     ) {
       this._editing = true;
-      if (editing.nodeId) this._nodes.add(editing.nodeId);
-      if (this.lastEditingNodeId && this.lastEditingNodeId !== editing.nodeId) {
-        this._nodes.add(this.lastEditingNodeId);
+      // Cursor/range changes are presentation. Only an editing-node transition
+      // invalidates scene nodes; unchanged text must retain its layout snapshot.
+      if (editingNodeChanged) {
+        if (editing.nodeId) this._nodes.add(editing.nodeId);
+        if (this.lastEditingNodeId) this._nodes.add(this.lastEditingNodeId);
       }
       this.lastEditingNodeId = editing.nodeId;
       this.lastEditingCursorPos = editing.cursorPos;
@@ -231,7 +283,10 @@ export class DirtyTracker {
       // Ephemeral canvas-background preference preview. Feed it into the same
       // `background` flag the stored theme uses, so the live override is redrawn
       // (and reverts when the slot clears on release).
-      const bgOverride = readKeyedPresenceSlot(this.presenceProvider, CANVAS_BACKGROUND_GESTURE_SLOT);
+      const bgOverride = readKeyedPresenceSlot(
+        this.presenceProvider,
+        CANVAS_BACKGROUND_GESTURE_SLOT,
+      );
       if (bgOverride !== this.lastBgOverride) {
         this._background = true;
         this.lastBgOverride = bgOverride;
@@ -247,7 +302,10 @@ export class DirtyTracker {
       // structural change; same reference with a new size indicates in-place
       // mutation (future-proofing for awareness adapters).
       const remote = this.presenceProvider.getRemotePresences();
-      if (remote !== this.lastRemotePresences || remote.size !== this.lastRemotePresenceSize) {
+      if (
+        remote !== this.lastRemotePresences ||
+        remote.size !== this.lastRemotePresenceSize
+      ) {
         this._presence = true;
         this.lastRemotePresences = remote;
         this.lastRemotePresenceSize = remote.size;
@@ -256,20 +314,34 @@ export class DirtyTracker {
   }
 
   flush(): DirtyFlags {
-    const nodes = new Set(this._nodes);
-    // `__all__` is always a full resync — never carry precise per-node touches
-    // alongside it (the consumer would otherwise narrow a node that needs a
-    // full rebuild). Copy the accumulator into a fresh map otherwise.
-    const nodeTouches = nodes.has(ALL_SENTINEL)
+    const exclusive = this.pollDepth === 0;
+    const nodes = exclusive ? this._nodes : new Set(this._nodes);
+    const fullSync = nodes.has(ALL_SENTINEL);
+    const nodeTouches = fullSync
       ? new Map<string, Set<keyof NodeComponents>>()
-      : new Map(Array.from(this._nodeTouches, ([id, keys]) => [id, new Set(keys)]));
+      : exclusive
+        ? this._nodeTouches
+        : new Map(
+            Array.from(this._nodeTouches, ([id, keys]) => [id, new Set(keys)]),
+          );
+    const transformPositionOnly = fullSync
+      ? new Map<string, boolean>()
+      : exclusive
+        ? this._transformPositionOnly
+        : new Map(this._transformPositionOnly);
     const flags: DirtyFlags = {
-      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing && !this._tokens && !this._presence,
+      isEmpty:
+        nodes.size === 0 &&
+        !this._viewport &&
+        !this._selection &&
+        !this._background &&
+        !this._cursor &&
+        !this._editing &&
+        !this._tokens &&
+        !this._presence,
       nodes,
       nodeTouches,
-      transformPositionOnly: nodes.has(ALL_SENTINEL)
-        ? new Map()
-        : new Map(this._transformPositionOnly),
+      transformPositionOnly,
       viewport: this._viewport,
       selection: this._selection,
       background: this._background,
@@ -278,9 +350,19 @@ export class DirtyTracker {
       tokens: this._tokens,
       presence: this._presence,
     };
-    this._nodes.clear();
-    this._nodeTouches.clear();
-    this._transformPositionOnly.clear();
+    // Between polls, transfer ownership instead of copying every dirty entry.
+    // A provider getter/iterator may flush during poll while its producer still
+    // holds a ledger reference. Such a reentrant drain needs a detached copy.
+    if (exclusive) {
+      this._nodes = new Set();
+      this._nodeTouches = new Map();
+      this._transformPositionOnly = new Map();
+    } else {
+      this._nodes.clear();
+      this._nodeTouches.clear();
+      this._transformPositionOnly.clear();
+    }
+    this._fullUpdateNodes.clear();
     this._viewport = false;
     this._selection = false;
     this._background = false;
@@ -315,6 +397,9 @@ export class DirtyTracker {
 
   markNode(id: string): void {
     this._nodes.add(id);
+    this._fullUpdateNodes.add(id);
+    this._nodeTouches.delete(id);
+    this._transformPositionOnly.delete(id);
   }
 
   /**
@@ -338,8 +423,14 @@ export class DirtyTracker {
     this._presence = true;
   }
 
+  dispose(): void {
+    this.changeReader?.dispose();
+    this.changeReader = null;
+  }
+
   private snapshot(): void {
     const graph = this.state.getGraph();
+    this.changeReader = graph.createChangeReader?.() ?? null;
     this.lastGraph = graph;
     this.lastSceneVersion = graph.getVersion();
     const vp = this.state.getViewport();
@@ -347,8 +438,8 @@ export class DirtyTracker {
     this.lastViewportY = vp.y;
     this.lastViewportScale = vp.scale;
     const sel = this.state.getSelection();
+    this.lastSelectedTargets = sel.targets;
     this.lastSelectedTargetKeys = new Set(sel.targets.keys());
-    this.lastPrimaryTargetKey = sel.primaryKey;
     this.lastHoveredTargetKey = sel.hoveredTarget
       ? sceneTargetKey(sel.hoveredTarget)
       : null;
@@ -374,7 +465,10 @@ export class DirtyTracker {
       const remote = this.presenceProvider.getRemotePresences();
       this.lastRemotePresences = remote;
       this.lastRemotePresenceSize = remote.size;
-      this.lastBgOverride = readKeyedPresenceSlot(this.presenceProvider, CANVAS_BACKGROUND_GESTURE_SLOT);
+      this.lastBgOverride = readKeyedPresenceSlot(
+        this.presenceProvider,
+        CANVAS_BACKGROUND_GESTURE_SLOT,
+      );
     }
   }
 }

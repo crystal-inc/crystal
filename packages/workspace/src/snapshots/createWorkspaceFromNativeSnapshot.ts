@@ -3,6 +3,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import {
   decodeNativeSceneResourceBundle,
   decodeNativeSceneSnapshot,
+  reanchorNativeInstanceTextRanges,
   parseNativeSceneSnapshot,
   type CandidateResourceManifestV1,
   type NativeSceneResourceBundleV2,
@@ -94,6 +95,7 @@ async function createWorkspaceFromValidatedSnapshot(
           );
         page.sceneGraph.addNode(node, node.parentId);
       }
+      reanchorNativeInstanceTextRanges(page.sceneGraph);
 
       if (prepared !== null) {
         workspace.installPreparedCandidateResources(prepared);

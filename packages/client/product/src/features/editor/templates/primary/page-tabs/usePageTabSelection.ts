@@ -59,7 +59,11 @@ export function usePageTabSelection(
         setSelectedIds((selected) =>
           selected.includes(pageId)
             ? selected.filter((id) => id !== pageId)
-            : [...selected, pageId],
+            : // The first Cmd-click extends from the tab last clicked, as a
+              // file list does, since a plain click leaves nothing selected.
+              selected.length === 0 && anchorId !== null && anchorId !== pageId
+              ? [anchorId, pageId]
+              : [...selected, pageId],
         );
         setAnchorId(pageId);
         return true;
@@ -75,7 +79,11 @@ export function usePageTabSelection(
         }
       }
 
-      setSelectedIds([pageId]);
+      // A plain click SELECTS nothing — it activates. The tab only anchors a
+      // later Shift range. Leaving it selected would mark it the moment the
+      // active page changed by any other route, and keep the mark until the
+      // reader happened to click a tab again.
+      setSelectedIds([]);
       setAnchorId(pageId);
       return false;
     },

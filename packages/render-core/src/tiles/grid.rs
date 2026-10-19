@@ -208,6 +208,11 @@ impl TileGrid {
         }
     }
 
+    /// Read-only readiness witness; scheduling remains the only dirty drain.
+    pub(crate) fn has_dirty(&self) -> bool {
+        !self.dirty.is_empty()
+    }
+
     pub(crate) fn membership_revision(&self) -> u64 {
         self.membership_revision
     }

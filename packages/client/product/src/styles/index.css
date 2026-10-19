@@ -59,6 +59,10 @@
   --color-app-option-selected-label: var(--app-ink);
   --color-app-label-muted: var(--app-label-muted);
 
+  /* The purple a component wears: the same as the canvas's component outline
+     and label (`COMPONENT_SELECTION_COLOR` in @repo/renderer). */
+  --color-component: #9747ff;
+
   --color-shadow-glow: var(--shadow-glow);
   --shadow-shadow-elevated: var(--shadow-elevated);
 
@@ -93,6 +97,13 @@
   --text-title: 14px;
   --text-display: 24px;
   --text-display-lg: 64px;
+
+  /* Form controls — the text and height of an input, select or segmented
+     control. These are the defaults; a dense surface (the properties panel)
+     overrides both on its root, so every control inside follows at once
+     instead of each one carrying its own size. */
+  --text-control: 12px;
+  --spacing-control: 28px;
 
   /* Properties-panel right gutter: the reserved column for a row's auxiliary
      buttons (a constraints toggle, remove, add, run…). This is the MIN width —
@@ -359,6 +370,12 @@
   --app-shell-bg: #f2f2f2;
   --app-surface-bg: #ffffff;
   --app-control-bg: #f3f3f3;
+  /* The container a split work surface's panes sit in — and the tab merged
+     into it. A breath off the white bar, so the container still reads. */
+  --app-split-tray-bg: #ffffff;
+  /* Tight on purpose: the tray margin it falls on is only a few px wide. */
+  --app-split-pane-shadow:
+    0 0 1px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
   --app-control-hover-bg: #ededed;
   --app-tile-bg: #f6f6f6;
   --app-menu-fg: #626262;
@@ -561,6 +578,9 @@
   --app-shell-bg: #101010;
   --app-surface-bg: #151515;
   --app-control-bg: #2b2b2d;
+  --app-split-tray-bg: #202022;
+  --app-split-pane-shadow:
+    0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
   --app-control-hover-bg: #343436;
   --app-tile-bg: var(--app-control-bg);
   --app-menu-fg: #dedede;

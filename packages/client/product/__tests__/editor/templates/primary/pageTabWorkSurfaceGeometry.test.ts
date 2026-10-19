@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { resolvePageTabWorkSurfaceExtension } from '@/features/editor/templates/primary/page-tabs/pageTabWorkSurfaceGeometry';
+import {
+  resolvePageTabWorkSurfaceCutout,
+  resolvePageTabWorkSurfaceExtension,
+} from '@/features/editor/templates/primary/page-tabs/pageTabWorkSurfaceGeometry';
 
 describe('resolvePageTabWorkSurfaceExtension', () => {
   const frame = { left: 100, top: 42, width: 900, height: 600 };
@@ -46,5 +49,28 @@ describe('resolvePageTabWorkSurfaceExtension', () => {
         { left: 100, top: 42, width: 0, height: 600 },
       ),
     ).toBeNull();
+  });
+});
+
+describe('resolvePageTabWorkSurfaceCutout with a wider frame corner', () => {
+  const cutout = {
+    left: 32,
+    width: 120,
+    height: 36,
+    shoulderRadius: 12,
+    topRadius: 12,
+  };
+  const frame = { width: 900, height: 600 };
+
+  it('keeps a tab that clears the standard corner', () => {
+    // 32 = gutter 6 + corner 12 + shoulder 12, exactly clear.
+    expect(resolvePageTabWorkSurfaceCutout(cutout, frame)).not.toBeNull();
+  });
+
+  it('refuses the same tab once the frame draws a wider corner', () => {
+    expect(resolvePageTabWorkSurfaceCutout(cutout, frame, 18)).toBeNull();
+    expect(
+      resolvePageTabWorkSurfaceCutout({ ...cutout, left: 38 }, frame, 18),
+    ).not.toBeNull();
   });
 });

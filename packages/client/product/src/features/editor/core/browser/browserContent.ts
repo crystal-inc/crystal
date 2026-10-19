@@ -1,0 +1,260 @@
+import { z } from 'zod';
+import type { ReactNode } from 'react';
+import {
+  normalizeBrowserUrl,
+  type BrowserHost,
+  type BrowserHtmlDocument,
+  type BrowserSession,
+  type BrowserState,
+} from '@/platform/BrowserHost';
+import type {
+  EditorContentAdapter,
+  EditorViewDescriptor,
+} from '../editor-space/editorSpace';
+import type { SavedEditorTab } from '../storage/editorSpaceStorage';
+import type { EditorPaneContent } from '../workspace/EditorSpaceContext';
+
+const browserUrl = z.string().transform((value, context) => {
+  try {
+    return normalizeBrowserUrl(value);
+  } catch (error) {
+    context.addIssue({
+      code: 'custom',
+      message:
+        error instanceof Error ? error.message : 'Invalid browser address.',
+    });
+    return z.NEVER;
+  }
+});
+const resourceSchema = z.object({
+  kind: z.literal('browser'),
+  key: z.string().min(1),
+});
+const savedStateSchema = z.object({
+  url: browserUrl.nullable(),
+  requestedUrl: browserUrl.nullable().optional(),
+  preview: z.literal(false).optional(),
+});
+
+/** Observable session ownership; React must subscribe to this value instead of reading a mutable getter during render. */
+export interface BrowserRuntimeSnapshot {
+  readonly session: BrowserSession | null;
+  readonly sessionId: string;
+}
+
+export interface BrowserContentRequest {
+  readonly adapter: EditorContentAdapter;
+  readonly descriptor: EditorViewDescriptor;
+  readonly signal: AbortSignal;
+  getRuntimeSnapshot(): BrowserRuntimeSnapshot;
+  getSnapshot(): BrowserState;
+  subscribe(listener: () => void): () => void;
+  start(onOpenUrl: (url: string) => void): void;
+  navigate(url: string): Promise<boolean>;
+  retry(): Promise<void>;
+  subscribeFocusAddress(listener: () => void): () => void;
+}
+
+/** Restore the last observed engine URL. Native history and profiles are engine-owned. */
+export function restoreBrowserContent(
+  saved: SavedEditorTab,
+  host: BrowserHost | undefined,
+  render: (request: BrowserContentRequest) => ReactNode,
+): EditorPaneContent | null {
+  if (!host || !resourceSchema.safeParse(saved.descriptor.resource).success)
+    return null;
+  const state = savedStateSchema.safeParse(saved.viewState);
+  if (!state.success) return null;
+  return ownBrowserContent(saved, host, render, state.data);
+}
+
+function ownBrowserContent(
+  saved: SavedEditorTab,
+  host: BrowserHost,
+  render: (request: BrowserContentRequest) => ReactNode,
+  state: { url: string | null; requestedUrl?: string | null },
+  initialHtml?: BrowserHtmlDocument,
+): EditorPaneContent {
+  const controller = new AbortController();
+  const descriptor = saved.descriptor;
+  const initial: BrowserState = {
+    url: state.url,
+    title: saved.title ?? 'Browser',
+    ...(initialHtml ? { previewTitle: initialHtml.title } : {}),
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: null,
+    errorUrl: null,
+    notice: null,
+    focused: false,
+    profilePersistent: false,
+    documentId: 0,
+    picking: false,
+    selection: null,
+  };
+  let runtime: BrowserRuntimeSnapshot = { session: null, sessionId: '' };
+  let requestedUrl = state.requestedUrl ?? initial.url;
+  let creationFailed = false;
+  let popup: ((url: string) => void) | undefined;
+  const addressListeners = new Set<() => void>();
+  let unsubscribe: (() => void) | undefined;
+  const listeners = new Set<() => void>();
+  const getSnapshot = () => runtime.session?.getSnapshot() ?? initial;
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  const notify = () => {
+    // Only an observed web navigation replaces the owner-known local document.
+    if (runtime.session?.getSnapshot().url) initialHtml = undefined;
+    for (const listener of listeners) listener();
+  };
+  const createSession = (url: string | null) => {
+    creationFailed = false;
+    const sessionId = crypto.randomUUID();
+    const created = host.create({
+      id: sessionId,
+      initialUrl: initialHtml && url === null ? null : url,
+      ...(initialHtml && url === null ? { initialHtml } : {}),
+      onOpenUrl: (value) => {
+        if (!controller.signal.aborted) popup?.(value);
+      },
+      onFocusAddress: () => {
+        for (const listener of addressListeners) listener();
+      },
+    });
+    runtime = { session: created, sessionId };
+    unsubscribe = created.subscribe(notify);
+    void created.readiness.catch(() => {
+      if (runtime.session === created && !controller.signal.aborted) {
+        creationFailed = true;
+        notify();
+      }
+    });
+    notify();
+  };
+  const adapter: EditorContentAdapter = {
+    descriptor,
+    signal: controller.signal,
+    commands: {},
+    release() {},
+    captureViewState: () => {
+      const snapshot = getSnapshot();
+      return {
+        url: snapshot.url,
+        requestedUrl: snapshot.errorUrl ?? requestedUrl,
+        ...(snapshot.previewTitle !== undefined ||
+        (initialHtml && snapshot.url === null)
+          ? { preview: true }
+          : {}),
+      };
+    },
+    subscribeViewState: subscribe,
+    getMetadata: getSnapshot,
+    subscribeMetadata: subscribe,
+  };
+  const request: BrowserContentRequest = {
+    adapter,
+    descriptor,
+    signal: controller.signal,
+    getRuntimeSnapshot: () => runtime,
+    getSnapshot,
+    subscribe,
+    subscribeFocusAddress(listener) {
+      addressListeners.add(listener);
+      return () => {
+        addressListeners.delete(listener);
+      };
+    },
+    async navigate(url) {
+      if (controller.signal.aborted) return false;
+      const parsed = browserUrl.safeParse(url);
+      if (parsed.success) {
+        requestedUrl = parsed.data;
+        notify();
+      }
+      await runtime.session?.navigate(url);
+      return parsed.success;
+    },
+    async retry() {
+      if (controller.signal.aborted) return;
+      const target =
+        getSnapshot().errorUrl ?? getSnapshot().url ?? requestedUrl;
+      if (creationFailed) {
+        unsubscribe?.();
+        void runtime.session?.close();
+        createSession(target);
+      } else if (target) await runtime.session?.navigate(target);
+      else await runtime.session?.reload();
+    },
+    start(onOpenUrl) {
+      if (runtime.session || controller.signal.aborted) return;
+      // Native creation is a mount event, never a side effect of restoring during render.
+      popup = onOpenUrl;
+      createSession(initial.url ?? requestedUrl);
+    },
+  };
+  return {
+    adapter,
+    title: initial.title,
+    render: render(request),
+    close() {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      initialHtml = undefined;
+      unsubscribe?.();
+      listeners.clear();
+      addressListeners.clear();
+      void runtime.session?.close();
+    },
+  };
+}
+
+export function createBrowserContent(
+  host: BrowserHost | undefined,
+  render: (request: BrowserContentRequest) => ReactNode,
+  initialUrl: string | null = null,
+): EditorPaneContent | null {
+  const viewId = crypto.randomUUID();
+  return restoreBrowserContent(
+    {
+      descriptor: {
+        viewId,
+        paneId: 'side',
+        resource: { kind: 'browser', key: viewId },
+      },
+      title: 'Browser',
+      viewState: { url: initialUrl },
+    },
+    host,
+    render,
+  );
+}
+
+/** Ephemeral frame snapshots never serialize HTML into saved editor layout storage. */
+export function createBrowserPreviewContent(
+  host: BrowserHost | undefined,
+  render: (request: BrowserContentRequest) => ReactNode,
+  document: BrowserHtmlDocument,
+): EditorPaneContent | null {
+  if (!host) return null;
+  const viewId = crypto.randomUUID();
+  return ownBrowserContent(
+    {
+      descriptor: {
+        viewId,
+        paneId: 'side',
+        resource: { kind: 'browser', key: viewId },
+      },
+      title: document.title,
+      viewState: { url: null },
+    },
+    host,
+    render,
+    { url: null },
+    document,
+  );
+}

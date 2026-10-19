@@ -12,7 +12,9 @@
  * `atomic(label, fn)` which carries a structured `LocalOrigin`.
  */
 
+import type { PageCanvasBackground } from './pageCanvasBackground';
 import * as Y from 'yjs';
+import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
@@ -42,6 +44,7 @@ import {
   transact,
   type ComponentIndexReader,
   type LocalOrigin,
+  type SceneGraphTransactionSource,
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
@@ -84,6 +87,8 @@ import {
 export interface WorkspaceDocOptions {
   workspaceId: string;
   workspaceName?: string;
+  /** Host-selected persistence identity, independent of the shared document id. */
+  readonly cacheKey?: string;
   /**
    * Pin the underlying `Y.Doc`'s client id.
    *
@@ -390,11 +395,46 @@ export class WorkspaceDoc {
     return this.requireRoots().pluginData;
   }
   private readonly workspaceId: string;
+  readonly cacheKey: string | undefined;
   private readonly workspaceName: string;
   /** `true` when the shared document pool owns this instance's lifecycle. */
   private readonly pooled: boolean;
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
+  private readonly authoredGeometryOrigins = new Map<
+    LocalOrigin,
+    Set<object>
+  >();
+
+  /** Register the actual origin while its authored atomic scope is open. */
+  registerAuthoredGeometryOrigin(origin: LocalOrigin): () => void {
+    const registration = {};
+    const registrations =
+      this.authoredGeometryOrigins.get(origin) ?? new Set<object>();
+    registrations.add(registration);
+    this.authoredGeometryOrigins.set(origin, registrations);
+    return () => {
+      registrations.delete(registration);
+      if (!registrations.size) this.authoredGeometryOrigins.delete(origin);
+    };
+  }
+
+  /** Classify synchronously; retain only document lifetime after the scope closes. */
+  captureAuthoredGeometrySource(
+    source: SceneGraphTransactionSource,
+  ): (() => boolean) | null {
+    if (this.destroyed || !source.local) return null;
+    const origin = source.origin;
+    if (
+      origin !== this &&
+      (this._undo === null || origin !== this._undo.manager) &&
+      origin !== ySyncPluginKey &&
+      !this.authoredGeometryOrigins.has(origin as LocalOrigin)
+    )
+      return null;
+    return () => !this.destroyed;
+  }
+
   private runtimeInitialized = false;
   private readonly onFreshDocument: WorkspaceDocOptions['onFreshDocument'];
   private awaitingAuthority = false;
@@ -434,17 +474,22 @@ export class WorkspaceDoc {
    * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
    */
   static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
-    return docPool.acquire(opts.workspaceId, async () => {
-      const doc = new WorkspaceDoc(opts, true);
-      try {
-        await doc.attachPersistence(workspaceDbName(opts.workspaceId));
-        await doc.initializeAfterHydration();
-        return doc;
-      } catch (error) {
-        await doc.teardown(error);
-        throw error;
-      }
-    });
+    return docPool.acquire(
+      workspaceDbName(opts.workspaceId, opts.cacheKey),
+      async () => {
+        const doc = new WorkspaceDoc(opts, true);
+        try {
+          await doc.attachPersistence(
+            workspaceDbName(opts.workspaceId, opts.cacheKey),
+          );
+          await doc.initializeAfterHydration();
+          return doc;
+        } catch (error) {
+          await doc.teardown(error);
+          throw error;
+        }
+      },
+    );
   }
 
   /**
@@ -551,7 +596,10 @@ export class WorkspaceDoc {
     });
     let error: unknown;
     try {
-      await doc.attachPersistence(workspaceDbName(opts.workspaceId), factory);
+      await doc.attachPersistence(
+        workspaceDbName(opts.workspaceId, opts.cacheKey),
+        factory,
+      );
       await doc.initializeAfterHydration();
     } catch (caught) {
       error = caught;
@@ -629,6 +677,7 @@ export class WorkspaceDoc {
       this.ydoc.clientID = opts.clientId;
     }
     this.workspaceId = opts.workspaceId;
+    this.cacheKey = opts.cacheKey;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
     this.onFreshDocument = opts.onFreshDocument;
     // Observed so a document destroyed while awaiting never reports unhandled.
@@ -664,7 +713,7 @@ export class WorkspaceDoc {
    * Construction and synchronization failures reject the open operation so
    * callers never receive a document that silently fell back to memory only.
    *
-   * Private — call `WorkspaceDoc.open({ ..., persistence: { dbName } })`
+   * Private — call `WorkspaceDoc.open({ ..., cacheKey })`
    * instead. The open-time factory guarantees correct sequencing of
    * construct → attach → sync → seed.
    */
@@ -822,6 +871,17 @@ export class WorkspaceDoc {
 
   renamePage(id: string, name: string): void {
     this._pages.renamePage(id, name);
+  }
+
+  /**
+   * Gives a page its own canvas background, or clears it (`null`) so the page
+   * is drawn with the reader's default. Document state: undoable and shared.
+   */
+  setPageCanvasBackground(
+    id: string,
+    background: PageCanvasBackground | null,
+  ): void {
+    this._pages.setPageCanvasBackground(id, background);
   }
 
   /**
@@ -1334,13 +1394,16 @@ export class WorkspaceDoc {
     // release. An ephemeral document has no pool entry — releasing its id
     // would decrement a ref count that belongs to somebody else's instance.
     return this.pooled
-      ? docPool.release(this.workspaceId, () => this.teardown())
+      ? docPool.release(workspaceDbName(this.workspaceId, this.cacheKey), () =>
+          this.teardown(),
+        )
       : this.teardown();
   }
 
   private async teardown(primaryError?: unknown): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.authoredGeometryOrigins.clear();
     if (this.revisionObserverAttached) {
       this.ydoc.off('afterTransaction', this.afterRevisionTransaction);
       this.revisionObserverAttached = false;
@@ -1371,9 +1434,11 @@ export class WorkspaceDoc {
     // and stale entries from peers who dropped without clean disconnect.
     await attempt(() => {
       if (this.runtimeInitialized) {
-        this.ephemeralLive(() => {
+        // Terminal presence cleanup owns this one deletion; it must not restore
+        // edit authority on the retired document for any retained caller.
+        this.ydoc.transact(() => {
           deleteLocalEditingSlot(this.ydoc, this.yEditingSessions);
-        });
+        }, DRAG_ORIGIN);
       }
     });
     // Pages manager owns the pageObserver + per-page meta observers + the
@@ -1528,6 +1593,12 @@ export class WorkspaceDoc {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs's UndoManager scope API requires AbstractType<any> event variance.
     const scope: Y.AbstractType<any>[] = [
+      // The page registry itself — pages and groups added, removed, renamed,
+      // reordered or restyled — is document state like any other, so it
+      // undoes like any other. Its nested `nodes` maps are covered by this
+      // too; listing them below as well is harmless.
+      this.yPages,
+      this.yPageGroups,
       ...this._pages.yNodesList(),
       this.ySets,
       this.yTokenThemes,

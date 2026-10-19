@@ -31,7 +31,7 @@ pub fn spawn_render_host(
     send_layer: SendLayer,
     initial_drawable: (f64, f64),
     viewport: Viewport,
-    #[cfg(debug_assertions)] trace: NativeTraceRuntime,
+    #[cfg(debug_assertions)] trace: Option<NativeTraceRuntime>,
 ) -> Result<RenderHost, SpawnError> {
     let dev_w = initial_drawable.0 as i32;
     let dev_h = initial_drawable.1 as i32;
@@ -87,7 +87,10 @@ pub fn spawn_render_host(
     };
     #[cfg(debug_assertions)]
     {
-        RenderHost::spawn_with_trace(build, config, trace)
+        match trace {
+            Some(trace) => RenderHost::spawn_with_trace(build, config, trace),
+            None => RenderHost::spawn(build, config),
+        }
     }
     #[cfg(not(debug_assertions))]
     {
