@@ -103,6 +103,14 @@ import {
   resolveBoxLabelPlacement,
 } from '../../../src/rendering/helpers/boxLabelPlacement';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
+import { SelectionHandler } from '../../../src/interactions/handlers/SelectionHandler';
+import {
+  makeHarness,
+  makeCanvas,
+  move,
+  down,
+  up,
+} from '../../interactions/_selectionHarness';
 import { uniformValue } from '@repo/shared';
 
 interface Plugins {
@@ -1332,6 +1340,56 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     expect(sizeBadges(chrome)).toHaveLength(1);
     expect(chrome.hover).not.toBeNull();
   });
+
+  it.each(['rect', 'frame'] as const)(
+    'keeps the selected %s outline stable during a repeat click and only hides it after movement',
+    async (type) => {
+      const graph = createStandaloneSceneGraph();
+      const node = createTestNode(type, {
+        transform: { x: 10, y: 20, width: 200, height: 200, rotation: 0 },
+      });
+      graph.addNode(node);
+      const h = makeHarness(graph);
+      h.selection.selectedIds.add(node.id);
+      const handler = new SelectionHandler();
+      const context: SharedEngineContext = {
+        ...h.ctx,
+        lodFlags: { ...FULL_DETAIL },
+        interactionTasks: new InteractionTaskScope(),
+        getPlugin: <T>(name: string): T | undefined =>
+          name === 'selection'
+            ? (handler as unknown as T)
+            : h.ctx.getPlugin<T>(name),
+      };
+      handler.init(context);
+      const producer = new ChromeProducer(context);
+      const canvas = makeCanvas();
+      try {
+        handler.onPointerMove(move(100, 100), canvas);
+        const idle = producer.build();
+        expect(idle.hover).not.toBeNull();
+        handler.onPointerDown(down(100, 100), canvas);
+        const pressed = producer.build();
+        expect(pressed.hover).toEqual(idle.hover);
+        expect(pressed.selection).toEqual(idle.selection);
+        handler.onPointerMove(move(100.5, 100.5), canvas);
+        expect(producer.build().hover).toEqual(idle.hover);
+        await handler.onPointerUp(up(100.5, 100.5), canvas);
+        expect(producer.build().hover).toEqual(idle.hover);
+
+        handler.onPointerDown(down(100, 100), canvas);
+        handler.onPointerMove(move(150, 150), canvas);
+        expect(producer.build().hover).toBeNull();
+        expect(context.presence.getLocalPresence()?.kind).toBe('drag');
+        handler.onCancel('pointer-cancel');
+        handler.onPointerMove(move(100, 100), canvas);
+        expect(producer.build().hover).toEqual(idle.hover);
+      } finally {
+        handler.destroy();
+        producer.dispose();
+      }
+    },
+  );
 
   it('draws none of them while the element is being moved', () => {
     const { graph, id } = selectedRect();

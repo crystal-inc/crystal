@@ -1219,6 +1219,22 @@ export class SelectionHandler extends BaseInputHandler {
     const canvasY = event.clientY - canvasRect.top;
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
 
+    if (this.activeInteraction === this.nodeDrag) {
+      // Let the gesture classify this sample first. A plain press keeps its
+      // contour without re-hit-testing; the first real movement clears hover
+      // immediately and takes the same cheap suppression path as later samples.
+      this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
+      if (this.nodeDrag.isDragging) {
+        this.updateHover(
+          canvasX,
+          canvasY,
+          worldPoint,
+          normalizeCanvasModifiers(event).primary,
+        );
+      }
+      return;
+    }
+
     this.updateHover(
       canvasX,
       canvasY,
@@ -1450,8 +1466,7 @@ export class SelectionHandler extends BaseInputHandler {
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
 
-    // Whether a drag release was a click is the gesture's own answer (see
-    // `releasedAsClick`); a sub-threshold nudge still commits a Move yet is a click.
+    // The gesture owns the movement threshold and tells whether this was a click.
     if (interaction === this.nodeDrag) {
       return this.refreshAfterRelease(
         this.settleNodeDragRelease(event, deferred, guardedEntry),
@@ -1719,10 +1734,12 @@ export class SelectionHandler extends BaseInputHandler {
     return this.marqueeInteraction?.getState() ?? null;
   }
 
-  /** A captured edit owns pointing until its commit or cancellation settles. */
+  /** Active edits hide idle hover; an armed click keeps its existing contour. */
   get isHoverSuppressed(): boolean {
     return (
-      this.activeInteraction !== null ||
+      (this.activeInteraction === this.nodeDrag
+        ? this.nodeDrag.isDragging
+        : this.activeInteraction !== null) ||
       this.terminalTask !== null ||
       this.pendingShiftToggleTarget !== null ||
       this.spacingInteraction?.activeHit != null

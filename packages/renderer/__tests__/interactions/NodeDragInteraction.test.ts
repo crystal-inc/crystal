@@ -1807,6 +1807,76 @@ describe('CanvasNodeDragSession — Move', () => {
     expect(s.presence.current).toBeNull();
   });
 
+  it.each([false, true])(
+    'does not turn a click into Move when the parent is already projected (twitch=%s)',
+    async (twitch) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      const preview = s.localScene.forOwner(Symbol('external-layout'));
+      preview.overrideNode('al', { transform: { x: 40 } });
+      const session = startSession(s, 'c1', { x: 90, y: 50 });
+      if (twitch) session.sample(at(90.5, 50.5));
+      try {
+        expect(await session.finish()).toEqual({ kind: 'click' });
+        expect(s.rec.commits).toEqual([]);
+        expect(s.graph.getNode('c1')!.components.transform).toMatchObject({
+          x: 0,
+          y: 0,
+        });
+        expect(
+          s.localScene.getEffectiveNode('al')!.components.transform.x,
+        ).toBe(40);
+        expect(s.presence.current).toBeNull();
+      } finally {
+        session.cancel('pointer-cancel');
+        preview.clear();
+      }
+    },
+  );
+
+  it('does not undo an external placement update when a press never starts dragging', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    s.graph.updateComponent('r1', 'transform', { x: 70 });
+    expect(await session.finish()).toEqual({ kind: 'click' });
+    expect(s.rec.commits).toEqual([]);
+    expect(s.graph.getNode('r1')!.components.transform.x).toBe(70);
+  });
+
+  it('starts a real drag at the drawn placement when another owner projects the parent', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.updateComponent('c1', 'layoutChild', {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      participation: 'absolute',
+    });
+    const preview = s.localScene.forOwner(Symbol('external-layout'));
+    preview.overrideNode('al', { transform: { x: 40 } });
+    const session = startSession(s, 'c1', { x: 90, y: 50 });
+    try {
+      session.sample({
+        pointerWorld: { x: 130, y: 90 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      expect(await session.finish()).toEqual({
+        kind: 'committed',
+        operation: 'Move',
+        rootIds: ['c1'],
+      });
+      expect(s.graph.getNode('c1')!.components.transform).toMatchObject({
+        x: 40,
+        y: 40,
+      });
+      expect(s.localScene.getEffectiveNode('al')!.components.transform.x).toBe(
+        40,
+      );
+    } finally {
+      session.cancel('pointer-cancel');
+      preview.clear();
+    }
+  });
+
   it('moves nothing below the drag threshold and settles as a click', async () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });

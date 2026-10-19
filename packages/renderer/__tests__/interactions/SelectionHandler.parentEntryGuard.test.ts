@@ -16,7 +16,16 @@ import {
   createTestSceneGraphsByPage,
 } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { SpatialIndex, WorldTransformCache } from '@repo/engine/geometry';
+import {
+  DEFAULT_FLEX_LAYOUT,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+} from '@repo/engine/layout';
+import { materializeSceneGeometry } from '../../src/systems/SceneGeometryProjection';
+import {
+  SpatialIndex,
+  WorldTransformCache,
+  getWorldTransform,
+} from '@repo/engine/geometry';
 import {
   componentLayerId,
   LocalScene,
@@ -458,6 +467,77 @@ function transformOf(s: Setup, id: string) {
 }
 
 describe('SelectionHandler — guarded entry into a parent-covering child', () => {
+  it.each([1, 0.31])(
+    'enters nested Auto Layout over an image with a projected ancestor at zoom %s',
+    async (scale) => {
+      const s = setup([], scale);
+      const layout = {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      } as const;
+      for (const [id, parentId, x, y, width, height] of [
+        ['landing', null, 4000.25, 1000.125, 1440, 2200],
+        ['hero', 'landing', 0, 102, 1440, 841],
+        ['headline-photo', 'hero', 500, 64, 876, 713],
+      ] as const) {
+        s.graph.addNode(
+          {
+            ...createNode('frame', {
+              transform: { x, y, width, height, rotation: 0 },
+              children: { clipContent: true, flexLayout: layout },
+            }),
+            id,
+          },
+          parentId,
+        );
+      }
+      s.graph.addNode(
+        {
+          ...createNode('image', {
+            transform: { x: 0, y: 280, width: 876, height: 420, rotation: 0 },
+          }),
+          id: 'photo',
+        },
+        'headline-photo',
+      );
+      s.graph.updateComponent('landing', 'transform', { width: 1440.25 });
+      for (const id of ['hero', 'headline-photo', 'photo']) {
+        s.graph.updateComponent(id, 'layoutChild', {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fill', vertical: 'fixed' },
+        });
+      }
+      materializeSceneGeometry(s.graph, ['landing']);
+      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+      const preview = s.ctx.localScene.forOwner(Symbol('external-layout'));
+      preview.overrideNode('landing', { transform: { x: 4050.25 } });
+      try {
+        s.state.select([nodeSceneTarget('hero')]);
+        const photo = getWorldTransform(s.graph, 'photo');
+        const extent = s.graph.getNode('photo')!.components.transform;
+        const point = pressAt(
+          {
+            x: photo.x + extent.width / 2 + 50,
+            y: photo.y + extent.height / 2,
+          },
+          scale,
+        );
+        await click(s, point);
+        expect(s.selectedIds).toEqual(new Set(['hero']));
+        await click(s, point);
+        expect(s.selectedIds).toEqual(new Set(['headline-photo']));
+        await click(s, point);
+        expect(s.selectedIds).toEqual(new Set(['headline-photo']));
+        await click(s, point);
+        expect(s.selectedIds).toEqual(new Set(['photo']));
+      } finally {
+        s.handler.destroy();
+        preview.clear();
+      }
+    },
+  );
+
   it('keeps a selected frame closed, enters a smaller child only after the second release, and closes again on parent selection', async () => {
     const s = setup(['loose']);
     const at = { clientX: PRESS.small.x, clientY: PRESS.small.y };
