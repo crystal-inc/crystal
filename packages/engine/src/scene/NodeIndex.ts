@@ -134,6 +134,20 @@ export class NodeIndex {
     return sorted;
   }
 
+  /** How many indexed nodes hang from the root set. Equals the node count
+   *  exactly when the parent links form a forest: a node on a cycle, or below
+   *  one, has an ancestry that never reaches a root. Call-local stack only. */
+  countReachableFromRoots(): number {
+    const stack = [...(this.byParent.get(null) ?? [])];
+    let count = 0;
+    while (stack.length > 0) {
+      const kids = this.byParent.get(stack.pop()!);
+      count++;
+      if (kids) for (const kid of kids) stack.push(kid);
+    }
+    return count;
+  }
+
   collectDescendants(id: string): string[] {
     const out: string[] = [];
     const walk = (nid: string) => {

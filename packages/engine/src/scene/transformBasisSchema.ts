@@ -31,6 +31,24 @@ export function decodeCanonicalSkew(raw: unknown): number {
  * skew uses the same non-singular domain as transform geometry.
  */
 export function decodeCanonicalTransformBasis(raw: unknown): TransformBasis {
+  // Every hydrated node passes through here, and a stored basis is almost
+  // always valid: accept that case without the diagnostic bookkeeping below.
+  // Any doubt falls through to the full check, which owns every error.
+  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+    const { rotation, skew } = raw as Record<string, unknown>;
+    if (
+      typeof rotation === 'number' &&
+      Number.isFinite(rotation) &&
+      rotation >= -180 &&
+      rotation < 180 &&
+      typeof skew === 'number' &&
+      Object.hasOwn(raw, 'rotation') &&
+      Object.hasOwn(raw, 'skew') &&
+      isPersistableSkew(skew)
+    ) {
+      return Object.freeze({ rotation, skew });
+    }
+  }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     invalidTransform(['rotation', 'skew']);
   }

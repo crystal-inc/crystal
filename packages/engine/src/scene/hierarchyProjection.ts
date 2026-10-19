@@ -28,25 +28,26 @@ export function projectParentLinks(
     );
   }
 
-  const done = new Set<string>();
+  // One walk per unvisited start, marked with that walk's number: a node
+  // carrying an earlier walk's mark is already settled, the current walk's mark
+  // closes a cycle. Shared marks keep this O(nodes) with no per-walk scratch.
+  const walkOf = new Map<string, number>();
+  let walk = 0;
   for (const start of parents.keys()) {
-    if (done.has(start)) continue;
-    const path: string[] = [];
-    const positions = new Map<string, number>();
+    if (walkOf.has(start)) continue;
+    walk++;
     let id: string | null = start;
-    while (id !== null && !done.has(id) && !positions.has(id)) {
-      positions.set(id, path.length);
-      path.push(id);
+    while (id !== null && !walkOf.has(id)) {
+      walkOf.set(id, walk);
       id = parents.get(id) ?? null;
     }
-    if (id !== null && positions.has(id)) {
-      let cut = id;
-      for (let i = positions.get(id)!; i < path.length; i++) {
-        if (path[i]! < cut) cut = path[i]!;
-      }
-      parents.set(cut, null);
+    if (id === null || walkOf.get(id) !== walk) continue;
+    // `id` is on this walk's cycle; go once around it to find the cut.
+    let cut = id;
+    for (let at = parents.get(id)!; at !== id; at = parents.get(at)!) {
+      if (at < cut) cut = at;
     }
-    for (const visited of path) done.add(visited);
+    parents.set(cut, null);
   }
   return parents;
 }
