@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Y from 'yjs';
+import { scanDocFontUsages } from '@repo/engine/nodes';
 import { attachFontLoadObserver } from '../../../../src/shapes/text/fonts/fontLoadObserver';
 import {
   clearFontRegistry,
@@ -186,6 +187,40 @@ describe('attachFontLoadObserver', () => {
     });
     // Probe fires synchronously on attach.
     expect(loader.ensureFontLoaded).toHaveBeenCalledWith('Roboto', 700, true);
+  });
+
+  it("takes the caller's scan of the page instead of reading every text again", () => {
+    // Opening a page scans its text once for the warm-up; the observer's
+    // attach-time probe asks the same question of the same scene. Handed that
+    // scan, it reads no text document at attach — on modern-100k each full
+    // read was ~0.2-0.5 s of the open.
+    const scene = makeScene();
+    const node = makeTextNode('t1', 'Roboto', 700, true, 'Hé');
+    scene.addNode(node);
+    const initialUsages = scanDocFontUsages(scene as never);
+    const fragment = node.components.text!.doc;
+    const reads = vi.spyOn(fragment, 'toArray');
+    const loader = makeLoader();
+    attachFontLoadObserver({
+      scene: scene as unknown as Parameters<
+        typeof attachFontLoadObserver
+      >[0]['scene'],
+      loader,
+      initialUsages,
+    });
+    expect(reads).not.toHaveBeenCalled();
+    expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(1);
+    expect(loader.ensureFontLoaded).toHaveBeenCalledWith('Roboto', 700, true);
+
+    // Later batches are still probed, from the changed node itself.
+    scene.addNode(makeTextNode('t2', 'Pacifico', 400, false));
+    scene.fire(['t2']);
+    expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
+      'Pacifico',
+      400,
+      false,
+    );
+    expect(reads).not.toHaveBeenCalled();
   });
 
   it('coalesces — typing burst into a new family fires ensureFontLoaded exactly once', () => {

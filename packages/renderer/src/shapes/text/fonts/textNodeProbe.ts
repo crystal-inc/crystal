@@ -1,10 +1,10 @@
 /**
  * Shared observer shell for per-document font loading.
  *
- * The loader probes every node once at attach, then subscribes to scene
- * mutations and probes only the text nodes a batch changed. This module owns
- * the minimal `SceneLike` interface, the `changedTextNodes` gate, and the
- * attach helper.
+ * The loader probes every node once at attach (or takes that page scan from
+ * its caller), then subscribes to scene mutations and probes only the text
+ * nodes a batch changed. This module owns the minimal `SceneLike` interface,
+ * the `changedTextNodes` gate, and that subscription.
  */
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 
@@ -40,20 +40,19 @@ export function changedTextNodes(
 }
 
 /**
- * Probe every node once immediately (covers the freshly-opened / page-switched
- * doc that already references the relevant fonts/codepoints with no subsequent
- * mutation), then probe just the text nodes each later batch changed.
+ * Probe just the text nodes each batch changed. The attach-time probe of the
+ * whole page is the caller's, so a caller that already holds that page's scan
+ * does not pay for a second one.
  *
  * Only the changed nodes: a probe reads each node's whole text document, and
  * re-reading every text in the document whenever any one of them changed made
  * dropping a dragged selection on a large page cost one full-document scan
  * (18 s on modern-100k) for text that had only moved.
  */
-export function attachTextNodeProbe(
+export function subscribeChangedTextNodes(
   scene: SceneLike,
   probe: (nodes: Iterable<BaseNode>) => void,
 ): () => void {
-  probe(scene.getAllNodes().values());
   return scene.subscribeAll((dirtyIds, batch) => {
     const changed = changedTextNodes(scene, dirtyIds, batch);
     if (changed.length > 0) probe(changed);
