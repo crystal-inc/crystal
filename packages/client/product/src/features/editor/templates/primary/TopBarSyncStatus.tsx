@@ -7,6 +7,8 @@ import { TOP_BAR_TEXT_BUTTON_CLASS_NAME } from './topBarStyles';
 const KEPT_LOCALLY = 'Your edits are kept on this device until sync resumes.';
 const INTEGRITY_STOP =
   "This document can't sync right now because its saved data failed a safety check. Your local changes are kept.";
+const UPDATE_REJECTED =
+  "The server rejected your recent changes, so this file isn't syncing. They're kept on this device.";
 const PROTOCOL_RETIRED =
   'This version of Crystal can no longer sync. Reload or update the app to keep syncing. Your local changes are kept.';
 
@@ -17,6 +19,8 @@ function detailOf(status: WorkspaceSyncStatus): string {
       return INTEGRITY_STOP;
     case 'protocol-retired':
       return PROTOCOL_RETIRED;
+    case 'update-rejected':
+      return UPDATE_REJECTED;
     case null:
       return KEPT_LOCALLY;
   }
@@ -30,6 +34,8 @@ function failedLabelOf(
       return 'Sync blocked';
     case 'protocol-retired':
       return 'Update required';
+    case 'update-rejected':
+      return 'Changes not saved';
     case null:
       return 'Sync stopped';
   }

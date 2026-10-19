@@ -118,6 +118,7 @@ export const AGENT_TURN_FAILURE_CODES = [
   'deadline-exceeded',
   'step-limit',
   'token-budget',
+  'history-limit',
   'no-progress',
   'document-unavailable',
   'retries-exhausted',

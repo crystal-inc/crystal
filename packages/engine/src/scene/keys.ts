@@ -134,6 +134,16 @@ export const EXPORT_SETTINGS_PRESENT = 'exportSettings:present';
 export const EXPORT_SETTING_ROW_PREFIX = 'exportSettings:row:';
 export const EXPORT_SETTING_ORDER_PREFIX = 'exportSettings:order:';
 
+// --- Behavior (keyed rows: one row + one fractional order key per entry id) ---
+
+export const BEHAVIOR_PRESENT = 'behavior:present';
+export const BEHAVIOR_ROW_PREFIX = 'behavior:row:';
+export const BEHAVIOR_ORDER_PREFIX = 'behavior:order:';
+export const behaviorRowKey = (entryId: string): string =>
+  `${BEHAVIOR_ROW_PREFIX}${encodeURIComponent(entryId)}`;
+export const behaviorOrderKey = (entryId: string): string =>
+  `${BEHAVIOR_ORDER_PREFIX}${encodeURIComponent(entryId)}`;
+
 // --- Collections ---
 
 export const FILLS = 'fills';
@@ -168,6 +178,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'path',
   'radialShape',
   'exportSettings',
+  'behavior',
   'componentSet',
   'componentVariant',
   'componentLayer',

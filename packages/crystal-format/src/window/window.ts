@@ -1,4 +1,5 @@
 import { childrenOf, parentKey } from '../model/document';
+import { elideDocumentInlineData } from '../model/inlineData';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { print, printSubtree } from '../text/print';
 import { printAttrValue } from '../text/values';
@@ -8,6 +9,11 @@ export interface WindowOptions {
   readonly focusIds: readonly string[];
   /** Budget for the whole text, in characters (the caller converts from tokens). */
   readonly maxChars: number;
+  /**
+   * `'elide'` prints every long inline data URL (an imported image's `src`) as a short handle
+   * (`model/inlineData.ts`) and measures the budget on that text; `'keep'` (default) prints values verbatim.
+   */
+  readonly inlineData?: 'elide' | 'keep';
 }
 export interface WindowResult {
   readonly text: string;
@@ -82,7 +88,9 @@ function ancestorIds(doc: CrystalDocument, id: string): string[] {
   return out;
 }
 
-export function readWindow(doc: CrystalDocument, options: WindowOptions): WindowResult {
+export function readWindow(source: CrystalDocument, options: WindowOptions): WindowResult {
+  // Elided before anything is measured, so every marginal cost is a cost of the printed text.
+  const doc = options.inlineData === 'elide' ? elideDocumentInlineData(source) : source;
   const expanded = new Set<string>();
   const focus = options.focusIds.map((id) => doc.nodes.get(id)).filter((n): n is CrystalNode => n !== undefined && n.pageId === options.pageId);
 

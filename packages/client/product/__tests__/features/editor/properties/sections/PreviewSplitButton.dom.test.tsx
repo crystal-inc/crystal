@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { createNode } from '@repo/engine/nodes';
@@ -18,14 +18,16 @@ import {
   EmbeddedBrowserPaneProbe,
 } from '../../../../_embeddedBrowserFixture';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
 
 afterEach(() => {
   cleanup();
   useSelectionStore.setState({ selection: createSceneSelection() });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+  useFocusModeStore.setState(useFocusModeStore.getInitialState());
 });
 
-it('opens an ordinary frame from the header icon beside Create component, without an export setting or file save', async () => {
+it('on a host with a browser the menu lists Focus and Open in browser, and opens the frame without an export setting or file save', async () => {
   const browser = installEmbeddedBrowserFixture();
   save.mockClear();
   const { user, doc } = await renderWithDoc(
@@ -51,12 +53,9 @@ it('opens an ordinary frame from the header icon beside Create component, withou
   );
   const graph = doc.getPages()[0]!.sceneGraph;
   const version = graph.getVersion();
-  const open = screen.getByRole('button', { name: 'Open in browser' });
-  expect(open.textContent).toBe('');
-  expect(open.nextElementSibling).toBe(
-    screen.getByRole('button', { name: 'Create component' }),
-  );
-  await user.click(open);
+  await user.click(screen.getByRole('button', { name: 'Preview options' }));
+  expect(screen.getByRole('menuitem', { name: 'Focus' })).toBeTruthy();
+  await user.click(screen.getByRole('menuitem', { name: 'Open in browser' }));
   await waitFor(() =>
     expect(browser.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -89,28 +88,45 @@ async function renderHeader(type: 'frame' | 'slice') {
         const graph = doc.getPages()[0]!.sceneGraph;
         attachSceneGraph(graph);
         graph.addNode({ ...createNode(type), id: 'node', name: 'Node' });
+        // The panel shows the canvas selection; keep the two in step.
+        useSelectionStore.getState().select(nodeSceneTarget('node'));
       },
     },
   );
 }
 
-it('hides the header icon when the host has no embedded browser', async () => {
-  await renderHeader('frame');
-  expect(screen.getByRole('button', { name: 'Create component' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
+it('focuses an ordinary frame from the header button beside Create component', async () => {
+  // No embedded browser installed: the web host.
+  const { user } = await renderHeader('frame');
+  const focus = screen.getByRole('button', { name: 'Focus' });
+  expect(focus.parentElement!.nextElementSibling).toBe(
+    screen.getByRole('button', { name: 'Create component' }),
+  );
+  await user.click(focus);
+  expect(useFocusModeStore.getState().frameId).toBe('node');
 });
 
-it('hides the header icon for a slice', async () => {
+it('on a web host the menu lists Focus only', async () => {
+  const { user } = await renderHeader('frame');
+  await user.click(screen.getByRole('button', { name: 'Preview options' }));
+  expect(screen.getByRole('menuitem', { name: 'Focus' })).toBeTruthy();
+  expect(
+    screen.queryByRole('menuitem', { name: 'Open in browser' }),
+  ).toBeNull();
+});
+
+it('hides the control for a slice', async () => {
   const browser = installEmbeddedBrowserFixture();
   await renderHeader('slice');
   expect(
     screen.getByRole('button', { name: 'Rename selected layer' }),
   ).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Open in browser' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Focus' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Preview options' })).toBeNull();
   browser.restore();
 });
 
-it('offers the icon once, in the alignment header, for a multi-selection', async () => {
+it('offers the control once, in the alignment header, for a multi-selection; Focus is disabled for two roots', async () => {
   const browser = installEmbeddedBrowserFixture();
   await renderWithDoc(
     <EditorSpaceProvider>
@@ -128,16 +144,15 @@ it('offers the icon once, in the alignment header, for a multi-selection', async
       },
     },
   );
-  const [open, ...rest] = screen.getAllByRole('button', {
-    name: 'Open in browser',
-  });
+  const [focus, ...rest] = screen.getAllByRole('button', { name: 'Focus' });
   expect(rest).toHaveLength(0);
+  expect((focus as HTMLButtonElement).disabled).toBe(true);
   // The alignment strip's trailing action slot holds it, on the same row as
   // the distribute buttons.
   const strip = screen.getByRole('button', {
     name: 'Distribute vertical',
   }).parentElement!;
-  expect(strip.contains(open!)).toBe(true);
+  expect(strip.contains(focus!)).toBe(true);
   expect(
     screen.queryByRole('button', { name: 'Rename selected layer' }),
   ).toBeNull();

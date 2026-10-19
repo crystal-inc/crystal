@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 12;
+export const DELTA_V2_VERSION = 13;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -319,7 +319,8 @@ export const CHROME_LABEL_ALIGNS = {
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
-// optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
+// optional marquee rect (flags.hasMarquee), an optional focus-dim record
+// (flags.hasFocusDim), hoverVertexCount hover-CONTOUR
 // vertex records (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
@@ -364,6 +365,7 @@ export const CHROME_SELECTION_RECORD_SIZE = 28;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 16;
 export const CHROME_SNAP_CONTACT_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
+export const CHROME_FOCUS_DIM_RECORD_SIZE = 28;
 export const CHROME_HOVER_VERTEX_RECORD_SIZE = 28;
 export const CHROME_LABEL_RECORD_SIZE = 44;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
@@ -428,6 +430,16 @@ export const CHROME_MARQUEE_OFFSETS = {
   y: 4,
   w: 8,
   h: 12,
+} as const;
+
+export const CHROME_FOCUS_DIM_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  rotation: 16,
+  skew: 20,
+  alpha: 24,
 } as const;
 
 export const CHROME_HOVER_VERTEX_OFFSETS = {
@@ -538,6 +550,7 @@ export const CHROME_HEADER_FLAGS = {
   HAS_MARQUEE: 0x01,
   HAS_HOVER: 0x02,
   HOVER_USES_COMPONENT_ACCENT: 0x04,
+  HAS_FOCUS_DIM: 0x08,
 } as const;
 export const CHROME_SELECTION_FLAGS = {
   USES_COMPONENT_ACCENT: 0x01,

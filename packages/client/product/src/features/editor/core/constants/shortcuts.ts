@@ -3,6 +3,7 @@ import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { duplicateFromSelection } from '@/features/editor/core/operations/interactive/duplicateFromSelection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
+import { openSelectionInFocus } from '@/features/editor/core/operations/interactive/openSelectionInFocus';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import {
@@ -32,6 +33,22 @@ export const DETACH_INSTANCE_SHORTCUT_ID = 'detach-instance';
 export const DUPLICATE_SHORTCUT_ID = 'duplicate';
 export const ADD_AUTO_LAYOUT_SHORTCUT_ID = 'add-auto-layout';
 export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
+export const FOCUS_SHORTCUT_ID = 'focus';
+
+/**
+ * Shift+F opens the selection's top-level frame in Focus. Inside Focus the
+ * same key leaves it — `useFocusKeyboardGuard` (and the twin, which forwards
+ * it) reads this entry, so the binding is stated once. `F` alone is the Frame
+ * tool; `matchesShortcut` requires an exact modifier match.
+ */
+export const FOCUS_SHORTCUT: Shortcut = {
+  key: 'f',
+  modifiers: ['shift'],
+  tool: 'move',
+  subTool: FOCUS_SHORTCUT_ID,
+  onSelect: () => void openSelectionInFocus(),
+  action: true,
+};
 
 export const SHORTCUTS: Shortcut[] = [
   { key: 'v', tool: 'move', subTool: 'move' },
@@ -65,6 +82,7 @@ export const SHORTCUTS: Shortcut[] = [
     scope: 'document',
   },
   { key: 's', modifiers: ['shift'], tool: 'frame', subTool: 'section' },
+  FOCUS_SHORTCUT,
   // Cmd/Ctrl+G WRAPS the selection in a new group (selection becomes children) —
   // NOT an in-place type flip. Cmd/Ctrl+Shift+G ungroups (group is `unwrappable`),
   // mirroring the existing Cmd/Ctrl+Backspace ungroup.

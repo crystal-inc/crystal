@@ -16,6 +16,7 @@ import {
   type Affine2D,
 } from '../geometry/affine';
 import { createIdGen } from '../svg-export/context';
+import { getExportConfig } from '../nodes/typeConfig/accessors';
 import { HtmlExportLimitError } from './limits';
 import { orderHtmlRoots } from './paintOrder';
 import {
@@ -25,17 +26,22 @@ import {
 import { emitHtmlText } from './emitText';
 import {
   captureResponsiveNode,
+  type ResponsiveDocument,
   type ResponsiveNode,
   type ResponsiveItem,
 } from './responsiveModel';
-import { RESPONSIVE_HTML_RUNTIME } from './responsiveRuntime.generated';
+import { emitHtmlPaint, innerShadowMarkup } from './emitPaint';
+import { lookRules } from './emitLook';
 import {
-  blendCss,
-  cornerCss,
-  effectsCss,
-  emitHtmlPaint,
-  innerShadowMarkup,
-} from './emitPaint';
+  createBehaviorCollector,
+  serializeBehaviorManifest,
+  BEHAVIOR_OWNER_ATTRIBUTE,
+} from './emitBehavior';
+import {
+  assembleHtmlDocument,
+  type HtmlDocumentParts,
+  type HtmlPageParts,
+} from './document';
 import {
   cssString,
   escapeHtml,
@@ -43,6 +49,8 @@ import {
   matrixCss,
   number,
 } from './format';
+import type { TwinBehaviorEntry } from './twin/types';
+import type { ExportError } from '../export';
 import type {
   HtmlExportWarning,
   HtmlFontTuple,
@@ -55,8 +63,28 @@ interface Occurrence {
   readonly node: BaseNode;
   readonly transform: Affine2D;
   readonly wrapper?: BaseNode;
+  /**
+   * The node whose behavior this occurrence runs when it is not `node`'s own:
+   * the active variant of an instance occurrence that carries no behavior of
+   * its own and so inherits the variant's.
+   */
+  readonly behaviorOwner?: BaseNode;
   children(): readonly Occurrence[];
 }
+
+export type HtmlDocumentBuild =
+  | {
+      readonly ok: true;
+      readonly parts: HtmlDocumentParts;
+      /** Every admitted behavior entry, disabled ones included; empty when behavior is off. */
+      readonly entries: readonly TwinBehaviorEntry[];
+      readonly warnings: readonly HtmlExportWarning[];
+    }
+  | {
+      readonly ok: false;
+      readonly error: ExportError;
+      readonly warnings: readonly HtmlExportWarning[];
+    };
 
 /** Pure local snapshot export. No DOM, renderer, network or document writes. */
 export function serializeNodesToHtml(
@@ -64,20 +92,40 @@ export function serializeNodesToHtml(
   rootIds: readonly string[],
   options: SerializeHtmlOptions = {},
 ): HtmlSerializationResult {
+  const build = buildHtmlDocument(graph, rootIds, options);
+  return build.ok
+    ? {
+        ok: true,
+        html: assembleHtmlDocument(build.parts),
+        warnings: build.warnings,
+      }
+    : { ok: false, html: '', error: build.error, warnings: build.warnings };
+}
+
+/**
+ * Build every piece of the exported document without assembling it. The
+ * assembled document's encoded size is charged exactly against `maxBytes`.
+ */
+export function buildHtmlDocument(
+  graph: SceneGraphLike,
+  rootIds: readonly string[],
+  options: SerializeHtmlOptions = {},
+): HtmlDocumentBuild {
   const warnings: HtmlExportWarning[] = [];
   const responsive = options.layout === 'responsive';
-  const responsiveNodes: ResponsiveNode[] = [];
-  const responsiveItems = new Map<string, ResponsiveItem>();
-  const responsiveRoots: string[] = [];
   const maxBytes = options.maxBytes ?? 32 * 1024 * 1024;
   const maxNodes = options.maxNodes ?? 100_000;
   const encoder = new TextEncoder();
   let bytes = 0,
     work = 0,
     nodes = 0;
-  const tokens: string[] = [],
-    fontCss: string[] = [];
-  const append = (value: string, target = tokens): void => {
+  const fontCss: string[] = [],
+    lookCss: string[] = [],
+    behaviorCss: string[] = [],
+    manifestTokens: string[] = [];
+  const behaviorOptions = options.behavior ?? { host: 'standalone' };
+  const behaviorOn = behaviorOptions.enabled !== false;
+  const append = (value: string, target: string[]): void => {
     bytes += encoder.encode(value).byteLength;
     if (bytes > maxBytes) throw new HtmlExportLimitError('bytes');
     target.push(value);
@@ -89,6 +137,7 @@ export function serializeNodesToHtml(
   const warn = (nodeId: string, code: string, detail: string): void => {
     warnings.push({ nodeId, code, detail });
   };
+  const behavior = createBehaviorCollector(warn);
   const usedFonts = new Set<string>();
   const imageUrls = new Map<string, string | null>();
   const image = (nodeId: string, source: string): string | null => {
@@ -178,6 +227,63 @@ export function serializeNodesToHtml(
       if (!nested) roots.push(node);
     }
     if (roots.length > 1) orderHtmlRoots(graph, roots, charge);
+    /**
+     * The additional standalone pages, in the given order: only for a
+     * standalone document with behavior and one selected root. Each must be
+     * an existing node-subtree frame that is not selected, not an ancestor of
+     * the selection, and not nested in another page root; anything else warns
+     * `behavior-root-unavailable` and is skipped.
+     */
+    const standalonePageRoots = (pageOf: readonly BaseNode[]): BaseNode[] => {
+      const requested = behaviorOptions.additionalRoots ?? [];
+      if (!behaviorOn || behaviorOptions.host !== 'standalone') return [];
+      if (requested.length === 0) return [];
+      const unavailable = (nodeId: string, detail: string): void =>
+        warn(nodeId, 'behavior-root-unavailable', detail);
+      if (pageOf.length !== 1) {
+        unavailable(
+          pageOf[0]!.id,
+          'Additional pages need exactly one selected root and were ignored',
+        );
+        return [];
+      }
+      const ancestorsOf = (id: string): string[] => {
+        const out: string[] = [];
+        const seen = new Set<string>([id]);
+        let parent = graph.getNode(id)?.parentId ?? null;
+        while (parent !== null && !seen.has(parent)) {
+          charge(1);
+          seen.add(parent);
+          out.push(parent);
+          parent = graph.getNode(parent)?.parentId ?? null;
+        }
+        return out;
+      };
+      const selectionAncestors = new Set(ancestorsOf(pageOf[0]!.id));
+      const candidates: BaseNode[] = [];
+      const seen = new Set<string>();
+      for (const id of requested) {
+        charge(1);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const node = graph.getNode(id);
+        if (!node) unavailable(id, `Page ${id} was not found`);
+        else if (getExportConfig(node).framing !== 'node-subtree')
+          unavailable(id, `Page ${id} frames a region, not a node subtree`);
+        else if (selected.has(id))
+          unavailable(id, `Page ${id} is already a selected root`);
+        else if (selectionAncestors.has(id))
+          unavailable(id, `Page ${id} contains the selected root`);
+        else candidates.push(node);
+      }
+      const pageIds = new Set([...selected, ...candidates.map((n) => n.id)]);
+      return candidates.filter((node) => {
+        const nested = ancestorsOf(node.id).some((id) => pageIds.has(id));
+        if (nested)
+          unavailable(node.id, `Page ${node.id} is inside another page root`);
+        return !nested;
+      });
+    };
     let width = 0,
       height = 0,
       minX = 0,
@@ -256,8 +362,14 @@ export function serializeNodesToHtml(
               target.parentKey === null
                 ? undefined
                 : world.get(target.parentKey);
+            const variant = target.activeVariant;
             const occurrence: Occurrence = {
               key: JSON.stringify([node.id, target.key]),
+              ...(variant &&
+              target.node.components.behavior === undefined &&
+              variant.components.behavior !== undefined
+                ? { behaviorOwner: variant }
+                : {}),
               node: resolveEffectiveInstanceBody(
                 target.node,
                 target.activeVariant,
@@ -319,144 +431,230 @@ export function serializeNodesToHtml(
         'responsive-selection-unsupported',
         'Multiple selected roots retain their captured arrangement; export one frame for viewport reflow',
       );
-    const css =
-      '*{box-sizing:border-box}html,body{margin:0;padding:0}body{background:transparent}main{position:relative;isolation:isolate}.crystal-node{position:absolute;left:0;top:0;transform-origin:0 0}.crystal-paint{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.crystal-children{position:absolute;inset:0;pointer-events:none}.crystal-node,.crystal-text{pointer-events:auto}.crystal-text{position:absolute;inset:0;display:flex;flex-direction:column;font-size:16px;line-height:normal;color:#000;font-optical-sizing:none}.crystal-text p{margin:0}.crystal-text ul,.crystal-text ol{margin:0;padding-left:1.5em}.crystal-text a{color:inherit;text-decoration:none}';
-    append(
-      `<!doctype html>\n<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="generator" content="Crystal"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'${responsive ? "; script-src 'unsafe-inline'" : ''}; base-uri 'none'; form-action 'none'"><title>${escapeHtml(options.title ?? roots[0]!.name)}</title><style>${css}`,
-    );
-    const fontInsert = tokens.length;
-    append(
-      `</style></head><body><main style="width:${responsive ? '100%' : `${number(width)}px`};height:${number(height)}px;overflow:${responsive ? 'visible' : 'hidden'}">`,
-    );
-    const active = new Set<string>();
-    const visited = new Set<string>();
+    const single = roots.length === 1;
+    const reflows = responsive && single;
     const nextId = createIdGen();
-    const stack: Array<{ occurrence: Occurrence; close?: string }> = roots
-      .map((root) => ({
-        occurrence: physical(
-          root,
-          concatAffine(
-            translateAffine(-minX, -minY),
-            rootMatrices.get(root.id)!,
+    /**
+     * Emit one page: the given root occurrences, traversed with their own
+     * cycle guards and, when the page reflows, their own layout model. Fonts,
+     * images, warnings, look/behavior output and the byte/work budget are the
+     * document's and shared by every page.
+     */
+    const renderPage = (
+      pageRoots: readonly Occurrence[],
+      page: {
+        nodeId: string;
+        width: number;
+        height: number;
+        hidden: boolean;
+      },
+    ): HtmlPageParts => {
+      const tokens: string[] = [];
+      const responsiveNodes: ResponsiveNode[] = [];
+      const responsiveItems = new Map<string, ResponsiveItem>();
+      const active = new Set<string>();
+      const visited = new Set<string>();
+      const stack: Array<{ occurrence: Occurrence; close?: string }> = [
+        ...pageRoots,
+      ]
+        .reverse()
+        .map((occurrence) => ({ occurrence }));
+      const rootKeys = pageRoots.map((occurrence) => occurrence.key);
+      while (stack.length) {
+        const entry = stack.pop()!;
+        const occurrence = entry.occurrence;
+        if (entry.close !== undefined) {
+          append(entry.close, tokens);
+          active.delete(occurrence.key);
+          continue;
+        }
+        charge(1);
+        if (++nodes > maxNodes) throw new HtmlExportLimitError('scene');
+        if (active.has(occurrence.key) || visited.has(occurrence.key))
+          throw new Error(
+            'HTML export scene contains a cycle or duplicate child',
+          );
+        visited.add(occurrence.key);
+        const node = occurrence.node;
+        if (
+          !node.components.appearance.visible ||
+          occurrence.wrapper?.components.appearance.visible === false
+        )
+          continue;
+        active.add(occurrence.key);
+        const warnNode = (code: string, detail: string): void =>
+          warn(node.id, code, detail);
+        const t = node.components.transform;
+        const behaviorOwner =
+          behaviorOn && occurrence.behaviorOwner?.id !== node.id
+            ? occurrence.behaviorOwner
+            : undefined;
+        append(
+          `<div class="crystal-node" data-crystal-id="${escapeHtml(node.id)}"${behaviorOwner ? ` ${BEHAVIOR_OWNER_ATTRIBUTE}="${escapeHtml(behaviorOwner.id)}"` : ''} data-crystal-name="${escapeHtml(node.name)}" data-crystal-key="${escapeHtml(occurrence.key)}" style="width:${number(t.width)}px;height:${number(t.height)}px;transform:${matrixCss(occurrence.transform)}"><div class="crystal-body">${occurrence.wrapper ? '<div class="crystal-variant">' : ''}`,
+          tokens,
+        );
+        append(
+          lookRules(occurrence.key, node, occurrence.wrapper, warnNode),
+          lookCss,
+        );
+        append(
+          emitHtmlPaint(
+            graph,
+            node,
+            nextId,
+            (src) => image(node.id, src),
+            warnNode,
+          ),
+          tokens,
+        );
+        if (node.components.text?.leadingTrim === 'cap-height')
+          warnNode('text-trim-unsupported', 'Cap-height text trim is omitted');
+        if (
+          node.components.text?.hangingList ||
+          node.components.text?.hangingPunctuation
+        )
+          warnNode(
+            'text-hanging-unsupported',
+            'Hanging lists and punctuation are omitted',
+          );
+        if (node.components.text)
+          append(
+            emitHtmlText(node, (tuple) => useFont(node.id, tuple)),
+            tokens,
+          );
+        append('<div class="crystal-children">', tokens);
+        const behaviorHtml = behaviorOn
+          ? behavior.occurrenceHtml(node, behaviorOwner)
+          : '';
+        stack.push({
+          occurrence,
+          close: `${behaviorHtml}</div>${innerShadowMarkup(node)}${occurrence.wrapper ? '</div>' : ''}</div></div>`,
+        });
+        const children = occurrence.children();
+        if (responsive) {
+          const layoutChildren =
+            getAutoLayoutStacking(node) === 'first-on-top'
+              ? [...children].reverse()
+              : children;
+          const captured = captureResponsiveNode(
+            occurrence.key,
+            node,
+            occurrence.transform,
+            layoutChildren,
+          );
+          responsiveNodes.push(captured.node);
+          warnings.push(...captured.warnings);
+          captured.items.forEach((item, index) =>
+            responsiveItems.set(layoutChildren[index]!.key, item),
+          );
+        }
+        for (let i = children.length - 1; i >= 0; i--)
+          stack.push({ occurrence: children[i]! });
+      }
+      // A multi-root selection keeps its captured arrangement, so it needs no
+      // layout model and no runtime: <main> is sized like a snapshot.
+      const model: ResponsiveDocument | null = reflows
+        ? {
+            roots: rootKeys,
+            width: page.width,
+            height: page.height,
+            nodes: responsiveNodes.map((node) => ({
+              ...node,
+              ...(responsiveItems.has(node.key)
+                ? { item: responsiveItems.get(node.key)! }
+                : {}),
+            })),
+          }
+        : null;
+      return {
+        rootKey: rootKeys[0]!,
+        nodeId: page.nodeId,
+        mainStyle: `width:${reflows ? '100%' : `${number(page.width)}px`};height:${number(page.height)}px;overflow:${reflows ? 'visible' : 'hidden'}`,
+        bodyHtml: tokens.join(''),
+        model,
+        hidden: page.hidden,
+      };
+    };
+    const pages: HtmlPageParts[] = [
+      renderPage(
+        roots.map((root) =>
+          physical(
+            root,
+            concatAffine(
+              translateAffine(-minX, -minY),
+              rootMatrices.get(root.id)!,
+            ),
           ),
         ),
-      }))
-      .reverse();
-    if (responsive)
-      responsiveRoots.push(
-        ...stack.map((entry) => entry.occurrence.key).reverse(),
+        { nodeId: roots[0]!.id, width, height, hidden: false },
+      ),
+    ];
+    for (const page of standalonePageRoots(roots))
+      pages.push(
+        renderPage([physical(page, IDENTITY_AFFINE)], {
+          nodeId: page.id,
+          width: page.components.transform.width,
+          height: page.components.transform.height,
+          hidden: true,
+        }),
       );
-    while (stack.length) {
-      const entry = stack.pop()!;
-      const occurrence = entry.occurrence;
-      if (entry.close !== undefined) {
-        append(entry.close);
-        active.delete(occurrence.key);
-        continue;
-      }
-      charge(1);
-      if (++nodes > maxNodes) throw new HtmlExportLimitError('scene');
-      if (active.has(occurrence.key) || visited.has(occurrence.key))
-        throw new Error(
-          'HTML export scene contains a cycle or duplicate child',
-        );
-      visited.add(occurrence.key);
-      const node = occurrence.node;
-      if (
-        !node.components.appearance.visible ||
-        occurrence.wrapper?.components.appearance.visible === false
-      )
-        continue;
-      active.add(occurrence.key);
-      const warnNode = (code: string, detail: string): void =>
-        warn(node.id, code, detail);
-      const appearanceCss = (target: BaseNode): string =>
-        `opacity:${number(target.components.appearance.opacity)};${blendCss(target.components.appearance.blendMode, warnNode)}`;
-      const t = node.components.transform;
+    for (const rule of behavior.rules()) append(rule, behaviorCss);
+    // A live twin always carries its runtime and a manifest naming the twin
+    // host — with no entries when behavior is off — so it can take patches.
+    const twin = behaviorOptions.host === 'twin';
+    const runtime =
+      reflows ||
+      twin ||
+      (behaviorOn && behavior.hasScript()) ||
+      pages.length > 1;
+    if (
+      twin ||
+      (behaviorOn &&
+        runtime &&
+        (behavior.entries.length > 0 || pages.length > 1))
+    )
       append(
-        `<div class="crystal-node" data-crystal-id="${escapeHtml(node.id)}" data-crystal-name="${escapeHtml(node.name)}"${responsive ? ` data-crystal-key="${escapeHtml(occurrence.key)}"` : ''} style="width:${number(t.width)}px;height:${number(t.height)}px;transform:${matrixCss(occurrence.transform)};${appearanceCss(occurrence.wrapper ?? node)}border-radius:${cornerCss(node)};${occurrence.wrapper ? '' : effectsCss(node, warnNode)}">`,
+        serializeBehaviorManifest({
+          host: behaviorOptions.host,
+          entries: behaviorOn ? behavior.entries : [],
+          roots: pages.map((entry) => entry.rootKey),
+          pageNodes: pages.map((entry) => entry.nodeId),
+        }),
+        manifestTokens,
       );
-      if (occurrence.wrapper)
-        append(
-          `<div class="crystal-node" style="width:100%;height:100%;${appearanceCss(node)}border-radius:${cornerCss(node)};${effectsCss(node, warnNode)}">`,
-        );
-      append(
-        emitHtmlPaint(
-          graph,
-          node,
-          nextId,
-          (src) => image(node.id, src),
-          warnNode,
-        ),
-      );
-      if (node.components.text?.leadingTrim === 'cap-height')
-        warnNode('text-trim-unsupported', 'Cap-height text trim is omitted');
-      if (
-        node.components.text?.hangingList ||
-        node.components.text?.hangingPunctuation
-      )
-        warnNode(
-          'text-hanging-unsupported',
-          'Hanging lists and punctuation are omitted',
-        );
-      if (node.components.text)
-        append(emitHtmlText(node, (tuple) => useFont(node.id, tuple)));
-      append(
-        `<div class="crystal-children" style="${node.components.children?.clipContent ? `overflow:hidden;border-radius:${cornerCss(node)}` : ''}">`,
-      );
-      stack.push({
-        occurrence,
-        close: `</div>${innerShadowMarkup(node)}${occurrence.wrapper ? '</div></div>' : '</div>'}`,
-      });
-      const children = occurrence.children();
-      if (responsive) {
-        const layoutChildren =
-          getAutoLayoutStacking(node) === 'first-on-top'
-            ? [...children].reverse()
-            : children;
-        const captured = captureResponsiveNode(
-          occurrence.key,
-          node,
-          occurrence.transform,
-          layoutChildren,
-        );
-        responsiveNodes.push(captured.node);
-        warnings.push(...captured.warnings);
-        captured.items.forEach((item, index) =>
-          responsiveItems.set(layoutChildren[index]!.key, item),
-        );
-      }
-      for (let i = children.length - 1; i >= 0; i--)
-        stack.push({ occurrence: children[i]! });
-    }
-    append('</main>');
-    if (responsive) {
-      const model = {
-        roots: responsiveRoots,
-        width,
-        height,
-        nodes: responsiveNodes.map((node) => ({
-          ...node,
-          ...(responsiveItems.has(node.key)
-            ? { item: responsiveItems.get(node.key)! }
-            : {}),
-        })),
-      };
-      const json = JSON.stringify(model)
-        .replace(/</g, '\\u003c')
-        .replace(/\u2028/g, '\\u2028')
-        .replace(/\u2029/g, '\\u2029');
-      append(
-        `<script type="application/json" id="crystal-layout">${json}</script><script>${RESPONSIVE_HTML_RUNTIME}</script>`,
-      );
-    }
-    append('</body></html>');
-    tokens.splice(fontInsert, 0, ...fontCss);
-    return { ok: true, html: tokens.join(''), warnings };
+    const parts: HtmlDocumentParts = {
+      title: options.title ?? roots[0]!.name,
+      fontCss: fontCss.join(''),
+      lookCss: lookCss.join(''),
+      behaviorCss:
+        behaviorCss.length > 0 || (twin && behaviorOn)
+          ? behaviorCss.join('')
+          : null,
+      behaviorManifest: manifestTokens.length ? manifestTokens.join('') : null,
+      pages,
+      runtime,
+    };
+    // Exact charge: the pieces were counted as they were appended; the shell
+    // is everything else the assembled document contains.
+    const shell = assembleHtmlDocument({
+      ...parts,
+      fontCss: '',
+      lookCss: '',
+      behaviorCss: parts.behaviorCss === null ? null : '',
+      behaviorManifest: parts.behaviorManifest === null ? null : '',
+      pages: parts.pages.map((entry) => ({ ...entry, bodyHtml: '' })),
+    });
+    if (bytes + encoder.encode(shell).byteLength > maxBytes)
+      throw new HtmlExportLimitError('bytes');
+    return {
+      ok: true,
+      parts,
+      entries: behaviorOn ? [...behavior.entries] : [],
+      warnings,
+    };
   } catch (error) {
     return {
       ok: false,
-      html: '',
       warnings,
       error:
         error instanceof HtmlExportLimitError
