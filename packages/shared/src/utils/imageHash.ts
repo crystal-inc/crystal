@@ -10,8 +10,7 @@ import { sha256 } from '../canonicalJson';
  * hash to it, so a key can be shared without trusting whoever minted it.
  *
  * Synchronous because a content address has to be computable inside a Yjs
- * transaction; it costs about twice the FNV handle it replaced (~96 ms for
- * 5 MB in Node).
+ * transaction (~30 ms for 5 MB in Node).
  */
 export function computeImageHash(data: Uint8Array): string {
   return sha256(data);
