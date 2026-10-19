@@ -62,6 +62,35 @@ async function setupLastInteracted(
 }
 
 describe('layers multi-rename', () => {
+  it.each(['F2', 'double click'] as const)(
+    'keeps rename disabled for a locked row through %s',
+    async (entry) => {
+      const { user } = await renderWithDoc(<LayersHarness />, {
+        setup: (doc) => {
+          const graph = doc.getPages()[0]!.sceneGraph;
+          attachSceneGraph(graph);
+          graph.addNode({
+            ...createTestNode('rect', { appearance: { locked: true } }),
+            id: 'locked',
+            name: 'Locked row',
+          });
+          useSelectionStore
+            .getState()
+            .setSelection(nodeSceneTargets(['locked']));
+        },
+      });
+      if (entry === 'F2') await user.keyboard('{F2}');
+      else
+        await user.dblClick(
+          screen.getByRole('treeitem', { name: 'Locked row' }),
+        );
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(
+        screen.getByRole('treeitem', { name: 'Locked row' }),
+      ).toBeDefined();
+    },
+  );
+
   it('updates a visible row when the node is renamed outside the Layers panel', async () => {
     const { doc } = await renderWithDoc(<LayersHarness />, {
       setup: (d) => {

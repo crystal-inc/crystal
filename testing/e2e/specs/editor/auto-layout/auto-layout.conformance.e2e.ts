@@ -456,6 +456,18 @@ describe('Auto Layout current-contract product conformance', () => {
         await (await h.editor.property('Horizontal layout')).enabled(),
       ).toBe(false);
     });
+    // Edit the occurrence through the real panel; the other instance keeps its source values.
+    await (await h.editor.property('Gap')).setNumber(17);
+    await (await h.editor.property('Padding left and right')).setNumber(14);
+    await select(h, [
+      wrapper,
+      TOKENS_FIXTURE.instanceA,
+      TOKENS_FIXTURE.componentLayer,
+    ]);
+    await h.editor.waitForPosition({ x: 14, y: 10 });
+    await select(h, [TOKENS_FIXTURE.instanceB]);
+    await (await h.editor.property('Gap')).waitForValue('10');
+    await waitForUniformPadding(h, '10');
     await select(h, [TOKENS_FIXTURE.autoFrame]);
     await openTokensPanel(h);
     await applyTokenFromMenu(h, 'spacing.lg', ['Gap']);
@@ -499,6 +511,10 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(
         await (await h.editor.property('Instance options')).enabled(),
       ).toBe(true);
+      await (await h.editor.property('Gap')).waitForValue('17');
+      await (
+        await h.editor.property('Padding left and right')
+      ).waitForValue('14');
     });
   });
 

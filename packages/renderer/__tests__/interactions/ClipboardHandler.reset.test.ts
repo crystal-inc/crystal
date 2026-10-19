@@ -83,54 +83,70 @@ describe('ClipboardHandler reset boundary', () => {
     expect(setData).not.toHaveBeenCalled();
   });
 
-  it('cuts the selected canvas node into the internal clipboard in one delete action', async () => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 },
-    });
-    graph.addNode(node);
-    const selectedIds = new Set([node.id]);
-    const commitLabels: string[] = [];
-    const handler = new ClipboardHandler();
-    handlers.push(handler);
-    handler.init({
-      canvas: document.createElement('canvas'),
-      interactionTasks: new InteractionTaskScope(),
-      state: {
-        getSelection: () => nodeSelection(selectedIds),
-        getGraph: () => graph,
-        getActivePageId: () => 'page',
-        getComponentIndex: () => createTestComponentIndex(graph),
-        commit: async (
-          label: string,
-          action: (
-            scene: typeof graph,
-            scenes: ReturnType<typeof createTestSceneGraphsByPage>,
-          ) => void | Promise<void>,
-        ) => {
-          commitLabels.push(label);
-          await action(graph, createTestSceneGraphsByPage(graph));
+  it.each(['editable', 'locked', 'read-only'] as const)(
+    'cuts only an editable selection (%s) and preserves clipboard otherwise',
+    async (permission) => {
+      const graph = createStandaloneSceneGraph();
+      const node = createNode('rect', {
+        transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 },
+        appearance: { locked: permission === 'locked' },
+      });
+      graph.addNode(node);
+      const selectedIds = new Set([node.id]);
+      const commitLabels: string[] = [];
+      const interactionTasks = new InteractionTaskScope();
+      const handler = new ClipboardHandler();
+      handlers.push(handler);
+      handler.init({
+        canvas: document.createElement('canvas'),
+        interactionTasks,
+        state: {
+          isEditable: () => permission !== 'read-only',
+          getSelection: () => nodeSelection(selectedIds),
+          getGraph: () => graph,
+          getActivePageId: () => 'page',
+          getComponentIndex: () => createTestComponentIndex(graph),
+          commit: async (
+            label: string,
+            action: (
+              scene: typeof graph,
+              scenes: ReturnType<typeof createTestSceneGraphsByPage>,
+            ) => void | Promise<void>,
+          ) => {
+            commitLabels.push(label);
+            await action(graph, createTestSceneGraphsByPage(graph));
+          },
+          clearLock: () => undefined,
+          deselect: (
+            target: Parameters<SharedEngineContext['state']['deselect']>[0],
+          ) => {
+            if (target.kind === 'node') selectedIds.delete(target.nodeId);
+          },
         },
-        clearLock: () => undefined,
-        deselect: (
-          target: Parameters<SharedEngineContext['state']['deselect']>[0],
-        ) => {
-          if (target.kind === 'node') selectedIds.delete(target.nodeId);
-        },
-      },
-    } as unknown as SharedEngineContext);
-    const setData = vi.fn();
-    const event = new Event('cut', { cancelable: true });
-    Object.defineProperty(event, 'clipboardData', { value: { setData } });
+      } as unknown as SharedEngineContext);
+      const setData = vi.fn();
+      const event = new Event('cut', { cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: { setData } });
 
-    window.dispatchEvent(event);
-    await vi.waitFor(() => expect(graph.getNode(node.id)).toBeUndefined());
+      window.dispatchEvent(event);
+      if (permission !== 'editable') {
+        await interactionTasks.awaitCurrentTasks();
+        expect(graph.getNode(node.id)).toEqual(node);
+        expect(selectedIds).toEqual(new Set([node.id]));
+        expect(commitLabels).toEqual([]);
+        expect(getInternalClipboard()).toEqual([]);
+        expect(setData).not.toHaveBeenCalled();
+        expect(event.defaultPrevented).toBe(false);
+        return;
+      }
+      await vi.waitFor(() => expect(graph.getNode(node.id)).toBeUndefined());
 
-    expect(event.defaultPrevented).toBe(true);
-    expect(setData).toHaveBeenCalledWith('text/plain', '');
-    expect(commitLabels).toEqual(['Delete']);
-    expect(getInternalClipboard()).toHaveLength(1);
-  });
+      expect(event.defaultPrevented).toBe(true);
+      expect(setData).toHaveBeenCalledWith('text/plain', '');
+      expect(commitLabels).toEqual(['Delete']);
+      expect(getInternalClipboard()).toHaveLength(1);
+    },
+  );
 
   it('pastes an external image into the single selected fill-capable node', async () => {
     const graph = createStandaloneSceneGraph();
@@ -607,5 +623,4 @@ describe('ClipboardHandler reset boundary', () => {
       copiedText,
     );
   });
-
 });

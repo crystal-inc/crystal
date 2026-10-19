@@ -730,6 +730,17 @@ function nodeCollectionItems(
     : [];
 }
 
+/** Shared write permission for properties and selection commands. Unlock is the sole lock exception. */
+export function resolveTargetEditDecision(
+  context: Pick<EditTargetContext, 'node' | 'readOnly'>,
+  allowLocked = false,
+): EditDecision {
+  if (context.readOnly) return { enabled: false, reason: 'read-only' };
+  if (context.node.components.appearance.locked && !allowLocked)
+    return { enabled: false, reason: 'locked' };
+  return { enabled: true };
+}
+
 function resolveOneTargetDecision(
   property: PropertyTarget,
   context: EditTargetContext,
@@ -739,10 +750,8 @@ function resolveOneTargetDecision(
   if (!isSupported(property, context, definition)) {
     return { enabled: false, reason: 'unsupported' };
   }
-  if (context.readOnly) return { enabled: false, reason: 'read-only' };
-  if (context.node.components.appearance.locked && !isLockProperty) {
-    return { enabled: false, reason: 'locked' };
-  }
+  const permission = resolveTargetEditDecision(context, isLockProperty);
+  if (!permission.enabled) return permission;
   if (
     context.node.components.instance !== undefined &&
     context.target.kind === 'node' &&

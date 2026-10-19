@@ -299,7 +299,7 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
       // Parent world (200,300), resolved slot (120,10), desired world (300,300).
       // Authored r1 still has (10,10), which is NOT the mirrored modifier base.
       expect(
-        f.modifiers.findLast((call) => call.id === f.internedId('r1')),
+        f.modifiers.filter((call) => call.id === f.internedId('r1')).at(-1),
       ).toEqual({
         id: f.internedId('r1'),
         tx: -20,
@@ -316,13 +316,13 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
       f.applyPresence();
       expect(serializer.projectedTransform('r1')).toBeUndefined();
       expect(
-        f.modifiers.findLast((call) => call.id === f.internedId('r1')),
+        f.modifiers.filter((call) => call.id === f.internedId('r1')).at(-1),
       ).toEqual({
         id: f.internedId('r1'),
         tx: 640,
         ty: 540,
       });
-      await session.cancel();
+      session.cancel('pointer-cancel');
     } finally {
       serializer.dispose();
       vi.useRealTimers();
