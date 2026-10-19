@@ -1,5 +1,16 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  useCallback,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
+import {
+  getOpeningProgress,
+  openingBarPosition,
+  subscribeOpeningProgress,
+  type OpeningProgress,
+} from '@/features/editor/core/opening/openingProgress';
 import { LOADING_PULSE_CLASS_NAME, useLoadingPulsePhase } from './LoadingBar';
 
 /**
@@ -31,11 +42,14 @@ const OPENING_BOX_STYLE: CSSProperties = {
  */
 export function EditorCanvasPlaceholder({
   lifted = false,
+  workspaceId,
   className,
   style,
   children,
 }: {
   readonly lifted?: boolean;
+  /** The file being opened: the loading bar shows how far its opening has come. */
+  readonly workspaceId?: string;
   readonly className?: string;
   readonly style?: CSSProperties;
   /** Drawn over the pulse: a picture of the file, when one is known. */
@@ -73,22 +87,75 @@ export function EditorCanvasPlaceholder({
         className='absolute flex items-center justify-center'
         style={OPENING_BOX_STYLE}
       >
-        <CanvasLoadingBar />
+        <CanvasLoadingBar workspaceId={workspaceId} />
       </div>
     </div>
   );
 }
 
+/** How long the bar takes to fill once the file is open. */
+const FILL_MS = 150;
+
 /**
- * The indeterminate loading bar: a thin black pill crossing a faint track.
- * Decorative — the placeholder announces the loading state — and it keeps the
- * loading pulse's clock, so the bar does not restart when the editor mounts.
- * Under reduced motion the indicator rests at the track's centre.
+ * The loading bar: a thin black fill across a faint track, standing on how far
+ * opening the file has come (`openingProgress`) and full only once the canvas
+ * has painted it. Between milestones it advances at the pace the same stretch
+ * took last time, as a compositor animation, so it keeps moving while the
+ * document's decode holds the thread. Decorative — the placeholder announces
+ * the loading state. Under reduced motion it moves only at milestones.
  */
-function CanvasLoadingBar() {
+function CanvasLoadingBar({ workspaceId }: { readonly workspaceId?: string }) {
+  const drive = useCallback(
+    (fill: HTMLSpanElement | null) => {
+      if (!fill || workspaceId === undefined) return;
+      const still =
+        globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ??
+        false;
+      let current: OpeningProgress | null = null;
+      let animation: Animation | null = null;
+      const show = (from: number, to: number, ms: number) => {
+        animation?.cancel();
+        animation = null;
+        if (still || ms <= 0 || typeof fill.animate !== 'function') {
+          fill.style.transform = `scaleX(${still ? from : to})`;
+          return;
+        }
+        fill.style.transform = `scaleX(${to})`;
+        animation = fill.animate(
+          [{ transform: `scaleX(${from})` }, { transform: `scaleX(${to})` }],
+          { duration: ms, easing: 'linear' },
+        );
+      };
+      const follow = (progress: OpeningProgress | null) => {
+        if (progress === null) return;
+        const at = performance.now();
+        const shown = current ? openingBarPosition(current, at) : 0;
+        current = progress;
+        if (progress.done) {
+          show(shown, 1, FILL_MS);
+          return;
+        }
+        const from = Math.max(shown, openingBarPosition(progress, at));
+        const target = openingBarPosition(progress, Number.POSITIVE_INFINITY);
+        const remaining = progress.expectedMs - (at - progress.reachedAt);
+        show(from, target, Math.max(remaining, 0));
+      };
+      follow(getOpeningProgress(workspaceId));
+      const unsubscribe = subscribeOpeningProgress(workspaceId, follow);
+      return () => {
+        unsubscribe();
+        animation?.cancel();
+      };
+    },
+    [workspaceId],
+  );
   return (
     <span className='block h-1 w-40 overflow-hidden rounded-full bg-black/10'>
-      <span className='block h-full w-2/5 rounded-full bg-black animate-canvas-loading-progress [animation-delay:var(--loading-pulse-delay,0ms)] motion-reduce:translate-x-[75%] motion-reduce:animate-none' />
+      <span
+        ref={drive}
+        className='block h-full w-full origin-left rounded-full bg-black'
+        style={{ transform: 'scaleX(0)' }}
+      />
     </span>
   );
 }

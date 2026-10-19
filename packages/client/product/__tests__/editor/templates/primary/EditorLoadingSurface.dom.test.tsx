@@ -1,5 +1,11 @@
 import userEvent from '@testing-library/user-event';
 import {
+  OPENING_MILESTONES,
+  beginOpening,
+  markOpening,
+  resetOpeningProgressForTests,
+} from '@/features/editor/core/opening/openingProgress';
+import {
   act,
   cleanup,
   fireEvent,
@@ -133,16 +139,27 @@ describe('MainCanvasLoadingPlaceholder', () => {
     expect(screen.queryByRole('status', { name: 'Loading canvas' })).toBeNull();
   });
 
-  it('centres a decorative loading bar in the canvas until it lifts', () => {
-    render(<MainCanvasLoadingPlaceholder />);
+  it('fills its loading bar as the file opens, fully only once it has painted', () => {
+    resetOpeningProgressForTests();
+    render(<MainCanvasLoadingPlaceholder workspaceId='w' />);
     const placeholder = screen.getByRole('status', { name: 'Loading canvas' });
-    const bar = placeholder.querySelector('.animate-canvas-loading-progress');
+    const fill = placeholder.querySelector<HTMLElement>('.origin-left');
+    const scale = () =>
+      Number(/scaleX\(([^)]+)\)/.exec(fill!.style.transform)?.[1] ?? NaN);
 
-    expect(bar).not.toBeNull();
+    expect(fill).not.toBeNull();
     // Decoration under the placeholder's own announcement.
-    expect(bar!.closest('[aria-hidden="true"]')).not.toBeNull();
-    // It holds still for readers who asked for reduced motion.
-    expect(bar!.classList.contains('motion-reduce:animate-none')).toBe(true);
+    expect(fill!.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(scale()).toBe(0);
+
+    act(() => beginOpening('w'));
+    for (const milestone of OPENING_MILESTONES.slice(0, -1)) {
+      act(() => markOpening('w', milestone));
+      expect(scale()).toBeGreaterThan(0);
+      expect(scale()).toBeLessThan(1);
+    }
+    act(() => markOpening('w', 'painted'));
+    expect(scale()).toBe(1);
 
     // It goes with the placeholder, in the same fade.
     act(() =>
@@ -150,9 +167,8 @@ describe('MainCanvasLoadingPlaceholder', () => {
     );
     act(() => useRendererStatusStore.getState().markFirstFramePainted());
     expect(placeholder.classList.contains('opacity-0')).toBe(true);
-    expect(placeholder.contains(bar)).toBe(true);
     fireEvent.transitionEnd(placeholder);
-    expect(bar!.isConnected).toBe(false);
+    expect(fill!.isConnected).toBe(false);
   });
 
   it('never blocks the pointer from the canvas underneath', () => {
