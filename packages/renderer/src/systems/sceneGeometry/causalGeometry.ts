@@ -1,3 +1,4 @@
+import type { TransformComponent } from '@repo/engine/nodes';
 import { createCacheScope } from '@repo/shared';
 import { resolveCurrentLayoutBox } from '@repo/engine/layout';
 import type { SceneGraphLike, SceneGraphWriteFact } from '@repo/engine/scene';
@@ -7,6 +8,36 @@ import type {
   GeometryOutputTracking,
   GeometryTransformField,
 } from './types';
+
+type TransformFactNode = {
+  readonly id: string;
+  readonly components: { readonly transform: Readonly<TransformComponent> };
+};
+
+/** Classify the actual canonical result, after the engine's write normalization. */
+export function canonicalTransformWriteFact(
+  before: TransformFactNode,
+  after: TransformFactNode | undefined,
+): SceneGraphWriteFact | null {
+  if (!after) return null;
+  const keys = Object.entries(after.components.transform).flatMap(
+    ([field, value]) =>
+      Object.is(
+        value,
+        before.components.transform[field as keyof TransformComponent],
+      )
+        ? []
+        : [
+            {
+              key: `transform:${['rotation', 'skew', 'flipHorizontal', 'flipVertical'].includes(field) ? 'basis' : field}`,
+              action: 'update' as const,
+            },
+          ],
+  );
+  return keys.length
+    ? { kind: 'map', nodeId: before.id, path: [], keys }
+    : null;
+}
 
 interface InputRevision {
   readonly nodeId: string;

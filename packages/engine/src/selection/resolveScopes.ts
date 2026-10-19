@@ -4,10 +4,26 @@ import { boundsOfMembers } from './memberCorners';
 import { SELECTION_ORIENTATION_EPSILON_DEG } from './measured';
 import type { Scope, ScopeMember } from './types';
 
-/** Members accumulated for one scope, before it is measured. */
-interface ScopeBucket {
+/** Immediate-parent grouping shared by selection gestures and structural commands. */
+export function groupSelectionByParent(
+  ids: readonly string[],
+  graph: SceneGraphLike,
+): readonly {
   readonly parentId: string | null;
-  readonly members: ScopeMember[];
+  readonly ids: readonly string[];
+}[] {
+  const groups = new Map<
+    string | null,
+    { parentId: string | null; ids: string[] }
+  >();
+  for (const id of ids) {
+    const node = graph.getNode(id);
+    if (!node) continue;
+    const group = groups.get(node.parentId);
+    if (group) group.ids.push(id);
+    else groups.set(node.parentId, { parentId: node.parentId, ids: [id] });
+  }
+  return [...groups.values()];
 }
 
 /**
@@ -28,23 +44,15 @@ export function resolveScopes(
   ids: readonly string[],
   graph: SceneGraphLike,
 ): readonly Scope[] {
-  const buckets = new Map<string | null, ScopeBucket>();
-
-  for (const id of ids) {
-    const node = graph.getNode(id);
-    if (!node) continue;
-    const key = node.parentId;
-    // Snapshot: a copy, never a reference into graph-owned state.
-    const member: ScopeMember = {
+  const buckets = groupSelectionByParent(ids, graph).map((group) => ({
+    parentId: group.parentId,
+    members: group.ids.map((id) => ({
       id,
-      transform: { ...node.components.transform },
-    };
-    const bucket = buckets.get(key);
-    if (bucket) bucket.members.push(member);
-    else buckets.set(key, { parentId: node.parentId, members: [member] });
-  }
+      transform: { ...graph.getNode(id)!.components.transform },
+    })),
+  }));
 
-  return [...buckets.values()].map((bucket) => ({
+  return buckets.map((bucket) => ({
     parentId: bucket.parentId,
     members: bucket.members,
     // Nothing rides along unless a gesture asks for it — `carrySubtrees` is
@@ -55,7 +63,10 @@ export function resolveScopes(
         ? IDENTITY_AFFINE
         : nodeWorldAffine(graph, bucket.parentId),
     bounds: boundsOfMembers(bucket.members),
-    orientation: commonOrientation(bucket.members, SELECTION_ORIENTATION_EPSILON_DEG),
+    orientation: commonOrientation(
+      bucket.members,
+      SELECTION_ORIENTATION_EPSILON_DEG,
+    ),
   }));
 }
 

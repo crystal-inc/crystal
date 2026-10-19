@@ -5,7 +5,7 @@ import type {
 } from '@repo/workspace/operations';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, resolveTargetEditDecision } from '@repo/engine/nodes';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import {
   materializeSceneGeometry,
@@ -44,6 +44,7 @@ export async function _removeAutoLayout(
     const node = graph.getNode(id);
     if (
       !node ||
+      !resolveTargetEditDecision({ node }).enabled ||
       !hasComponent(node, 'children') ||
       node.components.children.flexLayout == null
     )

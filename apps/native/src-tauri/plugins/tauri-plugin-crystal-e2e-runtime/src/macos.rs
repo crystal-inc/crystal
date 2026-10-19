@@ -15,6 +15,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSScreen, NSView, NSWindow,
+    NSWindowOcclusionState,
 };
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventType, CGScrollEventUnit};
 use objc2_foundation::{
@@ -181,7 +182,7 @@ pub(crate) async fn wait_until_appkit_ready<R: Runtime>(
                 )
             })?
             .map_err(|error| *error)?;
-        if state.application_active && state.window_key {
+        if state.application_active && state.window_key && state.window_visible {
             return Ok(());
         }
         if started_at.elapsed() >= APPKIT_ACTIVATION_TIMEOUT {
@@ -189,8 +190,8 @@ pub(crate) async fn wait_until_appkit_ready<R: Runtime>(
                 InputErrorCode::NativeDispatchFailed,
                 "AppKit activation timed out",
                 format!(
-                    "applicationActive={}; windowKey={}",
-                    state.application_active, state.window_key
+                    "applicationActive={}; windowKey={}; windowVisible={}",
+                    state.application_active, state.window_key, state.window_visible
                 ),
             ));
         }
@@ -617,8 +618,12 @@ fn event_timestamp() -> f64 {
     NSProcessInfo::processInfo().systemUptime()
 }
 
-fn needs_appkit_activation(application_active: bool, window_key: bool) -> bool {
-    !application_active || !window_key
+fn needs_appkit_activation(
+    application_active: bool,
+    window_key: bool,
+    window_visible: bool,
+) -> bool {
+    !application_active || !window_key || !window_visible
 }
 
 #[allow(
@@ -626,7 +631,13 @@ fn needs_appkit_activation(application_active: bool, window_key: bool) -> bool {
     reason = "the E2E-only plugin must take focus from the WDIO runner; cooperative activate() was live-verified to remain inactive"
 )]
 fn ensure_appkit_activation(application: &NSApplication, window: &NSWindow) -> bool {
-    let requested = needs_appkit_activation(application.isActive(), window.isKeyWindow());
+    let requested = needs_appkit_activation(
+        application.isActive(),
+        window.isKeyWindow(),
+        window
+            .occlusionState()
+            .contains(NSWindowOcclusionState::Visible),
+    );
     if requested {
         window.makeKeyAndOrderFront(None);
         application.activateIgnoringOtherApps(true);
@@ -638,6 +649,7 @@ fn ensure_appkit_activation(application: &NSApplication, window: &NSWindow) -> b
 struct AppkitFocusState {
     application_active: bool,
     window_key: bool,
+    window_visible: bool,
 }
 
 fn request_appkit_activation(
@@ -656,6 +668,9 @@ fn request_appkit_activation(
     Ok(AppkitFocusState {
         application_active: application.isActive(),
         window_key: window.isKeyWindow(),
+        window_visible: window
+            .occlusionState()
+            .contains(NSWindowOcclusionState::Visible),
     })
 }
 
@@ -1554,11 +1569,12 @@ mod tests {
     }
 
     #[test]
-    fn appkit_activation_policy_requires_both_an_active_app_and_key_window() {
-        assert!(needs_appkit_activation(false, false));
-        assert!(needs_appkit_activation(true, false));
-        assert!(needs_appkit_activation(false, true));
-        assert!(!needs_appkit_activation(true, true));
+    fn appkit_activation_policy_requires_an_active_key_and_visible_window() {
+        assert!(needs_appkit_activation(false, false, false));
+        assert!(needs_appkit_activation(true, false, true));
+        assert!(needs_appkit_activation(false, true, true));
+        assert!(needs_appkit_activation(true, true, false));
+        assert!(!needs_appkit_activation(true, true, true));
     }
 
     #[test]

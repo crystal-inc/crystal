@@ -1,20 +1,25 @@
-import { actionFailure, recordAction } from "../actionTrace.ts";
+import { findAllByAccessibleName } from '../../accessibility/element.ts';
+import { MACOS_TARGET } from '../../runtime/target.ts';
+import { MACOS_MAC2_PROFILE } from '../../runtime/automationProfile.ts';
+import { requireNativeRuntimeCommand } from '../../../../services/nativeRuntime/runtimeCommands.ts';
+import type { CanvasPointerStep } from '../../../../services/nativeRuntime/canvasPointerReceipt.ts';
+import { actionFailure, recordAction } from '../actionTrace.ts';
 import {
   performAndReleaseInputActions,
   type InputProgramTransport,
   type InputReleaseFailureAttempt,
-} from "./lifecycle.ts";
-import { encodeW3cInputProgram } from "../encoding/w3c.ts";
+} from './lifecycle.ts';
+import { encodeW3cInputProgram } from '../encoding/w3c.ts';
 import {
   createInputProgram,
   type InputAction,
   type InputProgram,
   type InputTick,
   type WheelInputAction,
-} from "../program.ts";
-import { DOUBLE_CLICK_PAUSE_MS } from "../motionProfile.ts";
+} from '../program.ts';
+import { DOUBLE_CLICK_PAUSE_MS } from '../motionProfile.ts';
 
-type Mac2Modifier = "Shift" | "Control" | "Alt" | "Meta";
+type Mac2Modifier = 'Shift' | 'Control' | 'Alt' | 'Meta';
 
 interface ModifierEnvelope {
   readonly body: readonly InputTick[];
@@ -46,26 +51,26 @@ interface Mac2ScrollParameters extends Readonly<Record<string, unknown>> {
 
 type Mac2ExtensionRoute =
   | Readonly<{
-      kind: "extension";
+      kind: 'extension';
       command:
-        | "macos: click"
-        | "macos: rightClick"
-        | "macos: hover"
-        | "macos: doubleClick";
+        | 'macos: click'
+        | 'macos: rightClick'
+        | 'macos: hover'
+        | 'macos: doubleClick';
       parameters: Mac2PointParameters;
     }>
   | Readonly<{
-      kind: "extension";
-      command: "macos: clickAndDrag";
+      kind: 'extension';
+      command: 'macos: clickAndDrag';
       parameters: Mac2DragParameters;
     }>
   | Readonly<{
-      kind: "extension";
-      command: "macos: scroll";
+      kind: 'extension';
+      command: 'macos: scroll';
       parameters: Mac2ScrollParameters;
     }>;
 
-type Mac2Route = Readonly<{ kind: "w3c" }> | Mac2ExtensionRoute;
+type Mac2Route = Readonly<{ kind: 'w3c' }> | Mac2ExtensionRoute;
 
 /** XCTest clickForDuration hold time; unrelated to canonical pointer movement. */
 const MAC2_CLICK_AND_DRAG_HOLD_DURATION_SECONDS = 0.1;
@@ -78,7 +83,7 @@ export class UnsupportedMac2MixedInputError extends Error {
     super(
       `Unsupported Mac2 mixed input program ${JSON.stringify(programId)}: ${reason}`,
     );
-    this.name = "UnsupportedMac2MixedInputError";
+    this.name = 'UnsupportedMac2MixedInputError';
     this.programId = programId;
     this.reason = reason;
   }
@@ -90,19 +95,19 @@ function unsupported(program: InputProgram, reason: string): never {
 
 function isMac2Modifier(key: string): key is Mac2Modifier {
   return (
-    key === "Shift" || key === "Control" || key === "Alt" || key === "Meta"
+    key === 'Shift' || key === 'Control' || key === 'Alt' || key === 'Meta'
   );
 }
 
 function modifierFlag(key: Mac2Modifier): number {
   switch (key) {
-    case "Shift":
+    case 'Shift':
       return 1 << 1;
-    case "Control":
+    case 'Control':
       return 1 << 2;
-    case "Alt":
+    case 'Alt':
       return 1 << 3;
-    case "Meta":
+    case 'Meta':
       return 1 << 4;
   }
 }
@@ -114,24 +119,24 @@ function onlyAction(tick: InputTick | undefined): InputAction | undefined {
 function physicalKeyAction(
   tick: InputTick | undefined,
 ):
-  | Extract<InputAction, Readonly<{ device: "key"; kind: "physicalKey" }>>
+  | Extract<InputAction, Readonly<{ device: 'key'; kind: 'physicalKey' }>>
   | undefined {
   const action = onlyAction(tick);
-  return action?.device === "key" && action.kind === "physicalKey"
+  return action?.device === 'key' && action.kind === 'physicalKey'
     ? action
     : undefined;
 }
 
 function keyLabel(
-  action: Extract<InputAction, Readonly<{ device: "key" }>>,
+  action: Extract<InputAction, Readonly<{ device: 'key' }>>,
 ): string {
-  return action.kind === "physicalKey" ? action.key : action.character;
+  return action.kind === 'physicalKey' ? action.key : action.character;
 }
 
 function firstKeyLabel(ticks: readonly InputTick[]): string | undefined {
   for (const tick of ticks) {
     for (const action of tick.actions) {
-      if (action.device === "key") return keyLabel(action);
+      if (action.device === 'key') return keyLabel(action);
     }
   }
   return undefined;
@@ -143,7 +148,7 @@ function unwrapModifierEnvelope(program: InputProgram): ModifierEnvelope {
 
   while (bodyStart < program.ticks.length) {
     const action = physicalKeyAction(program.ticks[bodyStart]);
-    if (action?.type !== "keyDown") break;
+    if (action?.type !== 'keyDown') break;
     if (!isMac2Modifier(action.key)) {
       unsupported(
         program,
@@ -159,7 +164,7 @@ function unwrapModifierEnvelope(program: InputProgram): ModifierEnvelope {
     unsupported(
       program,
       label === undefined
-        ? "mixed input has no matched modifier envelope"
+        ? 'mixed input has no matched modifier envelope'
         : `key ${JSON.stringify(label)} is not a matched held modifier`,
     );
   }
@@ -169,7 +174,7 @@ function unwrapModifierEnvelope(program: InputProgram): ModifierEnvelope {
     bodyEnd -= 1;
     const action = physicalKeyAction(program.ticks[bodyEnd]);
     if (
-      action?.type !== "keyUp" ||
+      action?.type !== 'keyUp' ||
       action.key !== modifier ||
       bodyEnd < bodyStart
     ) {
@@ -189,7 +194,7 @@ function unwrapModifierEnvelope(program: InputProgram): ModifierEnvelope {
     );
   }
   if (body.length === 0) {
-    unsupported(program, "modifier envelope has no gesture body");
+    unsupported(program, 'modifier envelope has no gesture body');
   }
 
   return {
@@ -201,28 +206,28 @@ function unwrapModifierEnvelope(program: InputProgram): ModifierEnvelope {
   };
 }
 
-type PointerAction = Extract<InputAction, Readonly<{ device: "pointer" }>>;
+type PointerAction = Extract<InputAction, Readonly<{ device: 'pointer' }>>;
 type PointerMoveAction = Extract<
   PointerAction,
-  Readonly<{ type: "pointerMove" }>
+  Readonly<{ type: 'pointerMove' }>
 >;
 
 function pointerAction(tick: InputTick | undefined): PointerAction | undefined {
   const action = onlyAction(tick);
-  return action?.device === "pointer" ? action : undefined;
+  return action?.device === 'pointer' ? action : undefined;
 }
 
 function pointerMove(
   tick: InputTick | undefined,
 ): PointerMoveAction | undefined {
   const action = pointerAction(tick);
-  return action?.type === "pointerMove" ? action : undefined;
+  return action?.type === 'pointerMove' ? action : undefined;
 }
 
 function isPointerButton(
   tick: InputTick | undefined,
-  type: "pointerDown" | "pointerUp",
-  button: "left" | "right",
+  type: 'pointerDown' | 'pointerUp',
+  button: 'left' | 'right',
 ): boolean {
   const action = pointerAction(tick);
   return action?.type === type && action.button === button;
@@ -256,8 +261,8 @@ function pointerExtensionRoute(
 
   if (body.length === 1 && start !== undefined) {
     return {
-      kind: "extension",
-      command: "macos: hover",
+      kind: 'extension',
+      command: 'macos: hover',
       parameters: pointParameters(start, flags),
     };
   }
@@ -265,12 +270,12 @@ function pointerExtensionRoute(
   if (
     body.length === 3 &&
     start !== undefined &&
-    isPointerButton(body[1], "pointerDown", "left") &&
-    isPointerButton(body[2], "pointerUp", "left")
+    isPointerButton(body[1], 'pointerDown', 'left') &&
+    isPointerButton(body[2], 'pointerUp', 'left')
   ) {
     return {
-      kind: "extension",
-      command: "macos: click",
+      kind: 'extension',
+      command: 'macos: click',
       parameters: pointParameters(start, flags),
     };
   }
@@ -278,12 +283,12 @@ function pointerExtensionRoute(
   if (
     body.length === 3 &&
     start !== undefined &&
-    isPointerButton(body[1], "pointerDown", "right") &&
-    isPointerButton(body[2], "pointerUp", "right")
+    isPointerButton(body[1], 'pointerDown', 'right') &&
+    isPointerButton(body[2], 'pointerUp', 'right')
   ) {
     return {
-      kind: "extension",
-      command: "macos: rightClick",
+      kind: 'extension',
+      command: 'macos: rightClick',
       parameters: pointParameters(start, flags),
     };
   }
@@ -292,15 +297,15 @@ function pointerExtensionRoute(
   if (
     body.length === 6 &&
     start !== undefined &&
-    isPointerButton(body[1], "pointerDown", "left") &&
-    isPointerButton(body[2], "pointerUp", "left") &&
+    isPointerButton(body[1], 'pointerDown', 'left') &&
+    isPointerButton(body[2], 'pointerUp', 'left') &&
     isWait(body[3], DOUBLE_CLICK_PAUSE_MS) &&
-    isPointerButton(body[4], "pointerDown", "left") &&
-    isPointerButton(body[5], "pointerUp", "left")
+    isPointerButton(body[4], 'pointerDown', 'left') &&
+    isPointerButton(body[5], 'pointerUp', 'left')
   ) {
     return {
-      kind: "extension",
-      command: "macos: doubleClick",
+      kind: 'extension',
+      command: 'macos: doubleClick',
       parameters: pointParameters(start, flags),
     };
   }
@@ -308,13 +313,13 @@ function pointerExtensionRoute(
   if (
     body.length === 4 &&
     start !== undefined &&
-    isPointerButton(body[1], "pointerDown", "left") &&
+    isPointerButton(body[1], 'pointerDown', 'left') &&
     end !== undefined &&
-    isPointerButton(body[3], "pointerUp", "left")
+    isPointerButton(body[3], 'pointerUp', 'left')
   ) {
     return {
-      kind: "extension",
-      command: "macos: clickAndDrag",
+      kind: 'extension',
+      command: 'macos: clickAndDrag',
       parameters: {
         startX: start.x,
         startY: start.y,
@@ -328,7 +333,7 @@ function pointerExtensionRoute(
 
   unsupported(
     program,
-    "modifier pointer body has no semantically equivalent atomic XCTest gesture",
+    'modifier pointer body has no semantically equivalent atomic XCTest gesture',
   );
 }
 
@@ -340,12 +345,12 @@ function wheelAction(
   const action = tick === undefined ? undefined : onlyAction(tick);
   if (
     body.length !== 1 ||
-    action?.device !== "wheel" ||
-    action.type !== "scroll"
+    action?.device !== 'wheel' ||
+    action.type !== 'scroll'
   ) {
     unsupported(
       program,
-      "wheel input must contain exactly one atomic scroll action",
+      'wheel input must contain exactly one atomic scroll action',
     );
   }
   return action;
@@ -358,8 +363,8 @@ function scrollRoute(
 ): Mac2ExtensionRoute {
   const action = wheelAction(program, body);
   return {
-    kind: "extension",
-    command: "macos: scroll",
+    kind: 'extension',
+    command: 'macos: scroll',
     parameters: {
       x: action.x,
       y: action.y,
@@ -372,8 +377,8 @@ function scrollRoute(
 
 function inputDevices(
   program: InputProgram,
-): ReadonlySet<InputAction["device"]> {
-  const devices = new Set<InputAction["device"]>();
+): ReadonlySet<InputAction['device']> {
+  const devices = new Set<InputAction['device']>();
   for (const tick of program.ticks) {
     for (const action of tick.actions) devices.add(action.device);
   }
@@ -384,41 +389,98 @@ function routeMac2InputProgram(input: InputProgram): Mac2Route {
   const program = createInputProgram(input.id, input.ticks);
   const devices = inputDevices(program);
 
-  if (devices.size === 1 && (devices.has("pointer") || devices.has("key"))) {
-    return { kind: "w3c" };
+  if (devices.size === 1 && (devices.has('pointer') || devices.has('key'))) {
+    return { kind: 'w3c' };
   }
-  if (devices.size === 1 && devices.has("wheel")) {
+  if (devices.size === 1 && devices.has('wheel')) {
     return scrollRoute(program, program.ticks);
   }
-  if (devices.has("pointer") && devices.has("wheel")) {
+  if (devices.has('pointer') && devices.has('wheel')) {
     unsupported(
       program,
-      "pointer and wheel actions cannot share one atomic XCTest gesture",
+      'pointer and wheel actions cannot share one atomic XCTest gesture',
     );
   }
-  if (devices.has("pointer") && devices.has("key")) {
+  if (devices.has('pointer') && devices.has('key')) {
     return pointerExtensionRoute(program, unwrapModifierEnvelope(program));
   }
-  if (devices.has("wheel") && devices.has("key")) {
+  if (devices.has('wheel') && devices.has('key')) {
     const envelope = unwrapModifierEnvelope(program);
     return scrollRoute(program, envelope.body, envelope.flags);
   }
-  unsupported(program, "input device combination has no Mac2 transport");
+  unsupported(program, 'input device combination has no Mac2 transport');
 }
 
 function requireW3cCommands(driver: WebdriverIO.Browser): void {
-  if (typeof driver.performActions !== "function") {
-    throw new Error("Mac2 input driver is missing performActions");
+  if (typeof driver.performActions !== 'function') {
+    throw new Error('Mac2 input driver is missing performActions');
   }
-  if (typeof driver.releaseActions !== "function") {
-    throw new Error("Mac2 input driver is missing releaseActions");
+  if (typeof driver.releaseActions !== 'function') {
+    throw new Error('Mac2 input driver is missing releaseActions');
   }
 }
 
 function requireExecuteCommand(driver: WebdriverIO.Browser): void {
-  if (typeof driver.execute !== "function") {
-    throw new Error("Mac2 input driver is missing execute");
+  if (typeof driver.execute !== 'function') {
+    throw new Error('Mac2 input driver is missing execute');
   }
+}
+
+async function beginCanvasPointerReceipt(
+  driver: WebdriverIO.Browser,
+  program: InputProgram,
+): Promise<string | null> {
+  // Pure hover and keyboard programs have no physical button completion to acknowledge.
+  const steps: CanvasPointerStep[] = [];
+  let point: { x: number; y: number } | undefined;
+  let buttonDown = false;
+  for (const tick of program.ticks)
+    for (const action of tick.actions) {
+      if (action.device !== 'pointer') return null;
+      if (action.type === 'pointerMove') point = action;
+      else {
+        if (!point) return null;
+        // Chorded button transitions emit pointermove instead of pointerdown/up.
+        if (action.type === 'pointerDown' && buttonDown) return null;
+        buttonDown = action.type === 'pointerDown';
+        steps.push({
+          phase: action.type === 'pointerDown' ? 'pointerdown' : 'pointerup',
+          button:
+            action.button === 'left' ? 0 : action.button === 'middle' ? 1 : 2,
+          x: point.x,
+          y: point.y,
+        });
+      }
+    }
+  const durationMs = program.ticks.reduce(
+    (total, tick) => total + tick.durationMs,
+    0,
+  );
+  // Mac2's W3C synthesizer accepts at most 300 seconds per complete program.
+  if (
+    steps.length < 2 ||
+    steps.length > 512 ||
+    !Number.isSafeInteger(durationMs) ||
+    durationMs > 300000
+  )
+    return null;
+  const roots = await findAllByAccessibleName(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    'Canvas',
+    driver,
+  );
+  // No canvas (native menu/chrome), or ambiguous main/side ownership: leave that route alone.
+  if (roots.length !== 1) return null;
+  const screenRect = await driver.getElementRect(roots[0]!.elementId);
+  requireNativeRuntimeCommand(driver, 'crystalCanvasPointerReceipt');
+  const receipt = await driver.crystalCanvasPointerReceipt({
+    phase: 'begin',
+    durationMs,
+    screenRect,
+    steps,
+  });
+  return receipt.status === 'armed' ? receipt.token : null;
 }
 
 async function performW3cProgram(
@@ -428,15 +490,38 @@ async function performW3cProgram(
 ): Promise<void> {
   requireW3cCommands(driver);
   const sources = encodeW3cInputProgram(program);
-  await performAndReleaseInputActions(
-    async () => {
-      await driver.performActions([...sources]);
-    },
-    async () => {
-      await driver.releaseActions();
-    },
-    attempt,
-  );
+  const receipt = await beginCanvasPointerReceipt(driver, program);
+  try {
+    await performAndReleaseInputActions(
+      async () => {
+        await driver.performActions([...sources]);
+      },
+      async () => {
+        await driver.releaseActions();
+      },
+      attempt,
+    );
+    if (receipt !== null) {
+      requireNativeRuntimeCommand(driver, 'crystalCanvasPointerReceipt');
+      await driver.crystalCanvasPointerReceipt({
+        phase: 'wait',
+        token: receipt,
+      });
+    }
+  } catch (error: unknown) {
+    if (receipt !== null) {
+      try {
+        requireNativeRuntimeCommand(driver, 'crystalCanvasPointerReceipt');
+        await driver.crystalCanvasPointerReceipt({
+          phase: 'cancel',
+          token: receipt,
+        });
+      } catch {
+        // Preserve the original perform/release/receipt failure; the DOM lease also expires.
+      }
+    }
+    throw error;
+  }
 }
 
 async function performExtension(
@@ -451,7 +536,7 @@ export function createMac2InputTransport(
   driver: WebdriverIO.Browser,
 ): InputProgramTransport {
   return {
-    key: "macos-w3c",
+    key: 'macos-w3c',
     validate(program: InputProgram): void {
       routeMac2InputProgram(program);
     },
@@ -460,7 +545,7 @@ export function createMac2InputTransport(
       attempt?: InputReleaseFailureAttempt,
     ): Promise<void> {
       const route = routeMac2InputProgram(program);
-      if (route.kind === "w3c") {
+      if (route.kind === 'w3c') {
         await performW3cProgram(driver, program, attempt);
         return;
       }
@@ -485,20 +570,20 @@ export async function clickMac2ControlById(
   elementId: string,
 ): Promise<void> {
   const trace = {
-    id: "click",
-    gesture: "click",
-    transport: "macos-w3c",
+    id: 'click',
+    gesture: 'click',
+    transport: 'macos-w3c',
     sources: [],
     geometry: [],
     durationMs: 0,
     heldKeys: [],
   } as const;
   try {
-    await driver.execute("macos: click", { elementId });
+    await driver.execute('macos: click', { elementId });
   } catch (error: unknown) {
     recordAction({
       ...trace,
-      outcome: "failed",
+      outcome: 'failed',
       error: actionFailure(error),
       nativeDispatchLog: [`macos: click ${elementId}`],
     });
@@ -506,7 +591,7 @@ export async function clickMac2ControlById(
   }
   recordAction({
     ...trace,
-    outcome: "succeeded",
+    outcome: 'succeeded',
     nativeDispatchLog: [`macos: click ${elementId}`],
   });
 }

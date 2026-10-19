@@ -358,5 +358,16 @@ export function encodeRecords(
     }
     off = bodyOff + plan.bodyLen;
   }
+  // Modifiers must use the box we actually encoded, not the authored box
+  // that wire-only Auto Layout just replaced. Publish only after encoding succeeds.
+  for (const record of records) {
+    if (!isActiveUpsert(record)) continue;
+    const emitted = projectedNodes.get(record.node.id) ?? record.node;
+    ctx.registry.recordProjectedTransform(
+      record.node.id,
+      record.node.components.transform,
+      emitted.components.transform,
+    );
+  }
   return buf;
 }

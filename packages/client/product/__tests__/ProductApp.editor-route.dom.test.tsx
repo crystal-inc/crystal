@@ -414,6 +414,7 @@ it('routes actual catalog stream authority events globally while metadata advanc
     );
   try {
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(refresh).toHaveBeenNthCalledWith(1, 'reconnect');
     expect(feeds[0]?.sinceSeq).toBe(0);
     await act(async () => {
       send(0, {
@@ -430,6 +431,7 @@ it('routes actual catalog stream authority events globally while metadata advanc
     });
     await waitFor(() => expect(feeds).toHaveLength(2), { timeout: 3000 });
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    expect(refresh).toHaveBeenNthCalledWith(2, 'reconnect');
     // Both metadata events were consumed, but only stream establishment refreshed access.
     expect(feeds[1]?.sinceSeq).toBe(12);
     for (const [event, count] of [
@@ -453,6 +455,7 @@ it('routes actual catalog stream authority events globally while metadata advanc
     ] satisfies readonly (readonly [ResourceCatalogEvent, number])[]) {
       await act(async () => send(1, event));
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(count));
+      expect(refresh).toHaveBeenNthCalledWith(count);
     }
   } finally {
     unsubscribe();

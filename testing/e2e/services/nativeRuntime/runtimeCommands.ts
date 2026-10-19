@@ -1,4 +1,13 @@
 import type {
+  CanvasPointerReceiptRequest,
+  CanvasPointerReceiptResult,
+} from './canvasPointerReceipt.ts';
+import type {
+  SceneNodeSizeRequest,
+  SceneNodeSizeResult,
+} from './sceneNodeSize.ts';
+import type { LayerWindowRequest, LayerWindowResult } from './layerWindow.ts';
+import type {
   NativeRuntimeAck,
   NativeAccessibleControlActivationRequest,
   NativeAccessibleControlScrollRequest,
@@ -17,6 +26,13 @@ export interface NativeRendererPixel {
 }
 
 export interface NativeRuntimeCommands {
+  crystalCanvasPointerReceipt(
+    request: CanvasPointerReceiptRequest,
+  ): Promise<CanvasPointerReceiptResult>;
+  crystalSceneNodeLocalSize(
+    request: SceneNodeSizeRequest,
+  ): Promise<SceneNodeSizeResult>;
+  crystalLayerWindow(request: LayerWindowRequest): Promise<LayerWindowResult>;
   crystalActivateMainWindow(): Promise<void>;
   crystalGetNativeRuntimeIdentity(): Promise<NativeRuntimeIdentity>;
   crystalReloadMainWebview(): Promise<NativeRuntimeAck>;

@@ -1,4 +1,9 @@
-import { hasComponent, type EditTargetContext } from '@repo/engine/nodes';
+import {
+  hasComponent,
+  resolveTargetEditDecision,
+  type EditDecision,
+  type EditTargetContext,
+} from '@repo/engine/nodes';
 import { countedResolveSceneTarget } from '../interactions/helpers/countedResolveSceneTarget';
 import type { Bounds } from '@repo/engine/geometry';
 import {
@@ -112,7 +117,7 @@ export interface SelectedTargetProjection {
  * resolver so their effective variant properties and placement stay intact.
  */
 function projectSelectedTargetsInner(
-  selection: RendererSceneSelection,
+  selection: Pick<RendererSceneSelection, 'targets'>,
   input: RendererSceneRead,
   withContexts: boolean,
 ): SelectedTargetProjection {
@@ -136,7 +141,7 @@ function projectSelectedTargetsInner(
 }
 
 export function projectSelectedTargets(
-  selection: RendererSceneSelection,
+  selection: Pick<RendererSceneSelection, 'targets'>,
   input: RendererSceneRead,
 ): SelectedTargetProjection {
   return projectSelectedTargetsInner(selection, input, true);
@@ -144,7 +149,7 @@ export function projectSelectedTargets(
 
 /** Geometry-only callers do not allocate property contexts for every node. */
 export function resolveSelectedInstanceTargets(
-  selection: RendererSceneSelection,
+  selection: Pick<RendererSceneSelection, 'targets'>,
   input: RendererSceneRead,
 ): readonly ResolvedSceneTarget[] {
   return projectSelectedTargetsInner(selection, input, false).resolvedInstances;
@@ -217,4 +222,20 @@ export function hoveredNodeId(
   return selection.hoveredTarget?.kind === 'node'
     ? selection.hoveredTarget.nodeId
     : null;
+}
+
+/** Commands and inspector properties share lock/read-only permission. Check at execution, not keydown capture. */
+export function resolveSelectionEditDecision(
+  selection: Pick<RendererSceneSelection, 'targets'>,
+  input: RendererSceneRead,
+  readOnly = false,
+): EditDecision {
+  if (readOnly) return { enabled: false, reason: 'read-only' };
+  const { contexts } = projectSelectedTargets(selection, input);
+  if (contexts.length === 0) return { enabled: false, reason: 'unsupported' };
+  for (const context of contexts) {
+    const decision = resolveTargetEditDecision(context);
+    if (!decision.enabled) return decision;
+  }
+  return { enabled: true };
 }

@@ -26,8 +26,8 @@ function scene() {
   return { doc, page, graph: page.sceneGraph };
 }
 
-describe('apply auto-layout preserves the authored snapshot', () => {
-  it('keeps asymmetric padding, fractional gaps, centered children and the frame size in local rotated axes', async () => {
+describe('auto-layout creation preserves authored semantics while reflowing', () => {
+  it('infers symmetric padding and fractional gaps in local rotated axes', async () => {
     const context = scene();
     const frame = createNode('frame', {
       transform: { x: 80, y: 50, width: 300, height: 200, rotation: 37 },
@@ -62,27 +62,29 @@ describe('apply auto-layout preserves the authored snapshot', () => {
     );
     [frame, a, b].forEach((node, i) =>
       expect(context.graph.getNode(node.id)!.components.transform).toEqual(
-        before[i],
+        i === 0 ? { ...before[i], width: 134.5, height: 97.375 } : before[i],
       ),
     );
     expect(
       context.graph.getNode(frame.id)!.components.children!.flexLayout,
     ).toMatchObject({
       direction: 'vertical',
-      sizing: { horizontal: 'fixed', vertical: 'hug' },
+      sizing: { horizontal: 'hug', vertical: 'hug' },
       alignment: { horizontal: 'center', vertical: 'start' },
       distribution: { gap: 7.375 },
-      padding: { left: 7.25, right: 172.75, top: 20, bottom: 122.625 },
+      padding: { left: 7.25, right: 7.25, top: 20, bottom: 20 },
     });
     expect(
-      context.graph.getNode(a.id)!.components.layoutChild?.participation,
+      context.graph.getNode(a.id)!.components.layoutChild?.participation ??
+        'flow',
     ).toBe('flow');
     expect(
-      context.graph.getNode(b.id)!.components.layoutChild?.participation,
+      context.graph.getNode(b.id)!.components.layoutChild?.participation ??
+        'flow',
     ).toBe('flow');
   });
 
-  it('keeps an overlay and hidden child in their original paint order and geometry', async () => {
+  it('keeps hidden geometry and paint order without inventing Absolute children', async () => {
     const context = scene();
     const frame = createNode('frame', {
       transform: { width: 200, height: 120 },
@@ -109,25 +111,32 @@ describe('apply auto-layout preserves the authored snapshot', () => {
     expect(context.graph.getChildIds(frame.id)).toEqual(
       children.map((child) => child.id),
     );
-    children.forEach((child, i) =>
-      expect(context.graph.getNode(child.id)!.components.transform).toEqual(
-        before[i],
-      ),
+    expect(context.graph.getNode(hidden.id)!.components.transform).toEqual(
+      before[3],
     );
     expect(
+      children
+        .slice(0, 3)
+        .map((child) => context.graph.getNode(child.id)!.components.transform),
+    ).toEqual([
+      { ...before[0], x: 10, y: 0 },
+      { ...before[1], x: 67, y: 0 },
+      { ...before[2], x: 99, y: 0 },
+    ]);
+    expect(
       context.graph.getNode(children[0]!.id)!.components.layoutChild
-        ?.participation,
+        ?.participation ?? 'flow',
     ).toBe('flow');
     expect(
       context.graph.getNode(children[1]!.id)!.components.layoutChild
-        ?.participation,
-    ).toBe('absolute');
+        ?.participation ?? 'flow',
+    ).toBe('flow');
     expect(
       context.graph.getNode(children[2]!.id)!.components.layoutChild
-        ?.participation,
+        ?.participation ?? 'flow',
     ).toBe('flow');
   });
-  it('wraps fractional overlapping siblings without changing their geometry or paint order', async () => {
+  it('reflows fractional overlaps to the zero-gap minimum and retains paint order', async () => {
     const context = scene();
     const a = createNode('rect'),
       b = createNode('rect');
@@ -152,9 +161,20 @@ describe('apply auto-layout preserves the authored snapshot', () => {
     expect(result.ok).toBe(true);
     const id = result.data!.frameIds[0]!;
     expect(context.graph.getChildIds(id)).toEqual([a.id, b.id]);
-    [a, b].forEach((node, i) =>
-      expect(getNodeWorldBounds(context.graph, node.id)).toEqual(before[i]),
-    );
+    expect(context.graph.getNode(id)!.components.transform).toMatchObject({
+      width: 100.625,
+      height: 40.5,
+    });
+    expect(getNodeWorldBounds(context.graph, a.id)).toMatchObject({
+      ...before[0],
+      x: 10.125,
+      y: 9.5,
+    });
+    expect(getNodeWorldBounds(context.graph, b.id)).toMatchObject({
+      ...before[1],
+      x: 60.5,
+      y: 9.5,
+    });
   });
   it('does not let intrinsic text metrics shift captured neighbours on first render', async () => {
     const context = scene();
@@ -219,7 +239,7 @@ describe('apply auto-layout preserves the authored snapshot', () => {
       height: 100,
     });
   });
-  it('preserves painting through inferred reversal, removal and undo', async () => {
+  it('preserves structural paint order through creation, removal and undo', async () => {
     const context = scene();
     const frame = createNode('frame', {
       transform: { width: 130, height: 120 },
@@ -233,20 +253,20 @@ describe('apply auto-layout preserves the authored snapshot', () => {
     ].map((transform) => createNode('rect', { transform }));
     children.forEach((node) => context.graph.addNode(node, frame.id));
     const order = children.map((node) => node.id);
-    const geometry = children.map((node) => ({
-      ...context.graph.getNode(node.id)!.components.transform,
-    }));
     await applyAutoLayout({ nodeIds: [frame.id] }, context);
     expect(
       context.graph.getNode(frame.id)!.components.children!.flexLayout
         ?.stacking,
-    ).toBe('first-on-top');
+    ).toBe('last-on-top');
     expect(
       autoLayoutPaintOrder(
         context.graph.getNode(frame.id),
         context.graph.getChildIds(frame.id),
       ),
     ).toEqual(order);
+    const geometry = children.map((node) => ({
+      ...context.graph.getNode(node.id)!.components.transform,
+    }));
     doc.undo.stopCapturing();
     const undoBefore = doc.undo.undoStackLength;
     await removeAutoLayout({ nodeIds: [frame.id] }, context);
@@ -267,6 +287,6 @@ describe('apply auto-layout preserves the authored snapshot', () => {
     expect(
       context.graph.getNode(frame.id)!.components.children!.flexLayout
         ?.stacking,
-    ).toBe('first-on-top');
+    ).toBe('last-on-top');
   });
 });

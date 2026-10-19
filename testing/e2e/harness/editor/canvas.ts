@@ -8,13 +8,13 @@ import {
   findAllElements,
   findUniqueByAccessibleName,
   isRetryableElementLookupError,
-  readAccessibleName,
   readElementSelected,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import {
   findCanvasRoot as findCoreCanvasRoot,
   waitForCanvasRoot,
+  WEB_CANVAS_ROOT_SELECTOR,
 } from '../core/accessibility/canvasRoot.ts';
 import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
 import {
@@ -227,6 +227,16 @@ export async function resolveCanvasNode(
   return result.element;
 }
 
+/** A CSS string, including terminators after escaped control characters. */
+function cssStringLiteral(value: string): string {
+  if (value.includes('\0'))
+    throw new Error('Canvas accessible names cannot contain NUL (U+0000)');
+  return `"${value.replace(
+    /[\x01-\x1f\x7f"\\]/g,
+    (character) => `\\${character.charCodeAt(0).toString(16)} `,
+  )}"`;
+}
+
 /**
  * EVERY scene node answering to this accessible name. Names are NOT assumed
  * unique: a duplicate keeps its source's name.
@@ -246,19 +256,14 @@ async function queryCanvasNodes(
     );
   }
 
-  // WebKit can return a fresh element reference for the same ARIA root and then
-  // inconsistently resolve its descendant query as empty. One document-scoped
-  // CSS query expresses the same Canvas → scene-tree relationship atomically.
-  const treeItems = await findAllElements<WebdriverIO.Element>(
+  // The mirror gives every scene node its exact name in aria-label. Filter
+  // within the Main owner in this one document-scoped query: a disappearing
+  // unrelated node must not invalidate observation of a stable named node.
+  // Avoid descendant queries through fresh WebKit element references as well.
+  return findAllElements<WebdriverIO.Element>(
     browser,
-    '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+    `${WEB_CANVAS_ROOT_SELECTOR} [role="treeitem"][aria-label=${cssStringLiteral(name)}]`,
   );
-  const names = await Promise.all(
-    treeItems.map((element) =>
-      readAccessibleName(target, automationProfile, element),
-    ),
-  );
-  return treeItems.filter((_, index) => names[index] === name);
 }
 
 /**

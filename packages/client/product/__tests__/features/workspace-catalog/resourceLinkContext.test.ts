@@ -199,3 +199,87 @@ it('transfer destination hints remain independent, frozen, exact-target scoped a
   await expect(api.catalog.transfers.preview(input)).rejects.toThrow();
   expect(requests).toHaveLength(3);
 });
+
+it('shares the actor catalog feed with editor access while retaining the editor link and owner lifetime', async () => {
+  const { openHostedWorkspaceCatalog } =
+    await import('@/features/workspace-catalog/hostedCatalogApi');
+  const { createEditorResourceOrigin } =
+    await import('@/features/editor/core/workspace/createEditorResourceOrigin');
+  const { env } = await import('@/env');
+  const session = signedInProductAuth().session;
+  const streams: Request[] = [];
+  const inspect: Request[] = [];
+  vi.stubGlobal('window', { location: { href: 'https://editor.test/' } });
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const route = new URL(request.url).pathname;
+    if (route === '/rpc/catalog/bootstrap')
+      return Response.json({
+        userId: 'test-user',
+        selectedTeamId: null,
+        capabilities: { catalog: 2, teamsEnabled: false },
+      });
+    if (route === '/rpc/catalog/events') {
+      streams.push(request);
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              new TextEncoder().encode(
+                'event: message\ndata: {"json":{"seq":1,"kind":"changed","resource":{"kind":"workspace","id":"file"}}}\n\n',
+              ),
+            );
+            const abort = () =>
+              controller.error(new DOMException('Aborted', 'AbortError'));
+            request.signal.addEventListener('abort', abort, { once: true });
+            if (request.signal.aborted) abort();
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    }
+    if (route === '/rpc/sharing/inspect') {
+      inspect.push(request);
+      return Response.json({
+        json: {
+          access: {
+            authorizationVersion: 'v1',
+            capabilities: { canView: true, canEdit: true },
+          },
+        },
+      });
+    }
+    return new Response(null, { status: 404 });
+  });
+  let opened:
+    | Awaited<ReturnType<typeof openHostedWorkspaceCatalog>>
+    | undefined;
+  let editor: ReturnType<typeof createEditorResourceOrigin> | undefined;
+  let stop = () => {};
+  try {
+    opened = await openHostedWorkspaceCatalog({
+      baseUrl: env.VITE_API_URL,
+      session,
+    });
+    editor = createEditorResourceOrigin(session, 'file', 'captured-link');
+    const refresh = vi.fn();
+    stop = editor.subscribeAccessChanges(refresh);
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(streams).toHaveLength(1);
+    expect(streams[0]!.headers.get('x-crystal-resource-link')).toBeNull();
+    const access = await editor.readAccess();
+    expect('kind' in access).toBe(false);
+    expect(inspect[0]!.headers.get('x-crystal-resource-link')).toBe(
+      'captured-link',
+    );
+    stop();
+    editor.releaseOrigin();
+    expect(streams[0]!.signal.aborted).toBe(false);
+    await opened.catalog.destroy();
+    expect(streams[0]!.signal.aborted).toBe(true);
+  } finally {
+    stop();
+    editor?.releaseOrigin();
+    await opened?.catalog.destroy();
+    vi.unstubAllGlobals();
+  }
+});

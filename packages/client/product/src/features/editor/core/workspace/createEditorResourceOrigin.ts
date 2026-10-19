@@ -4,6 +4,7 @@ import {
   createHostedCatalogApi,
   createResourceOriginTransport,
   hostedWorkspaceCacheKey,
+  subscribeHostedCatalogEvents,
 } from '@/features/workspace-catalog';
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
@@ -74,41 +75,16 @@ export function createEditorResourceOrigin(
         return { kind: 'legacy-realtime' as const };
       }
     },
-    subscribeAccessChanges: (refresh: () => void) => {
-      const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let sinceSeq = 0;
-      const signal = AbortSignal.any([controller.signal, scope.signal]);
-      const connect = async () => {
-        try {
-          const events = await api.catalog.events({ sinceSeq }, { signal });
-          if (signal.aborted) {
-            await events.return?.();
-            return;
-          }
-          refresh();
-          for await (const event of events) {
-            if (signal.aborted) return;
-            sinceSeq = event.seq;
-            // Metadata (including thumbnails) cannot change access. Other
-            // kinds may affect a team/project ancestor, so keep them global.
-            if (event.kind !== 'changed') refresh();
-          }
-        } catch {
-          /* The next connection refreshes current permission. */
-        } finally {
-          if (!signal.aborted)
-            timer = setTimeout(() => {
-              void connect();
-            }, 1000);
-        }
-      };
-      void connect();
-      return () => {
-        controller.abort();
-        clearTimeout(timer);
-      };
-    },
+    subscribeAccessChanges: (refresh: (reason?: 'reconnect') => void) =>
+      subscribeHostedCatalogEvents(
+        { baseUrl: env.VITE_API_URL, session, signal: scope.signal },
+        (event) => {
+          // Establishing the feed rechecks access with the existing reconnect
+          // policy; concrete authority invalidations still pause editing first.
+          if (event === null) refresh('reconnect');
+          else if (event.kind !== 'changed') refresh();
+        },
+      ),
     releaseOrigin: () => scope.destroy(),
     endpoint: transport.realtimeEndpoint(
       new URL('/realtime/workspace', env.VITE_API_URL).href,

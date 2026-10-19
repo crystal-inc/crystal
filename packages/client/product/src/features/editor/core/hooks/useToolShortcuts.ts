@@ -1,3 +1,5 @@
+import { isSceneSelectionEditable } from '../selection/selectionEditDecision';
+import { useSelectionStore } from '../stores/selection';
 import { useCallback, useRef } from 'react';
 import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { SHORTCUTS } from '@/features/editor/core/constants';
@@ -74,6 +76,12 @@ export function useToolShortcuts() {
         const match = SHORTCUTS.find((s) => matchesShortcut(e, s));
         if (match) {
           e.preventDefault();
+          if (
+            match.action &&
+            match.scope !== 'document' &&
+            !isSceneSelectionEditable(useSelectionStore.getState().selection)
+          )
+            return;
           match.onSelect?.();
           if (!match.action) {
             if (match.subTool) setSubTool(match.tool, match.subTool);

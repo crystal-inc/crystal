@@ -29,6 +29,8 @@ export interface AccessibilityBuildPlan {
    * subtree is then skipped, matching the synchronous projection's semantics.
    */
   readonly materialize: (id: string) => boolean;
+  /** Refresh attempt-local read projections at each animation-frame boundary. */
+  readonly beforeChunk?: () => void;
   /** Fired exactly once when the live build drains. */
   readonly onComplete: () => void;
 }
@@ -132,12 +134,17 @@ export class AccessibilityBuildScheduler {
     if (!plan) return;
 
     const started = this.now();
+    plan.beforeChunk?.();
+    if (generation !== this.generation || this.plan !== plan) return;
     let materializedThisChunk = 0;
     while (this.stack.length > 0) {
       // Yield once the budget is spent — but only after at least one node this
       // chunk, so a coarse clock (or a single expensive node) can never starve
       // forward progress. One node is the smallest indivisible unit of work.
-      if (materializedThisChunk > 0 && this.now() - started >= this.chunkBudgetMs) {
+      if (
+        materializedThisChunk > 0 &&
+        this.now() - started >= this.chunkBudgetMs
+      ) {
         this.scheduleChunk(() => this.runChunk(generation));
         return;
       }

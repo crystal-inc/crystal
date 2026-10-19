@@ -277,7 +277,9 @@ export class RenderCoreGraphBinding {
     );
 
     const core = this.host.getCore();
-    const resolvers = createPresenceModifierResolvers(graph, localScene);
+    const resolvers = createPresenceModifierResolvers(graph, localScene, (id) =>
+      serializer.projectedTransform(id),
+    );
     this.bridge = core
       ? createPresenceModifierBridge(
           core,

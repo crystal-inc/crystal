@@ -23,7 +23,13 @@ import {
   createSessionStorage,
   type SessionStorageHarness,
 } from './sessionStorage.ts';
-import { RESET_STATUS_NAME } from './reset.ts';
+import {
+  E2EResetFailedError,
+  readResetStatus,
+  RESET_STATUS_NAME,
+} from './reset.ts';
+import { waitForExpectedBackend } from './renderer.ts';
+import { waitForCanvasRoot } from '../accessibility/canvasRoot.ts';
 import { readSerializedValue } from '../accessibility/serializedValue.ts';
 
 const STORAGE_RESET_CONTROL_NAME = 'Clear E2E application storage';
@@ -245,7 +251,8 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       await browser.deleteSession();
     },
     async restartToPicker() {
-      // The visible reset launcher is already mounted in the running app.
+      // The launcher belongs to the dashboard; a cold reset may start in an editor.
+      await browser.reloadSession();
     },
   },
   'appium-relaunch': {
@@ -429,8 +436,48 @@ export function createSession(
     async reloadCurrentSession(): Promise<void> {
       const driverBefore = automationSessionId();
       const bootBefore = hasNativeRuntime ? await nativeBootId() : null;
+      const surfaceBefore = await waitForApplicationSurface(
+        target,
+        automationProfile,
+      );
+      const pageBootBefore =
+        surfaceBefore === 'editor'
+          ? (await readResetStatus(target, automationProfile)).bootId
+          : null;
       await adapter.reloadCurrentSession();
-      await waitForApplicationSurface(target, automationProfile);
+      if (pageBootBefore === null) {
+        await waitForApplicationSurface(target, automationProfile);
+      } else {
+        // Native reload acknowledges scheduling, so an old editor surface is not
+        // evidence that the new JavaScript document has even started.
+        await waitUntilValue(
+          async () => {
+            try {
+              const status = await readResetStatus(target, automationProfile);
+              return observedValue(status);
+            } catch (error: unknown) {
+              if (isRetryableElementLookupError(error)) {
+                return retryableObservation(error);
+              }
+              throw error;
+            }
+          },
+          (status) => {
+            if (status.bootId !== pageBootBefore && status.state === 'failed') {
+              throw new E2EResetFailedError(status);
+            }
+            return (
+              status.bootId !== pageBootBefore &&
+              status.engineId !== null &&
+              (status.state === 'idle' || status.state === 'ready')
+            );
+          },
+          { description: 'fresh editor JavaScript boot with a canvas engine' },
+        );
+        // Native publishes the engine before its first scene acknowledgement.
+        await waitForExpectedBackend(target, automationProfile);
+        await waitForCanvasRoot(target, automationProfile);
+      }
       const driverAfter = automationSessionId();
       if (driverAfter !== driverBefore) {
         throw new Error(

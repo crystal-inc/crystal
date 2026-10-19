@@ -113,6 +113,14 @@ it.each([false, true])(
     const content = <ReplacingEditor previous={previous} current={current} />;
     render(strict ? <StrictMode>{content}</StrictMode> : content);
     await screen.findByText('Ready previous-main');
+    // Child canvas effects run before Main's parent registration effect.
+    // Ready CSS must permit backend preparation without requiring publication yet.
+    expect(document.querySelector('canvas')).not.toBeNull();
+    await waitFor(() => {
+      const current = mainCanvasSession.read()?.session;
+      expect(current?.document).toBe(previous);
+      expect(current?.getEngine()).toBeTruthy();
+    });
     await user.click(
       screen.getByRole('button', { name: 'Open replacement workspace' }),
     );

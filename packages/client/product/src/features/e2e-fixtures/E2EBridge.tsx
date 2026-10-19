@@ -1,4 +1,9 @@
 import { useRef, useSyncExternalStore } from 'react';
+import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  getWorkspaceEditAuthority,
+  type WorkspaceEditSnapshot,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useRendererStatus } from '@/features/editor/core/hooks/useRendererStatus';
 import {
   getCurrentCanvasEngine,
@@ -40,7 +45,21 @@ function scenarioControlLabel(
     : `Prepare E2E scenario: ${scenarioId}`;
 }
 
+const LOCAL_EDIT_STATUS: WorkspaceEditSnapshot = {
+  status: 'edit',
+  authorizationVersion: 'local-fixture',
+};
+const subscribeLocal = () => () => {};
+const getLocalEditStatus = () => LOCAL_EDIT_STATUS;
+
 export function E2EBridge() {
+  const document = useOptionalWorkspaceDoc();
+  const authority = document ? getWorkspaceEditAuthority(document) : undefined;
+  const editStatus = useSyncExternalStore(
+    authority?.subscribe ?? subscribeLocal,
+    authority?.getSnapshot ?? getLocalEditStatus,
+    authority?.getSnapshot ?? getLocalEditStatus,
+  );
   const viewportInputRef = useRef<HTMLInputElement>(null);
   const clipboardInputRef = useRef<HTMLInputElement>(null);
   const completionInputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +168,7 @@ export function E2EBridge() {
               key={`${scenario.id}:${sessionStorage}`}
               type='button'
               aria-label={scenarioControlLabel(scenario.id, sessionStorage)}
+              disabled={editStatus.status !== 'edit'}
               className='size-1 shrink-0 border-0 p-0'
               onClick={() => {
                 const viewportInput = viewportInputRef.current;

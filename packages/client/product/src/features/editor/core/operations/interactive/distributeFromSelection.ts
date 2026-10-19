@@ -1,3 +1,4 @@
+import { isSceneSelectionEditable } from '../../selection/selectionEditDecision';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type { SceneSelection } from '../../selection/sceneSelection';
 import type { NodeId } from '@repo/engine/nodes';
@@ -18,6 +19,7 @@ export async function distributeFromSelection(
   context?: WorkspaceSceneContext,
   selection: SceneSelection = useSelectionStore.getState().selection,
 ): Promise<void> {
+  if (!isSceneSelectionEditable(selection, context)) return;
   const selectedIds = eligibleSceneSelectionNodeIds(selection);
   if (!selectedIds || selectedIds.size < 3) return;
   await distributeSelection(

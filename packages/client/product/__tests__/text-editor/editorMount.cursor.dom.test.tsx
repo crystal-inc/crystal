@@ -41,6 +41,9 @@ import {
   shouldClaimTextEditingOwnershipForTransaction,
 } from '@/features/text-editor/EditorMount';
 import { applyListKindAtScope } from '@/features/editor/core/text/applyTextEdit';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
+import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import { TEXT_POINTER_SELECTION_CAPTURE_META } from '@/features/text-editor/selectionDecoration';
 
 function makeEmptyFragment(): Y.XmlFragment {
@@ -1011,3 +1014,296 @@ it('refuses a retained ProseMirror local text transaction immediately when autho
   expect(doc.getRevision()).toBe(before);
   expect(document.querySelector('.ProseMirror')).toBeNull();
 });
+
+it.each([30, 14])(
+  'preserves the current empty-editor typography after authority remount: %i',
+  async (size) => {
+    await withPausedTextEditor(
+      '',
+      async ({ nodeId, view, pause, resume }) => {
+        if (size !== 30)
+          act(() =>
+            view.dispatch(
+              view.state.tr.setStoredMarks([
+                ...(view.state.storedMarks ?? []).filter(
+                  (mark) => mark.type.name !== 'fontSize',
+                ),
+                textSchema.marks.fontSize!.create({ value: size }),
+              ]),
+            ),
+          );
+        expect(creationPropertyMemory.get('text')).toMatchObject({
+          fontWeight: 700,
+          fontSize: size,
+        });
+        await pause();
+        expect(useEditingStore.getState().nodeId).toBe(nodeId);
+        const next = await resume();
+        expect(next).not.toBe(view);
+        expect(
+          next.state.storedMarks?.find((mark) => mark.type.name === 'fontSize')
+            ?.attrs.value,
+        ).toBe(size);
+        expect(
+          next.state.storedMarks?.find(
+            (mark) => mark.type.name === 'fontWeight',
+          )?.attrs.value,
+        ).toBe(700);
+        expect(next.dom.style.fontSize).toBe(`${size}px`);
+        expect(next.dom.style.fontWeight).toBe('700');
+        expect(creationPropertyMemory.get('text')).toMatchObject({
+          fontWeight: 700,
+          fontSize: size,
+        });
+      },
+      {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontWeight: 700,
+        fontSize: 30,
+        lineHeight: { unit: 'px', value: 24 },
+        letterSpacing: { unit: 'percent', value: 5 },
+      },
+    );
+  },
+);
+
+async function withPausedTextEditor(
+  initialText: string,
+  run: (fixture: {
+    doc: Awaited<ReturnType<typeof renderWithDoc>>['doc'];
+    nodeId: string;
+    view: NonNullable<ReturnType<typeof getActiveTextEditingContext>>['view'];
+    pause(): Promise<void>;
+    resume(
+      beforeMount?: () => void,
+    ): Promise<
+      NonNullable<ReturnType<typeof getActiveTextEditingContext>>['view']
+    >;
+  }) => Promise<void>,
+  properties?: TextCreationProperties,
+) {
+  const rendered = await renderWithDoc(<TextEditorOverlay />);
+  const { doc } = rendered;
+  const nodeId = await seedTextNode(doc, initialText);
+  const authority = createWorkspaceEditAuthority({
+    capabilities: { canView: true, canEdit: true },
+    authorizationVersion: 'edit',
+  });
+  bindWorkspaceEditAuthority(doc, authority);
+  try {
+    act(() => useEditingStore.getState().enterEditing(nodeId, properties));
+    await findProseMirror();
+    await awaitWorkspaceActionsIdle(doc);
+    await run({
+      doc,
+      nodeId,
+      view: getActiveTextEditingContext()!.view,
+      async pause() {
+        act(() =>
+          authority.update({
+            capabilities: { canView: true, canEdit: false },
+            authorizationVersion: 'view',
+          }),
+        );
+        await waitFor(() =>
+          expect(document.querySelector('.ProseMirror')).toBeNull(),
+        );
+      },
+      async resume(beforeMount) {
+        act(() => {
+          authority.update({
+            capabilities: { canView: true, canEdit: true },
+            authorizationVersion: 'edit-again',
+          });
+          beforeMount?.();
+        });
+        await findProseMirror();
+        return getActiveTextEditingContext()!.view;
+      },
+    });
+  } finally {
+    useEditingStore.getState().exitEditingSilently();
+    rendered.unmount();
+    creationPropertyMemory.resetAll();
+    setCurrentDoc(null);
+    await doc.destroy();
+  }
+}
+
+it.each([null, []])(
+  'logical text intent preserves explicit stored marks %j',
+  async (marks) => {
+    await withPausedTextEditor('', async ({ view, pause, resume }) => {
+      act(() => view.dispatch(view.state.tr.setStoredMarks(marks)));
+      await pause();
+      const next = await resume();
+      expect(next.state.storedMarks).toEqual(marks);
+    });
+  },
+);
+
+it('logical text intent maps a backward mixed selection through received Yjs text during pause', async () => {
+  await withPausedTextEditor(
+    'abcdef',
+    async ({ doc, nodeId, view, pause, resume }) => {
+      act(() => {
+        const tr = view.state.tr
+          .addMark(1, 3, textSchema.marks.fontSize!.create({ value: 14 }))
+          .addMark(3, 7, textSchema.marks.fontSize!.create({ value: 30 }));
+        view.dispatch(
+          tr
+            .setSelection(TextSelection.create(tr.doc, 5, 3))
+            .setStoredMarks(null),
+        );
+      });
+      const fragment = doc.getPages()[0]!.sceneGraph.getNode(nodeId)!.components
+        .text!.doc;
+      const anchor = Y.createRelativePositionFromTypeIndex(fragment, 0);
+      const peer = new Y.Doc();
+      try {
+        Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc));
+        const peerFragment = Y.createAbsolutePositionFromRelativePosition(
+          anchor,
+          peer,
+        )?.type;
+        if (!(peerFragment instanceof Y.XmlFragment))
+          throw new Error('Missing peer text fragment');
+        const paragraph = peerFragment.get(0);
+        if (!(paragraph instanceof Y.XmlElement))
+          throw new Error('Missing peer paragraph');
+        const text = paragraph.get(0);
+        if (!(text instanceof Y.XmlText)) throw new Error('Missing peer text');
+        await pause();
+        text.insert(0, 'Q');
+        act(() => Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer)));
+        const next = await resume();
+        expect(next.state.doc.textContent).toBe('Qabcdef');
+        expect(next.state.selection).toBeInstanceOf(TextSelection);
+        expect([
+          next.state.selection.anchor,
+          next.state.selection.head,
+        ]).toEqual([6, 4]);
+        expect(next.state.storedMarks).toBeNull();
+        expect(
+          next.state.doc
+            .nodeAt(2)
+            ?.marks.find((mark) => mark.type.name === 'fontSize')?.attrs.value,
+        ).toBe(14);
+        expect(
+          next.state.doc
+            .nodeAt(4)
+            ?.marks.find((mark) => mark.type.name === 'fontSize')?.attrs.value,
+        ).toBe(30);
+      } finally {
+        peer.destroy();
+      }
+    },
+  );
+});
+
+it.each([false, true])(
+  'typing Undo/Redo preserves content and caret with remount=%s',
+  async (remount) => {
+    await withPausedTextEditor(
+      'abcdef',
+      async ({ doc, view, pause, resume }) => {
+        act(() => {
+          view.dispatch(
+            view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)),
+          );
+          view.dispatch(view.state.tr.insertText('X'));
+        });
+        expect(view.state.doc.textContent).toBe('abXcdef');
+        let next = view;
+        if (remount) {
+          await pause();
+          next = await resume();
+        }
+        expect(next.state.selection.from).toBe(4);
+        await act(() => doc.undo.undoAsync());
+        expect(next.state.doc.textContent).toBe('abcdef');
+        expect(next.state.selection.from).toBe(3);
+        await act(() => doc.undo.redoAsync());
+        expect(next.state.doc.textContent).toBe('abXcdef');
+        expect(next.state.selection.from).toBe(4);
+      },
+    );
+  },
+);
+
+it('logical text intent is discarded by a genuine new entry on the same node', async () => {
+  await withPausedTextEditor('', async ({ nodeId, view, pause, resume }) => {
+    act(() =>
+      view.dispatch(
+        view.state.tr.setStoredMarks([
+          textSchema.marks.fontSize!.create({ value: 14 }),
+        ]),
+      ),
+    );
+    await pause();
+    const next = await resume(() =>
+      useEditingStore.getState().enterEditing(nodeId, {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontSize: 44,
+      }),
+    );
+    expect(
+      next.state.storedMarks?.find((mark) => mark.type.name === 'fontSize')
+        ?.attrs.value,
+    ).toBe(44);
+  });
+});
+
+it.each([false, true])(
+  'received text styles stay passive with physical remount=%s',
+  async (remount) => {
+    await withPausedTextEditor(
+      'abcdef',
+      async ({ doc, nodeId, view, pause, resume }) => {
+        act(() => {
+          const tr = view.state.tr.addMark(
+            1,
+            7,
+            textSchema.marks.fontSize!.create({ value: 30 }),
+          );
+          view.dispatch(
+            tr
+              .setSelection(TextSelection.create(tr.doc, 3))
+              .setStoredMarks(null),
+          );
+        });
+        expect(creationPropertyMemory.get('text').fontSize).toBe(30);
+        const fragment = doc.getPages()[0]!.sceneGraph.getNode(nodeId)!
+          .components.text!.doc;
+        const peer = new Y.Doc();
+        try {
+          Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc));
+          const target = Y.createAbsolutePositionFromRelativePosition(
+            Y.createRelativePositionFromTypeIndex(fragment, 0),
+            peer,
+          )?.type;
+          if (!(target instanceof Y.XmlFragment))
+            throw new Error('Missing peer fragment');
+          const paragraph = target.get(0);
+          if (!(paragraph instanceof Y.XmlElement))
+            throw new Error('Missing peer paragraph');
+          const text = paragraph.get(0);
+          if (!(text instanceof Y.XmlText))
+            throw new Error('Missing peer text');
+          if (remount) await pause();
+          text.format(0, text.length, { fontSize: { value: 48 } });
+          act(() => Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer)));
+          const next = remount ? await resume() : view;
+          expect(
+            next.state.selection.$from
+              .marks()
+              .find((mark) => mark.type.name === 'fontSize')?.attrs.value,
+          ).toBe(48);
+          expect(creationPropertyMemory.get('text').fontSize).toBe(30);
+        } finally {
+          peer.destroy();
+        }
+      },
+    );
+  },
+);
