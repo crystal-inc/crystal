@@ -16,7 +16,7 @@ import { componentLayerId, LocalScene } from '@repo/engine/scene';
 import { createInstanceNode } from '@repo/engine/nodes';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 
-const digests = vi.hoisted(() => ({ calls: 0 }));
+const digests = vi.hoisted(() => ({ calls: 0, overrideHashes: 0 }));
 vi.mock('@repo/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@repo/shared')>();
   return {
@@ -24,6 +24,19 @@ vi.mock('@repo/shared', async (importOriginal) => {
     sha256: (value: string | Uint8Array) => {
       digests.calls += 1;
       return actual.sha256(value);
+    },
+  };
+});
+
+vi.mock('@repo/engine/scene', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/engine/scene')>();
+  return {
+    ...actual,
+    normalizedInstanceOverridesHash: (
+      ...args: Parameters<typeof actual.normalizedInstanceOverridesHash>
+    ) => {
+      digests.overrideHashes += 1;
+      return actual.normalizedInstanceOverridesHash(...args);
     },
   };
 });
@@ -119,11 +132,13 @@ function measureBulk(cards: number) {
   const reads = vi.spyOn(Y.Map.prototype, 'get');
   const childReads = vi.spyOn(LocalScene.prototype, 'getEffectiveChildEntries');
   digests.calls = 0;
+  digests.overrideHashes = 0;
   const second = writer.serializeBulk();
   const work = {
     yMapReads: reads.mock.calls.length,
     childReads: childReads.mock.calls.length,
     digests: digests.calls,
+    overrideHashes: digests.overrideHashes,
     nodes: graph.getAllNodes().size,
   };
   reads.mockRestore();
@@ -153,5 +168,10 @@ describe('bulk serialization work', () => {
     const { work } = measureBulk(12);
     // Twelve identical instances in identical cards: one canonical value.
     expect(work.digests).toBe(1);
+  });
+
+  it("hashes each instance's overrides once per bulk, not once per read", () => {
+    const { work } = measureBulk(12);
+    expect(work.overrideHashes).toBe(12);
   });
 });
