@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 import { _setGlobal } from '@wdio/globals';
 
-import { createTextEditor } from '../../../harness/editor/text.ts';
+import {
+  createTextEditor,
+  showAdvancedTextOptions,
+} from '../../../harness/editor/text.ts';
 import type { BoundsDragOptions } from '../../../harness/core/input/input.ts';
 import type { Keyboard } from '../../../harness/core/input/keyboard.ts';
 import {
@@ -544,3 +548,217 @@ test('Mac2 strips exactly one structural trailing newline from active editor val
   value = 'PASTED\n\n';
   assert.equal(await text.content(), 'PASTED\n');
 });
+
+test('web decoration visibility observes the current frame instead of a replaced element', async () => {
+  let executions = 0;
+  _setGlobal(
+    'browser',
+    {
+      // A frame replaced the located handle before WDIO's later visibility call.
+      $(selector: string) {
+        assert.equal(selector, '.crystal-text-selection');
+        return {
+          async isDisplayed() {
+            return false;
+          },
+        };
+      },
+      async execute(callback: Function, selector: string) {
+        executions += 1;
+        return runInNewContext(`(${callback.toString()})(selector)`, {
+          selector,
+          document: {
+            querySelectorAll(current: string) {
+              assert.equal(current, '.crystal-text-selection');
+              return [
+                {
+                  checkVisibility(options: unknown) {
+                    assert.equal(
+                      JSON.stringify(options),
+                      JSON.stringify({
+                        contentVisibilityAuto: true,
+                        opacityProperty: true,
+                        visibilityProperty: true,
+                      }),
+                    );
+                    return true;
+                  },
+                },
+              ];
+            },
+          },
+        });
+      },
+    },
+    false,
+  );
+  const { keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    textInput(keyboard),
+  );
+  assert.equal(await text.selectionVisible(), true);
+  assert.equal(executions, 1);
+});
+
+for (const selector of ['.crystal-caret', '.crystal-text-selection'] as const) {
+  test(`${selector} preserves hidden, transparent and absent visibility results`, async () => {
+    let current: readonly boolean[] = [];
+    _setGlobal(
+      'browser',
+      {
+        $(query: string) {
+          assert.equal(query, selector);
+          return {
+            async isDisplayed() {
+              return false;
+            },
+          };
+        },
+        async execute(callback: Function, query: string) {
+          return runInNewContext(`(${callback.toString()})(selector)`, {
+            selector: query,
+            document: {
+              querySelectorAll(actual: string) {
+                assert.equal(actual, selector);
+                return current.map((visible) => ({
+                  checkVisibility(options: {
+                    opacityProperty: boolean;
+                    visibilityProperty: boolean;
+                  }) {
+                    assert.equal(options.opacityProperty, true);
+                    assert.equal(options.visibilityProperty, true);
+                    return visible;
+                  },
+                }));
+              },
+            },
+          });
+        },
+      },
+      false,
+    );
+    const { keyboard } = recordingKeyboard();
+    const text = createTextEditor(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      textInput(keyboard),
+    );
+    const read =
+      selector === '.crystal-caret' ? text.caretVisible : text.selectionVisible;
+    assert.equal(await read(), false); // No decoration mounted.
+    current = [false];
+    assert.equal(await read(), false); // Browser rejects opacity/visibility/display.
+    current = [false, true];
+    assert.equal(await read(), true); // A visible selection band can follow a hidden band.
+  });
+}
+
+function advancedTextFixture({
+  initiallyOpen = false,
+  absentPolls = 0,
+  duplicate = false,
+  permanentAbsent = false,
+  pressed = true,
+} = {}) {
+  let open = initiallyOpen;
+  let poll = -1;
+  const clicks: string[] = [];
+  const reads: string[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        const show = selector === webNameSelector('Show advanced text options');
+        const hide = selector === webNameSelector('Hide advanced text options');
+        assert.ok(
+          show || hide,
+          'must query actual accessible disclosure names',
+        );
+        if (permanentAbsent || poll < absentPolls) return [];
+        if ((show && !open) || (hide && open))
+          return duplicate
+            ? [{ elementId: 'one' }, { elementId: 'two' }]
+            : [{ elementId: 'one' }];
+        return [];
+      },
+      async waitUntil(
+        condition: () => Promise<boolean>,
+        options: { timeoutMsg: string },
+      ) {
+        for (poll = 0; poll < 3; poll++) if (await condition()) return true;
+        throw new Error(options.timeoutMsg);
+      },
+    },
+    false,
+  );
+  return {
+    clicks,
+    reads,
+    harness: {
+      target: WEB_TARGET,
+      automationProfile: WEB_CHROMIUM_PROFILE,
+      editor: {
+        async property(name: string) {
+          if (name === 'Show advanced text options' && open)
+            throw new Error('Show disclosure is absent while open');
+          if (name === 'Hide advanced text options' && !open)
+            throw new Error('Hide disclosure is absent while closed');
+          return {
+            async click() {
+              clicks.push(name);
+              assert.equal(name, 'Show advanced text options');
+              open = true;
+            },
+            async waitForValue(expected: string) {
+              reads.push(expected);
+              assert.equal(expected, 'true');
+              if (!open || !pressed)
+                throw new Error('Hide disclosure must be pressed');
+            },
+          };
+        },
+      },
+    },
+  };
+}
+
+for (const initiallyOpen of [false, true]) {
+  test(`advanced text options ${initiallyOpen ? 'already open' : 'closed'} preserves open state and verifies pressed value`, async () => {
+    const f = advancedTextFixture({ initiallyOpen });
+    await showAdvancedTextOptions(f.harness);
+    assert.deepEqual(
+      f.clicks,
+      initiallyOpen ? [] : ['Show advanced text options'],
+    );
+    assert.deepEqual(f.reads, ['true']);
+  });
+}
+
+test('advanced text options waits for a materialized disclosure before the single real click', async () => {
+  const f = advancedTextFixture({ absentPolls: 1 });
+  await showAdvancedTextOptions(f.harness);
+  assert.deepEqual(f.clicks, ['Show advanced text options']);
+  assert.deepEqual(f.reads, ['true']);
+});
+
+for (const kind of ['duplicate', 'absent', 'unpressed'] as const) {
+  test(`advanced text options rejects ${kind} UI instead of skipping the action`, async () => {
+    const f = advancedTextFixture({
+      duplicate: kind === 'duplicate',
+      permanentAbsent: kind === 'absent',
+      initiallyOpen: kind === 'unpressed',
+      pressed: kind !== 'unpressed',
+    });
+    await assert.rejects(
+      showAdvancedTextOptions(f.harness),
+      kind === 'duplicate'
+        ? /Expected one advanced/
+        : kind === 'absent'
+          ? /Timed out waiting for advanced/
+          : /must be pressed/,
+    );
+    assert.deepEqual(f.clicks, []);
+  });
+}

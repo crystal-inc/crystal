@@ -2,6 +2,10 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as platform from '@/platform';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { useAgentLookImage } from '@/features/agent/queries/useAgentLookImage';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
@@ -114,4 +118,83 @@ it('retires cached images on explicit reader reset and across service/account li
   next.unmount();
   second.service.dispose();
   client.clear();
+});
+
+it('refreshes the visible model catalogue after installation even during an older discovery', async () => {
+  const fake = createFakeAgentSessionService({ models: [] });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  let installed: (() => void) | undefined;
+  const unlisten = vi.fn();
+  const host = platform.getClientHost();
+  const hostPort = vi.spyOn(platform, 'getClientHost').mockReturnValue({
+    ...host,
+    localAi: {
+      onProviderToolsReady: async (listener) => {
+        installed = listener;
+        return unlisten;
+      },
+      bindPrincipal: async () => undefined,
+      deviceId: async () => 'device',
+      publicKey: async () => 'key',
+      signDeviceChallenge: async () => 'signature',
+      discover: async () => ({ models: [], diagnostics: [] }),
+      execute: async function* () {},
+      acknowledge: async () => undefined,
+      status: async () => null,
+      dispose: async () => undefined,
+    },
+  });
+  const { session } = signedInProductAuth();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <AuthServicesProvider session={session}>
+        <AgentSessionProvider service={fake.service}>
+          <AgentDiscoveryStartup />
+          {children}
+        </AgentSessionProvider>
+      </AuthServicesProvider>
+    </QueryClientProvider>
+  );
+  const view = renderHook(useAgentModels, { wrapper });
+  try {
+    await waitFor(() => expect(view.result.current.data?.models).toEqual([]));
+    let finishOld!: (
+      catalogue: Awaited<ReturnType<typeof fake.service.listModels>>,
+    ) => void;
+    vi.mocked(fake.service.listModels).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOld = resolve;
+        }),
+    );
+    const old = client.refetchQueries({ queryKey: ['agent', 'models'] });
+    await waitFor(() => expect(finishOld).toBeDefined());
+    const available = {
+      executionLocation: 'device' as const,
+      availability: 'available' as const,
+      vision: false,
+      id: 'device:codex-cli:fixture',
+      displayName: 'Installed model',
+    };
+    vi.mocked(fake.service.listModels).mockResolvedValue({
+      models: [available],
+      diagnostics: [],
+    });
+    await act(async () => {
+      installed?.();
+      finishOld({ models: [], diagnostics: [] });
+      await old;
+    });
+    await waitFor(() =>
+      expect(view.result.current.data?.models).toEqual([available]),
+    );
+  } finally {
+    view.unmount();
+    hostPort.mockRestore();
+    client.clear();
+    fake.service.dispose();
+  }
+  expect(unlisten).toHaveBeenCalledOnce();
 });

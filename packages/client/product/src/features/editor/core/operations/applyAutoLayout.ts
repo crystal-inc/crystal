@@ -7,17 +7,16 @@ import type {
 import type { NodeId } from '@repo/engine/nodes';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
-import {
-  filterToTopLevel,
-  type SceneGraph,
-  type SceneGraphLike,
-} from '@repo/engine/scene';
+import { type SceneGraph, type SceneGraphLike } from '@repo/engine/scene';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
   autoLayoutPaintOrder,
   hasAutoLayout,
-  inferResponsiveAutoLayout,
+  inferCurrentLayoutFromBounds,
+  isCurrentFlexFlowChild,
+  resolveTransformedFlowReservation,
+  containerHugFixesFillChildren,
   type FlexLayout,
 } from '@repo/engine/layout';
 import { convertNodeType } from '@repo/engine/operations';
@@ -28,6 +27,8 @@ import {
   type SceneGeometryProjection,
 } from '@repo/renderer';
 import { _wrapInContainer } from './wrapInContainer';
+import { eligibleAutoLayoutNodeIds } from './autoLayoutSelectionAction';
+import { groupSelectionByParent } from '@repo/engine/selection';
 
 /**
  * Internal logic for applyAutoLayout — pure work, no atomic boundary.
@@ -38,79 +39,72 @@ export async function _applyAutoLayout(
   graph: SceneGraph = requireGraph(),
   projection?: SceneGeometryProjection,
 ): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  const topLevel = filterToTopLevel(graph, input.nodeIds);
-  if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
-  if (
-    topLevel.some((id) => {
-      const node = graph.getNode(id);
-      return node !== undefined && hasComponent(node, 'instance');
-    })
-  ) {
-    return {
-      ok: false,
-      error: {
-        code: 'restricted-by-instance',
-        message: 'Instance layout structure is owned by its component source',
-      },
-    };
+  const eligible = eligibleAutoLayoutNodeIds(
+    graph,
+    input.nodeIds,
+    input.wrapExistingAutoLayout,
+  );
+  const frameIds: NodeId[] = [];
+  for (const scope of groupSelectionByParent(eligible, graph)) {
+    const frameId = await applyScope(graph, [...scope.ids], input, projection);
+    frameIds.push(frameId);
   }
+  return { ok: true, data: { frameIds } };
+}
 
-  // Single-node branching: idempotent ADD on framed-layout, in-place ADD on
-  // bare frame, convert group, wrap primitive. Instances were rejected above.
+async function applyScope(
+  graph: SceneGraph,
+  topLevel: NodeId[],
+  input: ApplyAutoLayoutInput,
+  projection?: SceneGeometryProjection,
+): Promise<NodeId> {
+  // Instance roots retain source-owned layout and receive an outer wrapper.
   if (topLevel.length === 1) {
     const onlyId = topLevel[0]!;
     let node = graph.getNode(onlyId);
-    if (!node) return { ok: true, data: { frameIds: [] } };
-    const conversionTarget = getAutoLayoutConfig(node).hostConversionTarget;
+    if (!node) throw new Error('Auto-layout target disappeared');
+    const conversionTarget = hasComponent(node, 'instance')
+      ? null
+      : getAutoLayoutConfig(node).hostConversionTarget;
     if (conversionTarget !== null) {
       if (!convertNodeType(graph, onlyId, conversionTarget)) {
-        return {
-          ok: false,
-          error: {
-            code: 'convert-failed',
-            message: `could not convert ${node.type} to an auto-layout host`,
-          },
-        };
+        throw new Error(
+          `could not convert ${node.type} to an auto-layout host`,
+        );
       }
       node = graph.getNode(onlyId);
-      if (!node) {
-        return {
-          ok: false,
-          error: { code: 'not-found', message: 'converted group not found' },
-        };
-      }
+      if (!node) throw new Error('converted group not found');
     }
-    if (getAutoLayoutConfig(node).hosts) {
+    if (!hasComponent(node, 'instance') && getAutoLayoutConfig(node).hosts) {
       if (hasAutoLayout(node)) {
         if (!input.wrapExistingAutoLayout) {
-          return { ok: true, data: { frameIds: [onlyId] } };
+          return onlyId;
         }
         // Shift+A adds another layout level around an existing host.
         // Continue to the shared wrap branch below.
       } else {
         if (hasComponent(node, 'componentSet'))
           preserveOverlappingVariants(graph, onlyId);
-        writeResponsiveTree(graph, onlyId, input.config);
+        writeCreationLayout(graph, onlyId, input.config);
         materializeSceneGeometry(graph, [onlyId], projection);
-        return { ok: true, data: { frameIds: [onlyId] } };
+        return onlyId;
       }
     }
     // single non-host (primitive, or container like section) → fall through to wrap branch
   }
 
-  // Multi (or single primitive): wrap all top-level nodes in one frame.
-  const wrappable = topLevel.filter((id) => {
-    const node = graph.getNode(id);
-    return node != null && !hasComponent(node, 'instance');
-  });
-  if (wrappable.length === 0) return { ok: true, data: { frameIds: [] } };
-
-  const ids = inPaintOrder(graph, wrappable);
+  const ids = inPaintOrder(graph, topLevel);
   const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' }, graph);
-  if (!wrap.ok) return { ok: false, error: wrap.error! };
-  writeResponsiveTree(graph, wrap.data!.containerId, input.config);
+  if (!wrap.ok)
+    throw new Error(
+      wrap.error?.message ?? 'could not wrap auto-layout targets',
+    );
+  graph.updateComponent(wrap.data!.containerId, 'children', {
+    clipContent: false,
+  });
+  writeCreationLayout(graph, wrap.data!.containerId, input.config, true);
   materializeSceneGeometry(graph, [wrap.data!.containerId], projection);
-  return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
+  return wrap.data!.containerId;
 }
 
 function boxesOverlap(
@@ -154,25 +148,10 @@ function preserveOverlappingVariants(
 }
 
 /**
- * Canonical applyAutoLayout — pure ADD semantic. Ensures the given nodes
- * participate in an auto-layout frame. NEVER removes layout.
- *
- * - empty nodeIds                 → no-op
- * - any instance in the set       → rejects the whole operation pre-write
- * - single frame WITH layout      → no-op, unless `wrapExistingAutoLayout`
- *                                   requests a new outer layout frame
- * - single frame WITHOUT layout   → adds layout in place
- * - single primitive              → wraps in new auto-layout frame
- * - multi-selection               → wraps ALL top-level nodes in ONE
- *                                   new auto-layout frame; layout direction +
- *                                   gap inferred from spatial arrangement
- *
- * Returns the frameIds that ended up with auto-layout (existing frames left
- * alone in idempotent case, or new wrappers).
- *
- * Use this when intent is "make these nodes auto-layouted". For toggle
- * semantic (add ↔ remove based on current state), use `toggleAutoLayout`.
- * For multi REMOVE, use `removeAutoLayout`.
+ * Add layout to each immediate-parent scope in one reversible action.
+ * A bare singleton host changes in place; primitives and sibling sets receive
+ * an outer wrapper. Existing AL is idempotent unless explicitly wrapped.
+ * Expected protected targets are skipped before writes; failures roll back all scopes.
  */
 export async function applyAutoLayout(
   input: ApplyAutoLayoutInput,
@@ -225,56 +204,71 @@ function writeLayout(
   });
 }
 
-/** Infer inner content before its parent, keeping the entire resize chain editable. */
-function writeResponsiveTree(
-  graph: SceneGraphLike,
-  rootId: string,
-  overrides?: Partial<FlexLayout>,
-): void {
-  const pending = [rootId];
-  const hosts: string[] = [];
-  while (pending.length) {
-    const id = pending.pop()!;
-    const node = graph.getNode(id);
-    if (
-      !node ||
-      hasComponent(node, 'instance') ||
-      (id !== rootId &&
-        (hasComponent(node, 'componentVariant') ||
-          hasComponent(node, 'componentSet')))
-    )
-      continue;
-    if (getAutoLayoutConfig(node).hosts && !hasAutoLayout(node)) hosts.push(id);
-    for (const childId of graph.getChildIds(id)) pending.push(childId);
-  }
-  for (const id of hosts.reverse())
-    writeResponsiveLayout(graph, id, id === rootId ? overrides : undefined);
-}
-
-/** Infer only in the host's local axes, then install the validated proposal. */
-function writeResponsiveLayout(
+/** Creation changes only this host; descendants retain their authored semantics. */
+function writeCreationLayout(
   graph: SceneGraphLike,
   frameId: string,
   overrides?: Partial<FlexLayout>,
+  wrapper = false,
 ): void {
   const frame = graph.getNode(frameId)!;
-  const children = graph.getChildIds(frameId).flatMap((id) => {
-    const node = graph.getNode(id);
-    return node ? [node] : [];
+  const flow = graph.getChildIds(frameId).flatMap((id) => {
+    const child = graph.getNode(id);
+    return child && isCurrentFlexFlowChild(child) ? [child] : [];
   });
-  const proposal = inferResponsiveAutoLayout(
-    frame,
-    children,
+  const bounds = flow.map((child) =>
+    resolveTransformedFlowReservation(child.components.transform),
+  );
+  const inferred = inferCurrentLayoutFromBounds(
+    bounds,
+    wrapper
+      ? undefined
+      : {
+          x: 0,
+          y: 0,
+          width: frame.components.transform.width,
+          height: frame.components.transform.height,
+        },
     overrides?.direction,
   );
-  if (!proposal)
-    throw new Error('This layout cannot preserve the current geometry');
-  graph.reorderChildren(frameId, proposal.childOrder);
-  for (const [id, item] of proposal.items)
-    graph.updateComponent(id, 'layoutChild', item);
-  for (const [id, autoResize] of proposal.textResize)
-    graph.updateComponent(id, 'text', { autoResize });
-  writeLayout(graph, frameId, overrides, proposal.layout);
+  if (wrapper) {
+    inferred.padding = { top: 0, right: 0, bottom: 0, left: 0 };
+    if (flow.length > 1) {
+      const horizontal = inferred.direction === 'horizontal';
+      const axis = horizontal ? 'horizontal' : 'vertical';
+      const extent = horizontal ? 'width' : 'height';
+      inferred.sizing = { ...inferred.sizing, [axis]: 'fixed' };
+      inferred.distribution = { mode: 'between', gap: 0 };
+      // Distributed spacing cannot be negative. Preserve the selection extent
+      // unless the children need more room even with zero gap.
+      const minimum = bounds.reduce((sum, box) => sum + box[extent], 0);
+      if (minimum > frame.components.transform[extent])
+        graph.updateComponent(
+          frameId,
+          'transform',
+          { [extent]: minimum },
+          { preserveFractionalTransform: true },
+        );
+    }
+  }
+  writeLayout(graph, frameId, overrides, inferred);
+  const layout = graph.getNode(frameId)!.components.children!.flexLayout!;
+  // Reuse the last-authored Hug policy; never infer Fill or rewrite text modes.
+  for (const axis of ['horizontal', 'vertical'] as const) {
+    if (
+      layout.sizing[axis] !== 'hug' ||
+      !containerHugFixesFillChildren(layout, flow, axis)
+    )
+      continue;
+    for (const child of flow) {
+      const item = graph.getNode(child.id)!.components.layoutChild;
+      if (item?.sizing[axis] === 'fill')
+        graph.updateComponent(child.id, 'layoutChild', {
+          ...item,
+          sizing: { ...item.sizing, [axis]: 'fixed' },
+        });
+    }
+  }
 }
 
 /** A wrapper must retain the original stacking, independent of selection order. */

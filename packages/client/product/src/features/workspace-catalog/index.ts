@@ -42,6 +42,7 @@ export {
   type HostedCatalogRuntime,
   createHostedCatalogApi,
   openHostedWorkspaceCatalog,
+  subscribeHostedCatalogEvents,
 } from './hostedCatalogApi';
 export {
   type HostedCatalogScope,

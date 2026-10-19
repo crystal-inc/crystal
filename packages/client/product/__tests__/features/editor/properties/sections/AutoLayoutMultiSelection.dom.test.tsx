@@ -398,6 +398,83 @@ describe('Auto Layout Properties multi-selection', () => {
     expect(doc.undo.undoStackLength).toBe(beforeMax + 1);
   });
 
+  it.each([true, false])(
+    'keeps inherited instance layout disabled while bare instances can receive an outer wrapper (has layout: %s)',
+    async (hasLayout) => {
+      const { doc, user } = await renderWithDoc(
+        <PropertyPanelSelectionHarness
+          ids={['instance']}
+          component={SizingAndLayoutControls}
+        />,
+        {
+          userEventOptions: { delay: null },
+          setup: (workspace) => {
+            const graph = attachLiveTestScene(workspace).sceneGraph;
+            graph.addNode({
+              ...createTestNode('frame', {
+                componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+              }),
+              id: 'set',
+            });
+            graph.addNode(
+              {
+                ...createTestNode('frame', {
+                  componentVariant: { coordinates: {} },
+                  children: {
+                    clipContent: false,
+                    ...(hasLayout ? { flexLayout: horizontal } : {}),
+                  },
+                }),
+                id: 'variant',
+              },
+              'set',
+            );
+            graph.addNode({
+              ...createTestNode('frame', {
+                instance: { componentSetId: 'set', variantId: 'variant' },
+                instanceOverrides: { properties: [] },
+              }),
+              id: 'instance',
+            });
+          },
+        },
+      );
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const original = JSON.stringify(graph.getNode('variant'));
+      const button = await screen.findByRole('button', {
+        name: 'Vertical layout',
+      });
+      expect(button.closest('fieldset[disabled]') !== null).toBe(hasLayout);
+      if (hasLayout) {
+        expect(button.closest('fieldset')?.getAttribute('title')).toBe(
+          'Controlled by the main component',
+        );
+        for (const label of ['Gap', 'Padding left and right'])
+          expect(
+            screen.getByLabelText(label).closest('fieldset[disabled]'),
+          ).toBeNull();
+        await user.click(button);
+        expect(
+          graph.getNode('instance')!.components.instanceOverrides!.properties,
+        ).toEqual([]);
+      } else {
+        await user.click(button);
+        await waitFor(() =>
+          expect(graph.getNode('instance')!.parentId).not.toBeNull(),
+        );
+        const wrapper = graph.getNode(graph.getNode('instance')!.parentId!)!;
+        expect(wrapper.components.children!.flexLayout!.direction).toBe(
+          'vertical',
+        );
+        expect(wrapper.components.children!.flexLayout!.sizing).toEqual({
+          horizontal: 'hug',
+          vertical: 'hug',
+        });
+      }
+      expect(JSON.stringify(graph.getNode('variant'))).toBe(original);
+    },
+  );
+
   it('hides add/remove when the selection has no common Auto Layout contract', async () => {
     await renderWithDoc(
       <PropertyPanelSelectionHarness

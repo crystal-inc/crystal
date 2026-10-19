@@ -14,6 +14,7 @@ export {
   propertyTargetKey,
   materializePropertyValueOnNode,
   resolveEditDecision,
+  resolveTargetEditDecision,
   resolvePropertyAvailability,
   preparePropertyAvailability,
 } from './propertySchema/accessors';

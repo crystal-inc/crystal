@@ -1,3 +1,4 @@
+import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import { createContext, use, type ReactNode } from 'react';
 import { useOpenBrowserBeside } from '@/features/editor/ui/editor/components/useOpenBrowserBeside';
 import { getClientHost } from '@/platform/clientHostRegistry';
@@ -111,25 +112,32 @@ export function CanvasContextMenuProvider({
     ? ids.map((id) => graph.getNode(id)).filter((n) => n != null)
     : [];
   const hasSelection = nodes.length > 0;
+  const canEditSelection = isSceneSelectionEditable(selection);
 
   // `wrapInContainer` supports cross-parent selections — it wraps at the
   // selection's deepest common ancestor (the root when subtrees are disjoint)
   // and reparents every node in, world-position-preserved. So the only gate is
   // that no node is `rootOnly` (a slice can't become a wrapper's child).
   const canWrap =
-    hasSelection && nodes.every((n) => !getParentingConfig(n).rootOnly);
+    canEditSelection &&
+    hasSelection &&
+    nodes.every((n) => !getParentingConfig(n).rootOnly);
   // "Wrap in group" shares wrap-in-frame's eligibility exactly — both wrap the
   // same selection into a new container; only the container type differs.
   const canGroup = canWrap;
   const canUngroup =
-    hasSelection && nodes.every((n) => getParentingConfig(n).unwrappable);
+    canEditSelection &&
+    hasSelection &&
+    nodes.every((n) => getParentingConfig(n).unwrappable);
   const canConvertToSection =
+    canEditSelection &&
     hasSelection &&
     graph != null &&
     nodes.every(
       (n) => n.type === 'frame' && canConvertNodeType(graph, n.id, 'section'),
     );
   const canConvertToFrame =
+    canEditSelection &&
     hasSelection &&
     graph != null &&
     nodes.every(
@@ -137,7 +145,7 @@ export function CanvasContextMenuProvider({
     );
   const eligibleIds = eligibleSceneSelectionNodeIds(selection);
   const autoLayoutAction =
-    graph && eligibleIds
+    canEditSelection && graph && eligibleIds
       ? autoLayoutSelectionAction(graph, [...eligibleIds])
       : null;
 

@@ -25,7 +25,7 @@ import type { PreparedTranslationTransport } from '../../core/PreparedRootTransl
  *     directly to `set_modifier_box`, with no offset or hybrid decoding.
  *   - `set_modifier(id, tx, ty)` is a LOCAL translation DELTA off the node's local
  *     position: `tx = override_world − bodyParentOffset − base` (base = the local
- *     box, same transform the serializer mirrored). Zero when the override has no x/y.
+ *     box after the serializer's layout projection). Zero when the override has no x/y.
  *   - `set_modifier_box(id, x, y, w, h, rotation, skew, flipHorizontal)` replaces
  *     the LOCAL box WHOLE — the exact output of the shared hybrid decoder.
  *
@@ -78,7 +78,7 @@ import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import type { NodeIdResolver } from '../readback/ReadbackChannel';
 
 /**
- * The committed LOCAL box of a node, used to (a) compute a drag translation delta
+ * The LOCAL box mirrored in render-core, used to (a) compute a drag translation delta
  * and (b) fill box fields a partial gesture override omits. Returns `undefined`
  * when the node isn't known (the bridge then skips that id).
  */
@@ -94,7 +94,7 @@ export interface BaseLocalBox {
   flipHorizontal: boolean;
 }
 
-/** Resolves a string node id to its committed local box. */
+/** Resolves a string node id to its mirrored local box, including wire layout. */
 export type BaseLocalBoxResolver = (nodeId: string) => BaseLocalBox | undefined;
 
 /** Resolves the committed composed world transform needed by the hybrid inverse. */
@@ -523,7 +523,7 @@ function resolveOne(
       const base = baseLocalBox(nodeId);
       if (!base) return null;
       // A transform override's x/y are WORLD; the modifier wants a LOCAL delta off
-      // the committed position. Convert: committed-local target = world −
+      // the mirrored position. Convert: effective-parent-local target = world −
       // bodyParentOffset, delta = that − base. No transform x/y → no translation.
       const t = override.transform;
       const off = bodyParentOffset(nodeId);

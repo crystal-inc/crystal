@@ -1,3 +1,26 @@
+# Shared provider store and Codex 0.163.0 qualification
+
+Production and dev applications use the same per-user
+`com.crystal.design/provider-tools` directories under Application Support and
+Caches. Background updates use the existing installer; another app's verified
+newer selection is adopted on the next preparation/helper binding. Captured
+conversations retain their selected executable. Local AI and MCP session data
+remain under each application's own profile.
+
+Cross-process slot locks deduplicate downloads and activation. Metadata writes
+preserve newer selections, and shared leases protect selected versions between
+CLI invocations. Version probes use independent temporary homes outside the
+immutable package. No global CLI fallback or credential migration is introduced.
+
+The official ARM 0.163.0 package no longer includes bundled zsh. Required programs
+are `bin/codex`, `bin/codex-code-mode-host` and `codex-path/rg`, with validated
+package metadata. Optional resources remain inventoried, integrity checked and
+signature checked where executable code. The cached official archive passed the
+production installer with digest/signature/version checks, app-server initialize,
+real code-mode nested tool execution and packaged rg execution. This qualification
+used isolated temporary homes without authentication or inference; Intel 0.163.0
+and live authenticated sessions were not exercised.
+
 # Codex 0.161.0 complete-package qualification
 
 Qualified on 2026-10-07 from the official [rust-v0.161.0 release](https://github.com/openai/codex/releases/tag/rust-v0.161.0). The installer selects `codex-package-<target>-apple-darwin.tar.gz`, preserving the vendor's layout version 1. The former single-CLI archives omitted `codex-code-mode-host` and caused real canvas tool calls to fail before reaching Crystal.
@@ -13,7 +36,7 @@ The package gets a separate `<architecture>-package` slot. Startup no longer res
 
 Admission reserves at most four times the compressed size plus 1 MiB for inventory, capped at 2 GiB, with the existing 64 MiB free-space headroom. `installed_bytes` still describes the CLI itself for its exact qualification; it is not the package expansion budget. Download, extraction, resume, activation and shutdown use the existing owner and reservation gates.
 
-The opt-in `official_complete_packages_execute_a_nested_tool` test uses both complete archives through the production installation owner, including digest, signature, isolated version probe, receipt and atomic activation. It verifies helper binding, app-server initialize with experimental API, a real code-mode host session executing `await tools.echo({value: 42})` and receiving its delegate result, plus packaged `rg` and zsh execution. Homes and environment are isolated; no credentials, authentication, inference or canvas mutation are used. ARM runs natively. Intel runs through Rosetta, not physical Intel hardware; its first CLI translation took 41 seconds. Cross-architecture qualification allows a bounded 60-second version probe for Rosetta; native ARM and Intel probes retain the original 15-second deadline.
+The opt-in `official_complete_packages_execute_a_nested_tool` test uses both complete archives through the production installation owner, including digest, signature, isolated version probe, receipt and atomic activation. It verifies helper binding, app-server initialize with experimental API, a real code-mode host session executing `await tools.echo({value: 42})` and receiving its delegate result, plus packaged `rg` execution. Homes and environment are isolated; no credentials, authentication, inference or canvas mutation are used. ARM runs natively. Intel runs through Rosetta, not physical Intel hardware; its first CLI translation took 41 seconds. Cross-architecture qualification allows a bounded 60-second version probe for Rosetta; native ARM and Intel probes retain the original 15-second deadline.
 
 Run after downloading the official archives into a temporary directory:
 

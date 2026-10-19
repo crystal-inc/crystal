@@ -2,7 +2,10 @@ import { canvasStateFixture } from '../_canvasStateFixture';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { resolveEditDecision } from '@repo/engine/nodes';
 import { mapAffinePoint, transformAffine } from '@repo/engine/geometry';
-import { resolveAutoLayoutCanvasState } from '../../src/render-core/chrome/autoLayoutCanvasState';
+import {
+  resolveAutoLayoutCanvasState,
+  resolveSelectedAutoLayoutCanvasState,
+} from '../../src/render-core/chrome/autoLayoutCanvasState';
 import { targetSelection } from '../_sceneSelection';
 import { resolveSceneTarget } from '@repo/engine/scene';
 import {
@@ -2473,48 +2476,134 @@ describe('SelectionHandler Auto Layout spacing', () => {
       t.handler.destroy();
     },
   );
-  // Inward (dx, dy) per side: the knob follows the pointer on every side.
-  it.each([
-    ['horizontal', 'right', 690, 500, -1, 0],
-    ['horizontal', 'bottom', 550, 590, 0, -1],
-    ['horizontal', 'left', 410, 500, 1, 0],
-    ['horizontal', 'top', 550, 410, 0, 1],
-    ['vertical', 'right', 690, 500, -1, 0],
-    ['vertical', 'bottom', 550, 590, 0, -1],
-    ['vertical', 'left', 410, 500, 1, 0],
-    ['vertical', 'top', 550, 410, 0, 1],
-  ] as const)(
-    '%s layout increases %s padding when dragged inward and decreases it outward',
-    async (direction, side, x, y, dx, dy) => {
+  // User-verified contract (2026-10-19): the knob follows the cursor.
+  // Fixed trailing padding grows inward; Hug trailing padding grows outward.
+  // Literal drag examples are intentional: do not derive this oracle from
+  // the gesture's sign calculation. Leading-side behavior remains unchanged.
+  const paddingGrowthDrag = {
+    left: { fixed: { x: 14, y: 0 }, hug: { x: 14, y: 0 } },
+    right: { fixed: { x: -14, y: 0 }, hug: { x: 14, y: 0 } },
+    top: { fixed: { x: 0, y: 14 }, hug: { x: 0, y: 14 } },
+    bottom: { fixed: { x: 0, y: -14 }, hug: { x: 0, y: 14 } },
+  } as const;
+  const paddingAxes = (['horizontal', 'vertical'] as const).flatMap(
+    (direction) =>
+      (['fixed', 'hug'] as const).flatMap((horizontal) =>
+        (['fixed', 'hug'] as const).flatMap((vertical) =>
+          (['left', 'right', 'top', 'bottom'] as const).map((side) => ({
+            direction,
+            horizontal,
+            vertical,
+            side,
+          })),
+        ),
+      ),
+  );
+  it.each(paddingAxes)(
+    '$direction $horizontal/$vertical: $side padding follows its own sizing axis',
+    async ({ direction, horizontal, vertical, side }) => {
       const t = spacing(20, direction);
+      const layout = t.graph.getNode('f')!.components.children!.flexLayout!;
+      t.graph.updateComponent('f', 'children', {
+        flexLayout: { ...layout, sizing: { horizontal, vertical } },
+      });
+      materializeSceneGeometry(t.graph, ['f']);
+      reconcileSpatialIndex(t.graph, t.ctx.spatialIndex, new Set(['__all__']));
+      t.undo!.clear();
       const knob = () =>
-        resolveAutoLayoutCanvasState(t.ctx, {
-          x: 550,
-          y: 500,
-        })!.geometry.paddingHandles.find((handle) => handle.side === side)!
+        resolveSelectedAutoLayoutCanvasState(
+          t.ctx,
+        )!.geometry.paddingHandles.find((handle) => handle.side === side)!
           .position;
       const before = knob();
-      await send(t, 'pointerdown', x, y);
+      const extent = side === 'left' || side === 'right' ? 'width' : 'height';
+      const sizing = extent === 'width' ? horizontal : vertical;
+      const growthDrag = paddingGrowthDrag[side][sizing];
+      const dx = Math.sign(growthDrag.x);
+      const dy = Math.sign(growthDrag.y);
+      const originalSize =
+        t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent];
+      await send(t, 'pointerdown', before.x, before.y);
       expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
         `padding:${side}`,
       );
-      await send(t, 'pointermove', x + dx * 14, y + dy * 14);
+      await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
       expect(padding(t)[side]).toBe(34);
+      expect(
+        t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent],
+      ).toBe(originalSize + (sizing === 'hug' ? 14 : 0));
       const after = knob();
       expect(Math.sign(after.x - before.x)).toBe(dx);
       expect(Math.sign(after.y - before.y)).toBe(dy);
       expect(
         t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
       ).toBe(20);
-      await send(t, 'pointermove', x - dx * 8, y - dy * 8);
+      await send(t, 'pointermove', before.x - dx * 8, before.y - dy * 8);
       expect(padding(t)[side]).toBe(12);
-      await send(t, 'pointermove', x + dx * 14, y + dy * 14);
-      await send(t, 'pointerup', x + dx * 14, y + dy * 14);
+      await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
+      await send(t, 'pointerup', before.x + dx * 14, before.y + dy * 14);
       expect(
         t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
       ).toBe(34);
       expect(t.undo!.undoStack).toHaveLength(1);
       t.undo!.undo();
+      expect(padding(t)[side]).toBe(20);
+      t.handler.destroy();
+    },
+  );
+  it.each(['horizontal', 'vertical'] as const)(
+    'a filled %s axis retains Fixed padding direction even when its own container hugs',
+    async (axis) => {
+      const t = spacing();
+      t.graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 200, y: 200, width: 500, height: 400 },
+          children: {
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              padding: { top: 20, right: 20, bottom: 20, left: 20 },
+            },
+          },
+        }),
+        id: 'parent',
+      });
+      t.graph.moveNode('f', 'parent');
+      const own = t.graph.getNode('f')!.components.children!.flexLayout!;
+      t.graph.updateComponent('f', 'children', {
+        flexLayout: { ...own, sizing: { horizontal: 'hug', vertical: 'hug' } },
+      });
+      t.graph.updateComponent('f', 'layoutChild', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: {
+          horizontal: axis === 'horizontal' ? 'fill' : 'fixed',
+          vertical: axis === 'vertical' ? 'fill' : 'fixed',
+        },
+      });
+      materializeSceneGeometry(t.graph, ['parent']);
+      reconcileSpatialIndex(t.graph, t.ctx.spatialIndex, new Set(['__all__']));
+      t.undo!.clear();
+      const side = axis === 'horizontal' ? 'right' : 'bottom';
+      const start = resolveSelectedAutoLayoutCanvasState(
+        t.ctx,
+      )!.geometry.paddingHandles.find(
+        (handle) => handle.side === side,
+      )!.position;
+      const extent = axis === 'horizontal' ? 'width' : 'height';
+      const beforeExtent =
+        t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent];
+      await send(t, 'pointerdown', start.x, start.y);
+      await send(
+        t,
+        'pointermove',
+        start.x - (axis === 'horizontal' ? 14 : 0),
+        start.y - (axis === 'vertical' ? 14 : 0),
+      );
+      expect(padding(t)[side]).toBe(34);
+      expect(
+        t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent],
+      ).toBe(beforeExtent);
+      await send(t, 'pointercancel', start.x, start.y);
       expect(padding(t)[side]).toBe(20);
       t.handler.destroy();
     },
@@ -3028,7 +3117,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     expect(padding(t).left).toBe(20);
     t.handler.destroy();
   });
-  it.each(['root', 'layer'])(
+  it.each(['root', 'layer', 'filled-layer'])(
     'commits an instance %s scalar override to the exact target',
     async (kind) => {
       const t = spacing();
@@ -3052,7 +3141,27 @@ describe('SelectionHandler Auto Layout spacing', () => {
         ...createNode('frame', {
           transform: { x: 20, y: 20, width: 200, height: 140 },
           componentLayer: { id: layerId },
-          children: t.graph.getNode('f')!.components.children,
+          children:
+            kind === 'filled-layer'
+              ? {
+                  ...t.graph.getNode('f')!.components.children!,
+                  flexLayout: {
+                    ...t.graph.getNode('f')!.components.children!.flexLayout!,
+                    sizing: { horizontal: 'hug', vertical: 'hug' },
+                  },
+                }
+              : t.graph.getNode('f')!.components.children,
+          ...(kind === 'filled-layer'
+            ? {
+                layoutChild: {
+                  ...DEFAULT_FLEX_ITEM_LAYOUT,
+                  sizing: {
+                    horizontal: 'fill' as const,
+                    vertical: 'fill' as const,
+                  },
+                },
+              }
+            : {}),
         }),
         id: 'layer',
       };
@@ -3085,23 +3194,30 @@ describe('SelectionHandler Auto Layout spacing', () => {
             };
       t.state.getSelection = () => targetSelection([target]);
       const scene = resolveAutoLayoutCanvasState(t.ctx, { x: 450, y: 460 })!;
+      const editedSide = kind === 'filled-layer' ? 'right' : 'left';
+      if (kind === 'filled-layer')
+        expect(scene.sizing).toEqual({
+          horizontal: 'fixed',
+          vertical: 'fixed',
+        });
       const handle = scene.geometry.paddingHandles.find(
-        (handle) => handle.side === 'left',
+        (handle) => handle.side === editedSide,
       )!;
       t.undo!.clear();
       await send(t, 'pointerdown', handle.position.x, handle.position.y);
-      await send(t, 'pointermove', handle.position.x + 14, handle.position.y);
-      await send(t, 'pointerup', handle.position.x + 14, handle.position.y);
+      const dx = kind === 'filled-layer' ? -14 : 14;
+      await send(t, 'pointermove', handle.position.x + dx, handle.position.y);
+      await send(t, 'pointerup', handle.position.x + dx, handle.position.y);
       const resolved = resolveSceneTarget({
         pageId: 'page-1',
         graph: t.graph,
         components: index,
         target,
       });
-      expect(resolved!.node.components.children!.flexLayout!.padding.left).toBe(
-        34,
-      );
-      if (kind === 'layer')
+      expect(
+        resolved!.node.components.children!.flexLayout!.padding[editedSide],
+      ).toBe(34);
+      if (kind !== 'root')
         expect(
           resolveEditDecision({
             property: {
@@ -3120,13 +3236,13 @@ describe('SelectionHandler Auto Layout spacing', () => {
         property: {
           kind: 'component-field',
           component: 'children',
-          path: ['flexLayout', 'padding', 'left'],
+          path: ['flexLayout', 'padding', editedSide],
         },
         value: { kind: 'value', value: 34 },
       });
       expect(
         source.getNode(kind === 'root' ? 'variant' : 'layer')!.components
-          .children!.flexLayout!.padding.left,
+          .children!.flexLayout!.padding[editedSide],
       ).toBe(20);
       expect(t.undo!.undoStack).toHaveLength(1);
       t.handler.destroy();
