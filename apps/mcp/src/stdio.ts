@@ -158,6 +158,12 @@ export async function startStdio(connectionPath: string): Promise<void> {
       'Crystal is not ready. Open a workspace in the configured application, then retry.',
     );
   }
+  /** What discovery answers before an editor has ever described its tools. */
+  const EDITOR_CLOSED_CATALOG = {
+    tools: [],
+    instructions:
+      'Crystal is not open. Open Crystal and a workspace, then reload this MCP server to see its tools.',
+  };
   const runtime: DesignMcpRuntime = {
     async describe(context) {
       const signal = AbortSignal.any([lifetime.signal, context.signal]);
@@ -175,16 +181,11 @@ export async function startStdio(connectionPath: string): Promise<void> {
         const current = connected;
         connected = undefined;
         await current?.client.close();
-        const cached = await readCatalog(directory);
-        if (cached) return cached;
-        const { client } = await ready(signal);
-        const listed = await client.listTools(undefined, { signal });
-        const catalog = {
-          tools: listed.tools,
-          instructions: client.getInstructions() ?? '',
-        };
-        await saveCatalog(catalog);
-        return catalog;
+        // Discovery never opens the application. Every agent session lists
+        // tools as it starts, so launching here reopened Crystal once per
+        // session, whether or not anyone meant to use it. Only a tool call
+        // — someone asking Crystal to do something — opens it (`ready`).
+        return (await readCatalog(directory)) ?? EDITOR_CLOSED_CATALOG;
       }
     },
     async call(name, input, context) {
