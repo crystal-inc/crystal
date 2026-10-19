@@ -10,7 +10,8 @@ use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
 use super::tile_space::{
-    bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed,
+    bake_space_viewport, bake_tiles_for_canonical_dirty, count_blank_visible, mark_bake_tile_dirty,
+    retile_needed,
     screen_world_rect, tile_at_world, tile_on_screen, viewport_center_tile, visible_interest_rects,
 };
 use super::tiles::{drop_tile, start_settle_retile};
@@ -533,16 +534,26 @@ impl RenderState {
                 // dropped below (with its stale texture, see the out-of-range drop).
                 let mut dirty: std::collections::HashSet<Tile> = std::collections::HashSet::new();
                 dirty.extend(carried);
-                for ctile in state.grid.take_dirty() {
-                    let wrect = crate::tiles::grid::tile_baked_world_rect(
-                        ctile,
-                        crate::tiles::grid::CANONICAL_INDEX_FACTOR,
-                    );
-                    for bt in crate::tiles::grid::world_to_tiles(&wrect, bake_vp.scale, bake_vp.dpr)
-                        .tiles()
-                    {
-                        dirty.insert(bt);
-                    }
+                let window = crate::tiles::grid::TileRange {
+                    min_col: visible.min_col.min(interest.min_col),
+                    min_row: visible.min_row.min(interest.min_row),
+                    max_col: visible.max_col.max(interest.max_col),
+                    max_row: visible.max_row.max(interest.max_row),
+                };
+                let (scheduled, stale_cached) = bake_tiles_for_canonical_dirty(
+                    &state.grid.take_dirty(),
+                    bake_vp.scale,
+                    bake_vp.dpr,
+                    &window,
+                    state
+                        .bake_factors
+                        .iter()
+                        .filter(|(tile, _)| state.textures.contains(**tile))
+                        .map(|(&tile, &factor)| (tile, factor)),
+                );
+                dirty.extend(scheduled);
+                for tile in stale_cached {
+                    drop_tile(state, tile);
                 }
                 // STALE-FACTOR RE-BAKE (the "blank until I pan after a zoom" bug). A
                 // tile is "cached" for the schedule ONLY if it was baked at the

@@ -354,6 +354,49 @@ pub(super) fn count_blank_visible(
 
 /// The WORLD rect the surface shows under `vp` — the inverse of the blit's
 /// `device = (world + pan) × factor` projection.
+/// Where the CANONICAL tiles the grid dirtied land in BAKE space.
+///
+/// `scheduled` is every bake tile of `window` (the visible ∪ interest range —
+/// the only tiles a frame bakes) that overlaps a dirty canonical tile.
+/// `stale_cached` is every cached tile OUTSIDE that window whose region — at the
+/// factor it was baked at — overlaps one: its pixels are stale and it will not
+/// be re-baked until it scrolls back in, so it is dropped.
+///
+/// The map is clipped to `window` before it is enumerated, never after. One
+/// canonical tile covers `(bake factor)²` bake tiles, so at 8000% a bulk delta
+/// dirtying a 100k-node scene names tens of millions of bake tiles — almost all
+/// off screen — and building that set first exhausted the wasm heap.
+pub(super) fn bake_tiles_for_canonical_dirty(
+    canonical: &[Tile],
+    bake_scale: f32,
+    dpr: f32,
+    window: &TileRange,
+    cached: impl Iterator<Item = (Tile, f32)>,
+) -> (Vec<Tile>, Vec<Tile>) {
+    use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles, CANONICAL_INDEX_FACTOR};
+    let mut scheduled = std::collections::HashSet::new();
+    for &ctile in canonical {
+        let world = tile_baked_world_rect(ctile, CANONICAL_INDEX_FACTOR);
+        scheduled.extend(world_to_tiles(&world, bake_scale, dpr).intersection(window).tiles());
+    }
+    let dirty: std::collections::HashSet<Tile> = canonical.iter().copied().collect();
+    let stale_cached = cached
+        .filter(|&(tile, factor)| !window.contains(tile) && factor > 0.0)
+        .filter(|&(tile, factor)| {
+            let covered = world_to_tiles(&tile_baked_world_rect(tile, factor), CANONICAL_INDEX_FACTOR, 1.0);
+            let span = (covered.max_col - covered.min_col + 1) as i64
+                * (covered.max_row - covered.min_row + 1) as i64;
+            if span <= dirty.len() as i64 {
+                covered.tiles().any(|c| dirty.contains(&c))
+            } else {
+                dirty.iter().any(|&c| covered.contains(c))
+            }
+        })
+        .map(|(tile, _)| tile)
+        .collect();
+    (scheduled.into_iter().collect(), stale_cached)
+}
+
 pub(super) fn screen_world_rect(vp: &Viewport) -> crate::tiles::grid::Bounds {
     let factor = vp.factor();
     if factor <= 0.0 {
@@ -395,6 +438,40 @@ mod culling_tests {
         bake_space_viewport, clamped_bake_scale, retile_needed, visible_interest_rects,
         viewport_center_tile, Viewport,
     };
+
+    /// A dirty scene at 8000% schedules only the window it is seen through.
+    /// Mapping every dirty canonical tile into bake space first named 6400 bake
+    /// tiles per canonical tile — a 100k-node bulk delta asked the wasm heap for
+    /// 1.2 GB and aborted.
+    #[test]
+    fn canonical_dirty_maps_only_into_the_baked_window() {
+        let window = crate::tiles::grid::TileRange { min_col: 10, min_row: 10, max_col: 13, max_row: 12 };
+        let canonical: Vec<crate::tiles::grid::Tile> = (0..40).flat_map(|c| (0..40).map(move |r| (c, r))).collect();
+        let (scheduled, stale) =
+            super::bake_tiles_for_canonical_dirty(&canonical, 80.0, 1.0, &window, std::iter::empty());
+        assert_eq!(scheduled.len(), 12, "every window tile, and nothing outside it");
+        assert!(scheduled.iter().all(|&t| window.contains(t)));
+        assert!(stale.is_empty());
+    }
+
+    /// A cached tile outside the window is dropped exactly when the region it
+    /// was baked over — at its own factor — was dirtied.
+    #[test]
+    fn stale_cached_tiles_are_judged_by_their_own_bake_factor() {
+        let window = crate::tiles::grid::TileRange { min_col: 0, min_row: 0, max_col: 1, max_row: 1 };
+        // Canonical tile (5, 5) is world [2560, 3072)².
+        let canonical = [(5, 5)];
+        let cached = [
+            ((5, 5), 1.0),   // the same world region at factor 1: stale
+            ((10, 10), 2.0), // world [2560, 2816)² at factor 2: stale
+            ((5, 5), 2.0),   // world [1280, 1536)² at factor 2: untouched
+            ((1, 1), 1.0),   // inside the window: re-baked in place, not dropped
+        ];
+        let (_scheduled, mut stale) =
+            super::bake_tiles_for_canonical_dirty(&canonical, 1.0, 1.0, &window, cached.into_iter());
+        stale.sort();
+        assert_eq!(stale, vec![(5, 5), (10, 10)]);
+    }
     use crate::tiles::grid::{
         tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, CANONICAL_INDEX_FACTOR, TILE_SIZE,
     };
