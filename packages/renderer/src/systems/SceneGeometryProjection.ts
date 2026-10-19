@@ -26,6 +26,7 @@ import {
   type SceneGraphCausalSubscription,
   type SceneGraphWriteFact,
   createInstanceTreeWorkBudget,
+  isComponentIndexChangeSource,
 } from '@repo/engine/scene';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import type { SharedEngineContext } from '../core/EnginePlugin';
@@ -1205,6 +1206,25 @@ export class SceneGeometrySystem implements EngineSystem {
   private readonly fixedFreeTranslationEpoch = this.cacheScope.slot<
     number | null
   >(null);
+  /**
+   * The instance-resolved read view `rebind` captured container sizes through,
+   * kept for the first update after it. Owner: this system, capacity 1. That
+   * capture resolved every instance root of the page; the first frame — a
+   * whole-scene resync — would otherwise build a fresh view and resolve every
+   * one again, in the same order and under the same budget, for the same
+   * answers. Valid only while nothing it read can have moved: the same graph
+   * at the same version, the same page and component index, no component
+   * index change since. Taken (cleared) by the first update, any component
+   * change, rebind and terminal dispose.
+   */
+  private readonly rebindRead = this.cacheScope.slot<{
+    readonly graph: SceneGraphLike;
+    readonly version: number;
+    readonly pageId: string | undefined;
+    readonly components: ComponentIndexReader | undefined;
+    readonly view: SceneGraphLike;
+  } | null>(null);
+  private unsubscribeRebindComponents: (() => void) | null = null;
 
   private dependencyGraph:
     | GeometryDependencyGraph
@@ -1326,6 +1346,9 @@ export class SceneGeometrySystem implements EngineSystem {
     const dirty = committedDirty(frameDirty);
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph);
+    // Only the first update after a rebind may read through its view.
+    const rebindRead = this.rebindRead.current;
+    this.releaseRebindRead();
     // Recorded before any early return: a frame that skips projection still
     // changed these sizes for the next frame that reads them.
     if (dirty?.nodes.has(ALL_SENTINEL)) this.containerSizes = null;
@@ -1443,7 +1466,20 @@ export class SceneGeometrySystem implements EngineSystem {
 
     const previousFixedFreeEpoch = this.fixedFreeTranslationEpoch.current;
     this.fixedFreeTranslationEpoch.current = null;
-    const readGraph = this.geometryReadGraph(graph);
+    // A whole-scene resync recaptures every container through a fresh view,
+    // resolving every instance root. When nothing has moved since `rebind`
+    // captured the same sizes through its view, that view already holds
+    // exactly those resolutions, budget and refusal included.
+    const readGraph =
+      rebindRead !== null &&
+      dirty?.nodes.has(ALL_SENTINEL) === true &&
+      rebindRead.graph === graph &&
+      rebindRead.version === graph.getVersion() &&
+      rebindRead.pageId === this.context.state.getActivePageId?.() &&
+      rebindRead.components === this.context.state.getComponentIndex?.()
+        ? rebindRead.view
+        : this.geometryReadGraph(graph);
+    const readVersion = graph.getVersion();
     const sizesKnown =
       this.containerSizes !== null &&
       dirty !== undefined &&
@@ -1634,10 +1670,13 @@ export class SceneGeometrySystem implements EngineSystem {
         candidates,
       );
     }
-    this.containerSizes = this.currentContainerSizes(
-      this.geometryReadGraph(graph),
-      frameDirty,
-    );
+    // A whole-scene capture taken this frame is still the answer when the
+    // frame wrote nothing canonical: a fresh view would resolve every instance
+    // root again to the same sizes. Otherwise refresh through a fresh view.
+    this.containerSizes =
+      !sizesKnown && graph.getVersion() === readVersion
+        ? currentSizes
+        : this.currentContainerSizes(this.geometryReadGraph(graph), frameDirty);
     this.staleSizeIds.clear();
     this.previousContainerSizes = new Map(this.containerSizes);
     this.version = graph.getVersion();
@@ -1985,6 +2024,7 @@ export class SceneGeometrySystem implements EngineSystem {
     this.privatePatches.clear();
     this.privateSizing.clear();
     this.graph = null;
+    this.releaseRebindRead();
     this.cacheScope.dispose();
     this.diagnostics = [];
     this.deferredTextIds = new Set();
@@ -2031,14 +2071,33 @@ export class SceneGeometrySystem implements EngineSystem {
     this.dependencyGraph = null;
     this.dependencyForest = null;
     this.dependencyStructuralVersion = undefined;
-    this.containerSizes = this.captureContainerSizes(
-      this.geometryReadGraph(graph),
-    );
+    this.releaseRebindRead();
+    const view = this.geometryReadGraph(graph);
+    this.containerSizes = this.captureContainerSizes(view);
+    const components = this.context.state.getComponentIndex?.();
+    if (components !== undefined && isComponentIndexChangeSource(components)) {
+      this.rebindRead.current = {
+        graph,
+        version: graph.getVersion(),
+        pageId: this.context.state.getActivePageId?.(),
+        components,
+        view,
+      };
+      this.unsubscribeRebindComponents = components.subscribeComponentIndex(
+        () => this.releaseRebindRead(),
+      );
+    }
     this.staleSizeIds.clear();
     this.previousContainerSizes = new Map(this.containerSizes);
     this.constraintTokens.clear();
     this.version = -1;
     this.geometryDeferred = false;
+  }
+
+  private releaseRebindRead(): void {
+    this.unsubscribeRebindComponents?.();
+    this.unsubscribeRebindComponents = null;
+    this.rebindRead.current = null;
   }
 
   /**

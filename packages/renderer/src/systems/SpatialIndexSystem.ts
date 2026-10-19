@@ -1,3 +1,4 @@
+import { createCacheScope } from '@repo/shared';
 import { beginCanonicalSelectionSpatialFold } from '../core/CanonicalSelectionSpatialFold';
 // packages/renderer/src/systems/SpatialIndexSystem.ts
 import {
@@ -120,22 +121,13 @@ export function reconcileSpatialIndex(
     return;
   }
 
-  let sawRemoval = false;
-  for (const id of dirtyIds) {
-    const node = graph.getNode(id);
-    if (!node) {
-      index.remove(id);
-      sawRemoval = true;
-      continue;
-    }
+  // Cascade: a parent move shifts descendants' world AABBs with no per-child
+  // dirty signal, so each descendant's bounds are re-derived from the current
+  // graph — once, however many of its ancestors are dirty with it.
+  const { stale, sawRemoval } = staleSubtrees(graph, dirtyIds);
+  for (const id of stale) {
     if (shouldIndex(id)) index.update(id, nodeBounds(id));
     else index.remove(id);
-    // Cascade: a parent move shifts descendants' world AABBs with no per-child
-    // dirty signal, so re-derive each descendant's bounds from the current graph.
-    for (const desc of graph.getDescendants(id)) {
-      if (shouldIndex(desc.id)) index.update(desc.id, nodeBounds(desc.id));
-      else index.remove(desc.id);
-    }
   }
 
   // Ghost sweep: a recursive removal can take descendants with it that never
@@ -145,6 +137,7 @@ export function reconcileSpatialIndex(
   // a removed subtree leaves no stale entries. Only runs on the rare frame
   // where a removal was detected.
   if (sawRemoval) {
+    for (const id of dirtyIds) if (!graph.getNode(id)) index.remove(id);
     const allNodes = graph.getAllNodes();
     const HUGE = 1e9;
     const indexed = index.search({
@@ -157,6 +150,60 @@ export function reconcileSpatialIndex(
       if (!allNodes.has(id)) index.remove(id);
     }
   }
+}
+
+/**
+ * The existing dirty ids and every descendant of them, each once, plus whether
+ * any dirty id is gone from the graph.
+ */
+function staleSubtrees(
+  graph: SceneGraphLike,
+  dirtyIds: Iterable<string>,
+): { readonly stale: ReadonlySet<string>; readonly sawRemoval: boolean } {
+  const stale = new Set<string>();
+  let sawRemoval = false;
+  for (const id of dirtyIds) {
+    if (!graph.getNode(id)) {
+      sawRemoval = true;
+      continue;
+    }
+    // Already reached as a descendant of an earlier dirty id: so is its subtree.
+    if (stale.has(id)) continue;
+    stale.add(id);
+    for (const desc of graph.getDescendants(id)) stale.add(desc.id);
+  }
+  return { stale, sawRemoval };
+}
+
+/**
+ * Bring an index fully built at the graph's current version in step with a
+ * whole-scene resync, re-deriving only what can have moved since: `staleIds`
+ * and their subtrees. Every other box is the one a full build would derive
+ * again. A large stale set is folded into one bulk load that keeps the other
+ * boxes, so the tree is the one a full rebuild would load.
+ */
+function reconcileFreshIndex(
+  graph: SceneGraphLike,
+  index: SpatialIndex,
+  staleIds: ReadonlySet<string>,
+  nodeBounds: (id: string) => Bounds,
+  shouldIndex: (id: string) => boolean,
+): void {
+  const { stale } = staleSubtrees(graph, staleIds);
+  const allNodes = graph.getAllNodes();
+  if (stale.size * 2 < allNodes.size) {
+    for (const id of stale) {
+      if (shouldIndex(id)) index.update(id, nodeBounds(id));
+      else index.remove(id);
+    }
+    return;
+  }
+  const entries: [string, Bounds | null][] = [];
+  for (const id of allNodes.keys()) {
+    if (shouldIndex(id))
+      entries.push([id, stale.has(id) ? nodeBounds(id) : null]);
+  }
+  index.bulkLoadKeeping(entries);
 }
 
 /**
@@ -214,22 +261,38 @@ export class SpatialIndexSystem implements EngineSystem {
   readonly name = 'spatialIndex';
   private context!: SharedEngineContext;
   private unsubscribeComponents: () => void = () => {};
+  private readonly cacheScope = createCacheScope();
+  /**
+   * What the indexes were last fully built from. Owner: this system, capacity
+   * 1 (plus the overlay ids held at that build). A whole-scene resync over the
+   * SAME graph at the SAME version, page and component index — the frame every
+   * engine runs right after `init`, or a resync no edit preceded — can only
+   * differ from that build where derived geometry settles a node differently,
+   * so it re-derives only those subtrees instead of every box on the page.
+   * Revoked by any frame with node changes it does not rebuild from, any
+   * component index change, and destroy; replaced by every full build.
+   */
+  private readonly fullBuild = this.cacheScope.slot<{
+    readonly graph: SceneGraphLike;
+    readonly version: number;
+    readonly pageId: string;
+    readonly components: ComponentIndexReader;
+    /** Ids an overlay overrode when the boxes were derived. */
+    readonly overlayIds: ReadonlySet<string>;
+  } | null>(null);
 
   init(context: SharedEngineContext): void {
     this.context = context;
     // Initial full rebuild so the index is populated before the first query.
     const graph = context.state.getGraph();
+    const pageId = context.state.getActivePageId();
+    const components = context.state.getComponentIndex();
     reconcileSpatialIndex(
       graph,
       context.spatialIndex,
       new Set([ALL_SENTINEL]),
-      instanceAwareNodeBounds(
-        {
-          pageId: context.state.getActivePageId(),
-          graph,
-          components: context.state.getComponentIndex(),
-        },
-        (id) => getNodeRotatedVisualBounds(graph, id),
+      instanceAwareNodeBounds({ pageId, graph, components }, (id) =>
+        getNodeRotatedVisualBounds(graph, id),
       ),
     );
     reconcileInsertionIndex(
@@ -239,10 +302,14 @@ export class SpatialIndexSystem implements EngineSystem {
     );
     context.insertionIndexGraph = graph;
     context.insertionIndexVersion = graph.getVersion();
-    const components = context.state.getComponentIndex();
     if (isComponentIndexChangeSource(components)) {
+      // Built from the committed graph alone: no overlay box is in it.
+      this.recordFullBuild(graph, pageId, components, new Set());
       this.unsubscribeComponents = components.subscribeComponentIndex(
         (change) => {
+          // An instance's box can move with a source elsewhere; the next
+          // resync cannot rely on the last build.
+          this.fullBuild.current = null;
           const activePageId = context.state.getActivePageId();
           let affected = false;
           for (const instance of componentIndexChangeInstances(
@@ -275,20 +342,66 @@ export class SpatialIndexSystem implements EngineSystem {
           );
     // Runs after Scene Geometry, which refeeds the ids it derived this frame.
     const settled = settledSceneGraph(graph, this.context.localScene);
+    const resync = dirty.nodes.has(ALL_SENTINEL);
+    const previous = this.fullBuild.current;
+    // A whole-scene resync no edit preceded since the last full build. The
+    // selection fold wants every selected box derived: it takes the full path.
+    const fresh =
+      resync &&
+      fold === null &&
+      previous !== null &&
+      previous.graph === graph &&
+      previous.version === graph.getVersion() &&
+      previous.pageId === pageId &&
+      previous.components === components;
+    if (dirty.nodes.size > 0) this.fullBuild.current = null;
     try {
-      reconcileSpatialIndex(
-        settled,
-        this.context.spatialIndex,
-        expandComponentGeometryDirtyIds(graph, pageId, components, dirty.nodes),
-        instanceAwareNodeBounds({ pageId, graph: settled, components }, (id) =>
-          getNodeRotatedVisualBounds(settled, id, fold?.geometry),
-        ),
+      const bounds = instanceAwareNodeBounds(
+        { pageId, graph: settled, components },
+        (id) => getNodeRotatedVisualBounds(settled, id, fold?.geometry),
       );
-      reconcileInsertionIndex(
-        settled,
-        this.context.insertionIndex,
-        dirty.nodes,
-      );
+      if (fresh) {
+        // Settled boxes differ from the build's only where an overlay
+        // overrides a node now or did then; dirty ids join them.
+        const overlayIds = this.overlayIds();
+        const stale = new Set<string>(previous.overlayIds);
+        for (const id of overlayIds) stale.add(id);
+        for (const id of dirty.nodes) if (id !== ALL_SENTINEL) stale.add(id);
+        reconcileFreshIndex(
+          settled,
+          this.context.spatialIndex,
+          expandComponentGeometryDirtyIds(graph, pageId, components, stale),
+          bounds,
+          () => true,
+        );
+        reconcileFreshIndex(
+          settled,
+          this.context.insertionIndex,
+          stale,
+          (id) => insertionIndexBounds(settled, id),
+          (id) => canBeInsertionTarget(settled, id),
+        );
+        this.recordFullBuild(graph, pageId, components, overlayIds);
+      } else {
+        reconcileSpatialIndex(
+          settled,
+          this.context.spatialIndex,
+          expandComponentGeometryDirtyIds(
+            graph,
+            pageId,
+            components,
+            dirty.nodes,
+          ),
+          bounds,
+        );
+        reconcileInsertionIndex(
+          settled,
+          this.context.insertionIndex,
+          dirty.nodes,
+        );
+        if (resync && isComponentIndexChangeSource(components))
+          this.recordFullBuild(graph, pageId, components, this.overlayIds());
+      }
       this.context.insertionIndexGraph = graph;
       this.context.insertionIndexVersion = graph.getVersion();
       fold?.finish();
@@ -297,9 +410,31 @@ export class SpatialIndexSystem implements EngineSystem {
     }
   }
 
+  /** Every id an overlay overrides: a superset of what derived geometry settles. */
+  private overlayIds(): ReadonlySet<string> {
+    return new Set(this.context.localScene?.overriddenIds() ?? []);
+  }
+
+  private recordFullBuild(
+    graph: SceneGraphLike,
+    pageId: string,
+    components: ComponentIndexReader,
+    overlayIds: ReadonlySet<string>,
+  ): void {
+    if (this.cacheScope.disposed) return;
+    this.fullBuild.current = {
+      graph,
+      version: graph.getVersion(),
+      pageId,
+      components,
+      overlayIds,
+    };
+  }
+
   destroy(): void {
     this.unsubscribeComponents();
     this.unsubscribeComponents = () => {};
+    this.cacheScope.dispose();
     this.context?.spatialIndex.clear();
     this.context?.insertionIndex.clear();
     this.context.insertionIndexGraph = null;

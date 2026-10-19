@@ -1,5 +1,6 @@
 import { createCacheScope } from '@repo/shared';
 import { resolveCurrentLayoutBox } from '@repo/engine/layout';
+import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike, SceneGraphWriteFact } from '@repo/engine/scene';
 import type { GeometryQuantity, GeometryQuantityRef } from './dependencyGraph';
 import type {
@@ -153,6 +154,14 @@ export function fieldQuantity(field: GeometryTransformField): GeometryQuantity {
         : 'position-block';
 }
 
+const NO_LAYOUT_STROKE = JSON.stringify(null);
+
+/** The layout stroke a node reserves, as a comparable key. */
+function layoutStrokeKey(node: BaseNode): string {
+  const box = resolveCurrentLayoutBox(node);
+  return box === null ? NO_LAYOUT_STROKE : JSON.stringify(box.layoutStroke);
+}
+
 /** Pending work, owned by one graph binding. Finite normalized keys/quantities per
  * live node; replacements supersede, removal/rebind/destroy release. No sources
  * or Yjs objects survive the synchronous observer. */
@@ -166,16 +175,15 @@ export class GeometryInputLedger {
   // causal changes refresh/prune only touched IDs; clear/dispose release all.
   // Never retain old Yjs content or transaction history.
   private readonly parents = this.cacheScope.map<string, string | null>();
+  /** Only Flex containers carry a layout stroke; every other node's is `NO_LAYOUT_STROKE`. */
   private readonly insets = this.cacheScope.map<string, string>();
   private readonly baselineResources = this.cacheScope.map<string, object>();
   bind(graph: Pick<SceneGraphLike, 'getAllNodes'>): void {
     this.clear();
     for (const [id, node] of graph.getAllNodes()) {
       this.parents.set(id, node.parentId);
-      this.insets.set(
-        id,
-        JSON.stringify(resolveCurrentLayoutBox(node)?.layoutStroke ?? null),
-      );
+      const insets = layoutStrokeKey(node);
+      if (insets !== NO_LAYOUT_STROKE) this.insets.set(id, insets);
     }
   }
   baselineResource(nodeId: string, version: object): void {
@@ -292,8 +300,8 @@ export class GeometryInputLedger {
       for (const key of keys) {
         if (
           (key === 'stroke' || key === 'strokes') &&
-          this.insets.get(fact.nodeId) ===
-            JSON.stringify(resolveCurrentLayoutBox(node)?.layoutStroke ?? null)
+          (this.insets.get(fact.nodeId) ?? NO_LAYOUT_STROKE) ===
+            layoutStrokeKey(node)
         )
           continue;
         this.add(
@@ -310,10 +318,9 @@ export class GeometryInputLedger {
       const node = graph.getNode(id);
       if (node) {
         this.parents.set(id, node.parentId);
-        this.insets.set(
-          id,
-          JSON.stringify(resolveCurrentLayoutBox(node)?.layoutStroke ?? null),
-        );
+        const insets = layoutStrokeKey(node);
+        if (insets === NO_LAYOUT_STROKE) this.insets.delete(id);
+        else this.insets.set(id, insets);
       } else {
         this.parents.delete(id);
         this.insets.delete(id);
