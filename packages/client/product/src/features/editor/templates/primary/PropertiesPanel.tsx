@@ -1,9 +1,10 @@
+import { CanvasPropertyEditScope } from '../../core/workspace/CanvasPropertyEditScope';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
 import { Panel } from '@/shared/panel';
 import {
   useInspectorContent,
-  useResolvedSceneTargets,
+  useResolvedSceneTargetGroups,
   useSelectedScene,
 } from '@/features/editor/core/hooks';
 import { hasComponent } from '@repo/engine/nodes';
@@ -18,37 +19,42 @@ import {
   NodeNameInput,
   FramePresetsPanel,
   TransformInputs,
+  LayoutSection,
   FillInputs,
   StrokeInputs,
   RadialShapeInputs,
   TextInputs,
   EffectsInputs,
   AppearanceInputs,
-  CornerRadiusInputs,
   ArrowheadInputs,
   ImageInputs,
   PageSection,
   PreferencesSection,
   PathEditSection,
   ComponentSection,
-  LayoutChildInputs,
   AlignDistributeSection,
   ExportSection,
 } from '@/features/editor/ui/properties/sections';
-import {
-  createPropertyPanelSelection,
-  type PropertyPanelSectionId,
-} from '@/features/editor/ui/properties/propertyPanelRegistry';
+import { type PropertyPanelSectionId } from '@/features/editor/ui/properties/propertyPanelRegistry';
+import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
+import { OpenInBrowserButton } from '@/features/editor/ui/properties/sections/OpenInBrowserButton';
+import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 
 export function PrimaryPropertiesPanel() {
   return (
-    <Panel.Content className='pb-12'>
-      <Panel.Body>
-        <PropertiesPanelContent />
-      </Panel.Body>
-    </Panel.Content>
+    <CanvasPropertyEditScope>
+      <Panel.Content>
+        <Panel.Body>
+          {/* The breathing room below the last section scrolls with the content,
+              so the panel itself runs to its bottom edge. */}
+          <div className='pb-12'>
+            <PropertiesPanelContent />
+          </div>
+        </Panel.Body>
+      </Panel.Content>
+    </CanvasPropertyEditScope>
   );
 }
 
@@ -92,11 +98,9 @@ function SelectionInspector({
 }: {
   showPathEdit?: boolean;
 }) {
-  const { targets, graph } = useSelectedScene();
-  const selection = useMemo(
-    () => createPropertyPanelSelection(targets),
-    [targets],
-  );
+  const { targets, addresses, ids, graph } =
+    useSelectedScene('except-position');
+  const selection = usePropertyPanelSelection(targets);
   const singleTarget = targets.length === 1 ? targets[0] : undefined;
   const isMultiInstanceSelection =
     selection.nodeIds.length >= 2 &&
@@ -113,56 +117,42 @@ function SelectionInspector({
   // Resolve every style property through the engine's explicit policy so reads,
   // mixed-state detection, writes, and future callers cannot drift apart.
   const styleSceneTargets = useMemo(() => {
-    const selectedSceneTargets = targets.map(({ target }) => target);
-    if (!graph || selection.nodeIds.length !== targets.length) {
+    if (!graph || ids.length !== addresses.length) {
       return {
-        fill: selectedSceneTargets,
-        stroke: selectedSceneTargets,
-        cornerRadius: selectedSceneTargets,
-        effect: selectedSceneTargets,
+        fill: addresses,
+        stroke: addresses,
+        cornerRadius: addresses,
+        effect: addresses,
       };
     }
     const resolve = (
       property: Parameters<typeof resolveStyleTargetIds>[2],
     ): SceneTarget[] =>
-      resolveStyleTargetIds(graph, selection.nodeIds, property).map(
-        nodeSceneTarget,
-      );
+      resolveStyleTargetIds(graph, ids, property).map(nodeSceneTarget);
     return {
       fill: resolve('fill'),
       stroke: resolve('stroke'),
       cornerRadius: resolve('cornerRadius'),
       effect: resolve('effect'),
     };
-  }, [graph, selection.nodeIds, targets]);
-  const { targets: fillTargets } = useResolvedSceneTargets(
-    styleSceneTargets.fill,
+  }, [graph, ids, addresses]);
+  const {
+    fill: fillTargets,
+    stroke: strokeTargets,
+    cornerRadius: cornerRadiusTargets,
+    effect: effectTargets,
+  } = useResolvedSceneTargetGroups(
+    styleSceneTargets,
+    targets,
+    'except-position',
   );
-  const { targets: strokeTargets } = useResolvedSceneTargets(
-    styleSceneTargets.stroke,
+  const fillSelection = usePropertyPanelSelection(fillTargets, selection);
+  const strokeSelection = usePropertyPanelSelection(strokeTargets, selection);
+  const cornerRadiusSelection = usePropertyPanelSelection(
+    cornerRadiusTargets,
+    selection,
   );
-  const { targets: cornerRadiusTargets } = useResolvedSceneTargets(
-    styleSceneTargets.cornerRadius,
-  );
-  const { targets: effectTargets } = useResolvedSceneTargets(
-    styleSceneTargets.effect,
-  );
-  const fillSelection = useMemo(
-    () => createPropertyPanelSelection(fillTargets),
-    [fillTargets],
-  );
-  const strokeSelection = useMemo(
-    () => createPropertyPanelSelection(strokeTargets),
-    [strokeTargets],
-  );
-  const cornerRadiusSelection = useMemo(
-    () => createPropertyPanelSelection(cornerRadiusTargets),
-    [cornerRadiusTargets],
-  );
-  const effectSelection = useMemo(
-    () => createPropertyPanelSelection(effectTargets),
-    [effectTargets],
-  );
+  const effectSelection = usePropertyPanelSelection(effectTargets, selection);
 
   if (targets.length === 0) return showPathEdit ? <PathEditSection /> : null;
 
@@ -173,22 +163,28 @@ function SelectionInspector({
           <AlignDistributeSection
             ids={selection.nodeIds}
             action={
-              isMultiInstanceSelection ? (
-                <InstanceOptionsMenu
-                  targets={targets.map(({ target }) => target)}
-                />
-              ) : undefined
+              <div className='flex items-center gap-1'>
+                <OpenInBrowserButton selection={selection} />
+                {isMultiInstanceSelection && (
+                  <InstanceOptionsMenu
+                    targets={targets.map(({ target }) => target)}
+                  />
+                )}
+              </div>
             }
           />
         )}
       {singleTarget && <NodeNameInput selection={selection} />}
       {showPathEdit && <PathEditSection />}
-      {singleTarget && <ComponentSection selection={selection} />}
       {has('transform') && (
         <ReactProfilerBoundary id='inspector-transform'>
-          <TransformInputs selection={selection} showPosition={!singleTarget} />
+          <TransformInputs graph={graph} selection={selection} />
         </ReactProfilerBoundary>
       )}
+      {/* Below position, rotation and constraints: what the node IS as a
+          component comes after where it sits. */}
+      {singleTarget && <ComponentSection selection={selection} />}
+      {has('transform') && <LayoutSection selection={selection} />}
       {/* Layout-grid authoring is unfinished and not needed right now, so its
           section stays hidden. Keep existing grid data and rendering intact. */}
       {has('radialShape') && (
@@ -198,15 +194,6 @@ function SelectionInspector({
           )}
         >
           <RadialShapeInputs selection={selection} />
-        </PropertyDecisionBoundary>
-      )}
-      {has('layoutChild') && (
-        <PropertyDecisionBoundary
-          availability={selection.property(
-            PROPERTY_TARGET.layoutChild.participation,
-          )}
-        >
-          <LayoutChildInputs selection={selection} />
         </PropertyDecisionBoundary>
       )}
       {fillSelection.property(PROPERTY_TARGET.fills).supported && (
@@ -224,18 +211,6 @@ function SelectionInspector({
         >
           <ReactProfilerBoundary id='inspector-stroke'>
             <StrokeInputs selection={strokeSelection} />
-          </ReactProfilerBoundary>
-        </PropertyDecisionBoundary>
-      )}
-      {cornerRadiusSelection.property(PROPERTY_TARGET.cornerRadius)
-        .supported && (
-        <PropertyDecisionBoundary
-          availability={cornerRadiusSelection.property(
-            PROPERTY_TARGET.cornerRadius,
-          )}
-        >
-          <ReactProfilerBoundary id='inspector-corners'>
-            <CornerRadiusInputs selection={cornerRadiusSelection} />
           </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
       )}
@@ -270,6 +245,17 @@ function SelectionInspector({
                   ? singleTarget.target.nodeId
                   : undefined
               }
+              cornerRadius={
+                cornerRadiusSelection.property(PROPERTY_TARGET.cornerRadius)
+                  .supported
+                  ? {
+                      selection: cornerRadiusSelection,
+                      availability: cornerRadiusSelection.property(
+                        PROPERTY_TARGET.cornerRadius,
+                      ),
+                    }
+                  : undefined
+              }
             />
           </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
@@ -288,6 +274,7 @@ function SelectionInspector({
           <ImageInputs selection={selection} />
         </PropertyDecisionBoundary>
       )}
+      <SelectionColorsSection />
       {has('export') && (
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.exportSettings)}

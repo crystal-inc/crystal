@@ -13,7 +13,7 @@ import {
 import { TokenDraftField } from '@/features/editor/ui/values/binding/TokenDraftField';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { Properties } from '../../index';
+import { FIELD_LABEL_CLASS } from './fieldLabel';
 
 /** Line-height accepts a non-negative number (px), `<n>%` (percent), or the
  *  literal `"auto"`. Parses with a single `useDraftEditor` so transient garbage
@@ -56,7 +56,7 @@ export function LineHeightInput({
       nodeId={nodeId}
       target={target}
       fieldLabel='Line height'
-      label={<Properties.Label className='shrink-0'>Line</Properties.Label>}
+      label={<span className={FIELD_LABEL_CLASS}>Line</span>}
       currentValue={
         target
           ? taggedLengthTokenValue(createTokenTypeForTarget(target), lineHeight)
@@ -70,7 +70,7 @@ export function LineHeightInput({
           placeholder={isMixed ? 'Mixed' : ''}
           {...bindings}
           className={cn(
-            'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary',
+            'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-control text-foreground-secondary',
             inputClassName,
           )}
         />

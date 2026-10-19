@@ -199,9 +199,9 @@ describe('AgentCanvasActivity', () => {
   it('releases the shared stream and geometry subscriptions when the overlay unmounts during a completion pulse', async () => {
     const h = await setup();
     const released: ReturnType<typeof vi.fn>[] = [];
-    const original = h.graph.subscribeNode.bind(h.graph);
-    vi.spyOn(h.graph, 'subscribeNode').mockImplementation((id, listener) => {
-      const unsubscribe = vi.fn(original(id, listener));
+    const original = h.graph.subscribeNodes.bind(h.graph);
+    vi.spyOn(h.graph, 'subscribeNodes').mockImplementation((ids, listener) => {
+      const unsubscribe = vi.fn(original(ids, listener));
       released.push(unsubscribe);
       return unsubscribe;
     });

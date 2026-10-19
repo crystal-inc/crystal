@@ -1,3 +1,8 @@
+import {
+  WorkspaceCatalogContext,
+  type WorkspaceCatalogContextValue,
+} from '@/features/workspace-catalog';
+import { createFakeWorkspaceCatalog } from '../../workspace-catalog/_fakeCatalog';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceAppShell } from '@/features/workspace-dashboard';
@@ -10,6 +15,8 @@ import { signedInProductAuth } from '../../auth/_testProductRuntime';
 const navigation = vi.hoisted(() => ({
   route: { screen: 'dashboard' } as const,
   navigate: vi.fn(),
+  captureNavigation: () =>
+    Object.assign(navigation.navigate, { isCurrent: () => true }),
   back: vi.fn(),
   forward: vi.fn(),
 }));
@@ -20,7 +27,14 @@ vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation,
 }));
 
-vi.mock('@/features/workspace-catalog', () => ({
+vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/workspace-catalog')>()),
+  useWorkspaceCatalog: () => ({
+    identity: { userId: 'user-1' },
+    catalog: { listTeams: async () => [] },
+    queryOptions: { retry: false },
+    mutationOptions: { retry: false },
+  }),
   useCurrentTeam: () => ({
     data: undefined,
     isPending: false,
@@ -40,30 +54,45 @@ afterEach(() => {
 });
 
 function DashboardShell() {
+  const fake = createFakeWorkspaceCatalog();
+  const value: WorkspaceCatalogContextValue = {
+    catalog: fake.catalog,
+    identity: fake.identity,
+    queryOptions: {
+      retry: false,
+      staleTime: Infinity,
+      networkMode: 'always',
+      refetchOnWindowFocus: false,
+    },
+    mutationOptions: { retry: false, networkMode: 'always' },
+  };
+
   const auth = signedInProductAuth();
   // The sidebar's account menu reads the session, as it does inside the product's boundary.
   return (
     <RouterProvider>
       <QueryClientProvider client={new QueryClient()}>
-        <AuthServicesProvider session={auth.session} api={auth.api}>
-          <WorkspaceAppShell
-            route={{ screen: 'dashboard' }}
-            titlebar={
-              <AppShell.TopBar aria-label='Workspace titlebar'>
-                <h1>Dashboard</h1>
-              </AppShell.TopBar>
-            }
-          >
-            <section
-              aria-label='Dashboard'
-              className='flex h-full min-h-0 w-full flex-col'
+        <WorkspaceCatalogContext value={{ status: 'ready', value }}>
+          <AuthServicesProvider session={auth.session} api={auth.api}>
+            <WorkspaceAppShell
+              route={{ screen: 'dashboard' }}
+              titlebar={
+                <AppShell.TopBar aria-label='Workspace titlebar'>
+                  <h1>Dashboard</h1>
+                </AppShell.TopBar>
+              }
             >
-              <div className='min-h-0 flex-1 overflow-y-auto'>
-                Dashboard content
-              </div>
-            </section>
-          </WorkspaceAppShell>
-        </AuthServicesProvider>
+              <section
+                aria-label='Dashboard'
+                className='flex h-full min-h-0 w-full flex-col'
+              >
+                <div className='min-h-0 flex-1 overflow-y-auto'>
+                  Dashboard content
+                </div>
+              </section>
+            </WorkspaceAppShell>
+          </AuthServicesProvider>
+        </WorkspaceCatalogContext>
       </QueryClientProvider>
     </RouterProvider>
   );

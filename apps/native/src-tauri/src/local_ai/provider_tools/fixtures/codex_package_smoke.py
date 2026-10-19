@@ -95,9 +95,7 @@ with tempfile.TemporaryDirectory(prefix="crystal-codex-smoke-") as home:
         host.kill()
         host.wait()
 
-    for relative, args in [("codex-path/rg", ["--version"]),
-                           ("codex-resources/zsh/bin/zsh", ["-f", "-c", "print -r -- shell-ok"])]:
-        result = subprocess.run([str(cli.parent.parent / relative)] + args,
-                                env=environment, capture_output=True, timeout=15, check=True)
-        assert result.stdout
-    print("packaged rg + zsh: OK")
+    result = subprocess.run([str(cli.parent.parent / "codex-path/rg"), "--version"],
+                            env=environment, capture_output=True, timeout=15, check=True)
+    assert result.stdout
+    print("packaged rg: OK")

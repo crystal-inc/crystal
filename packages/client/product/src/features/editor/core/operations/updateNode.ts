@@ -1,10 +1,17 @@
-import type { OperationResult, UpdateNodeInput } from '@repo/workspace/operations'
-import { createSetPropertyIntent } from '@repo/engine/operations'
-import { requireGraph } from '@/features/editor/core/stores/scene'
-import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits'
+import type { WorkspaceSceneContext } from '../workspace/workspaceSceneContext';
+import type {
+  OperationResult,
+  UpdateNodeInput,
+} from '@repo/workspace/operations';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 
-export async function updateNode(input: UpdateNodeInput): Promise<OperationResult> {
-  if (input.patch.name === undefined) return { ok: true }
+export async function updateNode(
+  input: UpdateNodeInput,
+  context?: WorkspaceSceneContext,
+): Promise<OperationResult> {
+  if (input.patch.name === undefined) return { ok: true };
   try {
     await commitEditIntents(
       'Rename node',
@@ -15,9 +22,13 @@ export async function updateNode(input: UpdateNodeInput): Promise<OperationResul
           input.patch.name,
         ),
       ],
-      requireGraph(),
-    )
-    return { ok: true }
+      context?.graph ?? requireGraph(),
+      context?.doc,
+      context?.captureSelection,
+      false,
+      context,
+    );
+    return { ok: true };
   } catch (error) {
     return {
       ok: false,
@@ -25,6 +36,6 @@ export async function updateNode(input: UpdateNodeInput): Promise<OperationResul
         code: 'update-node-failed',
         message: error instanceof Error ? error.message : String(error),
       },
-    }
+    };
   }
 }

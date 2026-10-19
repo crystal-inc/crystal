@@ -1,9 +1,19 @@
 import { useState, type ReactNode } from 'react';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { WorkSpaceContext, useWorkSpace, useWorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
+import {
+  WorkSpaceContext,
+  useWorkSpace,
+  useWorkSpaceValue,
+} from '@/features/editor/templates/primary/WorkSpaceContext';
 
 /** The real work-space value over the open test document, as the Layout builds it. */
-export function WorkSpaceHarness({ children, initialSessionId }: { children: ReactNode; initialSessionId?: string }) {
+export function WorkSpaceHarness({
+  children,
+  initialSessionId,
+}: {
+  children: ReactNode;
+  initialSessionId?: string;
+}) {
   const [open, setOpen] = useState(false);
   const doc = useWorkspaceDoc();
   const value = useWorkSpaceValue({
@@ -12,7 +22,14 @@ export function WorkSpaceHarness({ children, initialSessionId }: { children: Rea
     documentId: doc.id,
     ...(initialSessionId ? { initialSessionId } : {}),
   });
-  return <WorkSpaceContext value={value}>{children}</WorkSpaceContext>;
+  return (
+    <WorkSpaceContext value={value}>
+      <button type='button' onClick={() => setOpen((current) => !current)}>
+        Probe toggle panel
+      </button>
+      {children}
+    </WorkSpaceContext>
+  );
 }
 
 /** What a test reads and drives of the work space without the Layout. */
@@ -22,14 +39,33 @@ export function WorkSpaceProbe() {
   return (
     <>
       <output aria-label='Panel open'>{String(workSpace.open)}</output>
-      <output aria-label='Can create chat'>{String(workSpace.canCreateChat)}</output>
-      <output aria-label='Workspace view'>{view.kind === 'chat' ? `chat:${view.sessionId}` : view.kind}</output>
-      <output aria-label='Draft error'>{view.kind === 'new-chat' ? (view.error ?? '') : ''}</output>
-      <output aria-label='Draft text'>{view.kind === 'new-chat' ? (view.draft ?? '') : ''}</output>
-      <button type='button' onClick={() => workSpace.newChat()}>Probe new chat</button>
-      <button type='button' onClick={() => workSpace.startChat('Build a pricing page')}>Probe start chat</button>
-      <button type='button' onClick={workSpace.showTokens}>Probe tokens</button>
-      <button type='button' onClick={workSpace.reset}>Probe reset</button>
+      <output aria-label='Can create chat'>
+        {String(workSpace.canCreateChat)}
+      </output>
+      <output aria-label='Workspace view'>
+        {view.kind === 'chat' ? `chat:${view.sessionId}` : view.kind}
+      </output>
+      <output aria-label='Draft error'>
+        {view.kind === 'new-chat' ? (view.error ?? '') : ''}
+      </output>
+      <output aria-label='Draft text'>
+        {view.kind === 'new-chat' ? (view.draft ?? '') : ''}
+      </output>
+      <button type='button' onClick={() => workSpace.newChat()}>
+        Probe new chat
+      </button>
+      <button
+        type='button'
+        onClick={() => workSpace.startChat('Build a pricing page')}
+      >
+        Probe start chat
+      </button>
+      <button type='button' onClick={workSpace.showTokens}>
+        Probe tokens
+      </button>
+      <button type='button' onClick={workSpace.reset}>
+        Probe reset
+      </button>
     </>
   );
 }

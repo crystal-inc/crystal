@@ -83,6 +83,12 @@ impl<T> TexturePool<T> {
         self.budget_bytes
     }
 
+    /// Experiment-only target update. Existing surfaces stay owned until normal
+    /// acquisition/pressure eviction; setting a target is not proof of release.
+    pub(crate) fn set_budget_bytes(&mut self, bytes: usize) {
+        self.budget_bytes = bytes;
+    }
+
     /// The derived slot capacity = `budget_bytes / TILE_BYTES`. The number of tiles
     /// the pool can hold resident at once.
     pub fn capacity(&self) -> usize {
@@ -116,7 +122,9 @@ impl<T> TexturePool<T> {
             self.textures.insert(tile, make());
         }
         // Safe: just inserted or already present.
-        self.textures.get(&tile).expect("tile present after acquire")
+        self.textures
+            .get(&tile)
+            .expect("tile present after acquire")
     }
 
     /// Whether `tile` currently has a cached texture.
@@ -243,7 +251,11 @@ mod tests {
         let mut p = pool8();
         p.set_viewport_center((0, 0));
         // Not full → no surface handed back (caller allocates).
-        assert_eq!(p.reclaim_slot(), None, "a non-full pool allocates, no recycle");
+        assert_eq!(
+            p.reclaim_slot(),
+            None,
+            "a non-full pool allocates, no recycle"
+        );
         // Fill to capacity (8 tiles along a row; (7,0) is farthest from center (0,0)).
         for col in 0..8 {
             p.acquire((col, 0), || col as u32);
@@ -252,7 +264,11 @@ mod tests {
         // Full → reclaim hands back the FARTHEST tile's handle for reuse, and the
         // pool now has exactly one free slot (len == cap - 1), NOT over budget.
         let recycled = p.reclaim_slot();
-        assert_eq!(recycled, Some(7), "the farthest tile's surface is handed back");
+        assert_eq!(
+            recycled,
+            Some(7),
+            "the farthest tile's surface is handed back"
+        );
         assert_eq!(p.len(), 7, "reclaim freed exactly one slot");
         assert!(!p.contains((7, 0)), "the farthest tile was evicted");
         // The recycled surface re-enters under a new key via insert_directly.
@@ -265,7 +281,10 @@ mod tests {
     fn capacity_is_budget_bytes_div_tile_bytes() {
         assert_eq!(pool8().capacity(), 8);
         // Default budget is 256 MiB ⇒ 256 one-MiB tiles.
-        assert_eq!(TexturePool::<u32>::default().capacity(), TILE_POOL_BYTES / TILE_BYTES);
+        assert_eq!(
+            TexturePool::<u32>::default().capacity(),
+            TILE_POOL_BYTES / TILE_BYTES
+        );
         assert_eq!(TexturePool::<u32>::default().capacity(), 256);
         // The byte budget is exposed alongside the derived capacity.
         assert_eq!(pool8().budget_bytes(), 8 * TILE_BYTES);
@@ -292,12 +311,18 @@ mod tests {
             p.acquire(t, || i as u32);
         }
         assert_eq!(p.len(), 8, "pool is full at capacity");
-        assert!(p.contains((8, 0)), "farthest tile cached before the overflow");
+        assert!(
+            p.contains((8, 0)),
+            "farthest tile cached before the overflow"
+        );
 
         // The 9th acquire overflows: the farthest existing tile (8,0) is evicted.
         p.acquire((1, 1), || 99);
 
-        assert!(!p.contains((8, 0)), "farthest-from-center tile (8,0) was evicted");
+        assert!(
+            !p.contains((8, 0)),
+            "farthest-from-center tile (8,0) was evicted"
+        );
         assert!(p.contains((1, 1)), "the newly acquired tile is present");
         assert_eq!(p.len(), 8, "size stays at capacity after evict-then-insert");
         // Every nearer tile survives.
@@ -377,8 +402,14 @@ mod tests {
         // tile now-farthest from the NEW center, which is (0,0), NOT (10,0).
         p.acquire((20, 0), || 77);
 
-        assert!(!p.contains((0, 0)), "after pan, (0,0) is farthest and is evicted");
-        assert!(p.contains((10, 0)), "(10,0) is now near the panned center and survives");
+        assert!(
+            !p.contains((0, 0)),
+            "after pan, (0,0) is farthest and is evicted"
+        );
+        assert!(
+            p.contains((10, 0)),
+            "(10,0) is now near the panned center and survives"
+        );
         assert!(p.contains((20, 0)), "the freshly acquired tile is present");
         assert_eq!(p.len(), 8);
     }
@@ -395,7 +426,10 @@ mod tests {
             called = true;
             999
         });
-        assert_eq!(*handle, 11, "existing handle is returned, make is not called");
+        assert_eq!(
+            *handle, 11,
+            "existing handle is returned, make is not called"
+        );
         assert!(!called, "make must not run for an already-cached tile");
         assert_eq!(p.len(), 1);
     }
@@ -409,12 +443,20 @@ mod tests {
         p.acquire((2, 0), || 22);
         assert_eq!(p.len(), 2);
 
-        assert_eq!(p.remove((1, 0)), Some(11), "removed tile returns its handle");
+        assert_eq!(
+            p.remove((1, 0)),
+            Some(11),
+            "removed tile returns its handle"
+        );
         assert!(!p.contains((1, 0)), "removed tile is uncached");
         assert!(p.contains((2, 0)), "the other tile survives");
         assert_eq!(p.len(), 1);
 
-        assert_eq!(p.remove((9, 9)), None, "removing an untracked tile is a no-op");
+        assert_eq!(
+            p.remove((9, 9)),
+            None,
+            "removing an untracked tile is a no-op"
+        );
         assert_eq!(p.len(), 1);
     }
 

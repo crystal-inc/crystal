@@ -6,10 +6,40 @@ import { installClientHost } from '@repo/product/platform';
 import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
-import { createNativeHost } from './host/createNativeHost';
+import { receiveNativeInvitations } from './host/invitationDeepLink';
+import {
+  createNativeHost,
+  replaceNativeNavigation,
+} from './host/createNativeHost';
+import { getCurrent, onOpenUrl } from '@tauri-apps/plugin-deep-link';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { nativeProductComposition } from './productComposition';
 import { subscribeAppUpdateNotice } from './host/appUpdateNotice';
+import { env } from '@repo/product/env';
+
+async function startLocalMcp(): Promise<{ relayOrigin: string } | undefined> {
+  try {
+    const result = await invoke<{
+      origin: string;
+      clients: { client: string; status: string }[];
+    }>('local_mcp_start', {
+      apiOrigin: env.VITE_API_URL,
+      hostOrigin: window.location.origin,
+      webOrigin: import.meta.env.VITE_MCP_WEB_ORIGIN,
+    });
+    for (const client of result.clients) {
+      if (client.status === 'failed' || client.status === 'conflict')
+        console.warn(
+          `[crystal-native] MCP configuration ${client.status}: ${client.client}`,
+        );
+    }
+    return { relayOrigin: result.origin };
+  } catch (error: unknown) {
+    console.warn('[crystal-native] Local MCP unavailable', error);
+    return undefined;
+  }
+}
 
 setIdGenerator(() => nanoid());
 
@@ -18,15 +48,43 @@ async function startNativeApp(): Promise<void> {
     await import('@wdio/tauri-plugin');
   }
 
+  const providerSignInPorts =
+    import.meta.env.MODE === 'e2e'
+      ? (await import('./host/e2eProviderOpener')).createE2EProviderOpener({
+          apiOrigin: import.meta.env.VITE_API_URL,
+          storage: window.sessionStorage,
+          ports: { openUrl: (url) => openUrl(url), onOpenUrl },
+        })
+      : undefined;
   const platform = await invoke<string>('host_platform');
-  const cleanupHost = installClientHost(
-    createNativeHost({
-      enableLocalAi:
-        platform === 'macos' &&
-        import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false',
-    }),
-  );
-  import.meta.hot?.dispose(cleanupHost);
+  const enableLocalAi =
+    platform === 'macos' && import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false';
+  const mcp = enableLocalAi ? await startLocalMcp() : undefined;
+  const host = createNativeHost({
+    providerSignInPorts,
+    enableBrowser: platform === 'macos',
+    enableColorSampling: platform === 'macos',
+    enableLocalAi,
+    mcp,
+  });
+  const cleanupHost = installClientHost(host);
+  const invitationReceiver = receiveNativeInvitations({
+    scheme: import.meta.env.VITE_NATIVE_AUTH_SCHEME || 'crystal-auth',
+    getCurrent,
+    onOpenUrl,
+    deliver: (target) => replaceNativeNavigation(host.navigation, target),
+  });
+  let disposed = false;
+  const product: { root?: ReturnType<typeof createRoot> } = {};
+  import.meta.hot?.dispose(() => {
+    disposed = true;
+    invitationReceiver.dispose();
+    product.root?.unmount();
+    cleanupHost();
+  });
+  // Subscribe first and resolve the cold invitation before the router/auth bootstrap reads history.
+  await invitationReceiver.ready;
+  if (disposed) return;
 
   if (
     platform === 'macos' &&
@@ -40,7 +98,8 @@ async function startNativeApp(): Promise<void> {
       );
   }
 
-  createRoot(document.getElementById('root')!).render(
+  product.root = createRoot(document.getElementById('root')!);
+  product.root.render(
     <StrictMode>
       <ProductApp composition={nativeProductComposition} />
       <Toaster />

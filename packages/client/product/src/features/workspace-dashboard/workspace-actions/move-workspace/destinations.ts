@@ -1,7 +1,7 @@
-import type {
-  Project,
-  WorkspaceLocation,
-  WorkspaceSummary,
+import {
+  type Project,
+  type WorkspaceLocation,
+  type WorkspaceSummary,
 } from '@repo/workspace';
 
 export interface MoveWorkspaceDestination {
@@ -19,9 +19,11 @@ function locationsEqual(
   first: WorkspaceLocation,
   second: WorkspaceLocation,
 ): boolean {
-  return (
-    first.teamId === second.teamId && first.projectId === second.projectId
-  );
+  return first.kind === 'project' && second.kind === 'project'
+    ? first.teamId === second.teamId && first.projectId === second.projectId
+    : first.kind === 'draft' &&
+        second.kind === 'draft' &&
+        first.userId === second.userId;
 }
 
 export function createMoveWorkspaceDestinations({
@@ -33,6 +35,7 @@ export function createMoveWorkspaceDestinations({
 }): MoveWorkspaceDestination[] {
   const availableProjects = projects.filter(
     (project) =>
+      workspace.location.kind === 'project' &&
       project.teamId === workspace.location.teamId &&
       project.trashedAt === null,
   );

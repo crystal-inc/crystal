@@ -37,6 +37,12 @@ function loadInterTtf(): ArrayBuffer {
   return interTtfBuffer.slice(0);
 }
 
+function loadInterBoldTtf(): ArrayBuffer {
+  const data = readFileSync(join(INTER_TTF_PATH, '../InterVariable-Bold.ttf'));
+  // Every call owns a fresh exact-byte buffer, independent of Node's buffer pool.
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+}
+
 async function importRegistry() {
   return import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
 }
@@ -72,6 +78,449 @@ describe('harfbuzzjs Font registry', () => {
       value: { add: documentFontsAdd, delete: documentFontsDelete },
     });
   });
+
+  it('conditional registration preserves a real live text consumer and permits restore after disposal', async () => {
+    const { registerFont, getRegistered, onFontRegistered } =
+      await importRegistry();
+    const { createNode, DEFAULT_TEXT_CREATION_PROPERTIES } =
+      await import('@repo/engine/nodes');
+    const { createStandaloneSceneGraph } = await import('@repo/engine/testing');
+    const { textNodeIdsUsingFont } =
+      await import('../../../../src/shapes/text/fontReadyInvalidation');
+    const original = loadInterTtf();
+    const other = loadInterBoldTtf();
+    const family = 'Live clipboard owner';
+    await registerFont(family, original);
+    const before = getRegistered(family)!;
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode(
+        'text',
+        {},
+        {
+          creationProperties: {
+            ...DEFAULT_TEXT_CREATION_PROPERTIES,
+            fontFamily: family,
+          },
+          content: { textContent: 'Active face' },
+        },
+      ),
+    );
+    const dispose = onFontRegistered(
+      () => {},
+      (entry) => textNodeIdsUsingFont(graph, entry).length > 0,
+    );
+    const adds = documentFontsAdd.mock.calls.length;
+    await expect(
+      registerFont(family, other, { preserveLiveConsumers: true }),
+    ).rejects.toThrow('in use');
+    expect(getRegistered(family) === before).toBe(true);
+    expect(documentFontsAdd.mock.calls.length).toBe(adds);
+    dispose();
+    const restored = await registerFont(family, other, {
+      preserveLiveConsumers: true,
+    });
+    expect(getRegistered(family)?.hash).toBe(restored);
+    expect(restored === before.hash).toBe(false);
+  });
+
+  it('conditional publication refuses a normal registration racing while the browser candidate loads', async () => {
+    const { registerFont, getRegistered } = await importRegistry();
+    const original = loadInterTtf();
+    const other = loadInterBoldTtf();
+    const family = 'Racing clipboard owner';
+    await registerFont(family, original);
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fontFaceCtor.mockImplementationOnce(
+      (name: string, source: ArrayBuffer) => ({
+        family: name,
+        source,
+        load: async () => {
+          entered();
+          await barrier;
+        },
+      }),
+    );
+    const candidate = registerFont(family, other, {
+      preserveLiveConsumers: true,
+    });
+    const rejected = expect(candidate).rejects.toThrow('changed');
+    await started;
+    // A distinct fallback role forces an ordinary canonical replacement using
+    // the same valid body, without inventing a third font or private registry mutation.
+    await registerFont(family, original, { isFallback: true });
+    const before = getRegistered(family)!;
+    const adds = documentFontsAdd.mock.calls.length;
+    release();
+    await rejected;
+    expect(getRegistered(family) === before).toBe(true);
+    expect(documentFontsAdd.mock.calls.length).toBe(adds);
+  });
+
+  it('rechecks live channel ownership after loading and removes it only on channel disposal', async () => {
+    const { registerFont, getRegistered } = await importRegistry();
+    const { createFontPushChannel } =
+      await import('../../../../src/render-core/channels/fontPushChannel');
+    const original = loadInterTtf();
+    const other = loadInterBoldTtf();
+    const family = 'Late live clipboard owner';
+    await registerFont(family, original);
+    const before = getRegistered(family)!;
+    let active = false;
+    const dispose = createFontPushChannel({
+      getCore: () => null,
+      getSerializer: () => null,
+      usesFont: (entry) => active && entry.family === family,
+    }).install();
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fontFaceCtor.mockImplementationOnce(
+      (name: string, source: ArrayBuffer) => ({
+        family: name,
+        source,
+        load: async () => {
+          entered();
+          await barrier;
+        },
+      }),
+    );
+    const candidate = registerFont(family, other, {
+      preserveLiveConsumers: true,
+    });
+    const rejected = expect(candidate).rejects.toThrow('in use');
+    await started;
+    active = true;
+    const adds = documentFontsAdd.mock.calls.length;
+    release();
+    await rejected;
+    expect(getRegistered(family) === before).toBe(true);
+    expect(documentFontsAdd.mock.calls.length).toBe(adds);
+    dispose();
+    await registerFont(family, other, { preserveLiveConsumers: true });
+    expect(getRegistered(family) === before).toBe(false);
+  });
+
+  it.each(['load', 'publish'])(
+    'conditional %s failure leaves the occupied canonical slot intact',
+    async (stage) => {
+      const { registerFont, getRegistered } = await importRegistry();
+      const family = `Failed clipboard ${stage}`;
+      await registerFont(family, loadInterTtf());
+      const before = getRegistered(family)!;
+      const other = loadInterBoldTtf();
+      if (stage === 'load') {
+        fontFaceCtor.mockImplementationOnce(
+          (name: string, source: ArrayBuffer) => ({
+            family: name,
+            source,
+            load: async () => {
+              throw new Error('load failed');
+            },
+          }),
+        );
+      } else
+        documentFontsAdd.mockImplementationOnce(() => {
+          throw new Error('publish failed');
+        });
+      await expect(
+        registerFont(family, other, { preserveLiveConsumers: true }),
+      ).rejects.toThrow(`${stage} failed`);
+      expect(getRegistered(family) === before).toBe(true);
+      expect(
+        documentFontsDelete.mock.calls.some(
+          ([face]) => face === before.fontFace,
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it('conditional compatibility includes Unicode subset coverage and variation axes', async () => {
+    const { registerFont, getRegisteredAllSubsets, onFontRegistered } =
+      await importRegistry();
+    const family = 'Clipboard subset metadata';
+    const body = loadInterTtf();
+    await registerFont(family, body, {
+      subsetTag: 'latin',
+      unicodeRange: 'U+0000-00FF',
+      axes: { wght: 400 },
+    });
+    const before = getRegisteredAllSubsets(family)[0]!;
+    const dispose = onFontRegistered(
+      () => {},
+      (entry) => entry.family === family,
+    );
+    await expect(
+      registerFont(family, body, {
+        subsetTag: 'latin',
+        unicodeRange: 'U+0100-01FF',
+        axes: { wght: 700 },
+        preserveLiveConsumers: true,
+      }),
+    ).rejects.toThrow('in use');
+    expect(getRegisteredAllSubsets(family)[0] === before).toBe(true);
+    dispose();
+  });
+
+  it('does not publish a conditional browser candidate from a retired registry generation', async () => {
+    const { registerFont, clearFontRegistry, getRegistered, onFontRegistered } =
+      await importRegistry();
+    const family = 'Retired clipboard candidate';
+    await registerFont(family, loadInterTtf());
+    const other = loadInterBoldTtf();
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fontFaceCtor.mockImplementationOnce(
+      (name: string, source: ArrayBuffer) => ({
+        family: name,
+        source,
+        load: async () => {
+          entered();
+          await barrier;
+        },
+      }),
+    );
+    const registered = vi.fn();
+    const dispose = onFontRegistered(registered);
+    const candidate = registerFont(family, other, {
+      preserveLiveConsumers: true,
+    });
+    await started;
+    clearFontRegistry();
+    const adds = documentFontsAdd.mock.calls.length;
+    release();
+    await candidate;
+    expect(getRegistered(family) === null).toBe(true);
+    expect(documentFontsAdd.mock.calls.length).toBe(adds);
+    expect(registered).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it.each([false, true])(
+    'conditional cache pressure preserves live faces (all live: %s)',
+    async (allLive) => {
+      const {
+        registerFont,
+        getCurrentCap,
+        getAllRegistered,
+        onFontRegistered,
+        getRegistered,
+      } = await importRegistry();
+      const body = loadInterTtf();
+      const cap = getCurrentCap();
+      for (let index = 0; index < cap; index++)
+        await registerFont(`Cache face ${index}`, body);
+      const original = getAllRegistered();
+      const liveFamilies = new Set(
+        original
+          .filter(
+            (entry) => allLive || entry.family !== `Cache face ${cap - 1}`,
+          )
+          .map((entry) => entry.family),
+      );
+      const dispose = onFontRegistered(
+        () => {},
+        (entry) => liveFamilies.has(entry.family),
+      );
+      if (allLive) {
+        await expect(
+          registerFont('Clipboard overflow', body, {
+            preserveLiveConsumers: true,
+          }),
+        ).rejects.toThrow('only live');
+        expect(
+          getAllRegistered().every((entry, index) => entry === original[index]),
+        ).toBe(true);
+      } else {
+        await registerFont('Clipboard overflow', body, {
+          preserveLiveConsumers: true,
+        });
+        expect(getRegistered('Cache face 0') === original[0]).toBe(true);
+        expect(getRegistered(`Cache face ${cap - 1}`) === null).toBe(true);
+        expect(getRegistered('Clipboard overflow') !== null).toBe(true);
+        expect(getAllRegistered().length).toBe(cap);
+      }
+      dispose();
+    },
+  );
+
+  it('preserves an actually selected fallback face for real uncovered text', async () => {
+    const { registerFont, onFontRegistered, getRegistered } =
+      await importRegistry();
+    const { createNode, DEFAULT_TEXT_CREATION_PROPERTIES } =
+      await import('@repo/engine/nodes');
+    const { createStandaloneSceneGraph } = await import('@repo/engine/testing');
+    const { textNodeIdsUsingFont } =
+      await import('../../../../src/shapes/text/fontReadyInvalidation');
+    const body = loadInterTtf();
+    await registerFont('Clipboard primary', body);
+    await registerFont('Clipboard fallback', body, { isFallback: true });
+    const before = getRegistered('Clipboard fallback')!;
+    const graph = createStandaloneSceneGraph();
+    const text = createNode(
+      'text',
+      {},
+      {
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontFamily: 'Clipboard primary',
+        },
+        content: { textContent: String.fromCodePoint(0x10ffff) },
+      },
+    );
+    graph.addNode(text);
+    expect(textNodeIdsUsingFont(graph, before)).toEqual([text.id]);
+    const dispose = onFontRegistered(
+      () => {},
+      (entry) => textNodeIdsUsingFont(graph, entry).length > 0,
+    );
+    const other = loadInterBoldTtf();
+    await expect(
+      registerFont('Clipboard fallback', other, {
+        isFallback: true,
+        preserveLiveConsumers: true,
+      }),
+    ).rejects.toThrow('in use');
+    expect(getRegistered('Clipboard fallback') === before).toBe(true);
+    dispose();
+  });
+
+  it('refuses an ambiguous physical slot left by two racing normal registrations', async () => {
+    const { registerFont, getRegisteredAllSubsets } = await importRegistry();
+    const family = 'Ambiguous normal font slot';
+    const original = loadInterTtf();
+    const other = loadInterBoldTtf();
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fontFaceCtor.mockImplementationOnce(
+      (name: string, source: ArrayBuffer) => ({
+        family: name,
+        source,
+        load: async () => {
+          entered();
+          await barrier;
+        },
+      }),
+    );
+    const first = registerFont(family, original);
+    await started;
+    await registerFont(family, other);
+    release();
+    await first;
+    const before = getRegisteredAllSubsets(family);
+    expect(before.length).toBe(2);
+    const adds = documentFontsAdd.mock.calls.length;
+    await expect(
+      registerFont(family, original, { preserveLiveConsumers: true }),
+    ).rejects.toThrow('ambiguous');
+    expect(
+      getRegisteredAllSubsets(family).every(
+        (entry, index) => entry === before[index],
+      ),
+    ).toBe(true);
+    expect(documentFontsAdd.mock.calls.length).toBe(adds);
+  });
+
+  it.each([
+    ['overlapping', 'U+0000-00FF', true],
+    ['disjoint', 'U+0400-04FF', false],
+  ] as const)(
+    'protects a live canonical face from a %s new subset while allowing disjoint coverage',
+    async (_label, range, shouldRefuse) => {
+      const {
+        registerFont,
+        clearFontRegistry,
+        getRegistered,
+        getCoveringFont,
+        onFontRegistered,
+      } = await importRegistry();
+      const { createNode, DEFAULT_TEXT_CREATION_PROPERTIES } =
+        await import('@repo/engine/nodes');
+      const { createStandaloneSceneGraph } =
+        await import('@repo/engine/testing');
+      const { textNodeIdsUsingFont } =
+        await import('../../../../src/shapes/text/fontReadyInvalidation');
+      const family = 'Clipboard cross-subset safety';
+      const capturedBody = loadInterTtf();
+      const capturedOptions = {
+        subsetTag: 'copied-subset',
+        unicodeRange: range,
+      };
+      const capturedHash = await registerFont(
+        family,
+        capturedBody,
+        capturedOptions,
+      );
+      // The source registration is retired; only immutable captured bytes/options
+      // remain when another canvas establishes its own canonical body.
+      clearFontRegistry();
+      const liveBody = loadInterBoldTtf();
+      await registerFont(family, liveBody);
+      const before = getRegistered(family)!;
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        createNode(
+          'text',
+          {},
+          {
+            creationProperties: {
+              ...DEFAULT_TEXT_CREATION_PROPERTIES,
+              fontFamily: family,
+            },
+            content: { textContent: 'Active Latin A' },
+          },
+        ),
+      );
+      const dispose = onFontRegistered(
+        () => {},
+        (entry) => textNodeIdsUsingFont(graph, entry).length > 0,
+      );
+      let failure: unknown;
+      try {
+        await registerFont(family, capturedBody, {
+          ...capturedOptions,
+          preserveLiveConsumers: true,
+        });
+      } catch (error) {
+        failure = error;
+      }
+      expect(getRegistered(family) === before).toBe(true);
+      // Actual subset selection, rather than merely checking canonical slot identity.
+      expect(getCoveringFont(family, 400, false, 0x41)?.hash).toBe(before.hash);
+      if (shouldRefuse) expect(failure).toBeInstanceOf(Error);
+      else {
+        expect(failure).toBeUndefined();
+        expect(getCoveringFont(family, 400, false, 0x410)?.hash).toBe(
+          capturedHash,
+        );
+      }
+      dispose();
+    },
+  );
 
   it('registers a font binary and returns deterministic hash', async () => {
     const { registerFont, getRegistered } = await importRegistry();

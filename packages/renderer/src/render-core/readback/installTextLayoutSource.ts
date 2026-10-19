@@ -35,10 +35,11 @@ import { decodeCanonicalLayoutSnapshot } from './ReadbackChannel';
 export function installTextLayoutSource(
   core: RenderCoreHost | null,
   serializer: DeltaSerializerV2,
-): void {
+  publish = true,
+): TextLayoutSource | null {
   if (!core) {
-    setActiveTextLayoutSource(null);
-    return;
+    if (publish) setActiveTextLayoutSource(null);
+    return null;
   }
   // Host-owned read-back: the seam interns the string node id and asks the
   // host for snapshot bytes — the transport (WASM in-process, or Tauri IPC
@@ -100,5 +101,6 @@ export function installTextLayoutSource(
         }
       : {}),
   };
-  setActiveTextLayoutSource(source);
+  if (publish) setActiveTextLayoutSource(source);
+  return source;
 }

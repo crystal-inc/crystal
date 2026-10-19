@@ -16,17 +16,9 @@
       "cache": false
     },
     "build": {
-      "dependsOn": [
-        "^build",
-        "//#ensure:links"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env*"
-      ],
-      "outputs": [
-        "dist/**"
-      ]
+      "dependsOn": ["^build", "//#ensure:links"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
     },
     "landing#build": {
       "dependsOn": ["^build", "//#ensure:links"],
@@ -35,12 +27,8 @@
     },
     "build:wasm": {
       "cache": false,
-      "dependsOn": [
-        "//#ensure:links"
-      ],
-      "env": [
-        "RUSTFLAGS"
-      ],
+      "dependsOn": ["//#ensure:links"],
+      "env": ["RUSTFLAGS"],
       "inputs": [
         "src/**",
         "Cargo.toml",
@@ -50,19 +38,12 @@
         "scripts/ensure-wasm.sh",
         "scripts/wasm-input-fingerprint.sh"
       ],
-      "outputs": [
-        "dist/**",
-        "dist/.wasm-build-fingerprint"
-      ]
+      "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
     },
     "ensure:wasm": {
       "cache": false,
-      "dependsOn": [
-        "//#ensure:links"
-      ],
-      "env": [
-        "RUSTFLAGS"
-      ],
+      "dependsOn": ["//#ensure:links"],
+      "env": ["RUSTFLAGS"],
       "inputs": [
         "src/**",
         "Cargo.toml",
@@ -72,122 +53,80 @@
         "scripts/ensure-wasm.sh",
         "scripts/wasm-input-fingerprint.sh"
       ],
-      "outputs": [
-        "dist/**",
-        "dist/.wasm-build-fingerprint"
-      ]
+      "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
     },
     "lint": {
-      "dependsOn": [
-        "^lint",
-        "//#ensure:links"
-      ]
+      "dependsOn": ["^lint", "//#ensure:links"]
     },
     "check-types": {
-      "dependsOn": [
-        "^check-types",
-        "//#ensure:links"
-      ]
+      "dependsOn": ["^check-types", "//#ensure:links"]
     },
     "test": {
       "env": [
+        "CRY273_CAPTURE_FIXTURES",
+        "CRY273_CAPTURE_SOURCE_DIGEST",
+        "CRY273_METHOD_SOURCE_DIGEST",
+        "CRY273_TRANSPORT_MODE",
+        "CRY273_TRANSPORT_BASELINE_ONLY",
+        "CRY273_TRANSPORT_BATCH_ID",
+        "CRY273_INJECT_SEMANTIC_FAILURE",
+        "CRY273_INJECT_IO_REJECTION",
+        "CRY272_CAPTURE_FIXTURES",
+        "CRY272_CAPTURE_REVISION",
+        "CRY272_CAPTURE_SOURCE_DIGEST",
+        "CRY272_TRANSPORT_BASELINE_ONLY",
+        "CRY272_TRANSPORT_BATCH_ID",
+        "CRY272_TRANSPORT_MODE",
         "TEST_DATABASE_URL",
         "DESIGN_AGENT_POSTGRES_TEST_IMAGE",
         "DESIGN_AGENT_REDIS_TEST_IMAGE"
       ],
-      "dependsOn": [
-        "^build",
-        "//#ensure:links"
-      ]
+      "dependsOn": ["^build", "//#ensure:links"]
     },
     "dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": [
-        "CRYSTAL_DEV_STACK"
-      ],
-      "dependsOn": [
-        "//#ensure:links"
-      ]
+      "passThroughEnv": ["CRYSTAL_DEV_STACK"],
+      "dependsOn": ["//#ensure:links"]
     },
     "dev:native": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": [
-        "CRYSTAL_DEV_STACK"
-      ],
-      "dependsOn": [
-        "//#ensure:links"
-      ]
+      "passThroughEnv": ["CRYSTAL_DEV_STACK"],
+      "dependsOn": ["//#ensure:links"]
     },
     "dev:macos": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": [
-        "CRYSTAL_DEV_STACK"
-      ],
-      "dependsOn": [
-        "//#ensure:links",
-        "@repo/render-core#ensure:wasm"
-      ],
-      "env": [
-        "RUSTFLAGS"
-      ]
+      "passThroughEnv": ["CRYSTAL_DEV_STACK"],
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"]
     },
     "dev:ios": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": [
-        "CRYSTAL_DEV_STACK"
-      ],
-      "dependsOn": [
-        "//#ensure:links",
-        "@repo/render-core#ensure:wasm"
-      ],
-      "env": [
-        "RUSTFLAGS"
-      ]
+      "passThroughEnv": ["CRYSTAL_DEV_STACK"],
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"]
     },
     "build:macos": {
       "cache": false,
-      "dependsOn": [
-        "//#ensure:links",
-        "@repo/render-core#ensure:wasm"
-      ],
-      "env": [
-        "RUSTFLAGS"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env*"
-      ],
-      "outputs": [
-        "dist/**"
-      ]
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
     },
     "build:ios": {
       "cache": false,
-      "dependsOn": [
-        "//#ensure:links",
-        "@repo/render-core#ensure:wasm"
-      ],
-      "env": [
-        "RUSTFLAGS"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env*"
-      ],
-      "outputs": [
-        "dist/**"
-      ]
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
     },
     "dev:ios:tauri": {
       "cache": false,
       "persistent": true,
-      "dependsOn": [
-        "//#ensure:links"
-      ]
+      "dependsOn": ["//#ensure:links"]
     },
     "native#build": {
       "cache": false,
@@ -196,41 +135,22 @@
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
       ],
-      "env": [
-        "RUSTFLAGS"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env*"
-      ],
-      "outputs": [
-        "dist/**"
-      ]
+      "env": ["RUSTFLAGS"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
     },
     "native#dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": [
-        "CRYSTAL_DEV_STACK"
-      ],
-      "dependsOn": [
-        "//#ensure:links",
-        "@repo/render-core#ensure:wasm"
-      ],
-      "env": [
-        "RUSTFLAGS"
-      ]
+      "passThroughEnv": ["CRYSTAL_DEV_STACK"],
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"]
     },
     "web#dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": [
-        "CRYSTAL_DEV_STACK"
-      ],
-      "dependsOn": [
-        "//#ensure:links",
-        "@repo/render-core#ensure:wasm"
-      ]
+      "passThroughEnv": ["CRYSTAL_DEV_STACK"],
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
     },
     "web#build": {
       "cache": false,
@@ -239,16 +159,9 @@
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
       ],
-      "env": [
-        "RUSTFLAGS"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env*"
-      ],
-      "outputs": [
-        "dist/**"
-      ]
+      "env": ["RUSTFLAGS"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
     },
     "web#build:e2e": {
       "cache": false,
@@ -257,16 +170,9 @@
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
       ],
-      "env": [
-        "RUSTFLAGS"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env*"
-      ],
-      "outputs": [
-        "dist/**"
-      ]
+      "env": ["RUSTFLAGS"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
     }
   }
 }

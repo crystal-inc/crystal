@@ -87,6 +87,8 @@ export interface RegisteredFont {
 }
 
 export interface RegisterFontOptions {
+  /** Clipboard imports may replace only unused slots, unchanged during loading. */
+  preserveLiveConsumers?: boolean;
   /** CSS numeric weight (100–900). Defaults to 400. */
   weight?: number;
   /** Whether this binary is the italic face. Defaults to false. */
@@ -259,6 +261,15 @@ function evictOldestSlot(): void {
 const inFlight = fontCacheScope.map<string, Promise<string>>();
 
 const registrationListeners = new Set<(entry: RegisteredFont) => void>();
+const liveFontConsumers = new Map<
+  (entry: RegisteredFont) => void,
+  (entry: RegisteredFont) => boolean
+>();
+
+function isFontInUse(entry: RegisteredFont): boolean {
+  for (const uses of liveFontConsumers.values()) if (uses(entry)) return true;
+  return false;
+}
 
 // Registry entries and in-flight identities share one lifecycle generation.
 // The listener set deliberately does not: engine subscribers survive a cache
@@ -277,11 +288,39 @@ fontCacheScope.own(() => {
  */
 export function onFontRegistered(
   listener: (entry: RegisteredFont) => void,
+  usesFont?: (entry: RegisteredFont) => boolean,
 ): () => void {
   registrationListeners.add(listener);
+  if (usesFont) liveFontConsumers.set(listener, usesFont);
   return () => {
     registrationListeners.delete(listener);
+    if (usesFont) liveFontConsumers.delete(listener);
   };
+}
+
+function compatibleRegistration(
+  entry: RegisteredFont,
+  hash: string,
+  options: RegisterFontOptions,
+): boolean {
+  if (
+    entry.hash !== hash ||
+    Boolean(entry.isFallback) !== Boolean(options.isFallback)
+  )
+    return false;
+  if (!options.preserveLiveConsumers) return true;
+  const ranges = options.unicodeRange
+    ? parseCssUnicodeRange(options.unicodeRange)
+    : undefined;
+  const axes = (value: Readonly<Record<string, number>> | undefined) =>
+    Object.entries(value ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  return (
+    Boolean(entry.bundled) === Boolean(options.bundled) &&
+    JSON.stringify(entry.unicodeRanges ?? []) ===
+      JSON.stringify(ranges ?? []) &&
+    JSON.stringify(axes(entry.defaultAxes)) ===
+      JSON.stringify(axes(options.axes))
+  );
 }
 
 const DEFAULT_WEIGHT = 400;
@@ -319,16 +358,29 @@ export async function registerFont(
   const mapKey = keyOf(family, weight, italic);
   // In-flight key distinguishes subset vs canonical so two concurrent
   // ensureFontLoaded calls fetching different subsets don't share one promise.
-  const inflightKey = `${mapKey}|${subsetTag ?? 'canonical'}|${hash}`;
+  const policyKey = options.preserveLiveConsumers
+    ? JSON.stringify([
+        'conditional',
+        options.unicodeRange,
+        options.axes,
+        options.bundled,
+        options.isFallback,
+      ])
+    : 'replace';
+  const inflightKey = `${mapKey}|${subsetTag ?? 'canonical'}|${hash}|${policyKey}`;
 
   // Fast path: this exact (slot, subsetTag, buffer) already registered.
   const slotEntries = registry.get(mapKey);
   if (slotEntries) {
+    if (
+      options.preserveLiveConsumers &&
+      slotEntries.filter((entry) => entry.subsetTag === subsetTag).length > 1
+    )
+      throw new Error(`Font slot '${family}' is ambiguous`);
     for (const entry of slotEntries) {
       if (
-        entry.hash === hash &&
         entry.subsetTag === subsetTag &&
-        Boolean(entry.isFallback) === Boolean(options.isFallback)
+        compatibleRegistration(entry, hash, options)
       ) {
         return entry.hash;
       }
@@ -341,6 +393,7 @@ export async function registerFont(
 
   const work = (async (): Promise<string> => {
     const current = registry.get(mapKey);
+    const observed = current?.find((entry) => entry.subsetTag === subsetTag);
     if (current) {
       // Re-read inside the work fn. Two semantics depending on subsetTag:
       //   - subsetTag UNSET (canonical): there can be only one canonical
@@ -356,13 +409,15 @@ export async function registerFont(
       const sameSubsetIdx = current.findIndex((e) => e.subsetTag === subsetTag);
       if (sameSubsetIdx >= 0) {
         const existing = current[sameSubsetIdx]!;
-        if (
-          existing.hash === hash &&
-          Boolean(existing.isFallback) === Boolean(options.isFallback)
-        )
+        if (compatibleRegistration(existing, hash, options))
           return existing.hash;
-        teardown(existing);
-        current.splice(sameSubsetIdx, 1);
+        if (options.preserveLiveConsumers) {
+          if (isFontInUse(existing))
+            throw new Error(`Font slot '${family}' is in use`);
+        } else {
+          teardown(existing);
+          current.splice(sameSubsetIdx, 1);
+        }
       }
     }
 
@@ -373,14 +428,16 @@ export async function registerFont(
 
     // On failure no explicit cleanup is needed: harfbuzzjs handles use
     // FinalizationRegistry, so GC reclaims `face` / `font` / `blob`.
-    const fontFace = await registerBrowserFontFace(
+    const browser = await registerBrowserFontFace(
       family,
       buffer,
       weight,
       italic,
       unicodeRange,
+      !options.preserveLiveConsumers,
     );
 
+    const fontFace = browser.fontFace;
     const unicodeRanges = unicodeRange
       ? parseCssUnicodeRange(unicodeRange)
       : undefined;
@@ -407,6 +464,60 @@ export async function registerFont(
       return hash;
     }
     const arr = registry.get(mapKey);
+    if (options.preserveLiveConsumers) {
+      if (
+        (arr?.filter((existing) => existing.subsetTag === subsetTag).length ??
+          0) > 1
+      ) {
+        teardown(entry);
+        throw new Error(`Font slot '${family}' is ambiguous`);
+      }
+      const published = arr?.find(
+        (existing) => existing.subsetTag === subsetTag,
+      );
+      if (published && compatibleRegistration(published, hash, options)) {
+        teardown(entry);
+        return published.hash;
+      }
+      // No await follows this guard. Both normal registrations and live graph
+      // changes during loading must be observed before any browser/registry write.
+      if (
+        published !== observed ||
+        (published && isFontInUse(published)) ||
+        isFontInUse(entry)
+      ) {
+        teardown(entry);
+        throw new Error(`Font slot '${family}' changed or is in use`);
+      }
+      // Conditional imports must not evict an unrelated live text face either.
+      // Select the existing LRU candidate before any publication; normal callers
+      // keep their existing cache policy.
+      let evict: string | undefined;
+      if (!registry.has(mapKey) && registry.size >= getCurrentCap()) {
+        evict = [...registry].find(([, entries]) =>
+          entries.every((existing) => !isFontInUse(existing)),
+        )?.[0];
+        if (evict === undefined) {
+          teardown(entry);
+          throw new Error('Font cache contains only live consumers');
+        }
+      }
+      try {
+        browser.publish();
+      } catch (error) {
+        teardown(entry);
+        throw error;
+      }
+      if (evict !== undefined) {
+        const entries = registry.get(evict)!;
+        registry.delete(evict);
+        for (const existing of entries) teardown(existing);
+      }
+      if (published) {
+        teardown(published);
+        arr!.splice(arr!.indexOf(published), 1);
+      }
+    }
     if (arr) {
       arr.push(entry);
       // Re-insert at the tail so this slot becomes MRU.
@@ -416,7 +527,7 @@ export async function registerFont(
     }
     // LRU eviction: cap the slot count so a long picker-hover session
     // doesn't accumulate dozens of ~500KB TTF buffers.
-    evictOldestSlot();
+    if (!options.preserveLiveConsumers) evictOldestSlot();
     // Notify resource and layout consumers that a new font is ready.
     for (const listener of registrationListeners) {
       try {
@@ -766,7 +877,8 @@ async function registerBrowserFontFace(
   weight: number,
   italic: boolean,
   unicodeRange?: string,
-): Promise<FontFace> {
+  publish = true,
+): Promise<{ fontFace: FontFace; publish(): void }> {
   // The browser API isn't available in every test environment — jsdom doesn't
   // implement FontFace by default. Fall back to a stub FontFace so the
   // harfbuzzjs side stays registered. Production code paths run in a real
@@ -776,7 +888,7 @@ async function registerBrowserFontFace(
     globalThis as { document?: { fonts?: { add?: (f: FontFace) => void } } }
   ).document?.fonts;
   if (!FontFaceCtor || !fonts || typeof fonts.add !== 'function') {
-    return makeStubFontFace(family);
+    return { fontFace: makeStubFontFace(family), publish: () => {} };
   }
   // The browser FontFace API supports per-(family, weight, style) descriptors
   // so DOM measurement can resolve the right face when CSS asks for a given
@@ -792,8 +904,13 @@ async function registerBrowserFontFace(
   if (unicodeRange) descriptors.unicodeRange = unicodeRange;
   const fontFace = new FontFaceCtor(family, buffer, descriptors);
   await fontFace.load();
-  fonts.add(fontFace);
-  return fontFace;
+  if (publish) fonts.add(fontFace);
+  return {
+    fontFace,
+    publish: () => {
+      fonts.add!(fontFace);
+    },
+  };
 }
 
 function makeStubFontFace(family: string): FontFace {
@@ -801,4 +918,3 @@ function makeStubFontFace(family: string): FontFace {
   // path. Never touched at runtime when the browser API is present.
   return { family } as unknown as FontFace;
 }
-

@@ -27,6 +27,7 @@ const signedInSession: BrowserAuthSession = Object.freeze({
   getSnapshot: () => authenticatedSnapshot,
   getProviders: () => [],
   subscribe: () => () => undefined,
+  hasVerifiedCookieSession: async () => false,
   bootstrap: async () => undefined,
   refresh: async () => undefined,
   establish: async () => undefined,
@@ -55,9 +56,7 @@ export function signedInProductAuth(): ProductAuthService {
   });
 }
 
-export const testProductRuntimeServices: Pick<
-  ProductServices,
-  'auth'
-> = Object.freeze({
-  auth: signedInProductAuth(),
-});
+export const testProductRuntimeServices: Pick<ProductServices, 'auth'> =
+  Object.freeze({
+    auth: signedInProductAuth(),
+  });

@@ -46,7 +46,7 @@ export class UnsupportedMixedInputTransportError extends Error {
 
   constructor(programId: string) {
     super(
-      `Unsupported mixed embedded input transport for program ${JSON.stringify(programId)}: native pointer input cannot be combined with W3C keyboard or wheel actions`,
+      `Unsupported mixed embedded input transport for program ${JSON.stringify(programId)}: native pointer input cannot be combined with unsupported keyboard or wheel actions`,
     );
     this.name = 'UnsupportedMixedInputTransportError';
     this.programId = programId;
@@ -85,7 +85,8 @@ export function createInputProgramTransport(
 
   if (
     (automationProfile.id === 'macos-embedded' ||
-      automationProfile.id === 'macos-mac2') &&
+      (automationProfile.id === 'macos-mac2' &&
+        !capabilities.includes('scrollWheel'))) &&
     isNativeEmbeddedInputProgram(program, { held })
   ) {
     return createMacosEmbeddedInputTransport(
@@ -95,6 +96,14 @@ export function createInputProgramTransport(
         : 'viewport-css-pixels',
     );
   }
+  if (
+    automationProfile.id === 'macos-embedded' &&
+    capabilities.includes('pointer') &&
+    capabilities.includes('scrollWheel')
+  ) {
+    throw new UnsupportedMixedInputTransportError(program.id);
+  }
+
   const adapterKeys = new Set<InputAdapterKey>();
   for (const capability of capabilities) {
     adapterKeys.add(
@@ -149,10 +158,25 @@ export function beginInputProgram(
     program,
     encodeW3cHeldInputProgram(program),
   );
-  return beginHeld(program, attempt).catch((error: unknown) => {
-    recordInputProgramFailure(trace, attempt, error);
-    throw error;
-  });
+  return beginHeld(program, attempt).then(
+    (held) => {
+      try {
+        const nativeDispatchLog = attempt.consumeNativeDispatchLog();
+        recordAction({
+          ...trace,
+          outcome: 'succeeded',
+          ...(nativeDispatchLog === undefined ? {} : { nativeDispatchLog }),
+        });
+      } catch {
+        // Diagnostics must never hide the lease that owns depressed input.
+      }
+      return held;
+    },
+    (error: unknown) => {
+      recordInputProgramFailure(trace, attempt, error);
+      throw error;
+    },
+  );
 }
 
 const PHYSICAL_GESTURES: Readonly<Record<string, PhysicalGestureName>> =

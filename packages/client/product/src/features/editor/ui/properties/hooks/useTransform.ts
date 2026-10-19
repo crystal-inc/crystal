@@ -1,3 +1,7 @@
+import { useEffectiveSize } from '@/features/editor/core/hooks/useEffectiveSize';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { commonOrMixed } from '@/features/editor/core/utils/mixed';
+import { useLiveSceneTargets } from '../../../core/hooks/useLiveSceneTargets';
 import { flipTransform, type FlipAxis } from '@repo/engine/geometry';
 import type { ResolvedSceneTarget, SceneTarget } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -6,15 +10,18 @@ import {
   type EditIntent,
 } from '@repo/engine/operations';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
+import {
+  useLiveEditSession,
+  useOwnedLiveEditSession,
+} from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
 import { flipSelection } from '@/features/editor/core/operations/flipSelection';
 import { PROPERTY_TARGET } from '../propertyTargets';
-import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { useCanvasRuntime } from '@/features/editor/core/hooks/useCanvasRuntime';
 import { getNodeAutoLayout, hasAutoLayout } from '@repo/engine/layout';
 import { useMemo } from 'react';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useSceneNodes } from '@/features/editor/core/hooks/useCanvasSceneNodes';
 import type { NumberEditBinding } from '../inputs/NumberEditBinding';
 import { createAutoLayoutResizeEditIntents } from '@/features/editor/core/operations/createLayoutChildEditIntents';
 import { useOwnedLayoutEditSession } from '@/features/editor/core/workspace/useLayoutEditSession';
@@ -95,9 +102,27 @@ const QUARTER_TURN_DEGREES = 90;
  *   per-element behavior for one node. From two nodes upward it reflects each
  *   renderer-published selection scope around that scope's visible box.
  */
-export function useTransform(targets: readonly ResolvedSceneTarget[]) {
+export interface UseTransformOptions {
+  /**
+   * Keep each element's width : height while W or H is edited: the other
+   * dimension follows in the same write, so a typed or scrubbed change is one
+   * edit. Each element keeps its OWN ratio across a multi-selection.
+   */
+  readonly lockAspectRatio?: boolean;
+}
+
+export function useTransform(
+  targets: readonly ResolvedSceneTarget[],
+  { lockAspectRatio = false }: UseTransformOptions = {},
+) {
+  const ports = useCanvasPorts();
+  const size = useEffectiveSize(targets);
+  const { getLocalScene, session, capturePropertyEditState } =
+    useCanvasRuntime();
   const { write } = useLiveEditSession();
+  const readTargets = useLiveSceneTargets(targets);
   const ownedLayoutEdit = useOwnedLayoutEditSession();
+  const ownedSizeEdit = useOwnedLiveEditSession();
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
   const parentIds = useMemo(
@@ -110,7 +135,10 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
     [nodes],
   );
   const parentById = new Map(
-    useSceneNodes(parentIds).map((parent) => [parent.id, parent]),
+    useSceneNodes(parentIds, 'except-position').map((parent) => [
+      parent.id,
+      parent,
+    ]),
   );
 
   const isLineOrArrow =
@@ -160,31 +188,71 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
     field: PerElementField,
     valueFor: (node: BaseNode) => number,
   ): EditIntent[] =>
-    targets.flatMap(({ target, node }) => {
-      const value = valueFor(node);
+    readTargets().flatMap((entry) => {
+      const value = valueFor(entry.node);
       if (field !== 'width' && field !== 'height') {
-        return [transformIntent(target, field, value)];
+        return [transformIntent(entry.target, field, value)];
       }
-      const localScene = getCurrentLocalScene();
-      const parent = node.parentId
-        ? (localScene?.getEffectiveNode(node.parentId) ??
-          parentById.get(node.parentId) ??
-          null)
-        : null;
-      return createAutoLayoutResizeEditIntents(
-        target,
-        node,
-        parent ? (getNodeAutoLayout(parent) ?? null) : null,
-        field,
-        value,
-      );
+      return sizeIntentsFor(entry, field, value);
     });
+
+  /** One element's size write, through its parent's auto layout when it has one. */
+  function sizeIntentsFor(
+    { target, node }: ResolvedSceneTarget,
+    field: 'width' | 'height',
+    value: number,
+  ): ReturnType<typeof createAutoLayoutResizeEditIntents> {
+    const parent = node.parentId
+      ? (getLocalScene()?.getEffectiveNode(node.parentId) ??
+        ports.scene.getState().graph?.getNode(node.parentId) ??
+        null)
+      : null;
+    return createAutoLayoutResizeEditIntents(
+      target,
+      node,
+      parent ? (getNodeAutoLayout(parent) ?? null) : null,
+      field,
+      value,
+    );
+  }
 
   const setOnEach = (
     label: string,
     field: PerElementField,
     valueFor: (node: BaseNode) => number,
   ) => emit(label, () => fieldIntents(field, valueFor));
+
+  /** The other dimension that keeps this node's ratio when `field` becomes `value`,
+   *  or null where the node has no ratio to keep (a zero-sized side). */
+  const proportionalValue = (
+    node: BaseNode,
+    field: 'width' | 'height',
+    value: number,
+  ): number | null => {
+    const { width, height } = node.components.transform;
+    if (width <= 0 || height <= 0) return null;
+    return field === 'width'
+      ? (value * height) / width
+      : (value * width) / height;
+  };
+
+  /** Write a size; with the ratio locked, the other side follows in the same write. */
+  const setSize = (field: 'width' | 'height', label: string, value: number) => {
+    if (!lockAspectRatio) {
+      setOnEach(label, field, () => value);
+      return;
+    }
+    const other = field === 'width' ? 'height' : 'width';
+    emit(label, () =>
+      readTargets().flatMap((entry) => {
+        const follow = proportionalValue(entry.node, field, value);
+        return [
+          ...sizeIntentsFor(entry, field, value),
+          ...(follow === null ? [] : sizeIntentsFor(entry, other, follow)),
+        ];
+      }),
+    );
+  };
 
   const hasSizingAwareAxis = (field: 'width' | 'height'): boolean =>
     targets.some(({ node }) => {
@@ -202,41 +270,64 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
       return child.sizing[axis] === 'fill';
     });
 
+  /** One size edit's intents: the edited side, the proportional side when the
+   *  ratio is locked, and the Tokens those typed sides replace. */
+  const sizeEditIntents = (field: 'width' | 'height', value: number) => {
+    const other = field === 'width' ? 'height' : 'width';
+    const live = readTargets();
+    const intents = live.flatMap((entry) => {
+      const follow = lockAspectRatio
+        ? proportionalValue(entry.node, field, value)
+        : null;
+      return [
+        ...sizeIntentsFor(entry, field, value),
+        ...(follow === null ? [] : sizeIntentsFor(entry, other, follow)),
+      ];
+    });
+    const cleared: readonly ('width' | 'height')[] = lockAspectRatio
+      ? [field, other]
+      : [field];
+    for (const { target } of live) {
+      for (const side of cleared) {
+        intents.push({
+          kind: 'clear-binding',
+          target,
+          binding: { kind: 'transform', field: side },
+        });
+      }
+    }
+    return intents;
+  };
+
   const sizeEditBinding = (
     field: 'width' | 'height',
     label: string,
-  ): NumberEditBinding | undefined =>
-    hasSizingAwareAxis(field)
-      ? {
-          begin: ownedLayoutEdit.begin,
-          write: (value) => {
-            const intents = targets.flatMap(({ target, node }) => {
-              const parent = node.parentId
-                ? (getCurrentLocalScene()?.getEffectiveNode(node.parentId) ??
-                  parentById.get(node.parentId) ??
-                  null)
-                : null;
-              return createAutoLayoutResizeEditIntents(
-                target,
-                node,
-                parent ? (getNodeAutoLayout(parent) ?? null) : null,
-                field,
-                value,
-              );
-            });
-            for (const { target } of targets) {
-              intents.push({
-                kind: 'clear-binding',
-                target,
-                binding: { kind: 'transform', field },
-              });
-            }
-            ownedLayoutEdit.preview(intents);
-          },
-          end: () => void ownedLayoutEdit.commit(label),
-          cancel: ownedLayoutEdit.cancel,
-        }
-      : undefined;
+  ): NumberEditBinding | undefined => {
+    // An axis auto layout resolves (hug, fill, min/max) previews through the
+    // layout projection.
+    if (hasSizingAwareAxis(field)) {
+      return {
+        begin: ownedLayoutEdit.begin,
+        write: (value) =>
+          ownedLayoutEdit.preview(sizeEditIntents(field, value)),
+        end: () => void ownedLayoutEdit.commit(label),
+        cancel: ownedLayoutEdit.cancel,
+      };
+    }
+    // A locked ratio needs a binding on every size field: it is the one path a
+    // bindable field's typed AND scrubbed values both take, so the other side
+    // follows inside the same edit.
+    if (lockAspectRatio) {
+      return {
+        begin: ownedSizeEdit.begin,
+        write: (value) =>
+          ownedSizeEdit.write(label, sizeEditIntents(field, value)),
+        end: ownedSizeEdit.end,
+        cancel: ownedSizeEdit.cancel,
+      };
+    }
+    return undefined;
+  };
 
   /** The stored origin that puts this node's DISPLAYED coordinate on `v`. */
   const panelOrigin = (node: BaseNode, axis: 'x' | 'y', v: number) =>
@@ -246,29 +337,35 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
     setOnEach(EDIT_LABEL.x, 'x', (n) => panelOrigin(n, 'x', v));
   const setY = (v: number) =>
     setOnEach(EDIT_LABEL.y, 'y', (n) => panelOrigin(n, 'y', v));
-  const setWidth = (v: number) => setOnEach(EDIT_LABEL.width, 'width', () => v);
-  const setHeight = (v: number) =>
-    setOnEach(EDIT_LABEL.height, 'height', () => v);
+  const setWidth = (v: number) => setSize('width', EDIT_LABEL.width, v);
+  const setHeight = (v: number) => setSize('height', EDIT_LABEL.height, v);
   const setRotation = (v: number) =>
     setOnEach(EDIT_LABEL.rotation, 'rotation', () => v);
   const rotate90 = () => {
+    const liveNodes = readTargets().map(({ node }) => node);
+    const currentRotation = commonOrMixed(
+      liveNodes,
+      (n) => n.components.transform.rotation,
+    );
     const base =
-      typeof rotation === 'number'
-        ? rotation
-        : (nodes[0]?.components.transform.rotation ?? 0);
+      typeof currentRotation === 'number'
+        ? currentRotation
+        : (liveNodes[0]?.components.transform.rotation ?? 0);
     setRotation(base + QUARTER_TURN_DEGREES);
   };
 
   const writeFlip = (label: string, axis: FlipAxis) => {
-    const nodeIds = targets.flatMap(({ target }) =>
+    const live = readTargets();
+    const nodeIds = live.flatMap(({ target }) =>
       target.kind === 'node' ? [target.nodeId] : [],
     );
-    if (targets.length >= 2 && nodeIds.length === targets.length) {
-      void flipSelection(nodeIds, axis);
+    if (live.length >= 2 && nodeIds.length === live.length) {
+      const state = capturePropertyEditState();
+      if (state) void flipSelection(nodeIds, axis, session ?? undefined, state);
       return;
     }
     emit(label, () =>
-      targets.flatMap(({ target, node }) => {
+      readTargets().flatMap(({ target, node }) => {
         const next = flipTransform(
           {
             flipHorizontal: node.components.transform.flipHorizontal ?? false,
@@ -291,10 +388,8 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
   };
 
   return {
-    x: read((n) => getNodePanelPosition(n).x),
-    y: read((n) => getNodePanelPosition(n).y),
-    width: read((n) => n.components.transform.width),
-    height: read((n) => n.components.transform.height),
+    width: size.width,
+    height: size.height,
     rotation,
     flipHorizontal: read((n) => n.components.transform.flipHorizontal ?? false),
     isLineOrArrow,

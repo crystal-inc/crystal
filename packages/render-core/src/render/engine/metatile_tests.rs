@@ -1613,6 +1613,191 @@ fn production_metatile_keeps_old_tiles_until_all_effect_slices_finish() {
 }
 
 #[test]
+fn runtime_quota_retargets_installed_effect_admission_and_late_installation() {
+    use crate::budget::VramBudget;
+    use crate::render::effects::{executor::Admission, gaussian::GaussianPlan};
+    let mut metal = crate::platform::metal::make_context()
+        .expect("actual Metal device required; unavailable is not pass");
+    let queue = metal.queue.clone();
+    let screen = crate::platform::metal::offscreen_surface(&mut metal.skia, 128, 128)
+        .expect("actual Metal surface required");
+    let mut state = RenderState::new(
+        metal.skia,
+        screen,
+        Viewport {
+            surface_w: 128.0,
+            surface_h: 128.0,
+            ..Viewport::default()
+        },
+    );
+    assert!(crate::platform::metal::configure_renderer(
+        &mut state,
+        queue.clone()
+    ));
+    let plan = GaussianPlan::new([512, 512], [4.0; 2]).unwrap();
+    state.claim_resource_budget(13).unwrap();
+    let reference = state.budget.cap_bytes();
+    let identity = std::ptr::from_ref(state.effect_executor.as_deref().unwrap());
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Ready(_)
+    ));
+    let transient = state.effect_transient_bytes();
+    state.apply_resource_budget(13, 1, 1024 * 1024).unwrap();
+    assert!(std::ptr::eq(
+        identity,
+        std::ptr::from_ref(state.effect_executor.as_deref().unwrap())
+    ));
+    assert_eq!(
+        state.effect_transient_bytes(),
+        transient,
+        "retarget alone cannot credit release"
+    );
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Unsupported
+    ));
+    state.apply_resource_budget(13, 2, reference).unwrap();
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Ready(_)
+    ));
+    // A constructor's earlier budget must not overwrite the current owner quota.
+    state.apply_resource_budget(13, 3, 1024 * 1024).unwrap();
+    let stale =
+        crate::platform::metal::gaussian::GaussianExecutor::new(queue, VramBudget::desktop())
+            .expect("actual Gaussian executor required");
+    state.set_effect_executor(Box::new(stale));
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Unsupported
+    ));
+    state.apply_resource_budget(13, 4, reference).unwrap();
+    assert!(matches!(
+        state
+            .effect_executor
+            .as_mut()
+            .unwrap()
+            .admit(&state.ctx, &plan, 1),
+        Admission::Ready(_)
+    ));
+}
+
+#[test]
+fn quota_shrink_restarts_a_partial_metatile_without_losing_cached_repaint() {
+    let (mut state, before) =
+        seeded_production_state().expect("actual Metal device required; unavailable is not pass");
+    let (mut reference, _) = seeded_production_state()
+        .expect("actual Metal reference device required; unavailable is not pass");
+    let clock = crate::render::InstantClock::default();
+    state.claim_resource_budget(11).unwrap();
+    assert_eq!(
+        state.render(1_000.0, &clock),
+        crate::render::FrameType::Partial
+    );
+    let job = state
+        .inflight_metatile
+        .as_ref()
+        .expect("cached group is partially repainted");
+    assert!(job
+        .batch()
+        .tiles()
+        .all(|tile| state.textures.contains(tile)));
+    assert!(job
+        .batch()
+        .tiles()
+        .all(|tile| state.bake_factors[&tile] == job.bake_factor()));
+    let canonical_ids: Vec<_> = state.pool.ids().collect();
+    let viewport = (
+        state.viewport.tx,
+        state.viewport.ty,
+        state.viewport.scale,
+        state.viewport.dpr,
+    );
+    let epoch = state.content_epoch;
+    let smaller_cap = state.budget.cap_bytes() / 2;
+    state.apply_resource_budget(11, 1, smaller_cap).unwrap();
+    assert!(
+        state.inflight_metatile.is_none(),
+        "old private scratch is cancelled"
+    );
+    assert_eq!(state.pool.ids().collect::<Vec<_>>(), canonical_ids);
+    assert_eq!(
+        (
+            state.viewport.tx,
+            state.viewport.ty,
+            state.viewport.scale,
+            state.viewport.dpr
+        ),
+        viewport
+    );
+    assert_eq!(state.content_epoch, epoch);
+    for (&tile, expected) in TILES.iter().zip(&before) {
+        assert_eq!(
+            read_tile(
+                state
+                    .textures
+                    .get_mut(tile)
+                    .expect("old tile remains cached")
+            ),
+            *expected
+        );
+    }
+    reference.claim_resource_budget(12).unwrap();
+    reference.apply_resource_budget(12, 1, smaller_cap).unwrap();
+    for renderer in [&mut state, &mut reference] {
+        let mut full = false;
+        for _ in 0..16 {
+            if renderer.render(1_000.0, &clock) == crate::render::FrameType::Full {
+                full = true;
+                break;
+            }
+        }
+        assert!(full, "continued production frames must finish the repaint");
+        assert!(renderer.inflight_metatile.is_none());
+    }
+    let actual: Vec<_> = TILES
+        .iter()
+        .map(|&tile| read_tile(state.textures.get_mut(tile).expect("repainted cached tile")))
+        .collect();
+    let expected: Vec<_> = TILES
+        .iter()
+        .map(|&tile| {
+            read_tile(
+                reference
+                    .textures
+                    .get_mut(tile)
+                    .expect("fresh reference tile"),
+            )
+        })
+        .collect();
+    assert!(
+        actual.iter().zip(&before).any(|(after, old)| after != old),
+        "Full must not retain only old cached pixels after shrink"
+    );
+    assert_eq!(
+        actual, expected,
+        "cancelled partial repaint must equal the fresh same-quota scene"
+    );
+}
+
+#[test]
 fn changed_paint_inputs_cancel_and_restart_an_inflight_metatile() {
     let Some((mut state, _before)) = seeded_production_state() else {
         eprintln!("SKIP: no Metal device");
@@ -2098,7 +2283,10 @@ fn large_solid_leaf_blur_has_no_tile_seam() {
             }
         }
     }
-    assert!(peak <= 2, "tile blur differs from one-surface reference: peak={peak}");
+    assert!(
+        peak <= 2,
+        "tile blur differs from one-surface reference: peak={peak}"
+    );
 }
 
 #[test]
@@ -2293,12 +2481,8 @@ fn nested_background_blur_tile_matches_ordered_export() {
         1.0,
     )
     .unwrap();
-    let margin = super::tile_bleed_bucket(
-        &pool,
-        &HashSet::from([1, 2, 3, 4, 5, 6]),
-        1.0,
-        &modifiers,
-    );
+    let margin =
+        super::tile_bleed_bucket(&pool, &HashSet::from([1, 2, 3, 4, 5, 6]), 1.0, &modifiers);
     let mut scratch = make_surface(&mut ctx, 512 + margin * 2, 512 + margin * 2);
     let mut tiled = make_surface(&mut ctx, 512, 512);
     bake_tile_with_bleed(&mut scratch, &mut tiled, margin, |canvas| {

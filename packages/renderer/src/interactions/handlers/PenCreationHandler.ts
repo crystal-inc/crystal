@@ -175,6 +175,7 @@ export class PenCreationHandler extends BaseInputHandler {
     });
     this.creation = new StagedPathCreation({
       localScene: this.context.localScene,
+      presence: this.context.presence,
       state: this.context.state,
       owner: Symbol('pen-creation'),
     });

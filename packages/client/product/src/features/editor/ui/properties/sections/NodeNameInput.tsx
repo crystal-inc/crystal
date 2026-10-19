@@ -1,24 +1,36 @@
+import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 import { useRef, useState } from 'react';
 import { Component } from '@repo/ui-kit/icons';
-import type { NodeType } from '@repo/engine/nodes';
+import { hasComponent, type NodeId, type NodeType } from '@repo/engine/nodes';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { useNodeLocation } from '@/features/editor/core/hooks';
+import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  componentInstanceCount,
+  removeComponent,
+} from '@/features/editor/core/operations/component-nodes/removeComponent';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
+import { PanelToggleButton } from '../components/PanelToggleButton';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import { useEditSelection } from '../hooks/useEditSelection';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { InstanceOptionsMenu } from '../instance-menu';
-import { useTransform } from '../hooks/useTransform';
-import { PropertyInput } from '../inputs';
-import { valueOrFallback } from '@/features/editor/core/utils/mixed';
+import {
+  OpenInBrowserButton,
+  canOpenSelectionInBrowser,
+} from './OpenInBrowserButton';
 
-const COORDINATE_INPUT_CLASSNAME =
-  'coordinate-input !h-5 !gap-0.5 !px-1 !text-caption cursor-text [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle focus-within:[&_input]:text-foreground-secondary';
-
-/** Selected-node header — a compact panel header with a leading 24×24 icon,
- *  name, coordinates, and a trailing create-component action. */
+/** Selected-node header: the node-type icon, the name with its location
+ *  (page › ancestors) underneath, and the component actions. The name and the
+ *  actions keep the section heading's sizes; the icon and the location are
+ *  fitted to them. */
 export function NodeNameInput({
   selection,
 }: {
@@ -26,11 +38,17 @@ export function NodeNameInput({
 }) {
   const resolved = selection.targets[0];
   const nodeName = resolved?.node.name;
-  const nodeType = resolved?.node.type;
-  const edit = useEditSelection(selection.targets);
-  const { x, y, setX, setY, positionReadOnly, exists } = useTransform(
-    selection.targets,
+  // A layer inside an instance has no place in the graph of its own; it is
+  // located by the instance that renders it.
+  const rootInstance = resolved?.rootInstance;
+  const parentLocation = useNodeLocation(
+    rootInstance?.id ??
+      (resolved?.target.kind === 'node' ? resolved.target.nodeId : undefined),
   );
+  const location = [parentLocation, rootInstance?.name]
+    .filter(Boolean)
+    .join(' › ');
+  const edit = useEditSelection(selection.targets);
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -42,12 +60,9 @@ export function NodeNameInput({
   };
 
   return (
-    <div className='flex shrink-0 items-center gap-3 px-3 py-2.5'>
-      <ShapePreview type={nodeType} />
-
-      <div
-        className={`flex min-w-0 flex-1 flex-col gap-0 ${exists ? 'translate-y-0.5' : ''}`}
-      >
+    <div className='flex shrink-0 items-center gap-2.5 px-3 pt-2'>
+      <NodeTypeIcon type={resolved?.node.type} />
+      <div className='flex min-w-0 flex-1 flex-col'>
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.name)}
         >
@@ -73,69 +88,29 @@ export function NodeNameInput({
             </button>
           )}
         </PropertyDecisionBoundary>
-        {exists && (
-          <div className='-ml-1 -mt-0.5 flex min-w-0 items-center gap-1'>
-            <PropertyDecisionBoundary
-              availability={selection.property(PROPERTY_TARGET.transform.x)}
-            >
-              <PropertyInput
-                nodeId={positionReadOnly ? undefined : selection.bindingNodeId}
-                sceneTarget={resolved?.target}
-                target={
-                  positionReadOnly
-                    ? undefined
-                    : { kind: 'transform', field: 'x' }
-                }
-                label='X'
-                showUnboundTokenPicker={false}
-                invalidSourcePolicy='discard'
-                value={valueOrFallback<number>(x, 0)}
-                onChange={setX}
-                readOnly={positionReadOnly}
-                variant='inline'
-                className={COORDINATE_INPUT_CLASSNAME}
-              />
-            </PropertyDecisionBoundary>
-            <PropertyDecisionBoundary
-              availability={selection.property(PROPERTY_TARGET.transform.y)}
-            >
-              <PropertyInput
-                nodeId={positionReadOnly ? undefined : selection.bindingNodeId}
-                sceneTarget={resolved?.target}
-                target={
-                  positionReadOnly
-                    ? undefined
-                    : { kind: 'transform', field: 'y' }
-                }
-                label='Y'
-                showUnboundTokenPicker={false}
-                invalidSourcePolicy='discard'
-                value={valueOrFallback<number>(y, 0)}
-                onChange={setY}
-                readOnly={positionReadOnly}
-                variant='inline'
-                className={COORDINATE_INPUT_CLASSNAME}
-              />
-            </PropertyDecisionBoundary>
-          </div>
+        {location && (
+          <span className='truncate text-caption text-app-label-muted'>
+            {location}
+          </span>
         )}
       </div>
 
-      {(resolved?.rootInstance || resolved?.target.kind === 'node') && (
+      {(resolved?.rootInstance ||
+        resolved?.target.kind === 'node' ||
+        canOpenSelectionInBrowser(selection)) && (
         <div className='flex shrink-0 items-center gap-1'>
           {resolved?.rootInstance && (
             <InstanceOptionsMenu targets={[resolved.target]} />
           )}
+          <OpenInBrowserButton selection={selection} />
           {resolved?.target.kind === 'node' && (
-            <button
-              type='button'
-              onClick={() => void createComponentFromSelection()}
-              aria-label='Create component'
-              title='Create component'
-              className='shrink-0 cursor-pointer text-editor-label-muted transition-colors hover:text-foreground-secondary'
-            >
-              <Component size={16} />
-            </button>
+            <ComponentToggle
+              nodeId={resolved.target.nodeId as NodeId}
+              isComponent={
+                hasComponent(resolved.node, 'componentSet') ||
+                hasComponent(resolved.node, 'componentVariant')
+              }
+            />
           )}
         </div>
       )}
@@ -143,17 +118,74 @@ export function NodeNameInput({
   );
 }
 
-/** 24×24 node-type icon (Square for rect, Circle for ellipse, …) with a
- *  thicker stroke, rendered with the editor's muted label token. */
-function ShapePreview({ type }: { type: NodeType | undefined }) {
+/** The node's type (Square for rect, Circle for ellipse, …), sized to the
+ *  two lines beside it, in the header actions' muted tone. */
+function NodeTypeIcon({ type }: { type: NodeType | undefined }) {
   const Icon = type ? NODE_TYPE_ICONS[type] : undefined;
-  if (!Icon) return <div className='size-6 shrink-0' />;
+  if (!Icon) return null;
 
   return (
     <Icon
-      size={24}
-      strokeWidth={2.5}
-      className='shrink-0 text-editor-label-muted'
+      size={20}
+      aria-hidden='true'
+      className='shrink-0 text-app-label-muted'
+    />
+  );
+}
+
+/**
+ * Create a component from the selection, or — once the element is one —
+ * remove it again. On (the component purple, glyph filled white) while the
+ * element is a component; disabled while instances still render it.
+ */
+function ComponentToggle({
+  nodeId,
+  isComponent,
+}: {
+  nodeId: NodeId;
+  isComponent: boolean;
+}) {
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
+  const submit = useWorkspaceCommand();
+  const sceneSelection = useSceneSelection();
+  const ports = useCanvasPorts();
+  const canvas = useOptionalCanvasSession();
+  const instances =
+    isComponent && graph
+      ? (componentInstanceCount(doc, graph, nodeId) ?? 0)
+      : 0;
+  return (
+    <PanelToggleButton
+      active={isComponent}
+      tone='component'
+      label={isComponent ? 'Remove component' : 'Create component'}
+      title={
+        instances > 0
+          ? `Remove component — first remove or detach its ${instances} instance${instances === 1 ? '' : 's'}`
+          : undefined
+      }
+      disabled={instances > 0}
+      icon={
+        <Component size={14} fill={isComponent ? 'currentColor' : 'none'} />
+      }
+      onClick={() =>
+        void (isComponent
+          ? submit((context) => removeComponent({ nodeId }, context))
+          : submit((context) =>
+              createComponentFromSelection(
+                context,
+                sceneSelection,
+                (targets) => {
+                  if (
+                    (!canvas || canvas.binding.isCurrent()) &&
+                    ports.scene.getState().graph === (context?.graph ?? graph)
+                  )
+                    ports.selection.getState().setSelection(targets);
+                },
+              ),
+            ))
+      }
     />
   );
 }
@@ -178,7 +210,7 @@ function NameInput({
       type='text'
       aria-label='Node name'
       {...bindings}
-      className='min-w-0 bg-transparent border-none text-section-label font-medium leading-tight text-foreground focus:outline-none'
+      className='w-full min-w-0 bg-transparent border-none text-section-label font-medium leading-tight text-foreground focus:outline-none'
     />
   );
 }

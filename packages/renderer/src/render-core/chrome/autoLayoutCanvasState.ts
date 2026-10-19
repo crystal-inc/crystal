@@ -6,10 +6,12 @@ import {
 } from '@repo/engine/geometry';
 import {
   canonicalizeFlexState,
+  canFillAutoLayoutAxis,
   createRuntimeFlexState,
   isCurrentFlexFlowChild,
   resolveFlexLayout,
   resolveTransformedFlowReservation,
+  type FlexLayout,
 } from '@repo/engine/layout';
 import { resolveEditDecision, type BaseNode } from '@repo/engine/nodes';
 import {
@@ -69,6 +71,8 @@ export interface AutoLayoutCanvasState {
   readonly scale: number;
   readonly worldAffine: Affine2D;
   readonly direction: 'horizontal' | 'vertical';
+  /** Physical sizing: a parent's Fill constraint takes precedence over own Hug. */
+  readonly sizing: FlexLayout['sizing'];
 }
 
 /** What the resolver reads; the accessibility mirror supplies a settled subset. */
@@ -287,6 +291,10 @@ function resolveCanvasState(
       source.id,
       frame,
     );
+    let parentLayout = source.parentId
+      ? (graph.getNode(source.parentId)?.components.children?.flexLayout ??
+        null)
+      : null;
     let children: BaseNode[];
     const childQuads: AutoLayoutCanvasQuad[] = [];
     if (source.components.instance) {
@@ -330,6 +338,14 @@ function resolveCanvasState(
         )
           return null;
         parentTarget = ancestor.parentTarget;
+      }
+      if (resolved.parentTarget !== null) {
+        const logicalParent = occurrenceTargets.get(
+          sceneTargetKey(resolved.parentTarget),
+        );
+        if (logicalParent)
+          parentLayout =
+            logicalParent.node.components.children?.flexLayout ?? null;
       }
       node = resolved.node;
       worldAffine = resolved.worldAffine;
@@ -439,12 +455,21 @@ function resolveCanvasState(
     if (!geometry) return null;
     const scale = state.getViewport().scale;
     const handles = selected ? visibleAutoLayoutHandles(geometry, scale) : [];
+    const sizing = { ...node.components.children.flexLayout.sizing };
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      if (
+        node.components.layoutChild?.sizing[axis] === 'fill' &&
+        canFillAutoLayoutAxis(node, parentLayout, axis)
+      )
+        sizing[axis] = 'fixed';
+    }
     return {
       frameId,
       target,
       selected,
       worldAffine,
       direction: node.components.children.flexLayout.direction,
+      sizing,
       geometry,
       childQuads,
       handles,

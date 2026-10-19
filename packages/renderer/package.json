@@ -12,6 +12,9 @@
     "./geometry-projection": "./src/geometry-projection/index.ts",
     "./text-metrics": "./src/text-metrics/index.ts",
     "./selection": "./src/selection/projectSceneSelection.ts",
+    "./selection/resolvedSelectionGeometry": "./src/selection/resolvedSelectionGeometry.ts",
+    "./rendering/helpers/projectedSceneGraph": "./src/rendering/helpers/projectedSceneGraph.ts",
+    "./rendering/helpers/effectiveSceneGraph": "./src/rendering/helpers/effectiveSceneGraph.ts",
     "./shapes/text/layout": "./src/shapes/text/layout.ts",
     "./shapes/text/caretPosition": "./src/shapes/text/caretPosition.ts",
     "./shapes/text/logicalToPhysical": "./src/shapes/text/logicalToPhysical.ts",
@@ -34,6 +37,7 @@
     "./render-core/instrumentation/renderInstrumentation": "./src/render-core/instrumentation/renderInstrumentation.ts",
     "./render-core/channels/registerFont": "./src/render-core/channels/registerFont.ts",
     "./render-core/gpu": "./src/render-core/gpu/index.ts",
+    "./render-core/gpu/gpuFrameTiming": "./src/render-core/gpu/gpuFrameTiming.ts",
     "./render-core/latency": "./src/render-core/latency/index.ts",
     "./render-core/trace": "./src/render-core/trace/index.ts",
     "./render-core/channels/assetRegistry": "./src/render-core/channels/assetRegistry.ts",
@@ -46,7 +50,8 @@
     "./render-core/instrumentation/flipGateMetrics": "./src/render-core/instrumentation/flipGateMetrics.ts",
     "./render-core/generated/deltaLayoutV2": "./src/render-core/generated/deltaLayoutV2.ts",
     "./render-core/browserCandidateRuntime": "./src/render-core/browserCandidateRuntime/index.ts",
-    "./render-core/RenderCoreHost": "./src/render-core/RenderCoreHost.ts"
+    "./render-core/RenderCoreHost": "./src/render-core/RenderCoreHost.ts",
+    "./core/CanonicalSelectionSpatialFold": "./src/core/CanonicalSelectionSpatialFold.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -68,6 +73,7 @@
     "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@repo/workspace": "workspace:^",
     "eslint": "catalog:eslint-9",
     "fake-indexeddb": "^6.0.0",
     "fast-check": "catalog:testing",

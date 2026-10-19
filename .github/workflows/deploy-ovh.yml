@@ -189,11 +189,11 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Build the render-core WASM
-        run: pnpm --filter @repo/render-core ensure:wasm
+      - name: Test deployment contracts with isolated fixtures
+        run: node --test deploy/ovh/__tests__/*.test.mjs
 
-      - name: Build the server
-        run: pnpm server:build
+      - name: Controlled fresh release build and provenance
+        run: node deploy/ovh/build-release.mjs
 
       - name: Typecheck the server
         env:
@@ -249,6 +249,12 @@ jobs:
           EOF
           chmod 600 "$dir/config"
           echo "SSH_CONFIG=$dir/config" >> "$GITHUB_ENV"
+
+      - name: Require upgraded host installer contract
+        run: |
+          set -euo pipefail
+          contract=$(ssh -F "$SSH_CONFIG" ovh sudo -n /usr/local/sbin/crystal-deploy --contract-version)
+          [ "$contract" = 2 ] || { echo "Host crystal-deploy must be reviewed and upgraded to contract 2 before deployment" >&2; exit 1; }
 
       # Upload under a temporary name and rename, so crystal-deploy never sees
       # a half-written tarball.

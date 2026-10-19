@@ -1,0 +1,423 @@
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Globe,
+  Info,
+  InsertPage,
+  Loader2,
+  Lock,
+  PickElement,
+  RotateCw,
+  X,
+} from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { getClientHost } from '@/platform';
+import type { BrowserSession } from '@/platform/BrowserHost';
+import {
+  createBrowserContent,
+  type BrowserContentRequest,
+} from '@/features/editor/core/browser/browserContent';
+import { resolveBrowserInput } from '@/features/editor/core/browser/resolveBrowserInput';
+import {
+  EditorContentPresentation,
+  useEditorSpace,
+} from '@/features/editor/core/workspace/EditorSpaceContext';
+import {
+  TOP_BAR_ICON_BUTTON_CLASS_NAME,
+  TOP_BAR_TEXT_BUTTON_CLASS_NAME,
+} from '@/features/editor/templates/primary/topBarStyles';
+import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
+import { BrowserStartScreen } from './BrowserStartScreen';
+import { useBrowserCaptureActions } from '@/features/editor/core/hooks/useBrowserCaptureActions';
+import { useBrowserSurface } from './useBrowserSurface';
+
+/** Mounted by the tab owner, even while its outlet is hidden or another tab is active. */
+export function BrowserView({ request }: { request: BrowserContentRequest }) {
+  const editor = useEditorSpace();
+  const { session, sessionId } = useSyncExternalStore(
+    request.subscribe,
+    request.getRuntimeSnapshot,
+  );
+  useMountEffect(() => {
+    const space = editor?.space;
+    const unregister = space?.register(request.adapter);
+    request.start((url) => {
+      if (request.signal.aborted) return;
+      const content = createBrowserContent(
+        getClientHost().browser,
+        (next) => <BrowserView request={next} />,
+        url,
+      );
+      if (content) editor?.open(content);
+    });
+    let focused = false;
+    const nativeFocus = () => {
+      const next = request.getSnapshot().focused;
+      if (next && !focused && !request.signal.aborted)
+        space?.focus(request.descriptor.viewId);
+      focused = next;
+    };
+    const unsubscribe = request.subscribe(nativeFocus);
+    nativeFocus();
+    return () => {
+      unsubscribe();
+      unregister?.();
+    };
+  });
+  return session ? (
+    <EditorContentPresentation>
+      <BrowserControls key={sessionId} request={request} session={session} />
+    </EditorContentPresentation>
+  ) : null;
+}
+
+function BrowserControls({
+  request,
+  session,
+}: {
+  request: BrowserContentRequest;
+  session: BrowserSession;
+}) {
+  const editor = useEditorSpace();
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const [entry, setEntry] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const address = useRef<HTMLInputElement>(null);
+  const { surface, subscribeView } = useBrowserSurface(session);
+  const host = getClientHost().browser;
+  const { busy, insert, listenToPicker } = useBrowserCaptureActions(
+    host ?? {},
+    session,
+    editor,
+    () => {
+      // The native page fills the surface box, so its size is the pane's.
+      const pane = surface.current?.getBoundingClientRect();
+      return {
+        width: pane?.width ?? 0,
+        height: pane?.height ?? 0,
+        pixelRatio: window.devicePixelRatio || 1,
+      };
+    },
+    subscribeView,
+  );
+  const canPick = !!state.url && !!session.setPicking;
+  const canCapture = !!state.url && !!host?.capturePage;
+  const focus = () => editor?.focus(request.descriptor.viewId);
+  useMountEffect(() => {
+    const releaseAddress = request.subscribeFocusAddress(() => {
+      address.current?.focus();
+      address.current?.select();
+    });
+    const keyboard = (event: KeyboardEvent) => {
+      if (
+        editor?.space.getFocusedViewId() !== request.descriptor.viewId ||
+        !(event.metaKey || event.ctrlKey)
+      )
+        return;
+      if (event.key.toLowerCase() === 'l') {
+        event.preventDefault();
+        event.stopPropagation();
+        address.current?.focus();
+        address.current?.select();
+      } else if (event.shiftKey && event.key.toLowerCase() === 'c') {
+        event.preventDefault();
+        event.stopPropagation();
+        const snapshot = session.getSnapshot();
+        if (snapshot.url) void session.setPicking?.(!snapshot.picking);
+      } else if (event.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        event.stopPropagation();
+        void session.reload();
+      }
+    };
+    window.addEventListener('keydown', keyboard, true);
+    return () => {
+      releaseAddress();
+      window.removeEventListener('keydown', keyboard, true);
+    };
+  });
+  const externalUrl = state.errorUrl ?? state.url;
+  const external = async () => {
+    if (!externalUrl) return;
+    setActionError(null);
+    try {
+      await getClientHost().browser?.openExternal(externalUrl);
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Could not open this page in your browser.',
+      );
+    }
+  };
+  return (
+    <section
+      ref={listenToPicker}
+      aria-label='Browser'
+      // Its own rounded container, the pane's shape, whichever pane holds it.
+      className='absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-[var(--app-surface-bg)]'
+      style={{ borderRadius: WORK_SURFACE_CORNER_RADIUS }}
+      onFocusCapture={focus}
+    >
+      <form
+        className='flex shrink-0 items-center gap-2 border-b border-border/60 px-2 py-1.5'
+        onSubmit={(event) => {
+          event.preventDefault();
+          focus();
+          setActionError(null);
+          const input = entry ?? state.url ?? '';
+          try {
+            const target = resolveBrowserInput(input);
+            if (!target) return;
+            void request.navigate(target).then((accepted) => {
+              if (accepted)
+                setEntry((current) => (current === input ? null : current));
+            });
+          } catch (error) {
+            setActionError(
+              error instanceof Error
+                ? error.message
+                : 'Invalid browser address.',
+            );
+          }
+        }}
+      >
+        <div className='flex shrink-0 items-center gap-0.5'>
+          <button
+            type='button'
+            aria-label='Go back'
+            title='Back'
+            disabled={!state.canGoBack}
+            onClick={() => void session.back()}
+            className={BROWSER_BUTTON_CLASS_NAME}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            type='button'
+            aria-label='Go forward'
+            title='Forward'
+            disabled={!state.canGoForward}
+            onClick={() => void session.forward()}
+            className={BROWSER_BUTTON_CLASS_NAME}
+          >
+            <ChevronRight size={16} />
+          </button>
+          <button
+            type='button'
+            aria-label={state.loading ? 'Stop loading' : 'Reload page'}
+            title={state.loading ? 'Stop' : 'Reload'}
+            onClick={() => {
+              setActionError(null);
+              void (state.loading ? session.stop() : session.reload());
+            }}
+            className={BROWSER_BUTTON_CLASS_NAME}
+          >
+            {state.loading ? <X size={15} /> : <RotateCw size={14} />}
+          </button>
+          <button
+            type='button'
+            aria-label='Select element'
+            aria-pressed={state.picking}
+            title='Select element (⇧⌘C)'
+            disabled={!canPick}
+            onClick={() => void session.setPicking?.(!state.picking)}
+            className={cn(
+              BROWSER_BUTTON_CLASS_NAME,
+              state.picking && 'bg-app-control-hover text-foreground',
+            )}
+          >
+            <PickElement size={15} />
+          </button>
+        </div>
+        <div className='group relative min-w-0 flex-1'>
+          <AddressIcon loading={state.loading} url={state.url} />
+          <input
+            ref={address}
+            type='text'
+            inputMode='url'
+            autoCapitalize='none'
+            autoCorrect='off'
+            spellCheck={false}
+            aria-label='Search or enter a URL'
+            placeholder='Search or enter a URL'
+            value={entry ?? state.url ?? state.previewTitle ?? ''}
+            onChange={(event) => setEntry(event.target.value)}
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setEntry(null);
+                address.current?.blur();
+                void session.focus();
+              }
+            }}
+            className='h-[30px] w-full truncate rounded-full border border-transparent bg-[var(--panel-input-bg)] pl-8 pr-3 text-label text-foreground outline-none transition-[border-color,background-color,box-shadow] placeholder:text-foreground-secondary hover:bg-app-control-hover focus:border-foreground/20 focus:bg-[var(--app-surface-bg)] focus:shadow-[0_0_0_3px_rgb(0_0_0/0.05)]'
+          />
+        </div>
+        <button
+          type='button'
+          aria-label='Insert page'
+          title='Insert page'
+          disabled={!canCapture || busy !== null}
+          onClick={() => void insert('page')}
+          className={BROWSER_BUTTON_CLASS_NAME}
+        >
+          {busy === 'page' ? (
+            <Loader2
+              size={15}
+              className='animate-spin motion-reduce:animate-none'
+            />
+          ) : (
+            <InsertPage size={15} />
+          )}
+        </button>
+        <button
+          type='button'
+          aria-label='Open in default browser'
+          title='Open in browser'
+          disabled={!externalUrl}
+          onClick={() => void external()}
+          className={BROWSER_BUTTON_CLASS_NAME}
+        >
+          <ExternalLink size={15} />
+        </button>
+      </form>
+      {actionError ? (
+        <BrowserBanner role='alert' tone='error'>
+          {actionError}
+        </BrowserBanner>
+      ) : null}
+      {state.url && !state.profilePersistent ? (
+        <BrowserBanner role='status'>
+          Browser data is kept for this session only.
+        </BrowserBanner>
+      ) : null}
+      {state.notice ? (
+        <BrowserBanner role='status'>{state.notice}</BrowserBanner>
+      ) : null}
+      {/* The native page fills this box and copies its bottom rounding —
+          see `useBrowserSurface`. */}
+      <div
+        ref={surface}
+        className='relative min-h-0 flex-1'
+        style={{
+          borderBottomLeftRadius: WORK_SURFACE_CORNER_RADIUS,
+          borderBottomRightRadius: WORK_SURFACE_CORNER_RADIUS,
+        }}
+      >
+        {state.error ? (
+          <BrowserPlaceholder
+            role='alert'
+            icon={<AlertTriangle size={22} aria-hidden='true' />}
+            title='This page couldn’t be loaded'
+            description={state.error}
+          >
+            <button
+              type='button'
+              onClick={() => {
+                setActionError(null);
+                void request.retry();
+              }}
+              className={TOP_BAR_TEXT_BUTTON_CLASS_NAME}
+            >
+              <RotateCw size={14} aria-hidden='true' className='mr-1.5' />
+              Try again
+            </button>
+          </BrowserPlaceholder>
+        ) : !state.url && state.previewTitle === undefined ? (
+          <BrowserStartScreen
+            onFocusAddress={() => {
+              address.current?.focus();
+              address.current?.select();
+            }}
+          />
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+const BROWSER_BUTTON_CLASS_NAME = `${TOP_BAR_ICON_BUTTON_CLASS_NAME} disabled:pointer-events-none disabled:opacity-35`;
+
+function AddressIcon({
+  loading,
+  url,
+}: {
+  loading: boolean;
+  url: string | null | undefined;
+}) {
+  const className =
+    'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-secondary';
+  if (loading)
+    return (
+      <Loader2
+        size={14}
+        aria-hidden='true'
+        className={`${className} animate-spin motion-reduce:animate-none`}
+      />
+    );
+  const Icon = url?.startsWith('https://') ? Lock : Globe;
+  return <Icon size={14} aria-hidden='true' className={className} />;
+}
+
+function BrowserBanner({
+  role,
+  tone = 'info',
+  children,
+}: {
+  role: 'alert' | 'status';
+  tone?: 'info' | 'error';
+  children: ReactNode;
+}) {
+  return (
+    <p
+      role={role}
+      className={cn(
+        'flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-1.5 text-caption',
+        tone === 'error' ? 'text-foreground' : 'text-foreground-secondary',
+      )}
+    >
+      {tone === 'error' ? (
+        <AlertCircle size={13} aria-hidden='true' className='shrink-0' />
+      ) : (
+        <Info size={13} aria-hidden='true' className='shrink-0' />
+      )}
+      <span className='min-w-0 truncate'>{children}</span>
+    </p>
+  );
+}
+
+function BrowserPlaceholder({
+  role,
+  icon,
+  title,
+  description,
+  children,
+}: {
+  role?: 'alert';
+  icon: ReactNode;
+  title: string;
+  description: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      role={role}
+      className='flex h-full flex-col items-center justify-center gap-4 p-6 text-center'
+    >
+      <span className='flex size-12 items-center justify-center rounded-full bg-[var(--panel-input-bg)] text-foreground-secondary'>
+        {icon}
+      </span>
+      <div className='flex max-w-[280px] flex-col gap-1'>
+        <p className='text-title font-medium text-foreground'>{title}</p>
+        <p className='text-label text-foreground-secondary'>{description}</p>
+      </div>
+      {children}
+    </div>
+  );
+}

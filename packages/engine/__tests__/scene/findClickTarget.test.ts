@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   createStandaloneSceneGraph,
   createTestNode,
@@ -10,23 +10,48 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 describe('findClickTarget — step-by-step drill navigation', () => {
   it('returns the rect itself when clicking a top-level rect', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(rect);
     expect(findClickTarget(graph, rect.id, new Set())).toBe(rect.id);
   });
 
+  it('does not scan a large selection to resolve a top-level hit', () => {
+    const graph = createStandaloneSceneGraph();
+    const selected = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      const id = `root-${i}`;
+      graph.addNode({ ...createNode('rect'), id });
+      selected.add(id);
+    }
+    const read = vi.spyOn(graph, 'getNode');
+    expect(findClickTarget(graph, 'root-50', selected)).toBe('root-50');
+    expect(read.mock.calls.length).toBeLessThan(5);
+    read.mockRestore();
+  });
+
   it('returns the frame itself when clicking an empty top-level frame body', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
     expect(findClickTarget(graph, frame.id, new Set())).toBe(frame.id);
   });
 
   it('returns null when clicking the body of a top-level frame with children', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
-    graph.addNode(createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), frame.id);
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      frame.id,
+    );
     expect(findClickTarget(graph, frame.id, new Set())).toBeNull();
   });
 
@@ -46,7 +71,9 @@ describe('findClickTarget — step-by-step drill navigation', () => {
 
   it('returns null at any depth when clicking a section body', () => {
     const graph = createStandaloneSceneGraph();
-    const sec = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const sec = createNode('section', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(sec);
     expect(findClickTarget(graph, sec.id, new Set())).toBeNull();
   });
@@ -54,8 +81,12 @@ describe('findClickTarget — step-by-step drill navigation', () => {
   it('returns the nested frame body when nothing is selected (top-level open)', () => {
     // Frame A > Frame B (no rect under cursor). Hit = Frame B.
     const graph = createStandaloneSceneGraph();
-    const a = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(a);
     graph.addNode(b, a.id);
     expect(findClickTarget(graph, b.id, new Set())).toBe(b.id);
@@ -64,9 +95,15 @@ describe('findClickTarget — step-by-step drill navigation', () => {
   it('drills one level: clicking rect inside nested frame selects the frame, not the rect', () => {
     // Frame A > Frame B > Rect C. Hit = C. Nothing selected.
     const graph = createStandaloneSceneGraph();
-    const a = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const c = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const c = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(a);
     graph.addNode(b, a.id);
     graph.addNode(c, b.id);
@@ -76,9 +113,15 @@ describe('findClickTarget — step-by-step drill navigation', () => {
   it('after selecting the nested frame, clicking its child returns the child', () => {
     // Frame A > Frame B > Rect C. selectedIds = {B}. Hit = C → C.
     const graph = createStandaloneSceneGraph();
-    const a = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const c = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const c = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(a);
     graph.addNode(b, a.id);
     graph.addNode(c, b.id);
@@ -89,10 +132,18 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     // Frame A > Frame B > Frame D > Rect E. selectedIds = {B}. Hit = E.
     // B is open. D's parent = B (open) → target = D.
     const graph = createStandaloneSceneGraph();
-    const a = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const d = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const e = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const d = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const e = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(a);
     graph.addNode(b, a.id);
     graph.addNode(d, b.id);
@@ -104,9 +155,15 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     // After selecting C, hovering B body should still resolve to B (you can
     // navigate up by clicking the parent area).
     const graph = createStandaloneSceneGraph();
-    const a = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const c = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const c = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(a);
     graph.addNode(b, a.id);
     graph.addNode(c, b.id);
@@ -115,8 +172,12 @@ describe('findClickTarget — step-by-step drill navigation', () => {
 
   it('section nested in section: body always null even when outer is selected', () => {
     const graph = createStandaloneSceneGraph();
-    const outer = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const inner = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const outer = createNode('section', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const inner = createNode('section', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(outer);
     graph.addNode(inner, outer.id);
     expect(findClickTarget(graph, inner.id, new Set([outer.id]))).toBeNull();
@@ -124,7 +185,9 @@ describe('findClickTarget — step-by-step drill navigation', () => {
 
   it('non-frame top-level node (top-level rect) is body-selectable', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(rect);
     expect(findClickTarget(graph, rect.id, new Set())).toBe(rect.id);
   });
@@ -135,8 +198,12 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
     // Group G (top-level) > Rect C. Hit = C → G (the group is a unit; it is
     // NOT auto-open just because it sits at the root, unlike frame/section).
     const graph = createStandaloneSceneGraph();
-    const g = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const c = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const g = createNode('group', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const c = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(g);
     graph.addNode(c, g.id);
     expect(findClickTarget(graph, c.id, new Set())).toBe(g.id);
@@ -144,8 +211,12 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
 
   it('after selecting the group, clicking its child returns the child (you have entered it)', () => {
     const graph = createStandaloneSceneGraph();
-    const g = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const c = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const g = createNode('group', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const c = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(g);
     graph.addNode(c, g.id);
     expect(findClickTarget(graph, c.id, new Set([g.id]))).toBe(c.id);
@@ -154,9 +225,15 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
   it('nested groups drill one level per click: leaf → outermost, then inward', () => {
     // Group G1 > Group G2 > Rect leaf.
     const graph = createStandaloneSceneGraph();
-    const g1 = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const g2 = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const g1 = createNode('group', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const g2 = createNode('group', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const leaf = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(g1);
     graph.addNode(g2, g1.id);
     graph.addNode(leaf, g2.id);
@@ -174,9 +251,15 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
     // its direct child G is reachable — but G is the selection unit, so a click
     // on G's descendant resolves to G.
     const graph = createStandaloneSceneGraph();
-    const f = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const g = createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const f = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const g = createNode('group', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const leaf = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(f);
     graph.addNode(g, f.id);
     graph.addNode(leaf, g.id);

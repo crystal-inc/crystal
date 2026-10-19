@@ -46,6 +46,9 @@ class FakeDoc {
       },
     ];
   }
+  getFonts() {
+    return [];
+  }
   subscribePages(_cb: () => void): () => void {
     return () => {};
   }
@@ -88,11 +91,15 @@ vi.mock('@/features/workspace-surface', () => ({
   createWorkspaceSurface: vi.fn(() => ({})),
 }));
 
+const documentPresence = vi.hoisted(() => ({}));
 vi.mock('@/features/editor/core/engine/presenceProvider', () => ({
-  presenceProvider: {},
+  getDocumentPresence: vi.fn(() => documentPresence),
 }));
 
-vi.mock('@/features/editor/core/stores/scene', () => ({
+vi.mock('@/features/editor/core/stores/scene', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/features/editor/core/stores/scene')
+  >()),
   attachSceneGraph: vi.fn(() => detachSceneGraph),
 }));
 
@@ -137,6 +144,7 @@ vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
 // don't need mocking. (If a future refactor moves them to a separate module,
 // add corresponding mocks here.)
 
+import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -184,6 +192,11 @@ describe('useBootstrapWorkspace', () => {
 
     expect(result.current.state).toBe('ready');
     expect(openCalls).toHaveLength(0);
+    expect(createWorkspaceSurface).toHaveBeenCalledWith(
+      document,
+      documentPresence,
+      expect.any(AbortSignal),
+    );
     expect(getCurrentDoc()).toBe(document);
 
     unmount();

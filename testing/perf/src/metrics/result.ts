@@ -96,3 +96,13 @@ export interface UnavailablePerfResult extends PerfResultCommon {
 /** One (scene, script, phase, metric) observation — every metric gets exactly one record of
  *  one of these two shapes for every phase that ran; which shape is not a per-run accident. */
 export type PerfResult = MeasuredPerfResult | UnavailablePerfResult;
+
+/** Informational headless wall time from pointerup through its deferred settle.
+ * Separate from deterministic counters; excludes React, rasterization and IPC. */
+export interface DragReleaseTiming {
+  script: string;
+  scene: string;
+  phase: string;
+  selectedCount: number;
+  elapsedMs: number;
+}

@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import {
+  act,
+  render,
+  screen,
+  cleanup,
+  fireEvent,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import type {
@@ -893,5 +899,143 @@ describe('<ColorPickerPopover> preserves the gradient transform across a kind sw
     // Linear rotates via its own `angle` field and exposes no Rotate control; a
     // carried affine would be an invisible, uneditable rotation there.
     expect((nextPaint as GradientPaint).transform).toBeUndefined();
+  });
+});
+
+describe('<ColorPickerPopover> eyedropper', () => {
+  it('turns sampling off on a second button click without changing the paint or closing the picker', async () => {
+    let pick!: (color: RGBA) => void;
+    const cancel = vi.fn();
+    const requestColorSample = vi.fn((onPick: (color: RGBA) => void) => {
+      pick = onPick;
+      return cancel;
+    });
+    const onChange = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }}
+        opacity={1}
+        capabilities={SOLID_CAPABILITIES}
+        surface={SURFACE}
+        requestColorSample={requestColorSample}
+        onChange={onChange}
+        onClose={onClose}
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Eyedropper' });
+    await userEvent.click(button);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(button);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => pick({ r: 0, g: 1, b: 0, a: 1 }));
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.click(button);
+    expect(requestColorSample).toHaveBeenCalledTimes(2);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('preserves solid alpha and opacity when a sample is applied once', async () => {
+    let pick!: (color: RGBA) => void;
+    const requestColorSample = vi.fn((onPick: (color: RGBA) => void) => {
+      pick = onPick;
+      return vi.fn();
+    });
+    const onChange = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.3 } }}
+        opacity={0.6}
+        capabilities={SOLID_CAPABILITIES}
+        surface={SURFACE}
+        requestColorSample={requestColorSample}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Eyedropper' }));
+    act(() => {
+      pick({ r: 0, g: 1, b: 0, a: 1 });
+      pick({ r: 0, g: 0, b: 1, a: 1 });
+    });
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(onChange).toHaveBeenCalledWith(
+      { type: 'solid', color: { r: 0, g: 1, b: 0, a: 0.3 } },
+      0.6,
+    );
+  });
+
+  it('applies I to the selected gradient stop and keeps the picker through a canvas press and Escape', async () => {
+    let pick!: (color: RGBA) => void;
+    const requestColorSample = vi.fn(
+      (onPick: (color: RGBA) => void, onCancel: () => void) => {
+        pick = onPick;
+        return onCancel;
+      },
+    );
+    const onChange = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'linear-gradient', angle: 45, stops: THREE_STOPS }}
+        opacity={0.72}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        requestColorSample={requestColorSample}
+        onChange={onChange}
+        onClose={onClose}
+      />,
+    );
+    selectGradientStop('green');
+    await userEvent.keyboard('i');
+    await userEvent.click(document.body);
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => pick({ r: 0.2, g: 0.4, b: 0.8, a: 1 }));
+    const next = onChange.mock.calls[0]?.[0] as GradientPaint;
+    expect(next.stops.find((stop) => stop.id === 'green')?.color).toEqual({
+      r: 0.2,
+      g: 0.4,
+      b: 0.8,
+      a: THREE_STOPS[1]!.color.a,
+    });
+    expect(next.stops.find((stop) => stop.id === 'red')).toEqual(
+      THREE_STOPS[0],
+    );
+    expect(onChange.mock.calls[0]?.[1]).toBe(0.72);
+    await userEvent.keyboard('i');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Color picker' })).toBeTruthy();
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('cancels an active request on unmount and ignores its later callback', async () => {
+    let pick!: (color: RGBA) => void;
+    const cancellation = vi.fn();
+    const onChange = vi.fn();
+    const view = render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }}
+        opacity={1}
+        capabilities={SOLID_CAPABILITIES}
+        surface={SURFACE}
+        requestColorSample={(onPick) => {
+          pick = onPick;
+          return cancellation;
+        }}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+    await userEvent.keyboard('i');
+    view.unmount();
+    act(() => pick({ r: 0, g: 1, b: 0, a: 1 }));
+    expect(cancellation).toHaveBeenCalledOnce();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

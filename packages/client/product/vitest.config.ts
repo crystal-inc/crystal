@@ -112,7 +112,12 @@ export default defineConfig({
           },
         },
         // Exercise the same WASM asset loading as the apps' Vite dev servers.
-        optimizeDeps: { exclude: ['harfbuzzjs'] },
+        optimizeDeps: {
+          exclude: ['harfbuzzjs'],
+          // Pre-bundle the direct mount entry before test modules load,
+          // avoiding late dependency discovery and mid-test page reloads.
+          include: ['react-dom/client'],
+        },
       },
     ],
   },

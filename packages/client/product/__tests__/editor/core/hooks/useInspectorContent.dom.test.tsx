@@ -9,10 +9,7 @@ import { SceneLiveEditSession } from '@repo/renderer';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
-import {
-  clearLocalPresence,
-  presenceProvider,
-} from '@/features/editor/core/engine/presenceProvider';
+import { clearLocalPresence } from '@/features/editor/core/engine/presenceProvider';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import {
   attachSceneGraph,
@@ -93,7 +90,7 @@ describe('useInspectorContent', () => {
       state: createStateProvider(),
       preview: {
         kind: 'presence',
-        presence: presenceProvider,
+        presence: rendered.presence,
         gestureKind: 'creation',
         gestureId: 'inspector-content-selector',
         seedNodeIds: ['node-1'],

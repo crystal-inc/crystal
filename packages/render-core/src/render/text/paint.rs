@@ -53,8 +53,10 @@ pub fn paint_text(
         for (i, para) in cached.paragraphs.iter().enumerate() {
             // PAINT BREAKDOWN: one glyph run (laid-out paragraph) blitted.
             crate::metrics::with_paint(|p| p.glyph_runs = p.glyph_runs.saturating_add(1));
-            para.paint(
+            paint_paragraph(
                 canvas,
+                para,
+                cached.fractional_paragraphs[i].as_ref(),
                 (
                     x + cached.x_origins[i],
                     y + v_offset + cached.block_offsets[i],
@@ -76,8 +78,10 @@ pub fn paint_text(
     };
     let paint_stroke = |paras: &[Paragraph]| {
         for (i, para) in paras.iter().enumerate() {
-            para.paint(
+            paint_paragraph(
                 canvas,
+                para,
+                cached.fractional_stroke_paragraphs[i].as_ref(),
                 (
                     x + cached.x_origins[i],
                     y + v_offset + cached.block_offsets[i],
@@ -196,8 +200,10 @@ pub fn paint_text_shadows(
         layer_paint.set_alpha_f(world_opacity);
         canvas.save_layer(&SaveLayerRec::default().paint(&layer_paint));
         for (i, para) in cached.paragraphs.iter().enumerate() {
-            para.paint(
+            paint_paragraph(
                 canvas,
+                para,
+                cached.fractional_paragraphs[i].as_ref(),
                 (
                     x + cached.x_origins[i],
                     y + v_offset + cached.block_offsets[i],
@@ -205,5 +211,17 @@ pub fn paint_text_shadows(
             );
         }
         canvas.restore();
+    }
+}
+
+fn paint_paragraph(
+    canvas: &Canvas,
+    paragraph: &Paragraph,
+    fractional: Option<&super::fractional::FractionalParagraph>,
+    origin: (f32, f32),
+) {
+    match fractional {
+        Some(precise) => precise.paint(canvas, origin.into()),
+        None => paragraph.paint(canvas, origin),
     }
 }

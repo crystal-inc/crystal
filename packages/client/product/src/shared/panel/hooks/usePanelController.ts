@@ -1,7 +1,7 @@
 import { useMemo, useReducer, useRef } from 'react';
 import { useDebouncedCallback } from '@repo/shared/react';
 import type { PanelContextValue } from '../context/PanelContext';
-import type { PanelSide } from '../geometry';
+import { clampPanelSize, type PanelSide } from '../geometry';
 
 export interface PanelPersistence {
   storage: {
@@ -46,9 +46,6 @@ type PanelAction =
   | { type: 'resize'; size: number }
   | { type: 'reset'; collapsed: boolean; size: number };
 
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, value));
-
 function panelReducer(state: PanelState, action: PanelAction): PanelState {
   switch (action.type) {
     case 'setCollapsed':
@@ -73,8 +70,14 @@ function initialSize(
   max: number,
 ): number {
   const stored =
-    storage && sizeKey ? storage.get<number>(sizeKey, defaultSize) : defaultSize;
-  return clamp(Number.isFinite(stored) ? stored : defaultSize, min, max);
+    storage && sizeKey
+      ? storage.get<number>(sizeKey, defaultSize)
+      : defaultSize;
+  return clampPanelSize(
+    Number.isFinite(stored) ? stored : defaultSize,
+    min,
+    max,
+  );
 }
 
 export function usePanelController({
@@ -93,7 +96,8 @@ export function usePanelController({
   const collapsedKey = persistence?.collapsedKey;
   const [state, dispatch] = useReducer(panelReducer, undefined, () => ({
     collapsed:
-      initialCollapsed ?? (storage && collapsedKey
+      initialCollapsed ??
+      (storage && collapsedKey
         ? storage.get(collapsedKey, defaultCollapsed)
         : defaultCollapsed),
     size: initialSize(storage, sizeKey, defaultSize, minSize, maxSize),
@@ -101,10 +105,11 @@ export function usePanelController({
   const collapsedRef = useRef(state.collapsed);
   const sizeRef = useRef(state.size);
 
-  const { trigger: schedulePersist, flush: flushPersist } = useDebouncedCallback(() => {
-    if (!storage || !sizeKey) return;
-    storage.set(sizeKey, sizeRef.current);
-  }, PERSIST_DELAY_MS);
+  const { trigger: schedulePersist, flush: flushPersist } =
+    useDebouncedCallback(() => {
+      if (!storage || !sizeKey) return;
+      storage.set(sizeKey, sizeRef.current);
+    }, PERSIST_DELAY_MS);
 
   return useMemo<PanelControllerValue>(
     () => ({
@@ -119,13 +124,13 @@ export function usePanelController({
           }
         },
         resize: (size: number) => {
-          const nextSize = clamp(size, minSize, maxSize);
+          const nextSize = clampPanelSize(size, minSize, maxSize);
           sizeRef.current = nextSize;
           dispatch({ type: 'resize', size: nextSize });
           schedulePersist();
         },
         reset: () => {
-          const size = clamp(defaultSize, minSize, maxSize);
+          const size = clampPanelSize(defaultSize, minSize, maxSize);
           collapsedRef.current = defaultCollapsed;
           sizeRef.current = size;
           dispatch({ type: 'reset', collapsed: defaultCollapsed, size });

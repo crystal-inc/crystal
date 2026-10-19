@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import { hasComponent, type NodeId } from '@repo/engine/nodes';
 import {
   establishVariantIdentityFromNames,
@@ -88,8 +89,9 @@ function createVariantPropertiesInScene(
  */
 export async function createVariantProperties(
   input: CreateVariantPropertiesInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
@@ -106,6 +108,7 @@ export async function createVariantProperties(
           mutation.scene(input.pageId),
           input.setId,
         ),
+      context?.captureSelection,
     );
   } catch (error) {
     return {

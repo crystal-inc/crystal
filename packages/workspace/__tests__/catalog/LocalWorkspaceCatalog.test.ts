@@ -17,7 +17,6 @@ const projectId = (value: string) => value as ProjectId;
 const userId = (value: string) => value as UserId;
 const workspaceId = (value: string) => value as WorkspaceId;
 
-
 /**
  * Every workspace lives in a project, so a placement needs one. A case gets its
  * OWN project rather than the bootstrap-seeded one, whose listing already holds
@@ -127,6 +126,7 @@ describe('LocalWorkspaceCatalog', () => {
     ]);
     const identity = await first.getLocalIdentity();
     const team = await first.getCurrentTeam();
+    if (!team) throw new Error('Fixture requires a bootstrapped team');
     const sharedListener = vi.fn();
     const unsubscribeFirst = first.subscribe(sharedListener);
     second.subscribe(sharedListener);
@@ -185,6 +185,7 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
 
       await expect(catalog.listProjects(team.id)).resolves.toEqual([
         expect.objectContaining({
@@ -213,6 +214,7 @@ describe('LocalWorkspaceCatalog', () => {
 
     try {
       const team = await catalog.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
 
       const [project] = await catalog.listProjects(team.id);
 
@@ -252,6 +254,7 @@ describe('LocalWorkspaceCatalog', () => {
     const generateId = vi.fn(() => generated.shift()!);
     const first = await createLocalWorkspaceCatalog({ dbName, generateId });
     const team = await first.getCurrentTeam();
+    if (!team) throw new Error('Fixture requires a bootstrapped team');
     const [project] = await first.listProjects(team.id);
     await first.destroy();
 
@@ -282,6 +285,7 @@ describe('LocalWorkspaceCatalog', () => {
     const generateId = vi.fn(() => generated.shift()!);
     const first = await createLocalWorkspaceCatalog({ dbName, generateId });
     const team = await first.getCurrentTeam();
+    if (!team) throw new Error('Fixture requires a bootstrapped team');
     await first.destroy();
 
     // `applyBootstrap` runs on every open, not just the first, so the seeded
@@ -310,6 +314,7 @@ describe('LocalWorkspaceCatalog', () => {
     });
     const identity = await catalog.getLocalIdentity();
     const team = await catalog.getCurrentTeam();
+    if (!team) throw new Error('Fixture requires a bootstrapped team');
     const error = new Error('listener failed');
     const report = vi.spyOn(console, 'error').mockImplementation(() => {});
     catalog.subscribe(() => {
@@ -409,6 +414,7 @@ describe('LocalWorkspaceCatalog', () => {
     ]);
     const identity = await first.getLocalIdentity();
     const team = await first.getCurrentTeam();
+    if (!team) throw new Error('Fixture requires a bootstrapped team');
 
     try {
       const project = await first.createProject({
@@ -467,11 +473,12 @@ describe('LocalWorkspaceCatalog', () => {
       await first.destroy();
       expect(inspectResources(dbName)).toBe(1);
       const team = await second.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       await second.createProject({
         id: projectId('pool-project'),
         teamId: team.id,
         name: 'Still alive',
-        actorId: team.createdBy,
+        actorId: (await second.getLocalIdentity()).userId,
         at: 1,
       });
       expect(firstListener).not.toHaveBeenCalled();
@@ -500,6 +507,7 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       const identity = await first.getLocalIdentity();
       const team = await first.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       expect(identity).toEqual({ userId: userId('local-user') });
       expect(team).toMatchObject({
         id: 'default-team',
@@ -590,6 +598,7 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       await expect(
         catalog.listWorkspaces({
           kind: 'recent',
@@ -626,6 +635,7 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       const identity = await first.getLocalIdentity();
       const team = await first.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       const notified = new Promise<void>((resolve) => {
         const unsubscribe = second.subscribe(() => {
           unsubscribe();
@@ -779,6 +789,7 @@ describe('LocalWorkspaceCatalog', () => {
     });
     const identity = await catalog.getLocalIdentity();
     const team = await catalog.getCurrentTeam();
+    if (!team) throw new Error('Fixture requires a bootstrapped team');
     const workspace = await catalog.createWorkspace({
       id: workspaceId('visit-workspace'),
       name: 'Visit',
@@ -841,6 +852,7 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       await expect(
         catalog.createProject({
           id: projectId('invalid-project'),
@@ -864,6 +876,7 @@ describe('LocalWorkspaceCatalog', () => {
     const catalog = await createLocalWorkspaceCatalog({ dbName });
     try {
       const team = await catalog.getCurrentTeam();
+      if (!team) throw new Error('Fixture requires a bootstrapped team');
       const identity = await catalog.getLocalIdentity();
       const home = await ownProject(
         catalog,
@@ -913,4 +926,84 @@ defineWorkspaceCatalogContract((scope) => {
       }),
     cleanup: () => deleteDatabase(dbName),
   };
+});
+
+describe('personal catalog collections', () => {
+  it('persists personal selection and retrieves drafts without inventing hosted grants', async () => {
+    const dbName = 'teams-t1-personal-catalog';
+    const catalog = await createLocalWorkspaceCatalog({ dbName });
+    const identity = await catalog.getLocalIdentity();
+    const teams = await catalog.listTeams();
+    expect(teams).toHaveLength(1);
+    expect(teams[0]).toMatchObject({
+      authority: 'local',
+      role: null,
+      contentAccess: null,
+      capabilities: null,
+    });
+    await catalog.setCurrentTeam(null);
+    expect(await catalog.getCurrentTeam()).toBeNull();
+    const created = await catalog.createWorkspace({
+      id: workspaceId('personal-file'),
+      name: 'Personal file',
+      location: { kind: 'draft', userId: identity.userId },
+      actorId: identity.userId,
+      at: 10,
+    });
+    expect(await catalog.getWorkspace(created.id)).toMatchObject(created);
+    expect(await catalog.getWorkspace(workspaceId('missing'))).toBeNull();
+    expect(
+      await catalog.listWorkspaces({ kind: 'drafts', userId: identity.userId }),
+    ).toHaveLength(1);
+    expect(
+      await catalog.listWorkspaces({ kind: 'drafts', userId: userId('other') }),
+    ).toEqual([]);
+    expect(
+      await catalog.listWorkspaces({
+        kind: 'shared-with-me',
+        userId: identity.userId,
+      }),
+    ).toEqual([]);
+    expect(
+      await catalog.listWorkspaces({
+        kind: 'favorites',
+        userId: identity.userId,
+      }),
+    ).toEqual([]);
+    await catalog.recordVisit(created.id, identity.userId, 11);
+    expect(await catalog.getWorkspace(created.id)).toMatchObject({
+      lastOpenedAt: 11,
+    });
+    expect(
+      await catalog.listWorkspaces({
+        kind: 'recent',
+        teamId: null,
+        userId: identity.userId,
+      }),
+    ).toHaveLength(1);
+    await expect(
+      catalog.createWorkspace({
+        ...created,
+        id: workspaceId('foreign-draft'),
+        location: { kind: 'draft', userId: userId('other') },
+        actorId: identity.userId,
+        at: 12,
+      }),
+    ).rejects.toThrow('local user');
+    await catalog.destroy();
+    const reopened = await createLocalWorkspaceCatalog({ dbName });
+    try {
+      expect(await reopened.getCurrentTeam()).toBeNull();
+      expect(await reopened.getWorkspace(created.id)).toMatchObject(created);
+      await expect(
+        reopened.setCurrentTeam('missing' as TeamId),
+      ).rejects.toThrow('does not exist');
+      await reopened.setCurrentTeam(teams[0]!.id);
+      expect(await reopened.getCurrentTeam()).toMatchObject({
+        id: teams[0]!.id,
+      });
+    } finally {
+      await reopened.destroy();
+    }
+  });
 });

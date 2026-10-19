@@ -41,7 +41,7 @@ async function openExport(
 }
 
 describe('ExportSection', () => {
-  it('starts collapsed and reveals the default PNG @1× row without an add action', async () => {
+  it('starts collapsed and reveals the default PNG @1× row, with an add action', async () => {
     const { user, readSettings } = await renderRect();
     const toggle = screen
       .getAllByRole('button', { name: 'Export' })
@@ -49,7 +49,7 @@ describe('ExportSection', () => {
 
     expect((toggle as HTMLButtonElement).disabled).toBe(false);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('button', { name: 'Add export' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add export' })).toBeTruthy();
     expect(screen.queryByLabelText('Export format')).toBeNull();
 
     await user.click(toggle);
@@ -93,12 +93,17 @@ describe('ExportSection', () => {
     expect(screen.queryByLabelText('Scale')).toBeNull();
   });
 
-  it('stores a typed suffix on the row', async () => {
+  it('adds a second row beside the default one', async () => {
     const { user, readSettings } = await renderRect();
     await openExport(user);
 
-    await user.type(screen.getByLabelText('Suffix'), '@2x{Enter}');
-    await waitFor(() => expect(readSettings()[0]?.suffix).toBe('@2x'));
+    await user.click(screen.getByRole('button', { name: 'Add export' }));
+    await waitFor(() => expect(readSettings()).toHaveLength(2));
+    expect(
+      screen.getAllByRole('combobox', { name: 'Export format' }),
+    ).toHaveLength(2);
+    // No suffix field for now; the stored suffix stays as it was.
+    expect(screen.queryByLabelText('Suffix')).toBeNull();
   });
 
   it('removes an export row (clearing the component when empty)', async () => {

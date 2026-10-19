@@ -1,4 +1,5 @@
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import {
   useId,
   useRef,
@@ -32,7 +33,7 @@ import {
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useScenePageId } from '@/features/editor/core/hooks';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { formatFieldNumber } from '@/features/editor/core/values/resolve/format';
@@ -216,6 +217,7 @@ export function SourceablePropertyInput({
   displayValueOverride,
   onSpecialTextCommit,
 }: SourceablePropertyInputProps) {
+  const scene = useWorkspaceSceneContext();
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const generatedInputId = useId();
@@ -227,7 +229,7 @@ export function SourceablePropertyInput({
       : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
-  useSceneStore((state) => state.version);
+  useCanvasSceneStore((state) => state.version);
   const entry =
     sceneTarget && pageId && isPropertySourceTarget(target)
       ? doc.valueSourceIndex.getSource({
@@ -347,6 +349,7 @@ export function SourceablePropertyInput({
         target,
         text: authoredSource,
         invalidSourcePolicy,
+        captureSelection: scene?.captureSelection,
       });
       // `no-op` means the text already matches the Property (a focus and
       // blur with no edit) — nothing to write, and nothing invalid.
@@ -354,7 +357,7 @@ export function SourceablePropertyInput({
       return;
     }
     if (sceneTarget) {
-      const resolved = resolveNumericValueSource(target, authoredSource);
+      const resolved = resolveNumericValueSource(target, authoredSource, doc);
       if (!resolved) {
         setError(true);
         return;
@@ -375,11 +378,15 @@ export function SourceablePropertyInput({
       setError(false);
       return;
     }
-    const result = await setValueSource({
-      nodeId,
-      target,
-      text: authoredSource,
-    });
+    const result = await setValueSource(
+      {
+        nodeId,
+        target,
+        text: authoredSource,
+      },
+      scene,
+      true,
+    );
     if (!result.ok) {
       // Fail closed — the field reverts to the prior px (text falls back to
       // pxText now that focused is false) and a brief inline error is shown.
@@ -458,7 +465,18 @@ export function SourceablePropertyInput({
   }
 
   return (
-    <div className='relative min-w-0'>
+    <div
+      className='relative min-w-0'
+      onKeyDown={(event) => {
+        // This Enter commits a Property, and can restore focus to the selected
+        // canvas text. Consume its native default so WebKit cannot insert the
+        // keypad Enter's U+0003 into that newly focused editor. ValueSourceInput
+        // still leaves Enter available to its other hosts, such as Token forms.
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+          event.preventDefault();
+        }
+      }}
+    >
       <Input.Provider
         value={value}
         onChange={handleScrub}
@@ -517,7 +535,7 @@ export function SourceablePropertyInput({
               // (its parent is the block `relative` wrapper) and the input overflows
               // the cell to the right.
               containerClassName='min-w-0 flex-1'
-              className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
+              className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-control tabular-nums'
             />
           </IdleValueCell>
 

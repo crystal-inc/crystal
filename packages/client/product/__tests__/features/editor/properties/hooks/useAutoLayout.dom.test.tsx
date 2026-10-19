@@ -8,12 +8,21 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useAutoLayout } from '@/features/editor/ui/properties/hooks/useAutoLayout';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 
 import { createTestNode } from '@repo/engine/testing';
+import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
+import { CanvasSessionProvider } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
+import type { CanvasEngineResetPort } from '@/features/editor/core/engine/currentCanvasEngine';
+import {
+  setActiveTextLayoutMetricsProvider,
+  type TextLayoutMetricsProvider,
+  type TextLayoutMetricsRequest,
+} from '@repo/renderer/text-metrics';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 
 const baseLayout: FlexLayout = {
@@ -40,9 +49,267 @@ async function setup(): Promise<{
   return { doc, wrapper };
 }
 
-afterEach(() => setCurrentLocalScene(null));
+afterEach(() => {
+  setCurrentLocalScene(null);
+  setActiveTextLayoutMetricsProvider(null);
+});
+
+function seedOwnedText(doc: WorkspaceDoc, width: number) {
+  const graph = doc.getPages()[0]!.sceneGraph;
+  graph.addNode({
+    ...createTestNode('frame', {
+      transform: { width: 240, height: 20 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...baseLayout,
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    }),
+    id: 'metrics-frame',
+  });
+  const text = createTestNode('text', {
+    transform: { x: 0, y: 0, width, height: 20 },
+  });
+  text.id = 'metrics-label';
+  text.components.text!.autoResize = 'auto-both';
+  setPlainTextOnYFragment(text.components.text!.doc, 'Owned property text');
+  graph.addNode(text, 'metrics-frame');
+  graph.addNode(
+    {
+      ...createTestNode('rect', {
+        transform: { x: width + 8, y: 0, width: 50, height: 20 },
+      }),
+      id: 'metrics-sibling',
+    },
+    'metrics-frame',
+  );
+  return graph;
+}
+
+function recordingMetrics(width: number, fontId: number) {
+  const requests: TextLayoutMetricsRequest[] = [];
+  const provider: TextLayoutMetricsProvider = {
+    internFont: () => fontId,
+    measureText: (request) => {
+      requests.push(request);
+      return {
+        revision: request.revision,
+        logicalSize: { width, height: 20 },
+        firstLine: { blockSize: 20, baselineFromTop: 15 },
+      };
+    },
+  };
+  return { provider, requests };
+}
+
+/** Real Side canvas scope, with deterministic renderer metrics at the host boundary. */
+async function setupSideMetrics() {
+  const { doc: mainDoc } = await setup();
+  const mainGraph = seedOwnedText(mainDoc, 180);
+  const mainMetrics = recordingMetrics(180, 180);
+  setActiveTextLayoutMetricsProvider(mainMetrics.provider);
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `side-${crypto.randomUUID()}`,
+  });
+  const graph = seedOwnedText(doc, 120);
+  const owned = createPageCanvasSession(
+    doc,
+    doc.getPages()[0]!,
+    {
+      viewId: 'metrics-side',
+      paneId: 'side',
+      resource: { kind: 'canvas', key: doc.id },
+    },
+    () => true,
+  );
+  owned.session.binding.state.selection
+    .getState()
+    .setSelection([nodeSceneTarget('metrics-frame')]);
+  const localScene = new LocalScene(graph);
+  const sideMetrics = recordingMetrics(120, 120);
+  const rendererPort: CanvasEngineResetPort = {
+    id: 'metrics-side-renderer',
+    beginReset: async () => {},
+    endReset: () => {},
+    resync: () => {},
+    settleApplied: async () => true,
+  };
+  const releaseRenderer = owned.session.attachRenderer(
+    rendererPort,
+    localScene,
+    {
+      snapshot: () => null,
+      metrics: () => sideMetrics.provider,
+    },
+  );
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <WorkspaceDocProvider value={doc}>
+      <CanvasSessionProvider value={owned.session}>
+        {children}
+      </CanvasSessionProvider>
+    </WorkspaceDocProvider>
+  );
+  return {
+    doc,
+    graph,
+    mainGraph,
+    localScene,
+    sideMetrics,
+    mainMetrics,
+    wrapper,
+    dispose: async () => {
+      releaseRenderer();
+      owned.close();
+      setCurrentDoc(null);
+      setCurrentLocalScene(null);
+      await doc.destroy();
+      await mainDoc.destroy();
+    },
+  };
+}
 
 describe('useAutoLayout', () => {
+  it('gap scrub measures Side preview and commit with its bound provider while Main has different metrics', async () => {
+    const fixture = await setupSideMetrics();
+    const {
+      graph,
+      mainGraph,
+      localScene,
+      doc,
+      wrapper,
+      sideMetrics,
+      mainMetrics,
+    } = fixture;
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const rendered = renderHook(
+      () => useAutoLayout(useResolvedNodeTargets(['metrics-frame'])),
+      { wrapper },
+    );
+    try {
+      act(() => {
+        rendered.result.current.gapEdit.begin();
+        rendered.result.current.gapEdit.write(20);
+      });
+      expect(graph.getNode('metrics-label')!.components.transform.width).toBe(
+        120,
+      );
+      expect(graph.getNode('metrics-sibling')!.components.transform.x).toBe(
+        128,
+      );
+      expect(
+        localScene.getEffectiveNode('metrics-label')!.components.transform
+          .width,
+      ).toBe(120);
+      expect(
+        localScene.getEffectiveNode('metrics-sibling')!.components.transform.x,
+      ).toBe(140);
+      expect(sideMetrics.requests.length).toBeGreaterThan(0);
+      expect(mainMetrics.requests).toEqual([]);
+      await act(async () => {
+        rendered.result.current.gapEdit.end();
+        await awaitWorkspaceActionsIdle(doc);
+      });
+      expect(graph.getNode('metrics-label')!.components.transform.width).toBe(
+        120,
+      );
+      expect(graph.getNode('metrics-sibling')!.components.transform.x).toBe(
+        140,
+      );
+      expect(
+        mainGraph.getNode('metrics-label')!.components.transform.width,
+      ).toBe(180);
+      expect(mainGraph.getNode('metrics-sibling')!.components.transform.x).toBe(
+        188,
+      );
+      expect(localScene.isEmpty()).toBe(true);
+      expect(doc.undo.undoStackLength).toBe(baseline + 1);
+      await act(async () => {
+        await doc.undo.undoAsync();
+      });
+      expect(graph.getNode('metrics-sibling')!.components.transform.x).toBe(
+        128,
+      );
+    } finally {
+      rendered.unmount();
+      await fixture.dispose();
+    }
+  });
+
+  it.each([
+    {
+      name: 'gap',
+      write: (hook: ReturnType<typeof useAutoLayout>) => hook.setGap(24),
+      siblingX: 144,
+    },
+    {
+      name: 'left padding',
+      write: (hook: ReturnType<typeof useAutoLayout>) =>
+        hook.setPaddingLeft(16),
+      siblingX: 144,
+    },
+    {
+      name: 'uniform padding',
+      write: (hook: ReturnType<typeof useAutoLayout>) =>
+        hook.setUniformPadding(12),
+      siblingX: 140,
+    },
+  ])(
+    'discrete $name measures only its Side provider and commits one undo item',
+    async ({ write, siblingX }) => {
+      const fixture = await setupSideMetrics();
+      const {
+        graph,
+        mainGraph,
+        localScene,
+        doc,
+        wrapper,
+        sideMetrics,
+        mainMetrics,
+      } = fixture;
+      doc.undo.stopCapturing();
+      const baseline = doc.undo.undoStackLength;
+      const rendered = renderHook(
+        () => useAutoLayout(useResolvedNodeTargets(['metrics-frame'])),
+        { wrapper },
+      );
+      try {
+        await act(async () => {
+          write(rendered.result.current);
+          await awaitWorkspaceActionsIdle(doc);
+        });
+        expect(graph.getNode('metrics-label')!.components.transform.width).toBe(
+          120,
+        );
+        expect(graph.getNode('metrics-sibling')!.components.transform.x).toBe(
+          siblingX,
+        );
+        expect(sideMetrics.requests.length).toBeGreaterThan(0);
+        expect(mainMetrics.requests).toEqual([]);
+        expect(
+          mainGraph.getNode('metrics-label')!.components.transform.width,
+        ).toBe(180);
+        expect(
+          mainGraph.getNode('metrics-sibling')!.components.transform.x,
+        ).toBe(188);
+        expect(localScene.isEmpty()).toBe(true);
+        expect(doc.undo.undoStackLength).toBe(baseline + 1);
+        await act(async () => {
+          await doc.undo.undoAsync();
+        });
+        expect(graph.getNode('metrics-sibling')!.components.transform.x).toBe(
+          128,
+        );
+      } finally {
+        rendered.unmount();
+        await fixture.dispose();
+      }
+    },
+  );
+
   it('reports hasAutoLayout for a single layouted frame', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];

@@ -6,6 +6,7 @@ import type {
 } from '@repo/api-contracts';
 import { vi } from 'vitest';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
+import { createAgentCanvasActivityRegistry } from '@/features/agent/application/agentCanvasActivityRegistry';
 import { createAgentTimelineRegistry } from '@/features/agent/application/agentTimelineRegistry';
 
 export const SCRIPTED_MODEL: AgentSessionModelOption = {
@@ -21,7 +22,10 @@ export const SCRIPTED_MODEL: AgentSessionModelOption = {
  * the test with `emit`. Every RPC method is a `vi.fn` so a test can assert or override it.
  */
 export function createFakeAgentSessionService(
-  options: { models?: readonly AgentSessionModelOption[]; sessions?: readonly AgentSessionSummary[] } = {},
+  options: {
+    models?: readonly AgentSessionModelOption[];
+    sessions?: readonly AgentSessionSummary[];
+  } = {},
 ) {
   const logs = new Map<string, AgentSessionEvent[]>();
   const wakers = new Map<string, Set<() => void>>();
@@ -35,6 +39,7 @@ export function createFakeAgentSessionService(
       (async function* () {
         let cursor = sinceSeq;
         let nextIndex = 0;
+        let caughtUp = false;
         while (!signal.aborted) {
           const log = logs.get(sessionId) ?? [];
           while (nextIndex < log.length) {
@@ -46,6 +51,10 @@ export function createFakeAgentSessionService(
               yield event;
             }
           }
+          if (!caughtUp) {
+            caughtUp = true;
+            yield { kind: 'caught-up' as const, seq: cursor };
+          }
           await new Promise<void>((resolve) => {
             const set = wakers.get(sessionId) ?? new Set<() => void>();
             set.add(resolve);
@@ -55,9 +64,20 @@ export function createFakeAgentSessionService(
         }
       })(),
   });
+  const canvas = createAgentCanvasActivityRegistry({
+    timelines,
+    listSessions: async (documentId) =>
+      sessions.filter((s) => s.documentId === documentId),
+  });
   const service: AgentSessionService = {
+    captureLaunch: () => ({
+      createSession: (input) => service.createSession(input),
+      sendMessage: (input) => service.sendMessage(input),
+    }),
     listModels: vi.fn(async () => ({ models, diagnostics: [] })),
-    listSessions: vi.fn(async (documentId: string) => sessions.filter((session) => session.documentId === documentId)),
+    listSessions: vi.fn(async (documentId: string) =>
+      sessions.filter((session) => session.documentId === documentId),
+    ),
     createSession: vi.fn(async ({ documentId, model }) => {
       let sessionId: string;
       do {
@@ -82,12 +102,28 @@ export function createFakeAgentSessionService(
     }),
     cancelTurn: vi.fn(async () => 'requested' as const),
     listUndoableTurns: vi.fn(async () => [] as readonly string[]),
-    undoTurn: vi.fn(async () => ({ result: 'undone' as const, reverted: 1, skipped: 0 as const })),
-    readLookImage: vi.fn(async () => ({ mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' })),
+    undoTurn: vi.fn(async () => ({
+      result: 'undone' as const,
+      reverted: 1,
+      skipped: 0 as const,
+    })),
+    readLookImage: vi.fn(async () => ({
+      mediaType: 'image/png' as const,
+      base64: 'iVBORw0KGgo=',
+    })),
     timelines,
-    dispose: () => timelines.dispose(),
+    canvas,
+    dispose: () => {
+      canvas.dispose();
+      timelines.dispose();
+    },
   };
-  const emitAtPath = (sessionId: string, turnId: string | null, sessionPath: readonly string[], payloads: readonly AgentSessionEventPayload[]) => {
+  const emitAtPath = (
+    sessionId: string,
+    turnId: string | null,
+    sessionPath: readonly string[],
+    payloads: readonly AgentSessionEventPayload[],
+  ) => {
     const log = logs.get(sessionId) ?? [];
     for (const payload of payloads) {
       const cursor = log.at(-1)?.seq ?? 0;
@@ -100,10 +136,19 @@ export function createFakeAgentSessionService(
   };
   return {
     service,
-    emit(sessionId: string, turnId: string | null, ...payloads: AgentSessionEventPayload[]) {
+    emit(
+      sessionId: string,
+      turnId: string | null,
+      ...payloads: AgentSessionEventPayload[]
+    ) {
       emitAtPath(sessionId, turnId, [], payloads);
     },
-    emitChild(sessionId: string, turnId: string | null, sessionPath: readonly string[], ...payloads: AgentSessionEventPayload[]) {
+    emitChild(
+      sessionId: string,
+      turnId: string | null,
+      sessionPath: readonly string[],
+      ...payloads: AgentSessionEventPayload[]
+    ) {
       emitAtPath(sessionId, turnId, sessionPath, payloads);
     },
     setModels(next: readonly AgentSessionModelOption[]) {

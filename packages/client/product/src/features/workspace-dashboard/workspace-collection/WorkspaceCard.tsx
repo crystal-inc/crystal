@@ -5,7 +5,7 @@ import {
   WorkspaceActionsMenu,
   type WorkspaceActionSurface,
 } from '../workspace-actions/WorkspaceActionsMenu';
-import { WORKSPACE_LOCATION_LABEL } from './workspace-card/labels';
+import { workspaceLocationLabel } from './workspace-card/labels';
 import { WorkspaceMetadata } from './workspace-card/WorkspaceMetadata';
 import { WorkspacePreview } from './workspace-card/WorkspacePreview';
 import { APP_CORNER_CLASS } from '@/shared/app-shell';
@@ -46,7 +46,7 @@ export function WorkspaceCard({
     <a
       href={routeToPath(editorRoute)}
       onClick={handleClick}
-      aria-label={`Open ${workspace.name}, ${WORKSPACE_LOCATION_LABEL}`}
+      aria-label={`Open ${workspace.name}, ${workspaceLocationLabel(workspace)}`}
       className={`block min-w-0 ${APP_CORNER_CLASS} transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30`}
     >
       <WorkspacePreview workspace={workspace} />

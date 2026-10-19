@@ -80,3 +80,83 @@ pub(super) fn tracked_save_layer(canvas: &Canvas, paint: &Paint) {
     canvas.save_layer(&SaveLayerRec::default().paint(paint));
     bump_save_layer_count(1);
 }
+
+/// Preserve the current frame even if command recording unwinds. This scope
+/// only owns the draw snapshot; pending input attribution belongs to render().
+struct BodyMetricsGuard {
+    frame: crate::metrics::FrameMetrics,
+    layers: u32,
+}
+impl Drop for BodyMetricsGuard {
+    fn drop(&mut self) {
+        crate::metrics::with_metrics(|m| *m = self.frame);
+        SAVE_LAYER_COUNT.with(|c| c.set(self.layers));
+    }
+}
+
+/// Record preparation without adding it to the frame's draw tally. The caller
+/// replays captured operation counters when these commands actually paint.
+pub(super) fn capture_body_metrics<T>(
+    draw: impl FnOnce() -> T,
+) -> (T, crate::metrics::FrameMetrics) {
+    let restore = BodyMetricsGuard {
+        frame: crate::metrics::frame_metrics(),
+        layers: save_layer_count(),
+    };
+    // reset_frame_metrics also consumes input work pending for the next render;
+    // intrinsic recording must leave that attribution untouched.
+    crate::metrics::with_metrics(|m| *m = Default::default());
+    SAVE_LAYER_COUNT.with(|c| c.set(0));
+    let out = draw();
+    let captured = crate::metrics::frame_metrics();
+    drop(restore);
+    (out, captured)
+}
+
+#[cfg(test)]
+mod retained_metrics_tests {
+    use super::*;
+
+    #[test]
+    fn retained_body_capture_preserves_frame_and_pending_input_attribution() {
+        crate::metrics::reset_frame_metrics();
+        reset_save_layer_count();
+        bump_save_layer_count(3);
+        crate::metrics::with_metrics(|m| m.total_frame_us = 123);
+        let frame = crate::metrics::frame_metrics();
+        crate::metrics::record_pending_delta_apply_us(17);
+        let (answer, captured) = capture_body_metrics(|| {
+            bump_save_layer_count(2);
+            bump_paint_kind(&Kind::Text);
+            42
+        });
+        assert_eq!(answer, 42);
+        assert_eq!(captured.save_layers, 2);
+        assert_eq!(captured.paint.text, 1);
+        assert_eq!(captured.total_frame_us, 0);
+        assert_eq!(captured.delta_apply_us, 0);
+        assert_eq!(crate::metrics::frame_metrics(), frame);
+        assert_eq!(save_layer_count(), 3);
+        crate::metrics::reset_frame_metrics();
+        assert_eq!(crate::metrics::frame_metrics().delta_apply_us, 17);
+        reset_save_layer_count();
+    }
+
+    #[test]
+    fn retained_body_capture_restores_metrics_during_unwind() {
+        crate::metrics::reset_frame_metrics();
+        reset_save_layer_count();
+        bump_save_layer_count(3);
+        let frame = crate::metrics::frame_metrics();
+        let result = std::panic::catch_unwind(|| {
+            capture_body_metrics(|| {
+                bump_save_layer_count(9);
+                panic!("recording failed");
+            })
+        });
+        assert!(result.is_err());
+        assert_eq!(crate::metrics::frame_metrics(), frame);
+        assert_eq!(save_layer_count(), 3);
+        reset_save_layer_count();
+    }
+}

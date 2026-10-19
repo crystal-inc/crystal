@@ -130,6 +130,8 @@ function installNativeVisibleHost(): void {
     navigation: {
       currentPath: () => '/',
       currentQuery: () => '',
+      currentHash: () => '',
+      replace: (_path: string) => {},
       push: () => undefined,
       back: () => undefined,
       forward: () => undefined,

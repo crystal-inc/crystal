@@ -11,7 +11,8 @@ import { uniformValue } from '@repo/shared';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { FillInputs } from '@/features/editor/ui/properties/sections/FillInputs';
-import { CornerRadiusInputs } from '@/features/editor/ui/properties/sections/CornerRadiusInputs';
+import { AppearanceInputs } from '@/features/editor/ui/properties/sections/AppearanceInputs';
+import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
 import { ExportSection } from '@/features/editor/ui/properties/sections/ExportSection';
 
@@ -44,7 +45,15 @@ async function renderForRect(section: ReactElement, radius?: number) {
 function AppearanceCornerHarness() {
   const targets = useResolvedNodeTargets(['rect']);
   const selection = createPropertyPanelSelection(targets);
-  return <CornerRadiusInputs selection={selection} />;
+  return (
+    <AppearanceInputs
+      selection={selection}
+      cornerRadius={{
+        selection,
+        availability: selection.property(PROPERTY_TARGET.cornerRadius),
+      }}
+    />
+  );
 }
 
 async function expectLocked(
@@ -79,10 +88,9 @@ describe('additive property sections — empty state', () => {
   it('keeps its category but not its empty state', async () => {
     await renderForRect(<AppearanceCornerHarness />);
 
-    // Corner radius has a heading of its own again — it brings four values,
-    // two modes and a slider with it, and a row belongs in a section while
-    // five rows and their own controls ARE one.
-    expect(screen.getByRole('button', { name: 'Corner Radius' })).toBeTruthy();
+    // Corner radius lives in Appearance, beside opacity, as in Figma.
+    expect(screen.getByRole('button', { name: 'Appearance' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Corner Radius' })).toBeNull();
 
     // What did not come back is the `+`. A radius of zero is a fact about the
     // node, so the field is simply here — a category you must open to learn
@@ -104,7 +112,7 @@ describe('additive property sections — empty state', () => {
     const actionGroup = modeButton.parentElement;
     expect(actionGroup?.hasAttribute('data-corner-radius-actions')).toBe(true);
     expect(actionGroup?.children).toHaveLength(1);
-    expect(modeButton.classList.contains('size-7')).toBe(true);
+    expect(modeButton.classList.contains('size-control')).toBe(true);
   });
 
   it('offers smoothing on a shape with no radius yet', async () => {
@@ -140,7 +148,7 @@ describe('additive property sections — empty state', () => {
   });
 
   it('reveals smoothing beneath the corners once they are expanded', async () => {
-    const { user } = await renderForRect(<AppearanceCornerHarness />, 12);
+    const { user, doc } = await renderForRect(<AppearanceCornerHarness />, 12);
     await user.click(screen.getByTitle('Per-corner radius'));
 
     // Expanding reveals what each corner is; it does not take away the ability
@@ -162,6 +170,21 @@ describe('additive property sections — empty state', () => {
 
     await user.click(smoothing);
     expect(smoothing.getAttribute('aria-pressed')).toBe('true');
+
+    // The amount is an ordinary field in the block, not a slider of its own.
+    const amount = screen.getByRole('textbox', {
+      name: 'Corner smoothing amount',
+    });
+    expect(amount.closest('[data-corner-radius-actions]')).toBeNull();
+    await user.click(amount);
+    await user.clear(amount);
+    await user.type(amount, '60{Enter}');
+    await waitFor(() =>
+      expect(
+        doc.getPages()[0]!.sceneGraph.getNode('rect')!.components
+          .cornerSmoothing?.cornerSmoothing,
+      ).toBeCloseTo(0.6),
+    );
   });
 
   it('keeps Effects closed until an effect is chosen from the header picker', async () => {
@@ -179,15 +202,11 @@ describe('additive property sections — empty state', () => {
     await user.click(screen.getByRole('button', { name: 'Add effect' }));
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
 
-    const picker = screen.getByRole('menu');
-    const dropShadow = screen.getByRole('menuitem', { name: 'Drop Shadow' });
-    expect(picker.classList.contains('w-40')).toBe(true);
-    expect(picker.classList.contains('rounded-md')).toBe(true);
-    expect(picker.classList.contains('p-1')).toBe(true);
-    expect(picker.style.background).toBe('var(--panel-bg)');
-    expect(picker.style.border).toBe('0.5px solid var(--panel-border)');
-    expect(picker.style.boxShadow).toBe('var(--panel-shadow)');
-    expect(dropShadow.classList.contains('h-7')).toBe(true);
+    // The same header menu the Component section grows from.
+    expect(screen.getByRole('menu')).toBeTruthy();
+    const dropShadow = await screen.findByRole('menuitem', {
+      name: 'Drop Shadow',
+    });
 
     await user.click(dropShadow);
 
@@ -196,6 +215,32 @@ describe('additive property sections — empty state', () => {
       expect(toggle.querySelector('svg')).toBeTruthy();
       expect(screen.getByText('Drop Shadow')).toBeTruthy();
     });
+  });
+
+  it("switches an effect kind from its row, taking the new kind's defaults", async () => {
+    const { user, doc } = await renderForRect(
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={EffectsInputs}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Add effect' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Drop Shadow' }),
+    );
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Effect 1 type' }),
+    );
+    await user.click(
+      await screen.findByRole('option', { name: 'Background Blur' }),
+    );
+
+    await waitFor(() =>
+      expect(
+        doc.getPages()[0]!.sceneGraph.getNode('rect')!.components.effects
+          ?.effects[0],
+      ).toMatchObject({ type: 'backgroundBlur', radius: 10, visible: true }),
+    );
   });
 
   it('keeps Export available with defaults instead of an additive empty state', async () => {
@@ -211,7 +256,8 @@ describe('additive property sections — empty state', () => {
 
     expect((toggle as HTMLButtonElement).disabled).toBe(false);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('button', { name: 'Add export' })).toBeNull();
+    // A `+` adds another setting; the default row needs no adding first.
+    expect(screen.getByRole('button', { name: 'Add export' })).toBeTruthy();
     expect(screen.queryByLabelText('Export format')).toBeNull();
 
     await user.click(toggle);

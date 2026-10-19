@@ -29,7 +29,7 @@ export function RenameWorkspaceDialog({
     if (renameMutation.isPending) return;
     const trimmedName = name.trim();
     if (trimmedName.length === 0) {
-      setValidationError('Workspace name is required.');
+      setValidationError('File name is required.');
       return;
     }
 
@@ -38,7 +38,7 @@ export function RenameWorkspaceDialog({
       .mutateAsync({ id: workspace.id, name: trimmedName })
       .then(
         () => {
-          notify('Workspace renamed.');
+          notify('File renamed.');
           onClose();
         },
         () => undefined,
@@ -46,18 +46,18 @@ export function RenameWorkspaceDialog({
   };
   const error =
     validationError ??
-    (renameMutation.isError ? "Couldn't rename workspace. Try again." : null);
+    (renameMutation.isError ? "Couldn't rename file. Try again." : null);
   const errorId = `rename-workspace-${workspace.id}-error`;
 
   return (
     <FormDialog.Root
       onClose={handleClose}
-      ariaLabel='Rename workspace'
+      ariaLabel='Rename file'
       closeOnOutsideClick={!renameMutation.isPending}
       onSubmit={handleSubmit}
     >
       <FormDialog.Header
-        title='Rename workspace'
+        title='Rename file'
         closeDisabled={renameMutation.isPending}
         onClose={handleClose}
       />
@@ -67,7 +67,7 @@ export function RenameWorkspaceDialog({
           htmlFor={`rename-workspace-${workspace.id}`}
           className='text-label text-foreground-muted'
         >
-          Workspace name
+          File name
         </label>
         <input
           ref={selectName}

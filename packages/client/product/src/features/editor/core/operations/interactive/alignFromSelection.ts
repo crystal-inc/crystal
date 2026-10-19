@@ -1,3 +1,6 @@
+import { isSceneSelectionEditable } from '../../selection/selectionEditDecision';
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
+import type { SceneSelection } from '../../selection/sceneSelection';
 import type { NodeId } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -13,10 +16,14 @@ import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/
 export async function alignFromSelection(
   axis: AlignAxis,
   anchor: AlignAnchor,
+  context?: WorkspaceSceneContext,
+  selection: SceneSelection = useSelectionStore.getState().selection,
 ): Promise<void> {
-  const selectedIds = eligibleSceneSelectionNodeIds(
-    useSelectionStore.getState().selection,
-  );
+  if (!isSceneSelectionEditable(selection, context)) return;
+  const selectedIds = eligibleSceneSelectionNodeIds(selection);
   if (!selectedIds || selectedIds.size < 2) return;
-  await alignSelection({ nodeIds: [...selectedIds] as NodeId[], axis, anchor });
+  await alignSelection(
+    { nodeIds: [...selectedIds] as NodeId[], axis, anchor },
+    context,
+  );
 }

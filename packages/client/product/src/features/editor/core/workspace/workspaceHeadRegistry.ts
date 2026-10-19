@@ -52,7 +52,10 @@ export function createWorkspaceHeadRegistry(): WorkspaceHeadRegistry {
     attached.get(documentId)?.();
     attached.delete(documentId);
     if (live === undefined) return;
-    attached.set(documentId, live.subscribe(() => notify(documentId)));
+    attached.set(
+      documentId,
+      live.subscribe(() => notify(documentId)),
+    );
   };
 
   return Object.freeze({

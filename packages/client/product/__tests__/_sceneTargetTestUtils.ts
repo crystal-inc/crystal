@@ -10,20 +10,64 @@ import {
   type SceneTarget,
 } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import {
+  getCurrentLocalScene,
+  setCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
+import {
+  attachSceneGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
+import {
+  getCurrentDoc,
+  setCurrentDoc,
+} from '@/features/editor/core/engine/currentDoc';
+import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
+
+/** Capture a canvas registration for this document's exact main view. */
+export function registerLiveTestScene(doc: WorkspaceDoc, scene?: LocalScene) {
+  const presence = getDocumentPresence(doc);
+  const pages = doc.getPages();
+  const attached = useSceneStore.getState().graph;
+  const page = pages.find((page) => page.sceneGraph === attached) ?? pages[0]!;
+  const existing = getCurrentLocalScene(presence);
+  const localScene =
+    scene ??
+    (existing && pages.some((page) => existing.isBasedOn(page.sceneGraph))
+      ? existing
+      : new LocalScene(page.sceneGraph));
+  if (!pages.some((page) => localScene.isBasedOn(page.sceneGraph))) {
+    throw new Error('Test canvas scene must belong to its captured document');
+  }
+  setCurrentLocalScene(localScene, presence);
+  return {
+    page,
+    presence,
+    localScene,
+    release: () => {
+      if (getCurrentLocalScene(presence) === localScene) {
+        setCurrentLocalScene(null, presence);
+      }
+      if (localScene !== existing) localScene.clearAll();
+      presence.clearLocal();
+      if (getCurrentDoc() === doc) setCurrentDoc(null);
+    },
+  };
+}
 
 /** Publish the same committed + live scene pair that the mounted canvas owns. */
 export function attachLiveTestScene(doc: WorkspaceDoc) {
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
-  setCurrentLocalScene(new LocalScene(page.sceneGraph));
+  registerLiveTestScene(doc);
   return page;
 }
 
-/** Release the canvas-owned live scene between isolated DOM tests. */
-export function clearLiveTestScene(): void {
-  setCurrentLocalScene(null);
+/** Release the captured document's canvas before changing the foreground doc. */
+export function clearLiveTestScene(
+  doc: WorkspaceDoc | null = getCurrentDoc(),
+): void {
+  if (doc) setCurrentLocalScene(null, getDocumentPresence(doc));
 }
 
 /** Resolve a target through the same effective Engine projection used by Product. */

@@ -54,16 +54,12 @@ describe('selection text-property capture ownership', () => {
   it('restores history-owned selection without sampling text properties', () => {
     const snapshot = {
       targets: [nodeTarget('text-a'), nodeTarget('text-b')],
-      primaryKey: '["node","text-a"]' as never,
     };
     useSelectionStore.getState().restoreSelection(snapshot);
 
     expect(
       sceneSelectionTargets(useSelectionStore.getState().selection),
     ).toEqual(snapshot.targets);
-    expect(useSelectionStore.getState().selection.primaryKey).toBe(
-      snapshot.primaryKey,
-    );
     expect(captureCurrentCreationProperties).not.toHaveBeenCalled();
   });
 
@@ -95,7 +91,7 @@ describe('selection text-property capture ownership', () => {
 
     store.setSelection([path]);
     store.setEditingPathId(path.nodeId);
-    store.restoreSelection({ targets: [other], primaryKey: null });
+    store.restoreSelection({ targets: [other] });
     expect(useSelectionStore.getState().editingPathId).toBeNull();
   });
 });

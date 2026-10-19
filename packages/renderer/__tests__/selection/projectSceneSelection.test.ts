@@ -62,18 +62,36 @@ describe('renderer scene selection projection', () => {
           [sceneTargetKey(node), node],
           [sceneTargetKey(layer), layer],
         ]),
-        primaryKey: sceneTargetKey(layer),
         hoveredTarget: layer,
         dropTargetFrameId: null,
       }),
     ).toEqual(new Set(['node-a']));
   });
 
+  it('reuses unchanged selection ids and invalidates when the target map changes', () => {
+    const first = nodeTarget('node-a');
+    const targets = new Map([[sceneTargetKey(first), first]]);
+    const selection = {
+      targets,
+      hoveredTarget: null,
+      dropTargetFrameId: null,
+    };
+    const ids = selectedNodeIds(selection);
+    expect(selectedNodeIds({ ...selection, hoveredTarget: first })).toBe(ids);
+
+    const second = nodeTarget('node-b');
+    const changed = new Map(targets);
+    changed.set(sceneTargetKey(second), second);
+    expect(selectedNodeIds({ ...selection, targets: changed })).toEqual(
+      new Set(['node-a', 'node-b']),
+    );
+    expect(selectedNodeIds(selection)).toBe(ids);
+  });
+
   it('projects hover only when it addresses a concrete node', () => {
     const node = nodeTarget('node-a');
     const base = {
       targets: new Map([[sceneTargetKey(node), node]]),
-      primaryKey: sceneTargetKey(node),
       dropTargetFrameId: null,
     };
 
@@ -123,18 +141,27 @@ describe('renderer scene selection projection', () => {
     const root = nodeTarget('instance');
     const missing = nodeTarget('missing');
     const selection = {
-      targets: new Map([ordinary, root, missing].map((target) => [sceneTargetKey(target), target])),
-      primaryKey: sceneTargetKey(root),
+      targets: new Map(
+        [ordinary, root, missing].map((target) => [
+          sceneTargetKey(target),
+          target,
+        ]),
+      ),
       hoveredTarget: null,
       dropTargetFrameId: null,
     };
     const getNode = vi.spyOn(graph, 'getNode');
     const onlyOrdinary = projectSelectedTargets(
-      { ...selection, targets: new Map([[sceneTargetKey(ordinary), ordinary]]) },
+      {
+        ...selection,
+        targets: new Map([[sceneTargetKey(ordinary), ordinary]]),
+      },
       read,
     );
     expect(onlyOrdinary.resolvedInstances).toEqual([]);
-    expect(onlyOrdinary.contexts.map(({ node }) => node.id)).toEqual(['ordinary']);
+    expect(onlyOrdinary.contexts.map(({ node }) => node.id)).toEqual([
+      'ordinary',
+    ]);
     expect(getNode).toHaveBeenCalledTimes(1);
     getNode.mockRestore();
 
@@ -154,10 +181,15 @@ describe('renderer scene selection projection', () => {
 
     const projected = projectSelectedTargets(selection, read);
     const expectedRoot = resolveSceneTarget({ ...read, target: root });
-    expect(projected.contexts.map(({ target }) => target)).toEqual([ordinary, root]);
+    expect(projected.contexts.map(({ target }) => target)).toEqual([
+      ordinary,
+      root,
+    ]);
     expect(projected.contexts[1]?.node).toEqual(expectedRoot?.node);
     expect(projected.contexts[1]?.node.components.transform.width).toBe(240);
     expect(projected.resolvedInstances).toEqual([expectedRoot]);
-    expect(resolveSelectedInstanceTargets(selection, read)).toEqual([expectedRoot]);
+    expect(resolveSelectedInstanceTargets(selection, read)).toEqual([
+      expectedRoot,
+    ]);
   });
 });

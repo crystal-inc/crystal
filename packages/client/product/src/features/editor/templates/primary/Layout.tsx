@@ -53,6 +53,7 @@ import {
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
+import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { AgentChatPanel } from './AgentChatPanel';
 import { AgentCanvasActivity } from '@/features/agent/canvas/AgentCanvasActivity';
 import { useCanvasActivitySessions } from '@/features/agent/hooks/useCanvasActivitySessions';
@@ -60,15 +61,24 @@ import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
+import { TopBarTools } from './TopBarTools';
+import { TopBarSideTabs } from './TopBarSideTabs';
+import { useEditorTitlebarLayout } from './shell/useEditorTitlebarLayout';
+import {
+  WORK_SURFACE_TRAY_RADIUS,
+  WORK_SURFACE_PANE_INSET,
+} from '@/shared/app-shell/metrics';
+import { useWorkSurfaceLayout } from '@/features/editor/core/workspace/useWorkSurfacePanes';
+import { PANE_TRAY_FILL } from '@/shared/app-shell/components/work-surface-frame/paneTray';
+import { useCanvasChromeRightInset } from '@/features/editor/core/hooks/useCanvasChromeRightInset';
 import { TopBarResources } from './TopBarResources';
 import { TopBarSyncStatus } from './TopBarSyncStatus';
+import { Collaborators } from '@/features/editor/core/workspace/collaboration/Collaborators';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
-import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
-import { useTheme } from '@/features/editor/core/hooks/useTheme';
-import { resolveWorkSurfaceColor } from '@/shared/work-surface';
+import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import {
   PageTabConnectedWorkSurfaceFrame,
   PageTabWorkSurfaceBridge,
@@ -79,7 +89,10 @@ import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/Ren
 import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
-import { AGENT_SESSION_UNTITLED, type AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
+import {
+  AGENT_SESSION_UNTITLED,
+  type AgentModelCatalogStatus,
+} from '@/features/ai-agent/domain/aiNotices';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 
 interface PrimaryLayoutProps {
@@ -102,6 +115,13 @@ const EDITOR_CHROME_SURFACE_STYLE = {
 } satisfies CSSProperties;
 
 const EMPTY_AGENT_MODELS = [] as const;
+
+const UNMEASURED_PANE_INSETS = {
+  top: WORK_SURFACE_PANE_INSET,
+  right: WORK_SURFACE_PANE_INSET,
+  bottom: WORK_SURFACE_PANE_INSET,
+  left: WORK_SURFACE_PANE_INSET,
+};
 const EMPTY_AGENT_DIAGNOSTICS = [] as const;
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
@@ -144,7 +164,9 @@ export function PrimaryLayout({
   }
 
   if (boot.state === 'loading') {
-    return <EditorLoadingSkeleton />;
+    return (
+      <EditorLoadingSkeleton onBack={() => navigate({ screen: 'dashboard' })} />
+    );
   }
 
   const content = (
@@ -188,12 +210,14 @@ function PrimaryEditor({
 }: NavigationActions & { conversationId?: string }) {
   return (
     <PrimaryNavProvider>
-      <PrimaryEditorBody
-        back={back}
-        forward={forward}
-        returnToDashboard={returnToDashboard}
-        initialSessionId={conversationId}
-      />
+      <Editor.Provider>
+        <PrimaryEditorBody
+          back={back}
+          forward={forward}
+          returnToDashboard={returnToDashboard}
+          initialSessionId={conversationId}
+        />
+      </Editor.Provider>
     </PrimaryNavProvider>
   );
 }
@@ -219,8 +243,6 @@ function PrimaryEditorBody({
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
-  const { background } = useCanvasPreferences();
-  const { theme } = useTheme();
   const rootIds = useSceneRootIds();
   const inspectorPanel = useAppShellRightOverlayPanelController({
     persistence: editorPanelPersistence({
@@ -228,6 +250,25 @@ function PrimaryEditorBody({
       collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
     }),
   });
+  const canvasChromeRightInset = useCanvasChromeRightInset(
+    WORK_SURFACE_PANE_INSET,
+  );
+  const titlebarLayout = useEditorTitlebarLayout();
+  // Everything floating over the canvases lays itself out in their box — the
+  // pane(s) nested in the frame — rather than in the whole frame: the one box
+  // both the frame's content and the right-hand overlay column below read.
+  // Until the work area is measured, the panes' uniform inset stands in.
+  const surfaceLayout = useWorkSurfaceLayout(WORK_SURFACE_PANE_INSET);
+  const canvasChrome = surfaceLayout?.chrome ?? UNMEASURED_PANE_INSETS;
+  // The empty-page mark is Main's CANVAS, not shared chrome: it centres in
+  // Main's own pane even where the chrome spans both canvases.
+  const mainPane = surfaceLayout?.main ?? UNMEASURED_PANE_INSETS;
+  const mainCanvasBox: CSSProperties = {
+    top: mainPane.top - canvasChrome.top,
+    left: mainPane.left - canvasChrome.left,
+    right: mainPane.right - canvasChrome.right,
+    bottom: mainPane.bottom - canvasChrome.bottom,
+  };
   const inspectorContent = useInspectorContent();
   const inspectorDisclosure = useCanvasInspectorDisclosure({
     content: inspectorContent,
@@ -256,10 +297,15 @@ function PrimaryEditorBody({
     ...(initialSessionId ? { initialSessionId } : {}),
   });
   const chatView = workSpace.view.kind === 'tokens' ? null : workSpace.view;
-  const canvasActivity = useCanvasActivitySessions(workSpace.sessions, chatView?.kind === 'chat' ? chatView.sessionId : null);
-  const chatTitle = chatView?.kind === 'chat'
-    ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)?.title ?? AGENT_SESSION_UNTITLED)
-    : AGENT_SESSION_UNTITLED;
+  const canvasActivity = useCanvasActivitySessions(
+    workSpace.sessions,
+    chatView?.kind === 'chat' ? chatView.sessionId : null,
+  );
+  const chatTitle =
+    chatView?.kind === 'chat'
+      ? (workSpace.sessions.find((session) => session.id === chatView.sessionId)
+          ?.title ?? AGENT_SESSION_UNTITLED)
+      : AGENT_SESSION_UNTITLED;
   const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
     (version: number) => version + 1,
     0,
@@ -270,9 +316,12 @@ function PrimaryEditorBody({
     resetToolbarTransientState,
   });
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
+  const mainTokens = useMainTokensEligibility();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
-    activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
+    mainTokens.eligible &&
+    activePage?.emptyCanvasIntroPending === true &&
+    rootIds.length === 0;
   const closeWorkSpaceLabel = chatView ? 'Close AI chat' : 'Close Tokens';
   const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
     width: workSpacePanel.state.size,
@@ -280,213 +329,216 @@ function PrimaryEditorBody({
   };
 
   return (
-    <Editor.Provider>
-      <AppShell.Provider
-        state={{
-          leftCollapsed: !workSpace.open,
-          rightCollapsed: inspectorDisclosure.collapsed,
-        }}
-        actions={{
-          toggleLeft: workSpacePanel.actions.toggle,
-          toggleRight: inspectorDisclosure.toggleInspector,
-          back,
-          forward,
-        }}
-        meta={{}}
-      >
-        <WorkSpaceContext value={workSpace}>
-          <AppShell.Frame aria-label='Editor shell'>
-            {/*
+    <AppShell.Provider
+      state={{
+        leftCollapsed: !workSpace.open,
+        rightCollapsed: inspectorDisclosure.collapsed,
+      }}
+      actions={{
+        toggleLeft: workSpacePanel.actions.toggle,
+        toggleRight: inspectorDisclosure.toggleInspector,
+        back,
+        forward,
+      }}
+      meta={{}}
+    >
+      <WorkSpaceContext value={workSpace}>
+        <AppShell.Frame aria-label='Editor shell'>
+          {/*
               One full-window renderer layer under the whole shell, never inside
               AppShell.Main, Editor.Content, or the work-surface frame. The
               native Metal surface stays pinned to the window while the shared
               frame's inner box reports the visible hole left by opaque chrome.
               */}
-            <div className='absolute inset-0 z-0'>
+          <EditorCanvases
+            main={
               <Editor.Canvas>
                 <AgentCanvasActivity
                   sessionIds={canvasActivity.sessionIds}
                   onActivityChange={canvasActivity.onActivityChange}
                 />
               </Editor.Canvas>
-            </div>
+            }
+          />
 
-            <AppShell.Main
-              className='pointer-events-none'
-              style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
-            >
-              <Editor.Content>
-                <PageTabWorkSurfaceBridge
-                  canvasColor={resolveWorkSurfaceColor(background.color, theme)}
-                >
-                  <div className='flex flex-col flex-1 min-w-0'>
-                    <AppShell.TopBar
-                      aria-label='Editor titlebar'
-                      style={EDITOR_CHROME_SURFACE_STYLE}
-                      backdrop={
-                        <TitlebarSurface
-                          // The contour is canvas-frame-local, while this
-                          // backdrop spans the panel and canvas together.
-                          frameLeftOffset={
-                            workSpacePanel.state.collapsed
-                              ? 0
-                              : workSpacePanel.state.size
-                          }
-                        />
-                      }
-                    >
-                      {workSpace.open ? (
+          <AppShell.Main
+            className='pointer-events-none'
+            style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
+          >
+            <Editor.Content>
+              <PageTabWorkSurfaceBridge
+                // The frame holds the canvases as nested panes, so its corners
+                // grow by the inset and its curve and the panes' share a centre.
+                frameCornerRadius={WORK_SURFACE_TRAY_RADIUS}
+                // The connected tab merges into the panes' TRAY, never into a
+                // canvas, so it takes the tray's colour.
+                canvasColor={PANE_TRAY_FILL}
+              >
+                <div className='flex flex-col flex-1 min-w-0'>
+                  <AppShell.TopBar
+                    aria-label='Editor titlebar'
+                    style={EDITOR_CHROME_SURFACE_STYLE}
+                    backdrop={
+                      <TitlebarSurface
+                        // The contour is canvas-frame-local, while this
+                        // backdrop spans the panel and canvas together.
+                        frameLeftOffset={
+                          workSpacePanel.state.collapsed
+                            ? 0
+                            : workSpacePanel.state.size
+                        }
+                        // No canvas lies under the tab — the panes are inset
+                        // below it — so the tab is filled with the tray it
+                        // opens into.
+                        silhouetteFill={PANE_TRAY_FILL}
+                      />
+                    }
+                  >
+                    {workSpace.open ? (
+                      <div
+                        className='app-shell-panel-enter pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
+                        data-editor-work-space-titlebar
+                        style={workSpaceTitlebarEnterStyle}
+                      >
                         <div
-                          className='app-shell-panel-enter pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
-                          data-editor-work-space-titlebar
-                          style={workSpaceTitlebarEnterStyle}
+                          className='flex h-full min-w-0 items-center gap-1.5'
+                          style={{
+                            width: workSpacePanel.state.size,
+                            paddingLeft: TRAFFIC_LIGHT_RESERVE,
+                            paddingRight: WORK_SURFACE_GUTTER,
+                          }}
                         >
-                          <div
-                            className='flex h-full min-w-0 items-center gap-1.5'
-                            style={{
-                              width: workSpacePanel.state.size,
-                              paddingLeft: TRAFFIC_LIGHT_RESERVE,
-                              paddingRight: WORK_SURFACE_GUTTER,
-                            }}
-                          >
-                            {chatView ? (
-                              <h2 className='translate-y-px min-w-0 flex-1 truncate text-title font-normal text-foreground'>
-                                {chatTitle}
-                              </h2>
-                            ) : (
-                              /* The work-space titlebar names whichever surface
+                          {chatView ? (
+                            <h2 className='translate-y-px min-w-0 flex-1 truncate text-title font-normal text-foreground'>
+                              {chatTitle}
+                            </h2>
+                          ) : (
+                            /* The work-space titlebar names whichever surface
                                the space holds. Tokens has no task to rename, so
                                it is the name alone — same element, same
                                typography and same slot as the chat's title, so
                                the two surfaces read as siblings. */
-                              <>
-                                <h2 className='truncate text-title font-medium text-foreground'>
-                                  Tokens
-                                </h2>
-                                <div className='flex-1' />
-                                {/* Pinning the Tokens to the canvas closes this
-                                 *  panel and records the ask — the only thing
-                                 *  that puts the module on the canvas. */}
+                            <>
+                              <h2 className='truncate text-title font-medium text-foreground'>
+                                Tokens
+                              </h2>
+                              <div className='flex-1' />
+                              {/* Pinning the Tokens to the canvas closes this
+                               *  panel and records the ask — the only thing
+                               *  that puts the module on the canvas. */}
+                              {mainTokens.eligible ? (
                                 <TokensTitlebarActions
                                   onPinToCanvas={() => {
                                     revealCanvasTokens();
                                     workSpacePanel.actions.toggle();
                                   }}
                                 />
-                              </>
-                            )}
-                            <AppShell.PanelToggle
-                              side='left'
-                              surface='raised'
-                              expandedLabel={closeWorkSpaceLabel}
-                            />
-                          </div>
+                              ) : null}
+                            </>
+                          )}
+                          <AppShell.PanelToggle
+                            side='left'
+                            surface='raised'
+                            expandedLabel={closeWorkSpaceLabel}
+                          />
                         </div>
-                      ) : null}
-                      <div
-                        className='pointer-events-none flex h-full min-w-0 flex-1 items-center'
-                        data-editor-canvas-titlebar
-                        style={{ paddingLeft: WORK_SURFACE_GUTTER }}
-                      >
+                      </div>
+                    ) : null}
+                    <div
+                      className='pointer-events-none flex h-full min-w-0 flex-1 items-center'
+                      data-editor-canvas-titlebar
+                      style={{ paddingLeft: WORK_SURFACE_GUTTER }}
+                    >
+                      <div className='flex h-full min-w-0 flex-1 items-center'>
                         <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        {/* The strip needs a DEFINITE height: its tablist is
-                          `h-[calc(100%+1px)]`, the 1px being how the active tab
-                          overlaps the work surface below it. Against an
-                          auto-height parent that percentage does not resolve,
-                          the list falls back to its content height, and the tab
-                          stops one pixel short of the bar — leaving a white
-                          hairline between the tab and the canvas. */}
-                        {/* The strip keeps a 24px gap from the workspace
-                          name — the ACTIVE first tab flares a 12px shoulder
-                          out to its left at the bar's bottom edge, so half of
-                          any smaller gap is eaten by the flare. At 6px the
-                          shoulder touched the name's zone and the white run
-                          of bar around "‹ name" read as a raised tab of its
-                          own, with the real active tab — a cutout to the
-                          DARKER canvas — demoted to looking inactive beside
-                          it. Weight alone did not break that reading; clear
-                          space between the name and the first shoulder is
-                          what does. */}
-                        {/* It also takes the row's free space, which is what
-                          pushes the trailing cluster to the right edge.
-                          `ml-auto` on the cluster would say the same thing, but
-                          it would say it from the side that can disappear:
-                          growing a column that is ALWAYS here keeps the push
-                          independent of what the cluster happens to contain. */}
                         <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
                             <TopBarPages />
                           </div>
+                          {titlebarLayout.full ? (
+                            <div className='pointer-events-auto ml-1.5 h-full min-w-0 flex-1'>
+                              <TopBarSideTabs />
+                            </div>
+                          ) : null}
                         </div>
                         {/* Outside the fixed trailing column, which its own
                           children already fill: while shown, the status takes
                           its width from the page strip instead. */}
+                        <Collaborators />
                         <TopBarSyncStatus />
-                        {/* Trailing cluster, sized to the properties-panel column
-                          so it lines up with the inspector below. Identity
-                          closes the bar — the trailing corner is where every
-                          tool this audience uses keeps the profile — with Play
-                          beside it and the mode switch, the standing choice of
-                          what the editor is showing, leading the cluster.
-
-                          The column is FIXED, so whatever it comes to hold has
-                          to agree on who gives when it is tight. All current
-                          children are `shrink-0` and keep their metrics, and
-                          with the chips empty the row measures Play plus the
-                          mode switch of 264 — nothing is asked to give yet. The
-                          width is held for the alignment it buys, not for what
-                          fills it. */}
                         <div
-                          // `translate-y-px` is the same optical correction
-                          // the workspace name carries: the active tab hangs
-                          // a pixel into the canvas and the traffic lights
-                          // centre on the bar's true middle, so a row
-                          // centred by flex alone reads a pixel high beside
-                          // both.
-                          className='pointer-events-auto mr-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
-                          style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
+                          className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
+                          style={{ minWidth: PROPERTIES_PANEL_DEFAULT_WIDTH }}
                         >
                           <TopBarResources />
                           <TopBarModeSwitch />
                           <TopBarPlay />
                           <AccountMenu compact />
+                          <TopBarTools />
                         </div>
                       </div>
-                    </AppShell.TopBar>
-                    {/* The work row. The space and the canvas frame are flex
+                    </div>
+                  </AppShell.TopBar>
+                  {/* The work row. The space and the canvas frame are flex
                       siblings, so opening the space narrows the canvas by
                       taking the width — the frame republishes its own rect. */}
-                    <div className='flex min-h-0 min-w-0 flex-1'>
-                      <Panel.Provider {...workSpacePanel}>
-                        <AppShell.WorkSpace
-                          aria-label={chatView ? 'AI chat' : 'Tokens'}
-                          variant='flush'
-                        >
-                          {chatView ? (
-                            <AgentChatPanel
-                              key={chatView.kind === 'chat' ? chatView.sessionId : `new-chat:${chatView.error ?? ''}`}
-                              documentId={workSpace.documentId}
-                              sessionId={chatView.kind === 'chat' ? chatView.sessionId : null}
-                              draftModelId={chatView.kind === 'new-chat' ? chatView.modelId : null}
-                              {...(chatView.kind === 'new-chat' && chatView.draft !== undefined ? { initialDraft: chatView.draft } : {})}
-                              {...(chatView.kind === 'new-chat' && chatView.error !== undefined ? { initialError: chatView.error } : {})}
-                              onOpenSession={workSpace.openSession}
-                              onNewChat={workSpace.newChat}
-                            />
-                          ) : (
-                            <WorkSpaceTokens />
-                          )}
-                        </AppShell.WorkSpace>
-                      </Panel.Provider>
-                      <PageTabConnectedWorkSurfaceFrame
-                        leftInset={WORK_SURFACE_GUTTER}
-                        shadow='inset'
-                        style={EDITOR_WORK_SURFACE_STYLE}
-                        surfaceRef={canvasViewportRef}
+                  <div className='flex min-h-0 min-w-0 flex-1'>
+                    <Panel.Provider {...workSpacePanel}>
+                      <AppShell.WorkSpace
+                        aria-label={chatView ? 'AI chat' : 'Tokens'}
+                        variant='flush'
                       >
-                        {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
-                        <SidebarHomeView />
-                        {/* A rail spanning the whole surface, ignoring the
+                        {chatView ? (
+                          <AgentChatPanel
+                            key={
+                              chatView.kind === 'chat'
+                                ? chatView.sessionId
+                                : `new-chat:${chatView.error ?? ''}`
+                            }
+                            documentId={workSpace.documentId}
+                            sessionId={
+                              chatView.kind === 'chat'
+                                ? chatView.sessionId
+                                : null
+                            }
+                            draftModelId={
+                              chatView.kind === 'new-chat'
+                                ? chatView.modelId
+                                : null
+                            }
+                            {...(chatView.kind === 'new-chat' &&
+                            chatView.draft !== undefined
+                              ? { initialDraft: chatView.draft }
+                              : {})}
+                            {...(chatView.kind === 'new-chat' &&
+                            chatView.error !== undefined
+                              ? { initialError: chatView.error }
+                              : {})}
+                            onOpenSession={workSpace.openSession}
+                            onNewChat={workSpace.newChat}
+                          />
+                        ) : (
+                          <WorkSpaceTokens />
+                        )}
+                      </AppShell.WorkSpace>
+                    </Panel.Provider>
+                    <PageTabConnectedWorkSurfaceFrame
+                      contentInset={canvasChrome}
+                      leftInset={WORK_SURFACE_GUTTER}
+                      shadow='inset'
+                      style={EDITOR_WORK_SURFACE_STYLE}
+                      surfaceRef={canvasViewportRef}
+                    >
+                      {showEmptyCanvasIntro ? (
+                        <div
+                          className='pointer-events-none absolute'
+                          style={mainCanvasBox}
+                        >
+                          <EmptyCanvasIntro />
+                        </div>
+                      ) : null}
+                      <SidebarHomeView />
+                      {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the
                             cluster inside takes the pointer back over its own
                             box alone.
@@ -512,13 +564,13 @@ function PrimaryEditorBody({
                             inspector while the compact tools row stays above
                             it. The inspector reserves a toolbar-height footer,
                             so both sets of controls remain reachable. */}
-                        <div
-                          className='pointer-events-none absolute inset-x-0 flex justify-center'
-                          style={{
-                            bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
-                          }}
-                        >
-                          {/*
+                      <div
+                        className='pointer-events-none absolute inset-x-0 flex justify-center'
+                        style={{
+                          bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
+                        }}
+                      >
+                        {/*
                             The column takes no pointer events; each child claims them. As a single
                             `pointer-events-auto` box it would size to its widest child, so the gap
                             band and the flanks either side of the narrower toolbar became invisible
@@ -528,27 +580,37 @@ function PrimaryEditorBody({
                             toolbar's AI input and the left panel's AI surface, which is where
                             generation lives. A third floating box over the canvas duplicated both.
                           */}
-                          <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
-                            <PrimaryToolbar
-                              key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
-                              forceAiOpen={showEmptyCanvasIntro}
-                              availableModels={availableModels}
-                              agentAvailabilityDiagnostics={
-                                agentAvailabilityDiagnostics
-                              }
-                              modelCatalogStatus={modelCatalogStatus}
-                              onReloadModels={reloadModels}
-                              onSubmitAiPrompt={workSpace.startChat}
-                            />
-                          </div>
+                        <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
+                          <PrimaryToolbar
+                            key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
+                            forceAiOpen={showEmptyCanvasIntro}
+                            availableModels={availableModels}
+                            agentAvailabilityDiagnostics={
+                              agentAvailabilityDiagnostics
+                            }
+                            modelCatalogStatus={modelCatalogStatus}
+                            onReloadModels={reloadModels}
+                            onSubmitAiPrompt={workSpace.startChat}
+                          />
                         </div>
-                      </PageTabConnectedWorkSurfaceFrame>
-                    </div>
+                      </div>
+                    </PageTabConnectedWorkSurfaceFrame>
                   </div>
-                </PageTabWorkSurfaceBridge>
-              </Editor.Content>
-            </AppShell.Main>
+                </div>
+              </PageTabWorkSurfaceBridge>
+            </Editor.Content>
+          </AppShell.Main>
 
+          <div
+            className='pointer-events-none absolute inset-y-0 left-0'
+            style={{
+              right: canvasChromeRightInset,
+              // Split, the column also starts and ends with the panes, so the
+              // inspector and its controls keep their margins from them.
+              top: canvasChrome?.top ?? 0,
+              bottom: canvasChrome?.bottom ?? 0,
+            }}
+          >
             <Panel.Provider
               {...inspectorPanel}
               state={{
@@ -561,6 +623,7 @@ function PrimaryEditorBody({
               <AppShell.RightPanel.Overlay
                 id={CANVAS_INSPECTOR_ID}
                 aria-label='Inspector'
+                className='pointer-events-auto'
               >
                 <AppShell.RightPanel.Surface height='content'>
                   <InspectorContent />
@@ -586,18 +649,18 @@ function PrimaryEditorBody({
                 />
               ) : null}
             </AppShell.RightPanel.Controls>
+          </div>
 
-            {/* Last, and in the shell rather than in the canvas layer: this is
+          {/* Last, and in the shell rather than in the canvas layer: this is
                 the only surface that says the canvas is dead and how to get it
                 back, so nothing the shell draws may cover it. Sharing the
                 frame's stacking context is what lets its foreground z-index
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
-            <CanvasAutocomplete />
-            <RendererFatalOverlay onBack={returnToDashboard} />
-          </AppShell.Frame>
-        </WorkSpaceContext>
-      </AppShell.Provider>
-    </Editor.Provider>
+          <CanvasAutocomplete />
+          <RendererFatalOverlay onBack={returnToDashboard} />
+        </AppShell.Frame>
+      </WorkSpaceContext>
+    </AppShell.Provider>
   );
 }

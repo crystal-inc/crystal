@@ -20,6 +20,20 @@ import {
 /** The only writing mode currently implemented by the text pipeline. */
 const WRITING_MODE: WritingMode = 'horizontal-tb';
 
+// Opaque resource generations follow the provider lifetime; they retain no
+// metrics, document content or source origins in pending causal work.
+const resourceVersions = new WeakMap<TextLayoutMetricsProvider, object>();
+export function textMetricsResourceVersion(
+  provider: TextLayoutMetricsProvider,
+): object {
+  let version = resourceVersions.get(provider);
+  if (!version) {
+    version = {};
+    resourceVersions.set(provider, version);
+  }
+  return version;
+}
+
 /**
  * Mirror of render-core's `render::text::layout::layout_width` — the ONLY use
  * the measurement makes of the box's width.
@@ -201,6 +215,7 @@ export function clearTextIntrinsicMetricsCache(
   provider: TextLayoutMetricsProvider,
 ): void {
   cachesByProvider.delete(provider);
+  resourceVersions.set(provider, {});
 }
 
 /**
@@ -247,17 +262,22 @@ function ceilContentExtent(extent: number): number {
  * `max_intrinsic_width`), which is not the box the user set and not the box
  * the glyphs were laid out in.
  *
- * Every axis a mode OWNS (every "measured" entry above) is passed through
+ * By default, every axis a mode OWNS (every "measured" entry above) is passed through
  * {@link ceilContentExtent} before it leaves this function — see that
  * function's own doc for why. The axis a mode does NOT own (`auto-height`'s
  * width, `fixed`'s whole box) is `current`, untouched: it is the user's box,
  * not a measurement, so there is no content lower bound to enforce on it.
+ * Native Flex opts into fractional extents because its commit boundary preserves them.
  */
 export function textBoxFromMetrics(
   autoResize: TextComponent['autoResize'],
   metrics: TextLayoutMetrics,
   current: { readonly width: number; readonly height: number },
+  preserveFractionalExtents = false,
 ): { readonly width: number; readonly height: number } {
+  // Native Flex preserves fractional writes, so its measured box needs no ceiling.
+  const extent = (value: number) =>
+    preserveFractionalExtents ? value : ceilContentExtent(value);
   const toPhysical = (inlineSize: number, blockSize: number) => {
     const rect = logicalToPhysical({
       inlineStart: 0,
@@ -277,8 +297,8 @@ export function textBoxFromMetrics(
   switch (autoResize) {
     case 'auto-both':
       return {
-        width: ceilContentExtent(full.width),
-        height: ceilContentExtent(full.height),
+        width: extent(full.width),
+        height: extent(full.height),
       };
     case 'auto-width': {
       const firstLine = toPhysical(
@@ -286,12 +306,12 @@ export function textBoxFromMetrics(
         metrics.firstLine?.blockSize ?? metrics.logicalSize.height,
       );
       return {
-        width: ceilContentExtent(full.width),
-        height: ceilContentExtent(firstLine.height),
+        width: extent(full.width),
+        height: extent(firstLine.height),
       };
     }
     case 'auto-height':
-      return { width: current.width, height: ceilContentExtent(full.height) };
+      return { width: current.width, height: extent(full.height) };
     case 'fixed':
       return current;
   }
@@ -335,7 +355,8 @@ export function measureTextIntrinsic(
   );
 
   const passCache = admission
-    ? (passCachesByAdmission.get(admission) ?? new Map<string, PassCacheEntry>())
+    ? (passCachesByAdmission.get(admission) ??
+      new Map<string, PassCacheEntry>())
     : undefined;
   if (admission && !passCachesByAdmission.has(admission)) {
     passCachesByAdmission.set(admission, passCache!);

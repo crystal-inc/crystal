@@ -1,8 +1,15 @@
+import { transferableAbortController } from 'node:util';
+import {
+  WorkspaceViewRevokedError,
+  type WorkspaceRealtimeProviderProps,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import './features/onboarding/_existingAccountRpc';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceCatalog, WorkspaceSummary } from '@repo/workspace';
+import type { ResourceCatalogEvent } from '@repo/api-contracts';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
@@ -37,10 +44,27 @@ vi.mock('@/features/editor/templates/primary', async () => {
 // The editor always opens over the realtime document now, and opening it is a socket this test
 // is not about: the route's own chrome contexts are. Passing the children straight through keeps
 // the route synchronous, as the editor is once its document is open.
-vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', () => ({
-  WorkspaceRealtimeProvider: ({ children }: { children: React.ReactNode }) =>
-    children,
+const editorAuthority = vi.hoisted(() => ({
+  readAccess: undefined as WorkspaceRealtimeProviderProps['readAccess'],
+  subscribeAccessChanges:
+    undefined as WorkspaceRealtimeProviderProps['subscribeAccessChanges'],
+  failure: undefined as Error | undefined,
 }));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceRealtimeProvider',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceRealtimeProvider')
+    >()),
+    WorkspaceRealtimeProvider: (props: WorkspaceRealtimeProviderProps) => {
+      editorAuthority.readAccess = props.readAccess;
+      editorAuthority.subscribeAccessChanges = props.subscribeAccessChanges;
+      return editorAuthority.failure
+        ? props.failed?.(editorAuthority.failure, () => undefined)
+        : props.children;
+    },
+  }),
+);
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
   Toaster: () => null,
@@ -106,6 +130,10 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  editorAuthority.readAccess = undefined;
+  editorAuthority.subscribeAccessChanges = undefined;
+  editorAuthority.failure = undefined;
 });
 
 describe('ProductApp editor route composition', () => {
@@ -139,9 +167,7 @@ describe('ProductApp editor route composition', () => {
     expect(home.classList.contains('min-w-0')).toBe(false);
     expect(icon?.getAttribute('width')).toBe('16');
     expect(icon?.getAttribute('height')).toBe('16');
-    expect(
-      screen.queryByRole('button', { name: 'Switch workspace' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Switch team:/ })).toBeNull();
     expect(screen.queryByText('Landing page')).toBeNull();
   });
 
@@ -178,9 +204,267 @@ describe('ProductApp editor route composition', () => {
     expect(
       await screen.findByRole('button', { name: 'Go to dashboard' }),
     ).toBeTruthy();
-    expect(
-      screen.queryByRole('button', { name: 'Switch workspace' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Switch team:/ })).toBeNull();
     expect(screen.queryByText('IndexedDB unavailable')).toBeNull();
   });
+});
+
+const legacyBootstrap = {
+  capabilities: { catalog: 1, teamsEnabled: false },
+  bootstrapIds: {
+    userId: 'test-user',
+    teamId: 'legacy-team',
+    projectId: 'legacy-project',
+    workspaceId: 'legacy-workspace',
+  },
+  teamAliases: [],
+};
+async function readEditorAccess(
+  inspectStatus: number,
+  bootstrap: () => Response,
+) {
+  vi.stubGlobal(
+    'AbortSignal',
+    Object.getPrototypeOf(transferableAbortController().signal).constructor,
+  );
+  vi.stubGlobal(
+    'AbortController',
+    class {
+      constructor() {
+        return transferableAbortController();
+      }
+    },
+  );
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: RequestInfo | URL) => {
+      const url = request instanceof Request ? request.url : String(request);
+      if (url.endsWith('/rpc/sharing/inspect'))
+        return inspectStatus === 200
+          ? Response.json({
+              json: {
+                access: {
+                  authorizationVersion: 'live',
+                  capabilities: { canView: true, canEdit: true },
+                },
+              },
+            })
+          : new Response(null, { status: inspectStatus });
+      if (url.endsWith('/rpc/catalog/bootstrap')) return bootstrap();
+      return new Response(null, { status: 503 });
+    }),
+  );
+  renderEditorRoute(async () => {
+    throw new Error('Catalog storage unavailable');
+  });
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  return editorAuthority.readAccess!();
+}
+it('reads permitted V2 access independently of unavailable catalog storage/bootstrap', async () => {
+  await expect(
+    readEditorAccess(200, () => {
+      throw new Error('unavailable');
+    }),
+  ).resolves.toMatchObject({
+    authorizationVersion: 'live',
+    capabilities: { canEdit: true },
+  });
+});
+it('selects cap1 only from a decoded authenticated marker for the same account', async () => {
+  await expect(
+    readEditorAccess(404, () => Response.json(legacyBootstrap)),
+  ).resolves.toEqual({ kind: 'legacy-realtime' });
+});
+it.each([401, 503])(
+  'preserves bootstrap authentication/infrastructure failure %s instead of the earlier inspect404',
+  async (status) => {
+    await expect(
+      readEditorAccess(404, () => new Response(null, { status })),
+    ).rejects.toMatchObject({ status });
+  },
+);
+it.each([
+  {},
+  { capabilities: { catalog: 1 } },
+  {
+    capabilities: { catalog: 2, teamsEnabled: false },
+    userId: 'test-user',
+    selectedTeamId: null,
+  },
+  {
+    ...legacyBootstrap,
+    bootstrapIds: { ...legacyBootstrap.bootstrapIds, userId: 'other-account' },
+  },
+])(
+  'never upgrades missing/malformed/v2/other-account bootstrap to cap1 %#',
+  async (bootstrap) => {
+    await expect(
+      readEditorAccess(404, () => Response.json(bootstrap)),
+    ).rejects.toThrow();
+  },
+);
+it('recognizes the registered sharing403 of an authenticated unmigrated cap1 deployment', async () => {
+  await expect(
+    readEditorAccess(403, () => Response.json(legacyBootstrap)),
+  ).resolves.toEqual({ kind: 'legacy-realtime' });
+});
+
+it('keeps a registered sharing403 denied when authenticated bootstrap selects V2', async () => {
+  await expect(
+    readEditorAccess(403, () =>
+      Response.json({
+        capabilities: { catalog: 2, teamsEnabled: false },
+        userId: 'test-user',
+        selectedTeamId: null,
+      }),
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+});
+
+it.each([401, 503])(
+  'never selects cap1 after an inspect authentication/infrastructure failure %s',
+  async (status) => {
+    await expect(
+      readEditorAccess(status, () => Response.json(legacyBootstrap)),
+    ).rejects.toMatchObject({ status });
+  },
+);
+
+describe('ProductApp sanitized editor access failures', () => {
+  it.each([
+    [new WorkspaceViewRevokedError(), 'Access removed'],
+    [new WorkspaceAccessDeniedError(), 'This file could not be opened'],
+  ])(
+    'presents %s without exposing private catalog names',
+    async (failure, heading) => {
+      editorAuthority.failure = failure;
+      renderWithCatalog();
+      expect(
+        await screen.findByRole('heading', { name: heading }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole('banner', { name: 'Editor titlebar' }),
+      ).toBeNull();
+      expect(screen.queryByText('Landing page')).toBeNull();
+      expect(
+        screen.getByRole('button', { name: 'Try opening again' }),
+      ).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Back to home' })).toBeTruthy();
+    },
+  );
+});
+
+it('routes actual catalog stream authority events globally while metadata advances the reconnect cursor', async () => {
+  vi.stubGlobal(
+    'AbortSignal',
+    Object.getPrototypeOf(transferableAbortController().signal).constructor,
+  );
+  vi.stubGlobal(
+    'AbortController',
+    class {
+      constructor() {
+        return transferableAbortController();
+      }
+    },
+  );
+  const feeds: {
+    request: Request;
+    sinceSeq: number;
+    controller: ReadableStreamDefaultController<Uint8Array>;
+    close(): void;
+  }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).pathname !== '/rpc/catalog/events')
+        return new Response(null, { status: 503 });
+      const body = await request.clone().json();
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            let closed = false;
+            const close = () => {
+              if (closed) return;
+              closed = true;
+              controller.close();
+            };
+            feeds.push({
+              request,
+              sinceSeq: body.json.sinceSeq,
+              controller,
+              close,
+            });
+            request.signal.addEventListener('abort', close, { once: true });
+          },
+        }),
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    }),
+  );
+  const view = renderWithCatalog();
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  const refresh = vi.fn();
+  const unsubscribe = editorAuthority.subscribeAccessChanges!(refresh);
+  const send = (index: number, event: ResourceCatalogEvent) =>
+    feeds[index]!.controller.enqueue(
+      new TextEncoder().encode(
+        `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`,
+      ),
+    );
+  try {
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(refresh).toHaveBeenNthCalledWith(1, 'reconnect');
+    expect(feeds[0]?.sinceSeq).toBe(0);
+    await act(async () => {
+      send(0, {
+        seq: 11,
+        kind: 'changed',
+        resource: { kind: 'workspace', id: workspaceId },
+      });
+      send(0, {
+        seq: 12,
+        kind: 'changed',
+        resource: { kind: 'project', id: 'ancestor-project' },
+      });
+      feeds[0]!.close();
+    });
+    await waitFor(() => expect(feeds).toHaveLength(2), { timeout: 3000 });
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    expect(refresh).toHaveBeenNthCalledWith(2, 'reconnect');
+    // Both metadata events were consumed, but only stream establishment refreshed access.
+    expect(feeds[1]?.sinceSeq).toBe(12);
+    for (const [event, count] of [
+      [
+        {
+          seq: 13,
+          kind: 'access-changed',
+          resource: { kind: 'project', id: 'ancestor-project' },
+        },
+        3,
+      ],
+      [
+        {
+          seq: 14,
+          kind: 'removed',
+          resource: { kind: 'team', id: 'ancestor-team' },
+        },
+        4,
+      ],
+      [{ seq: 15, kind: 'resync-required' }, 5],
+    ] satisfies readonly (readonly [ResourceCatalogEvent, number])[]) {
+      await act(async () => send(1, event));
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(count));
+      expect(refresh).toHaveBeenNthCalledWith(count);
+    }
+  } finally {
+    unsubscribe();
+  }
+  expect(feeds[1]?.request.signal.aborted).toBe(true);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+  });
+  expect(feeds).toHaveLength(2);
+  expect(refresh).toHaveBeenCalledTimes(5);
+  view.unmount();
 });

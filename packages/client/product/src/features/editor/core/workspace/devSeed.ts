@@ -40,7 +40,10 @@ export function seedManyNodes(graph: SceneGraphLike, count: number): void {
         fills: {
           fills: [
             {
-              paint: { type: 'solid', color: { ...FILL_COLORS[i % FILL_COLORS.length]! } },
+              paint: {
+                type: 'solid',
+                color: { ...FILL_COLORS[i % FILL_COLORS.length]! },
+              },
               opacity: 1,
               visible: true,
             },

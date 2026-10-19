@@ -33,8 +33,12 @@ describe('<Input> display override', () => {
   });
 
   it('shows the live number while scrubbing and the updated pair afterward', () => {
-    HTMLElement.prototype.requestPointerLock = vi.fn();
-    Document.prototype.exitPointerLock = vi.fn();
+    HTMLElement.prototype.requestPointerLock = vi.fn(async function (this: HTMLElement) {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: this });
+    });
+    Document.prototype.exitPointerLock = vi.fn(() => {
+      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: null });
+    });
     const onChange = vi.fn();
     const field = (value: number, displayValueOverride: string) => (
       <Input.Provider

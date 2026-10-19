@@ -106,6 +106,84 @@ function addFamily(
 }
 
 describe('ComponentRegistry', () => {
+  it('captures source qualification, variant layers and hierarchy across pages without following later edits', () => {
+    const source = freshGraph();
+    const consumer = freshGraph();
+    const registry = new ComponentRegistry();
+    source.graph.setHooks(
+      registry.createHooksForPage('source', () => source.graph),
+    );
+    consumer.graph.setHooks(
+      registry.createHooksForPage('consumer', () => consumer.graph),
+    );
+    const layerId = addFamily(source.graph, 'set', 'variant', 'layer');
+    consumer.graph.addNode(instance('instance', 'set', 'variant'));
+    const snapshot = registry.captureReader();
+    const resolved = snapshot.resolveComponentSet({
+      pageId: 'consumer',
+      nodeId: 'set',
+    })!;
+    expect(resolved.address).toEqual({ pageId: 'source', nodeId: 'set' });
+    expect(resolved.scene.getChildIds('variant')).toEqual([layerId]);
+    const address = {
+      pageId: 'source',
+      componentSetId: 'set',
+      variantId: 'variant',
+    };
+    const old = snapshot.getVariant(address);
+    source.graph.updateComponent('variant', 'transform', { width: 240 });
+    source.graph.removeNode('set');
+    consumer.graph.removeNode('instance');
+    expect(snapshot.getVariant(address)).toEqual(old);
+    expect(
+      snapshot.resolveComponentSet({ pageId: 'consumer', nodeId: 'set' })
+        ?.address,
+    ).toEqual(resolved.address);
+    expect(
+      snapshot.getVariantLayer({
+        ...address,
+        layerPath: [componentLayerId('layer')],
+      }),
+    ).toEqual(resolved.scene.getNode(layerId));
+    expect(snapshot.getInstances({ pageId: 'source', nodeId: 'set' })).toEqual([
+      { pageId: 'consumer', nodeId: 'instance' },
+    ]);
+    source.graph.destroy();
+    source.ydoc.destroy();
+    consumer.graph.destroy();
+    consumer.ydoc.destroy();
+  });
+
+  it('finds transitive consumers when a changed component is nested inside another source variant', () => {
+    const source = freshGraph();
+    const consumer = freshGraph();
+    const registry = new ComponentRegistry();
+    source.graph.setHooks(
+      registry.createHooksForPage('source', () => source.graph),
+    );
+    consumer.graph.setHooks(
+      registry.createHooksForPage('consumer', () => consumer.graph),
+    );
+    addFamily(source.graph, 'B', 'variant-B');
+    addFamily(source.graph, 'A', 'variant-A');
+    source.graph.addNode(instance('nested-B', 'B', 'variant-B'), 'variant-A');
+    consumer.graph.addNode(instance('visible-A', 'A', 'variant-A'));
+    expect(
+      registry.affectedInstances({
+        pageId: 'source',
+        nodeIds: new Set(['variant-B']),
+        componentSetIds: new Set(['B']),
+      }),
+    ).toEqual([
+      { pageId: 'source', nodeId: 'nested-B' },
+      { pageId: 'consumer', nodeId: 'visible-A' },
+    ]);
+    source.graph.destroy();
+    source.ydoc.destroy();
+    consumer.graph.destroy();
+    consumer.ydoc.destroy();
+  });
+
   describe('hook lifecycle', () => {
     it('publishes page-qualified source changes and stops after unsubscribe', () => {
       const { graph } = freshGraph();
@@ -240,6 +318,207 @@ describe('ComponentRegistry', () => {
         registry.getInstances({ pageId: 'p1', nodeId: 'set' }),
       ).toHaveLength(nodeCount);
       expect(reverseRebuilds).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('observer batch publication', () => {
+    it('isolates a failing observer after publishing final indexes and releases the next batch', () => {
+      const { graph, ydoc } = freshGraph();
+      const registry = new ComponentRegistry();
+      graph.setHooks(registry.createHooksForPage('source', () => graph));
+      addFamily(graph, 'set', 'variant');
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const bad = registry.subscribeComponentIndex(() => {
+        throw new Error('broken observer');
+      });
+      const reads: (string | undefined)[] = [];
+      registry.subscribeComponentIndex(() =>
+        reads.push(
+          registry.getVariantLayer({
+            pageId: 'source',
+            componentSetId: 'set',
+            variantId: 'variant',
+            layerPath: [componentLayerId('renamed')],
+          })?.id,
+        ),
+      );
+      try {
+        graph.updateComponent('variant-layer', 'componentLayer', {
+          id: componentLayerId('renamed'),
+        });
+        bad();
+        graph.updateComponent('variant-layer', 'transform', { x: 42 });
+        expect(reads).toEqual(['variant-layer', 'variant-layer']);
+        expect(error).toHaveBeenCalledTimes(1);
+      } finally {
+        error.mockRestore();
+        graph.destroy();
+        ydoc.destroy();
+      }
+    });
+
+    it('keeps full-page removal snapshots and live consumers when scopes are nested', () => {
+      const { graph: source, ydoc: sourceDoc } = freshGraph();
+      const { graph: consumer, ydoc: consumerDoc } = freshGraph();
+      const registry = new ComponentRegistry();
+      const hooks = registry.createHooksForPage('source', () => source);
+      source.setHooks(hooks);
+      consumer.setHooks(
+        registry.createHooksForPage('consumer', () => consumer),
+      );
+      addFamily(source, 'set', 'variant');
+      consumer.addNode(instance('old', 'set', 'variant'));
+      const listener = vi.fn();
+      registry.subscribeComponentIndex(listener);
+      hooks.withBatch?.(() => {
+        registry.removePage('source');
+        consumer.removeNode('old');
+        registry.rebuildPage('source', source);
+        consumer.addNode(instance('new', 'set', 'variant'));
+        source.updateComponent('variant-layer', 'transform', { x: 12 });
+      });
+      const sourceChanges = listener.mock.calls
+        .map(([change]) => change)
+        .filter((change) => change.pageId === 'source');
+      expect(sourceChanges).toEqual([
+        {
+          pageId: 'source',
+          componentSetIds: new Set(['set']),
+          dependentInstances: [
+            { pageId: 'consumer', nodeId: 'old' },
+            { pageId: 'consumer', nodeId: 'new' },
+          ],
+        },
+      ]);
+      expect(
+        registry.getInstances({ pageId: 'source', nodeId: 'set' }),
+      ).toEqual([{ pageId: 'consumer', nodeId: 'new' }]);
+      source.destroy();
+      consumer.destroy();
+      sourceDoc.destroy();
+      consumerDoc.destroy();
+    });
+
+    it('preserves remove-before-add indexing, selective undo and concurrent position fields', () => {
+      const { graph, ydoc, yNodes } = freshGraph();
+      const registry = new ComponentRegistry();
+      graph.setHooks(registry.createHooksForPage('source', () => graph));
+      addFamily(graph, 'set', 'variant');
+      const undo = new Y.UndoManager(yNodes, {
+        trackedOrigins: new Set([ORIGIN]),
+        captureTimeout: 0,
+      });
+      const seed = Y.encodeStateAsUpdate(ydoc);
+      const remoteX = new Y.Doc(),
+        remoteY = new Y.Doc();
+      Y.applyUpdate(remoteX, seed);
+      Y.applyUpdate(remoteY, seed);
+      const vectorX = Y.encodeStateVector(remoteX),
+        vectorY = Y.encodeStateVector(remoteY);
+      remoteX
+        .getMap<Y.Map<unknown>>('nodes')
+        .get('variant-layer')
+        ?.set('transform:x', 100);
+      remoteY
+        .getMap<Y.Map<unknown>>('nodes')
+        .get('variant-layer')
+        ?.set('transform:y', 200);
+      Y.applyUpdate(
+        ydoc,
+        Y.encodeStateAsUpdate(remoteX, vectorX),
+        Symbol('remote'),
+      );
+      Y.applyUpdate(
+        ydoc,
+        Y.encodeStateAsUpdate(remoteY, vectorY),
+        Symbol('remote'),
+      );
+      graph.updateComponent('variant-layer', 'transform', { x: 300, y: 400 });
+      undo.undo();
+      expect(
+        graph.getNode('variant-layer')?.components.transform,
+      ).toMatchObject({ x: 100, y: 200 });
+      undo.redo();
+      expect(
+        graph.getNode('variant-layer')?.components.transform,
+      ).toMatchObject({ x: 300, y: 400 });
+      graph.batchUpdate(() => {
+        graph.removeNode('variant-layer');
+        graph.addNode(
+          componentLayer('variant-layer', 'replacement'),
+          'variant',
+        );
+      });
+      expect(
+        registry.getVariantLayer({
+          pageId: 'source',
+          componentSetId: 'set',
+          variantId: 'variant',
+          layerPath: [componentLayerId('replacement')],
+        })?.id,
+      ).toBe('variant-layer');
+      expect(
+        registry.getVariantLayer({
+          pageId: 'source',
+          componentSetId: 'set',
+          variantId: 'variant',
+          layerPath: [componentLayerId('layer')],
+        }),
+      ).toBeUndefined();
+      undo.destroy();
+      remoteX.destroy();
+      remoteY.destroy();
+      graph.destroy();
+      ydoc.destroy();
+    });
+
+    it('publishes one coherent union after indexing and before graph subscribers', () => {
+      const { graph, ydoc } = freshGraph();
+      const registry = new ComponentRegistry();
+      graph.setHooks(registry.createHooksForPage('source', () => graph));
+      addFamily(graph, 'left-set', 'left-variant');
+      addFamily(graph, 'right-set', 'right-variant');
+      const changes = vi.fn();
+      const reads: (string | undefined)[] = [];
+      registry.subscribeComponentIndex((change) => {
+        changes(change);
+        reads.push(
+          registry.getVariantLayer({
+            pageId: 'source',
+            componentSetId: 'right-set',
+            variantId: 'right-variant',
+            layerPath: [componentLayerId('renamed')],
+          })?.id,
+        );
+      });
+      const publicationCountsAtGraph: number[] = [];
+      const graphSubscriber = vi.fn(() =>
+        publicationCountsAtGraph.push(changes.mock.calls.length),
+      );
+      graph.subscribeAll(graphSubscriber);
+      const revision = registry.getRevision();
+      graph.batchUpdate(() => {
+        graph.updateComponent('left-variant-layer', 'componentLayer', {
+          id: componentLayerId('renamed'),
+        });
+        graph.moveNode('left-variant-layer', 'right-variant');
+        graph.updateComponent('right-variant-layer', 'transform', {
+          x: 90,
+          y: 50,
+        });
+      });
+      expect(changes).toHaveBeenCalledTimes(1);
+      expect(changes).toHaveBeenCalledWith({
+        pageId: 'source',
+        nodeIds: new Set(['left-variant-layer', 'right-variant-layer']),
+        componentSetIds: new Set(['left-set', 'right-set']),
+      });
+      expect(reads).toEqual(['left-variant-layer']);
+      expect(registry.getRevision()).toBe(revision + 1);
+      expect(graphSubscriber).toHaveBeenCalledTimes(1);
+      expect(publicationCountsAtGraph).toEqual([1]);
+      graph.destroy();
+      ydoc.destroy();
     });
   });
 

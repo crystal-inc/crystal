@@ -10,6 +10,15 @@ import {
 import type { ListKind } from '../text/markOps';
 import { materializeTextOverrideOnYFragment } from '../text/plainText';
 import { cloneTextDocFragment } from '../text/textDocFragment';
+import {
+  captureTextColorRange,
+  resolveTextColorRange,
+  subtractTextColorRange,
+  textColorRangeIdentity,
+} from '../text/textColorRange';
+import type * as Y from 'yjs';
+import { rgbaToHex8, type Paint, type RGBA } from '@repo/paint';
+import { asPureReference } from '../../tokens/source/references';
 import type {
   BaseNode,
   NodeComponents,
@@ -19,6 +28,7 @@ import type {
 import type { SerializedPropertyValue } from '../../scene/componentIdentity';
 import {
   bindingTargetKey,
+  parseBindingTargetKey,
   propertyTargetToBindingTarget,
 } from '../../tokens/binding/targets';
 import type {
@@ -165,23 +175,38 @@ export function propertyTargetKey(property: PropertyTarget): string {
       ]);
     case 'collection-item-field':
       return JSON.stringify(
-        'subField' in property
+        'stopId' in property
           ? [
               property.kind,
               property.component,
               property.itemId,
-              property.field,
-              property.subField,
+              'paint-stop',
+              property.stopId,
             ]
-          : [
-              property.kind,
-              property.component,
-              property.itemId,
-              property.field,
-            ],
+          : 'subField' in property
+            ? [
+                property.kind,
+                property.component,
+                property.itemId,
+                property.field,
+                property.subField,
+              ]
+            : [
+                property.kind,
+                property.component,
+                property.itemId,
+                property.field,
+              ],
       );
     case 'text-field':
-      return JSON.stringify([property.kind, property.field]);
+      return JSON.stringify([
+        property.kind,
+        property.field,
+        ...((property.field === 'color' || property.field === 'colorOpacity') &&
+        property.range !== undefined
+          ? [textColorRangeIdentity(property.range)]
+          : []),
+      ]);
   }
 }
 
@@ -334,7 +359,20 @@ function materializeCollectionItemField(
   if (index === -1) return node;
   const nextItems = [...items];
   const item = cloneCanonicalJson(items[index]!);
-  if ('subField' in property) {
+  item.referenceId ??= property.itemId;
+  if ('stopId' in property) {
+    if (value.kind !== 'value') return node;
+    const paint = item.paint as Paint;
+    if (paint.type === 'solid' || paint.type === 'image') return node;
+    Reflect.set(item, 'paint', {
+      ...paint,
+      stops: paint.stops.map((stop) =>
+        stop.id === property.stopId
+          ? { ...stop, color: value.value as RGBA }
+          : stop,
+      ),
+    });
+  } else if ('subField' in property) {
     const nestedCurrent = item[property.field];
     if (nestedCurrent === undefined || nestedCurrent === null) return node;
     const nested = cloneCanonicalJson(nestedCurrent as object);
@@ -378,6 +416,7 @@ function materializeTextField(
   node: BaseNode,
   property: Extract<PropertyTarget, { readonly kind: 'text-field' }>,
   value: SerializedPropertyValue,
+  reference?: Y.XmlFragment,
 ): BaseNode {
   const text = node.components.text;
   if (text === undefined || value.kind === 'absent') return node;
@@ -386,10 +425,19 @@ function materializeTextField(
     bySource = new Map();
     materializedTextBySource.set(text, bySource);
   }
-  const key = canonicalJsonStringify([property.field, value]);
+  const range =
+    (property.field === 'color' || property.field === 'colorOpacity') &&
+    property.range !== undefined
+      ? resolveTextColorRange(reference ?? text.doc, property.range)
+      : undefined;
+  const key = canonicalJsonStringify([
+    propertyTargetKey(property),
+    range ?? null,
+    value,
+  ]);
   let materialized = bySource.get(key);
   if (materialized === undefined) {
-    materialized = materializeTextValue(text, property, value);
+    materialized = materializeTextValue(text, property, value, reference);
     if (bySource.size >= MAX_MATERIALIZED_TEXT_PER_SOURCE) bySource.clear();
     bySource.set(key, materialized);
   }
@@ -403,9 +451,34 @@ function materializeTextValue(
   text: TextComponent,
   property: Extract<PropertyTarget, { readonly kind: 'text-field' }>,
   value: Extract<SerializedPropertyValue, { readonly kind: 'value' }>,
+  reference?: Y.XmlFragment,
 ): TextComponent {
   const doc = cloneTextDocFragment(text.doc);
-  if (property.field === 'content') {
+  if (property.field === 'color') {
+    applyMarkToYFragment(doc, 'color', rgbaToHex8(value.value as RGBA), {
+      ...(property.range === undefined
+        ? {}
+        : {
+            range: resolveTextColorRange(reference ?? text.doc, property.range),
+          }),
+      tokenRef:
+        value.valueSource === undefined
+          ? null
+          : asPureReference(value.valueSource.source),
+    });
+  } else if (property.field === 'colorOpacity') {
+    applyMarkToYFragment(doc, 'colorOpacity', value.value, {
+      ...(property.range === undefined
+        ? {}
+        : {
+            range: resolveTextColorRange(reference ?? text.doc, property.range),
+          }),
+      tokenRef:
+        value.valueSource === undefined
+          ? null
+          : asPureReference(value.valueSource.source),
+    });
+  } else if (property.field === 'content') {
     materializeTextOverrideOnYFragment(doc, value.value as string);
   } else if (
     property.field === 'paragraphSpacing' ||
@@ -426,6 +499,7 @@ export function materializePropertyOverrideOnNode(
   node: BaseNode,
   property: PropertyTarget,
   value: SerializedPropertyValue,
+  textRangeReference?: Y.XmlFragment,
 ): BaseNode {
   getPropertyDefinition(property);
   const materialized = (() => {
@@ -439,15 +513,77 @@ export function materializePropertyOverrideOnNode(
       case 'collection-item-field':
         return materializeCollectionItemField(node, property, value);
       case 'text-field':
-        return materializeTextField(node, property, value);
+        return materializeTextField(node, property, value, textRangeReference);
     }
   })();
   const binding = propertyTargetToBindingTarget(property);
   if (binding === null) return materialized;
-  const key = bindingTargetKey(binding);
+  let key = bindingTargetKey(binding);
+  if (
+    binding.kind === 'text' &&
+    (binding.field === 'color' || binding.field === 'colorOpacity') &&
+    binding.range !== undefined
+  ) {
+    for (const existing of Object.keys(
+      materialized.components.valueSources?.sources ?? {},
+    )) {
+      try {
+        const addressed = parseBindingTargetKey(existing);
+        if (
+          addressed.kind === 'text' &&
+          addressed.field === binding.field &&
+          addressed.range !== undefined &&
+          textColorRangeIdentity(addressed.range) ===
+            textColorRangeIdentity(binding.range)
+        ) {
+          key = existing;
+          break;
+        }
+      } catch {
+        /* An unrelated stale source key does not address this range. */
+      }
+    }
+  }
   const sources = {
     ...(materialized.components.valueSources?.sources ?? {}),
   };
+  if (
+    property.kind === 'text-field' &&
+    (property.field === 'color' || property.field === 'colorOpacity')
+  ) {
+    const reference = textRangeReference ?? node.components.text?.doc;
+    if (reference !== undefined) {
+      const size = readTextDocSize(reference);
+      const edited =
+        property.range === undefined
+          ? { from: 0, to: size }
+          : resolveTextColorRange(reference, property.range);
+      for (const [oldKey, source] of Object.entries(sources)) {
+        let old;
+        try {
+          old = parseBindingTargetKey(oldKey);
+        } catch {
+          continue;
+        }
+        if (old.kind !== 'text' || old.field !== property.field) continue;
+        const previous =
+          old.range === undefined
+            ? { from: 0, to: size }
+            : resolveTextColorRange(reference, old.range);
+        if (previous.to <= edited.from || previous.from >= edited.to) continue;
+        delete sources[oldKey];
+        for (const remaining of subtractTextColorRange(previous, edited)) {
+          sources[
+            bindingTargetKey({
+              kind: 'text',
+              field: property.field,
+              range: captureTextColorRange(reference, remaining),
+            })
+          ] = source;
+        }
+      }
+    }
+  }
   if (value.kind === 'value' && value.valueSource !== undefined) {
     sources[key] = cloneCanonicalJson(value.valueSource);
   } else {
@@ -457,6 +593,13 @@ export function materializePropertyOverrideOnNode(
   if (Object.keys(sources).length > 0) components.valueSources = { sources };
   else delete components.valueSources;
   return { ...materialized, components };
+}
+
+function readTextDocSize(fragment: Y.XmlFragment): number {
+  return resolveTextColorRange(fragment, {
+    from: 0,
+    to: Number.MAX_SAFE_INTEGER,
+  }).to;
 }
 
 /** Apply one authored property value to a detached effective node view. */
@@ -505,6 +648,17 @@ export function isInstanceLayoutScalarOverrideProperty(
   );
 }
 
+/** Source-owned children fields cannot be changed on a concrete instance root. */
+export function isSourceOwnedInstanceLayoutProperty(
+  property: PropertyTarget,
+): boolean {
+  return (
+    property.kind === 'component-field' &&
+    property.component === 'children' &&
+    !isInstanceLayoutScalarOverrideProperty(property)
+  );
+}
+
 function propertyComponent(
   property: PropertyTarget,
 ): keyof EditTargetContext['node']['components'] | null {
@@ -532,6 +686,21 @@ function isSupported(
   if (component === null) return true;
   if (property.kind === 'collection-item-field') {
     const items = nodeCollectionItems(context.node, property.component);
+    if ('stopId' in property) {
+      const index = collectionItemIndexByIdentity(
+        items,
+        property.itemId,
+        undefined,
+      );
+      const item = index < 0 ? undefined : items[index];
+      const paint = item && 'paint' in item ? (item.paint as Paint) : undefined;
+      return (
+        paint !== undefined &&
+        paint.type !== 'solid' &&
+        paint.type !== 'image' &&
+        paint.stops.some((stop) => stop.id === property.stopId)
+      );
+    }
     // Resolve exactly as the WRITE will. A collection item's `referenceId` is a
     // lazy handle: it is stamped by the first edit that needs to name the item,
     // so a fill nobody has edited yet carries none. Asking for an exact id here
@@ -561,6 +730,17 @@ function nodeCollectionItems(
     : [];
 }
 
+/** Shared write permission for properties and selection commands. Unlock is the sole lock exception. */
+export function resolveTargetEditDecision(
+  context: Pick<EditTargetContext, 'node' | 'readOnly'>,
+  allowLocked = false,
+): EditDecision {
+  if (context.readOnly) return { enabled: false, reason: 'read-only' };
+  if (context.node.components.appearance.locked && !allowLocked)
+    return { enabled: false, reason: 'locked' };
+  return { enabled: true };
+}
+
 function resolveOneTargetDecision(
   property: PropertyTarget,
   context: EditTargetContext,
@@ -570,9 +750,14 @@ function resolveOneTargetDecision(
   if (!isSupported(property, context, definition)) {
     return { enabled: false, reason: 'unsupported' };
   }
-  if (context.readOnly) return { enabled: false, reason: 'read-only' };
-  if (context.node.components.appearance.locked && !isLockProperty) {
-    return { enabled: false, reason: 'locked' };
+  const permission = resolveTargetEditDecision(context, isLockProperty);
+  if (!permission.enabled) return permission;
+  if (
+    context.node.components.instance !== undefined &&
+    context.target.kind === 'node' &&
+    isSourceOwnedInstanceLayoutProperty(property)
+  ) {
+    return { enabled: false, reason: 'restricted-by-instance' };
   }
   if (
     context.target.kind === 'instance-layer' &&
@@ -591,6 +776,59 @@ export function resolvePropertyAvailability(
   input: ResolveEditDecisionInput,
 ): PropertyAvailability {
   return evaluatePropertySelection(input, true);
+}
+
+// Finite schema catalogue. Components with a default are supported even when
+// omitted; only the remaining presence bits can distinguish edit policies.
+const POLICY_PRESENCE_COMPONENTS = Object.entries(NODE_PROPERTY_SCHEMA)
+  .filter(([, schema]) => !('create' in schema && schema.create !== undefined))
+  .map(([name]) => name as keyof NodeComponents);
+
+/**
+ * Compile one immutable selection's decision inputs for repeated property reads.
+ * This is a selection index, not a memo of property values. The scratch map is
+ * discarded after construction; representatives live with the input snapshot.
+ *
+ * Keep the equivalence key beside resolveOneTargetDecision: ordinary addresses
+ * depend only on kind/component support, lock, read-only and occurrence policy.
+ * An exact collection-item address also depends on individual item identities,
+ * so it continues to inspect the complete selection through the same evaluator.
+ */
+export function preparePropertyAvailability(
+  targets: readonly EditTargetContext[],
+): (property: PropertyTarget) => PropertyAvailability {
+  const classes = new Map<string, EditTargetContext>();
+  const componentsByType = new Map<
+    BaseNode['type'],
+    readonly (keyof NodeComponents)[]
+  >();
+  for (const context of targets) {
+    let components = componentsByType.get(context.node.type);
+    if (!components) {
+      components = POLICY_PRESENCE_COMPONENTS.filter((component) =>
+        canNodeTypeCarryComponent(context.node.type, component),
+      );
+      componentsByType.set(context.node.type, components);
+    }
+    let presence = '';
+    for (const component of components)
+      presence +=
+        Reflect.get(context.node.components, component) !== undefined
+          ? '1'
+          : '0';
+    const key = `${context.node.type}|${context.readOnly ? 1 : 0}|${context.node.components.appearance.locked ? 1 : 0}|${context.target.kind}|${presence}`;
+    if (!classes.has(key)) classes.set(key, context);
+  }
+  const representatives = [...classes.values()];
+  return (property) =>
+    evaluatePropertySelection(
+      {
+        property,
+        targets:
+          property.kind === 'collection-item-field' ? targets : representatives,
+      },
+      true,
+    );
 }
 
 export function resolveEditDecision(

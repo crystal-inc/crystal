@@ -1,3 +1,4 @@
+import { LocalScene } from '@repo/engine/scene';
 import { SceneGeometryProjection, SceneGeometrySystem } from '@repo/renderer';
 import { createDefaultGeometryStages } from '@repo/renderer/geometry-projection';
 import { createNode, textSchema } from '@repo/engine/nodes';
@@ -23,7 +24,10 @@ import {
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
-import { BASE_URL, createFakeAuthServer } from '../../../features/auth/_fakeAuthServer';
+import {
+  BASE_URL,
+  createFakeAuthServer,
+} from '../../../features/auth/_fakeAuthServer';
 import { createMemorySessionCarrier } from '../../../features/auth/_memorySessionCarrier';
 
 vi.mock('@/shared/stores/theme', () => ({
@@ -35,11 +39,14 @@ vi.mock('@repo/shared', async (importOriginal) => {
   return { ...actual, sha256: vi.fn(actual.sha256) };
 });
 
+import { getWorkspaceCollaboration } from '@/features/editor/core/workspace/collaboration/documentPresence';
+
 const documentId = 'document-1';
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
 
 class FakeSocket implements WorkspaceRealtimeSocket {
   readyState = 0;
+  bufferedAmount = 0;
   readonly sent: string[] = [];
   readonly closeCalls: Array<
     readonly [number | undefined, string | undefined]
@@ -145,8 +152,11 @@ function nextStateHash(previous: string, update: Uint8Array): string {
 
 async function startConnected(input: {
   doc: WorkspaceDoc;
+  webSocketProtocols?: readonly [string, ...string[]];
   socket?: FakeSocket;
   enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
+  freezeRealtimeUpdate?: WorkspaceRealtimeClientOptions['freezeRealtimeUpdate'];
+  acknowledgeRealtimeUpdate?: WorkspaceRealtimeClientOptions['acknowledgeRealtimeUpdate'];
   fetch?: WorkspaceRealtimeClientOptions['fetch'];
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
   reconnectBackoff?: WorkspaceRealtimeClientOptions['reconnectBackoff'];
@@ -164,7 +174,10 @@ async function startConnected(input: {
     document: input.doc,
     roomId: input.doc.id,
     endpoint: 'wss://crystal.test/realtime/workspace',
-    webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+    webSocketProtocols: input.webSocketProtocols ?? [
+      'crystal-workspace-v2',
+      'csrf-proof',
+    ],
     head,
     webSocketFactory: factory,
     createUpdateId: vi.fn(() => `update-local-${++updateOrdinal}`),
@@ -174,6 +187,8 @@ async function startConnected(input: {
     reconnectBackoff: input.reconnectBackoff,
     replayRetryBackoff: input.replayRetryBackoff,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
+    freezeRealtimeUpdate: input.freezeRealtimeUpdate,
+    acknowledgeRealtimeUpdate: input.acknowledgeRealtimeUpdate,
     fetch: input.fetch,
     setTimer: input.setTimer,
     reauthorizeWebSocketProtocols: input.reauthorizeWebSocketProtocols,
@@ -1117,15 +1132,18 @@ describe('authenticated WorkspaceDoc realtime client', () => {
         release = resolve;
       });
       const { client, head, schedule, sockets, started } =
-        await snapshotBootstrap(async () => ({
-          ok: false,
-          status: 500,
-          headers: new Headers(),
-          json: async () => {
-            await gate;
-            throw new DOMException('aborted', 'AbortError');
-          },
-        }) as unknown as Response);
+        await snapshotBootstrap(
+          async () =>
+            ({
+              ok: false,
+              status: 500,
+              headers: new Headers(),
+              json: async () => {
+                await gate;
+                throw new DOMException('aborted', 'AbortError');
+              },
+            }) as unknown as Response,
+        );
       await Promise.resolve();
       await Promise.resolve();
       if (ending === 'kicked')
@@ -1297,7 +1315,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
         },
       }),
     );
-    system.init({ state } as never);
+    const localScene = new LocalScene(graph);
+    system.init({ state, localScene } as never);
     const updates = () =>
       connected.socket.sent
         .map((frame) => JSON.parse(frame))
@@ -1328,13 +1347,23 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       expect(resync).toHaveBeenCalledOnce();
       expect(graph.getVersion()).toBe(version);
       system.update();
+      expect(graph.getVersion()).toBe(version);
       expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+        x: 9,
+        y: 8,
+        width: 76,
+        height: 24,
+      });
+      expect(
+        localScene.getEffectiveNode(node.id)!.components.transform,
+      ).toMatchObject({
         x: 9,
         y: 8,
         width: 75,
         height: 24,
       });
-      expect(updates()).toHaveLength(2);
+      expect(updates()).toHaveLength(1);
+      expect(updates()[0]).toEqual(userUpdate);
     } finally {
       release();
       system.destroy();
@@ -1526,7 +1555,10 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       'wss://crystal.test/realtime/workspace',
       ['crystal-workspace-v2', 'rotated'],
     );
-    expect(reauthorize).toHaveBeenLastCalledWith(['crystal-workspace-v2', 'initial']);
+    expect(reauthorize).toHaveBeenLastCalledWith([
+      'crystal-workspace-v2',
+      'initial',
+    ]);
     sockets[1]!.open();
     sockets[1]!.message(accepted(doc));
     sockets[1]!.serverClose(4401);
@@ -1541,6 +1573,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
   it('waits for session readiness and resolves fresh protocols on every reconnect', async () => {
     const doc = await openDoc();
     const sockets: FakeSocket[] = [];
+    const onRoomAccess = vi.fn();
+    const refreshAccess = vi.fn(async (): Promise<void> => {});
     let release!: (protocols: readonly [string, string]) => void;
     const protocols = vi.fn(
       () =>
@@ -1557,6 +1591,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
       webSocketProtocols: protocols,
+      onRoomAccess,
+      refreshAccess,
       webSocketFactory: factory,
       head: createWorkspaceHeadController(doc.id),
     });
@@ -1565,7 +1601,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const before = sockets.length;
       expect(protocols).toHaveBeenCalledTimes(before + 1);
       release(['crystal-workspace-v2', proof]);
-      await Promise.resolve();
+      await vi.waitFor(() => expect(factory).toHaveBeenCalledTimes(before + 1));
       expect(factory).toHaveBeenLastCalledWith(
         'wss://crystal.test/realtime/workspace',
         ['crystal-workspace-v2', proof],
@@ -1575,7 +1611,51 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       socket.message(accepted(doc));
       await pending;
     }
-    await client.dispose();
+    const pendingRetries: Promise<void>[] = [];
+    try {
+      onRoomAccess.mockClear();
+      let releaseOldAccess!: () => void;
+      refreshAccess.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseOldAccess = resolve;
+          }),
+      );
+      sockets[1]!.message({
+        kind: 'permissionChanged',
+        documentId: doc.id,
+        generation: 3,
+        access: 'editor',
+      });
+      expect(refreshAccess).toHaveBeenLastCalledWith({
+        kind: 'room-permission',
+        access: 'editor',
+      });
+      expect(releaseOldAccess).toBeTypeOf('function');
+      const superseded = client.retryConnection({ refreshAdmission: true });
+      pendingRetries.push(superseded);
+      release(['crystal-workspace-v2', 'superseded']);
+      await vi.waitFor(() => expect(sockets).toHaveLength(3));
+      const newest = client.retryConnection({ refreshAdmission: true });
+      pendingRetries.push(newest);
+      expect(protocols).toHaveBeenCalledTimes(4);
+      release(['crystal-workspace-v2', 'current']);
+      await vi.waitFor(() => expect(sockets).toHaveLength(4));
+      expect(refreshAccess).toHaveBeenCalledTimes(5);
+      releaseOldAccess();
+      await Promise.resolve();
+      // Neither a suspended permission refresh nor a superseded hello is a grant.
+      sockets[2]!.open();
+      sockets[2]!.message(accepted(doc));
+      expect(onRoomAccess).not.toHaveBeenCalled();
+      sockets[3]!.open();
+      sockets[3]!.message(accepted(doc, { access: 'viewer' }));
+      await Promise.all([superseded, newest]);
+      expect(onRoomAccess).toHaveBeenCalledExactlyOnceWith('viewer');
+    } finally {
+      await client.dispose();
+      await Promise.allSettled(pendingRetries);
+    }
   });
 
   it('does not open a socket if disposed while waiting for session readiness', async () => {
@@ -2834,7 +2914,9 @@ describe('canonical head reconciliation', () => {
       const doc = await openDoc();
       const rows = twoEdits(doc);
       const fetchPage =
-        failure === 'no-digest' ? replayServer(rows) : failingOnce(rows, failure);
+        failure === 'no-digest'
+          ? replayServer(rows)
+          : failingOnce(rows, failure);
       if (failure === 'no-digest')
         vi.stubGlobal('crypto', {
           randomUUID: () => crypto.randomUUID(),
@@ -3146,8 +3228,7 @@ describe('canonical head reconciliation', () => {
       );
       const healthy = replayServer(rows);
       const fetchPage = vi.fn(async (input: string, init?: RequestInit) =>
-        scope === 'page' ||
-        /\/updates\/\d+/.test(new URL(input).pathname)
+        scope === 'page' || /\/updates\/\d+/.test(new URL(input).pathname)
           ? new Response(
               JSON.stringify({ error: 'DOCUMENT_UPDATE_INTEGRITY' }),
               { status: 500 },
@@ -3188,7 +3269,9 @@ describe('canonical head reconciliation', () => {
     const healthy = replayServer(rows);
     const fetchPage = vi.fn(async (input: string, init?: RequestInit) => {
       const response = await healthy(input, init);
-      const page = (await response.json()) as { items: Array<{ updateHash: string }> };
+      const page = (await response.json()) as {
+        items: Array<{ updateHash: string }>;
+      };
       page.items[0]!.updateHash = digest('f');
       return new Response(JSON.stringify(page));
     });
@@ -3636,9 +3719,7 @@ describe('realtime reconnect backoff', () => {
       serverSeq: 8,
       stateHash: digest('e'),
     });
-    await vi.waitFor(() =>
-      expect(timer.delays).toEqual([250, 500, 1000, 250]),
-    );
+    await vi.waitFor(() => expect(timer.delays).toEqual([250, 500, 1000, 250]));
     await client.dispose();
   });
 
@@ -3786,12 +3867,9 @@ describe('reconnect cursor (workspace protocol v2)', () => {
     expect(updates(socket)).toHaveLength(0);
     expect(head.store.getSnapshot()).toMatchObject({
       serverSequence: 5,
-      connectivity: 'failed',
+      connectivity: 'online',
     });
-    expect(socket.closeCalls.at(-1)).toEqual([
-      4400,
-      'workspace protocol violation',
-    ]);
+    expect(socket.closeCalls.some(([code]) => code === 4400)).toBe(false);
     await client.dispose();
   });
 
@@ -4155,7 +4233,10 @@ describe('a session behind the realtime socket', () => {
       sessionCarrier,
     });
     await session.bootstrap();
-    const signedIn = await api.signIn({ email: 'ada@example.com', password: PASSWORD });
+    const signedIn = await api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
     if (!signedIn.ok) throw new Error(signedIn.code);
     await session.establish(signedIn.issued);
 
@@ -4184,7 +4265,16 @@ describe('a session behind the realtime socket', () => {
     await started;
     const refreshes = () =>
       server.received.filter((entry) => entry.endsWith('/refresh')).length;
-    return { server, keychain, session, client, head, sockets, opened, refreshes };
+    return {
+      server,
+      keychain,
+      session,
+      client,
+      head,
+      sockets,
+      opened,
+      refreshes,
+    };
   }
 
   it('refreshes a bearer session once and reconnects with the new token instead of signing out', async () => {
@@ -4199,7 +4289,7 @@ describe('a session behind the realtime socket', () => {
     await vi.waitFor(() => expect(sockets).toHaveLength(2));
     const after = session.requireRequestAuthorization().credential;
     expect(after).not.toBe(before);
-    expect(opened[1]).toEqual(['crystal-workspace-bearer-v2', after]);
+    expect(opened[1]).toEqual(['crystal-workspace-bearer-v3', after]);
     expect(refreshes()).toBe(1);
     expect(session.getSnapshot().status).toBe('authenticated');
     expect(head.store.getSnapshot().connectivity).not.toBe('revoked');
@@ -4233,7 +4323,9 @@ describe('a session behind the realtime socket', () => {
     const retried = await session.reauthorize(rejected);
 
     await vi.waitFor(() => expect(sockets).toHaveLength(2));
-    expect(retried?.credential).toBe(session.requireRequestAuthorization().credential);
+    expect(retried?.credential).toBe(
+      session.requireRequestAuthorization().credential,
+    );
     // A second refresh would have presented the token the first one spent: a replay, which the
     // server answers by revoking the whole family.
     expect(refreshes()).toBe(1);
@@ -4255,7 +4347,7 @@ describe('a session behind the realtime socket', () => {
 
       await vi.waitFor(() => expect(sockets).toHaveLength(2));
       expect(opened[1]).toEqual([
-        'crystal-workspace-bearer-v2',
+        'crystal-workspace-bearer-v3',
         session.requireRequestAuthorization().credential,
       ]);
       expect(refreshes()).toBe(1);
@@ -4278,4 +4370,788 @@ describe('a session behind the realtime socket', () => {
     expect(sockets).toHaveLength(1);
     await client.dispose();
   });
+});
+
+it('freezes small local bytes before WebSocket send and settles only the verified chained acceptance', async () => {
+  const doc = await openDoc();
+  let finish!: () => void;
+  const freeze = vi.fn<
+    NonNullable<WorkspaceRealtimeClientOptions['freezeRealtimeUpdate']>
+  >(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const acknowledge = vi.fn(async () => undefined);
+  const { client, socket } = await startConnected({
+    doc,
+    freezeRealtimeUpdate: freeze,
+    acknowledgeRealtimeUpdate: acknowledge,
+  });
+  doc.ydoc.getMap('meta').set('name', 'Small offline-safe edit');
+  expect(freeze).toHaveBeenCalledOnce();
+  expect(
+    socket.sent
+      .map((value) => JSON.parse(value))
+      .filter((value) => value.kind === 'update'),
+  ).toHaveLength(0);
+  finish();
+  await vi.waitFor(() =>
+    expect(
+      socket.sent
+        .map((value) => JSON.parse(value))
+        .filter((value) => value.kind === 'update'),
+    ).toHaveLength(1),
+  );
+  const input = freeze.mock.calls[0]![0];
+  socket.message({
+    kind: 'updateAccepted',
+    documentId,
+    generation: 3,
+    updateId: input.updateId,
+    serverSeq: 6,
+    stateHash: nextStateHash(digest('a'), input.bytes),
+  });
+  await vi.waitFor(() =>
+    expect(acknowledge).toHaveBeenCalledWith(
+      input,
+      expect.objectContaining({
+        updateId: input.updateId,
+        generation: 3,
+        serverSeq: 6,
+      }),
+    ),
+  );
+  await client.dispose();
+});
+
+it('freezes edits made before recovery readiness with their original IDs and sends them FIFO after reconnect', async () => {
+  const doc = await openDoc();
+  const baseline = accepted(doc);
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sockets = [new FakeSocket(), new FakeSocket()];
+  let at = 0;
+  let ordinal = 0;
+  const freeze = vi.fn<
+    NonNullable<WorkspaceRealtimeClientOptions['freezeRealtimeUpdate']>
+  >(async () => undefined);
+  const acknowledge = vi.fn(async () => undefined);
+  const client = createWorkspaceRealtimeClient({
+    document: doc,
+    endpoint: 'wss://crystal.test/realtime/workspace',
+    webSocketProtocols: ['crystal-workspace-v2', 'proof'],
+    head: createWorkspaceHeadController(doc.id),
+    webSocketFactory: () => sockets[at++]!,
+    scheduleReconnect: () => () => undefined,
+    waitForPendingUpdates: () => ready,
+    freezeRealtimeUpdate: freeze,
+    acknowledgeRealtimeUpdate: acknowledge,
+    createUpdateId: () => `captured-${++ordinal}`,
+  });
+  const started = client.start();
+  sockets[0]!.open();
+  sockets[0]!.message(baseline);
+  await started;
+  doc.ydoc.getMap('meta').set('before-readiness', 'first');
+  sockets[0]!.serverClose();
+  doc.ydoc.getMap('meta').set('while-offline', 'second');
+  expect(freeze).toHaveBeenCalledTimes(2);
+  const inputs = freeze.mock.calls.map((call) => call[0]);
+  expect(inputs).toMatchObject([
+    { updateId: 'captured-1', generation: 3 },
+    { updateId: 'captured-2', generation: 3 },
+  ]);
+  release();
+  await vi.waitFor(() => expect(at).toBe(2));
+  sockets[1]!.open();
+  sockets[1]!.message(baseline);
+  const sent = () =>
+    sockets[1]!.sent
+      .map((value) => JSON.parse(value))
+      .filter((value) => value.kind === 'update');
+  await vi.waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()[0]).toMatchObject({
+    updateId: 'captured-1',
+    update: toBase64(inputs[0]!.bytes),
+  });
+  const hash = nextStateHash(digest('a'), inputs[0]!.bytes);
+  sockets[1]!.message({
+    kind: 'updateAccepted',
+    documentId,
+    generation: 3,
+    updateId: 'captured-1',
+    serverSeq: 6,
+    stateHash: hash,
+  });
+  await vi.waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent()[1]).toMatchObject({
+    updateId: 'captured-2',
+    update: toBase64(inputs[1]!.bytes),
+  });
+  sockets[1]!.message({
+    kind: 'updateAccepted',
+    documentId,
+    generation: 3,
+    updateId: 'captured-2',
+    serverSeq: 7,
+    stateHash: nextStateHash(hash, inputs[1]!.bytes),
+  });
+  await vi.waitFor(() => expect(acknowledge).toHaveBeenCalledTimes(2));
+  expect(freeze).toHaveBeenCalledTimes(2);
+  await client.dispose();
+});
+
+describe('Task19 cached canonical deletion reopening', () => {
+  it.each(['accepted', 'needsFullSnapshot', 'snapshotPointer'] as const)(
+    'does not create a new publication for already-canonical cached deletes through %s bootstrap',
+    async (mode) => {
+      const doc = await openDoc();
+      const server = new Y.Doc();
+      const insertion = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').set('already-deleted', 'canonical'),
+      );
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const deletion = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').delete('already-deleted'),
+      );
+      Y.applyUpdate(server, deletion);
+      const cached = Y.encodeStateAsUpdate(doc.ydoc);
+      const serverBytes = Y.encodeStateAsUpdate(server);
+      expect(cached).toEqual(serverBytes);
+      expect(insertion.length).toBeGreaterThan(0);
+      const missing = Y.encodeStateAsUpdate(
+        doc.ydoc,
+        Y.encodeStateVector(server),
+      );
+      expect(Y.decodeUpdate(missing).structs).toEqual([]);
+      expect(Y.decodeUpdate(missing).ds.clients.size).toBeGreaterThan(0);
+      const socket = new FakeSocket(),
+        head = createWorkspaceHeadController(doc.id),
+        makeId = vi.fn(() => 'unnecessary-reopen-publication');
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://owned.test',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => socket,
+        createUpdateId: makeId,
+        scheduleReconnect: () => () => undefined,
+        fetch: async () => new Response(serverBytes.slice()),
+      });
+      try {
+        const started = client.start();
+        socket.open();
+        const proof = {
+          documentId: doc.id,
+          generation: 3,
+          currentServerSeq: 5,
+          stateHash: digest('a'),
+          snapshotUpdateDigest: `sha256:${sha256(serverBytes)}`,
+          stateVector: toBase64(Y.encodeStateVector(server)),
+        };
+        if (mode === 'accepted')
+          socket.message({
+            ...proof,
+            kind: mode,
+            access: 'editor',
+            sync: toBase64(serverBytes),
+          });
+        else if (mode === 'needsFullSnapshot')
+          socket.message({
+            ...proof,
+            kind: mode,
+            snapshot: toBase64(serverBytes),
+          });
+        else
+          socket.message({
+            ...proof,
+            kind: mode,
+            access: 'editor',
+            digest: proof.snapshotUpdateDigest,
+            byteLength: serverBytes.byteLength,
+            url: `/rpc/documents/${doc.id}/snapshot`,
+          });
+        await started;
+        if (mode === 'needsFullSnapshot')
+          socket.message({
+            ...proof,
+            kind: 'accepted',
+            access: 'editor',
+            sync: toBase64(serverBytes),
+          });
+        expect(doc.captureSnapshot().update).toEqual(cached);
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 5,
+          stateHash: digest('a'),
+        });
+        expect(
+          socket.sent
+            .map((value) => JSON.parse(value))
+            .filter((frame) => frame.kind === 'update'),
+        ).toEqual([]);
+        expect(makeId).not.toHaveBeenCalled();
+      } finally {
+        await client.dispose();
+        server.destroy();
+      }
+    },
+  );
+  it.each(['only-unconfirmed', 'known-and-unconfirmed'] as const)(
+    'retains and sends exact %s cached deletion bytes even with the same server state vector',
+    async (mode) => {
+      const doc = await openDoc();
+      const server = new Y.Doc();
+      doc.ydoc.getMap('meta').set('known', 'known');
+      doc.ydoc.getMap('meta').set('pending-delete', 'retained');
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      if (mode === 'known-and-unconfirmed') {
+        const known = captureUpdate(doc.ydoc, () =>
+          doc.ydoc.getMap('meta').delete('known'),
+        );
+        Y.applyUpdate(server, known);
+      }
+      captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').delete('pending-delete'),
+      );
+      expect(Y.encodeStateVector(doc.ydoc)).toEqual(
+        Y.encodeStateVector(server),
+      );
+      const cached = Y.encodeStateAsUpdate(doc.ydoc),
+        missing = Y.encodeStateAsUpdate(doc.ydoc, Y.encodeStateVector(server));
+      const serverBytes = Y.encodeStateAsUpdate(server);
+      const socket = new FakeSocket(),
+        head = createWorkspaceHeadController(doc.id);
+      const frozen: Uint8Array[] = [];
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://owned.test',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => socket,
+        createUpdateId: () => 'real-unconfirmed-delete',
+        scheduleReconnect: () => () => undefined,
+        freezeRealtimeUpdate: async (update) => {
+          frozen.push(update.bytes.slice());
+        },
+      });
+      try {
+        const started = client.start();
+        socket.open();
+        socket.message(
+          accepted(doc, {
+            stateVector: toBase64(Y.encodeStateVector(server)),
+            snapshotUpdateDigest: `sha256:${sha256(serverBytes)}`,
+            sync: toBase64(serverBytes),
+          }),
+        );
+        await started;
+        await vi.waitFor(() =>
+          expect(
+            socket.sent
+              .map((value) => JSON.parse(value))
+              .filter((frame) => frame.kind === 'update'),
+          ).toHaveLength(1),
+        );
+        const frame = socket.sent
+          .map((value) => JSON.parse(value))
+          .find((frame) => frame.kind === 'update');
+        const actual = Uint8Array.from(Buffer.from(frame.update, 'base64'));
+        expect(actual).toEqual(missing);
+        expect(frozen).toEqual([missing]);
+        expect(frame.updateId).toBe('real-unconfirmed-delete');
+        expect(doc.captureSnapshot().update).toEqual(cached);
+        expect(server.getMap('meta').get('pending-delete')).toBe('retained');
+        Y.applyUpdate(server, actual);
+        expect(server.getMap('meta').has('pending-delete')).toBe(false);
+      } finally {
+        await client.dispose();
+        server.destroy();
+      }
+    },
+  );
+});
+
+describe('Task19 cached deletion conservative controls', () => {
+  it.each(['gap', 'novel-struct'] as const)(
+    'sends the ENTIRE original cached %s diff rather than dropping or rewriting any range',
+    async (mode) => {
+      const doc = await openDoc(),
+        server = new Y.Doc();
+      const values = new Y.Array<string>();
+      doc.ydoc.getMap('meta').set('cached-delete-control', values);
+      values.insert(0, ['a', 'b', 'c', 'd', 'e']);
+      const serverValues = () => {
+        const value = server.getMap('meta').get('cached-delete-control');
+        if (!(value instanceof Y.Array))
+          throw new Error('Actual meta array was not hydrated');
+        return value;
+      };
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      if (mode === 'gap') {
+        serverValues().delete(0, 1);
+        serverValues().delete(3, 1);
+        values.delete(0, 5);
+      } else {
+        const known = captureUpdate(doc.ydoc, () => values.delete(0, 1));
+        Y.applyUpdate(server, known);
+        doc.ydoc.getMap('meta').set('novel-cached-struct', 'preserve');
+      }
+      const original = doc.captureSnapshot().update,
+        missing = Y.encodeStateAsUpdate(doc.ydoc, Y.encodeStateVector(server)),
+        serverBytes = Y.encodeStateAsUpdate(server);
+      if (mode === 'gap') {
+        expect(Y.decodeUpdate(missing).structs).toEqual([]);
+        expect(
+          [...Y.decodeUpdate(serverBytes).ds.clients.values()].flat(),
+        ).toHaveLength(2);
+      } else expect(Y.decodeUpdate(missing).structs.length).toBeGreaterThan(0);
+      const socket = new FakeSocket(),
+        head = createWorkspaceHeadController(doc.id),
+        frozen: Uint8Array[] = [];
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://owned.test',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => socket,
+        createUpdateId: () => `original-${mode}`,
+        scheduleReconnect: () => () => undefined,
+        freezeRealtimeUpdate: async (update) => {
+          frozen.push(update.bytes.slice());
+        },
+      });
+      try {
+        const started = client.start();
+        socket.open();
+        socket.message(
+          accepted(doc, {
+            stateVector: toBase64(Y.encodeStateVector(server)),
+            snapshotUpdateDigest: `sha256:${sha256(serverBytes)}`,
+            sync: toBase64(serverBytes),
+          }),
+        );
+        await started;
+        await vi.waitFor(() =>
+          expect(
+            socket.sent
+              .map((value) => JSON.parse(value))
+              .filter((frame) => frame.kind === 'update'),
+          ).toHaveLength(1),
+        );
+        const frame = socket.sent
+            .map((value) => JSON.parse(value))
+            .find((frame) => frame.kind === 'update'),
+          actual = Uint8Array.from(Buffer.from(frame.update, 'base64'));
+        expect(actual).toEqual(missing);
+        expect(frozen).toEqual([missing]);
+        expect(doc.captureSnapshot().update).toEqual(original);
+        Y.applyUpdate(server, actual);
+        if (mode === 'gap') expect(serverValues().toArray()).toEqual([]);
+        else
+          expect(server.getMap('meta').get('novel-cached-struct')).toBe(
+            'preserve',
+          );
+      } finally {
+        await client.dispose();
+        server.destroy();
+      }
+    },
+  );
+  it('known cached suppression does not suppress a genuinely NEW live deletion after bootstrap', async () => {
+    const doc = await openDoc(),
+      server = new Y.Doc();
+    doc.ydoc.getMap('meta').set('known', 'old');
+    doc.ydoc.getMap('meta').set('live', 'retained');
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const known = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').delete('known'),
+    );
+    Y.applyUpdate(server, known);
+    const bytes = Y.encodeStateAsUpdate(server),
+      socket = new FakeSocket(),
+      head = createWorkspaceHeadController(doc.id),
+      makeId = vi.fn(() => 'new-live-deletion');
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://owned.test',
+      webSocketProtocols: ['proof'],
+      head,
+      webSocketFactory: () => socket,
+      createUpdateId: makeId,
+      scheduleReconnect: () => () => undefined,
+    });
+    try {
+      const started = client.start();
+      socket.open();
+      socket.message(
+        accepted(doc, {
+          sync: toBase64(bytes),
+          stateVector: toBase64(Y.encodeStateVector(server)),
+          snapshotUpdateDigest: `sha256:${sha256(bytes)}`,
+        }),
+      );
+      await started;
+      expect(makeId).not.toHaveBeenCalled();
+      const live = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').delete('live'),
+      );
+      await vi.waitFor(() =>
+        expect(
+          socket.sent
+            .map((value) => JSON.parse(value))
+            .filter((frame) => frame.kind === 'update'),
+        ).toHaveLength(1),
+      );
+      const frame = socket.sent
+        .map((value) => JSON.parse(value))
+        .find((frame) => frame.kind === 'update');
+      expect(Uint8Array.from(Buffer.from(frame.update, 'base64'))).toEqual(
+        live,
+      );
+      expect(frame.updateId).toBe('new-live-deletion');
+      Y.applyUpdate(server, live);
+      expect(server.getMap('meta').has('live')).toBe(false);
+    } finally {
+      await client.dispose();
+      server.destroy();
+    }
+  });
+  it.each(['known', 'unconfirmed'] as const)(
+    'viewer %s cached deletion never publishes or invents an accepted head',
+    async (mode) => {
+      const doc = await openDoc(),
+        server = new Y.Doc();
+      doc.ydoc.getMap('meta').set('remove', 'retained');
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const deletion = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').delete('remove'),
+      );
+      if (mode === 'known') Y.applyUpdate(server, deletion);
+      const original = doc.captureSnapshot().update,
+        bytes = Y.encodeStateAsUpdate(server),
+        socket = new FakeSocket(),
+        head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://owned.test',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => socket,
+        scheduleReconnect: () => () => undefined,
+      });
+      try {
+        const started = client.start();
+        socket.open();
+        socket.message(
+          accepted(doc, {
+            access: 'viewer',
+            sync: toBase64(bytes),
+            stateVector: toBase64(Y.encodeStateVector(server)),
+            snapshotUpdateDigest: `sha256:${sha256(bytes)}`,
+          }),
+        );
+        await started;
+        expect(
+          socket.sent
+            .map((value) => JSON.parse(value))
+            .filter((frame) => frame.kind === 'update'),
+        ).toEqual([]);
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 5,
+          stateHash: digest('a'),
+        });
+        expect(doc.captureSnapshot().update).toEqual(original);
+        expect(server.getMap('meta').has('remove')).toBe(
+          mode === 'unconfirmed',
+        );
+      } finally {
+        await client.dispose();
+        server.destroy();
+      }
+    },
+  );
+});
+
+describe('negotiated collaboration beside canonical document sync', () => {
+  it('receives v3 roster frames without failing strict durable frame parsing and publishes view state', async () => {
+    const doc = await openDoc();
+    const { client, socket, head } = await startConnected({
+      doc,
+      webSocketProtocols: ['crystal-workspace-v3', 'csrf-proof'],
+    });
+    const collaboration = getWorkspaceCollaboration(doc);
+    socket.message({
+      kind: 'collaboration',
+      version: 1,
+      event: 'snapshot',
+      documentId,
+      epoch: 'room',
+      clock: 1,
+      selfConnectionId: 'self',
+      participants: [
+        {
+          connectionId: 'peer',
+          userId: 'other',
+          state: {
+            seq: 1,
+            views: [
+              {
+                viewId: 'remote',
+                pageId: doc.getPages()[0]!.id,
+                cursor: { x: 10, y: 20 },
+                selectedNodeIds: [],
+                activity: 'active',
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(collaboration.getSnapshot()).toHaveLength(1);
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    collaboration.getView('main').publishLocalViewState({
+      pageId: doc.getPages()[0]!.id,
+      cursor: { x: 3, y: 4 },
+      selectedNodeIds: [],
+    });
+    await vi.waitFor(() =>
+      expect(
+        socket.sent
+          .map((raw) => JSON.parse(raw))
+          .some(
+            (frame) =>
+              frame.kind === 'collaboration' &&
+              frame.state?.views[0]?.cursor?.x === 3,
+          ),
+      ).toBe(true),
+    );
+    await client.dispose();
+  });
+
+  it('does not associate unrelated writes with an active preview', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({
+      doc,
+      webSocketProtocols: ['crystal-workspace-v3', 'csrf-proof'],
+    });
+    const view = getWorkspaceCollaboration(doc).getView('main');
+    view.publishLocalViewState({
+      pageId: doc.getPages()[0]!.id,
+      cursor: null,
+      selectedNodeIds: [],
+    });
+    view.setLocalPresence({
+      gestureId: 'active',
+      kind: 'drag',
+      nodeIds: [],
+      overrides: new Map(),
+    });
+    doc.ydoc.transact(
+      () => doc.ydoc.getMap('meta').set('unrelated', true),
+      doc,
+    );
+    const update = socket.sent
+      .map((raw) => JSON.parse(raw))
+      .find((frame) => frame.kind === 'update');
+    expect(update).toBeDefined();
+    expect(update.gesture).toBeUndefined();
+    await client.dispose();
+  });
+
+  it('finishes a multi-update authored gesture only after the last immutable update is accepted', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({
+      doc,
+      webSocketProtocols: ['crystal-workspace-v3', 'csrf-proof'],
+    });
+    const owner = getWorkspaceCollaboration(doc),
+      view = owner.getView('main');
+    socket.message({
+      kind: 'collaboration',
+      version: 1,
+      event: 'snapshot',
+      documentId,
+      epoch: 'room',
+      clock: 1,
+      selfConnectionId: 'self',
+      participants: [],
+    });
+    view.publishLocalViewState({
+      pageId: doc.getPages()[0]!.id,
+      cursor: null,
+      selectedNodeIds: [],
+    });
+    view.setLocalPresence({
+      gestureId: 'authored',
+      kind: 'drag',
+      nodeIds: [],
+      overrides: new Map(),
+    });
+    const end = view.beginAuthoredCommit('authored');
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('part-one', true), doc);
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('part-two', true), doc);
+    end();
+    view.setLocalPresence(null);
+    const updates = () =>
+      socket.sent
+        .map((raw) => JSON.parse(raw))
+        .filter((frame) => frame.kind === 'update');
+    const first = updates()[0];
+    expect(first.gesture).toEqual({ viewId: 'main', gestureId: 'authored' });
+    const firstHash = nextStateHash(
+      digest('a'),
+      new Uint8Array(Buffer.from(first.update, 'base64')),
+    );
+    socket.message({
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: first.updateId,
+      serverSeq: 6,
+      stateHash: firstHash,
+    });
+    expect(
+      socket.sent
+        .map((raw) => JSON.parse(raw))
+        .some((frame) => frame.event === 'finish'),
+    ).toBe(false);
+    const second = updates()[1];
+    expect(second.gesture).toEqual({ viewId: 'main', gestureId: 'authored' });
+    const secondHash = nextStateHash(
+      firstHash,
+      new Uint8Array(Buffer.from(second.update, 'base64')),
+    );
+    socket.message({
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: second.updateId,
+      serverSeq: 7,
+      stateHash: secondHash,
+    });
+    await vi.waitFor(() =>
+      expect(
+        socket.sent
+          .map((raw) => JSON.parse(raw))
+          .find((frame) => frame.event === 'finish'),
+      ).toMatchObject({
+        updateId: second.updateId,
+        serverSeq: 7,
+        viewId: 'main',
+        gestureId: 'authored',
+      }),
+    );
+    await client.dispose();
+  });
+  it.each([0, 128 * 1024])(
+    'finishes queued A after B begins on another page, even with %i buffered bytes',
+    async (bufferedAmount) => {
+      const doc = await openDoc();
+      const { client, socket } = await startConnected({
+        doc,
+        webSocketProtocols: ['crystal-workspace-v3', 'csrf-proof'],
+      });
+      const owner = getWorkspaceCollaboration(doc),
+        view = owner.getView('main');
+      socket.message({
+        kind: 'collaboration',
+        version: 1,
+        event: 'snapshot',
+        documentId,
+        epoch: 'room',
+        clock: 1,
+        selfConnectionId: 'self',
+        participants: [],
+      });
+      doc.ydoc.transact(
+        () => doc.ydoc.getMap('meta').set('previous', true),
+        doc,
+      );
+      view.publishLocalViewState({
+        pageId: doc.getPages()[0]!.id,
+        cursor: null,
+        selectedNodeIds: [],
+      });
+      view.setLocalPresence({
+        gestureId: 'A',
+        kind: 'drag',
+        nodeIds: [],
+        overrides: new Map(),
+      });
+      const end = view.beginAuthoredCommit('A');
+      doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('A', true), doc);
+      end();
+      view.setLocalPresence(null);
+      view.publishLocalViewState({
+        pageId: 'another-page',
+        cursor: null,
+        selectedNodeIds: [],
+      });
+      view.setLocalPresence({
+        gestureId: 'B',
+        kind: 'drag',
+        nodeIds: [],
+        overrides: new Map(),
+      });
+      expect(
+        owner.getLocalState().views[0]?.pendingGestures?.[0]?.gesture.id,
+      ).toBe('A');
+      const updates = () =>
+        socket.sent
+          .map((raw) => JSON.parse(raw))
+          .filter((frame) => frame.kind === 'update');
+      const first = updates()[0];
+      const firstHash = nextStateHash(
+        digest('a'),
+        new Uint8Array(Buffer.from(first.update, 'base64')),
+      );
+      socket.bufferedAmount = bufferedAmount;
+      socket.message({
+        kind: 'updateAccepted',
+        documentId,
+        generation: 3,
+        updateId: first.updateId,
+        serverSeq: 6,
+        stateHash: firstHash,
+      });
+      await vi.waitFor(() => expect(updates()).toHaveLength(2));
+      const second = updates()[1];
+      if (bufferedAmount === 0)
+        expect(second.gesture).toEqual({ viewId: 'main', gestureId: 'A' });
+      else expect(second.gesture).toBeUndefined();
+      const secondHash = nextStateHash(
+        firstHash,
+        new Uint8Array(Buffer.from(second.update, 'base64')),
+      );
+      socket.message({
+        kind: 'updateAccepted',
+        documentId,
+        generation: 3,
+        updateId: second.updateId,
+        serverSeq: 7,
+        stateHash: secondHash,
+      });
+      await vi.waitFor(() =>
+        expect(
+          socket.sent
+            .map((raw) => JSON.parse(raw))
+            .filter((frame) => frame.event === 'finish'),
+        ).toMatchObject([
+          {
+            gestureId: 'A',
+            updateId: second.updateId,
+            serverSeq: 7,
+            stateHash: secondHash,
+          },
+        ]),
+      );
+      expect(owner.getLocalState().views[0]?.gesture?.id).toBe('B');
+      expect(owner.getLocalState().views[0]?.pendingGestures).toBeUndefined();
+      await client.dispose();
+    },
+  );
 });

@@ -1,10 +1,14 @@
-import { decodeProject, decodeWorkspace, encodeProject, encodeWorkspace } from '../catalogCodec';
+import {
+  decodeProject,
+  decodeTeam,
+  decodeWorkspace,
+  encodeProject,
+  encodeWorkspace,
+} from '../catalogCodec';
+import { workspaceVisitKey } from '../catalogKeys';
 import type { WorkspaceCatalog } from '../WorkspaceCatalog';
 import { LocalWorkspacePreviewRepository } from './LocalWorkspacePreviewRepository';
-import {
-  readCurrentTeamId,
-  readIdentity,
-} from './catalogBootstrap';
+import { readCurrentTeamId, readIdentity } from './catalogBootstrap';
 import {
   acquireCatalogResource,
   type LocalWorkspaceCatalogOptions,
@@ -27,7 +31,7 @@ import {
   requireName,
   validateLocation,
 } from './catalogValidation';
-import type { Project, Workspace } from '../types';
+import type { Project, TeamSummary, Workspace } from '../types';
 
 export type { LocalWorkspaceCatalogOptions } from './catalogResource';
 export { inspectLocalWorkspaceCatalogResourcesForTests } from './catalogResource';
@@ -74,10 +78,48 @@ function buildCatalogFacade(
       return readIdentity(roots.identity);
     },
 
+    async listTeams() {
+      assertActive(destroyed);
+      return sortedRecords(roots.teams, decodeTeam, 'team').map(
+        (team): TeamSummary => ({
+          ...team,
+          description: null,
+          avatar: null,
+          authority: 'local',
+          role: null,
+          contentAccess: null,
+          capabilities: null,
+        }),
+      );
+    },
+
+    async setCurrentTeam(id) {
+      assertActive(destroyed);
+      if (id !== null) requireTeam(roots.teams, id);
+      ydoc.transact(() => roots.identity.set('currentTeamId', id), catalog);
+      await resource.flushRemote();
+    },
+
+    async getWorkspace(id) {
+      assertActive(destroyed);
+      const record = roots.workspaces.get(id);
+      if (!record) return null;
+      const workspace = decodeWorkspace(record.get('record'));
+      if (workspace.trashedAt !== null) return null;
+      const [manifest] = await previews.getManifests([id], Date.now());
+      const userId = readIdentity(roots.identity).userId;
+      const visit = roots.visits.get(workspaceVisitKey(userId, id));
+      return {
+        ...workspace,
+        lastOpenedAt: visit ? readVisitRegister(visit).lastOpenedAt : null,
+        thumbnail: manifest?.reference ?? null,
+      };
+    },
+
     async getCurrentTeam() {
       assertActive(destroyed);
       const teamId = readCurrentTeamId(roots.identity);
-      return readRequiredTeam(roots.teams, teamId);
+      return teamId === null ? null : readRequiredTeam(roots.teams, teamId);
     },
 
     async listProjects(teamId) {
@@ -140,7 +182,10 @@ function buildCatalogFacade(
         updatedAt: input.at,
         trashedAt: null,
       };
-      const persisted = assertRoundTrips(encodeWorkspace(workspace), decodeWorkspace);
+      const persisted = assertRoundTrips(
+        encodeWorkspace(workspace),
+        decodeWorkspace,
+      );
       ydoc.transact(() => {
         roots.workspaces.set(workspace.id, createRecordMap(persisted, sortKey));
       }, catalog);

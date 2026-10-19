@@ -1,3 +1,10 @@
+import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
+import type { PresenceProvider } from '@repo/renderer';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  getWorkspaceEditAuthority,
+  isWorkspaceEditable,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   AllSelection,
   EditorState,
@@ -8,10 +15,15 @@ import {
 import { Fragment, Slice, type Mark } from 'prosemirror-model';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { ySyncPlugin, ySyncPluginKey } from 'y-prosemirror';
-import type * as Y from 'yjs';
+import {
+  ySyncPlugin,
+  ySyncPluginKey,
+  getRelativeSelection,
+} from 'y-prosemirror';
+import * as Y from 'yjs';
 import {
   textSchema,
+  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
   type TextCreationProperties,
   type TextPreset,
 } from '@repo/engine/nodes';
@@ -27,6 +39,7 @@ import {
   selectionDecorationPlugin,
   resolveTextHitAtScreenPoint,
   TEXT_POINTER_SELECTION_CAPTURE_META,
+  shouldDeferTextPointerSelectionCapture,
   type EditingNodeSnapshot,
   type SelectionDecorationPluginContext,
 } from './selectionDecoration';
@@ -38,8 +51,14 @@ import {
 } from '@/features/editor/core/engine/currentLocalScene';
 import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 import { notifyActiveTextEditingContextChanged } from './activeContext';
+import { resolveActiveTextEditorMarks } from '@/features/editor/core/text-creation-properties/textValueReader';
+import {
+  TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META,
+  type TextEditingSession,
+} from './TextEditingSession';
 
 export interface MountedEditor {
+  readonly resumed: boolean;
   view: EditorView;
   destroy: () => void;
 }
@@ -51,7 +70,19 @@ export interface MountTextEditorOptions {
    * every render — keeping geometry in sync with the canvas.
    */
   nodeId: string;
+  presence?: PresenceProvider;
+  canvasContext?: {
+    getEffectiveNode: typeof getCurrentEffectiveNode;
+    subscribeNode: typeof subscribeEffectiveSceneNode;
+    getLayoutSnapshot: typeof resolveLayoutSnapshotFromSource;
+    editing: Pick<
+      ReturnType<typeof useEditingStore.getState>,
+      'updateCursor' | 'claimEditingOwnership'
+    >;
+    captureProperties(): void;
+  };
   fragment: Y.XmlFragment;
+  editingSession?: TextEditingSession;
   preset: TextPreset;
   /**
    * One-shot snapshot sampled when a new text gesture began. Existing text
@@ -89,9 +120,6 @@ function isPassiveYjsTransaction(transaction: Transaction): boolean {
   if (typeof metadata !== 'object' || metadata === null) return false;
   return 'isChangeOrigin' in metadata && metadata.isChangeOrigin === true;
 }
-
-const TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META =
-  'crystalTextEditorBootstrapTransaction';
 
 /**
  * Pointer down/move transactions are intermediate states of one selection
@@ -321,7 +349,9 @@ export function mountTextEditor(
   // only source here: owner-scoped previews and canonical nodes share one
   // projection, so decoration geometry cannot drift during a scrub.
   const getEditingNode = (): EditingNodeSnapshot | null => {
-    const node = getCurrentEffectiveNode(nodeId);
+    const node = (
+      options.canvasContext?.getEffectiveNode ?? getCurrentEffectiveNode
+    )(nodeId);
     if (!node?.components.text) return null;
     return {
       components: {
@@ -339,10 +369,15 @@ export function mountTextEditor(
     // rotation we need to undo). See `selectionDecoration.ts`.
     getNodeId: () => nodeId,
     subscribeNodeChanges: (listener) =>
-      subscribeEffectiveSceneNode(nodeId, listener),
+      (options.canvasContext?.subscribeNode ?? subscribeEffectiveSceneNode)(
+        nodeId,
+        listener,
+      ),
     // Canonical revision-gated readback. Miss/stale suppresses the custom
     // overlay until render-core has laid out the exact current payload.
-    getLayoutSnapshot: resolveLayoutSnapshotFromSource,
+    getLayoutSnapshot:
+      options.canvasContext?.getLayoutSnapshot ??
+      resolveLayoutSnapshotFromSource,
     subscribeLayoutSnapshots: subscribeTextLayoutSnapshots,
   };
 
@@ -359,7 +394,8 @@ export function mountTextEditor(
     buildNavigationKeymap(
       getEditingNode,
       () => nodeId,
-      resolveLayoutSnapshotFromSource,
+      options.canvasContext?.getLayoutSnapshot ??
+        resolveLayoutSnapshotFromSource,
     ),
     ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({
@@ -377,7 +413,17 @@ export function mountTextEditor(
 
   const state = EditorState.create({ schema: textSchema, plugins });
 
+  const workspaceDocument = getCurrentDoc();
+  const documentPresence = workspaceDocument
+    ? getDocumentPresence(workspaceDocument)
+    : null;
+  const collaborationPresence =
+    options.presence ??
+    (workspaceDocument ? getDocumentPresence(workspaceDocument) : null);
+  const canEdit = () =>
+    workspaceDocument === null || isWorkspaceEditable(workspaceDocument);
   const view: EditorView = new EditorView(hostElement, {
+    editable: canEdit,
     state,
     handlePaste(view, event) {
       const text = plainTextFromPaste(event);
@@ -404,6 +450,7 @@ export function mountTextEditor(
     // (ySyncPlugin _forceRerender dispatches a transaction from inside
     // `new EditorView(...)`).
     dispatchTransaction(this: EditorView, tr: Transaction) {
+      if (tr.docChanged && !isPassiveYjsTransaction(tr) && !canEdit()) return;
       const marks = uniformSelectedMarks(this.state);
       const horizontalAlignment = uniformSelectedHorizontalAlignment(
         this.state,
@@ -444,23 +491,52 @@ export function mountTextEditor(
       // consumers (renderers, scrub labels, …) reflect the live cursor.
       // Collapsed → null range; expanded → numeric range.
       const { from, to } = next.selection;
-      useEditingStore
-        .getState()
-        .updateCursor(from, from === to ? null : from, from === to ? null : to);
+      (
+        options.canvasContext?.editing ?? useEditingStore.getState()
+      ).updateCursor(from, from === to ? null : from, from === to ? null : to);
+      if (!options.presence && documentPresence) {
+        // Reuse the live CRDT mapping rather than rebuilding text per pointer tick.
+        const sync:
+          | { binding?: Parameters<typeof getRelativeSelection>[0] }
+          | undefined = ySyncPluginKey.getState(next);
+        if (sync?.binding) {
+          const range = getRelativeSelection(sync.binding, next);
+          documentPresence.publishRelativeTextSelection({
+            nodeId,
+            anchor: Y.relativePositionToJSON(range.anchor),
+            head: Y.relativePositionToJSON(range.head),
+          });
+        }
+      } else
+        collaborationPresence?.publishLocalTextSelection?.({
+          nodeId,
+          from,
+          to,
+        });
       notifyActiveTextEditingContextChanged();
       if (shouldClaimTextEditingOwnershipForTransaction(tr)) {
-        useEditingStore.getState().claimEditingOwnership(options.nodeId);
+        (
+          options.canvasContext?.editing ?? useEditingStore.getState()
+        ).claimEditingOwnership(options.nodeId);
       }
       // y-prosemirror marks document replays originating in Yjs. Those
       // include remote peers and future AI writes, so they update the live
       // editor without becoming this user's sticky creation properties. Local
       // PM transactions (typing, cursor/range moves, stored marks, paste,
       // delete) are semantic capture opportunities.
-      if (shouldCaptureTextCreationPropertiesForTransaction(tr)) {
-        captureActiveTextCreationProperties();
+      if (
+        shouldCaptureTextCreationPropertiesForTransaction(tr) &&
+        !shouldDeferTextPointerSelectionCapture(this, tr)
+      ) {
+        (
+          options.canvasContext?.captureProperties ??
+          captureActiveTextCreationProperties
+        )();
       }
     },
   });
+
+  const presentation = options.editingSession?.mount(view);
 
   // The contenteditable inside is transparent — the render-core canvas is the
   // visible surface. We keep it in the DOM so the browser handles IME,
@@ -511,7 +587,31 @@ export function mountTextEditor(
   // in-thread APPROXIMATION, not the document's line height. Real Auto line
   // height is per-font and comes from the canonical layout, so the shim drifts
   // from the canvas by that difference (Inter at 100px: 121 vs 120).
-  const runs = initialTextCreationProperties ?? preset.runs;
+  const initialRuns = initialTextCreationProperties ?? preset.runs;
+  const marks = presentation?.resumed
+    ? resolveActiveTextEditorMarks(view.state)
+    : [];
+  const value = (name: string) =>
+    marks.find((mark) => mark.type.name === name)?.attrs.value;
+  const fields = TEXT_CREATION_PROPERTY_FIELD_CONFIG;
+  const runs = presentation?.resumed
+    ? {
+        fontFamily:
+          fields.fontFamily.parse(value('fontFamily')) ??
+          preset.runs.fontFamily,
+        fontSize:
+          fields.fontSize.parse(value('fontSize')) ?? preset.runs.fontSize,
+        fontWeight:
+          fields.fontWeight.parse(value('fontWeight')) ??
+          preset.runs.fontWeight,
+        lineHeight:
+          fields.lineHeight.parse(value('lineHeight')) ??
+          preset.runs.lineHeight,
+        letterSpacing:
+          fields.letterSpacing.parse(value('letterSpacing')) ??
+          preset.runs.letterSpacing,
+      }
+    : initialRuns;
   // Mirror the EXACT fallback chain `buildCanvasFontString` uses for canvas
   // measurement (see `shapes/text/fontString.ts`). Without this, PM's DOM
   // measurement falls back to system serif when the font isn't loaded yet,
@@ -534,13 +634,14 @@ export function mountTextEditor(
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
-  view.dispatch(
-    view.state.tr
-      .setStoredMarks(
-        buildTextStoredMarks(preset, initialTextCreationProperties),
-      )
-      .setMeta(TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META, true),
-  );
+  if (!presentation?.resumed)
+    view.dispatch(
+      view.state.tr
+        .setStoredMarks(
+          buildTextStoredMarks(preset, initialTextCreationProperties),
+        )
+        .setMeta(TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META, true),
+    );
 
   // User-driven entry: select the whole doc so the first keystroke replaces
   // existing content. Skipped for empty docs — there's nothing to select,
@@ -554,7 +655,11 @@ export function mountTextEditor(
   // ending up with `AllSelection(0, 2)` over the empty paragraph, which
   // `buildSelectionRects` then renders as an empty-paragraph marker
   // instead of a caret).
-  if (options.entrySource === 'user' && view.state.doc.textContent.length > 0) {
+  if (
+    !presentation?.resumed &&
+    options.entrySource === 'user' &&
+    view.state.doc.textContent.length > 0
+  ) {
     const entryHit =
       options.entrySelection?.kind === 'screen-point'
         ? resolveTextHitAtScreenPoint(
@@ -572,10 +677,25 @@ export function mountTextEditor(
     );
   }
 
+  const releaseAuthority = workspaceDocument
+    ? getWorkspaceEditAuthority(workspaceDocument)?.subscribe(() => {
+        view.setProps({ editable: canEdit });
+      })
+    : undefined;
   return {
+    resumed: presentation?.resumed ?? false,
     view,
     destroy: () => {
-      view.destroy();
+      try {
+        presentation?.release(view);
+      } finally {
+        releaseAuthority?.();
+        try {
+          collaborationPresence?.publishLocalTextSelection?.(null);
+        } finally {
+          view.destroy();
+        }
+      }
     },
   };
 }

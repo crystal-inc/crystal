@@ -396,16 +396,26 @@ describe('removeNodesPreservingComponentInstances', () => {
   it('discovers many dependent instances with a bounded number of full graph scans', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variants } = addSet(graph, 1);
+    const child = createTestNode('rect');
+    child.name = 'Tile';
+    graph.addNode(child, variants[0]!.id);
     for (let index = 0; index < 32; index++) {
       addInstance(graph, set.id, variants[0]!.id);
     }
     let fullGraphScans = 0;
+    let fullNameScans = 0;
     const instrumented = new Proxy(graph, {
       get(target, property) {
         if (property === 'getAllNodes') {
           return () => {
             fullGraphScans++;
             return target.getAllNodes();
+          };
+        }
+        if (property === 'getNodeNames') {
+          return () => {
+            fullNameScans++;
+            return target.getNodeNames();
           };
         }
         const value = Reflect.get(target, property, target);
@@ -420,6 +430,17 @@ describe('removeNodesPreservingComponentInstances', () => {
     );
 
     expect(fullGraphScans).toBeLessThanOrEqual(6);
+    expect(fullNameScans).toBe(1);
+    const children = [...graph.getAllNodes().values()].filter(
+      (node) => node.type === 'rect',
+    );
+    expect(children.map((node) => node.name).sort()).toEqual(
+      ['Rectangle', 'Tile']
+        .flatMap((base) =>
+          Array.from({ length: 32 }, (_, index) => `${base} ${index + 1}`),
+        )
+        .sort(),
+    );
   });
 
   it('queues a dependent nested instance materialized by an earlier detach inside one write batch', () => {

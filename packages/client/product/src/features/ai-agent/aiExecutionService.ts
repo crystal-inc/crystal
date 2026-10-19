@@ -49,7 +49,6 @@ export function createAiExecutionService({
 }): AiExecutionService {
   let connection: LocalAiConnection | null = null;
   let principalKey: string | null = null;
-  let credential: string | null = null;
   let disposed = false;
   let retiring: Promise<void> = Promise.resolve();
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -78,7 +77,6 @@ export function createAiExecutionService({
     const old = connection;
     connection = null;
     principalKey = null;
-    credential = null;
     lastConnectedId = null;
     if (old)
       retiring = retiring.then(() => old.dispose()).catch(() => undefined);
@@ -88,15 +86,9 @@ export function createAiExecutionService({
     if (
       principalKey !== null &&
       (currentPrincipal() !== principalKey ||
-        session.getSnapshot().status !== 'authenticated' ||
-        session.requireRequestAuthorization().credential !== credential)
+        session.getSnapshot().status !== 'authenticated')
     ) {
-      const previousPrincipal = principalKey;
-      const rotated = currentPrincipal() === previousPrincipal;
-      void retire().then(() => {
-        if (!disposed && rotated && currentPrincipal() === previousPrincipal)
-          void reconnectDevice().catch(() => undefined);
-      });
+      void retire();
     }
   });
   const scheduleReconnect = (): void => {
@@ -113,11 +105,7 @@ export function createAiExecutionService({
     const host = localHost?.();
     const key = currentPrincipal();
     if (!host || !key) throw new Error('LOCAL_AI_DEVICE_REQUIRED');
-    const currentCredential = session.requireRequestAuthorization().credential;
-    if (
-      connection &&
-      (principalKey !== key || credential !== currentCredential)
-    )
+    if (connection && principalKey !== key)
       await retire();
     await retiring;
     if (!connection) {
@@ -127,7 +115,6 @@ export function createAiExecutionService({
       });
       connection = created;
       principalKey = key;
-      credential = currentCredential;
     }
     await connection.start();
     return connection;

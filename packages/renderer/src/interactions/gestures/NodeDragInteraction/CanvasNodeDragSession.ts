@@ -1,3 +1,5 @@
+import { createAuthoredLocalScenePublisher } from '../../../core/AuthoredLocalScenePublisher';
+import { generateId } from '@repo/shared';
 /**
  * One canvas drag, from press to its single labeled commit. Option toggles
  * Move/Duplicate per sample against the same frozen press anchor; nothing
@@ -11,6 +13,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   indexBetween,
+  readNodePlacement,
   nodeSceneTargets,
   sceneTargetKey,
   type OverlayOwner,
@@ -45,10 +48,15 @@ import {
 } from '@repo/engine/layout';
 import { reconcileSnapGuides } from '@repo/engine/snapping';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
-import type { CanvasModifiers } from '@repo/shared';
+import {
+  createCacheScope,
+  measureDevWork,
+  type CanvasModifiers,
+} from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
+import { buildDragPreview } from './DragPreview';
+import { PreparedDragTranslation } from './PreparedDragTranslation';
 import { DUPLICATE_CURSOR } from '../../cursors';
-import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { DragTracker } from '../../helpers/DragTracker';
@@ -170,6 +178,7 @@ interface DuplicateFrame {
   readonly resultBySource: ReadonlyMap<string, string>;
   /** The result roots, in the forest's own order. */
   readonly rootIds: readonly string[];
+  readonly selection: readonly SceneTarget[];
   /** The primary's copy, or the first result root if the primary normalized away. */
   readonly primaryResultId: string;
   /**
@@ -222,13 +231,29 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly dropHighlight: DropHighlight;
   private readonly dwell: DwellTimer;
   private readonly multiSelect = new MultiSelectDrag();
+  // Owner: one drag. Capacity: one compiled placement frame, bounded by its
+  // carried roots. Valid only for the unchanged begin graph and hierarchy;
+  // clear on a structural/mode preview and dispose on every terminal exit.
+  private readonly translationScope = createCacheScope();
+  private readonly translation = this.translationScope.slot<{
+    readonly prepared: PreparedDragTranslation | null;
+  } | null>(null);
   private readonly snap: DragSnapHelper;
   /** Snap targets prepared once per gesture and mode (Duplicate excludes nothing). */
-  private readonly snapSessions = new Map<DragMode, DragSnapSession>();
+  private readonly terminalScope = createCacheScope();
+  private readonly snapSessions = this.terminalScope.map<
+    DragMode,
+    DragSnapSession
+  >();
   private readonly cursor = new DragTracker();
   /** The document and page this gesture is allowed to land in. */
   private readonly beginGraph: SceneGraphLike;
+  private readonly beginGraphVersion: number;
   private readonly beginPageId: string;
+  private readonly authoredScenePreviewId = generateId();
+  private readonly authoredScene: ReturnType<
+    typeof createAuthoredLocalScenePublisher
+  >;
   private active: DragActive | null = null;
   /** The copies, once anything has asked for them. Prepared at most once. */
   private duplicate: DuplicateFrame | null = null;
@@ -238,21 +263,52 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private duplicateCommitted = false;
   /** The selection this session has asserted, so it never asserts it twice. */
   private appliedSelectionKey = '';
+  private appliedSelection: readonly SceneTarget[] | null = null;
+  private sourceSelection: readonly SceneTarget[] = [];
   /** Raised before the terminal's synchronous work, so re-entrant samples are ignored. */
   private ended = false;
+  private released = false;
   private terminal: Promise<NodeDragOutcome> | null = null;
 
   constructor(context: SharedEngineContext, origin: NodeDragOrigin) {
+    this.terminalScope.own(() => this.translationScope.dispose());
+    this.terminalScope.own(() => {
+      for (const session of this.snapSessions.values()) session.dispose();
+    });
+    this.translationScope.own(() =>
+      this.translation.current?.prepared?.dispose(),
+    );
     this.context = context;
+    this.authoredScene = createAuthoredLocalScenePublisher(
+      context.presence,
+      this.authoredScenePreviewId,
+    );
     this.dropHighlight = new DropHighlight(context);
     this.snap = new DragSnapHelper(context);
     this.beginGraph = context.state.getGraph();
+    this.beginGraphVersion = this.beginGraph.getVersion();
     this.beginPageId = context.state.getActivePageId();
     this.dwell = new DwellTimer(FRAME_ENTER_DELAY, (frameId) =>
       this.enterPreviewParent(frameId),
     );
 
-    this.beginDrag(origin);
+    measureDevWork(
+      'drag.begin',
+      () => this.beginDrag(origin),
+      () => ({ roots: origin.rootIds.length }),
+    );
+  }
+
+  /** Small diagnostic metadata, constructed only while a DEV recorder is active. */
+  private timingDetails() {
+    return {
+      owner: String(this.active?.owner),
+      gestureId: this.context.presence.getLocalPresence()?.gestureId ?? null,
+      roots: this.active?.sourceRootIds.length ?? 0,
+      duplicate: this.duplicateVisible,
+      reflow: this.active?.siblingReflow.size ?? 0,
+      zoom: this.context.state.getViewport().scale,
+    };
   }
 
   /** Dwell expiry and release-before-expiry share one preview-only reparent. */
@@ -262,7 +318,19 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.setPreviewParent(frameId);
     // Re-apply with the held keys so an Auto Layout parent places the node.
     const sample = active.lastSample;
-    if (!sample || this.applySample(sample)) this.publishPreview();
+    if (
+      !sample ||
+      measureDevWork(
+        'drag.sample',
+        () => this.applySample(sample),
+        () => this.timingDetails(),
+      )
+    )
+      measureDevWork(
+        'drag.publish-preview',
+        () => this.publishPreview(),
+        () => this.timingDetails(),
+      );
     this.dropHighlight.set(active.previewParentId);
   }
 
@@ -281,7 +349,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // A switch applies this sample itself (or aborts the gesture on failure).
     if (this.switchMode(wanted, sample)) return;
 
-    if (this.applySample(sample)) this.publishPreview();
+    if (
+      measureDevWork(
+        'drag.sample',
+        () => this.applySample(sample),
+        () => this.timingDetails(),
+      )
+    )
+      measureDevWork(
+        'drag.publish-preview',
+        () => this.publishPreview(),
+        () => this.timingDetails(),
+      );
   }
 
   finish(): Promise<NodeDragOutcome> {
@@ -300,7 +379,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reason: cause,
     });
     this.dwell.cancel();
-    this.release();
+    measureDevWork(
+      'drag.release',
+      () => this.release(),
+      () => this.timingDetails(),
+    );
   }
 
   /** End a gesture that can no longer be honoured; writes nothing, restores selection. */
@@ -312,108 +395,159 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reason,
     });
     this.dwell.cancel();
-    this.release();
+    measureDevWork(
+      'drag.release',
+      () => this.release(),
+      () => this.timingDetails(),
+    );
   }
 
   /** The terminal act; everything it reads is captured before the first `await`. */
   private async settle(): Promise<NodeDragOutcome> {
-    const active = this.active;
-    if (!active) {
-      // Nothing was ever carried (press on a node not in the scene).
-      this.release();
-      return { kind: 'click' };
-    }
-
-    const state = this.context.state;
-
-    // A pending dwell fires on release, so dropping inside a frame still enters it.
-    const flushedFrame = this.dwell.flush();
-    if (flushedFrame !== null) this.enterPreviewParent(flushedFrame);
-    this.dwell.cancel();
-
-    const effectiveGraph = this.effectiveGraph();
-    const plan = this.buildPlan(active, {
-      terminal: true,
-      graph: effectiveGraph,
-    });
-    const nodeId = active.nodeId;
-    const reparented = plan.primaryParentId !== active.originalParentId;
-
-    // ZERO-DISTANCE GUARD: an unchanged write would still re-bake tiles and push
-    // a spurious undo entry. For a Duplicate the ghosts sit on their sources, so
-    // a copy dropped onto its original writes nothing either.
-    const autoLayoutAffine = (parentId: string) =>
-      autoLayoutWorldAffine(this.context, effectiveGraph, parentId);
-    const moved = [...plan.worldTargets].some(([id, target]) => {
-      const node = effectiveGraph.getNode(id);
-      const transform = node?.components.transform;
-      if (!transform) return true; // node gone — let the commit path handle it
-      const world = parentPlacement(
-        effectiveGraph,
-        node.parentId,
-        autoLayoutAffine,
-      ).toWorld(transform, transform);
-      return target.x !== world.x || target.y !== world.y;
-    });
-    // Read before `release()` ends the tracker.
-    const travelled = this.cursor.hasCrossedThreshold;
-
-    if (!reparented && !plan.reorder && !moved) {
-      // No-op gesture: clear overlays without a commit. What a click selects is
-      // `SelectionHandler`'s call, settled from the outcome.
-      state.tryReleaseLock(nodeId);
-      this.release();
-      return travelled ? { kind: 'no-change' } : { kind: 'click' };
-    }
-
-    // Preflight outside the atomic so a refused gesture leaves no history entry.
-    const invariant = this.preflight(plan, effectiveGraph);
-    if (invariant !== null) {
-      state.tryReleaseLock(nodeId);
-      this.release();
-      return { kind: 'failed', reason: invariant };
-    }
-
-    const rootIds = this.carriedRootIds();
-    const frame = plan.mode === 'Duplicate' ? this.duplicate : null;
-    // A holder, not a `let`: TypeScript narrows away callback assignments.
-    const forestResult: { failure: DuplicateForestFailure | null } = {
-      failure: null,
-    };
     try {
-      // The finalize replaces the primitive's default override write, inside its
-      // single atomic.
-      await active.gesture.commit(plan.mode, (graph) => {
-        graph.batchUpdate(() =>
-          applyDragPlacementPlan(graph, {
-            plan,
-            state,
-            nodeId,
-            originalParentId: active.originalParentId,
-            autoLayoutAffine,
-            materializeDuplicates: frame
-              ? (target) => {
-                  const result = frame.forest.materialize(
-                    target,
-                    plan.rootPlacements,
-                  );
-                  forestResult.failure = result.ok ? null : result.error;
-                  return result.ok;
-                }
-              : null,
-          }),
+      const active = this.active;
+      if (!active) {
+        // Nothing was ever carried (press on a node not in the scene).
+        measureDevWork(
+          'drag.release',
+          () => this.release(),
+          () => this.timingDetails(),
         );
-      });
-      if (plan.mode === 'Duplicate' && forestResult.failure === null) {
-        this.duplicateCommitted = true;
+        return { kind: 'click' };
       }
+
+      const state = this.context.state;
+
+      // A pending dwell fires on release, so dropping inside a frame still enters it.
+      const flushedFrame = this.dwell.flush();
+      if (flushedFrame !== null) this.enterPreviewParent(flushedFrame);
+      this.dwell.cancel();
+
+      const effectiveGraph = this.effectiveGraph();
+      const plan = measureDevWork(
+        'drag.plan',
+        () =>
+          this.buildPlan(active, {
+            terminal: true,
+            graph: effectiveGraph,
+          }),
+        () => ({ ...this.timingDetails(), terminal: true }),
+      );
+      const nodeId = active.nodeId;
+      const reparented = plan.primaryParentId !== active.originalParentId;
+
+      // ZERO-DISTANCE GUARD: an unchanged write would still re-bake tiles and push
+      // a spurious undo entry. For a Duplicate the ghosts sit on their sources, so
+      // a copy dropped onto its original writes nothing either.
+      const autoLayoutAffine = (parentId: string) =>
+        autoLayoutWorldAffine(this.context, effectiveGraph, parentId);
+      const moved = [...plan.worldTargets].some(([id, target]) => {
+        const node = effectiveGraph.getNode(id);
+        const transform = node?.components.transform;
+        if (!transform) return true; // node gone — let the commit path handle it
+        const world = parentPlacement(
+          effectiveGraph,
+          node.parentId,
+          autoLayoutAffine,
+        ).toWorld(transform, transform);
+        // Preserve the original exact-world no-motion decision BEFORE applying
+        // write normalization: authored fractional click positions are supported.
+        if (target.x === world.x && target.y === world.y) return false;
+        if (node.parentId === null) {
+          // Page-root placement is identity. Decide no-op in the same authored
+          // coordinate domain as updateComponent's transform writer; the world
+          // preview may deliberately retain subpixel flow-child coordinates.
+          const payload = normalizeTransformForWrite(node.type, {
+            x: target.x,
+            y: target.y,
+          });
+          // Preserve original no-action equivalence for signed zero; NaN
+          // remains conservatively different without a special new policy.
+          return payload.x !== transform.x || payload.y !== transform.y;
+        }
+        return target.x !== world.x || target.y !== world.y;
+      });
+      // Read before `release()` ends the tracker.
+      const travelled = this.cursor.hasCrossedThreshold;
+
+      if (!reparented && !plan.reorder && !moved) {
+        // No-op gesture: clear overlays without a commit. What a click selects is
+        // `SelectionHandler`'s call, settled from the outcome.
+        state.tryReleaseLock(nodeId);
+        measureDevWork(
+          'drag.release',
+          () => this.release(),
+          () => this.timingDetails(),
+        );
+        return travelled ? { kind: 'no-change' } : { kind: 'click' };
+      }
+
+      // Preflight outside the atomic so a refused gesture leaves no history entry.
+      const invariant = this.preflight(plan, effectiveGraph);
+      if (invariant !== null) {
+        state.tryReleaseLock(nodeId);
+        measureDevWork(
+          'drag.release',
+          () => this.release(),
+          () => this.timingDetails(),
+        );
+        return { kind: 'failed', reason: invariant };
+      }
+
+      const rootIds = this.carriedRootIds();
+      const frame = plan.mode === 'Duplicate' ? this.duplicate : null;
+      // A holder, not a `let`: TypeScript narrows away callback assignments.
+      const forestResult: { failure: DuplicateForestFailure | null } = {
+        failure: null,
+      };
+      try {
+        // The finalize replaces the primitive's default override write, inside its
+        // single atomic.
+        await active.gesture.commit(plan.mode, (graph) => {
+          graph.batchUpdate(() =>
+            applyDragPlacementPlan(graph, {
+              plan,
+              state,
+              nodeId,
+              originalParentId: active.originalParentId,
+              autoLayoutAffine,
+              materializeDuplicates: frame
+                ? (target) => {
+                    const result = frame.forest.materialize(
+                      target,
+                      plan.rootPlacements,
+                    );
+                    forestResult.failure = result.ok ? null : result.error;
+                    return result.ok;
+                  }
+                : null,
+            }),
+          );
+        });
+        if (plan.mode === 'Duplicate' && forestResult.failure === null) {
+          this.duplicateCommitted = true;
+        }
+      } finally {
+        state.tryReleaseLock(nodeId);
+        measureDevWork(
+          'drag.release',
+          () => this.release(),
+          () => this.timingDetails(),
+        );
+      }
+      const failure = forestResult.failure;
+      if (failure !== null) return { kind: 'failed', reason: failure.kind };
+      return { kind: 'committed', operation: plan.mode, rootIds };
     } finally {
-      state.tryReleaseLock(nodeId);
-      this.release();
+      if (!this.released) {
+        this.dwell.cancel();
+        measureDevWork(
+          'drag.release',
+          () => this.release(),
+          () => this.timingDetails(),
+        );
+      }
     }
-    const failure = forestResult.failure;
-    if (failure !== null) return { kind: 'failed', reason: failure.kind };
-    return { kind: 'committed', operation: plan.mode, rootIds };
   }
 
   /**
@@ -519,7 +653,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.restartPresenceFrame(active);
     // Same preview parent, re-claimed for whatever is carried now.
     this.setPreviewParent(active.previewParentId);
-    if (this.applySample(sample)) this.publishPreview();
+    if (
+      measureDevWork(
+        'drag.sample',
+        () => this.applySample(sample),
+        () => this.timingDetails(),
+      )
+    )
+      measureDevWork(
+        'drag.publish-preview',
+        () => this.publishPreview(),
+        () => this.timingDetails(),
+      );
     return true;
   }
 
@@ -543,9 +688,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const frame: DuplicateFrame = {
       forest,
       owner,
-      overlay: this.context.localScene.forOwner(owner),
+      overlay: this.authoredScene.wrap(this.context.localScene.forOwner(owner)),
       resultBySource,
       rootIds,
+      selection: nodeSceneTargets(rootIds),
       primaryResultId: resultBySource.get(active.nodeId) ?? rootIds[0]!,
       defaultParentByResult: new Map(),
     };
@@ -556,7 +702,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   /** Project the copies at the forest's default placement; presence carries them. */
   private projectDuplicate(frame: DuplicateFrame): boolean {
     // The capability in hand may have been retired by the last Option release.
-    frame.overlay = this.context.localScene.forOwner(frame.owner);
+    frame.overlay = this.authoredScene.wrap(
+      this.context.localScene.forOwner(frame.owner),
+    );
     const projected = frame.forest.project(frame.overlay, NO_PLACEMENT, {
       lastSiblingIndex: (parentId) =>
         this.context.localScene.getEffectiveChildEntries(parentId).at(-1)
@@ -584,7 +732,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private restartPresenceFrame(active: DragActive): void {
     // Cancelling retires the overlay capability, so take a fresh one.
     active.gesture.cancel();
-    active.overlay = this.context.localScene.forOwner(active.owner);
+    active.overlay = this.authoredScene.wrap(
+      this.context.localScene.forOwner(active.owner),
+    );
     active.gesture = this.newGestureSession(active.overlay);
     active.gesture.begin(this.carriedRootIds());
   }
@@ -597,6 +747,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       localScene: overlay,
       overlay: 'presence',
       kind: 'drag',
+      gestureId: this.authoredScenePreviewId,
     });
   }
 
@@ -683,21 +834,31 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (parentLayout && isFlowChild) {
       candidateParentId = this.duplicateVisible
         ? node.parentId
-        : this.findDropTarget(
-            effectiveGraph,
-            node,
-            draggedBounds,
-            active.excludeIds,
-            lockedCursor,
+        : measureDevWork(
+            'drag.drop-target',
+            () =>
+              this.findDropTarget(
+                effectiveGraph,
+                node,
+                draggedBounds,
+                active.excludeIds,
+                lockedCursor,
+              ),
+            () => this.timingDetails(),
           );
       if (candidateParentId === node.parentId) {
         // The locked cursor, not the node's box, picks the insertion slot.
-        this.reorderInAutoLayout(
-          carriedId,
-          lockedCursor.x,
-          lockedCursor.y,
-          node.parentId!,
-          graph,
+        measureDevWork(
+          'drag.reorder',
+          () =>
+            this.reorderInAutoLayout(
+              carriedId,
+              lockedCursor.x,
+              lockedCursor.y,
+              node.parentId!,
+              graph,
+            ),
+          () => this.timingDetails(),
         );
         return true;
       }
@@ -709,12 +870,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.siblingReflow.clear();
       if (!canReparent) candidateParentId = active.originalParentId;
     } else if (canReparent) {
-      candidateParentId = this.findDropTarget(
-        effectiveGraph,
-        node,
-        draggedBounds,
-        active.excludeIds,
-        lockedCursor,
+      candidateParentId = measureDevWork(
+        'drag.drop-target',
+        () =>
+          this.findDropTarget(
+            effectiveGraph,
+            node,
+            draggedBounds,
+            active.excludeIds,
+            lockedCursor,
+          ),
+        () => this.timingDetails(),
       );
     } else {
       candidateParentId = active.originalParentId;
@@ -752,16 +918,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           id === this.carriedPrimaryId()
             ? active.previewParentId
             : node.parentId;
-        const placement = parentPlacement(graph, parentId, (parent) =>
-          autoLayoutWorldAffine(this.context, graph, parent),
-        );
-        const local = normalizeTransformForWrite(
-          node.type,
-          placement.toLocal({ x, y }, node.components.transform),
-        );
-        const world = placement.toWorld(local, node.components.transform);
-        x = world.x;
-        y = world.y;
+        if (parentId === null) {
+          // Root placement is identity. Normalize the very same local x/y
+          // without allocating a placement adapter for every root in a drag.
+          const local = normalizeTransformForWrite(node.type, { x, y });
+          x = local.x;
+          y = local.y;
+        } else {
+          const placement = parentPlacement(graph, parentId, (parent) =>
+            autoLayoutWorldAffine(this.context, graph, parent),
+          );
+          const local = normalizeTransformForWrite(
+            node.type,
+            placement.toLocal({ x, y }, node.components.transform),
+          );
+          const world = placement.toWorld(local, node.components.transform);
+          x = world.x;
+          y = world.y;
+        }
       }
       worldTargets.set(id, { x, y });
     };
@@ -828,7 +1002,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reorder,
       siblingReflow: active.siblingReflow,
       absorptions: terminal ? this.prepareAbsorptions(rootPlacements) : [],
-      carriedRootIds: subject.rootIds,
+      selection:
+        subject.mode === 'Move'
+          ? this.sourceSelection
+          : this.duplicate!.selection,
     });
   }
 
@@ -906,59 +1083,178 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   /**
    * Publish the plan as presence overrides: the full transform component with
-   * the plan's WORLD x/y (see {@link NodeComponentOverride}).
+   * the plan's WORLD x/y.
    */
   private publishPreview(): void {
     const active = this.active;
     if (!active) return;
     const graph = this.effectiveGraph();
-    const plan = this.buildPlan(active, { terminal: false, graph });
-    this.applySelection(plan.selection);
-    const intents = [...plan.worldTargets].flatMap(([id, target]) => {
-      const node = graph.getNode(id);
-      if (!node) return [];
-      const patch: NodeComponentOverride = {
-        transform: { ...node.components.transform, x: target.x, y: target.y },
-      };
-      return [{ kind: 'node' as const, id, patch }];
-    });
-    active.gesture.previewBatch(intents);
+    const sourceCurrent =
+      this.context.state.getGraph() === this.beginGraph &&
+      graph.getVersion() === this.beginGraphVersion;
+    const indexReady =
+      sourceCurrent &&
+      this.context.insertionIndexGraph === this.beginGraph &&
+      this.context.insertionIndexVersion === this.beginGraphVersion;
+    if (
+      this.subject().mode === 'Move' &&
+      this.context.localScene.isEmpty() &&
+      active.previewParentId === active.originalParentId &&
+      active.reorderIntent === null &&
+      active.siblingReflow.size === 0 &&
+      sourceCurrent
+    ) {
+      if (this.translation.current === null) {
+        this.translation.current = {
+          prepared: measureDevWork(
+            'drag.prepare-translation',
+            () =>
+              PreparedDragTranslation.prepare({
+                graph,
+                sourceGraph: this.beginGraph,
+                sourceVersion: this.beginGraphVersion,
+                primaryId: active.nodeId,
+                primaryStart: {
+                  x: active.nodeStartWorldX,
+                  y: active.nodeStartWorldY,
+                },
+                otherStarts: this.multiSelect.getStartPositions(),
+                carriedIds: active.excludeIds,
+                autoLayoutAffine: (id) =>
+                  autoLayoutWorldAffine(this.context, graph, id),
+              }),
+            () => this.timingDetails(),
+          ),
+        };
+      }
+      const prepared = this.translation.current.prepared;
+      if (prepared) {
+        const frame = measureDevWork(
+          'drag.project-translation',
+          () =>
+            prepared.project({ x: active.lastTargetX, y: active.lastTargetY }),
+          () => this.timingDetails(),
+        );
+        measureDevWork(
+          'drag.selection',
+          () => this.applySelection(this.sourceSelection),
+          () => this.timingDetails(),
+        );
+        // Position readout depends on the canonical source, whereas the rigid
+        // query hint also requires a reconciled spatial index. Keep the exact
+        // overrides map: it owns the prepared readout's frame provenance.
+        active.gesture.previewPresenceFrame(
+          indexReady
+            ? frame.presence
+            : {
+                nodeIds: frame.presence.nodeIds,
+                overrides: frame.presence.overrides,
+                transformSpace: frame.presence.transformSpace,
+              },
+        );
+        const store = this.context.getPlugin<SnapGuideStore>('snap');
+        if (store?.getGuides) {
+          measureDevWork(
+            'drag.guide-bounds',
+            () =>
+              store.setGuides(
+                reconcileSnapGuides(frame.bounds, store.getGuides()),
+              ),
+            () => ({
+              roots: active.sourceRootIds.length,
+              guides: store.getGuides().length,
+            }),
+          );
+        }
+        return;
+      }
+    } else {
+      this.translationScope.clear();
+    }
+    const plan = measureDevWork(
+      'drag.plan',
+      () => this.buildPlan(active, { terminal: false, graph }),
+      () => ({ ...this.timingDetails(), terminal: false }),
+    );
+    measureDevWork(
+      'drag.selection',
+      () => this.applySelection(plan.selection),
+      () => this.timingDetails(),
+    );
+    const rigidSource =
+      plan.mode === 'Move' &&
+      plan.worldTargets.size === this.multiSelect.getAllDraggedIds().length &&
+      active.previewParentId === active.originalParentId &&
+      !plan.reorder &&
+      active.siblingReflow.size === 0 &&
+      indexReady
+        ? {
+            graph: this.beginGraph,
+            version: this.beginGraphVersion,
+            carriedIds: active.excludeIds,
+            primaryId: active.nodeId,
+            primaryStart: {
+              x: active.nodeStartWorldX,
+              y: active.nodeStartWorldY,
+            },
+            otherStarts: this.multiSelect.getStartPositions(),
+            dx: active.lastTargetX - active.nodeStartWorldX,
+            dy: active.lastTargetY - active.nodeStartWorldY,
+          }
+        : undefined;
+    const preview = measureDevWork(
+      'drag.build-presence',
+      () => buildDragPreview(graph, plan, rigidSource),
+      () => ({ targets: plan.worldTargets.size }),
+    );
+    if (preview) active.gesture.previewPresenceFrame(preview);
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     if (!store?.getGuides) return;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let hasRoots = false;
-    for (const id of this.duplicateVisible
-      ? (this.duplicate?.rootIds ?? [])
-      : active.sourceRootIds) {
-      const target = plan.worldTargets.get(id);
-      const node = target ? graph.getNode(id) : null;
-      if (!target || !node) continue;
-      const x2 = target.x + node.components.transform.width;
-      const y2 = target.y + node.components.transform.height;
-      minX = Math.min(minX, target.x, x2);
-      minY = Math.min(minY, target.y, y2);
-      maxX = Math.max(maxX, target.x, x2);
-      maxY = Math.max(maxY, target.y, y2);
-      hasRoots = true;
-    }
-    if (hasRoots)
-      store.setGuides(
-        reconcileSnapGuides(
-          { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
-          store.getGuides(),
-        ),
-      );
+    measureDevWork(
+      'drag.guide-bounds',
+      () => {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        let hasRoots = false;
+        for (const id of this.duplicateVisible
+          ? (this.duplicate?.rootIds ?? [])
+          : active.sourceRootIds) {
+          const target = plan.worldTargets.get(id);
+          const node = target ? graph.getNode(id) : null;
+          if (!target || !node) continue;
+          const x2 = target.x + node.components.transform.width;
+          const y2 = target.y + node.components.transform.height;
+          minX = Math.min(minX, target.x, x2);
+          minY = Math.min(minY, target.y, y2);
+          maxX = Math.max(maxX, target.x, x2);
+          maxY = Math.max(maxY, target.y, y2);
+          hasRoots = true;
+        }
+        if (hasRoots)
+          store.setGuides(
+            reconcileSnapGuides(
+              { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+              store.getGuides(),
+            ),
+          );
+      },
+      () => ({
+        roots: active.sourceRootIds.length,
+        guides: store.getGuides().length,
+      }),
+    );
   }
 
   /** Select the plan's selection, only when it changes. */
   private applySelection(selection: readonly SceneTarget[]): void {
+    if (selection === this.appliedSelection) return;
     const key = selection.map(sceneTargetKey).join('\0');
+    this.appliedSelection = selection;
     if (key === this.appliedSelectionKey) return;
     this.appliedSelectionKey = key;
-    this.context.state.select(selection);
+    this.context.state.select(selection, 'preview');
   }
 
   /** Reselect the sources when copies were shown but not landed; a no-op otherwise. */
@@ -968,12 +1264,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (this.duplicateCommitted) return;
     // Filter against the BEGIN graph: after a document swap the current one
     // would find no sources and clear the selection.
-    this.applySelection(
-      nodeSceneTargets(
-        this.multiSelect
-          .getAllDraggedIds()
-          .filter((id) => this.beginGraph.getNode(id)),
-      ),
+    measureDevWork(
+      'drag.selection',
+      () =>
+        this.applySelection(
+          nodeSceneTargets(
+            this.multiSelect
+              .getAllDraggedIds()
+              .filter((id) => this.beginGraph.getNode(id)),
+          ),
+        ),
+      () => this.timingDetails(),
     );
   }
 
@@ -988,8 +1289,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const { isEscapeLocked } = this.context.state.getLocks();
     const nodeId = this.active?.nodeId;
     const copies = this.duplicateVisible ? (this.duplicate?.rootIds ?? []) : [];
+    // The drag's exclusion set already contains every carried root and child.
+    // Only Duplicate needs to add the newly projected copy ids.
+    const excluded =
+      copies.length === 0 ? excludeIds : new Set([...excludeIds, ...copies]);
     return findCanvasInsertionTarget(this.context, graph, pointer, {
-      excluded: new Set([...excludeIds, ...copies]),
+      excluded,
       draggedBounds,
       overlapThreshold: DROP_OVERLAP_THRESHOLD,
       blocked: (id) => !!nodeId && isEscapeLocked(nodeId, id),
@@ -1163,24 +1468,32 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   /** Release everything the gesture holds. Idempotent; every exit lands here. */
   private release(): void {
-    if (this.duplicateVisible) {
-      this.setDuplicateCursor(false);
+    if (this.released) return;
+    this.released = true;
+    try {
+      if (this.duplicateVisible) {
+        this.setDuplicateCursor(false);
+      }
+      publishAutoLayoutInsertion(this.context, null);
+      // Before the projection goes, so a ghost is never left selected.
+      this.restoreSourceSelection();
+      // Nulls the presence frame and releases the session's reparent/reorder
+      // claims (same owner). Idempotent after commit.
+      this.active?.gesture.cancel();
+      this.duplicate?.overlay.clear();
+      this.duplicate = null;
+      this.duplicateVisible = false;
+      this.dropHighlight.set(null);
+      this.snap.clearGuides();
+      this.multiSelect.clear();
+      this.sourceSelection = [];
+      this.appliedSelection = null;
+      this.appliedSelectionKey = '';
+      this.cursor.end();
+      this.active = null;
+    } finally {
+      this.terminalScope.dispose();
     }
-    publishAutoLayoutInsertion(this.context, null);
-    // Before the projection goes, so a ghost is never left selected.
-    this.restoreSourceSelection();
-    // Nulls the presence frame and releases the session's reparent/reorder
-    // claims (same owner). Idempotent after commit.
-    this.active?.gesture.cancel();
-    this.duplicate?.overlay.clear();
-    this.duplicate = null;
-    this.duplicateVisible = false;
-    this.dropHighlight.set(null);
-    this.snap.clearGuides();
-    this.snapSessions.clear();
-    this.multiSelect.clear();
-    this.cursor.end();
-    this.active = null;
   }
 
   private setDuplicateCursor(active: boolean): void {
@@ -1214,7 +1527,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     );
 
     const owner = Symbol('node-drag');
-    const overlay = this.context.localScene.forOwner(owner);
+    const overlay = this.authoredScene.wrap(
+      this.context.localScene.forOwner(owner),
+    );
     const gesture = this.newGestureSession(overlay);
     // Arm ownership now, but publish no drag presence while this is still a
     // click. The first preview after DragTracker's threshold hides the chrome.
@@ -1241,9 +1556,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     };
 
     // Seeded with the Move selection, so a pure Move never writes a selection.
-    this.appliedSelectionKey = nodeSceneTargets(
+    this.sourceSelection = nodeSceneTargets(
       this.multiSelect.getAllDraggedIds(),
-    )
+    );
+    this.appliedSelection = this.sourceSelection;
+    this.appliedSelectionKey = this.sourceSelection
       .map(sceneTargetKey)
       .join('\0');
 
@@ -1295,13 +1612,13 @@ function applyDragPlacementPlan(
   //    were already authored in step 1.
   for (const [id, target] of plan.worldTargets) {
     if (plan.rootPlacements.has(id)) continue;
-    const node = graph.getNode(id);
-    if (!node) continue;
+    const placement = readNodePlacement(graph, id);
+    if (!placement) continue;
     const { x, y } = parentPlacement(
       graph,
-      node.parentId,
+      placement.parentId,
       input.autoLayoutAffine,
-    ).toLocal(target, node.components.transform);
+    ).toLocal(target, placement.transform);
     state.updateComponent(id, 'transform', { x, y });
   }
   // 4. Apply the recorded auto-layout reorder (if the parent still holds exactly

@@ -6,16 +6,48 @@ import {
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Toggle } from '@repo/ui-kit/inputs/Toggle';
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
+import { ArrowRight, Component, Plus } from '@repo/ui-kit/icons';
+import { ContextMenu } from '@repo/ui-kit/overlays';
+import { useState } from 'react';
+import { hasComponent } from '@repo/engine/nodes';
+import { devTrace } from '@repo/shared';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Properties } from '../index';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
+import type { ComponentPropertyType } from '@repo/engine/nodes';
+import { useComponentProperties } from '../hooks/useComponentProperties';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
 
-/** Per-instance TEXT property input — draft + commit-on-Enter/blur (CP-D). */
+/**
+ * A labelled instance control: the name in a fixed column, the control filling
+ * the rest — so a long property name truncates instead of squeezing the field.
+ */
+function InstanceRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className='flex min-w-0 items-center gap-2'>
+      <span
+        title={label}
+        className='w-[72px] shrink-0 truncate text-control text-foreground-secondary'
+      >
+        {label}
+      </span>
+      <div className='min-w-0 flex-1'>{children}</div>
+    </div>
+  );
+}
+
+/** Per-instance TEXT property — draft + commit-on-Enter/blur (CP-D). */
 function TextPropertyInput({
   label,
   value,
@@ -27,15 +59,202 @@ function TextPropertyInput({
 }) {
   const { bindings } = useDraftEditor<string>({ external: value, onCommit });
   return (
-    <Properties.Row label={label}>
-      <InputRow className='w-32'>
+    <InstanceRow label={label}>
+      <InputRow className='min-w-0'>
         <input
           {...bindings}
           aria-label={label}
-          className='min-w-0 flex-1 border-none bg-transparent text-right text-label text-foreground outline-none'
+          className='min-w-0 flex-1 border-none bg-transparent text-control text-foreground outline-none'
         />
       </InputRow>
-    </Properties.Row>
+    </InstanceRow>
+  );
+}
+
+/**
+ * Per-instance BOOLEAN property — the same small check as Clip content, in the
+ * labelled row the other instance controls use, so it starts where they do.
+ */
+function BooleanPropertyCheck({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <InstanceRow label={label}>
+      <div className='flex h-control items-center'>
+        <Toggle
+          aria-label={label}
+          checked={checked}
+          onChange={onChange}
+          checkedColor='black'
+          className='!h-3.5 !w-3.5 shrink-0'
+        />
+      </div>
+    </InstanceRow>
+  );
+}
+
+/**
+ * A component's variants as rows — the selected one marked — each a click away.
+ * One list for both sides of a component: the set and any of its variants.
+ */
+function VariantList({
+  variants,
+  currentId,
+  onSelect,
+}: {
+  variants: readonly { id: string; name: string }[];
+  currentId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <ul aria-label='Variants' className='flex flex-col gap-0.5'>
+      {variants.map((variant) => {
+        const current = variant.id === currentId;
+        return (
+          <li key={variant.id}>
+            <button
+              type='button'
+              aria-current={current || undefined}
+              onClick={() => onSelect(variant.id)}
+              className={cn(
+                'flex h-control w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-control transition-colors',
+                current
+                  ? 'bg-[var(--panel-input-bg)] text-foreground'
+                  : 'text-foreground-secondary hover:bg-[var(--panel-input-bg)] hover:text-foreground',
+              )}
+            >
+              <Component
+                size={14}
+                className='shrink-0 text-component'
+                fill={current ? 'currentColor' : 'none'}
+              />
+              <span className='truncate'>{variant.name}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * The "+" on the Component section header: everything a component can grow —
+ * another variant, or a typed property of each kind.
+ */
+function ComponentAddMenu({
+  canAddInstanceSwap,
+  onAddVariant,
+  onAddProperty,
+}: {
+  canAddInstanceSwap: boolean;
+  onAddVariant: () => void;
+  onAddProperty: (type: ComponentPropertyType) => void;
+}) {
+  return (
+    <ContextMenu>
+      <ContextMenu.ButtonTrigger
+        label='Add to component'
+        className={SECTION_HEADER_ACTION_CLASS}
+      >
+        <Plus size={14} />
+      </ContextMenu.ButtonTrigger>
+      <ContextMenu.Content>
+        <ContextMenu.Item onSelect={onAddVariant}>Variant</ContextMenu.Item>
+        <ContextMenu.Separator />
+        <ContextMenu.Item onSelect={() => onAddProperty('boolean')}>
+          Boolean property
+        </ContextMenu.Item>
+        <ContextMenu.Item onSelect={() => onAddProperty('text')}>
+          Text property
+        </ContextMenu.Item>
+        <ContextMenu.Item
+          onSelect={() => onAddProperty('instanceSwap')}
+          disabled={!canAddInstanceSwap}
+        >
+          Instance swap property
+        </ContextMenu.Item>
+      </ContextMenu.Content>
+    </ContextMenu>
+  );
+}
+
+/** The first `Property N` the set does not already use. */
+function nextPropertyName(taken: readonly { name: string }[]): string {
+  const names = new Set(taken.map(({ name }) => name));
+  let n = taken.length + 1;
+  while (names.has(`Property ${n}`)) n += 1;
+  return `Property ${n}`;
+}
+
+/**
+ * The one Component section of a component — whether the set or one of its
+ * variants is selected: its variants, then its properties, all grown from the
+ * header's "+". A property is created already named, like a Fill is added
+ * already coloured, with its name focused for typing over.
+ */
+function ComponentAuthoringSection({
+  setId,
+  variants,
+  currentVariantId,
+  onSelectVariant,
+  onAddVariant,
+  footer,
+}: {
+  setId: string;
+  variants: readonly { id: string; name: string }[];
+  currentVariantId: string | null;
+  onSelectVariant: (id: string) => void;
+  onAddVariant: () => void;
+  footer?: React.ReactNode;
+}) {
+  const properties = useComponentProperties(setId);
+  const [focusDefId, setFocusDefId] = useState<string | null>(null);
+  const swapTarget = properties?.componentSets[0];
+
+  const addProperty = async (type: ComponentPropertyType) => {
+    if (!properties) return;
+    const name = nextPropertyName(properties.properties);
+    const result =
+      type === 'boolean'
+        ? await properties.addBoolean(name, true)
+        : type === 'text'
+          ? await properties.addText(name, '')
+          : swapTarget
+            ? await properties.addInstanceSwap(name, swapTarget.id)
+            : null;
+    if (result?.ok && result.data) setFocusDefId(result.data.defId);
+  };
+
+  return (
+    <Properties.Section
+      label='Component'
+      action={
+        <ComponentAddMenu
+          canAddInstanceSwap={swapTarget !== undefined}
+          onAddVariant={onAddVariant}
+          onAddProperty={(type) => void addProperty(type)}
+        />
+      }
+    >
+      <Properties.Stack gap='2'>
+        <div className='flex flex-col gap-1'>
+          <Properties.Label>Variants</Properties.Label>
+          <VariantList
+            variants={variants}
+            currentId={currentVariantId}
+            onSelect={onSelectVariant}
+          />
+          {footer}
+        </div>
+        <ComponentPropertiesEditor setId={setId} focusDefId={focusDefId} />
+      </Properties.Stack>
+    </Properties.Section>
   );
 }
 
@@ -45,15 +264,47 @@ export function ComponentSection({
   selection: PropertyPanelSelection;
 }) {
   const data = useComponentSection(selection);
+  devTrace('properties-panel.component-section-render', () => {
+    const target = selection.targets[0];
+    return {
+      targets: selection.targets.length,
+      nodeId: target?.target.kind === 'node' ? target.target.nodeId : null,
+      isVariant: target ? hasComponent(target.node, 'componentVariant') : false,
+      isSet: target ? hasComponent(target.node, 'componentSet') : false,
+      result: data?.type ?? null,
+      showsAuthoring:
+        data?.type === 'componentSet' ||
+        (data?.type === 'component' && data.parentSetId !== null),
+    };
+  });
   const { select } = useSelectionActions();
   const { setActivePage } = usePageActions();
 
   if (!data) return null;
 
   if (data.type === 'instance') {
+    const goToComponent = data.goToComponent;
     return (
-      <Properties.Section label={data.componentName}>
-        <Properties.Stack>
+      <Properties.Section
+        label='Component'
+        action={
+          goToComponent ? (
+            <button
+              type='button'
+              aria-label='Go to Component'
+              title='Go to Component'
+              className={SECTION_HEADER_ACTION_CLASS}
+              onClick={() => {
+                setActivePage(goToComponent.pageId);
+                select(nodeSceneTarget(goToComponent.nodeId));
+              }}
+            >
+              <ArrowRight size={14} />
+            </button>
+          ) : undefined
+        }
+      >
+        <Properties.Stack gap='1.5'>
           {data.sourceOptions.length > 0 && (
             <PropertyDecisionBoundary
               availability={selection.property(
@@ -62,6 +313,7 @@ export function ComponentSection({
             >
               <Select
                 aria-label='Swap component'
+                leadingIcon={<Component size={14} className='text-component' />}
                 value={data.componentSetId}
                 onChange={data.swapSource}
                 options={data.sourceOptions}
@@ -70,7 +322,7 @@ export function ComponentSection({
             </PropertyDecisionBoundary>
           )}
           {data.axes.length > 0
-            ? // Grouped per-axis dropdowns — one Select per VARIANT axis.
+            ? // One labelled Select per VARIANT axis.
               data.axes.map((axis) => (
                 <PropertyDecisionBoundary
                   key={axis.def.id}
@@ -78,13 +330,15 @@ export function ComponentSection({
                     PROPERTY_TARGET.instance.variantId,
                   )}
                 >
-                  <Select
-                    aria-label={axis.def.name}
-                    value={axis.value}
-                    onChange={(value) => data.setAxis(axis.def.id, value)}
-                    options={axis.options}
-                    className='w-full'
-                  />
+                  <InstanceRow label={axis.def.name}>
+                    <Select
+                      aria-label={axis.def.name}
+                      value={axis.value}
+                      onChange={(value) => data.setAxis(axis.def.id, value)}
+                      options={axis.options}
+                      className='w-full'
+                    />
+                  </InstanceRow>
                 </PropertyDecisionBoundary>
               ))
             : // Opaque / imported set (no derivable axes) → flat variant selector.
@@ -94,38 +348,21 @@ export function ComponentSection({
                     PROPERTY_TARGET.instance.variantId,
                   )}
                 >
-                  <Select
-                    aria-label='Variant'
-                    value={data.variantId}
-                    onChange={data.switchVariant}
-                    options={data.variants.map((v) => ({
-                      value: v.id,
-                      label: v.name,
-                    }))}
-                    className='w-full'
-                  />
+                  <InstanceRow label='Variant'>
+                    <Select
+                      aria-label='Variant'
+                      value={data.variantId}
+                      onChange={data.switchVariant}
+                      options={data.variants.map((v) => ({
+                        value: v.id,
+                        label: v.name,
+                      }))}
+                      className='w-full'
+                    />
+                  </InstanceRow>
                 </PropertyDecisionBoundary>
               )}
-          {/* Typed BOOLEAN properties → a toggle per prop, per-instance. */}
-          {data.booleans.map((b) => (
-            <PropertyDecisionBoundary
-              key={b.def.id}
-              availability={selection.property(
-                PROPERTY_TARGET.componentProperties.value(b.def.id),
-              )}
-            >
-              <Properties.Field>
-                <Properties.Row label={b.def.name}>
-                  <Toggle
-                    aria-label={b.def.name}
-                    checked={b.value}
-                    onChange={(checked) => data.setBoolean(b.def.id, checked)}
-                  />
-                </Properties.Row>
-              </Properties.Field>
-            </PropertyDecisionBoundary>
-          ))}
-          {/* Typed TEXT properties → a text input per prop, per-instance (CP-D). */}
+          {/* Typed TEXT properties → a text field per prop, per-instance. */}
           {data.texts.map((t) => (
             <PropertyDecisionBoundary
               key={t.def.id}
@@ -133,17 +370,14 @@ export function ComponentSection({
                 PROPERTY_TARGET.componentProperties.value(t.def.id),
               )}
             >
-              <Properties.Field>
-                <TextPropertyInput
-                  label={t.def.name}
-                  value={t.value}
-                  onCommit={(next) => data.setText(t.def.id, next)}
-                />
-              </Properties.Field>
+              <TextPropertyInput
+                label={t.def.name}
+                value={t.value}
+                onCommit={(next) => data.setText(t.def.id, next)}
+              />
             </PropertyDecisionBoundary>
           ))}
-          {/* Typed INSTANCE_SWAP properties → a component picker per prop
-              (preferred targets first), per-instance. */}
+          {/* Typed INSTANCE_SWAP properties → a component picker per prop. */}
           {data.swaps.map((s) => (
             <PropertyDecisionBoundary
               key={s.def.id}
@@ -151,58 +385,53 @@ export function ComponentSection({
                 PROPERTY_TARGET.componentProperties.value(s.def.id),
               )}
             >
-              <Properties.Field>
-                <Properties.Row label={s.def.name}>
-                  <Select
-                    aria-label={s.def.name}
-                    value={s.value}
-                    onChange={(value) => data.setSwap(s.def.id, value)}
-                    options={s.options}
-                    className='w-32'
-                  />
-                </Properties.Row>
-              </Properties.Field>
+              <InstanceRow label={s.def.name}>
+                <Select
+                  aria-label={s.def.name}
+                  value={s.value}
+                  onChange={(value) => data.setSwap(s.def.id, value)}
+                  options={s.options}
+                  className='w-full'
+                />
+              </InstanceRow>
             </PropertyDecisionBoundary>
           ))}
-          {/* "Apply instance-swap property" — on a NESTED instance being authored
-              inside a component definition, bind its identity to a swap def. */}
+          {/* "Apply instance-swap property" — on a NESTED instance being
+              authored inside a component definition. */}
           {(data.applySwapDefs.length > 0 || data.mainComponentRef) && (
-            <Properties.Field>
-              <Properties.Row label='Instance swap'>
-                <Select
-                  aria-label='Apply instance-swap property'
-                  value={data.mainComponentRef ?? ''}
-                  onChange={(value) =>
-                    data.bindMainComponent(value === '' ? null : value)
-                  }
-                  options={[
-                    { value: '', label: 'None' },
-                    ...data.applySwapDefs.map((d) => ({
-                      value: d.id,
-                      label: d.name,
-                    })),
-                  ]}
-                  className='w-32'
-                />
-              </Properties.Row>
-            </Properties.Field>
+            <InstanceRow label='Instance swap'>
+              <Select
+                aria-label='Apply instance-swap property'
+                value={data.mainComponentRef ?? ''}
+                onChange={(value) =>
+                  data.bindMainComponent(value === '' ? null : value)
+                }
+                options={[
+                  { value: '', label: 'None' },
+                  ...data.applySwapDefs.map((d) => ({
+                    value: d.id,
+                    label: d.name,
+                  })),
+                ]}
+                className='w-full'
+              />
+            </InstanceRow>
           )}
-          {/* Override actions moved under the three dots; navigation stays in
-              the row, within reach. */}
-          {data.goToComponent && (
-            <div className='flex gap-1.5'>
-              <Button
-                variant='ghost'
-                onClick={() => {
-                  const source = data.goToComponent!;
-                  setActivePage(source.pageId);
-                  select(nodeSceneTarget(source.nodeId));
-                }}
-              >
-                Go to Component
-              </Button>
-            </div>
-          )}
+          {/* Typed BOOLEAN properties → a check per prop, like Clip content. */}
+          {data.booleans.map((b) => (
+            <PropertyDecisionBoundary
+              key={b.def.id}
+              availability={selection.property(
+                PROPERTY_TARGET.componentProperties.value(b.def.id),
+              )}
+            >
+              <BooleanPropertyCheck
+                label={b.def.name}
+                checked={b.value}
+                onChange={(checked) => data.setBoolean(b.def.id, checked)}
+              />
+            </PropertyDecisionBoundary>
+          ))}
         </Properties.Stack>
       </Properties.Section>
     );
@@ -210,34 +439,24 @@ export function ComponentSection({
 
   if (data.type === 'componentSet') {
     return (
-      <>
-        <Properties.Section label='Component Set'>
-          <Properties.Stack>
-            {data.variants.map((v) => (
-              <span key={v.id} className='text-label text-foreground-muted'>
-                {v.name}
-              </span>
-            ))}
-            <Button
-              variant='ghost'
-              className='justify-start'
-              onClick={data.addVariant}
+      <ComponentAuthoringSection
+        setId={data.setId}
+        variants={data.variants}
+        currentVariantId={null}
+        onSelectVariant={(id) => select(nodeSceneTarget(id))}
+        onAddVariant={data.addVariant}
+        footer={
+          !data.hasVariantProperties && (
+            <button
+              type='button'
+              onClick={() => void data.createVariantProperties()}
+              className='self-start px-2 text-caption text-app-label-muted transition-colors hover:text-foreground'
             >
-              + Add Variant
-            </Button>
-            {!data.hasVariantProperties && (
-              <Button
-                variant='ghost'
-                className='justify-start'
-                onClick={() => void data.createVariantProperties()}
-              >
-                Create variant properties
-              </Button>
-            )}
-          </Properties.Stack>
-        </Properties.Section>
-        <ComponentPropertiesEditor setId={data.setId} />
-      </>
+              Create variant properties
+            </button>
+          )
+        }
+      />
     );
   }
 
@@ -287,20 +506,17 @@ export function ComponentSection({
     );
   }
 
-  // Component/variant
-  if (!data.addVariant) return null;
+  // A variant names its set unambiguously, so it shows — and edits — the same
+  // Component section the set does; only the set itself is reached via layers.
+  if (!data.addVariant || !data.parentSetId) return null;
 
   return (
-    <Properties.Section label='Component'>
-      <Properties.Stack>
-        <Button
-          variant='ghost'
-          className='justify-start'
-          onClick={data.addVariant}
-        >
-          + Add Variant
-        </Button>
-      </Properties.Stack>
-    </Properties.Section>
+    <ComponentAuthoringSection
+      setId={data.parentSetId}
+      variants={data.variants}
+      currentVariantId={data.variantId}
+      onSelectVariant={(id) => select(nodeSceneTarget(id))}
+      onAddVariant={data.addVariant}
+    />
   );
 }

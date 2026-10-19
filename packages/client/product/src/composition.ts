@@ -1,18 +1,19 @@
-import type { ComponentType, LazyExoticComponent } from 'react';
-import type { WorkspaceCatalog } from '@repo/workspace';
-import type { DocumentSyncFactory } from './features/editor/core/workspace/documentSync/DocumentSyncProvider';
-import type {
-  WorkspacePreviewRenderer,
-  WorkspacePreviewSource,
+import { type HostedCatalogRuntime } from './features/workspace-catalog';
+import { type ComponentType, type LazyExoticComponent } from 'react';
+import { type WorkspaceCatalog } from '@repo/workspace';
+import { type DocumentSyncFactory } from './features/editor/core/workspace/documentSync/DocumentSyncProvider';
+import {
+  type WorkspacePreviewRenderer,
+  type WorkspacePreviewSource,
 } from './features/workspace-preview/generation/types';
-import type {
-  ProductMutationOptions,
-  ProductQueryOptions,
+import {
+  type ProductMutationOptions,
+  type ProductQueryOptions,
 } from './shared/types/productDataOptions';
-import type { BrowserAuthSession } from './features/auth/authSession';
-import type { PasswordAuthApi } from './features/auth/api/passwordAuthApi';
-import type { AiExecutionService } from './features/ai-agent/aiExecutionService';
-import type { AgentSessionService } from './features/agent/application/agentSessionService';
+import { type BrowserAuthSession } from './features/auth/authSession';
+import { type PasswordAuthApi } from './features/auth/api/passwordAuthApi';
+import { type AiExecutionService } from './features/ai-agent/aiExecutionService';
+import { type AgentSessionService } from './features/agent/application/agentSessionService';
 
 export type {
   ProductMutationOptions,
@@ -33,7 +34,10 @@ export interface ProductScreens {
 }
 
 export interface WorkspaceCatalogService {
-  createWorkspaceCatalog(): Promise<WorkspaceCatalog>;
+  createWorkspaceCatalog(signal?: AbortSignal): Promise<WorkspaceCatalog>;
+  getHostedRuntime?(
+    catalog: WorkspaceCatalog,
+  ): HostedCatalogRuntime | undefined;
   queryOptions: ProductQueryOptions;
   mutationOptions: ProductMutationOptions;
 }

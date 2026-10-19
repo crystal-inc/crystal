@@ -8,7 +8,11 @@ import {
   WorldTransformCache,
   type Point,
 } from '@repo/engine/geometry';
-import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  LocalScene,
+  nodeSceneTarget,
+} from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   DEFAULT_FRAME_CREATION_PROPERTIES,
@@ -41,7 +45,11 @@ import type {
   EscapeContext,
   InteractionCancelReason,
 } from '../../../src/interactions/InteractionLayer';
-import { nodeIdsFromTargets, nodeSelection } from '../../_sceneSelection';
+import {
+  nodeIdsFromTargets,
+  nodeSelection,
+  targetSelection,
+} from '../../_sceneSelection';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 type TestGraph = ReturnType<typeof createStandaloneSceneGraph>;
@@ -118,6 +126,7 @@ function makeHarness(options: HarnessOptions = {}) {
   );
 
   const state = {
+    isEditable: () => true,
     getActiveTool: () => active,
     getTheme: () => ({ theme: 'light', selectionColor: 0x0d99ffff }),
     getViewport: () => viewport,
@@ -723,7 +732,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     ]);
   });
 
-  it('does not replace a newer primary target when selected members stay the same', async () => {
+  it('permuting the same members does not block selecting the pending created node', async () => {
     const pending = deferred();
     h = makeHarness({
       commitImplementation: async (_label, action, graph) => {
@@ -760,10 +769,43 @@ describe('CreationHandler — authored viewport-box creation', () => {
     await terminal;
 
     expect(h.graph.getAllNodes().size).toBe(3);
-    expect(h.select).toHaveBeenLastCalledWith([
-      nodeSceneTarget('second-selection'),
-      nodeSceneTarget('first-selection'),
-    ]);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== 'first-selection' && node.id !== 'second-selection',
+    );
+    expect(created).toBeDefined();
+    expect(h.select).toHaveBeenLastCalledWith([nodeSceneTarget(created!.id)]);
+  });
+
+  it('does not replace a different exact virtual path with the same selection size', async () => {
+    const pending = deferred();
+    h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        await pending.promise;
+        action(graph);
+      },
+    });
+    const first = {
+      kind: 'instance-layer',
+      instanceId: 'instance',
+      layerPath: [componentLayerId('first')],
+    } as const;
+    const second = {
+      kind: 'instance-layer',
+      instanceId: 'instance',
+      layerPath: [componentLayerId('second')],
+    } as const;
+    let selection = targetSelection([first]);
+    h.context.state.getSelection = () => selection;
+    h.setTool('shapes', 'rect');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+    const terminal = h.handler.onEscape(escapeContext(canvas, 60, 80)).task;
+    selection = targetSelection([second]);
+    h.select([second]);
+    pending.resolve();
+    await terminal;
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.select).toHaveBeenLastCalledWith([second]);
   });
 
   it.each<InteractionCancelReason>([

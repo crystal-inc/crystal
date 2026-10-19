@@ -21,7 +21,7 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { registerLiveTestScene } from './_sceneTargetTestUtils';
 import type { WorkspaceCatalogService } from '@/composition';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
@@ -30,6 +30,8 @@ import { createFakeAgentSessionService } from './features/agent/_fakeAgentSessio
 
 export interface RenderWithDocResult {
   doc: WorkspaceDoc;
+  presence: ReturnType<typeof registerLiveTestScene>['presence'];
+  localScene: ReturnType<typeof registerLiveTestScene>['localScene'];
   user: ReturnType<typeof userEvent.setup>;
   rerender: ReturnType<typeof render>['rerender'];
   unmount: ReturnType<typeof render>['unmount'];
@@ -72,20 +74,29 @@ export interface RenderWithProductDataResult extends RenderWithDocResult {
   queryClient: QueryClient;
 }
 
-export async function renderWithDoc(ui: ReactElement, options?: RenderWithDocOptions): Promise<RenderWithDocResult> {
+export async function renderWithDoc(
+  ui: ReactElement,
+  options?: RenderWithDocOptions,
+): Promise<RenderWithDocResult> {
   const doc = await WorkspaceTesting.open({
     workspaceId: options?.workspaceId ?? `test-${crypto.randomUUID()}`,
   });
   setCurrentDoc(doc);
   if (options?.setup) await options.setup(doc);
+  const scene = registerLiveTestScene(doc);
   const workspace = new AbortController();
-  const surface = createWorkspaceSurface(doc, presenceProvider, workspace.signal);
+  const surface = createWorkspaceSurface(doc, scene.presence, workspace.signal);
 
   const Wrapper = ({ children }: { children: ReactNode }) => {
-    useMountEffect(() => () => workspace.abort());
+    useMountEffect(() => () => {
+      workspace.abort();
+      scene.release();
+    });
     return (
       <WorkspaceDocProvider value={doc}>
-        <WorkspaceSurfaceProvider value={surface}>{children}</WorkspaceSurfaceProvider>
+        <WorkspaceSurfaceProvider value={surface}>
+          {children}
+        </WorkspaceSurfaceProvider>
       </WorkspaceDocProvider>
     );
   };
@@ -97,7 +108,13 @@ export async function renderWithDoc(ui: ReactElement, options?: RenderWithDocOpt
   const utils = render(ui, { wrapper: Wrapper, ...renderOptions });
   const user = userEvent.setup(options?.userEventOptions);
 
-  return { doc, user, ...utils };
+  return {
+    doc,
+    presence: scene.presence,
+    localScene: scene.localScene,
+    user,
+    ...utils,
+  };
 }
 
 /** Product-level query composition layered on the canonical document harness. */
@@ -113,7 +130,8 @@ export async function renderWithProductData(
         mutations: { retry: false },
       },
     });
-  const agentService = options?.agentService ?? createFakeAgentSessionService().service;
+  const agentService =
+    options?.agentService ?? createFakeAgentSessionService().service;
   const wrap = (content: ReactNode) => {
     const withWorkspaceCatalog = options?.workspaceCatalogService ? (
       <WorkspaceCatalogProvider service={options.workspaceCatalogService}>

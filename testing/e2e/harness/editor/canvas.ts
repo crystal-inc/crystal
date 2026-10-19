@@ -1,4 +1,5 @@
 import { browser } from '@wdio/globals';
+import { isCreationToolSelected } from './creation.ts';
 
 import type { ExecutionContext } from '../../config/executionProfile.ts';
 import {
@@ -7,12 +8,13 @@ import {
   findAllElements,
   findUniqueByAccessibleName,
   isRetryableElementLookupError,
-  readAccessibleName,
+  readElementSelected,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import {
   findCanvasRoot as findCoreCanvasRoot,
   waitForCanvasRoot,
+  WEB_CANVAS_ROOT_SELECTOR,
 } from '../core/accessibility/canvasRoot.ts';
 import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
 import {
@@ -49,14 +51,6 @@ import { captureCanvasEvidence } from './visual/captureCanvasEvidence.ts';
 
 const CANVAS_VISIBLE_RECT_NAME = 'E2E canvas visible rect';
 const CENTER_SAMPLE_POINT = Object.freeze({ x: 0.5, y: 0.5 });
-/**
- * Screen px below which a held creation's reported box is treated as the
- * not-yet-projected threshold box rather than real geometry — see
- * {@link effectiveHeldCreationBounds}. Small enough that any deliberate drag
- * clears it immediately, and it bounds the origin drift too.
- */
-const HELD_CREATION_MIRROR_MAX_EDGE = 4;
-
 /**
  * How far a sampled colour may sit from the expected one and still BE it.
  *
@@ -120,33 +114,6 @@ async function sampleNativeRendererPixel(
   );
   requireNativeRuntimeCommand(browser, 'crystalSampleRendererPixel');
   return await browser.crystalSampleRendererPixel(x, y);
-}
-
-/**
- * Where to sample a node that is being CREATED under a held pointer.
- *
- * While the drag is held the node's live geometry travels through presence, not
- * the document, so the accessibility mirror can still describe the node at the
- * threshold box it was authored at — a few pixels. Sampling that box reads a
- * sliver instead of the shape the user is dragging out, so when the reported
- * box is still that small AND still sitting at the pointer's origin, the
- * pointer's own rect is used instead.
- *
- * THE COST, stated plainly: a real regression that left an authored node pinned
- * at threshold size looks exactly like the condition this substitutes for, so
- * this path would sample the drag rect and find the right pixels anyway. Pixel
- * assertions taken through a held creation cannot catch that; a spec that wants
- * to is asserting the node's BOUNDS, not its colour.
- */
-function effectiveHeldCreationBounds(authored: Rect, held: Rect | null): Rect {
-  if (held === null) return authored;
-  const startsAtHeldOrigin =
-    Math.abs(authored.x - held.x) <= HELD_CREATION_MIRROR_MAX_EDGE &&
-    Math.abs(authored.y - held.y) <= HELD_CREATION_MIRROR_MAX_EDGE;
-  const remainsAtThresholdSize =
-    authored.width <= HELD_CREATION_MIRROR_MAX_EDGE &&
-    authored.height <= HELD_CREATION_MIRROR_MAX_EDGE;
-  return startsAtHeldOrigin && remainsAtThresholdSize ? held : authored;
 }
 
 export function parseCanvasVisibleRect(serialized: string): Rect {
@@ -260,6 +227,16 @@ export async function resolveCanvasNode(
   return result.element;
 }
 
+/** A CSS string, including terminators after escaped control characters. */
+function cssStringLiteral(value: string): string {
+  if (value.includes('\0'))
+    throw new Error('Canvas accessible names cannot contain NUL (U+0000)');
+  return `"${value.replace(
+    /[\x01-\x1f\x7f"\\]/g,
+    (character) => `\\${character.charCodeAt(0).toString(16)} `,
+  )}"`;
+}
+
 /**
  * EVERY scene node answering to this accessible name. Names are NOT assumed
  * unique: a duplicate keeps its source's name.
@@ -279,19 +256,14 @@ async function queryCanvasNodes(
     );
   }
 
-  // WebKit can return a fresh element reference for the same ARIA root and then
-  // inconsistently resolve its descendant query as empty. One document-scoped
-  // CSS query expresses the same Canvas → scene-tree relationship atomically.
-  const treeItems = await findAllElements<WebdriverIO.Element>(
+  // The mirror gives every scene node its exact name in aria-label. Filter
+  // within the Main owner in this one document-scoped query: a disappearing
+  // unrelated node must not invalidate observation of a stable named node.
+  // Avoid descendant queries through fresh WebKit element references as well.
+  return findAllElements<WebdriverIO.Element>(
     browser,
-    '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+    `${WEB_CANVAS_ROOT_SELECTOR} [role="treeitem"][aria-label=${cssStringLiteral(name)}]`,
   );
-  const names = await Promise.all(
-    treeItems.map((element) =>
-      readAccessibleName(target, automationProfile, element),
-    ),
-  );
-  return treeItems.filter((_, index) => names[index] === name);
 }
 
 /**
@@ -491,10 +463,18 @@ export function createEditorCanvas(
     const rootBounds = await elementBounds(root);
     const authoredNodeBounds = await elementBounds(node);
     const heldDragBounds = getActiveHeldDragBounds(input);
-    const effectiveBounds = effectiveHeldCreationBounds(
-      authoredNodeBounds,
-      heldDragBounds,
-    );
+    let effectiveBounds = authoredNodeBounds;
+    // Creation previews travel through presence while the document keeps the
+    // first valid authored box. Its size depends on event coalescing, so it is
+    // not a fixed threshold. Sample the gesture region only for the selected
+    // shape under an active creation tool; ordinary node captures keep their
+    // own bounds. Geometry itself is verified separately from these pixels.
+    if (
+      heldDragBounds !== null &&
+      (await readElementSelected(target, automationProfile, node)) &&
+      (await isCreationToolSelected(target, automationProfile))
+    )
+      effectiveBounds = heldDragBounds;
     return Object.freeze({
       root,
       rootBounds,

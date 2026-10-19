@@ -1,5 +1,5 @@
 import type { NodeId } from '@repo/engine/nodes';
-import { useEditingStore } from '@/features/editor/core/stores/editing';
+import { useCanvasEditingStore } from '../hooks/useCanvasState';
 
 /**
  * The Text property panel's edit scope — a first-class concept that drives
@@ -50,10 +50,10 @@ export type NodeReadMode =
  * session — the panel shouldn't behave as if cursor mode applied).
  */
 export function useTextEditScope(ids: readonly NodeId[]): TextEditScope {
-  const editingNodeId = useEditingStore((s) => s.nodeId);
-  const cursorPos = useEditingStore((s) => s.cursorPos);
-  const selectionStart = useEditingStore((s) => s.selectionStart);
-  const selectionEnd = useEditingStore((s) => s.selectionEnd);
+  const editingNodeId = useCanvasEditingStore((s) => s.nodeId);
+  const cursorPos = useCanvasEditingStore((s) => s.cursorPos);
+  const selectionStart = useCanvasEditingStore((s) => s.selectionStart);
+  const selectionEnd = useCanvasEditingStore((s) => s.selectionEnd);
 
   if (editingNodeId === null || !ids.includes(editingNodeId)) {
     return { kind: 'whole' };
@@ -74,9 +74,13 @@ export function useTextEditScope(ids: readonly NodeId[]): TextEditScope {
 }
 
 /** Pure mapping from a global scope to the read mode for one specific node. */
-export function modeForNode(scope: TextEditScope, nodeId: NodeId): NodeReadMode {
+export function modeForNode(
+  scope: TextEditScope,
+  nodeId: NodeId,
+): NodeReadMode {
   if (scope.kind === 'whole') return { kind: 'whole' };
   if (scope.nodeId !== nodeId) return { kind: 'whole' };
-  if (scope.kind === 'range') return { kind: 'range', from: scope.from, to: scope.to };
+  if (scope.kind === 'range')
+    return { kind: 'range', from: scope.from, to: scope.to };
   return { kind: 'cursor', pos: scope.pos };
 }

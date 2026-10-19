@@ -1,0 +1,80 @@
+import { resolveSceneTarget } from '@repo/engine/scene';
+import {
+  captureCanvasViewSnapshot,
+  decodeCanvasViewSnapshot,
+} from './canvasViewSnapshot';
+import { useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import { useWorkspaceDoc } from './WorkspaceDocContext';
+import { useWorkspaceSurface } from './useWorkspaceSurface';
+import {
+  createMainCanvasSession,
+  registerMainCanvasSession,
+} from './canvasSession';
+import { createEditorSpace } from '../editor-space/editorSpace';
+import { useEditorSpace } from './EditorSpaceContext';
+
+/** The ready main editor owns one content registration, without dormant split resources. */
+export function useMainCanvasSession() {
+  const doc = useWorkspaceDoc();
+  const surface = useWorkspaceSurface();
+  const editor = useEditorSpace();
+  const [ownedSpace] = useState(createEditorSpace);
+  const space = editor?.space ?? ownedSpace;
+  const [session] = useState(() =>
+    createMainCanvasSession(
+      doc,
+      surface.signal,
+      () => space.getFocusedViewId() === 'main-canvas',
+    ),
+  );
+  useMountEffect(() => {
+    const release = registerMainCanvasSession(space, session);
+    if (!editor?.persistenceEnabled) return release;
+    const initial = decodeCanvasViewSnapshot(
+      editor.getMainViewState(doc.id),
+      doc.id,
+    );
+    if (initial && doc.getPage(initial.pageId)) {
+      session.binding.state.page.getState().setActivePageId(initial.pageId);
+      session.binding.state.viewport.getState().setViewport(initial.camera);
+      // Restoring view UI does not choose a new source for creation properties.
+      session.binding.state.selection.getState().restoreSelection({
+        ...initial.selection,
+        targets: initial.selection.targets.filter((target) =>
+          resolveSceneTarget({
+            pageId: initial.pageId,
+            graph: session.binding.getGraph(),
+            components: doc.componentIndex,
+            target,
+          }),
+        ),
+      });
+    } else {
+      // Compatibility Main ports may still hold another document's camera/selection.
+      session.binding.state.viewport.getState().resetViewport();
+      session.binding.state.selection.getState().clearSelection();
+    }
+    session.binding.state.selection.getState().setHovered(null);
+    const save = () => {
+      if (session.binding.isCurrent())
+        editor.saveMainViewState(doc.id, captureCanvasViewSnapshot(session));
+    };
+    const releaseViewport = session.binding.state.viewport.subscribe(save);
+    const releaseSelection = session.binding.state.selection.subscribe(
+      (next, previous) => {
+        if (next.selection !== previous.selection) save();
+      },
+    );
+    const releasePage = session.binding.state.page.subscribe(save);
+    save();
+    return () => {
+      save();
+      releaseViewport();
+      releaseSelection();
+      releasePage();
+      release();
+    };
+  });
+  return { session, space, history: space.history };
+}

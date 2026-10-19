@@ -374,3 +374,31 @@ describe('serializeNodeToSvg — adversarial depth', () => {
     expect(svg.length).toBeLessThan(2_000_000);
   });
 });
+
+it('namespaces SVG local references for embedding several exported shapes', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createNode('rect', {
+    fills: {
+      fills: [
+        {
+          visible: true,
+          opacity: 1,
+          paint: {
+            type: 'linear-gradient',
+            angle: 0,
+            stops: [
+              { id: 'a', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'b', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            ],
+          },
+        },
+      ],
+    },
+  });
+  graph.addNode(node);
+  const first = serializeNodeToSvg(graph, node.id, { idPrefix: 'first-' });
+  const second = serializeNodeToSvg(graph, node.id, { idPrefix: 'second-' });
+  expect(first.svg).toContain('id="first-grad0"');
+  expect(first.svg).toContain('url(#first-grad0)');
+  expect(second.svg).toContain('id="second-grad0"');
+});

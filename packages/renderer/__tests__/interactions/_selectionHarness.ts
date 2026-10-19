@@ -73,6 +73,7 @@ export function makeHarness(
       background: { addChild: () => {} },
     },
     state: {
+      isEditable: () => true,
       getGraph: () => graph,
       getActivePageId: () => 'page',
       getComponentIndex: () => emptyComponentIndex,

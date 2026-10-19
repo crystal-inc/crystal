@@ -100,19 +100,16 @@ export type SceneGeometryAbi = typeof SCENE_GEOMETRY_ABI;
 /** Caller-owned semantic cache. Entries are owned readonly snapshots, never truth. */
 export class GeometryProjectionCache {
   private readonly cacheScope = createCacheScope();
-  private readonly entries =
-    this.cacheScope.map<string, ProjectSceneGeometryResult>();
+  private readonly entries: Map<string, ProjectSceneGeometryResult>;
   // Weak keys release themselves with their source snapshots and therefore do
   // not need an owner teardown hook.
   private readonly objectIdentities = new WeakMap<object, number>();
-  private readonly maximumEntries: number;
   private nextObjectIdentity = 0;
 
   constructor(maximumEntries = 128) {
-    if (!Number.isSafeInteger(maximumEntries) || maximumEntries <= 0) {
-      throw new RangeError('maximumEntries must be a positive safe integer');
-    }
-    this.maximumEntries = maximumEntries;
+    // Owner: this projection cache; readonly results live until invalidation or
+    // disposal. Re-inserting a key renews its position in the bounded FIFO.
+    this.entries = this.cacheScope.boundedMap(maximumEntries);
   }
 
   get(key: string): ProjectSceneGeometryResult | undefined {
@@ -120,13 +117,9 @@ export class GeometryProjectionCache {
   }
 
   set(key: string, result: ProjectSceneGeometryResult): void {
+    if (this.cacheScope.disposed) return;
     if (this.entries.has(key)) this.entries.delete(key);
     this.entries.set(key, result);
-    while (this.entries.size > this.maximumEntries) {
-      const oldest = this.entries.keys().next().value as string | undefined;
-      if (oldest === undefined) break;
-      this.entries.delete(oldest);
-    }
   }
 
   evict(key: string): void {

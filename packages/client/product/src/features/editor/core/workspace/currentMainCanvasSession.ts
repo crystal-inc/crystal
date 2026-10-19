@@ -1,0 +1,30 @@
+import type { WorkspaceDoc } from '@repo/workspace';
+import { createPublishedCapability } from '@/shared/capability/createPublishedCapability';
+import type { CanvasSession } from './canvasSession';
+import type { createEditorSpace } from '../editor-space/editorSpace';
+
+/** Main compatibility ownership stays independent of bootstrap and session factories. */
+export const mainCanvasSession = createPublishedCapability<{
+  session: CanvasSession;
+  space: ReturnType<typeof createEditorSpace>;
+}>('main-canvas-session');
+
+/** A shared canonical editing slot belongs to the focused live view's local editor. */
+export function canMainAdoptEditingSession(document: WorkspaceDoc): boolean {
+  const session = mainCanvasSession.read()?.session;
+  // Legacy bootstrap-only callers retain their existing single-view bridge.
+  if (!session) return true;
+  return (
+    session.document === document &&
+    session.binding.isCurrent() &&
+    (session.state.acceptsCommands?.() ?? true)
+  );
+}
+
+/** A published editor owns key routing even when its focused content cannot handle this key. */
+export function dispatchFocusedEditorKeydown(event: KeyboardEvent): boolean {
+  const owner = mainCanvasSession.read();
+  if (!owner) return false;
+  if (owner.session.binding.isCurrent()) owner.space.handleKeydown(event);
+  return true;
+}

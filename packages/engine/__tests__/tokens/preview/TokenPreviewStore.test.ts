@@ -42,6 +42,116 @@ function createStore(previews: TokenPreviewStore) {
 }
 
 describe('TokenPreviewStore', () => {
+  it('resolves canonical or only one owner without admitting another owner dependency', () => {
+    const previews = new TokenPreviewStore();
+    const { store } = createStore(previews);
+    const primitive = tokenId('primitive');
+    const semantic = tokenId('semantic');
+    store.setToken('set', primitive, numberToken(primitive, 'primitive', '4'));
+    store.setToken(
+      'set',
+      semantic,
+      numberToken(semantic, 'semantic', '{primitive} * 2'),
+    );
+    const own = Symbol('own');
+    previews
+      .forOwner(own)
+      .set(numberToken(semantic, 'semantic', '{primitive} * 3'));
+    previews
+      .forOwner(Symbol('private'))
+      .set(numberToken(primitive, 'primitive', '100'));
+    const canonical = store.getResolutionSnapshot({
+      previewSelection: { kind: 'canonical' },
+    });
+    const authored = store.getResolutionSnapshot({
+      previewSelection: { kind: 'owner', owner: own },
+    });
+    expect(canonical.flatContext.get('primitive')?.value).toEqual({
+      type: 'number',
+      source: '4',
+    });
+    expect(canonical.flatContext.get('semantic')?.value).toEqual({
+      type: 'number',
+      source: '{primitive} * 2',
+    });
+    expect(authored.flatContext.get('primitive')?.value).toEqual({
+      type: 'number',
+      source: '4',
+    });
+    expect(authored.flatContext.get('semantic')?.value).toEqual({
+      type: 'number',
+      source: '{primitive} * 3',
+    });
+    previews.forOwner(own).clear();
+    expect(
+      store
+        .getResolutionSnapshot({
+          previewSelection: { kind: 'owner', owner: own },
+        })
+        .flatContext.get('semantic')?.value,
+    ).toEqual({ type: 'number', source: '{primitive} * 2' });
+    store.destroy();
+  });
+
+  it('keeps owner snapshot revisions stable when a different private draft changes', () => {
+    const previews = new TokenPreviewStore();
+    const { store } = createStore(previews);
+    const id = tokenId('primitive');
+    store.setToken('set', id, numberToken(id, 'primitive', '4'));
+    const own = Symbol('own');
+    const other = Symbol('other');
+    previews.forOwner(own).set(numberToken(id, 'primitive', '8'));
+    const before = store.getResolutionSnapshot({
+      previewSelection: { kind: 'owner', owner: own },
+    });
+    previews.forOwner(other).set(numberToken(id, 'primitive', '900'));
+    const after = store.getResolutionSnapshot({
+      previewSelection: { kind: 'owner', owner: own },
+    });
+    expect(after.revision).toEqual(before.revision);
+    expect(after.flatContext.get('primitive')?.value).toEqual({
+      type: 'number',
+      source: '8',
+    });
+    store.destroy();
+  });
+
+  it('selects the same owner for dependency closure and rejects ambiguous resolution selections', () => {
+    const previews = new TokenPreviewStore();
+    const { store } = createStore(previews);
+    const primitive = tokenId('primitive');
+    const semantic = tokenId('semantic');
+    const unrelated = tokenId('unrelated');
+    store.setToken('set', primitive, numberToken(primitive, 'primitive', '4'));
+    store.setToken(
+      'set',
+      semantic,
+      numberToken(semantic, 'semantic', '{primitive}'),
+    );
+    store.setToken('set', unrelated, numberToken(unrelated, 'unrelated', '5'));
+    const own = Symbol('own');
+    previews
+      .forOwner(Symbol('private'))
+      .set(numberToken(unrelated, 'unrelated', '{primitive}'));
+    expect(
+      store.getAffectedTokenPaths(['primitive'], {
+        previewSelection: { kind: 'owner', owner: own },
+      }),
+    ).toEqual(['primitive', 'semantic']);
+    expect(
+      store.getAffectedTokenPaths(['primitive'], {
+        previewSelection: { kind: 'canonical' },
+      }),
+    ).toEqual(['primitive', 'semantic']);
+    expect(() =>
+      store.getResolutionSnapshot({
+        previewSelection: { kind: 'canonical' },
+        excludePreviewOwner: own,
+      }),
+    ).toThrow(/mutually exclusive/);
+    store.destroy();
+  });
+
   it('substitutes the exact stable-ID entity before alias resolution without writing Yjs', () => {
     const previews = new TokenPreviewStore();
     const { doc, store } = createStore(previews);
@@ -125,12 +235,12 @@ describe('TokenPreviewStore', () => {
       affectedOwners: [expect.any(Symbol)],
     });
     expect(Object.isFrozen(listener.mock.calls[0]?.[0])).toBe(true);
-    expect(
-      Object.isFrozen(listener.mock.calls[0]?.[0].affectedTokenIds),
-    ).toBe(true);
-    expect(
-      Object.isFrozen(listener.mock.calls[0]?.[0].affectedOwners),
-    ).toBe(true);
+    expect(Object.isFrozen(listener.mock.calls[0]?.[0].affectedTokenIds)).toBe(
+      true,
+    );
+    expect(Object.isFrozen(listener.mock.calls[0]?.[0].affectedOwners)).toBe(
+      true,
+    );
   });
 
   it('reports projected same-set path conflicts and ignores previews whose canonical target was deleted', () => {
@@ -227,9 +337,9 @@ describe('TokenPreviewStore', () => {
 
     a.set(numberToken(id, 'primitive', '10'));
 
-    expect(
-      store.getResolutionSnapshot({ excludePreviewOwner: ownerA }),
-    ).toBe(withoutA);
+    expect(store.getResolutionSnapshot({ excludePreviewOwner: ownerA })).toBe(
+      withoutA,
+    );
     expect(withoutA.flatContext.get('primitive')?.value).toEqual({
       type: 'number',
       source: '12',
@@ -263,9 +373,7 @@ describe('TokenPreviewStore', () => {
     expect(sameEffectiveContext).toBe(first);
 
     const canonicalRevision = first.revision.storeVersion;
-    previews
-      .forOwner(Symbol('preview'))
-      .set(numberToken(id, 'primitive', '8'));
+    previews.forOwner(Symbol('preview')).set(numberToken(id, 'primitive', '8'));
     const projected = store.getResolutionSnapshot({
       themeOverrides: { 'collection-a': 'mode-a', 'collection-b': 'mode-b' },
     });

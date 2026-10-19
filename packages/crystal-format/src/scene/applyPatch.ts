@@ -249,7 +249,7 @@ class Writer {
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
     for (const key of dirty) {
       const next = built.components[key];
-      if (COLLECTION_KEYS.has(key)) {
+      if (COLLECTION_KEYS.has(key) && next !== undefined) {
         const collectionKey = key as CollectionKey;
         graph.replaceCollectionItems(op.id, collectionKey, collectionItemsOf(built.components, collectionKey));
       } else if (key === 'text') {

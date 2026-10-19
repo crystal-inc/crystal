@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import * as workspaceActions from '@/features/editor/core/workspace/workspaceActions';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
@@ -59,6 +64,49 @@ function addFrameInstanceRootFixture(graph: SceneGraph): void {
 }
 
 describe('CanvasStateProvider', () => {
+  it('keeps captured scene reads and semantic commits on the original document after foreground changes', async () => {
+    const left = await WorkspaceTesting.open({
+      workspaceId: `captured-left-${crypto.randomUUID()}`,
+    });
+    const right = await WorkspaceTesting.open({
+      workspaceId: `captured-right-${crypto.randomUUID()}`,
+    });
+    const leftGraph = left.getPages()[0]!.sceneGraph;
+    const rightGraph = right.getPages()[0]!.sceneGraph;
+    for (const graph of [leftGraph, rightGraph])
+      graph.addNode({ ...createTestNode('rect'), id: 'shared-id' });
+    attachSceneGraph(leftGraph);
+    setCurrentDoc(left);
+    const state = createStateProvider({ document: left });
+    attachSceneGraph(rightGraph);
+    setCurrentDoc(right);
+    expect(state.getGraph()).toBe(leftGraph);
+    await state.commitEditIntents('Captured opacity', [
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: 'shared-id' },
+        property: {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        value: 0.4,
+      },
+    ]);
+    expect(leftGraph.getNode('shared-id')?.components.appearance.opacity).toBe(
+      0.4,
+    );
+    expect(rightGraph.getNode('shared-id')?.components.appearance.opacity).toBe(
+      1,
+    );
+    expect(() => state.createComponentFromSelection()).toThrow(
+      /captured workspace scene/,
+    );
+    setCurrentDoc(null);
+    await left.destroy();
+    await right.destroy();
+  });
+
   it('projects generic creation properties by node type', () => {
     const properties = {
       ...DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -355,5 +403,89 @@ describe('CanvasStateProvider', () => {
     await otherDoc.destroy();
     await committedDoc.destroy();
   });
+});
 
+it('captures geometry publication independently of suspension and revokes after authority changes', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const authority = createWorkspaceEditAuthority({
+    authorizationVersion: '1',
+    capabilities: { canView: true, canEdit: true },
+  });
+  bindWorkspaceEditAuthority(doc, authority);
+  const provider = createStateProvider({
+    document: doc,
+    getGraph: () => doc.getPages()[0]!.sceneGraph,
+  });
+  const resume = suspendAutomaticGeometry(doc.id);
+  const permit = provider.getGeometryPublicationPermit!({
+    local: true,
+    origin: doc,
+  });
+  expect(permit).not.toBeNull();
+  expect(permit?.()).toBe(false);
+  expect(provider.canProjectDerivedGeometry!()).toBe(false);
+  resume();
+  expect(permit?.()).toBe(true);
+  const foreground = await WorkspaceTesting.open({
+    workspaceId: crypto.randomUUID(),
+  });
+  setCurrentDoc(foreground);
+  expect(permit?.()).toBe(true);
+  expect(
+    provider.getGeometryPublicationPermit!({ local: true, origin: foreground }),
+  ).toBeNull();
+  authority.update({
+    authorizationVersion: '2',
+    capabilities: { canView: true, canEdit: false },
+  });
+  expect(provider.canProjectDerivedGeometry!()).toBe(true);
+  expect(permit?.()).toBe(false);
+  authority.update({
+    authorizationVersion: '3',
+    capabilities: { canView: true, canEdit: true },
+  });
+  expect(permit?.()).toBe(false);
+  expect(
+    provider.getGeometryPublicationPermit!({ local: true, origin: doc })?.(),
+  ).toBe(true);
+  expect(
+    provider.getGeometryPublicationPermit!({ local: false, origin: doc }),
+  ).toBeNull();
+  expect(
+    provider.getGeometryPublicationPermit!({
+      local: true,
+      origin: { kind: 'local', host: doc },
+    }),
+  ).toBeNull();
+  const fresh = provider.getGeometryPublicationPermit!({
+    local: true,
+    origin: doc,
+  });
+  await doc.destroy();
+  expect(fresh?.()).toBe(false);
+  setCurrentDoc(null);
+  await foreground.destroy();
+});
+
+it('revokes an explicitly local unbound permit when hosted authority is bound', async () => {
+  const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+  const provider = createStateProvider({
+    document: doc,
+    getGraph: () => doc.getPages()[0]!.sceneGraph,
+  });
+  const permit = provider.getGeometryPublicationPermit!({
+    local: true,
+    origin: doc,
+  });
+  expect(permit?.()).toBe(true);
+  const authority = createWorkspaceEditAuthority({
+    authorizationVersion: '1',
+    capabilities: { canView: true, canEdit: true },
+  });
+  bindWorkspaceEditAuthority(doc, authority);
+  expect(permit?.()).toBe(false);
+  expect(
+    provider.getGeometryPublicationPermit!({ local: true, origin: doc })?.(),
+  ).toBe(true);
+  await doc.destroy();
 });

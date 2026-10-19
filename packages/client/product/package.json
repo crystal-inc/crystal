@@ -6,10 +6,12 @@
   "exports": {
     "./ProductApp": "./src/ProductApp.tsx",
     "./bench": "./src/features/editor/bench/buildBenchScene.ts",
+    "./bench/selection": "./src/features/editor/bench/buildSelectionBenchScene.ts",
     "./composition": "./src/composition.ts",
     "./createLocalProductServices": "./src/createLocalProductServices.ts",
     "./editor-engine": "./src/features/editor/core/engine/index.ts",
     "./platform": "./src/platform/index.ts",
+    "./env": "./src/env.ts",
     "./styles.css": "./src/styles/index.css",
     "./testing": "./src/testing.ts"
   },
@@ -34,6 +36,7 @@
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/ui-kit": "workspace:*",
+    "@repo/web-capture": "workspace:*",
     "@repo/workspace": "workspace:*",
     "@t3-oss/env-core": "catalog:",
     "@tanstack/react-query": "catalog:react-19",

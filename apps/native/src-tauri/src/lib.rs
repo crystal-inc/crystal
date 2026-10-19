@@ -9,18 +9,23 @@
 //! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
+mod browser;
 mod build_identity;
+mod canvas_activity;
+mod canvas_outputs;
 mod commands;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
 #[cfg(target_os = "macos")]
-mod startup;
+mod local_mcp;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
+#[cfg(target_os = "macos")]
+mod startup;
 
 use std::collections::HashMap;
 #[cfg(any(test, all(target_os = "macos", feature = "e2e-runtime")))]
@@ -48,6 +53,7 @@ pub(crate) struct AppState {
     /// `spawn_blocking` closure (off Tauri's main thread) without moving the
     /// non-`'static` `State` borrow.
     pub(crate) host: Mutex<Option<Arc<RenderHost>>>,
+    pub(crate) canvas_outputs: Mutex<HashMap<String, canvas_outputs::CanvasOutput>>,
     pub(crate) detached_sessions: Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>>,
     /// Tickets accepted by the render thread and awaiting an explicit
     /// `await_export` call from the webview.
@@ -55,6 +61,8 @@ pub(crate) struct AppState {
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
+    pub(crate) canvas_activity: Mutex<canvas_activity::CanvasActivity>,
+    pub(crate) native_webview: Mutex<Option<usize>>,
     #[cfg(debug_assertions)]
     pub(crate) native_trace: Mutex<Option<NativeTraceControl>>,
     #[cfg(debug_assertions)]
@@ -92,10 +100,12 @@ where
 
 pub(crate) fn production_detached_sessions(
 ) -> Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>> {
-    Arc::new(detached_renderer::DetachedRenderSessionRegistry::new(|| {
-        platform::apple::host::spawn_offscreen_render_host()
-            .map_err(|_| "detached-renderer: host-dead".to_owned())
-    }))
+    Arc::new(detached_renderer::DetachedRenderSessionRegistry::new(
+        || {
+            platform::apple::host::spawn_offscreen_render_host()
+                .map_err(|_| "detached-renderer: host-dead".to_owned())
+        },
+    ))
 }
 
 pub(crate) fn detached_sessions_for_app_state(
@@ -320,9 +330,8 @@ pub fn run() {
     // macOS window movement belongs to the shell, including before the product
     // mounts and when loading/auth/failure screens replace the editor chrome.
     #[cfg(target_os = "macos")]
-    let builder = builder.append_invoke_initialization_script(include_str!(
-        "platform/macos/windowDrag.js"
-    ));
+    let builder =
+        builder.append_invoke_initialization_script(include_str!("platform/macos/windowDrag.js"));
     #[cfg(feature = "e2e-runtime")]
     let builder = builder
         .plugin(tauri_plugin_wdio::init())
@@ -352,9 +361,12 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .manage(AppState {
             host: Mutex::new(None),
+            canvas_outputs: Mutex::new(HashMap::new()),
             detached_sessions: production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(HashMap::new())),
             main_layer: Mutex::new(None),
+            canvas_activity: Mutex::new(canvas_activity::CanvasActivity::default()),
+            native_webview: Mutex::new(None),
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
@@ -400,15 +412,23 @@ pub fn run() {
                 app.manage(platform::macos::sandbox::PlatformSandboxState::new(
                     &resource_dir,
                 ));
+                let (provider_data, provider_cache) = local_ai::provider_tools::shared_store::roots(
+                    app.path().data_dir()?,
+                    app.path().cache_dir()?,
+                );
                 let provider_tools = local_ai::provider_tools::ProviderTools::new(
-                    app_data_dir.join("provider-tools"),
-                    app.path().app_cache_dir()?.join("provider-tools"),
+                    provider_data,
+                    provider_cache,
                 );
                 app.manage(provider_tools.clone());
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
                     provider_tools,
+                ));
+                app.manage(local_mcp::LocalMcpState::new(
+                    resource_dir.join("local-ai"),
+                    app_data_dir.join("mcp"),
                 ));
                 startup::start(app.handle());
             }
@@ -423,6 +443,10 @@ pub fn run() {
                 <tauri::WebviewWindow as AsRef<tauri::Webview>>::as_ref(&window)
                     .window()
                     .set_background_color(Some(tauri::utils::config::Color(248, 249, 251, 255)))?;
+                let webview_owner = app.handle().clone();
+                window.with_webview(move |webview| {
+                    *webview_owner.state::<AppState>().native_webview.lock().unwrap_or_else(|e| e.into_inner()) = Some(webview.inner() as usize);
+                })?;
                 let scale = window.scale_factor().unwrap_or(2.0);
                 // `inner_size` is device (physical) pixels — the drawable, the
                 // screen surface, and the viewport all work in device px.
@@ -460,7 +484,7 @@ pub fn run() {
                     (dev_w, dev_h),
                     viewport,
                     #[cfg(debug_assertions)]
-                    runtime,
+                    Some(runtime),
                 ) {
                     Ok(host) => {
                         let state = app.state::<AppState>();
@@ -510,6 +534,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|_window, _event| {
+            if should_shutdown_detached_sessions(_window.label(), _event) {
+                browser::shutdown(_window.app_handle());
+                let state = _window.app_handle().state::<AppState>();
+                let outputs: Vec<_> = state.canvas_outputs.lock().unwrap_or_else(|e| e.into_inner()).drain().map(|(_, output)| output).collect();
+                for output in outputs { output.host.shutdown(); }
+                *state.native_webview.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
             handle_detached_window_event(
                 _window.app_handle().state::<AppState>().inner(),
                 _window.label(),
@@ -541,12 +572,38 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            browser::browser_create,
+            browser::browser_update_view,
+            browser::browser_navigate,
+            browser::browser_back,
+            browser::browser_forward,
+            browser::browser_reload,
+            browser::browser_stop,
+            browser::browser_focus,
+            browser::browser_close,
+            browser::browser_set_picking,
+            browser::browser_clear_selection,
+            browser::browser_set_picker_busy,
+            browser::capture_session_open,
+            browser::capture_session_evaluate,
+            browser::capture_session_snapshot,
+            browser::capture_session_fetch,
+            browser::capture_session_close,
             commands::app_update_ready,
             commands::app_update_restart,
             commands::frame_commit,
             commands::frame_presentation,
             commands::read_presentation_state,
             commands::resize_surface,
+            canvas_outputs::claim_canvas_resource_budget,
+            canvas_outputs::set_canvas_resource_budget,
+            canvas_outputs::read_canvas_resource_budget,
+            canvas_outputs::discard_canvas_derived_resources,
+            canvas_outputs::create_canvas_output,
+            canvas_outputs::set_canvas_output_rect,
+            canvas_outputs::close_canvas_output,
+            canvas_outputs::read_canvas_output_geometry,
+            canvas_outputs::capture_canvas_window,
             commands::set_debug_tiles,
             commands::set_phantom_check,
             commands::register_font,
@@ -563,6 +620,8 @@ pub fn run() {
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
+            #[cfg(target_os = "macos")]
+            platform::macos::color_sampler::sample_screen_color,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::restore_canvas_cursor,
             #[cfg(target_os = "macos")]
@@ -592,6 +651,8 @@ pub fn run() {
             local_ai::local_ai_status,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_dispose,
+            #[cfg(target_os = "macos")]
+            local_mcp::local_mcp_start,
             #[cfg(debug_assertions)]
             commands::profile_trace_start,
             #[cfg(debug_assertions)]
@@ -655,6 +716,8 @@ pub fn run() {
             // remains the backstop, but draining here guarantees the render thread
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "macos")]
+                app_handle.state::<local_mcp::LocalMcpState>().shutdown();
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_ai::provider_tools::ProviderTools>().shutdown();
                 #[cfg(target_os = "macos")]

@@ -20,7 +20,7 @@ const pointerState = {
 };
 
 const request = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   coordinateSpace: 'viewport-css-pixels',
   programId: 'create-rectangle',
   ticks: [
@@ -44,7 +44,7 @@ const request = {
 };
 
 test('locks protocol version and the stable native error vocabulary', () => {
-  assert.equal(NATIVE_POINTER_PROTOCOL_VERSION, 4);
+  assert.equal(NATIVE_POINTER_PROTOCOL_VERSION, 5);
   assert.deepEqual(NATIVE_POINTER_ERROR_CODES, [
     'version-mismatch',
     'unsupported-capability',
@@ -158,7 +158,7 @@ test('rejects malformed native pointer requests at every nested boundary', () =>
 
 test('parses exact modifier-state transitions', () => {
   const modifierRequest = {
-    protocolVersion: 4,
+    protocolVersion: 5,
     coordinateSpace: 'screen-points',
     programId: 'shift-drag',
     ticks: [
@@ -261,32 +261,51 @@ test('parses balanced Escape and clipboard transitions as native physical-key in
 test('parses the exact native capability handshake', () => {
   assert.deepEqual(
     parseNativePointerCapabilities({
-      protocolVersion: 4,
+      protocolVersion: 5,
       platform: 'macos',
       supportedCoordinateSpaces: ['viewport-css-pixels', 'screen-points'],
-      supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+      supportedDevices: [
+        'pointer',
+        'modifier-state',
+        'physical-key',
+        'scroll-wheel',
+      ],
+      scrollDeltaRange: [-2_147_483_647, 2_147_483_647],
     }),
     {
-      protocolVersion: 4,
+      protocolVersion: 5,
       platform: 'macos',
       supportedCoordinateSpaces: ['viewport-css-pixels', 'screen-points'],
-      supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+      supportedDevices: [
+        'pointer',
+        'modifier-state',
+        'physical-key',
+        'scroll-wheel',
+      ],
+      scrollDeltaRange: [-2_147_483_647, 2_147_483_647],
     },
   );
 });
 
 test('rejects invalid capability handshake values and protocol versions', () => {
   const valid = {
-    protocolVersion: 4,
+    protocolVersion: 5,
     platform: 'macos',
     supportedCoordinateSpaces: ['viewport-css-pixels', 'screen-points'],
-    supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+    supportedDevices: [
+      'pointer',
+      'modifier-state',
+      'physical-key',
+      'scroll-wheel',
+    ],
+    scrollDeltaRange: [-2_147_483_647, 2_147_483_647],
   };
   for (const candidate of [
     null,
     [],
     {},
     { ...valid, protocolVersion: 2 },
+    { ...valid, protocolVersion: 4 },
     { ...valid, platform: 'windows' },
     { ...valid, supportedCoordinateSpaces: ['viewport-css-pixels'] },
     {
@@ -295,6 +314,10 @@ test('rejects invalid capability handshake values and protocol versions', () => 
     },
     { ...valid, supportedDevices: [] },
     { ...valid, supportedDevices: ['pointer', 'keyboard'] },
+    {
+      ...valid,
+      supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
+    },
     { ...valid, supportedDevices: ['modifier-state', 'pointer'] },
   ]) {
     assert.throws(() => parseNativePointerCapabilities(candidate));
@@ -308,7 +331,7 @@ test('parses structured perform and release success responses', () => {
   assert.deepEqual(
     parseNativePerformSuccess({
       status: 'success',
-      protocolVersion: 4,
+      protocolVersion: 5,
       command: 'perform',
       programId: 'create-rectangle',
       executedEventCount: 4,
@@ -318,7 +341,7 @@ test('parses structured perform and release success responses', () => {
     }),
     {
       status: 'success',
-      protocolVersion: 4,
+      protocolVersion: 5,
       command: 'perform',
       programId: 'create-rectangle',
       executedEventCount: 4,
@@ -329,7 +352,7 @@ test('parses structured perform and release success responses', () => {
   );
   const release = parseNativeReleaseSuccess({
     status: 'success',
-    protocolVersion: 4,
+    protocolVersion: 5,
     command: 'release_all',
     executedEventCount: 1,
     elapsedDurationMs: 0,
@@ -344,7 +367,7 @@ test('parses structured perform and release success responses', () => {
     release.finalPointerState;
   assert.deepEqual(release, {
     status: 'success',
-    protocolVersion: 4,
+    protocolVersion: 5,
     command: 'release_all',
     executedEventCount: 1,
     elapsedDurationMs: 0,
@@ -355,7 +378,7 @@ test('parses structured perform and release success responses', () => {
 test('rejects release success responses that retain pointer state', () => {
   const release = {
     status: 'success',
-    protocolVersion: 4,
+    protocolVersion: 5,
     command: 'release_all',
     executedEventCount: 1,
     elapsedDurationMs: 0,
@@ -404,7 +427,7 @@ test('rejects release success responses that retain pointer state', () => {
 test('rejects unsafe success response counters and malformed pointer state', () => {
   const success = {
     status: 'success',
-    protocolVersion: 4,
+    protocolVersion: 5,
     command: 'perform',
     programId: 'program',
     executedEventCount: 2,
@@ -449,7 +472,7 @@ test('rejects unsafe success response counters and malformed pointer state', () 
 test('parses structured errors with stable nullable diagnostics', () => {
   const error = {
     status: 'error',
-    protocolVersion: 4,
+    protocolVersion: 5,
     command: 'perform',
     code: 'native-dispatch-failed',
     message: 'AppKit rejected the event',
@@ -509,7 +532,7 @@ test('parses structured errors with stable nullable diagnostics', () => {
 test('rejects malformed error objects and extra enum values', () => {
   const error = {
     status: 'error',
-    protocolVersion: 4,
+    protocolVersion: 5,
     command: 'perform',
     code: 'invalid-request',
     message: 'invalid',
@@ -543,5 +566,33 @@ test('rejects malformed error objects and extra enum values', () => {
     { ...error, finalPointerState: [] },
   ]) {
     assert.throws(() => parseNativePointerError(candidate));
+  }
+});
+
+test('validates exact native wheel payloads and advertised physical pixel limits', () => {
+  const wheel = {
+    ...request,
+    ticks: [
+      {
+        durationMs: 100,
+        actions: [{ type: 'scroll', x: 956, y: 343, deltaX: 60, deltaY: -80 }],
+      },
+    ],
+  };
+  assert.deepEqual(parseNativePointerProgramRequest(wheel), wheel);
+  for (const action of [
+    { type: 'scroll', x: 956, y: 343, deltaX: 0, deltaY: 0 },
+    { type: 'scroll', x: -1, y: 343, deltaX: 60, deltaY: -80 },
+    { type: 'scroll', x: 956, y: 343, deltaX: 2_147_483_648, deltaY: -80 },
+    { type: 'scroll', x: 956, y: 343, deltaX: -2_147_483_648, deltaY: -80 },
+    { type: 'scroll', x: 956, y: 343, deltaX: 0.5, deltaY: -80 },
+    { type: 'scroll', x: 956, y: 343, deltaX: 60, deltaY: -80, ctrlKey: true },
+  ]) {
+    assert.throws(() =>
+      parseNativePointerProgramRequest({
+        ...wheel,
+        ticks: [{ durationMs: 100, actions: [action] }],
+      }),
+    );
   }
 });

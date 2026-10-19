@@ -26,7 +26,7 @@ describe('editor text creation', () => {
       await harness.editor.clickCanvas(click);
 
       await harness.editor.text.waitForActive();
-      await harness.editor.waitForSelectedNames(['Text']);
+      await harness.editor.waitForSelectedNames(['Text 1']);
       await harness.editor.waitForPosition(TEXT_PROBE.click);
       expect(await harness.editor.position()).toEqual(TEXT_PROBE.click);
       expect(
@@ -69,106 +69,109 @@ describe('editor text creation', () => {
   });
 
   it('TXT-DEF-034 — click and drag share typography but retain independent geometry modes', async () => {
-    await runTextCreationCase(async (harness) => {
-      await prepareIndependentTextCase(harness);
+    await runTextCreationCase(
+      async (harness) => {
+        await prepareIndependentTextCase(harness);
 
-      const source = await harness.editor.node(TEXT_FIXTURE.bold30);
-      await source.click();
-      await harness.editor.waitForSelectedNames([TEXT_FIXTURE.bold30]);
+        const source = await harness.editor.node(TEXT_FIXTURE.bold30);
+        await source.click();
+        await harness.editor.waitForSelectedNames([TEXT_FIXTURE.bold30]);
 
-      const click = await canvasScreenPoint(
-        harness,
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryClick,
-      );
-      await harness.editor.selectTool('text');
-      await harness.editor.clickCanvas(click);
-      await harness.editor.text.waitForActive();
-      await harness.editor.waitForPosition(
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryClick,
-      );
-      await expectTextProperties(harness, BOLD_30_TEXT_PROPERTIES);
-      expect(
+        const click = await canvasScreenPoint(
+          harness,
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryClick,
+        );
+        await harness.editor.selectTool('text');
+        await harness.editor.clickCanvas(click);
+        await harness.editor.text.waitForActive();
+        await harness.editor.waitForPosition(
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryClick,
+        );
+        await expectTextProperties(harness, BOLD_30_TEXT_PROPERTIES);
+        expect(
+          await waitForNumericProperty(
+            harness,
+            'Width',
+            (width) => width === 0,
+            'sticky click-created text to start at zero width',
+          ),
+        ).toBe(0);
+        expect(
+          await waitForNumericProperty(
+            harness,
+            'Height',
+            (height) => height === BOLD_30_TEXT_PROPERTIES.lineHeight.value,
+            'sticky click-created text height to use captured line height',
+          ),
+        ).toBe(BOLD_30_TEXT_PROPERTIES.lineHeight.value);
+        await harness.editor.text.type('Click');
         await waitForNumericProperty(
           harness,
           'Width',
-          (width) => width === 0,
-          'sticky click-created text to start at zero width',
-        ),
-      ).toBe(0);
-      expect(
-        await waitForNumericProperty(
-          harness,
-          'Height',
-          (height) => height === BOLD_30_TEXT_PROPERTIES.lineHeight.value,
-          'sticky click-created text height to use captured line height',
-        ),
-      ).toBe(BOLD_30_TEXT_PROPERTIES.lineHeight.value);
-      await harness.editor.text.type('Click');
-      await waitForNumericProperty(
-        harness,
-        'Width',
-        (width) => width > 0,
-        'sticky click-created text width to grow with content',
-      );
+          (width) => width > 0,
+          'sticky click-created text width to grow with content',
+        );
 
-      await harness.app.keyboard.press('Escape');
+        await harness.app.keyboard.press('Escape');
 
-      const dragFrom = await canvasScreenPoint(
-        harness,
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom,
-      );
-      const dragTo = await canvasScreenPoint(
-        harness,
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo,
-      );
-      await harness.editor.selectTool('text');
-      await harness.editor.dragCanvas(dragFrom, dragTo);
-      await harness.editor.text.waitForActive();
-      await harness.editor.waitForPosition(
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom,
-      );
-      await expectTextProperties(harness, BOLD_30_TEXT_PROPERTIES);
+        const dragFrom = await canvasScreenPoint(
+          harness,
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom,
+        );
+        const dragTo = await canvasScreenPoint(
+          harness,
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo,
+        );
+        await harness.editor.selectTool('text');
+        await harness.editor.dragCanvas(dragFrom, dragTo);
+        await harness.editor.text.waitForActive();
+        await harness.editor.waitForPosition(
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom,
+        );
+        await expectTextProperties(harness, BOLD_30_TEXT_PROPERTIES);
 
-      const expectedWidth =
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo.x -
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom.x;
-      const expectedHeight =
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo.y -
-        TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom.y;
-      expect(
-        await waitForNumericProperty(
-          harness,
-          'Width',
-          (width) => width === expectedWidth,
-          'drag-created text to keep the drawn width',
-        ),
-      ).toBe(expectedWidth);
-      expect(
-        await waitForNumericProperty(
-          harness,
-          'Height',
-          (height) => height === expectedHeight,
-          'drag-created text to keep the drawn height',
-        ),
-      ).toBe(expectedHeight);
+        const expectedWidth =
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo.x -
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom.x;
+        const expectedHeight =
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryDragTo.y -
+          TEXT_PROPERTIES_PROBE_SLOTS.geometryDragFrom.y;
+        expect(
+          await waitForNumericProperty(
+            harness,
+            'Width',
+            (width) => width === expectedWidth,
+            'drag-created text to keep the drawn width',
+          ),
+        ).toBe(expectedWidth);
+        expect(
+          await waitForNumericProperty(
+            harness,
+            'Height',
+            (height) => height === expectedHeight,
+            'drag-created text to keep the drawn height',
+          ),
+        ).toBe(expectedHeight);
 
-      await harness.editor.text.type('Fixed');
-      expect(
-        await waitForNumericProperty(
-          harness,
-          'Width',
-          (width) => width === expectedWidth,
-          'fixed drag-created text width to survive typing',
-        ),
-      ).toBe(expectedWidth);
-      expect(
-        await waitForNumericProperty(
-          harness,
-          'Height',
-          (height) => height === expectedHeight,
-          'fixed drag-created text height to survive typing',
-        ),
-      ).toBe(expectedHeight);
-    });
+        await harness.editor.text.type('Fixed');
+        expect(
+          await waitForNumericProperty(
+            harness,
+            'Width',
+            (width) => width === expectedWidth,
+            'fixed drag-created text width to survive typing',
+          ),
+        ).toBe(expectedWidth);
+        expect(
+          await waitForNumericProperty(
+            harness,
+            'Height',
+            (height) => height === expectedHeight,
+            'fixed drag-created text height to survive typing',
+          ),
+        ).toBe(expectedHeight);
+      },
+      { webViewport: { width: 1200, height: 800 } },
+    );
   });
 });

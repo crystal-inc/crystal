@@ -71,6 +71,7 @@ function setup(
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
     }),
+    isEditable: () => true,
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => emptyComponentIndex,

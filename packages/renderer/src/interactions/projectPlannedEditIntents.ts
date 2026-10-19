@@ -36,6 +36,17 @@ export function projectPlannedEditIntents(
       continue;
     }
     const property = plan.property;
+    if (
+      property.kind === 'text-field' &&
+      (property.field === 'color' || property.field === 'colorOpacity')
+    ) {
+      patches.set(plan.write.nodeId, {
+        ...patches.get(plan.write.nodeId),
+        text: plan.effectiveNode.components.text,
+        valueSources: plan.effectiveNode.components.valueSources,
+      });
+      continue;
+    }
     if (property.kind === 'node-field' || property.kind === 'text-field') {
       continue;
     }

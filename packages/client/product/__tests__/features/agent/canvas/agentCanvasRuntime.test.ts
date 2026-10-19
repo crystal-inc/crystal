@@ -30,6 +30,10 @@ function source() {
     },
     getSnapshot: () => snapshot,
     notePending: () => {},
+    observe: () => () => {},
+    reset: () => {},
+    getRevision: () => '',
+    subscribeRevision: () => () => {},
     dispose: () => {},
   };
   const deliver = (event: AgentSessionEvent) => {

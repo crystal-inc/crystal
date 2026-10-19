@@ -54,7 +54,7 @@ fn lock(inner: &Arc<Mutex<Inner>>) -> std::sync::MutexGuard<'_, Inner> {
     inner.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-fn verify_manifest(root: &Path) -> Result<(), String> {
+pub(crate) fn verify_manifest(root: &Path) -> Result<(), String> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(root.join("manifest.json")).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?)
         .map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
     let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
@@ -97,7 +97,7 @@ fn verify_manifest(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn stop_child(mut child: Child) {
+pub(crate) fn stop_child(mut child: Child) {
     let group = -(child.id() as i32);
     unsafe { libc::kill(group, libc::SIGTERM); }
     let deadline = Instant::now() + Duration::from_secs(2);

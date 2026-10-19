@@ -10,6 +10,18 @@ import {
 } from './resolvedInstanceTree';
 import type { SceneGraphLike } from './SceneGraphLike';
 import type { SceneTarget } from './targets';
+import { instanceTextRangeReference } from './instanceOverrideStorage';
+
+/** Stable text-content baseline for range anchors, including instance content overrides. */
+export function textRangeReferenceForTarget(resolved: ResolvedSceneTarget) {
+  return resolved.rootInstance === undefined
+    ? resolved.sourceNode.components.text?.doc
+    : instanceTextRangeReference(
+        resolved.sourceNode,
+        resolved.layerPath,
+        resolved.rootInstance.components.instanceOverrides?.properties ?? [],
+      );
+}
 
 export interface ResolveSceneTargetInput {
   readonly pageId: string;

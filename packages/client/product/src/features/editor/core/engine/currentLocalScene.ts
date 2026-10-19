@@ -1,47 +1,62 @@
 /**
- * Module-level singleton holding the live canvas engine's `LocalScene` — the
- * ephemeral overlay `mergeLocalScene` projects over the committed scene on read.
- *
- * The engine owns exactly one `LocalScene` (on its `SharedEngineContext`); it is the
- * SAME instance the preview consumer writes AI ghosts to and the renderer reads.
- * Non-canvas code that wants to preview onto that overlay — the property panel's
- * `useLiveEditSession` scrub previews — needs a handle to it, but the instance lives
- * inside the `useCanvasEngine` closure. This accessor mirrors `currentDoc.ts`:
- * engine bootstrap (`useCanvasEngine.wireAncillary`) publishes the live scene
- * here and clears it on teardown.
- *
- * `null` before the engine mounts (picker / boot screen) and after it tears
- * down. A `useLiveEditSession` binding reads it at first preview; when null the edit
- * is inert (previews no-op) rather than throwing — the property panel only
- * renders once the engine is live, so this guards the initialization race, not a
- * real runtime path.
+ * View-scoped registry for the canvas engine's LocalScene. Its exact document/view
+ * PresenceProvider owns the entry; property and token previews use the same
+ * overlay that the renderer projects. Engine bootstrap publishes it and clears
+ * it on teardown. An unmounted view returns null, making edits inert during the
+ * initialization window instead of redirecting them to another canvas.
  */
 
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
-import type { LocalScene } from '@repo/engine/scene';
+import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import type { PresenceProvider } from '@repo/renderer';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { getCurrentPresence } from './presenceProvider';
 
-let current: LocalScene | null = null;
-const listeners = new Set<() => void>();
-
-export function getCurrentLocalScene(): LocalScene | null {
-  return current;
+interface ViewScene {
+  current: LocalScene | null;
+  generation: number;
+  readonly listeners: Set<() => void>;
+}
+// Registry is owned by the exact document/view provider and releases with it.
+const views = new WeakMap<PresenceProvider, ViewScene>();
+function viewScene(presence: PresenceProvider): ViewScene {
+  let view = views.get(presence);
+  if (!view) {
+    view = { current: null, generation: 0, listeners: new Set() };
+    views.set(presence, view);
+  }
+  return view;
 }
 
-export function setCurrentLocalScene(localScene: LocalScene | null): void {
-  if (current === localScene) return;
-  current = localScene;
-  for (const listener of listeners) listener();
+export function getCurrentLocalScene(
+  presence: PresenceProvider = getCurrentPresence(),
+): LocalScene | null {
+  return views.get(presence)?.current ?? null;
 }
 
-export function subscribeCurrentLocalScene(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export function setCurrentLocalScene(
+  localScene: LocalScene | null,
+  presence: PresenceProvider = getCurrentPresence(),
+): void {
+  const view = viewScene(presence);
+  view.generation++;
+  if (view.current === localScene) return;
+  view.current = localScene;
+  for (const listener of [...view.listeners]) listener();
+}
+
+export function subscribeCurrentLocalScene(
+  listener: () => void,
+  presence: PresenceProvider = getCurrentPresence(),
+): () => void {
+  const view = viewScene(presence);
+  view.listeners.add(listener);
+  return () => view.listeners.delete(listener);
 }
 
 /** Read a node from the renderer's single effective scene projection. */
 export function getCurrentEffectiveNode(nodeId: NodeId): BaseNode | undefined {
-  return current?.getEffectiveNode(nodeId);
+  return getCurrentLocalScene()?.getEffectiveNode(nodeId);
 }
 
 /**
@@ -49,28 +64,86 @@ export function getCurrentEffectiveNode(nodeId: NodeId): BaseNode | undefined {
  * the canonical invalidation seam for DOM overlays that consume LocalScene;
  * callers do not combine graph and overlay subscriptions independently.
  */
-export function subscribeEffectiveSceneNode(nodeId: NodeId, listener: () => void): () => void {
+export interface EffectiveSceneNodeSource {
+  getLocalScene(): LocalScene | null;
+  getGraph():
+    | (Pick<SceneGraph, 'getNode' | 'subscribeNodes'> & {
+        subscribeAll(
+          listener: (dirtyIds: ReadonlySet<NodeId>) => void,
+        ): () => void;
+      })
+    | null;
+  subscribeLocalScene(listener: () => void): () => void;
+  subscribeGraph(listener: () => void): () => void;
+}
+
+/** Explicit views share the effective projection without publishing over Main. */
+export function getEffectiveSceneNodeFrom(
+  source: EffectiveSceneNodeSource,
+  nodeId: NodeId,
+): BaseNode | undefined {
+  return (
+    source.getLocalScene()?.getEffectiveNode(nodeId) ??
+    source.getGraph()?.getNode(nodeId)
+  );
+}
+
+/** Observe affected IDs, including later additions; null signals a source rebind. */
+export function subscribeEffectiveSceneChangesFrom(
+  source: EffectiveSceneNodeSource,
+  listener: (
+    dirtyIds: Iterable<NodeId> | null,
+    origin: 'canonical' | 'local' | 'rebind',
+  ) => void,
+): () => void {
+  return observeEffectiveSceneFrom(source, null, listener);
+}
+
+/** One invalidation mechanism reconnects both contributing sources on owner rebind. */
+export function subscribeEffectiveSceneNodesFrom(
+  source: EffectiveSceneNodeSource,
+  nodeIds: Iterable<NodeId>,
+  listener: () => void,
+): () => void {
+  const ids = new Set(nodeIds);
+  if (ids.size === 0) return () => {};
+  return observeEffectiveSceneFrom(source, ids, listener);
+}
+
+function observeEffectiveSceneFrom(
+  source: EffectiveSceneNodeSource,
+  ids: ReadonlySet<NodeId> | null,
+  listener: (
+    dirtyIds: Iterable<NodeId> | null,
+    origin: 'canonical' | 'local' | 'rebind',
+  ) => void,
+): () => void {
   let unsubscribeScene: (() => void) | undefined;
   let unsubscribeGraph: (() => void) | undefined;
-  const bindScene = (): void => {
+  const bindScene = () => {
     unsubscribeScene?.();
-    unsubscribeScene = current?.subscribe((change) => {
-      if (change.affectedIds.includes(nodeId)) listener();
+    unsubscribeScene = source.getLocalScene()?.subscribe((change) => {
+      if (ids) {
+        if (change.affectedIds.some((id) => ids.has(id)))
+          listener(ids, 'local');
+      } else if (change.affectedIds.length)
+        listener(change.affectedIds, 'local');
     });
   };
-  const bindGraph = (): void => {
+  const bindGraph = () => {
     unsubscribeGraph?.();
-    unsubscribeGraph = useSceneStore.getState().graph?.subscribeNode(nodeId, listener);
+    const graph = source.getGraph();
+    unsubscribeGraph = ids
+      ? graph?.subscribeNodes(ids, () => listener(ids, 'canonical'))
+      : graph?.subscribeAll((dirtyIds) => listener(dirtyIds, 'canonical'));
   };
-  const unsubscribeCurrent = subscribeCurrentLocalScene(() => {
+  const rebind = () => {
     bindScene();
-    listener();
-  });
-  const unsubscribeGraphStore = useSceneStore.subscribe((state, previous) => {
-    if (state.graph === previous.graph) return;
     bindGraph();
-    listener();
-  });
+    listener(null, 'rebind');
+  };
+  const unsubscribeCurrent = source.subscribeLocalScene(rebind);
+  const unsubscribeGraphStore = source.subscribeGraph(rebind);
   bindScene();
   bindGraph();
   return () => {
@@ -78,5 +151,57 @@ export function subscribeEffectiveSceneNode(nodeId: NodeId, listener: () => void
     unsubscribeGraphStore();
     unsubscribeScene?.();
     unsubscribeGraph?.();
+  };
+}
+
+export function subscribeEffectiveSceneNodeFrom(
+  source: EffectiveSceneNodeSource,
+  nodeId: NodeId,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodesFrom(source, [nodeId], listener);
+}
+
+const mainEffectiveSource: EffectiveSceneNodeSource = {
+  getLocalScene: getCurrentLocalScene,
+  getGraph: () => useSceneStore.getState().graph,
+  subscribeLocalScene: subscribeCurrentLocalScene,
+  subscribeGraph: (changed) =>
+    useSceneStore.subscribe((state, previous) => {
+      if (state.graph !== previous.graph) changed();
+    }),
+};
+
+export function subscribeEffectiveSceneNodes(
+  nodeIds: Iterable<NodeId>,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodesFrom(
+    mainEffectiveSource,
+    nodeIds,
+    listener,
+  );
+}
+
+export function subscribeEffectiveSceneNode(
+  nodeId: NodeId,
+  listener: () => void,
+): () => void {
+  return subscribeEffectiveSceneNodes([nodeId], listener);
+}
+
+/** Same-value republishes still have distinct owners during replacement/StrictMode. */
+export function publishCurrentLocalScene(
+  localScene: LocalScene | null,
+  presence: PresenceProvider = getCurrentPresence(),
+): () => void {
+  const view = viewScene(presence);
+  const generation = view.generation + 1;
+  setCurrentLocalScene(localScene, presence);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (view.generation === generation) setCurrentLocalScene(null, presence);
   };
 }

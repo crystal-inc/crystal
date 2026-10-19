@@ -203,6 +203,7 @@ export class NativeInvokeQueue {
   private closedReason: unknown = undefined;
   private readonly onCoalesced: NativeInvokeCoalescedObserver | undefined;
   private readonly coalesceArgs: NativeInvokeArgCoalescer | undefined;
+  private readonly groupFor: ((key: string) => string | null) | undefined;
 
   declare private readonly diagnostics: NativeInvokeDiagnostics | undefined;
   declare private timingSequence: number;
@@ -213,11 +214,14 @@ export class NativeInvokeQueue {
     onCoalesced?: NativeInvokeCoalescedObserver,
     diagnostics?: NativeInvokeDiagnostics,
     coalesceArgs?: NativeInvokeArgCoalescer,
+    /** Explicitly equivalent total-state keys may compact within one pending segment. */
+    groupFor?: (key: string) => string | null,
   ) {
     this.invokeHost = invokeHost;
     this.keyFor = keyFor;
     this.onCoalesced = onCoalesced;
     this.coalesceArgs = coalesceArgs;
+    this.groupFor = groupFor;
     if (import.meta.env.DEV) {
       this.diagnostics = diagnostics;
       this.timingSequence = 0;
@@ -237,6 +241,7 @@ export class NativeInvokeQueue {
         ? undefined
         : normalizeCausalMetadata(causalMetadata);
     if (key !== null) {
+      const group = this.groupFor?.(key) ?? null;
       for (let index = this.pending.length - 1; index >= 0; index--) {
         const queued = this.pending[index]!;
         if (queued.key === key) {
@@ -263,12 +268,24 @@ export class NativeInvokeQueue {
             }
           }
           queued.args = this.coalesceArgs === undefined ? args : coalescedArgs;
+          // Keep the survivor at its newest chronological position. Replacing
+          // in its old slot could publish a new surface before an older camera.
+          if (group !== null && index !== this.pending.length - 1) {
+            this.pending.splice(index, 1);
+            this.pending.push(queued);
+          }
           return queued.promise;
         }
-        // Every different command/key is an ordering barrier. Replacing an
-        // older state across it would move the newer state before work that
-        // was originally enqueued first (for example, across resize_surface).
-        if (queued.key !== key) break;
+        // Different keys remain barriers unless the caller explicitly groups
+        // equivalent total state. Unknown, content, read and lifecycle work
+        // cannot be crossed by such a group's survivor.
+        if (
+          queued.key !== key &&
+          (group === null ||
+            queued.key === null ||
+            this.groupFor?.(queued.key) !== group)
+        )
+          break;
       }
     }
 

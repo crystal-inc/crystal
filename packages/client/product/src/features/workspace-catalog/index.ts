@@ -10,7 +10,6 @@ export {
 export { WorkspaceCatalogProvider } from './context/WorkspaceCatalogProvider';
 export { WorkspaceVisitRecorder } from './lifecycle/WorkspaceVisitRecorder';
 export { createHostedCatalogTransport } from './hostedCatalogTransport';
-export { workspaceCatalogQueryKeys } from './queries/queryKeys';
 export { useCurrentTeam } from './queries/useCurrentTeam';
 export { useProjects } from './queries/useProjects';
 export { useRecentWorkspaces } from './queries/useRecentWorkspaces';
@@ -33,3 +32,29 @@ export {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
 } from './application/registerImportedWorkspace';
+export {
+  type ResourceOrigin,
+  createResourceLinkContext,
+  createResourceOriginTransport,
+  hostedWorkspaceCacheKey,
+} from './resourceLinkContext';
+export {
+  type HostedCatalogRuntime,
+  createHostedCatalogApi,
+  openHostedWorkspaceCatalog,
+  subscribeHostedCatalogEvents,
+} from './hostedCatalogApi';
+export {
+  type HostedCatalogScope,
+  createHostedCatalogScope,
+} from './hostedCatalogTransport';
+export { CommittedWorkspaceRecovery } from './ui/CommittedWorkspaceRecovery';
+export {
+  type CommittedWorkspace,
+  CommittedWorkspaceError,
+} from './application/registerImportedWorkspace';
+export { useWorkspaceCatalogResourceQuery } from './queries/useWorkspaceCatalogResourceQuery';
+export { useWorkspaceCatalogResourceCache } from './queries/useWorkspaceCatalogResourceCache';
+export { collectResourcePages } from './application/collectResourcePages';
+
+export { useWorkspaceImport } from './mutations/useWorkspaceImport';

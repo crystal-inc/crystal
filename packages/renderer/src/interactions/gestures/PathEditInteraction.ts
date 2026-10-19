@@ -82,6 +82,8 @@ export class PathEditInteraction implements CanvasInteraction {
       state: this.context.state,
       preview: {
         kind: 'local-scene',
+        presence: this.context.presence,
+        publishAuthoredEdit: true,
         scene: this.context.localScene.forOwner(Symbol('path-edit')),
       },
     });

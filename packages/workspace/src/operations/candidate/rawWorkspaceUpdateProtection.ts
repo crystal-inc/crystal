@@ -8,7 +8,6 @@ import {
 } from '../../doc/workspaceRoots';
 
 const MAX_RAW_WORKSPACE_UPDATE_BYTES = 8 * 1024 * 1024;
-const MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS = 250_000;
 
 export type RawWorkspaceUpdateProtectionResultV1 =
   | Readonly<{ ok: true }>
@@ -96,10 +95,16 @@ function itemAtId(
 ): Y.Item | null {
   const decoded = decodedItems.get(id.client);
   if (decoded) {
-    for (const item of decoded) {
-      if (id.clock >= item.id.clock && id.clock < item.id.clock + item.length) {
-        return item;
-      }
+    // Decoded items are sorted but may have gaps occupied by GC structs.
+    // Search intervals instead of rescanning the client's entire update per parent.
+    let low = 0;
+    let high = decoded.length - 1;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      const item = decoded[middle]!;
+      if (id.clock < item.id.clock) high = middle - 1;
+      else if (id.clock >= item.id.clock + item.length) low = middle + 1;
+      else return item;
     }
   }
   const integrated = doc.store.clients.get(id.client);
@@ -146,12 +151,7 @@ function inspectDecodedUpdateRoots(
   const decodedStructs = decodedStructsByClient(decoded.structs);
   const roots = new Set<string>();
   let unresolved = false;
-  let inspections = 0;
   const inspectItem = (item: Y.Item): void => {
-    inspections += 1;
-    if (inspections > MAX_RAW_WORKSPACE_STRUCT_INSPECTIONS) {
-      throw new Error('raw workspace update exceeds inspection bound');
-    }
     const rootName = rootNameOfItem(doc, decodedItems, item);
     if (rootName) roots.add(rootName);
     else unresolved = true;

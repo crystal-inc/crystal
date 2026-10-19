@@ -1,3 +1,4 @@
+import { resolveSelectionEditDecision } from '../selection/projectSceneSelection';
 /**
  * Handles global keyboard shortcuts while the canvas is active.
  *
@@ -17,8 +18,12 @@ export class KeyboardHandler extends BaseInputHandler {
 
   private unsubscribe?: () => void;
 
-  isActiveInMode(_mode: InteractionMode): boolean { return true; }
-  canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean { return false; }
+  isActiveInMode(_mode: InteractionMode): boolean {
+    return true;
+  }
+  canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
+    return false;
+  }
   onPointerDown(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
   onPointerMove(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
@@ -39,28 +44,55 @@ export class KeyboardHandler extends BaseInputHandler {
       if (isTextEditingActive(nodeId, context.state.getGraph())) return;
 
       for (const shortcut of KEYBOARD_SHORTCUTS) {
-        const keys = Array.isArray(shortcut.key) ? shortcut.key : [shortcut.key];
+        const keys = Array.isArray(shortcut.key)
+          ? shortcut.key
+          : [shortcut.key];
         const matchedKey = matchShortcutKey(e, keys);
         if (matchedKey !== null && matchesModifiers(e, shortcut.modifiers)) {
+          if (shortcut.yieldsToFocusedControl && yieldsToFocusedControl(e)) {
+            return;
+          }
           if (shortcut.preventDefault !== false) {
             e.preventDefault();
           }
+          const state = context.state.captureOperationState
+            ? context.state.captureOperationState()
+            : context.state;
+          if (!state) return;
+          const actionContext = { ...context, state };
+          const run = () => {
+            if (
+              !resolveSelectionEditDecision(
+                state.getSelection(),
+                {
+                  pageId: state.getActivePageId(),
+                  graph: state.getGraph(),
+                  components: state.getComponentIndex(),
+                },
+                !state.isEditable(),
+              ).enabled
+            )
+              return;
+            return shortcut.action(actionContext, matchedKey);
+          };
           // A release can still be committing its history item when this key
           // arrives. Capture the current tasks before tracking this shortcut,
           // so the shortcut never waits on itself.
           const result = shortcut.immediate
-            ? shortcut.action(context, matchedKey)
+            ? run()
             : (() => {
                 const generation = context.interactionTasks.capture();
                 return context.interactionTasks.awaitCurrentTasks().then(() => {
                   if (!context.interactionTasks.isCurrent(generation)) return;
-                  return shortcut.action(context, matchedKey);
+                  return run();
                 });
               })();
           if (result) {
-            void context.interactionTasks.track(result).catch((error: unknown) => {
-              console.error('[renderer] shortcut action failed', error);
-            });
+            void context.interactionTasks
+              .track(result)
+              .catch((error: unknown) => {
+                console.error('[renderer] shortcut action failed', error);
+              });
           }
           return;
         }
@@ -71,4 +103,10 @@ export class KeyboardHandler extends BaseInputHandler {
   destroy(): void {
     this.unsubscribe?.();
   }
+}
+
+function yieldsToFocusedControl(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented) return true;
+  const target = e.target as HTMLElement | null;
+  return target?.isContentEditable === true;
 }

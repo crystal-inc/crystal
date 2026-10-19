@@ -364,6 +364,7 @@ pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span],
         }],
         ..Default::default()
@@ -440,6 +441,7 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans,
         }],
         ..Default::default()
@@ -497,6 +499,7 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         paragraph_spacing: 0.0,
         paragraph_indent: 0.0,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans: vec![span],
     };
 
@@ -603,6 +606,7 @@ pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         paragraph_spacing: 0.0,
         paragraph_indent: 0.0,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans: vec![span],
     };
 
@@ -687,6 +691,7 @@ pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         paragraph_spacing: 0.0,
         paragraph_indent: 0.0,
         list_level: 0,
+        wrap_strategy: Default::default(),
         spans: vec![span],
     };
 
@@ -770,6 +775,7 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         paragraph_spacing,
         paragraph_indent,
         list_level,
+        wrap_strategy: Default::default(),
         spans: vec![span(text)],
     };
 
@@ -850,6 +856,7 @@ pub fn draw_text_valign(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span.clone()],
         }],
         ..Default::default()
@@ -949,6 +956,7 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span.clone()],
         }],
         ..Default::default()
@@ -1027,6 +1035,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span],
         }],
         ..Default::default()
@@ -1108,6 +1117,7 @@ pub fn draw_text_stroke_positions(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
                 paragraph_spacing: 0.0,
                 paragraph_indent: 0.0,
                 list_level: 0,
+                wrap_strategy: Default::default(),
                 spans: vec![span],
             }],
             ..Default::default()
@@ -1211,6 +1221,7 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             paragraph_spacing: 0.0,
             paragraph_indent: 0.0,
             list_level: 0,
+            wrap_strategy: Default::default(),
             spans: vec![span],
         }],
         ..Default::default()
@@ -1335,6 +1346,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         snap_lines: vec![SnapLine { axis: 0, value: 30.0, from: 0.0, to: 1000.0, contacts: vec![] }],
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
+        scene_reveals: vec![],
         // A marquee in the lower-right quadrant.
         marquee: Some(ChromeBox {
             x: 70.0,
@@ -1417,6 +1429,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         pen_guides: vec![],
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
+        scene_reveals: vec![],
         layout_grids: vec![],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -1518,6 +1531,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         ],
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
+        scene_reveals: vec![],
         snap_lines: vec![],
         marquee: None,
         hover: vec![],
@@ -1592,6 +1606,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         layout_grids: vec![],
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
+        scene_reveals: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         component_selection_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1614,6 +1629,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         layout_grids: vec![],
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
+        scene_reveals: vec![],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
         theme: 1,

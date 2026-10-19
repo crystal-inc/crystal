@@ -319,6 +319,11 @@ export async function runNativeLifecycle(
   const prepareLocalAi = async (): Promise<void> => {
     await deps.run({
       command: 'pnpm',
+      args: ['--filter', '@crystal/mcp', 'build'],
+      cwd: repoRoot,
+    });
+    await deps.run({
+      command: 'pnpm',
       args: [
         '--dir',
         join(repoRoot, '.private', 'crystal-server', 'apps', 'server'),
@@ -358,7 +363,13 @@ export async function runNativeLifecycle(
       args: ['build:frontend'],
       cwd: nativeRoot,
       ...(env.VITE_API_URL === undefined
-        ? { env: { VITE_API_URL: currentDevStack(env).apiOrigin } }
+        ? {
+            env: {
+              VITE_API_URL: currentDevStack(env).apiOrigin,
+              VITE_PUBLIC_APP_URL:
+                env.VITE_PUBLIC_APP_URL ?? currentDevStack(env).webOrigin,
+            },
+          }
         : {}),
     });
     remove(releaseBundlePath);

@@ -101,11 +101,14 @@ describe('textSchema marks', () => {
     ['textDecorationColor', null],
     ['textDecorationSkipInk', null],
     ['hyperlink', null],
-  ])('mark %s has default value %j and tokenRef default null', (name, defaultValue) => {
-    const mark = textSchema.marks[name]!.create();
-    expect(mark.attrs.value).toEqual(defaultValue);
-    expect(mark.attrs.tokenRef).toBeNull();
-  });
+  ])(
+    'mark %s has default value %j and tokenRef default null',
+    (name, defaultValue) => {
+      const mark = textSchema.marks[name]!.create();
+      expect(mark.attrs.value).toEqual(defaultValue);
+      expect(mark.attrs.tokenRef).toBeNull();
+    },
+  );
 
   it('lineHeight defaults to { unit: "auto" } and accepts px / percent variants', () => {
     const autoMark = textSchema.marks.lineHeight.create();
@@ -147,11 +150,17 @@ describe('textSchema marks', () => {
       value: { type: 'url', value: 'https://example.com' },
       tokenRef: null,
     });
-    expect(m.attrs.value).toEqual({ type: 'url', value: 'https://example.com' });
+    expect(m.attrs.value).toEqual({
+      type: 'url',
+      value: 'https://example.com',
+    });
   });
 
   it('marks can carry tokenRef', () => {
-    const m = textSchema.marks.fontSize.create({ value: 24, tokenRef: 'var.headline.size' });
+    const m = textSchema.marks.fontSize.create({
+      value: 24,
+      tokenRef: 'var.headline.size',
+    });
     expect(m.attrs.value).toBe(24);
     expect(m.attrs.tokenRef).toBe('var.headline.size');
   });
@@ -178,15 +187,21 @@ describe('textSchema marks', () => {
 
     it('fontFamily simple identifier → unquoted', () => {
       expect(buildMarkStyle('fontFamily', 'Inter')).toBe('font-family:Inter');
-      expect(buildMarkStyle('fontFamily', 'sans-serif')).toBe('font-family:sans-serif');
+      expect(buildMarkStyle('fontFamily', 'sans-serif')).toBe(
+        'font-family:sans-serif',
+      );
     });
 
     it('fontFamily with spaces → quoted', () => {
-      expect(buildMarkStyle('fontFamily', 'Roboto Mono')).toBe("font-family:'Roboto Mono'");
+      expect(buildMarkStyle('fontFamily', 'Roboto Mono')).toBe(
+        "font-family:'Roboto Mono'",
+      );
     });
 
     it('fontFamily with quote → escaped + quoted', () => {
-      expect(buildMarkStyle('fontFamily', "O'Brien")).toBe("font-family:'O\\'Brien'");
+      expect(buildMarkStyle('fontFamily', "O'Brien")).toBe(
+        "font-family:'O\\'Brien'",
+      );
     });
 
     it('fontFamily empty → null', () => {
@@ -204,20 +219,28 @@ describe('textSchema marks', () => {
     });
 
     it('letterSpacing px → letter-spacing:Npx', () => {
-      expect(buildMarkStyle('letterSpacing', { unit: 'px', value: 2 })).toBe('letter-spacing:2px');
-      expect(buildMarkStyle('letterSpacing', { unit: 'px', value: -1 })).toBe('letter-spacing:-1px');
+      expect(buildMarkStyle('letterSpacing', { unit: 'px', value: 2 })).toBe(
+        'letter-spacing:2px',
+      );
+      expect(buildMarkStyle('letterSpacing', { unit: 'px', value: -1 })).toBe(
+        'letter-spacing:-1px',
+      );
     });
 
     it('letterSpacing px=0 → null (default, no override)', () => {
       // Default letter-spacing is 0px on the editable root; emitting
       // `letter-spacing:0px` on every mark span just pollutes the DOM.
-      expect(buildMarkStyle('letterSpacing', { unit: 'px', value: 0 })).toBeNull();
+      expect(
+        buildMarkStyle('letterSpacing', { unit: 'px', value: 0 }),
+      ).toBeNull();
     });
 
     it('letterSpacing percent → em so it tracks the resolved fontSize via CSS', () => {
       // 5% of fontSize = 0.05em — CSS does the multiplication so we don't
       // need to know the run's fontSize here.
-      expect(buildMarkStyle('letterSpacing', { unit: 'percent', value: 5 })).toBe('letter-spacing:0.05em');
+      expect(
+        buildMarkStyle('letterSpacing', { unit: 'percent', value: 5 }),
+      ).toBe('letter-spacing:0.05em');
     });
 
     it("lineHeight auto → 1.2 unitless — the DOM shim's approximation, not the document's line height", () => {
@@ -225,23 +248,35 @@ describe('textSchema marks', () => {
       // canonical layout (Skia measures Inter at 100px as 121, not 120). This
       // is only what the invisible editable uses so the IME and native
       // selection land near the painted glyphs.
-      expect(buildMarkStyle('lineHeight', { unit: 'auto' })).toBe('line-height:1.2');
+      expect(buildMarkStyle('lineHeight', { unit: 'auto' })).toBe(
+        'line-height:1.2',
+      );
     });
 
     it('lineHeight px → line-height:Npx', () => {
-      expect(buildMarkStyle('lineHeight', { unit: 'px', value: 24 })).toBe('line-height:24px');
+      expect(buildMarkStyle('lineHeight', { unit: 'px', value: 24 })).toBe(
+        'line-height:24px',
+      );
     });
 
     it('lineHeight percent → unitless multiplier (CSS <number>)', () => {
       // CSS treats `line-height: <number>` as a multiplier of the element's
       // fontSize — exactly what the engine does in `resolveLineHeight`.
-      expect(buildMarkStyle('lineHeight', { unit: 'percent', value: 150 })).toBe('line-height:1.5');
+      expect(
+        buildMarkStyle('lineHeight', { unit: 'percent', value: 150 }),
+      ).toBe('line-height:1.5');
     });
 
     it('textCase upper/lower/title → text-transform CSS', () => {
-      expect(buildMarkStyle('textCase', 'upper')).toBe('text-transform:uppercase');
-      expect(buildMarkStyle('textCase', 'lower')).toBe('text-transform:lowercase');
-      expect(buildMarkStyle('textCase', 'title')).toBe('text-transform:capitalize');
+      expect(buildMarkStyle('textCase', 'upper')).toBe(
+        'text-transform:uppercase',
+      );
+      expect(buildMarkStyle('textCase', 'lower')).toBe(
+        'text-transform:lowercase',
+      );
+      expect(buildMarkStyle('textCase', 'title')).toBe(
+        'text-transform:capitalize',
+      );
     });
 
     it('textCase none / small-caps → null (no metric-faithful CSS for small-caps)', () => {
@@ -257,7 +292,12 @@ describe('textSchema marks', () => {
       // (color) or add no metric (decoration) — kept out of the CSS path.
       expect(buildMarkStyle('color', '#ff0000')).toBeNull();
       expect(buildMarkStyle('textDecoration', 'underline')).toBeNull();
-      expect(buildMarkStyle('hyperlink', { type: 'url', value: 'https://example.com' })).toBeNull();
+      expect(
+        buildMarkStyle('hyperlink', {
+          type: 'url',
+          value: 'https://example.com',
+        }),
+      ).toBeNull();
     });
 
     it('unknown mark name → null (forward-compat for marks added later)', () => {
@@ -273,17 +313,24 @@ describe('textSchema marks', () => {
   // -------------------------------------------------------------------------
 
   describe('mark toDOM emits inline CSS for metric-affecting marks', () => {
-    function callToDOM(markName: string, value: unknown): { tag: string; attrs?: Record<string, string> } {
+    function callToDOM(
+      markName: string,
+      value: unknown,
+    ): { tag: string; attrs?: Record<string, string> } {
       const spec = textSchema.marks[markName];
       const mark = spec!.create({ value, tokenRef: null });
-      const toDOM = spec!.spec.toDOM as (m: typeof mark, inline: boolean) => unknown;
+      const toDOM = spec!.spec.toDOM as (
+        m: typeof mark,
+        inline: boolean,
+      ) => unknown;
       const out = toDOM(mark, true) as readonly unknown[];
       const tag = out[0] as string;
       const second = out[1];
       // Either ['span', { style: ... }, 0] or ['span', 0]
-      const attrs = typeof second === 'object' && second !== null && !Array.isArray(second)
-        ? (second as Record<string, string>)
-        : undefined;
+      const attrs =
+        typeof second === 'object' && second !== null && !Array.isArray(second)
+          ? (second as Record<string, string>)
+          : undefined;
       return { tag, attrs };
     }
 
@@ -328,7 +375,7 @@ describe('textSchema marks', () => {
       expect(out.attrs?.style).toBe('text-transform:uppercase');
     });
 
-    it('color mark stays bare so editable color: transparent isn\'t overridden', () => {
+    it("color mark stays bare so editable color: transparent isn't overridden", () => {
       const out = callToDOM('color', '#ff0000');
       expect(out.attrs).toBeUndefined();
     });
@@ -344,53 +391,84 @@ describe('textSchema marks', () => {
   // -------------------------------------------------------------------------
 
   describe('paragraph toDOM emits inline CSS for block-level attrs', () => {
-    function call(attrs: Record<string, unknown>): { tag: string; style?: string } {
+    function call(attrs: Record<string, unknown>): {
+      tag: string;
+      style?: string;
+    } {
       const p = textSchema.nodes.paragraph!.create(attrs);
-      const toDOM = textSchema.nodes.paragraph!.spec.toDOM as (n: typeof p) => unknown;
+      const toDOM = textSchema.nodes.paragraph!.spec.toDOM as (
+        n: typeof p,
+      ) => unknown;
       const out = toDOM(p) as readonly unknown[];
       const tag = out[0] as string;
       const second = out[1];
-      const attrsOut = typeof second === 'object' && second !== null && !Array.isArray(second)
-        ? (second as Record<string, string>)
-        : undefined;
+      const attrsOut =
+        typeof second === 'object' && second !== null && !Array.isArray(second)
+          ? (second as Record<string, string>)
+          : undefined;
       return { tag, style: attrsOut?.style };
     }
 
-    it('default paragraph (left, no spacing/indent) → margin:0 only', () => {
+    it('default paragraph retains the CSS layout quantum without moving its left edge', () => {
       // Override browser default p margins so the only block gap comes from
       // paragraphSpacing.
       const out = call({});
       expect(out.tag).toBe('p');
-      expect(out.style).toBe('margin:0');
+      expect(out.style).toBe(
+        'margin:0;width:calc(100% + 0.015625px);margin-left:0px',
+      );
     });
 
-    it('textAlign center → margin:0; text-align:center', () => {
+    it('centered paragraph preserves its authored center with the CSS layout quantum', () => {
       const out = call({ textAlign: 'center' });
-      expect(out.style).toBe('margin:0;text-align:center');
+      expect(out.style).toBe(
+        'margin:0;text-align:center;width:calc(100% + 0.015625px);margin-left:-0.0078125px',
+      );
     });
 
     it('paragraphIndent 24 → margin:0; text-indent:24px', () => {
       const out = call({ paragraphIndent: 24 });
-      expect(out.style).toBe('margin:0;text-indent:24px');
+      expect(out.style).toBe(
+        'margin:0;text-indent:24px;width:calc(100% + 0.015625px);margin-left:0px',
+      );
     });
 
     it('paragraphSpacing 16 → margin:0; margin-bottom:16px', () => {
       const out = call({ paragraphSpacing: 16 });
-      expect(out.style).toBe('margin:0;margin-bottom:16px');
+      expect(out.style).toBe(
+        'margin:0;margin-bottom:16px;width:calc(100% + 0.015625px);margin-left:0px',
+      );
     });
 
     it('combined: justify + 12 indent + 8 spacing', () => {
-      const out = call({ textAlign: 'justify', paragraphIndent: 12, paragraphSpacing: 8 });
-      expect(out.style).toBe('margin:0;text-align:justify;text-indent:12px;margin-bottom:8px');
+      const out = call({
+        textAlign: 'justify',
+        paragraphIndent: 12,
+        paragraphSpacing: 8,
+      });
+      expect(out.style).toBe(
+        'margin:0;text-align:justify;text-indent:12px;margin-bottom:8px',
+      );
     });
   });
 
   it('every mark has toDOM so PM can render marked runs without throwing', () => {
     const markNames = [
-      'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'color',
-      'lineHeight', 'letterSpacing', 'textDecoration', 'textCase',
-      'textDecorationStyle', 'textDecorationOffset', 'textDecorationThickness',
-      'textDecorationColor', 'textDecorationSkipInk', 'hyperlink',
+      'fontSize',
+      'fontFamily',
+      'fontWeight',
+      'fontStyle',
+      'color',
+      'lineHeight',
+      'letterSpacing',
+      'textDecoration',
+      'textCase',
+      'textDecorationStyle',
+      'textDecorationOffset',
+      'textDecorationThickness',
+      'textDecorationColor',
+      'textDecorationSkipInk',
+      'hyperlink',
     ] as const;
     for (const name of markNames) {
       const spec = textSchema.marks[name];
@@ -398,7 +476,10 @@ describe('textSchema marks', () => {
       expect(spec!.spec.toDOM, `${name}.spec.toDOM`).toBeTypeOf('function');
       // Sanity-call: must produce a valid DOMOutputSpec without throwing
       const mark = spec!.create();
-      const toDOM = spec!.spec.toDOM as (m: typeof mark, inline: boolean) => unknown;
+      const toDOM = spec!.spec.toDOM as (
+        m: typeof mark,
+        inline: boolean,
+      ) => unknown;
       const result = toDOM(mark, true);
       expect(result, `${name} toDOM result`).toBeDefined();
       // The result should be the ['span', 0] tuple

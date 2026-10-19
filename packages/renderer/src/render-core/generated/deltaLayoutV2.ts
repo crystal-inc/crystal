@@ -3,12 +3,20 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 11;
+export const DELTA_V2_VERSION = 12;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
 export const UPSERT_CORE_SIZE = 68;
 export const REMOVE_SIZE = 4;
+
+// Absolute x/y patch for an existing node in an incremental buffer.
+export const POSITION_RECORD_SIZE = 12;
+export const POSITION_OFFSETS = {
+  id: 0,
+  x: 4,
+  y: 8,
+} as const;
 
 // Fixed RADIAL section record — polygon/star parametric shape data.
 export const RADIAL_RECORD_SIZE = 8;
@@ -65,6 +73,7 @@ export const OPS = {
   UPSERT: 1,
   REMOVE: 2,
   REORDER: 3,
+  POSITION: 4,
 } as const;
 
 export const KINDS_V2 = {
@@ -265,7 +274,7 @@ export const TEXT_PARAGRAPH_OFFSETS = {
   paragraphSpacing: 4,
   paragraphIndent: 8,
   listLevel: 12,
-  _pad: 14,
+  flags: 14,
 } as const;
 
 export const TEXT_SPAN_OFFSETS = {
@@ -329,6 +338,12 @@ export const CHROME_AUTO_LAYOUT_MARK_STATES = {
   quiet: 0,
   emphasized: 1,
 } as const;
+export const CHROME_SCENE_REVEAL_RECORD_SIZE = 12;
+export const CHROME_SCENE_REVEAL_OFFSETS = {
+  id: 0,
+  clip: 4,
+  opacity: 8,
+} as const;
 export const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = 40;
 export const CHROME_AUTO_LAYOUT_MARK_OFFSETS = {
   x1: 0,
@@ -379,7 +394,7 @@ export const CHROME_HEADER_OFFSETS = {
   componentSetOutlineCount: 32,
   hoverVertexCount: 34,
   autoLayoutMarkCount: 36,
-  _pad2: 38,
+  sceneRevealCount: 38,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {

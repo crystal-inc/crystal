@@ -35,6 +35,7 @@ path = "src/main.rs"
 [features]
 default = []
 e2e-runtime = [
+    "dep:objc2-screen-capture-kit",
     "dep:tauri-plugin-wdio",
     "dep:tauri-plugin-wdio-webdriver",
     "dep:tauri-plugin-crystal-e2e-runtime",
@@ -76,14 +77,20 @@ render-core = { path = "../../../packages/render-core", features = ["metal"] }
 
 objc2 = { version = "0.6.3", default-features = false }
 objc2-core-foundation = { version = "0.3.2", default-features = false }
-objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["objc2", "CGPath"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSProcessInfo", "NSURL", "NSString", "NSError", "NSValue"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["objc2", "CGPath", "CGImage"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSDictionary", "NSData", "NSProcessInfo", "NSURL", "NSString", "NSError", "NSValue", "NSUUID", "NSURLRequest", "NSKeyValueObserving", "NSNotification", "NSArray", "NSHTTPCookie", "NSDate", "NSNull"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tempfile = "3"
+base64 = "0.22"
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
 libc = "0.2"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSApplication", "NSColor", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "WKNavigationResponse", "WKNavigation", "WKUIDelegate", "WKFrameInfo", "WKSecurityOrigin", "WKOpenPanelParameters", "WKWindowFeatures", "WKDownload", "WKUserScript", "WKUserContentController", "WKContentWorld", "WKScriptMessage", "WKScriptMessageHandlerWithReply", "WKSnapshotConfiguration", "WKHTTPCookieStore"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "objc2-core-foundation", "objc2-quartz-core", "NSBitmapImageRep", "NSImageRep", "NSApplication", "NSColor", "NSColorSampler", "NSColorSpace", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow", "NSEvent", "NSMenu", "NSGraphicsContext", "NSPasteboard"] }
+objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "SCShareableContent", "SCScreenshotManager", "SCStream", "objc2-core-foundation", "objc2-core-graphics"] }
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
 # and the plugin network broker (`native-host`). The app consumes the reusable host
 # runtime; it is NOT re-implemented here.
@@ -94,7 +101,7 @@ tar = "0.4"
 plist = "1.10"
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["rt", "time", "sync"] }
 eventsource-stream = "0.2"
 futures-util = "0.3"
 semver = { version = "1", features = ["serde"] }

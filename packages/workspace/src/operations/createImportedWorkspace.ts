@@ -45,13 +45,19 @@ const HANDOFF_SAFETY_NET_MS = 60_000;
  * its own ref. No-op when there's no pending import for this id (the common
  * case — a normal, non-imported open).
  */
-export function claimImportHandoff(workspaceId: string): void {
-  importHandoffs.get(workspaceId)?.();
+export function claimImportHandoff(
+  workspaceId: string,
+  cacheKey?: string,
+): void {
+  importHandoffs.get(workspaceDbName(workspaceId, cacheKey))?.();
 }
 
 export interface CreateImportedWorkspaceOptions {
   /** Canonical product WorkspaceId; this low-level helper never generates one. */
   workspaceId: string;
+  /** Optional host-owned storage identity and temporary population guard. */
+  cacheKey?: string;
+  prepare?: (doc: WorkspaceDoc) => Promise<() => void>;
   /** Display name for the new workspace (e.g. the URL host or `.fig` filename). */
   workspaceName: string;
   /** Register metadata after, and only after, successful document population. */
@@ -74,18 +80,22 @@ export async function createImportedWorkspace(
   populate: (doc: WorkspaceDoc) => Promise<void>,
 ): Promise<CreateImportedWorkspaceResult> {
   const { workspaceId } = opts;
-  const dbName = workspaceDbName(workspaceId);
+  const dbName = workspaceDbName(workspaceId, opts.cacheKey);
   await reserveNewWorkspaceDatabase(dbName);
   let doc: WorkspaceDoc | undefined;
+  let retire: (() => void) | undefined;
 
   try {
     doc = await WorkspaceDoc.open({
       workspaceId,
       workspaceName: opts.workspaceName,
+      cacheKey: opts.cacheKey,
     });
+    retire = await opts.prepare?.(doc);
     await populate(doc);
     await opts.register();
   } catch (err) {
+    retire?.();
     await cleanFailedImport(doc, dbName, err);
     throw err;
   }
@@ -95,11 +105,12 @@ export async function createImportedWorkspace(
   const release = () => {
     if (released) return;
     released = true;
-    importHandoffs.delete(workspaceId);
+    if (importHandoffs.get(dbName) === release) importHandoffs.delete(dbName);
+    retire?.();
     clearTimeout(safetyNet);
     void doc.destroy();
   };
-  importHandoffs.set(workspaceId, release);
+  importHandoffs.set(dbName, release);
   const safetyNet = setTimeout(release, HANDOFF_SAFETY_NET_MS);
   // In Node (tests, SSR) don't let the safety-net timer keep the process alive;
   // no-op in the browser where setTimeout returns a number.

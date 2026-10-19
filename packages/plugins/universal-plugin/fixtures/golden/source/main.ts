@@ -8,12 +8,13 @@ export async function run(universal: Universal): Promise<void> {
       height: 180,
       cornerRadius: [16, 16, 16, 16],
     });
-    tx.createText({
+    const title = tx.createText({
       name: 'Golden title',
       characters: 'Universal plugin',
       x: 24,
       y: 24,
-    }).place(frame.ref);
+    });
+    frame.appendChild(title);
     const variables = tx.createVariableSet('Golden variables');
     tx.createVariable(variables, 'spacing/base', { type: 'number', value: 8 });
     return frame.ref;

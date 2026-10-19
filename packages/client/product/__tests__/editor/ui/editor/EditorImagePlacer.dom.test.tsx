@@ -106,7 +106,6 @@ function attachEscapeCoordinator(): InteractionLayer {
       setEditingPathId: () => {},
       getSelection: () => ({
         targets: useSelectionStore.getState().selection.targets,
-        primaryKey: useSelectionStore.getState().selection.primaryKey,
         hoveredTarget: null,
         dropTargetFrameId: null,
       }),
@@ -121,6 +120,7 @@ function attachEscapeCoordinator(): InteractionLayer {
     },
     interactionTasks: {
       canStart: () => true,
+      cancelPresentation: () => false,
       track: <T,>(task: Promise<T>) => task,
     },
   } as never);

@@ -1,3 +1,4 @@
+import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAvailabilityDiagnostic,
@@ -237,6 +238,8 @@ export function agentFailureMessage(
   error: unknown,
   fallback: string = GENERIC_TURN_FAILURE,
 ): string {
+  if (error instanceof WorkspaceEditDeniedError)
+    return 'You need edit access to ask the agent to work on this workspace.';
   const code = orpcErrorCode(error);
   if (code !== undefined) {
     const known = messageForCode(TRANSPORT_MESSAGES, code, undefined);

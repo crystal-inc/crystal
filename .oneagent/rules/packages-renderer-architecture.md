@@ -141,9 +141,17 @@ The angle is quantised to 5° and the 36 resulting strings are cached. That buys
 
 ## Live edits and presence
 
-Gestures write preview state to presence and `LocalScene`; committed graph writes happen through explicit interaction commit paths. `PresenceModifierBridge` converts collaborative overrides, ghosts, hides, reparents, and reorders into render-core modifier data. `mergeLocalScene` exposes the same effective scene to the delta serializer.
+Gestures publish ephemeral previews; graph mutations belong to explicit commit paths. `PresenceProvider` accepts optional typed collaborator, local view, authored gesture/scene preview, and text selection capabilities so existing local-only providers remain compatible. Remote collaborators are scoped to the active Page and identified by connection/view. Generic keyed records, AI/plugin-local owners, and per-user canvas preferences are never automatically broadcast.
 
-This separation lets the renderer update previews without mutating the collaborative document on every pointer move.
+`createAuthoredLocalScenePublisher` wraps explicitly opted-in authored owners and exports their overrides, ghosts, hides, reparents, and reorders. Node, scene, layout, duplicate, and staged path sessions publish complete preview frames; the optional `beginAuthoredCommit` scope identifies the actual terminal document action. Remote previews project into the shared `LocalScene` without changing the canonical graph. Body serialization, chrome, geometry, and pointing read its effective transforms and hierarchy; pointing excludes decorative ghost identities, local edits take precedence, and ordered collaborator snapshots resolve competing remote edits.
+
+`createAuthoredDocumentPublisher` exposes complete page-addressed scene frames
+for explicitly authored document operations. `subscribeLocalEditInvalidation`
+lets their owning domain session release drafts when its view ends or loses edit
+capability. Transport, token evaluation, page selection and receipt retirement
+remain in the product; the renderer receives only its effective page scene.
+
+`ChromeProducer` interpolates remote cursors and emits colored selection outlines, including affine edges for shear. Remote text carets and ranges use canonical render-core text-layout readbacks and the complete world affine. Unavailable or stale layout defers the overlay; snapshot availability wakes it once. Interpolation keeps the scheduler awake only until the cursors settle, and all subscriptions are released at renderer teardown.
 
 ## Text and fonts
 
@@ -152,6 +160,59 @@ This separation lets the renderer update previews without mutating the collabora
 Font bytes travel through `fontPushChannel`; render-core performs canonical layout, glyph rasterization, and painting. Two seams expose different views of that one authority. The SIZING seam is a `TextLayoutMetricsProvider`, installed through `installTextLayoutMetricsProvider`, that synchronously measures the current encoded text payload for intrinsic boxes and first-line baselines. The POSITIONS seam is installed through `installTextLayoutSource` and reads the render-core layout snapshot for caret, selection, hit-testing, and export placement. The seams remain separate because they are queried at different times, but the graph binding pins both to the same `RenderCoreHost` and `DeltaSerializerV2` font/id namespace.
 
 Synchronous sizing is admitted under `MAX_SYNC_TEXT_MEASUREMENT_BYTES = 4096`. `TextLayoutMetricsChannel` rejects an oversized individual request with the typed `TextLayoutMetricsError` kind `measurement-limit-exceeded`; Scene Geometry uses the same ceiling as an aggregate byte ledger spanning every fixpoint pass of one projection, and publishes a `text-measurement-limit` diagnostic identifying the admitted bytes, the first rejected node, and the `deferredIds` — text that fit the per-request limit but not what was left of the budget. Re-reading a node's unchanged `text` value is answered from the measurement cache without flattening and is not charged, and a document already refused as oversized is reported again without re-flattening or exhausting the ledger. Interactive geometry commits the deterministic admitted prefix; `SceneGeometrySystem` then carries the deferred tail to the next frame, marks one of its nodes dirty so the loop stays awake, and re-projects exactly that tail, so a large update (an agent writing hundreds of text nodes at once) settles over successive frames with at most one budget of new text measured per frame. A tail-only frame that makes no progress drops the tail rather than spinning. Text too large for any single request keeps its existing box.
+
+`SceneGeometrySystem` settles received, unknown, initial and resource-only
+geometry in a private derived-background owner. Canonical publication admits
+only changed fields whose exact contributors hold revocable owned-source
+permits. Stage quantity scopes track text, allocation, placement and final
+outputs, including wrap and affine cross-axis dependencies; node reachability
+never grants whole-page authority. Completion consumes each input revision for
+its output quantity, preserves deferred branches, and treats new resource
+identity as unowned. Contributor sets are bounded to 256, completion sets to 16,
+and partial permit references remain bounded; overflow or ambiguous contributors
+fail closed while effective geometry still renders.
+
+Text input normalization follows the measured `textCase` mark and numeric
+`paragraphIndent` attribute, plus the consumed `listStyle`/`bulletStyle` list
+attributes; unused `listSpacing` does not confer authority. Surviving containers
+retain membership revisions
+when children hide, become absolute, disappear or move to another parent;
+Flex and AutoFit consume these revisions after private settlement. Current
+parent and layout-stroke snapshots are bounded to live nodes, updated only for
+changed nodes, and cleared on binding changes/disposal. Stroke collection
+presence, sequence and item writes contribute only when the actual layout
+insets change; Flex consumes those container reservation quantities.
+
+Resolved instance-root inputs carry explicit unproved-provenance metadata.
+Outer layout still uses their effective boxes, but canonical repairs that
+consume them remain private, including source, variant and cross-page changes.
+No exact cross-page author proof is inferred from node kind or equal boxes.
+Fixed-text baseline measurement returns availability and resource identity;
+unavailable answers can render a private fallback while retaining pending
+owned work. A later resource-only baseline change cannot borrow a sibling's
+owned layout input. Baseline and intrinsic measurements share one admission
+budget; no counterfactual projection is added.
+
+Background patches use sparse exact diffs and equality-aware replacement, retire
+matching canonical fields, and settle without repeated idle writes. Direct
+canonical transform replacements retire only their corresponding private fields
+regardless of origin, without granting publication. Actual Hug/Fill-to-Fixed
+transitions also retire same-number stale dimensions; four finite sizing flags
+per private node follow the owned cache scope and prune/reset on rebind and
+destroy. Runtime Fixed normalization of persisted Hug follows evaluated
+zero-diff retirement. Constraints solve from canonical input history; coherent
+complete catch-up can acknowledge a solved axis, while ambiguous partial
+received fields preserve canonical authority and refuse historical replay.
+The wire cannot universally distinguish repair from authored geometry.
+
+`TransformInteraction` uses effective geometry for physical handles, pointerdown
+snapshots, move/reflow and release sizing classification. Its own preview stays
+in presence outside LocalScene; canonical transport decoding and commit metadata
+remain intact. `projectCommitGeometry` accepts an optional `SceneGraphLike`
+baseline, defaults to canonical, and only this gesture supplies the effective
+reader. Explicit authored materialization, virtual-instance resolution,
+fractional flex markers and established write quantization retain their existing
+pipelines.
 
 Instance occurrence text is measured while a delta is encoded, under one 4096-byte ledger per wire batch. An occurrence the batch cannot admit goes out with its source box instead of failing the encode; `DeltaSerializerV2` owes that instance a re-encode, includes it in the next incremental delta, and `RenderCoreGraphBinding` marks it dirty after each push so the loop wakes for it. Engine materialization returns the same text value for the same source text and override, so an occurrence already measured is recognised by the measurement cache without being charged again, even when a container's layout re-encodes every sibling. A batch that re-encoded only owed instances and still owes as many drops the debt rather than spinning. Candidate rendering is stricter: the same typed failure becomes `text-measurement-unavailable` readiness evidence rather than a partially authoritative artifact.
 

@@ -1,3 +1,6 @@
+import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
+import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
+import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useRef } from 'react';
@@ -13,7 +16,12 @@ import {
 } from '@repo/ui-kit/icons';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { focusNodes } from '@/features/editor/core/operations/interactive';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  useCanvasPorts,
+  useCanvasSelectionStore,
+} from '@/features/editor/core/hooks/useCanvasState';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection';
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { useLayersContext } from '../context/LayersContext';
@@ -67,17 +75,23 @@ export function LayersRow({
   posInSet,
   setSize,
 }: LayersRowProps) {
+  const ports = useCanvasPorts();
+  const context = useWorkspaceSceneContext();
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
   const key = sceneTargetKey(target);
   // Subscribe to this row's own selected state, not to the selection itself.
   // The selection object is rebuilt on every write, so reading it whole would
   // re-render every mounted row on every marquee pointermove — the enclosing
   // `memo` cannot help, because the subscription lives inside it. A boolean
   // compares equal, so a row only re-renders when ITS state actually flips.
-  const isSelected = useSelectionStore((s) => s.selection.targets.has(key));
+  const isSelected = useCanvasSelectionStore((s) =>
+    s.selection.targets.has(key),
+  );
   // The actions are fixed for the store's lifetime, so subscribing to them
   // would buy nothing and cost a subscriber per row per write — read them at
   // the moment they are used instead.
-  const { select, toggleSelect, setHovered } = useSelectionStore.getState();
+  const { select, toggleSelect, setHovered } = ports.selection.getState();
   const {
     state: { collapsedKeys, renamingNodeId },
     actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
@@ -101,7 +115,7 @@ export function LayersRow({
   const handlePointerDown = () => {
     if (nodeId === null) return;
     const current = eligibleSceneSelectionNodeIds(
-      useSelectionStore.getState().selection,
+      ports.selection.getState().selection,
     );
     if (current && current.size >= 2 && current.has(nodeId)) {
       preClickSelectionRef.current = [...current];
@@ -132,9 +146,13 @@ export function LayersRow({
     if (nodeId === null) return;
     const restore = preClickSelectionRef.current;
     if (restore && restore.length >= 2) {
-      useSelectionStore.getState().setSelection(nodeSceneTargets(restore));
+      ports.selection.getState().setSelection(nodeSceneTargets(restore));
     }
     preClickSelectionRef.current = null;
+    if (
+      !isSceneSelectionEditable(ports.selection.getState().selection, context)
+    )
+      return;
     setLastInteractedRowId(nodeId);
     setRenamingNodeId(nodeId);
   };
@@ -171,7 +189,7 @@ export function LayersRow({
           selectRow(e.shiftKey);
         }
       }}
-      className={`flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
+      className={`group flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-foreground bg-primary/8 text-primary'
           : isSelected
@@ -194,7 +212,7 @@ export function LayersRow({
               onPointerDown={(e) => e.stopPropagation()}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                if (nodeId !== null) focusNodes([nodeId]);
+                if (nodeId !== null) focusNodes([nodeId], ports);
               }}
             >
               <Icon size={12} {...iconProps} />
@@ -213,7 +231,14 @@ export function LayersRow({
       </span>
 
       <span className='flex shrink-0 items-center gap-0.5'>
+        {/* The eye is an action, shown while the row is pointed at or focused.
+            A hidden layer keeps its crossed eye: that is the row's state. */}
         <span
+          className={
+            isVisible
+              ? 'opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100'
+              : undefined
+          }
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
           onClick={(e: React.MouseEvent) => e.stopPropagation()}
         >
@@ -223,13 +248,20 @@ export function LayersRow({
             size={12}
             ariaLabel={`${isVisible ? 'Hide' : 'Show'} layer ${nodeName}`}
             onClick={() => {
-              void commitEditIntents(`${isVisible ? 'Hide' : 'Show'} layer`, [
-                createSetPropertyIntent(
-                  target,
-                  PROPERTY_TARGET.appearance.visible,
-                  !isVisible,
-                ),
-              ]);
+              void commitEditIntents(
+                `${isVisible ? 'Hide' : 'Show'} layer`,
+                [
+                  createSetPropertyIntent(
+                    target,
+                    PROPERTY_TARGET.appearance.visible,
+                    !isVisible,
+                  ),
+                ],
+                graph ?? undefined,
+                doc,
+                context?.captureSelection,
+                true,
+              );
             }}
           />
         </span>
@@ -269,6 +301,8 @@ function RenameInput({
   nodeId: string;
   onComplete: () => void;
 }) {
+  const ports = useCanvasPorts();
+  const submit = useWorkspaceCommand();
   const { bindings } = useDraftEditor<string>({
     external: name,
     onCommit: (next) => {
@@ -278,16 +312,17 @@ function RenameInput({
         return;
       }
       const selectedIds = eligibleSceneSelectionNodeIds(
-        useSelectionStore.getState().selection,
+        ports.selection.getState().selection,
       );
       if (!selectedIds) {
         onComplete();
         return;
       }
+      const selection = ports.selection.getState().selection;
       if (selectedIds.size >= 2) {
-        renameFromSelection(trimmed).catch((err) =>
-          console.error('Failed to rename layers', err),
-        );
+        submit((context) =>
+          renameFromSelection(trimmed, context, selection),
+        ).catch((err) => console.error('Failed to rename layers', err));
       } else {
         // Single-selection (or somehow zero) — rename only this node. We
         // skip the canonical renameSelection op here because it would
@@ -295,9 +330,9 @@ function RenameInput({
         // the typed value verbatim. Routes through renameComponentNode so a
         // Variant names are presentation only; stable axes and coordinates do
         // not change when a layer label is edited.
-        renameComponentNode({ nodeId, name: trimmed }).catch((err) =>
-          console.error('Failed to rename layer', err),
-        );
+        submit((context) =>
+          renameComponentNode({ nodeId, name: trimmed }, context),
+        ).catch((err) => console.error('Failed to rename layer', err));
       }
       onComplete();
     },

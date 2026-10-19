@@ -1,3 +1,8 @@
+import { isAbsolute } from 'node:path';
+import {
+  teamsBrowserServices,
+  assertTeamsBrowserServer,
+} from '../teamsBrowserServer.ts';
 import type { AppiumServiceConfig } from '@wdio/appium-service';
 
 import {
@@ -79,8 +84,19 @@ const baseConfig = createWdioConfig(
   execution,
   profileScope,
 );
+export function resolveMac2AppiumCommand(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const command = env.CRYSTAL_E2E_APPIUM_COMMAND;
+  if (command === undefined) return 'appium';
+  if (!isAbsolute(command))
+    throw new Error(
+      'CRYSTAL_E2E_APPIUM_COMMAND must be an absolute executable path',
+    );
+  return command;
+}
 const appiumServiceConfig = {
-  command: 'appium',
+  command: resolveMac2AppiumCommand(),
   logPath: artifactPath(execution, 'appium'),
 } satisfies AppiumServiceConfig;
 const capabilities = {
@@ -108,7 +124,9 @@ export const session = composeSessionConfig({
 
 const initializeWorker = baseConfig.before;
 if (typeof initializeWorker !== 'function') {
-  throw new Error('The shared WDIO config must initialize each worker with one before hook');
+  throw new Error(
+    'The shared WDIO config must initialize each worker with one before hook',
+  );
 }
 const nativeAccount = nativeAccountLifecycle();
 const nativeSession = nativeSessionWorkerHooks(target);
@@ -117,12 +135,15 @@ export const config: WebdriverIO.Config = {
   ...baseConfig,
   ...session.connection,
   async onPrepare(launcherConfig): Promise<void> {
+    await assertTeamsBrowserServer(launcherConfig.specs ?? []);
     await session.onPrepare?.();
     await nativeAccount.prepare(launcherConfig.specs ?? []);
   },
   async onComplete(): Promise<void> {
     try {
-      await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
+      await terminateExactExecutableProcessSet(
+        NATIVE_E2E_OWNED_EXECUTABLE_PATHS,
+      );
     } finally {
       await nativeAccount.complete();
     }
@@ -139,6 +160,7 @@ export const config: WebdriverIO.Config = {
   },
   mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
   services: [
+    ...teamsBrowserServices(baseConfig.specs ?? []),
     ...(baseConfig.services ?? []),
     ...session.services,
     [

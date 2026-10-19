@@ -94,7 +94,7 @@ export interface IllegalParentingProblem {
 }
 
 export const SOURCE_IMPORT_LIMITS = {
-  maxNodesPerPage: 10_000,
+  maxNodesPerPage: 100_000,
   maxGeometryMagnitude: MAX_FLEX_MAGNITUDE,
 } as const;
 
@@ -143,6 +143,69 @@ export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
   }
   if (!Array.isArray(fields.warnings)) {
     return malformedSourceIR('warnings', 'must be an array');
+  }
+
+  if (fields.fonts !== undefined) {
+    if (!Array.isArray(fields.fonts) || fields.fonts.length > 256)
+      return malformedSourceIR(
+        'fonts',
+        'must be an array with at most 256 exact font resources',
+      );
+    let fontBytes = 0;
+    const fontIds = new Set<string>();
+    for (const [index, font] of fields.fonts.entries()) {
+      const path = `fonts[${index}]`;
+      if (!font || typeof font !== 'object')
+        return malformedSourceIR(path, 'must be an exact font resource');
+      const resource = font as Record<string, unknown>;
+      if (
+        typeof resource.id !== 'string' ||
+        !resource.id ||
+        resource.id.length > 512 ||
+        fontIds.has(resource.id)
+      )
+        return malformedSourceIR(
+          `${path}.id`,
+          'must be a bounded, unique resource id',
+        );
+      fontIds.add(resource.id);
+      if (
+        typeof resource.family !== 'string' ||
+        !resource.family.trim() ||
+        resource.family.length > 256
+      )
+        return malformedSourceIR(
+          `${path}.family`,
+          'must be a bounded, non-empty family',
+        );
+      if (
+        typeof resource.weight !== 'number' ||
+        !Number.isInteger(resource.weight) ||
+        resource.weight < 1 ||
+        resource.weight > 1000
+      )
+        return malformedSourceIR(
+          `${path}.weight`,
+          'must be an integer font weight from 1 to 1000',
+        );
+      if (typeof resource.italic !== 'boolean')
+        return malformedSourceIR(`${path}.italic`, 'must be a boolean');
+      if (
+        !(resource.bytes instanceof Uint8Array) ||
+        resource.bytes.byteLength === 0 ||
+        resource.bytes.byteLength > 5_000_000
+      )
+        return malformedSourceIR(
+          `${path}.bytes`,
+          'must contain at most 5000000 non-empty font bytes',
+        );
+      fontBytes += resource.bytes.byteLength;
+      if (fontBytes > 50_000_000)
+        return malformedSourceIR(
+          'fonts',
+          'combined font bytes exceed 50000000',
+        );
+    }
   }
 
   fields.pages.forEach((page, pageIndex) => {

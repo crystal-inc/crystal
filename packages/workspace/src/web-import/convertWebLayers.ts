@@ -1,4 +1,6 @@
 import {
+  computeImageHash,
+  decodeDataUrl,
   cornersFromTuple,
   generateId,
   perCornerValue,
@@ -9,18 +11,33 @@ import type {
   WebImportLayerNode,
   WebImportLayerTree,
 } from '@repo/api-contracts';
-import type { ImportWarning } from '@repo/engine/import';
+import type { ImportWarning, SourceImportFont } from '@repo/engine/import';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
+import { applyCapturedAutoLayout } from './applyCapturedAutoLayout';
+import { coalesceCapturedText } from './coalesceCapturedText';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
-import { resolveImageSrc, isImportAssetWithinCap, MAX_IMPORT_ASSET_BYTES } from './convertImage';
-import { appendSvgVectorNodes, isSvgDataUrl, decodeSvgDataUrl } from './convertSvg';
+import {
+  resolveImageSrc,
+  isImportAssetWithinCap,
+  MAX_IMPORT_ASSET_BYTES,
+} from './convertImage';
+import {
+  appendSvgVectorNodes,
+  isSvgDataUrl,
+  decodeSvgDataUrl,
+} from './convertSvg';
 import type { FontFamilyResolver } from './fontFamily';
+import { convertWebFonts } from './convertWebFonts';
 
-export type ConvertWebLayersOptions = Readonly<{ resolveFontFamily?: FontFamilyResolver }>;
+export type ConvertWebLayersOptions = Readonly<{
+  resolveFontFamily?: FontFamilyResolver;
+  /** Keep a measured snapshot without inferred layout semantics when false. */
+  inferAutoLayout?: boolean;
+}>;
 
 export interface ConvertResult {
   nodes: BaseNode[];
@@ -32,6 +49,8 @@ export interface ConvertResult {
    *  failures), and a specific reason. Empty when nothing was lost. A later unit
    *  merges these with the server's capture warnings for the UI. */
   warnings: ImportWarning[];
+  assets: Map<string, Uint8Array>;
+  fonts?: readonly SourceImportFont[];
 }
 
 /**
@@ -40,13 +59,22 @@ export interface ConvertResult {
  * `frame` (carries children) and `text` (carries editable content) keep their
  * own type even with a CSS background-image — demoting either would drop their
  * payload, and a text→image demotion would produce a malformed image+text node.
- * Every OTHER childless node with an image fill is promoted to an engine `image`
- * node; the rest map straight through `mapKind`. A background image on a
- * kept-type node is dropped + warned in `processNode`.
+ * Ellipses keep their silhouette, frames keep children, and current captures use
+ * real image paints. Preserve legacy childless rect-image promotion for older payloads.
  */
 function resolveNodeType(layer: WebImportLayerNode): NodeType {
-  if (layer.kind === 'frame' || layer.kind === 'text') return mapKind(layer.kind);
-  if (hasImageFill(layer.fills)) return 'image';
+  if (
+    layer.kind === 'frame' ||
+    layer.kind === 'text' ||
+    layer.kind === 'ellipse'
+  )
+    return mapKind(layer.kind);
+  if (
+    layer.fills.length === 1 &&
+    hasImageFill(layer.fills) &&
+    !hasImageFill(layer.fills)?.scaleMode
+  )
+    return 'image';
   return mapKind(layer.kind);
 }
 
@@ -58,14 +86,114 @@ function resolveNodeType(layer: WebImportLayerNode): NodeType {
  *
  * Async because SVG layers decode through the engine's `parseSvg` importer.
  */
+interface ConversionContext {
+  readonly assets: readonly WebImportAsset[];
+  readonly nodes: BaseNode[];
+  readonly frameIds: Set<string>;
+  readonly sourceById: Map<string, WebImportLayerNode>;
+  readonly warnings: ImportWarning[];
+  readonly options: ConvertWebLayersOptions;
+  readonly stagedAssets: Map<string, Uint8Array>;
+  readonly fontSubstitutions: Set<string>;
+  readonly sourceFontFamilies: ReadonlySet<string>;
+  readonly decodedFills: Map<
+    string,
+    { hash: string; bytes: Uint8Array } | null
+  >;
+}
+
+function applyCapturedStyle(
+  node: BaseNode,
+  layer: WebImportLayerNode,
+  context: ConversionContext,
+  skipSourceFill = false,
+): void {
+  const { assets, warnings, stagedAssets } = context;
+  node.components.transform = {
+    ...node.components.transform,
+    ...convertTransform(layer.rect),
+    rotation: layer.rotation ?? node.components.transform.rotation,
+  };
+  node.components.appearance = {
+    opacity: layer.opacity,
+    visible: true,
+    locked: false,
+    blendMode: layer.blendMode ?? 'normal',
+  };
+
+  // Paints retain source ordering; image fills stage bytes content-addressed.
+  if (node.components.fills && node.type !== 'image') {
+    node.components.fills = {
+      fills: convertFills(skipSourceFill ? [] : layer.fills, (assetId) => {
+        const src = resolveImageSrc(assetId, assets);
+        if (!src || !isImportAssetWithinCap(src)) {
+          warnings.push({
+            nodeId: node.id,
+            feature: 'asset',
+            reason: `Background image ${src ? 'too large to import' : 'asset missing'} for "${layer.name}"`,
+          });
+          return null;
+        }
+        const prepared = context.decodedFills.get(assetId);
+        if (prepared) return prepared.hash;
+        const decoded = decodeDataUrl(src);
+        if (!decoded.ok) {
+          warnings.push({
+            nodeId: node.id,
+            feature: 'asset',
+            reason: `Background image could not be decoded for "${layer.name}": ${decoded.reason}`,
+          });
+          return null;
+        }
+        const hash = computeImageHash(decoded.bytes);
+        stagedAssets.set(hash, decoded.bytes);
+        context.decodedFills.set(assetId, { hash, bytes: decoded.bytes });
+        return hash;
+      }),
+    };
+  }
+
+  // Borders (CSS border) → engine strokes; box-shadow → engine effects. Both are
+  // attached only when present so a borderless/shadowless node stays minimal.
+  if (layer.strokes && layer.strokes.length > 0) {
+    node.components.strokes = { strokes: convertStrokes(layer.strokes) };
+  }
+  if (layer.effects && layer.effects.length > 0) {
+    node.components.effects = { effects: convertEffects(layer.effects) };
+  }
+
+  if (node.components.cornerRadius) {
+    // `layer.cornerRadius` is a single value or a per-corner [tl,tr,br,bl] tuple;
+    // normalize once at the engine ingress boundary.
+    node.components.cornerRadius = {
+      cornerRadius:
+        typeof layer.cornerRadius === 'number'
+          ? uniformValue(layer.cornerRadius)
+          : perCornerValue(cornersFromTuple(layer.cornerRadius)),
+    };
+  }
+
+  // Keep captured clipping and preserve SVG defaults for older payloads.
+  if (node.components.children) {
+    node.components.children = {
+      ...node.components.children,
+      clipContent:
+        layer.clipsContent ??
+        (layer.kind === 'image'
+          ? true
+          : skipSourceFill || layer.kind === 'svg'
+            ? node.components.children.clipContent
+            : false),
+    };
+  }
+}
+
 async function processNode(
   layer: WebImportLayerNode,
   parentId: string | null,
-  assets: readonly WebImportAsset[],
-  nodes: BaseNode[],
-  warnings: ImportWarning[],
-  options: ConvertWebLayersOptions,
+  context: ConversionContext,
 ): Promise<string> {
+  const { assets, nodes, warnings, options } = context;
   // Inline `<svg>` element → editable vectors via the engine's SVG importer (the
   // same decoder behind drag-drop + clipboard). Replaces the whole node with the
   // parsed vector subtree placed at the captured rect.
@@ -73,7 +201,14 @@ async function processNode(
     const markup = layer.svg.trim();
     if (markup) {
       try {
-        return await appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
+        return await appendSvgVectorNodes(
+          markup,
+          layer,
+          parentId,
+          nodes,
+          warnings,
+          (root) => applyCapturedStyle(root, layer, context),
+        );
       } catch (err) {
         // A truncated / malformed `<svg>` (the capture-truncation case) makes the
         // engine's parseSvg reject cleanly. Report it as a typed asset diagnostic
@@ -88,7 +223,10 @@ async function processNode(
     } else {
       // SVG node with empty markup — nothing to decode; fall through to a default
       // (empty) path placeholder and surface the loss.
-      warnings.push({ feature: 'Web import', reason: `SVG content empty for "${layer.name}"` });
+      warnings.push({
+        feature: 'Web import',
+        reason: `SVG content empty for "${layer.name}"`,
+      });
     }
   }
 
@@ -102,7 +240,10 @@ async function processNode(
   // the more specific "too large" loss).
   let assetOversized = false;
   if (nodeType === 'image') {
-    const assetId = layer.kind === 'image' ? layer.assetId : hasImageFill(layer.fills)?.assetId;
+    const assetId =
+      layer.kind === 'image'
+        ? layer.assetId
+        : hasImageFill(layer.fills)?.assetId;
     const resolved = assetId ? resolveImageSrc(assetId, assets) : null;
 
     // Oversized-asset guard: a data URL far beyond a sane cap is DROPPED (never
@@ -133,12 +274,28 @@ async function processNode(
             reason: `Ellipse SVG background imported as a rectangle for "${layer.name}"`,
           });
         }
-        return appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
+        return appendSvgVectorNodes(
+          markup,
+          layer,
+          parentId,
+          nodes,
+          warnings,
+          (root) =>
+            applyCapturedStyle(
+              root,
+              layer,
+              context,
+              layer.kind !== 'svg' && layer.kind !== 'image',
+            ),
+        );
       }
     }
   }
 
-  const transform = convertTransform(layer.rect);
+  const transform = {
+    ...convertTransform(layer.rect),
+    rotation: layer.rotation ?? 0,
+  };
   const node = createNode(nodeType, { transform });
 
   node.id = generateId();
@@ -147,50 +304,48 @@ async function processNode(
   if (layer.name) node.name = layer.name;
   node.parentId = parentId;
 
-  node.components.appearance = {
-    opacity: layer.opacity,
-    visible: true,
-    locked: false,
-    blendMode: 'normal',
-  };
-
-  // Fills: solid fills convert; image-type fills are handled via node-type
-  // promotion (a node with an image fill becomes an engine `image` node, below).
-  if (node.components.fills) {
-    node.components.fills = { fills: convertFills(layer.fills) };
-  }
-
-  // Borders (CSS border) → engine strokes; box-shadow → engine effects. Both are
-  // attached only when present so a borderless/shadowless node stays minimal.
-  if (layer.strokes && layer.strokes.length > 0) {
-    node.components.strokes = { strokes: convertStrokes(layer.strokes) };
-  }
-  if (layer.effects && layer.effects.length > 0) {
-    node.components.effects = { effects: convertEffects(layer.effects) };
-  }
-
-  if (node.components.cornerRadius) {
-    // `layer.cornerRadius` is a single value or a per-corner [tl,tr,br,bl] tuple;
-    // normalize once at the engine ingress boundary.
-    node.components.cornerRadius = {
-      cornerRadius: typeof layer.cornerRadius === 'number'
-        ? uniformValue(layer.cornerRadius)
-        : perCornerValue(cornersFromTuple(layer.cornerRadius)),
-    };
-  }
-
-  // Clip like the source. The extractor reports `clipsContent` per frame from the
-  // element's CSS `overflow` (≠ visible → clips), carried through the contract; the
-  // synthetic page root is forced to clip (normalize sets clipsContent: true). So a
-  // frame masks its children to its bounds exactly where the page did — and content
-  // that escaped its real overflow:hidden container via the containment heuristic is
-  // still bounded by the page root (the standard design-tool clip-content behaviour).
-  if (node.components.children) {
-    node.components.children = { ...node.components.children, clipContent: layer.clipsContent ?? false };
-  }
+  applyCapturedStyle(node, layer, context);
 
   if (layer.kind === 'text') {
+    // A measured run begins at the browser's font-cell top, which already includes
+    // CSS half-leading. The renderer expects the line-box top; undo that offset
+    // while preserving the captured line-height as an editable typography value.
+    if (layer.text.measured && layer.text.lineHeight) {
+      const lineHeight =
+        layer.text.lineHeight.unit === 'px'
+          ? layer.text.lineHeight.value
+          : (layer.text.fontSize * layer.text.lineHeight.value) / 100;
+      node.components.transform.y += (layer.rect.height - lineHeight) / 2;
+      // Inference must reserve the same line box that intrinsic layout will
+      // measure, otherwise glyph-cell height becomes false parent padding.
+      if (layer.rect.width > 0 && layer.rect.height > 0)
+        node.components.transform.height = lineHeight;
+    }
     node.components.text = convertText(layer, options.resolveFontFamily);
+    if (layer.flow?.sizing.horizontal === 'fill')
+      node.components.text.autoResize = 'auto-height';
+    const sourceFamily = layer.text.fontFamily;
+    if (options.resolveFontFamily && sourceFamily) {
+      const resolved = options.resolveFontFamily(sourceFamily);
+      const stack = sourceFamily.split(',').map((name) =>
+        name
+          .trim()
+          .replace(/^["']|["']$/g, '')
+          .toLowerCase(),
+      );
+      if (
+        !stack.includes(resolved.toLowerCase()) &&
+        !context.sourceFontFamilies.has(resolved) &&
+        !context.fontSubstitutions.has(sourceFamily)
+      ) {
+        context.fontSubstitutions.add(sourceFamily);
+        warnings.push({
+          nodeId: node.id,
+          feature: 'Font',
+          reason: `Font "${sourceFamily}" replaced with "${resolved}"; text metrics may differ`,
+        });
+      }
+    }
   }
 
   // Image src resolution, for both an image ELEMENT (`kind: 'image'`) and a
@@ -209,7 +364,10 @@ async function processNode(
       });
     }
     if (imageSrc) {
-      node.components.image = { src: imageSrc, fit: isImageElement ? 'fill' : 'cover' };
+      node.components.image = {
+        src: imageSrc,
+        fit: isImageElement ? (layer.imageFit ?? 'fill') : 'cover',
+      };
     } else if (!assetOversized) {
       // Asset missing from the payload — skip the src (the node renders as an
       // empty box) and surface the loss rather than dropping it silently. An
@@ -220,30 +378,26 @@ async function processNode(
         reason: `Image asset missing for "${layer.name}"`,
       });
     }
-  } else if (hasImageFill(layer.fills)) {
-    // A frame with a background image AND children stays a frame so its subtree
-    // survives; the engine has no frame-with-image-fill model, so the
-    // background image is dropped here — flag it.
-    warnings.push({
-      nodeId: node.id,
-      feature: 'Web import',
-      reason: `Background image not imported for "${layer.name}"`,
-    });
   }
 
   nodes.push(node);
+  context.sourceById.set(node.id, layer);
 
   if (layer.kind === 'frame') {
-    for (const child of layer.children) {
+    for (const child of options.inferAutoLayout === false
+      ? layer.children
+      : coalesceCapturedText(layer)) {
       // Per-node resilience: a single child that fails to convert (malformed SVG,
       // an unexpected shape, a bad text doc, …) is SKIPPED with a warning instead
       // of aborting the WHOLE import — the same "surface the loss, never fail
       // silently" contract the rest of this file follows. The catch sits at the
       // nearest parent, so only the failing child's subtree is dropped; siblings
       // and already-pushed ancestors survive.
+      const checkpoint = nodes.length;
       try {
-        await processNode(child, node.id, assets, nodes, warnings, options);
+        await processNode(child, node.id, context);
       } catch (err) {
+        nodes.length = checkpoint;
         const reason = err instanceof Error ? err.message : String(err);
         warnings.push({
           feature: 'Web import',
@@ -253,6 +407,8 @@ async function processNode(
     }
   }
 
+  if (layer.kind === 'frame' && layer.children.length > 0)
+    context.frameIds.add(node.id);
   return node.id;
 }
 
@@ -265,23 +421,61 @@ async function processNode(
  * Async because SVG layers are decoded to vector geometry through the engine's
  * `parseSvg` importer.
  */
-export async function convertWebLayers(tree: WebImportLayerTree, options: ConvertWebLayersOptions = {}): Promise<ConvertResult> {
+export async function convertWebLayers(
+  tree: WebImportLayerTree,
+  options: ConvertWebLayersOptions = {},
+): Promise<ConvertResult> {
+  const sourceFonts = convertWebFonts(
+    tree.fonts ?? [],
+    options.resolveFontFamily,
+  );
+  const resolvedOptions = {
+    ...options,
+    resolveFontFamily: sourceFonts.resolveFontFamily,
+  };
   const nodes: BaseNode[] = [];
   const warnings: ImportWarning[] = [];
+  const stagedAssets = new Map<string, Uint8Array>();
   // Root-level never-crash net: per-child failures are already contained in
   // `processNode`, but the ROOT node has no parent loop to catch it. Any root
   // conversion failure (a truncated SVG-as-image root, a malformed root, …) is
   // reported as a typed diagnostic and yields an empty forest rather than
   // aborting the whole import with an unhandled throw.
   const rootIds: string[] = [];
+  const frameIds = new Set<string>();
+  const sourceById = new Map<string, WebImportLayerNode>();
   try {
-    rootIds.push(await processNode(tree.root, null, tree.assets, nodes, warnings, options));
+    rootIds.push(
+      await processNode(tree.root, null, {
+        assets: tree.assets,
+        nodes,
+        frameIds,
+        sourceById,
+        warnings,
+        options: resolvedOptions,
+        sourceFontFamilies: new Set(
+          sourceFonts.fonts.map((font) => font.family),
+        ),
+        stagedAssets,
+        fontSubstitutions: new Set(),
+        decodedFills: new Map(),
+      }),
+    );
   } catch (err) {
+    nodes.length = 0;
     const reason = err instanceof Error ? err.message : String(err);
     warnings.push({
       feature: 'asset',
       reason: `Skipped "${tree.root.name || tree.root.kind}" — conversion failed: ${reason}`,
     });
   }
-  return { nodes, rootIds, warnings };
+  if (options.inferAutoLayout !== false)
+    applyCapturedAutoLayout(nodes, frameIds, warnings, sourceById);
+  return {
+    nodes,
+    rootIds,
+    warnings,
+    assets: stagedAssets,
+    ...(sourceFonts.fonts.length ? { fonts: sourceFonts.fonts } : {}),
+  };
 }

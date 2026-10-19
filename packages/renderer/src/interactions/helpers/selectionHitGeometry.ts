@@ -1,3 +1,4 @@
+import type { SelectionWorldSummary } from '../../core/SelectionWorldSummary';
 /**
  * Build the screen-space `SelectionHitGeometry` (4 corner resize controls,
  * 4 full-edge resize bands + 4 rotate corners) for the shared selection frame. This
@@ -200,6 +201,48 @@ export function buildSelectionHitGeometry(
   }
 
   return { handles, corners, scopes };
+}
+
+/** Derive only the constant-size screen controls; no scene/selection walks. */
+export function buildSelectionSummaryHitGeometry(
+  summary: SelectionWorldSummary,
+  viewport: { x: number; y: number; scale: number },
+): Pick<SelectionHitGeometry, 'handles' | 'corners'> {
+  const screenBox = screenBoxFromWorld(summary.box, viewport);
+  const worldCentre = affineBoxCenter(summary.box);
+  const cx = worldCentre.x * viewport.scale + viewport.x;
+  const cy = worldCentre.y * viewport.scale + viewport.y;
+  const boxCorners = rotatedScreenCorners(screenBox);
+  const corners = summary.rotation.visible
+    ? cornersFrom(boxCorners, cx, cy, 0)
+    : [];
+  const handles: HandleHitInfo[] = [];
+  if (summary.resize.visible) {
+    const mask = maskOverlappingCornerHandles(
+      summary.resize.handleMask,
+      boxCorners,
+    );
+    const pts = handlePointsFromCorners(boxCorners);
+    const [nw, ne, se, sw] = boxCorners;
+    const edges: Partial<Record<HandlePosition, readonly [Point, Point]>> = {
+      n: [nw, ne],
+      e: [ne, se],
+      s: [se, sw],
+      w: [sw, nw],
+    };
+    for (const position of ALL_HANDLE_POSITIONS) {
+      if ((mask & HANDLE_BIT[position]) === 0) continue;
+      const point = pts[position];
+      handles.push({
+        position,
+        screenX: point.x,
+        screenY: point.y,
+        scopeIndex: 0,
+        edge: edges[position],
+      });
+    }
+  }
+  return { handles, corners };
 }
 
 export interface BuildCornerRadiusHitHandlesInputs {

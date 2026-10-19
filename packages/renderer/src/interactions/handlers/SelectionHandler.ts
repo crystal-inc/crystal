@@ -30,7 +30,10 @@ import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import type { InputGesture } from '../../render-core/latency';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { InteractionMode } from '../../types';
+import type {
+  InteractionMode,
+  SelectionInteractionCompletion,
+} from '../../types';
 import {
   BaseInputHandler,
   type EscapeContext,
@@ -371,6 +374,16 @@ export class SelectionHandler extends BaseInputHandler {
    * the long-lived TransformInteraction's captured terminal state.
    */
   private terminalTask: Promise<void> | null = null;
+  private selectionIntent: SelectionInteractionCompletion | null = null;
+
+  private finishSelectionIntent(
+    committed: boolean,
+    owner = this.selectionIntent,
+  ): void {
+    if (owner === null || this.selectionIntent !== owner) return;
+    this.selectionIntent = null;
+    owner(committed);
+  }
   private disposed = false;
   private transformInteraction!: TransformInteraction;
   private rotationSession!: SelectionRotationSession;
@@ -420,6 +433,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.worldTransformCache,
       this.context.presence.getLocalPresence(),
       this.context.localScene,
+      this.context.spatialIndex,
     );
   }
 
@@ -654,7 +668,36 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
-    if (this.terminalTask !== null) return;
+    if (this.disposed || this.terminalTask !== null) return;
+    this.finishSelectionIntent(false);
+    const tasks = this.context.interactionTasks;
+    const finish = this.context.state.beginSelectionInteraction?.();
+    const revision = finish ? tasks.capturePresentation() : null;
+    const owner =
+      finish && revision !== null
+        ? Object.assign(
+            (committed: boolean) =>
+              finish(committed && tasks.isPresentationCurrent(revision)),
+            {
+              isCurrent: () =>
+                finish.isCurrent?.() !== false &&
+                tasks.isPresentationCurrent(revision),
+            },
+          )
+        : null;
+    this.selectionIntent = owner;
+    try {
+      this.processPointerDown(event, canvas);
+    } catch (error) {
+      this.finishSelectionIntent(false, owner);
+      throw error;
+    }
+  }
+
+  private processPointerDown(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void {
     // Pressing the canvas settles an open inline spacing value; the press
     // only dismisses it, since its commit gates the rest of this stream.
     if (this.spacingInteraction.settleInput()) return;
@@ -701,12 +744,18 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Arbitrate only when a visible AL control overlaps the press. Other
     // selections retain the established control/label dispatch untouched.
-    const spacingPress = this.isAutoLayoutPointerRelevant()
-      ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY }, rawHitId, {
-          graph,
-          unindexed,
-        })
-      : null;
+    const spacingPress =
+      this.context.state.isEditable() && this.isAutoLayoutPointerRelevant()
+        ? this.spacingPressAt(
+            worldPoint,
+            { x: canvasX, y: canvasY },
+            rawHitId,
+            {
+              graph,
+              unindexed,
+            },
+          )
+        : null;
     const spacingHit = spacingPress?.state.editHit;
     let spacingWinner: AutoLayoutCompetitor | null = null;
     const pressedLabelId = labelHitId;
@@ -760,7 +809,7 @@ export class SelectionHandler extends BaseInputHandler {
           : null;
         return;
       }
-      this.context.state.select([labelTarget]);
+      this.context.state.select([labelTarget], 'preview');
       this.lastPointerDownTime = Date.now();
       this.lastPointerDownTargetKey = sceneTargetKey(labelTarget);
       this.clickCount = 1;
@@ -778,7 +827,9 @@ export class SelectionHandler extends BaseInputHandler {
     // Controls are painted above the selected body, so they own the press
     // before body-level modifier semantics (the primary drill / Shift toggle).
     // This is also what lets a resize begin with either modifier already held.
-    for (const interaction of spacingWinner ? [] : this.controlInteractions) {
+    for (const interaction of spacingWinner || !this.context.state.isEditable()
+      ? []
+      : this.controlInteractions) {
       if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
         this.activeInteraction = interaction;
         return;
@@ -837,7 +888,7 @@ export class SelectionHandler extends BaseInputHandler {
     // into a click.
     if (modifiers.primary && rawHitId && this.clickCount === 1) {
       const deepTarget = primaryTarget(rawHitId, instanceHit);
-      this.context.state.select([deepTarget]);
+      this.context.state.select([deepTarget], 'preview');
       if (
         deepTarget.kind === 'node' &&
         this.context.state.getActiveTool().activeTool === 'move'
@@ -915,9 +966,13 @@ export class SelectionHandler extends BaseInputHandler {
       this.pendingGuardedEntry = guarded.guardedChild;
     } else if (this.clickCount === 2 && hitTarget) {
       // Double-click: select the inner node (enters component) + handle text/path editing
-      this.context.state.select([hitTarget]);
+      this.context.state.select([hitTarget], 'preview');
 
-      if (hitTarget.kind === 'instance-layer') return;
+      if (
+        hitTarget.kind === 'instance-layer' ||
+        !this.context.state.isEditable()
+      )
+        return;
 
       const node = graph.getNode(hitTarget.nodeId);
       const inlineEditMode = getInlineEditMode(node);
@@ -935,7 +990,7 @@ export class SelectionHandler extends BaseInputHandler {
     // node drag. Position edits are restricted for this target profile, so the
     // body press selects the logical target and stops before legacy gestures.
     if (hitTarget?.kind === 'instance-layer') {
-      this.context.state.select([hitTarget]);
+      this.context.state.select([hitTarget], 'preview');
       return;
     }
 
@@ -954,7 +1009,7 @@ export class SelectionHandler extends BaseInputHandler {
     // rather than left to the body grab below, which would drill straight back
     // into the child the guard exists to keep behind a double click.
     if (guarded?.guardedChild != null && hitTarget !== null) {
-      this.context.state.select([hitTarget]);
+      this.context.state.select([hitTarget], 'preview');
       if (
         hitNodeId !== null &&
         this.context.state.getActiveTool().activeTool === 'move'
@@ -978,6 +1033,7 @@ export class SelectionHandler extends BaseInputHandler {
    * selection writes, so the gesture carries the selection the user sees.
    */
   private armDrag(primaryId: string, anchorWorld: Point): boolean {
+    if (!this.context.state.isEditable()) return false;
     const origin: NodeDragOrigin = {
       primaryId,
       rootIds: [...selectedNodeIds(this.context.state.getSelection())],
@@ -1016,12 +1072,13 @@ export class SelectionHandler extends BaseInputHandler {
     // Shift only reaches here for a hit the guarded branch above left unclaimed
     // (it returns for every `hitTarget`), and it keeps its toggle meaning.
     if (modifiers.axisLock) {
-      state.toggleSelect(nodeSceneTarget(nodeId));
+      state.toggleSelect(nodeSceneTarget(nodeId), 'preview');
     } else if (!selectedIds.has(nodeId)) {
-      state.select([nodeSceneTarget(nodeId)]);
+      state.select([nodeSceneTarget(nodeId)], 'preview');
     }
 
     if (!graph.getNode(nodeId)) return false;
+    if (!state.isEditable()) return true;
     return this.armDrag(nodeId, worldPoint);
   }
 
@@ -1093,7 +1150,39 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
+    if (this.disposed) return;
     this.lastHoverEvent = event;
+    if (this.terminalTask !== null) {
+      // New input cannot start an interaction while its predecessor commits.
+      // Retain only the latest hover point; do not rebuild the selection's
+      // handle geometry for every queued mouse move during that same boundary.
+      const rect = canvas.getBoundingClientRect();
+      this.lastHoverPoint = {
+        canvasX: event.clientX - rect.left,
+        canvasY: event.clientY - rect.top,
+      };
+      return;
+    }
+    this.processAvailablePointerMove(event, canvas);
+  }
+
+  private processAvailablePointerMove(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void {
+    const owner = this.selectionIntent;
+    try {
+      this.processPointerMove(event, canvas);
+    } catch (error) {
+      this.finishSelectionIntent(false, owner);
+      throw error;
+    }
+  }
+
+  private processPointerMove(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void {
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
     const canvasX = event.clientX - canvasRect.left;
@@ -1106,6 +1195,15 @@ export class SelectionHandler extends BaseInputHandler {
       worldPoint,
       normalizeCanvasModifiers(event).primary,
     );
+
+    // An explicit command owns selection now; finish the old pointer stream
+    // normally, but do not let its marquee or deferred Shift click publish.
+    if (
+      this.selectionIntent?.isCurrent?.() === false &&
+      (this.pendingShiftToggleTarget !== null ||
+        this.activeInteraction === this.marqueeInteraction)
+    )
+      return;
 
     // Pending shift-click on a hit node: if the pointer moves past the drag
     // threshold, cancel the toggle. An already-selected node becomes a
@@ -1269,6 +1367,30 @@ export class SelectionHandler extends BaseInputHandler {
     event: PointerEvent,
     canvas: HTMLCanvasElement,
   ): void | Promise<void> {
+    if (this.disposed || this.terminalTask !== null) return;
+    const owner = this.selectionIntent;
+    try {
+      const task = this.processPointerUp(event, canvas);
+      if (task)
+        return Promise.resolve(task).then(
+          () =>
+            this.finishSelectionIntent(event.type !== 'pointercancel', owner),
+          (error) => {
+            this.finishSelectionIntent(false, owner);
+            throw error;
+          },
+        );
+      this.finishSelectionIntent(event.type !== 'pointercancel', owner);
+    } catch (error) {
+      this.finishSelectionIntent(false, owner);
+      throw error;
+    }
+  }
+
+  private processPointerUp(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void> {
     // A pointer stream ignored by the terminal barrier owes no second wait or
     // cleanup. The original task remains tracked by InteractionTaskScope.
     if (this.terminalTask !== null) return;
@@ -1278,8 +1400,11 @@ export class SelectionHandler extends BaseInputHandler {
     if (this.pendingShiftToggleTarget !== null) {
       const pendingTarget = this.pendingShiftToggleTarget;
       this.clearPendingShiftState();
-      if (event.type !== 'pointercancel') {
-        this.context.state.toggleSelect(pendingTarget);
+      if (
+        event.type !== 'pointercancel' &&
+        this.selectionIntent?.isCurrent?.() !== false
+      ) {
+        this.context.state.toggleSelect(pendingTarget, 'preview');
         // A toggle moves the selection too, so it moves the hover answer with
         // it — see the note on the same call below.
         this.refreshHoverInPlace(event, canvas);
@@ -1385,6 +1510,7 @@ export class SelectionHandler extends BaseInputHandler {
     deferred: DeferredBoxClick | null,
     guardedEntry: SceneTarget | null,
   ): Promise<void> {
+    const owner = this.selectionIntent;
     const outcome = await this.nodeDrag.finish(event);
     const completedClick = releasedAsClick(outcome);
     if (!completedClick && event.type === 'pointerup') {
@@ -1395,6 +1521,9 @@ export class SelectionHandler extends BaseInputHandler {
       this.lastPointerDownTargetKey = null;
       this.lastPointerDownTime = 0;
     }
+    // A later explicit selection (including paste) retires this gesture.
+    // Its delayed empty-box click must not overwrite that newer intent.
+    if (owner?.isCurrent?.() === false) return;
     this.settleClick(completedClick, {
       deferred,
       guardedEntry,
@@ -1412,12 +1541,13 @@ export class SelectionHandler extends BaseInputHandler {
       guardedEntry: SceneTarget | null;
     },
   ): void {
-    if (!completedClick) return;
+    if (!completedClick || this.selectionIntent?.isCurrent?.() === false)
+      return;
     if (pending.guardedEntry !== null) {
       // The second click of a guarded pair, now complete: enter the child. It
       // outranks the deferred box click, which would re-select the parent this
       // press was already sitting on.
-      this.context.state.select([pending.guardedEntry]);
+      this.context.state.select([pending.guardedEntry], 'preview');
     } else if (pending.deferred !== null) {
       this.applyDeferredBoxClick(pending.deferred);
     }
@@ -1471,10 +1601,10 @@ export class SelectionHandler extends BaseInputHandler {
   }: DeferredBoxClick): void {
     const clicked = labelHitId ?? hitNodeId;
     if (clicked === null) {
-      this.context.state.clearSelection();
+      this.context.state.clearSelection('preview');
       return;
     }
-    this.context.state.select([nodeSceneTarget(clicked)]);
+    this.context.state.select([nodeSceneTarget(clicked)], 'preview');
   }
 
   onEscape({ pointerEvent }: EscapeContext): EscapeResolution {
@@ -1486,6 +1616,7 @@ export class SelectionHandler extends BaseInputHandler {
       };
     }
     if (this.pendingShiftToggleTarget !== null) {
+      this.finishSelectionIntent(false);
       this.clearPendingShiftState();
       return { handled: true, releasePointer: true };
     }
@@ -1504,6 +1635,7 @@ export class SelectionHandler extends BaseInputHandler {
       return { handled: true, releasePointer: false };
     }
     if (!interaction) return { handled: false, releasePointer: false };
+    this.finishSelectionIntent(false);
     const cancellationEvent = new PointerEvent('pointercancel', {
       pointerId: pointerEvent.pointerId,
       pointerType: pointerEvent.pointerType,
@@ -1542,6 +1674,7 @@ export class SelectionHandler extends BaseInputHandler {
     event?: PointerEvent,
     canvas?: HTMLCanvasElement,
   ): void | Promise<void> {
+    this.finishSelectionIntent(false);
     if (this.activeInteraction === this.nodeDrag) {
       this.activeInteraction = null;
       this.deferredBoxClick = null;
@@ -1571,6 +1704,7 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.finishSelectionIntent(false);
     this.disposed = true;
     this.autoLayoutCanvasPoint = null;
     this.autoLayoutVisualDwell.cancel();

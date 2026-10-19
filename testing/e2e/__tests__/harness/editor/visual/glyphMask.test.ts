@@ -8,10 +8,10 @@ import {
   glyphMaskFromPng,
 } from '../../../../harness/editor/visual/glyphMask.ts';
 
-function probePng(draw: (data: Uint8Array) => void): Buffer {
+function probePng(draw: (data: Uint8Array) => void, background = 255): Buffer {
   const width = 12;
   const height = 8;
-  const data = new Uint8Array(width * height * 3).fill(255);
+  const data = new Uint8Array(width * height * 3).fill(background);
   draw(data);
   return Buffer.from(encode({ width, height, channels: 3, depth: 8, data }));
 }
@@ -63,4 +63,47 @@ test('rejects a blank raster and distinguishes different glyph shapes', () => {
   );
 
   assert.ok(glyphMaskDistance(vertical, horizontal) > 0);
+});
+
+test('recognizes the same dark glyphs on light and dark canvas backgrounds', () => {
+  const drawGlyph = (data: Uint8Array, background: number): void => {
+    darkPixel(data, 2, 2);
+    darkPixel(data, 2, 3);
+    darkPixel(data, 3, 3);
+    // Visible antialiasing belongs to the glyph; faint grid lines do not.
+    data.fill(
+      Math.round(background / 2),
+      (2 * 12 + 3) * 3,
+      (2 * 12 + 3) * 3 + 3,
+    );
+    data.fill(
+      Math.round(background * 0.75),
+      (6 * 12 + 10) * 3,
+      (6 * 12 + 10) * 3 + 3,
+    );
+  };
+  const reference = glyphMaskFromPng(probePng((data) => drawGlyph(data, 255)));
+
+  for (const background of [36, 52, 128, 255]) {
+    const actual = glyphMaskFromPng(
+      probePng((data) => drawGlyph(data, background), background),
+    );
+    assert.equal(
+      glyphMaskDistance(reference, actual),
+      0,
+      `background ${background}`,
+    );
+  }
+});
+
+test('rejects a dark empty canvas, including faint grid lines', () => {
+  assert.throws(
+    () =>
+      glyphMaskFromPng(
+        probePng((data) => {
+          data.fill(30, (6 * 12 + 10) * 3, (6 * 12 + 10) * 3 + 3);
+        }, 36),
+      ),
+    /contains no dark ink/,
+  );
 });

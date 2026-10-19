@@ -179,3 +179,63 @@ describe('workspace catalog application creation', () => {
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
 });
+
+it.each(['prepare', 'populate'] as const)(
+  'I2 local materialization retires after %s without registering and preserves owned cleanup',
+  async (stage) => {
+    const { materializeWorkspace } =
+      await import('@/features/workspace-catalog/application/materializeWorkspace');
+    const fake = makeCatalog();
+    const id = `retired-local-${stage}`;
+    createdWorkspaceIds.add(id);
+    const retired = new Error('Original attempt retired');
+    const cleanup = vi.fn();
+    let current = true;
+    let release!: () => void;
+    const pause = () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    const options = {
+      catalog: fake.catalog,
+      workspaceName: 'Retired',
+      location: { kind: 'draft' as const, userId },
+      generateId: () => id,
+      assertCurrent: () => {
+        if (!current) throw retired;
+      },
+      prepare: async () => {
+        if (stage === 'prepare') await pause();
+        return cleanup;
+      },
+      populate: async () => {
+        if (stage === 'populate') await pause();
+      },
+    };
+    const materializing = materializeWorkspace(options).catch(
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    current = false;
+    release();
+    const result = await materializing;
+    if (result && typeof result === 'object' && 'handoff' in result) {
+      const handoff = result.handoff;
+      if (
+        handoff &&
+        typeof handoff === 'object' &&
+        'dispose' in handoff &&
+        typeof handoff.dispose === 'function'
+      )
+        handoff.dispose();
+    }
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    expect(result).toBe(retired);
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(
+      (await indexedDB.databases()).some(
+        (db) => db.name === workspaceDbName(id),
+      ),
+    ).toBe(false);
+  },
+);

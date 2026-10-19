@@ -1,7 +1,8 @@
 //! Cleanup is restricted to receipted tool directories; no profile-wide deletion.
 use super::{
     catalog::{Artifact, Provider},
-    storage::{io_error, private_directory, validate_owned_ancestors},
+    shared_store,
+    storage::{io_error, validate_owned_ancestors},
 };
 use std::{
     collections::HashSet,
@@ -58,10 +59,29 @@ pub fn current(data: &Path) -> Result<Vec<Artifact>, String> {
     Ok(state(data)?.current)
 }
 pub fn record_current(data: &Path, artifacts: &[Artifact]) -> Result<(), String> {
-    private_directory(data)?;
-    let mut artifacts = artifacts.to_vec();
-    artifacts.sort_by_key(Artifact::identity);
+    let _metadata = shared_store::metadata(data)?;
     let mut state = state(data)?;
+    let mut artifacts = artifacts.to_vec();
+    // Independent apps can finish their provider updates in either order.
+    // Never let a stale snapshot downgrade the other provider's selection.
+    for saved in &state.current {
+        if let Some(candidate) = artifacts
+            .iter_mut()
+            .find(|a| a.provider == saved.provider && a.architecture == saved.architecture)
+        {
+            if saved.format == candidate.format
+                && semver::Version::parse(&saved.version)
+                    .ok()
+                    .zip(semver::Version::parse(&candidate.version).ok())
+                    .is_some_and(|(saved, candidate)| saved > candidate)
+            {
+                *candidate = saved.clone();
+            }
+        } else {
+            artifacts.push(saved.clone());
+        }
+    }
+    artifacts.sort_by_key(Artifact::identity);
     if state.current != artifacts {
         state.rollback = state.current;
         state.current = artifacts.to_vec();
@@ -70,7 +90,7 @@ pub fn record_current(data: &Path, artifacts: &[Artifact]) -> Result<(), String>
     write(&data.join(STATE), &state)
 }
 pub fn record_future(data: &Path, artifacts: &[Artifact]) -> Result<(), String> {
-    private_directory(data)?;
+    let _metadata = shared_store::metadata(data)?;
     let mut state = state(data)?;
     state.future = artifacts.to_vec();
     write(&data.join(STATE), &state)
@@ -111,7 +131,15 @@ fn children(path: &Path) -> Vec<PathBuf> {
 }
 /// Refuse trees with anything besides the managed executable/cache and receipt.
 /// Unknown files, links and directories are retained, never traversed/deleted.
-fn remove_managed(path: &Path, artifact: &Artifact, cache: bool) -> Result<(), String> {
+fn remove_managed(
+    data: &Path,
+    path: &Path,
+    artifact: &Artifact,
+    cache: bool,
+) -> Result<(), String> {
+    let Some(_unused) = shared_store::removal(data, artifact)? else {
+        return Ok(());
+    };
     validate_owned_ancestors(path)?;
     if !cache && artifact.format == super::catalog::Format::CodexPackage {
         if super::providers::codex::package::validate_directory(path, artifact).is_ok() {
@@ -175,6 +203,9 @@ fn running_executables() -> Result<HashSet<PathBuf>, String> {
     Ok(result)
 }
 pub fn cleanup(data: &Path, cache: &Path, in_flight: &[Artifact]) -> Result<(), String> {
+    let Some(_metadata) = shared_store::try_metadata(data)? else {
+        return Ok(());
+    };
     let state = state(data)?;
     let protected: Vec<_> = state
         .current
@@ -204,7 +235,7 @@ pub fn cleanup(data: &Path, cache: &Path, in_flight: &[Artifact]) -> Result<(), 
                 }
                 if let Ok(artifact) = read::<Artifact>(&directory.join(RECEIPT)) {
                     if slot(data, &artifact).as_ref() == Some(&directory) {
-                        remove_managed(&directory, &artifact, false)?;
+                        remove_managed(data, &directory, &artifact, false)?;
                     }
                 }
             }
@@ -215,7 +246,7 @@ pub fn cleanup(data: &Path, cache: &Path, in_flight: &[Artifact]) -> Result<(), 
             if cache_slot(cache, &artifact).as_ref() == Some(&directory)
                 && slot(data, &artifact).is_some_and(|p| !protected_slots.contains(&p))
             {
-                remove_managed(&directory, &artifact, true)?;
+                remove_managed(data, &directory, &artifact, true)?;
             }
         }
     }

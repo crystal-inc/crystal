@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  AgentSessionSummary,
+  AgentSessionStreamItem,
+} from '@repo/api-contracts';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { createAgentTimelineRegistry } from '@/features/agent/application/agentTimelineRegistry';
+import { createAgentCanvasActivityRegistry } from '@/features/agent/application/agentCanvasActivityRegistry';
+
+const summary = (
+  id: string,
+  status: 'running' | 'completed',
+): AgentSessionSummary => ({
+  sessionId: id,
+  documentId: 'activity-registry',
+  model: { id: 'test', executionLocation: 'crystal' },
+  title: null,
+  lastTurn: { turnId: `t-${id}`, status },
+  createdAt: '2026-10-14T00:00:00Z',
+});
+afterEach(() => vi.useRealTimers());
+describe('canvas document activity ownership', () => {
+  it('observes only active chats, shares a stream across views, and releases after the last view', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'activity-registry',
+    });
+    const opened: string[] = [];
+    const aborted: string[] = [];
+    const timelines = createAgentTimelineRegistry({
+      graceMs: 0,
+      open: (id) => async (_since, signal) =>
+        (async function* (): AsyncIterable<AgentSessionStreamItem> {
+          opened.push(id);
+          yield {
+            seq: 1,
+            turnId: `t-${id}`,
+            sessionPath: [],
+            createdAt: '2026-10-14T00:00:00Z',
+            payload: { kind: 'turn.started', ordinal: 1 },
+          };
+          yield { kind: 'caught-up', seq: 1 };
+          await new Promise<void>((resolve) =>
+            signal.addEventListener(
+              'abort',
+              () => {
+                aborted.push(id);
+                resolve();
+              },
+              { once: true },
+            ),
+          );
+        })(),
+    });
+    const listSessions = vi.fn(async () => [
+      summary('active', 'running'),
+      summary('old', 'completed'),
+    ]);
+    const registry = createAgentCanvasActivityRegistry({
+      timelines,
+      listSessions,
+    });
+    const a = registry.acquire(doc);
+    const b = registry.acquire(doc);
+    expect(a.store).toBe(b.store);
+    await vi.waitFor(() => expect(a.store.getSnapshot().runs).toHaveLength(1));
+    expect(opened).toEqual(['active']);
+    expect(listSessions).toHaveBeenCalledTimes(1);
+    a.release();
+    expect(aborted).toEqual([]);
+    expect(b.store.getSnapshot().runs).toHaveLength(1);
+    b.release();
+    await vi.waitFor(() => expect(aborted).toEqual(['active']));
+    registry.dispose();
+    timelines.dispose();
+    await doc.destroy();
+  });
+  it('ignores session discovery that completes after document release', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'activity-registry',
+    });
+    let resolve:
+      | ((sessions: readonly AgentSessionSummary[]) => void)
+      | undefined;
+    const open = vi.fn(() => async () => {
+      throw new Error('must not open');
+    });
+    const timelines = createAgentTimelineRegistry({ open });
+    const registry = createAgentCanvasActivityRegistry({
+      timelines,
+      listSessions: () =>
+        new Promise((r) => {
+          resolve = r;
+        }),
+    });
+    const lease = registry.acquire(doc);
+    lease.release();
+    resolve!([summary('active', 'running')]);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(open).not.toHaveBeenCalled();
+    expect(lease.store.getSnapshot().runs).toEqual([]);
+    registry.dispose();
+    timelines.dispose();
+    await doc.destroy();
+  });
+});

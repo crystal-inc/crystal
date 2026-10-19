@@ -1,14 +1,25 @@
-import type { ConvertNodeTypeInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  ConvertNodeTypeInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { convertNodeType as engineConvertNodeType, canConvertNodeType } from '@repo/engine/operations';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
+import {
+  convertNodeType as engineConvertNodeType,
+  canConvertNodeType,
+} from '@repo/engine/operations';
 
 /**
  * Internal logic for convertNodeType — pure work, no atomic boundary.
  * Use `convertNodeType` (without underscore) from external callers.
  */
-async function _convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult> {
+async function _convertNodeType(
+  input: ConvertNodeTypeInput,
+): Promise<OperationResult> {
   try {
     const graph = requireGraph();
     // Atomicity: pre-validate every id before mutating. Surface ops return
@@ -18,7 +29,13 @@ async function _convertNodeType(input: ConvertNodeTypeInput): Promise<OperationR
     // makes "all-pass-or-no-mutate" hold without relying on rollback.
     for (const id of input.nodeIds) {
       if (!canConvertNodeType(graph, id, input.targetType)) {
-        return { ok: false, error: { code: 'convert-failed', message: `Conversion of ${id} blocked by parent constraints` } };
+        return {
+          ok: false,
+          error: {
+            code: 'convert-failed',
+            message: `Conversion of ${id} blocked by parent constraints`,
+          },
+        };
       }
     }
     for (const id of input.nodeIds) {
@@ -26,7 +43,13 @@ async function _convertNodeType(input: ConvertNodeTypeInput): Promise<OperationR
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'convert-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'convert-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
@@ -37,10 +60,21 @@ async function _convertNodeType(input: ConvertNodeTypeInput): Promise<OperationR
  * the document in a mixed state). Caller (e.g. context menu) gates eligibility
  * via the engine's `canConvertNodeType` predicate upstream.
  */
-export async function convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult> {
+export async function convertNodeType(
+  input: ConvertNodeTypeInput,
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Convert type', () => _convertNodeType(input));
+  return executeOperationAction(
+    doc,
+    'Convert type',
+    () => _convertNodeType(input),
+    context,
+  );
 }

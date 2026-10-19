@@ -1,3 +1,6 @@
+import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 /**
  * F2 → open inline rename input in the layers panel.
  *
@@ -16,8 +19,8 @@
 import { useCallback } from 'react';
 import { hasMod } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
-import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
 import { isTypingInInput } from '@/shared/utils/keyboard';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
@@ -26,20 +29,34 @@ export function useRenameShortcut(
   setRenamingNodeId: (id: string | null) => void,
   lastInteractedRowId: string | null,
 ): void {
+  const ports = useCanvasPorts();
+  const doc = useWorkspaceDoc();
+  const session = useOptionalCanvasSession();
   useKeyDown(
     useCallback(
       (e: KeyboardEvent) => {
-        if (e.key !== 'F2') return;
+        if (e.key !== 'F2' || e.defaultPrevented) return;
+        if (session && !session.state.acceptsCommands?.()) return;
         if (isTypingInInput()) return;
         if (hasMod(e) || e.altKey || e.shiftKey) return;
 
         const selectedIds = eligibleSceneSelectionNodeIds(
-          useSelectionStore.getState().selection,
+          ports.selection.getState().selection,
         );
         if (!selectedIds || selectedIds.size === 0) return;
 
-        const graph = useSceneStore.getState().graph;
+        const graph = ports.scene.getState().graph;
         if (!graph) return;
+        const page = findScenePage(doc, graph);
+        if (
+          !page ||
+          !isSceneSelectionEditable(ports.selection.getState().selection, {
+            doc,
+            graph,
+            page,
+          })
+        )
+          return;
 
         const candidate =
           lastInteractedRowId && selectedIds.has(lastInteractedRowId)
@@ -50,7 +67,7 @@ export function useRenameShortcut(
         e.preventDefault();
         setRenamingNodeId(candidate);
       },
-      [setRenamingNodeId, lastInteractedRowId],
+      [setRenamingNodeId, lastInteractedRowId, ports, session, doc],
     ),
   );
 }

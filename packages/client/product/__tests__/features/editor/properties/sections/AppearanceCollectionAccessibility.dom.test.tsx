@@ -116,6 +116,8 @@ describe('appearance collection accessibility', () => {
 
     expect(screen.getByRole('group', { name: 'Stroke 1' })).toBeVisible();
     expect(screen.getByLabelText('Stroke 1 width')).toHaveValue(1);
+    // One stroke's settings show at a time: choose the second to read them.
+    await user.click(screen.getByRole('group', { name: 'Stroke 2' }));
     expect(screen.getByLabelText('Stroke 2 width')).toHaveValue(2);
 
     expect(screen.getByRole('group', { name: 'Effect 1' })).toBeVisible();

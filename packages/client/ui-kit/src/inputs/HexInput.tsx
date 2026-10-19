@@ -50,7 +50,7 @@ export function HexInput({
       placeholder={mixed ? 'Mixed' : rest.placeholder}
       className={
         className ??
-        'flex-1 min-w-0 text-label font-mono text-foreground-secondary bg-transparent border-none focus:outline-none placeholder:text-foreground-muted'
+        'flex-1 min-w-0 text-control font-mono text-foreground-secondary bg-transparent border-none focus:outline-none placeholder:text-foreground-muted'
       }
     />
   );

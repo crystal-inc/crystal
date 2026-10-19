@@ -4,6 +4,7 @@ import { renderWithDoc } from '../../../_test-utils';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useOpenPageTabsStore } from '@/features/editor/core/stores/openPageTabs';
 
 const workSurfaceBridge = vi.hoisted(() => ({
   canvasColor: '#f7f7f7',
@@ -27,13 +28,14 @@ afterEach(() => {
   vi.restoreAllMocks();
   usePageGroupCollapseStore.setState({ workspaceId: null, collapsed: {} });
   useActivePageStore.setState({ activePageId: null });
+  useOpenPageTabsStore.setState({ workspaceId: null, open: null });
   workSurfaceBridge.canvasColor = '#f7f7f7';
   workSurfaceBridge.connected = true;
   workSurfaceBridge.candidateRef.mockClear();
 });
 
 describe('page tab visual states', () => {
-  it('adds and activates a page without opening inline rename', async () => {
+  it('adds the next numbered page, activates it and opens inline rename', async () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       frames.push(callback);
@@ -43,7 +45,7 @@ describe('page tab visual states', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add page' }));
 
-    const addedTab = await screen.findByRole('tab', { name: 'Untitled' });
+    const addedTab = await screen.findByRole('tab', { name: 'Page 2' });
     addedTab.getBoundingClientRect = () =>
       DOMRect.fromRect({ width: 81, height: 28 });
     await act(async () => {
@@ -51,7 +53,7 @@ describe('page tab visual states', () => {
     });
 
     expect(addedTab.getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByRole('textbox', { name: 'Page name' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Page name' })).toBeTruthy();
   });
 
   it('connects the active page to the work surface, and only the active one', async () => {
@@ -296,7 +298,7 @@ describe('page tab multi-select', () => {
     ).toBe('false');
   });
 
-  it('a plain click narrows the selection to one tab', async () => {
+  it('a plain click clears the selection instead of marking the clicked tab', async () => {
     const { user } = await renderWithDoc(<TopBarPages />, {
       setup: threePages,
     });
@@ -310,9 +312,10 @@ describe('page tab multi-select', () => {
     expect(
       screen.getByRole('tab', { name: 'One' }).getAttribute('data-selected'),
     ).toBe('false');
+    // Active, not selected: nothing is left marked when the page changes later.
     expect(
       screen.getByRole('tab', { name: 'Two' }).getAttribute('data-selected'),
-    ).toBe('true');
+    ).toBe('false');
   });
 
   it('escape clears the selection', async () => {
@@ -360,7 +363,7 @@ describe('page group context menus', () => {
     expect(group.pages.map((page) => page.name)).toEqual(['One', 'Two']);
   });
 
-  it('right-clicking an unselected tab narrows the selection before opening the menu', async () => {
+  it('right-clicking an unselected tab acts on that tab alone and marks nothing', async () => {
     const { user } = await renderWithDoc(<TopBarPages />, {
       setup: (doc) => {
         doc.addPage('One');
@@ -382,7 +385,7 @@ describe('page group context menus', () => {
     ).toBe('false');
     expect(
       screen.getByRole('tab', { name: 'Two' }).getAttribute('data-selected'),
-    ).toBe('true');
+    ).toBe('false');
   });
 
   it('ungroups from the group menu', async () => {
@@ -419,7 +422,7 @@ describe('page group context menus', () => {
     ).toBeTruthy();
   });
 
-  it('disables deleting a group that holds every page', async () => {
+  it('disables closing a group that holds every open tab', async () => {
     const { user } = await renderWithDoc(<TopBarPages />, {
       setup: (doc) => {
         doc.addPageGroup('Design', 'blue', [doc.getPages()[0]!.id]);
@@ -431,11 +434,11 @@ describe('page group context menus', () => {
       target: screen.getByRole('button', { name: 'Collapse Design' }),
     });
 
-    const item = await screen.findByRole('menuitem', { name: 'Delete pages' });
+    const item = await screen.findByRole('menuitem', { name: 'Close pages' });
     expect((item as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('deletes all group members as one menu action and removes the empty group', async () => {
+  it('closes every tab of a group, keeping its pages and the group in the document', async () => {
     const { user, doc } = await renderWithDoc(<TopBarPages />, {
       setup: (workspace) => {
         const home = workspace.addPage('Home');
@@ -450,7 +453,7 @@ describe('page group context menus', () => {
       target: screen.getByRole('button', { name: 'Collapse Design' }),
     });
     await user.click(
-      await screen.findByRole('menuitem', { name: 'Delete pages' }),
+      await screen.findByRole('menuitem', { name: 'Close pages' }),
     );
 
     expect(await screen.findByRole('tab', { name: 'Page 1' })).toBeTruthy();
@@ -459,6 +462,11 @@ describe('page group context menus', () => {
     ).toBe('true');
     expect(screen.queryByRole('tab', { name: 'Home' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'About' })).toBeNull();
-    expect(doc.getPageGroups()).toEqual([]);
+    expect(doc.getPages().map((page) => page.name)).toEqual([
+      'Page 1',
+      'Home',
+      'About',
+    ]);
+    expect(doc.getPageGroups()).toHaveLength(1);
   });
 });

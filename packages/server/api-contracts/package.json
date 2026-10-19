@@ -6,9 +6,13 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./onboarding": "./src/onboarding/contract.ts",
     "./specialized-work": "./src/specialized-work/contract.ts",
     "./specialized-work/transport": "./src/specialized-work/transport.js",
-    "./local-ai/helper": "./src/local-ai/helper.ts"
+    "./local-ai/helper": "./src/local-ai/helper.ts",
+    "./mcp-host/authority": "./src/mcp-host/authority.ts",
+    "./mcp-host/relay": "./src/mcp-host/relay.ts",
+    "./mcp-host/tool-activity": "./src/mcp-host/toolActivity.ts"
   },
   "scripts": {
     "test": "vitest run",

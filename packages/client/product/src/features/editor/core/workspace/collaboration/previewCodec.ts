@@ -1,0 +1,320 @@
+import {
+  createNode,
+  createStandaloneTextFragment,
+  textFragmentToPmJson,
+  type BaseNode,
+  type NodeComponents,
+  type NodeType,
+  type TextDocJson,
+} from '@repo/engine/nodes';
+import { validateNativeSceneComponents } from '@repo/engine/serialization';
+import type { LocalSceneComponentPatch } from '@repo/engine/scene';
+import type {
+  AuthoredScenePreview,
+  AuthoredDocumentPreview,
+  GestureKind,
+  GesturePresence,
+  RemoteCollaborator,
+} from '@repo/renderer';
+import type {
+  CollaborationGesture,
+  CollaborationJson,
+} from '@repo/api-contracts';
+import * as Y from 'yjs';
+
+const gestureKinds: ReadonlySet<string> = new Set<GestureKind>([
+  'drag',
+  'creation',
+  'local-transform',
+  'resize',
+  'rotate',
+  'scale',
+  'corner-radius',
+]);
+const defaults = {
+  transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+  appearance: {
+    opacity: 1,
+    visible: true,
+    locked: false,
+    blendMode: 'normal' as const,
+  },
+};
+
+function jsonValue(value: unknown): CollaborationJson {
+  if (value instanceof Y.XmlFragment)
+    return jsonValue(textFragmentToPmJson(value));
+  if (value === null || typeof value === 'boolean' || typeof value === 'string')
+    return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return value.map(jsonValue);
+  if (
+    value &&
+    typeof value === 'object' &&
+    (Object.getPrototypeOf(value) === Object.prototype ||
+      Object.getPrototypeOf(value) === null)
+  ) {
+    const entries = Object.entries(value).filter(
+      ([, item]) => item !== undefined,
+    );
+    return Object.fromEntries(
+      entries.map(([key, item]) => [key, jsonValue(item)]),
+    );
+  }
+  throw new Error('UNSERIALIZABLE_AUTHORED_PREVIEW');
+}
+export function serializeComponents(
+  components: Partial<NodeComponents> | LocalSceneComponentPatch,
+): Record<string, CollaborationJson> {
+  return Object.fromEntries(
+    Object.entries(components)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, jsonValue(value)]),
+  );
+}
+export function encodeGesture(
+  presence: GesturePresence,
+  seq: number,
+): CollaborationGesture {
+  return {
+    id: presence.gestureId,
+    seq,
+    kind: presence.kind,
+    overrides: Object.fromEntries(
+      [...presence.overrides].map(([id, value]) => [
+        id,
+        serializeComponents(value),
+      ]),
+    ),
+  };
+}
+export function encodeAuthoredPreview(
+  preview: AuthoredScenePreview,
+  seq: number,
+): CollaborationGesture {
+  return {
+    id: preview.previewId,
+    seq,
+    kind: 'scene',
+    overrides: Object.fromEntries(
+      [...preview.overrides].map(([id, value]) => [
+        id,
+        serializeComponents(value),
+      ]),
+    ),
+    ghosts: preview.ghosts.map(({ node, parentId, index }) => ({
+      id: node.id,
+      type: node.type,
+      name: node.name,
+      parentId,
+      components: serializeComponents(node.components),
+      ...(index ? { index } : {}),
+    })),
+    hiddenIds: [...preview.hiddenNodeIds],
+    reparents: preview.reparents.map(({ nodeId, parentId, index }) => ({
+      nodeId,
+      parentId,
+      ...(index ? { index } : {}),
+    })),
+    reorders: preview.reorders.map(({ nodeId, index }) => ({
+      nodeId,
+      order: index,
+    })),
+  };
+}
+
+export function encodeDocumentPreview(
+  preview: AuthoredDocumentPreview,
+  seq: number,
+): CollaborationGesture {
+  if (preview.pages.size > 64)
+    throw new Error('TOO_MANY_AUTHORED_PREVIEW_PAGES');
+  let count = 0;
+  const pageScenes: NonNullable<CollaborationGesture['pageScenes']> = [];
+  for (const [pageId, frame] of preview.pages) {
+    count +=
+      frame.overrides.size +
+      frame.ghosts.length +
+      frame.hiddenNodeIds.length +
+      frame.reparents.length +
+      frame.reorders.length;
+    if (count > 4096) throw new Error('TOO_MANY_AUTHORED_PREVIEW_ENTRIES');
+    const {
+      id: _id,
+      seq: _seq,
+      kind: _kind,
+      ...scene
+    } = encodeAuthoredPreview({ ...frame, previewId: preview.previewId }, seq);
+    pageScenes.push({ pageId, scene });
+  }
+  return {
+    id: preview.previewId,
+    seq,
+    kind: 'scene',
+    overrides: {},
+    pageScenes,
+  };
+}
+
+/** Addressed bodies are independent from the actual view's page-scoped chrome. */
+export function selectPagePreview(
+  gesture: CollaborationGesture,
+  originPageId: string,
+  pageId: string,
+): CollaborationGesture | undefined {
+  const addressed = gesture.pageScenes?.find(
+    (entry) => entry.pageId === pageId,
+  );
+  if (addressed)
+    return {
+      id: gesture.id,
+      seq: gesture.seq,
+      kind: 'scene',
+      ...addressed.scene,
+    };
+  if (originPageId === pageId && !gesture.pageScenes) return gesture;
+  return undefined;
+}
+
+/** One authored gesture may carry topology/local geometry and world-space movement. */
+export function encodeCombinedPreview(
+  preview: AuthoredScenePreview,
+  presence: GesturePresence,
+  seq: number,
+): CollaborationGesture {
+  if (preview.previewId !== presence.gestureId)
+    throw new Error('COMPOUND_PREVIEW_IDENTITY_MISMATCH');
+  const scene = encodeAuthoredPreview(preview, seq);
+  return {
+    ...scene,
+    ...encodeGesture(presence, seq),
+    sceneOverrides: scene.overrides,
+  };
+}
+
+/** Validate the effective full component value before a network patch reaches renderer consumers. */
+function decodePatch(
+  patch: Record<string, CollaborationJson>,
+  base: NodeComponents,
+  sparse = false,
+): LocalSceneComponentPatch {
+  const serialized = serializeComponents(base);
+  const merged: Record<string, unknown> = { ...serialized };
+  for (const [key, value] of Object.entries(patch)) {
+    if (!value || Array.isArray(value) || typeof value !== 'object')
+      throw new Error('INVALID_PREVIEW_COMPONENT');
+    const previous = serialized[key];
+    merged[key] = {
+      ...(previous && !Array.isArray(previous) && typeof previous === 'object'
+        ? previous
+        : {}),
+      ...value,
+    };
+  }
+  validateNativeSceneComponents(merged, 'Collaboration preview');
+  const result: Record<string, unknown> = {};
+  for (const key of Object.keys(patch)) {
+    if (key === 'text') {
+      const text = merged.text;
+      if (!text || typeof text !== 'object' || !('doc' in text))
+        throw new Error('INVALID_PREVIEW_TEXT');
+      result.text = {
+        ...(sparse ? (patch.text as object) : text),
+        doc:
+          patch.text &&
+          typeof patch.text === 'object' &&
+          !Array.isArray(patch.text) &&
+          'doc' in patch.text
+            ? createStandaloneTextFragment(text.doc as TextDocJson)
+            : (base.text?.doc ??
+              createStandaloneTextFragment(text.doc as TextDocJson)),
+      };
+    } else result[key] = sparse ? patch[key] : merged[key];
+  }
+  // The assertion above validates all component values; reconstructing text restores the runtime-only field.
+  return result as LocalSceneComponentPatch;
+}
+
+export function decodeRemotePreview(
+  gesture: CollaborationGesture,
+  pageId: string,
+  resolve?: (pageId: string, nodeId: string) => BaseNode | undefined,
+): Pick<RemoteCollaborator, 'gesture' | 'scenePreview'> {
+  try {
+    const ghosts: AuthoredScenePreview['ghosts'][number][] = [];
+    const ghostById = new Map<string, BaseNode>();
+    for (const ghost of gesture.ghosts ?? []) {
+      const template = createNode(ghost.type as NodeType);
+      const patch = decodePatch(ghost.components, template.components);
+      const node: BaseNode = {
+        ...template,
+        id: ghost.id,
+        name: ghost.name,
+        parentId: ghost.parentId,
+        components: { ...template.components, ...patch } as NodeComponents,
+      };
+      ghostById.set(node.id, node);
+      ghosts.push({
+        node,
+        parentId: ghost.parentId,
+        ...(ghost.index ? { index: ghost.index } : {}),
+      });
+    }
+    const decodeOverrides = (
+      source: Record<string, Record<string, CollaborationJson>>,
+      sparse: boolean,
+    ) => {
+      const overrides = new Map<string, LocalSceneComponentPatch>();
+      for (const [id, value] of Object.entries(source)) {
+        const base = ghostById.get(id) ?? resolve?.(pageId, id);
+        if (resolve && !base) continue;
+        overrides.set(
+          id,
+          decodePatch(value, base?.components ?? defaults, sparse),
+        );
+      }
+      return overrides;
+    };
+    const overrides = decodeOverrides(
+      gesture.overrides,
+      gesture.kind === 'scene',
+    );
+    const sceneOverrides =
+      gesture.kind === 'scene'
+        ? overrides
+        : decodeOverrides(gesture.sceneOverrides ?? {}, true);
+    const scenePreview: AuthoredScenePreview = {
+      previewId: gesture.id,
+      overrides: sceneOverrides,
+      ghosts,
+      hiddenNodeIds: gesture.hiddenIds ?? [],
+      reparents: gesture.reparents ?? [],
+      reorders: (gesture.reorders ?? []).map(({ nodeId, order }) => ({
+        nodeId,
+        index: order,
+      })),
+    };
+    if (gesture.kind !== 'scene' && gestureKinds.has(gesture.kind)) {
+      const hasScene =
+        sceneOverrides.size +
+          ghosts.length +
+          scenePreview.hiddenNodeIds.length +
+          scenePreview.reparents.length +
+          scenePreview.reorders.length >
+        0;
+      return {
+        gesture: {
+          gestureId: gesture.id,
+          kind: gesture.kind as GestureKind,
+          nodeIds: [...overrides.keys()],
+          overrides: overrides as ReadonlyMap<string, Partial<NodeComponents>>,
+        },
+        ...(hasScene ? { scenePreview } : {}),
+      };
+    }
+    if (gesture.kind !== 'scene') return {};
+    return { scenePreview };
+  } catch {
+    return {};
+  }
+}

@@ -1,6 +1,8 @@
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useCallback, useState } from 'react';
 import { ChatAdd, SelectPoint3d } from '@repo/ui-kit/icons';
+import { TaskAgentWorkIndicator } from '@/features/agent/ui/TaskAgentWorkIndicator';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import {
@@ -12,6 +14,10 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
+import { SharedLayers, SharedLayersTitle } from './SharedLayers';
+import { MainTokensUnavailable } from './MainTokensUnavailable';
+import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
+import { useSharedLayers } from '../../core/hooks/useSharedLayers';
 import { Layers } from '@/features/editor/ui/layers';
 import { AiNotices } from '@/features/editor/ui/ai';
 import {
@@ -265,28 +271,6 @@ const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-foreground/30 focus-visible:ring-offset-2';
 
-function AiFlowTaskStatus({
-  running,
-}: Readonly<{
-  running: boolean;
-}>) {
-  if (!running) return null;
-
-  return (
-    <span
-      aria-hidden='true'
-      data-ai-flow-task-status
-      className='ml-auto flex shrink-0 items-center'
-    >
-      <span
-        aria-hidden='true'
-        data-ai-flow-task-loading
-        className='block h-[13px] w-[13px] shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent text-foreground-subtle motion-reduce:animate-none'
-      />
-    </span>
-  );
-}
-
 /**
  * Default left-panel view: workspace actions, the task list, and the layer
  * tree. Tasks belong to the shared workspace model, so this remains in step
@@ -306,6 +290,7 @@ export function SidebarHomeView() {
 
 function SidebarHomeViewContent() {
   const workSpace = useWorkSpace();
+  const document = useWorkspaceDoc();
   const tasksWidth = useAppShellLeftPanelController({
     defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
     persistence: editorPanelPersistence({
@@ -324,6 +309,8 @@ function SidebarHomeViewContent() {
       sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
     }),
   });
+  const sharedLayers = useSharedLayers();
+  const mainTokens = useMainTokensEligibility();
   const rootLayerIds = useSceneRootIds();
   // A region resizing is the column saying that every module's top edge may
   // have moved. Broadcast the fact rather than making a module wait for its
@@ -335,7 +322,7 @@ function SidebarHomeViewContent() {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  const hasLayers = rootLayerIds.length > 0;
+  const hasLayers = rootLayerIds.length > 0 || sharedLayers.side !== null;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -631,7 +618,7 @@ function SidebarHomeViewContent() {
                       onClick={() => workSpace.selectSession(session.id)}
                     >
                       <span className='truncate'>{session.title}</span>
-                      <AiFlowTaskStatus running={session.running} />
+                      <TaskAgentWorkIndicator document={document} sessionId={session.id} running={session.running} />
                     </AppShell.Menu.Button>
                   ))}
                 </div>
@@ -687,9 +674,9 @@ function SidebarHomeViewContent() {
                 id='sidebar-layers-heading'
                 role='heading'
                 aria-level={2}
-                className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+                className='truncate px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
               >
-                Layers
+                <SharedLayersTitle />
               </div>
 
               {/*
@@ -699,7 +686,7 @@ function SidebarHomeViewContent() {
                 nested scrollers would fight over the same wheel.
               */}
               <div className='flex min-h-0 flex-1 flex-col'>
-                <Layers.Tree />
+                <SharedLayers />
               </div>
             </FloatingContainer>
           </SidebarModuleRegion>
@@ -741,16 +728,20 @@ function SidebarHomeViewContent() {
              *  to a floor; told the height was CHOSEN, it fills it, because a
              *  card stopping short of the rule the reader just dragged reads
              *  as the drag not taking. `pinned` is which of the two. */}
-            <CanvasTokensModule
-              maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
-              minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
-              pinned={tokensHeight.height !== null}
-              // The same act as the workspace-actions Tokens button above, and
-              // deliberately the same call: the module standing in for the
-              // panel must not have a second way of opening it.
-              onOpenPanel={workSpace.showTokens}
-              onDismiss={dismissCanvasTokens}
-            />
+            {mainTokens.eligible ? (
+              <CanvasTokensModule
+                maxHeight={tokensHeight.height ?? TOKENS_MAX_HEIGHT}
+                minHeight={tokensHeight.height ?? TOKENS_MIN_HEIGHT}
+                pinned={tokensHeight.height !== null}
+                // The same act as the workspace-actions Tokens button above, and
+                // deliberately the same call: the module standing in for the
+                // panel must not have a second way of opening it.
+                onOpenPanel={workSpace.showTokens}
+                onDismiss={dismissCanvasTokens}
+              />
+            ) : (
+              <MainTokensUnavailable />
+            )}
           </SidebarModuleRegion>
         ) : null}
       </div>

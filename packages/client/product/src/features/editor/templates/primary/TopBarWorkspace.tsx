@@ -1,5 +1,15 @@
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { Fragment, useState } from 'react';
-import { Check, ChevronDown, Download, Pencil } from '@repo/ui-kit/icons';
+import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
+import {
+  Check,
+  ChevronDown,
+  Download,
+  Pencil,
+  PanelRightOpen,
+} from '@repo/ui-kit/icons';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
@@ -76,6 +86,7 @@ export function TopBarWorkspace({
     >
       <EditorBackButton onClick={() => navigate({ screen: 'dashboard' })} />
       <WorkspaceName />
+      <WorkspaceShare />
     </div>
   );
 }
@@ -102,6 +113,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const docId = doc.id;
   const { name, rename, project } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
+  const openBeside = useOpenWorkspaceBeside();
   const [renaming, setRenaming] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
@@ -130,13 +142,13 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
           // "DraftsLanding redesign" for assistive tech — the label restores
           // the separator the aria-hidden slash only draws.
           aria-label={project ? `${project.name} / ${name}` : name}
-          title='Switch workspace'
+          title='Switch file'
           className={NAME_TRIGGER_CLASS_NAME}
           onClick={() => setOpen((wasOpen) => !wasOpen)}
         >
           {project ? (
             <>
-              <span className='shrink-0 font-[420] text-foreground-subtle'>
+              <span className='min-w-0 max-w-[50%] truncate font-[420] text-foreground-subtle'>
                 {projectCrumbLabel(project.name)}
               </span>
               <span
@@ -170,7 +182,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
         >
           <FloatingContainer
             role='menu'
-            aria-label='Switch workspace'
+            aria-label='Switch file'
             tone='inverted'
             className='w-[240px] p-1.5'
           >
@@ -179,6 +191,10 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                 <TeamWorkspaceGroups
                   teamId={project.teamId}
                   currentId={docId}
+                  onOpenBeside={(workspaceId, name) => {
+                    setOpen(false);
+                    openBeside(workspaceId, name);
+                  }}
                   onPick={(workspaceId) => {
                     setOpen(false);
                     if (workspaceId !== docId) {
@@ -202,7 +218,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
               }}
             >
               <Pencil aria-hidden='true' size={14} strokeWidth={1.75} />
-              Rename workspace
+              Rename file
             </button>
             <button
               type='button'
@@ -242,10 +258,12 @@ function TeamWorkspaceGroups({
   teamId,
   currentId,
   onPick,
+  onOpenBeside,
 }: {
   teamId: TeamId;
   currentId: string;
   onPick: (workspaceId: string) => void;
+  onOpenBeside: (workspaceId: string, name: string) => void;
 }) {
   const projects = useProjects(teamId);
   const visible =
@@ -263,6 +281,7 @@ function TeamWorkspaceGroups({
             projectId={project.id}
             currentId={currentId}
             onPick={onPick}
+            onOpenBeside={onOpenBeside}
           />
         </Fragment>
       ))}
@@ -275,11 +294,13 @@ function ProjectWorkspaceOptions({
   projectId,
   currentId,
   onPick,
+  onOpenBeside,
 }: {
   teamId: TeamId;
   projectId: ProjectId;
   currentId: string;
   onPick: (workspaceId: string) => void;
+  onOpenBeside: (workspaceId: string, name: string) => void;
 }) {
   const workspaces = useWorkspaceCollection({
     kind: 'project',
@@ -294,19 +315,51 @@ function ProjectWorkspaceOptions({
       {visible.map((workspace) => {
         const current = workspace.id === currentId;
         return (
-          <button
-            key={workspace.id}
-            type='button'
-            role='menuitemradio'
-            aria-checked={current}
-            className={MENU_ROW_CLASS_NAME}
-            onClick={() => onPick(workspace.id)}
-          >
-            <span className='min-w-0 flex-1 truncate'>{workspace.name}</span>
-            {current && <Check aria-hidden='true' size={12} strokeWidth={2} />}
-          </button>
+          <div key={workspace.id} className='flex items-center'>
+            <button
+              type='button'
+              role='menuitemradio'
+              aria-checked={current}
+              className={MENU_ROW_CLASS_NAME}
+              onClick={() => onPick(workspace.id)}
+            >
+              <span className='min-w-0 flex-1 truncate'>{workspace.name}</span>
+              {current && (
+                <Check aria-hidden='true' size={12} strokeWidth={2} />
+              )}
+            </button>
+            <button
+              type='button'
+              role='menuitem'
+              aria-label={`Open ${workspace.name} beside main`}
+              title='Open beside main'
+              className='shrink-0 rounded-lg px-2 py-1 text-app-inverted-foreground hover:bg-app-inverted-foreground/10'
+              onClick={() => onOpenBeside(workspace.id, workspace.name)}
+            >
+              <PanelRightOpen aria-hidden='true' size={14} strokeWidth={1.75} />
+            </button>
+          </div>
         );
       })}
+    </>
+  );
+}
+
+function WorkspaceShare() {
+  const doc = useOptionalWorkspaceDoc();
+  const context = useOptionalWorkspaceCatalog();
+  const [open, setOpen] = useState(false);
+  if (!doc || context?.hosted?.version !== 2) return null;
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Share</Button>
+      {open ? (
+        <ShareDialog
+          key={`${context.hosted.scope.key}:${doc.id}`}
+          resource={{ kind: 'workspace', id: doc.id }}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }

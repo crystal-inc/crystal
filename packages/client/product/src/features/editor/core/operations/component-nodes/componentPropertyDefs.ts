@@ -1,3 +1,4 @@
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type {
   OperationResult,
   AddComponentPropertyInput,
@@ -16,12 +17,15 @@ import {
   requireGraph,
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
-function readDefs(setId: string): ComponentPropertyDef[] {
-  const set = requireGraph().getNode(setId);
+function readDefs(
+  setId: string,
+  context?: WorkspaceSceneContext,
+): ComponentPropertyDef[] {
+  const set = (context?.graph ?? requireGraph()).getNode(setId);
   return set && hasComponent(set, 'componentPropertyDefs')
     ? set.components.componentPropertyDefs.definitions
     : [];
@@ -35,10 +39,11 @@ function readDefs(setId: string): ComponentPropertyDef[] {
  */
 async function _addComponentProperty(
   input: AddComponentPropertyInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ defId: string }>> {
   try {
-    const scene = useSceneStore.getState();
-    const graph = requireGraph();
+    const scene = context?.graph ?? useSceneStore.getState();
+    const graph = context?.graph ?? requireGraph();
     const set = graph.getNode(input.setId);
     if (!set || !hasComponent(set, 'componentSet')) {
       return {
@@ -62,7 +67,7 @@ async function _addComponentProperty(
         : {}),
     };
 
-    const definitions = [...readDefs(input.setId), def];
+    const definitions = [...readDefs(input.setId, context), def];
     scene.updateComponent(input.setId, 'componentPropertyDefs', {
       definitions,
     });
@@ -81,15 +86,19 @@ async function _addComponentProperty(
 
 export async function addComponentProperty(
   input: AddComponentPropertyInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ defId: string }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(doc, 'Add component property', () =>
-    _addComponentProperty(input),
+  return executeOperationAction(
+    doc,
+    'Add component property',
+    () => _addComponentProperty(input, context),
+    context,
   );
 }
 
@@ -97,10 +106,11 @@ export async function addComponentProperty(
 
 async function _editComponentProperty(
   input: EditComponentPropertyInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   try {
-    const scene = useSceneStore.getState();
-    const defs = readDefs(input.setId);
+    const scene = context?.graph ?? useSceneStore.getState();
+    const defs = readDefs(input.setId, context);
     const idx = defs.findIndex((d) => d.id === input.defId);
     if (idx === -1) {
       return {
@@ -141,15 +151,19 @@ async function _editComponentProperty(
 
 export async function editComponentProperty(
   input: EditComponentPropertyInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(doc, 'Edit component property', () =>
-    _editComponentProperty(input),
+  return executeOperationAction(
+    doc,
+    'Edit component property',
+    () => _editComponentProperty(input, context),
+    context,
   );
 }
 
@@ -157,10 +171,11 @@ export async function editComponentProperty(
 
 async function _deleteComponentProperty(
   input: DeleteComponentPropertyInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
   try {
-    const scene = useSceneStore.getState();
-    const graph = requireGraph();
+    const scene = context?.graph ?? useSceneStore.getState();
+    const graph = context?.graph ?? requireGraph();
     const set = graph.getNode(input.setId);
     if (!set || !hasComponent(set, 'componentSet')) {
       return {
@@ -173,7 +188,7 @@ async function _deleteComponentProperty(
     }
 
     // 1. Drop the def from the set's blob.
-    const remainingDefs = readDefs(input.setId).filter(
+    const remainingDefs = readDefs(input.setId, context).filter(
       (d) => d.id !== input.defId,
     );
     if (remainingDefs.length > 0) {
@@ -251,14 +266,18 @@ async function _deleteComponentProperty(
 
 export async function deleteComponentProperty(
   input: DeleteComponentPropertyInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc)
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
-  return runWorkspaceAction(doc, 'Delete component property', () =>
-    _deleteComponentProperty(input),
+  return executeOperationAction(
+    doc,
+    'Delete component property',
+    () => _deleteComponentProperty(input, context),
+    context,
   );
 }

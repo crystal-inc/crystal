@@ -98,7 +98,7 @@ describe('page-tab work-surface position tracking', () => {
     const before = fixture.bounds();
 
     const input = document.createElement('input');
-    input.setAttribute('aria-label', 'Workspace name');
+    input.setAttribute('aria-label', 'File name');
     input.value = 'A much longer workspace name';
     input.style.cssText = 'box-sizing:border-box;width:240px';
     crumbs.replaceWith(input);

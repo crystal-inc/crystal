@@ -1,3 +1,4 @@
+import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useRef, useState } from 'react';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
 import { cssToRgba, rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
@@ -13,10 +14,22 @@ import {
   type BindingTarget,
 } from '@repo/engine/tokens';
 import type { BindingEditIntent } from '@repo/engine/operations';
+import type { ValueSource } from '@repo/engine/nodes';
+import { setPropertySource } from '@repo/workspace';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButton';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { setColorBase } from '@/features/editor/core/operations/values';
-import { colorTokenValue } from '@/features/editor/core/values/binding';
+import { setColorBase as setColorBaseRaw } from '@/features/editor/core/operations/values';
+import {
+  colorTokenValue,
+  createTokenTypeForTarget,
+  numberTokenValue,
+} from '@/features/editor/core/values/binding';
 import { BoundTokenPill } from '@/features/editor/ui/values/binding/BoundTokenPill';
 import { FieldTokenMenu } from '@/features/editor/ui/values/binding/FieldTokenMenu';
 import { FieldTokenOverlays } from '@/features/editor/ui/values/binding/FieldTokenOverlays';
@@ -46,8 +59,18 @@ interface ColorInputProps {
   showHexPrefix?: boolean;
   valueAlign?: 'left' | 'right';
   ariaLabel?: string;
+  /** The paint's opacity, bindable from inside the picker: its Token control
+   *  sits at the end of the opacity slider, and opens the Tokens tab for it. */
+  opacityBinding?: {
+    readonly target: BindingTarget;
+    readonly label: string;
+    /** The displayed value, in percent. */
+    readonly percent: number;
+  };
 }
 type ColorPickerTab = 'paint' | 'tokens';
+/** Which of the paint's properties the Tokens tab binds. */
+type TokensFor = 'color' | 'opacity';
 
 export function ColorInput({
   paint,
@@ -61,7 +84,9 @@ export function ColorInput({
   showHexPrefix = true,
   valueAlign = 'right',
   ariaLabel = 'Edit color',
+  opacityBinding,
 }: ColorInputProps) {
+  const setColorBase = useWorkspaceOperation(setColorBaseRaw);
   const doc = useWorkspaceDoc();
   // A color drag fires onChange every frame; open a batch-on-release session so
   // the whole drag lands as one undo entry. Both the source and resolved paint
@@ -73,11 +98,13 @@ export function ColorInput({
   const [colorPicker, setColorPicker] = useState<{
     readonly anchor: HTMLElement;
     readonly tab: ColorPickerTab;
+    readonly tokensFor: TokensFor;
     /** Remounts the picker per opening, so each one starts on its own tab. */
     readonly key: number;
   } | null>(null);
 
   const hasBinding = !!(nodeId && target);
+  const hasWholeColorBinding = hasBinding && paint.type === 'solid';
   const field = useFieldTokenBinding({
     nodeId,
     target,
@@ -85,6 +112,18 @@ export function ColorInput({
   });
   const binding = field.binding;
   const boundPath = hasBinding ? field.boundPath : null;
+  const opacityTokenType = opacityBinding
+    ? createTokenTypeForTarget(opacityBinding.target)
+    : null;
+  const opacityField = useFieldTokenBinding({
+    nodeId,
+    target: opacityBinding?.target,
+    currentValue:
+      opacityBinding && opacityTokenType !== null
+        ? numberTokenValue(opacityTokenType, opacityBinding.percent, '%')
+        : null,
+  });
+  const opacityBindable = !!(nodeId && opacityBinding);
   // Named after the PROPERTY — `Token binding: Fill 1 color` — matching every
   // other bound property, so one lookup finds a binding whatever its type.
   const bindingAccessibleName = `Token binding: ${ariaLabel}`;
@@ -110,9 +149,13 @@ export function ColorInput({
           .slice(showHexPrefix ? 0 : 1)
       : paint.type;
 
-  function openColorPicker(anchor: HTMLElement, tab: ColorPickerTab) {
+  function openColorPicker(
+    anchor: HTMLElement,
+    tab: ColorPickerTab,
+    tokensFor: TokensFor = 'color',
+  ) {
     opened.current += 1;
-    setColorPicker({ anchor, tab, key: opened.current });
+    setColorPicker({ anchor, tab, tokensFor, key: opened.current });
   }
   function closeColorPicker() {
     interactionActive.current = false;
@@ -121,6 +164,47 @@ export function ColorInput({
   }
   const fieldAnchor = () =>
     rootRef.current?.getBoundingClientRect() ?? new DOMRect();
+  const bindSampledSource = (
+    sampleTarget: BindingTarget,
+    source: ValueSource,
+  ) => {
+    const pageId = resolveScenePageId(
+      doc,
+      requireGraph(),
+      useActivePageStore.getState().activePageId,
+    );
+    if (!nodeId || !pageId) return false;
+    void runWorkspaceAction(doc, 'Bind sampled color', (mutation) =>
+      setPropertySource(doc, mutation, {
+        pageId,
+        sceneTarget: { kind: 'node', nodeId },
+        bindingTarget: sampleTarget,
+        authoredSource: source.source,
+        modifier: source.modifier,
+      }),
+    )
+      .then((result) => {
+        if (!result.ok && result.error.code !== 'no-op')
+          notify(result.error.message, { severity: 'error' });
+      })
+      .catch((error: unknown) =>
+        notify(
+          error instanceof Error ? error.message : 'Color binding failed',
+          { severity: 'error' },
+        ),
+      );
+    return true;
+  };
+  const sampledTarget = (stopId?: string): BindingTarget | undefined => {
+    if (!target) return undefined;
+    return stopId !== undefined &&
+      (target.kind === 'fill' || target.kind === 'stroke') &&
+      target.field === 'paint'
+      ? { ...target, stopId }
+      : stopId === undefined
+        ? target
+        : undefined;
+  };
   // Binding replaces the hex readout with a pill; its field stays mounted.
   const openTokens = () => {
     if (rootRef.current) openColorPicker(rootRef.current, 'tokens');
@@ -184,10 +268,79 @@ export function ColorInput({
     end();
   }
 
+  // The opacity Token control opens the same Tokens tab, re-aimed at the
+  // paint's opacity: a fresh picker on that tab, so the list matches it.
+  const openOpacityTokens = () => {
+    if (colorPicker) openColorPicker(colorPicker.anchor, 'tokens', 'opacity');
+  };
+  const opacityPillPath =
+    opacityBindable &&
+    opacityField.boundPath !== null &&
+    !opacityField.fromComposite
+      ? opacityField.boundPath
+      : null;
+  const opacityAccessory = !opacityBindable ? undefined : opacityPillPath !==
+    null ? (
+    <BoundTokenPill
+      size='compact'
+      maxWidth={96}
+      path={opacityPillPath}
+      openLabel={`Token binding: ${opacityBinding!.label}`}
+      openValue={opacityPillPath}
+      detachLabel={`Detach token from ${opacityBinding!.label}`}
+      onOpen={openOpacityTokens}
+      onDetach={opacityField.detach}
+    />
+  ) : (
+    <button
+      type='button'
+      aria-label={`Token binding: ${opacityBinding!.label}`}
+      value={opacityField.boundPath ?? 'unbound'}
+      title='Bind opacity token'
+      onClick={openOpacityTokens}
+      className={SECTION_HEADER_ACTION_CLASS}
+    >
+      <SelectPoint3d aria-hidden='true' size={14} strokeWidth={1.5} />
+    </button>
+  );
+
+  const opacityTokensTab: ColorPickerExtraTab | undefined =
+    colorPicker?.tokensFor === 'opacity' && opacityBindable && nodeId
+      ? {
+          title: 'Opacity tokens',
+          icon: (
+            <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
+          ),
+          initiallyActive: colorPicker.tab === 'tokens',
+          content: (
+            <TokenPickerBody
+              accepts={{ kind: 'binding', target: opacityBinding!.target }}
+              sceneTarget={{ kind: 'node', nodeId }}
+              currentPath={opacityField.boundPath}
+              onPick={opacityField.pick}
+              onDetach={() => {
+                opacityField.detach();
+                closeColorPicker();
+              }}
+              onCreateFromValue={
+                opacityField.createFromValue
+                  ? () => {
+                      const anchor = fieldAnchor();
+                      closeColorPicker();
+                      opacityField.createFromValue?.(anchor);
+                    }
+                  : undefined
+              }
+            />
+          ),
+        }
+      : undefined;
+
   // Spec §5.1: the colour picker gains a Tokens tab — the same list the
   // floating picker shows, bound to this colour Property.
-  const tokensTab: ColorPickerExtraTab | undefined =
-    hasBinding && nodeId && target
+  const tokensTab: ColorPickerExtraTab | undefined = opacityTokensTab
+    ? opacityTokensTab
+    : hasWholeColorBinding && nodeId && target
       ? {
           title: 'Tokens',
           icon: (
@@ -220,7 +373,7 @@ export function ColorInput({
 
   const valueText = (
     <span
-      className={`flex-1 truncate text-label tracking-wide text-foreground-secondary ${
+      className={`flex-1 truncate text-control tracking-wide text-foreground-secondary ${
         valueAlign === 'left' ? 'text-left' : 'text-right'
       }`}
     >
@@ -236,7 +389,7 @@ export function ColorInput({
   // on hover.
   const pillPath =
     boundPath !== null && !field.fromComposite ? boundPath : null;
-  const valueArea = !hasBinding ? (
+  const valueArea = !hasWholeColorBinding ? (
     valueText
   ) : pillPath !== null ? (
     <BoundTokenPill
@@ -288,7 +441,7 @@ export function ColorInput({
 
   return (
     <>
-      {hasBinding ? (
+      {hasWholeColorBinding ? (
         <FieldTokenMenu
           className='flex min-w-0 flex-1'
           onBind={openTokens}
@@ -312,6 +465,53 @@ export function ColorInput({
           opacity={opacity}
           capabilities={capabilities}
           extraTab={tokensTab}
+          opacityAccessory={opacityAccessory}
+          onSampleSource={
+            hasBinding
+              ? (source, context) => {
+                  if (source.type !== 'color') return false;
+                  const addressed = sampledTarget(
+                    context.selectedGradientStopId,
+                  );
+                  return addressed
+                    ? bindSampledSource(addressed, source.source)
+                    : false;
+                }
+              : undefined
+          }
+          onCreateSampledSource={
+            hasBinding
+              ? (color, context) => {
+                  const addressed = sampledTarget(
+                    context.selectedGradientStopId,
+                  );
+                  if (!addressed) return false;
+                  const anchor = fieldAnchor();
+                  closeColorPicker();
+                  void field.editor
+                    .openCreate({
+                      type: 'color',
+                      prefix: null,
+                      anchor,
+                      value: { type: 'color', source: rgbaToHex8(color) },
+                      onCreated: (token) => {
+                        bindSampledSource(addressed, {
+                          source: `{${token.name}}`,
+                        });
+                      },
+                    })
+                    .catch((error: unknown) =>
+                      notify(
+                        error instanceof Error
+                          ? error.message
+                          : 'Could not create a color token',
+                        { severity: 'error' },
+                      ),
+                    );
+                  return true;
+                }
+              : undefined
+          }
           onChange={handlePaintChange}
           onClose={closeColorPicker}
           onInteractionStart={() => {

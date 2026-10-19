@@ -1,25 +1,25 @@
+import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
 import type {
   CreateComponentInput,
   OperationResult,
 } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
+import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
+import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { getComponentSystemConfig, hasComponent } from '@repo/engine/nodes';
 import {
-  getComponentSystemConfig,
-  getNodeDefaultsDefinition,
-  hasComponent,
-} from '@repo/engine/nodes';
-import {
+  type SceneGraph,
   filterToTopLevel,
   generateComponentLayerId,
   isInsideComponent,
 } from '@repo/engine/scene';
-import { wrapInContainer, convertNodeType } from '@repo/engine/operations';
+import {
+  assignNumberedNodeNames,
+  isDefaultNodeName,
+  wrapInContainer,
+  convertNodeType,
+} from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 
 /**
@@ -28,10 +28,10 @@ import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/co
  */
 async function _createComponent(
   input: CreateComponentInput,
+  graph: SceneGraph,
 ): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>> {
   try {
-    const scene = useSceneStore.getState();
-    const graph = requireGraph();
+    const scene = graph;
 
     const selectedIds = [...input.nodeIds];
     if (selectedIds.length === 0) {
@@ -130,24 +130,30 @@ async function _createComponent(
 
     const componentNodeId = singleContainer
       ? topLevel[0]!
-      : wrapInContainer(graph, topLevel, 'frame')!;
+      : wrapInContainer(graph, topLevel, 'frame', 'Default')!;
     const containerName = graph.getNode(componentNodeId)!.name;
 
-    // Name the set from the container ONLY when the user gave it a real name.
-    // A container still carrying its auto-generated default name ('Frame',
-    // 'Group', …) conveys no user intent, so the set gets the neutral
-    // 'Component' — never the raw container name. (Comparing against the
-    // ORIGINAL type's default matters for a converted group: it's now a frame
-    // but still named 'Group'.)
-    const componentName =
-      containerName === getNodeDefaultsDefinition(originalContainerType).name
-        ? 'Component'
-        : containerName;
+    // Preserve the authored label as the new set's base. Automatically named
+    // containers become a neutral Component; role wrappers receive their final
+    // names during insertion rather than overwriting numbered names afterward.
+    const componentBase =
+      singleContainer &&
+      !isDefaultNodeName({ type: originalContainerType, name: containerName })
+        ? containerName
+        : 'Component';
+    if (singleContainer) {
+      const variantName = { type: 'frame' as const, name: 'Default' };
+      assignNumberedNodeNames(graph, [variantName]);
+      scene.updateNode(componentNodeId, { name: variantName.name });
+    }
 
-    // Wrap in a plain frame FIRST. Marking the inner frame as a variant before
-    // the wrapper has its ComponentSet role would make the intermediate move
-    // violate the rule that variants are direct children of a ComponentSet.
-    const setId = wrapInContainer(graph, [componentNodeId], 'frame')!;
+    // Wrap before setting ComponentSet roles, preserving parenting validation.
+    const setId = wrapInContainer(
+      graph,
+      [componentNodeId],
+      'frame',
+      componentBase,
+    )!;
     applyComponentSetWrapFlags(scene, setId, componentNodeId);
     for (const descendant of graph.getDescendants(componentNodeId)) {
       if (!hasComponent(descendant, 'componentLayer')) {
@@ -156,9 +162,6 @@ async function _createComponent(
         });
       }
     }
-
-    scene.updateNode(componentNodeId, { name: 'Default' });
-    scene.updateNode(setId, { name: componentName });
 
     const variantIds = [...graph.getChildIds(setId)] as NodeId[];
     return { ok: true, data: { setId: setId as NodeId, variantIds } };
@@ -175,15 +178,31 @@ async function _createComponent(
 
 export async function createComponent(
   input: CreateComponentInput,
+  context?: WorkspaceSceneContext,
 ): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>> {
-  const doc = getCurrentDoc();
+  const doc = context?.doc ?? getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, 'Create component', () =>
-    _createComponent(input),
+  let graph: SceneGraph;
+  try {
+    graph = context?.graph ?? requireGraph();
+  } catch (e) {
+    return {
+      ok: false,
+      error: {
+        code: 'create-component-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
+  }
+  return executeOperationAction(
+    doc,
+    'Create component',
+    () => _createComponent(input, graph),
+    context,
   );
 }

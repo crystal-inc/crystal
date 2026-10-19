@@ -1,3 +1,8 @@
+import type { WorkspaceActions } from '@repo/workspace/surface';
+import {
+  invokeWorkspaceOperation,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 /**
  * Canonical typed operations — single source of truth for workspace mutations.
  * This barrel is what `WorkspaceSurface.actions` exposes; product callers
@@ -69,26 +74,29 @@ import {
   setActiveTokenTheme,
 } from './values/authoring';
 
-async function dispatch(op: Operation): Promise<OperationResult> {
+async function dispatch(
+  op: Operation,
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult> {
   switch (op.kind) {
     case 'insertNode':
-      return insertNode(op.input);
+      return insertNode(op.input, context);
     case 'insertNodeAtPoint':
-      return insertNodeAtPoint(op.input);
+      return insertNodeAtPoint(op.input, context);
     case 'createPresetFrame':
-      return createPresetFrame(op.input);
+      return createPresetFrame(op.input, context);
     case 'moveNode':
-      return moveNode(op.input);
+      return moveNode(op.input, context);
     case 'wrapInContainer':
-      return wrapInContainer(op.input);
+      return wrapInContainer(op.input, context);
     case 'unwrapContainer':
-      return unwrapContainer(op.input);
+      return unwrapContainer(op.input, context);
     case 'applyAutoLayout':
-      return applyAutoLayout(op.input);
+      return applyAutoLayout(op.input, context);
     case 'removeAutoLayout':
-      return removeAutoLayout(op.input);
+      return removeAutoLayout(op.input, context);
     case 'toggleAutoLayout':
-      return toggleAutoLayout(op.input);
+      return toggleAutoLayout(op.input, context);
     case 'setEscapeLock':
       return setEscapeLock(op.input);
     case 'setEnterLock':
@@ -96,79 +104,79 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'clearLocks':
       return clearLocks(op.input);
     case 'createComponent':
-      return createComponent(op.input);
+      return createComponent(op.input, context);
     case 'addVariant':
-      return addVariant(op.input);
+      return addVariant(op.input, context);
     case 'createInstance':
-      return createInstance(op.input);
+      return createInstance(op.input, context);
     case 'detachInstance':
-      return detachInstance(op.input);
+      return detachInstance(op.input, context);
     case 'setInstanceProperty':
-      return setInstanceProperty(op.input);
+      return setInstanceProperty(op.input, context);
     case 'addComponentProperty':
-      return addComponentProperty(op.input);
+      return addComponentProperty(op.input, context);
     case 'editComponentProperty':
-      return editComponentProperty(op.input);
+      return editComponentProperty(op.input, context);
     case 'deleteComponentProperty':
-      return deleteComponentProperty(op.input);
+      return deleteComponentProperty(op.input, context);
     case 'setComponentPropertyRef':
-      return setComponentPropertyRef(op.input);
+      return setComponentPropertyRef(op.input, context);
     case 'applyToken':
-      return applyToken(op.input);
+      return applyToken(op.input, context);
     case 'clearTokenBinding':
-      return clearTokenBinding(op.input);
+      return clearTokenBinding(op.input, context);
     case 'convertNodeType':
-      return convertNodeType(op.input);
+      return convertNodeType(op.input, context);
     case 'removeNode':
-      return removeNode(op.input);
+      return removeNode(op.input, context);
     case 'reorderChildren':
-      return reorderChildren(op.input);
+      return reorderChildren(op.input, context);
     case 'updateComponent':
-      return updateComponent(op.input);
+      return updateComponent(op.input, context);
     case 'updateNode':
-      return updateNode(op.input);
+      return updateNode(op.input, context);
     case 'insertCollectionItem':
-      return insertCollectionItem(op.input);
+      return insertCollectionItem(op.input, context);
     case 'updateCollectionItem':
-      return updateCollectionItem(op.input);
+      return updateCollectionItem(op.input, context);
     case 'removeCollectionItem':
-      return removeCollectionItem(op.input);
+      return removeCollectionItem(op.input, context);
     case 'replaceCollectionItems':
-      return replaceCollectionItems(op.input);
+      return replaceCollectionItems(op.input, context);
     case 'setTextContent':
-      return setTextContent(op.input);
+      return setTextContent(op.input, context);
     case 'moveSelection':
-      return moveSelection(op.input);
+      return moveSelection(op.input, context);
     case 'renameSelection':
-      return renameSelection(op.input);
+      return renameSelection(op.input, context);
     case 'alignSelection':
-      return alignSelection(op.input);
+      return alignSelection(op.input, context);
     case 'distributeSelection':
-      return distributeSelection(op.input);
+      return distributeSelection(op.input, context);
     case 'duplicateNodes':
-      return duplicateNodes(op.input);
+      return duplicateNodes(op.input, context);
     case 'applyTextMark':
-      return applyTextMark(op.input);
+      return applyTextMark(op.input, context);
     case 'applyParagraphAttr':
-      return applyParagraphAttr(op.input);
+      return applyParagraphAttr(op.input, context);
     case 'applyListKind':
-      return applyListKind(op.input);
+      return applyListKind(op.input, context);
     case 'wrapVariantInComponentSet':
-      return wrapVariantInComponentSet(op.input);
+      return wrapVariantInComponentSet(op.input, context);
     case 'createTokenSet':
-      return createTokenSet(op.input);
+      return createTokenSet(op.input, context);
     case 'setToken':
-      return setToken(op.input);
+      return setToken(op.input, context);
     case 'removeToken':
-      return removeToken(op.input);
+      return removeToken(op.input, context);
     case 'renameToken':
-      return renameToken(op.input);
+      return renameToken(op.input, context);
     case 'createThemeGroup':
-      return createTokenThemeGroup(op.input);
+      return createTokenThemeGroup(op.input, context);
     case 'addTheme':
-      return addTokenTheme(op.input);
+      return addTokenTheme(op.input, context);
     case 'setActiveTheme':
-      return setActiveTokenTheme(op.input);
+      return setActiveTokenTheme(op.input, context);
     default: {
       void (op as never);
       return {
@@ -236,3 +244,145 @@ export {
   setActiveTokenTheme,
   dispatch,
 };
+
+/** Complete explicit action-bound surface; no standalone wrapper borrows an ambient batch. */
+export function createBoundWorkspaceActions(
+  context: WorkspaceOperationContext,
+): WorkspaceActions {
+  return {
+    insertNode: (input) =>
+      invokeWorkspaceOperation(context, () => insertNode(input, context)),
+    insertNodeAtPoint: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        insertNodeAtPoint(input, context),
+      ),
+    createPresetFrame: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        createPresetFrame(input, context),
+      ),
+    moveNode: (input) =>
+      invokeWorkspaceOperation(context, () => moveNode(input, context)),
+    wrapInContainer: (input) =>
+      invokeWorkspaceOperation(context, () => wrapInContainer(input, context)),
+    applyAutoLayout: (input) =>
+      invokeWorkspaceOperation(context, () => applyAutoLayout(input, context)),
+    removeAutoLayout: (input) =>
+      invokeWorkspaceOperation(context, () => removeAutoLayout(input, context)),
+    toggleAutoLayout: (input) =>
+      invokeWorkspaceOperation(context, () => toggleAutoLayout(input, context)),
+    setEscapeLock: (input) =>
+      invokeWorkspaceOperation(context, () => setEscapeLock(input)),
+    setEnterLock: (input) =>
+      invokeWorkspaceOperation(context, () => setEnterLock(input)),
+    clearLocks: (input) =>
+      invokeWorkspaceOperation(context, () => clearLocks(input)),
+    createComponent: (input) =>
+      invokeWorkspaceOperation(context, () => createComponent(input, context)),
+    addVariant: (input) =>
+      invokeWorkspaceOperation(context, () => addVariant(input, context)),
+    createInstance: (input) =>
+      invokeWorkspaceOperation(context, () => createInstance(input, context)),
+    detachInstance: (input) =>
+      invokeWorkspaceOperation(context, () => detachInstance(input, context)),
+    setInstanceProperty: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        setInstanceProperty(input, context),
+      ),
+    addComponentProperty: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        addComponentProperty(input, context),
+      ),
+    editComponentProperty: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        editComponentProperty(input, context),
+      ),
+    deleteComponentProperty: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        deleteComponentProperty(input, context),
+      ),
+    setComponentPropertyRef: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        setComponentPropertyRef(input, context),
+      ),
+    applyToken: (input) =>
+      invokeWorkspaceOperation(context, () => applyToken(input, context)),
+    clearTokenBinding: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        clearTokenBinding(input, context),
+      ),
+    unwrapContainer: (input) =>
+      invokeWorkspaceOperation(context, () => unwrapContainer(input, context)),
+    convertNodeType: (input) =>
+      invokeWorkspaceOperation(context, () => convertNodeType(input, context)),
+    removeNode: (input) =>
+      invokeWorkspaceOperation(context, () => removeNode(input, context)),
+    reorderChildren: (input) =>
+      invokeWorkspaceOperation(context, () => reorderChildren(input, context)),
+    updateComponent: (input) =>
+      invokeWorkspaceOperation(context, () => updateComponent(input, context)),
+    updateNode: (input) =>
+      invokeWorkspaceOperation(context, () => updateNode(input, context)),
+    insertCollectionItem: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        insertCollectionItem(input, context),
+      ),
+    updateCollectionItem: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        updateCollectionItem(input, context),
+      ),
+    removeCollectionItem: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        removeCollectionItem(input, context),
+      ),
+    replaceCollectionItems: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        replaceCollectionItems(input, context),
+      ),
+    setTextContent: (input) =>
+      invokeWorkspaceOperation(context, () => setTextContent(input, context)),
+    moveSelection: (input) =>
+      invokeWorkspaceOperation(context, () => moveSelection(input, context)),
+    renameSelection: (input) =>
+      invokeWorkspaceOperation(context, () => renameSelection(input, context)),
+    alignSelection: (input) =>
+      invokeWorkspaceOperation(context, () => alignSelection(input, context)),
+    distributeSelection: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        distributeSelection(input, context),
+      ),
+    duplicateNodes: (input) =>
+      invokeWorkspaceOperation(context, () => duplicateNodes(input, context)),
+    applyTextMark: (input) =>
+      invokeWorkspaceOperation(context, () => applyTextMark(input, context)),
+    applyParagraphAttr: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        applyParagraphAttr(input, context),
+      ),
+    applyListKind: (input) =>
+      invokeWorkspaceOperation(context, () => applyListKind(input, context)),
+    wrapVariantInComponentSet: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        wrapVariantInComponentSet(input, context),
+      ),
+    createTokenSet: (input) =>
+      invokeWorkspaceOperation(context, () => createTokenSet(input, context)),
+    setToken: (input) =>
+      invokeWorkspaceOperation(context, () => setToken(input, context)),
+    removeToken: (input) =>
+      invokeWorkspaceOperation(context, () => removeToken(input, context)),
+    renameToken: (input) =>
+      invokeWorkspaceOperation(context, () => renameToken(input, context)),
+    createTokenThemeGroup: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        createTokenThemeGroup(input, context),
+      ),
+    addTokenTheme: (input) =>
+      invokeWorkspaceOperation(context, () => addTokenTheme(input, context)),
+    setActiveTokenTheme: (input) =>
+      invokeWorkspaceOperation(context, () =>
+        setActiveTokenTheme(input, context),
+      ),
+    dispatch: (input) =>
+      invokeWorkspaceOperation(context, () => dispatch(input, context)),
+  };
+}

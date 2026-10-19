@@ -1,3 +1,4 @@
+import type { BrowserHost } from './BrowserHost';
 import type {
   FrameMetricsSnapshot,
   RenderCoreHost,
@@ -7,6 +8,7 @@ import type {
   TraceClockId,
   TraceProbeId,
 } from '@repo/renderer/render-core/trace';
+import type { RGBA } from '@repo/paint';
 import type {
   AgentModelDiscovery,
   ManagedProvider,
@@ -128,6 +130,9 @@ export interface NavigationHost {
    * path is the whole address.
    */
   currentQuery(): string;
+  currentHash(): string;
+  /** Replace the current entry, including removal of mailed credentials before network starts. */
+  replace(path: string): void;
   push(path: string): void;
   /** Step one entry back in the host's history stack. */
   back(): void;
@@ -311,14 +316,29 @@ export interface ProfileTraceHeartbeat {
   scenarioStepSeq?: number;
 }
 export interface NativeRenderCoreHost extends RenderCoreHost {
+  /** Physical output identity for this renderer lifetime, separate from its view descriptor. */
+  readonly outputId?: string;
   /**
    * Show or hide the native canvas layer — lifecycle, not geometry.
    *
-   * The OS keeps the layer sized, so the product never reports a rect: that would
-   * tie the layer to a measurement only the webview can take, and its layout
-   * trails a live window resize.
+   * Visibility is independent of pane geometry, which setCanvasRect publishes.
+   * The OS keeps a full-window surface sized during live window resizing.
    */
   setCanvasActive(active: boolean): void;
+  /** Pane geometry in webview CSS pixels; absent keeps the transitional full-window host. */
+  setCanvasRect?(rect: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    dpr: number;
+    viewportHeight: number;
+    viewportWidth: number;
+    /** Keep the previous native frame stationary while its opening resizes. */
+    contentAnchor?: 'left' | 'right';
+    /** Visible opening in webview CSS pixels, independent of backing size. */
+    clip?: { x: number; y: number; width: number; height: number };
+  }): void;
   teardown(): void;
   /**
    * Resolves when this host's own asynchronous preparation is complete, or
@@ -367,6 +387,7 @@ export type RendererHost =
   | {
       kind: 'native';
       createHost(options: {
+        outputId?: string;
         onReady(): void;
         onHostDead(reason: string): void;
       }): NativeRenderCoreHost;
@@ -409,15 +430,32 @@ export type SessionCarrier =
       ): Promise<Readonly<{ code: string }> | null>;
     }>;
 
+export interface ColorSamplerHost {
+  /**
+   * Samples an onscreen color in sRGB (components 0..1). User cancellation or
+   * abort returns null. Aborting discards the result; a system interface with
+   * no dismiss API may remain open until the user selects a color or cancels.
+   */
+  sample(signal?: AbortSignal): Promise<RGBA | null>;
+}
+
 export interface ClientHost {
+  /** Public web product origin for portable sharing URLs; null means unavailable. */
+  publicApplicationOrigin?(): string | null;
+  /** Present only when the shell supports isolated embedded browser sessions. */
+  browser?: BrowserHost;
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
+  /** Present when the host can sample colors outside the application. */
+  colorSampler?: ColorSamplerHost;
   /** Only the macOS app has a bundled local AI executor. */
   localAi?: LocalAiHost;
+  /** Local MCP started and owned by the desktop shell. */
+  mcp?: { readonly relayOrigin: string };
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */

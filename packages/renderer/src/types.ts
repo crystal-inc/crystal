@@ -13,11 +13,11 @@ import type { EditIntent } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
   SceneGraphLike,
+  SceneGraphTransactionSource,
   SceneGraphsByPage,
   CollectionKey,
   CollectionItem,
   SceneTarget,
-  SceneTargetKey,
 } from '@repo/engine/scene';
 import type { RendererSceneSelection } from './selection/projectSceneSelection';
 
@@ -73,7 +73,19 @@ export interface CanvasBackgroundState {
   color: string;
 }
 
+/** Completion and freshness of one host-owned selection gesture. */
+export interface SelectionInteractionCompletion {
+  (committed: boolean): void;
+  isCurrent?(): boolean;
+}
+
 export interface CanvasStateProvider {
+  /** Current host permission; read-only navigation and remote updates remain available. */
+  isEditable(): boolean;
+  /** Editor command ownership; pointer events remain local to the canvas. */
+  acceptsCommands?(): boolean;
+  /** Capture a document/page operation owner before async input. Null rejects new input from a retired view. */
+  captureOperationState?(): CanvasStateProvider | null;
   // Scene reads
   getScene(): {
     nodes: ReadonlyMap<string, BaseNode>;
@@ -195,15 +207,23 @@ export interface CanvasStateProvider {
 
   /** Gate background geometry persistence without disabling explicit user edits. */
   canCommitDerivedGeometry?(): boolean;
+  /** Projection readiness is independent of document edit permission. */
+  canProjectDerivedGeometry?(): boolean;
+  /** Capture exact local authorship now; retain only this revocable permission. */
+  getGeometryPublicationPermit?(
+    source: SceneGraphTransactionSource,
+  ): (() => boolean) | null;
 
   // Selection mutations
+  /** Host-owned completion of one accepted selection gesture, not a document write. */
+  beginSelectionInteraction?(): SelectionInteractionCompletion;
   select(
     targets: readonly SceneTarget[],
-    preferredPrimaryKey?: SceneTargetKey | null,
+    presentation?: 'preview' | 'settled',
   ): void;
-  deselect(target: SceneTarget): void;
-  toggleSelect(target: SceneTarget): void;
-  clearSelection(): void;
+  deselect(target: SceneTarget, presentation?: 'preview' | 'settled'): void;
+  toggleSelect(target: SceneTarget, presentation?: 'preview' | 'settled'): void;
+  clearSelection(presentation?: 'preview' | 'settled'): void;
   setHovered(target: SceneTarget | null): void;
   setDropTargetFrame(id: string | null): void;
 
@@ -226,11 +246,24 @@ export interface CanvasStateProvider {
     componentSetId: string,
     position: { x: number; y: number },
     variantId?: string,
+    /** Name already reserved by the current synchronous insertion batch. */
+    reservedName?: string,
   ): string | null;
   removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void;
 
   // Auto-layout
   toggleAutoLayoutOnSelection(): void;
+
+  /**
+   * Arrow-key nudge of the current selection: pixels for free layers, one
+   * flow position for auto layout children. The product owns the distances
+   * and the policy; the renderer only reports which arrow and whether Shift
+   * asked for the big step.
+   */
+  nudgeSelection(
+    direction: 'left' | 'right' | 'up' | 'down',
+    step: 'nudge' | 'big-nudge',
+  ): void | Promise<unknown>;
 
   // Editing
   getEditingState(): EditingState;
@@ -276,7 +309,7 @@ export interface DirtyFlags {
   readonly nodes: Set<string>;
   /**
    * Per-node precise component changes for the dirty ids, drained from the
-   * engine's `getRecentTouchedComponents()`. Semantics:
+   * touched rows in the engine's `getRecentNodeChanges()` snapshot. Semantics:
    *   - `nodeTouches.get(id)` present + non-empty → EXACTLY these components
    *     changed (incremental edit) — consumers can skip work for untouched
    *     phases (e.g. a `{'transform'}`-only move skips geometry re-tessellation).
@@ -287,8 +320,12 @@ export interface DirtyFlags {
    * resync.
    */
   readonly nodeTouches: Map<string, Set<keyof NodeComponents>>;
-  /** True only if every observed transform field was x/y across this flush. */
-  readonly transformPositionOnly?: ReadonlyMap<string, boolean>;
+  /**
+   * True only if every transform write in this flush was x/y. Like nodeTouches,
+   * this owned per-flush map is mutable: derived geometry must revoke a prior
+   * position witness when it adds size/basis fields later in the systems pass.
+   */
+  readonly transformPositionOnly?: Map<string, boolean>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

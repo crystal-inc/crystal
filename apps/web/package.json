@@ -25,6 +25,7 @@
     "precheck-types": "bash ../../scripts/ensure-links.sh"
   },
   "dependencies": {
+    "@repo/api-contracts": "workspace:^",
     "@repo/engine": "workspace:*",
     "@repo/product": "workspace:*",
     "@repo/render-core": "workspace:*",
@@ -40,6 +41,7 @@
     "@eslint/js": "catalog:eslint-9",
     "@playwright/test": "1.60.0",
     "@repo/platform-resolution": "workspace:*",
+    "@repo/workspace": "workspace:*",
     "@rolldown/plugin-babel": "^0.2.0",
     "@tailwindcss/vite": "catalog:tailwind-4",
     "@testing-library/react": "catalog:testing",

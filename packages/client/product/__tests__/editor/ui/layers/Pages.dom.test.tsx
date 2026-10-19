@@ -17,7 +17,7 @@ describe('Layers pages', () => {
     await user.click(screen.getByRole('button', { name: 'Add page' }));
 
     expect(
-      await screen.findByRole('button', { name: 'Untitled' }),
+      await screen.findByRole('button', { name: 'Page 2' }),
     ).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
   });

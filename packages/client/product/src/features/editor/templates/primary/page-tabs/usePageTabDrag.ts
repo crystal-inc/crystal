@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useMountEffect, useWindowEvent } from '@repo/shared/react';
 import type { PageStripAnchor, PageStripEntry } from '@repo/workspace';
+import type { SplitDropZone } from '@/features/editor/core/editor-space/splitDropZone';
 import {
   resolveTabDropTarget,
   type TabDropCandidate,
@@ -45,6 +46,16 @@ interface UsePageTabDragOptions {
     anchor: PageStripAnchor,
   ) => void;
   moveGroup: (groupId: string, anchor: PageStripAnchor) => void;
+  /**
+   * Where a page released at this pointer would open beside Main, or `null`
+   * when it would not. Absent where there is no split to make.
+   */
+  resolveSplitDrop?: (pointer: {
+    x: number;
+    y: number;
+  }) => SplitDropZone | null;
+  /** Makes a split with the dragged page in the pane it was released over. */
+  onSplitDrop?: (pageId: string, pane: SplitDropZone['pane']) => void;
 }
 
 function measureCandidates(root: HTMLElement | null): TabDropCandidate[] {
@@ -86,9 +97,15 @@ export function usePageTabDrag({
   selectedIds,
   movePages,
   moveGroup,
+  resolveSplitDrop,
+  onSplitDrop,
 }: UsePageTabDragOptions) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [target, setTarget] = useState<TabDropTarget>(null);
+  // A page pulled down out of the strip, over the trailing half of the work
+  // area, is offered a split instead of a place in the strip; the two targets
+  // are exclusive, so a release does exactly one of them.
+  const [splitZone, setSplitZone] = useState<SplitDropZone | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
   const candidatesRef = useRef<readonly TabDropCandidate[]>([]);
   const didDragRef = useRef(false);
@@ -118,16 +135,34 @@ export function usePageTabDrag({
     'pointermove',
     useCallback(
       (event: PointerEvent) => {
+        const zone =
+          draggedKind === 'page'
+            ? (resolveSplitDrop?.({ x: event.clientX, y: event.clientY }) ??
+              null)
+            : null;
+        setSplitZone((previous) =>
+          previous &&
+          zone &&
+          previous.pane === zone.pane &&
+          previous.rect.x === zone.rect.x &&
+          previous.rect.y === zone.rect.y &&
+          previous.rect.width === zone.rect.width &&
+          previous.rect.height === zone.rect.height
+            ? previous
+            : zone,
+        );
         setTarget(
-          resolveTabDropTarget(
-            candidatesRef.current,
-            event.clientX,
-            draggedIds,
-            draggedKind,
-          ),
+          zone
+            ? null
+            : resolveTabDropTarget(
+                candidatesRef.current,
+                event.clientX,
+                draggedIds,
+                draggedKind,
+              ),
         );
       },
-      [draggedIds, draggedKind],
+      [draggedIds, draggedKind, resolveSplitDrop],
     ),
     draggingId !== null,
   );
@@ -155,15 +190,22 @@ export function usePageTabDrag({
       const dragged = draggedIds;
       const wasGroupDrag = isGroupId(event.sourceId);
       const resolved = target;
+      const split = splitZone;
       candidatesRef.current = [];
       setDraggingId(null);
       setTarget(null);
+      setSplitZone(null);
       clearReleaseTimer();
       releaseTimerRef.current = setTimeout(() => {
         didDragRef.current = false;
         releaseTimerRef.current = null;
       }, 0);
-      if (event.canceled || !resolved) return;
+      if (event.canceled) return;
+      if (split && !wasGroupDrag) {
+        onSplitDrop?.(event.sourceId, split.pane);
+        return;
+      }
+      if (!resolved) return;
 
       const commit = commitTabDrop(resolved, entries);
       if (!commit) return;
@@ -180,6 +222,8 @@ export function usePageTabDrag({
       isGroupId,
       moveGroup,
       movePages,
+      onSplitDrop,
+      splitZone,
       target,
     ],
   );
@@ -189,6 +233,7 @@ export function usePageTabDrag({
   return {
     stripRef,
     target,
+    splitZone,
     draggingId,
     getDragGroup,
     handleDragStart,

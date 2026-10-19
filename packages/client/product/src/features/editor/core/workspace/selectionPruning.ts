@@ -41,18 +41,23 @@ export interface SelectionPruningScope {
   readonly isSelectionScope?: () => boolean;
 }
 
-function targetResolves(scope: SelectionPruningScope, target: SceneTarget): boolean {
+function targetResolves(
+  scope: SelectionPruningScope,
+  target: SceneTarget,
+): boolean {
   if (target.kind === 'node') {
     const node = scope.sceneGraph.getNode(target.nodeId);
     if (node === undefined) return false;
     if (!hasComponent(node, 'instance')) return true;
   }
-  return resolveSceneTarget({
-    pageId: scope.pageId,
-    graph: scope.sceneGraph,
-    components: scope.components,
-    target,
-  }) !== undefined;
+  return (
+    resolveSceneTarget({
+      pageId: scope.pageId,
+      graph: scope.sceneGraph,
+      components: scope.components,
+      target,
+    }) !== undefined
+  );
 }
 
 function reconcileExactTargets(
@@ -65,16 +70,13 @@ function reconcileExactTargets(
   if (hierarchyChanged || nextTargets.length !== targets.length) {
     const surviving = restoreSceneSelection({
       targets: nextTargets,
-      primaryKey: selection.selection.primaryKey,
     });
     const nextSelection = hierarchyChanged
       ? normalizeSceneSelection(surviving, scope.sceneGraph)
       : surviving;
     if (nextSelection.targets.size !== targets.length) {
-      selection.setSelection(
-        nextSelection.targets.values(),
-        nextSelection.primaryKey,
-      );
+      // Reconciliation updates membership; it is not a user reveal command.
+      selection.setSelection(nextSelection.targets.values(), 'preview');
     }
   }
   if (
@@ -94,7 +96,7 @@ export function attachSelectionPruning(
 ): () => void {
   const structureUnsubscribe = scope.sceneGraph.subscribeStructure(
     ({ removed }) => {
-      if (removed.length === 0) return;
+      if (scope.isSelectionScope?.() === false || removed.length === 0) return;
       const removedSet = new Set(removed);
       const selection = useSelectionStore.getState();
       if (selection.editingPathId && removedSet.has(selection.editingPathId)) {

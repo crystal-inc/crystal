@@ -3,6 +3,7 @@ mod process;
 mod protocol;
 
 pub use process::LocalAiProcessState;
+pub(crate) use process::{stop_child, verify_manifest};
 
 use serde_json::{json, Value};
 use tauri::{ipc::Channel, State};

@@ -152,9 +152,7 @@ describe('group paint forwarding — property panel', () => {
   it('editing corner radius targets compatible descendants and survives ungrouping', async () => {
     const { doc, user } = await setupGroupSelection();
     const page = doc.getPages()[0]!;
-    // Corner radius lives in Appearance now, which is collapsed by default —
-    // there is no category of its own to add it to.
-    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+    // Corner radius lives in Appearance, beside opacity — open by default.
     await user.click(screen.getByRole('textbox', { name: 'Corner radius' }));
     const input = screen.getByRole('textbox', {
       name: 'Corner radius',

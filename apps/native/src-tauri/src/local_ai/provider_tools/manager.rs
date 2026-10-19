@@ -3,6 +3,7 @@ use super::{
     admission, catalog, download, notify_auth_ready, registry, releases, retention, storage,
     update, Artifact, Installation, Listener, Progress, Provider,
 };
+use semver::Version;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -16,7 +17,7 @@ use std::{
 struct Upcoming {
     // A restored revision may belong to a conversation before its startup
     // update completes. Keep it for this process, even between CLI turns.
-    process_pins: Vec<Artifact>,
+    process_pins: HashMap<String, Arc<Installation>>,
     active: HashMap<Provider, Arc<Installation>>,
     targets: HashMap<Provider, Arc<Installation>>,
     installations: HashMap<String, Arc<Installation>>,
@@ -40,6 +41,7 @@ pub struct ProviderTools {
     cache: PathBuf,
     admission: Arc<admission::Admission>,
     pub(super) tools: HashMap<Provider, Arc<Installation>>,
+    minimum_versions: HashMap<Provider, String>,
     upcoming: Arc<Mutex<Upcoming>>,
     startup_checked: Arc<AtomicBool>,
 }
@@ -49,6 +51,10 @@ impl ProviderTools {
         let owner = Self {
             upcoming: Arc::new(Mutex::new(Upcoming::default())),
             startup_checked: Arc::new(AtomicBool::new(false)),
+            minimum_versions: registry::PROVIDERS
+                .iter()
+                .map(|policy| (policy.provider, policy.minimum_version.to_owned()))
+                .collect(),
             tools: registry::PROVIDERS
                 .iter()
                 .map(|policy| catalog::current(policy.provider))
@@ -113,12 +119,24 @@ impl ProviderTools {
             {
                 continue;
             }
+            let selected = state.active.get(&artifact.provider).unwrap_or(baseline);
+            if !releases::eligible(&selected.artifact, &artifact.version).unwrap_or(false) {
+                continue;
+            }
             let tool = self.installation(artifact);
             // Full integrity and signature checks still precede helper execution.
-            if tool.executable().is_file() {
-                state.process_pins.push(tool.artifact.clone());
-                state.active.insert(tool.artifact.provider, tool.clone());
-                state.targets.insert(tool.artifact.provider, tool);
+            if tool.pin().is_ok() && tool.executable().is_file() {
+                state
+                    .process_pins
+                    .insert(tool.artifact.identity(), tool.clone());
+                let target = state
+                    .targets
+                    .get(&tool.artifact.provider)
+                    .unwrap_or(baseline);
+                if !releases::eligible(&tool.artifact, &target.artifact.version).unwrap_or(false) {
+                    state.targets.insert(tool.artifact.provider, tool.clone());
+                }
+                state.active.insert(tool.artifact.provider, tool);
             }
         }
     }
@@ -189,8 +207,20 @@ impl ProviderTools {
             })
     }
     pub fn executable_for_helper(&self, provider: Provider) -> PathBuf {
+        self.restore_current();
         let tool = self.active(provider);
+        if tool.pin().is_err() || !self.meets_minimum(&tool.artifact).unwrap_or(false) {
+            return tool.installation();
+        }
         super::executable_for_helper(&tool.artifact, &tool.executable())
+    }
+    fn meets_minimum(&self, artifact: &Artifact) -> Result<bool, String> {
+        let Some(minimum) = self.minimum_versions.get(&artifact.provider) else {
+            return Ok(true);
+        };
+        let minimum = Version::parse(minimum).map_err(|_| "PROVIDER_INVALID_MINIMUM_VERSION")?;
+        let version = Version::parse(&artifact.version).map_err(|_| "PROVIDER_INVALID_RELEASE")?;
+        Ok(!version.cmp_precedence(&minimum).is_lt())
     }
     fn active(&self, provider: Provider) -> Arc<Installation> {
         self.upcoming
@@ -211,13 +241,17 @@ impl ProviderTools {
             .clone()
     }
     pub async fn prepare(&self, provider: Provider, listener: Listener) -> Result<PathBuf, String> {
+        self.restore_current();
         let active = self.active(provider);
         // A working copy never waits for its optional background replacement.
-        let tool = if active.executable().is_file() {
+        let tool = if self.meets_minimum(&active.artifact)? && active.executable().is_file() {
             active
         } else {
             self.target(provider)
         };
+        if !self.meets_minimum(&tool.artifact)? {
+            return Err("PROVIDER_VERSION_BELOW_MINIMUM".into());
+        }
         self.admission.select(
             tool.artifact.identity(),
             &self.data,
@@ -232,6 +266,9 @@ impl ProviderTools {
         listener: Listener,
         background: bool,
     ) -> Result<PathBuf, String> {
+        if !self.meets_minimum(&tool.artifact)? {
+            return Err("PROVIDER_VERSION_BELOW_MINIMUM".into());
+        }
         let progress = listener.clone();
         let executable = tool
             .prepare_request(
@@ -260,6 +297,9 @@ impl ProviderTools {
                     }
                 }
                 retention::record_current(&self.data, &current)?;
+                state
+                    .process_pins
+                    .insert(tool.artifact.identity(), tool.clone());
                 state.active.insert(tool.artifact.provider, tool);
             }
         }
@@ -300,12 +340,17 @@ impl ProviderTools {
                 return;
             }
         }
-        let _ = futures_util::future::join_all(
+        for result in futures_util::future::join_all(
             targets
                 .into_iter()
                 .map(|tool| self.prepare_selected(tool, listener.clone(), true)),
         )
-        .await;
+        .await
+        {
+            if let Err(error) = result {
+                eprintln!("[crystal-native] provider startup preparation deferred: {error}");
+            }
+        }
     }
     pub(super) async fn startup(&self, listener: Listener) {
         if self.startup_checked.swap(true, Ordering::AcqRel) {
@@ -431,7 +476,12 @@ impl ProviderTools {
             .chain(upcoming.active.values())
             .chain(upcoming.targets.values())
             .map(|t| t.artifact.clone())
-            .chain(upcoming.process_pins.iter().cloned())
+            .chain(
+                upcoming
+                    .process_pins
+                    .values()
+                    .map(|tool| tool.artifact.clone()),
+            )
             .collect::<Vec<_>>();
         let _ = retention::cleanup(&self.data, &self.cache, &in_flight);
         result?;
@@ -485,6 +535,7 @@ impl ProviderTools {
         let owner = Self {
             upcoming: Arc::new(Mutex::new(Upcoming::default())),
             startup_checked: Arc::new(AtomicBool::new(false)),
+            minimum_versions: HashMap::new(),
             data: root.join("data"),
             cache: root.join("cache"),
             admission: admission.clone(),
@@ -502,5 +553,11 @@ impl ProviderTools {
         owner.restore_current();
         owner.cleanup_current();
         owner
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_test_minimum_version(mut self, provider: Provider, version: &str) -> Self {
+        self.minimum_versions.insert(provider, version.to_owned());
+        self
     }
 }

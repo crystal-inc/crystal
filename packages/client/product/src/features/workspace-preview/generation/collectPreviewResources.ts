@@ -1,3 +1,6 @@
+import { decodeDataUrl } from '@repo/shared';
+import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
+import { findDocumentFont } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { fontTupleKey, scanDocFonts } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
@@ -46,7 +49,7 @@ function collectImages(
   }
 
   return [...sources].map((src) => {
-    const bytes = document.getImage(src);
+    const bytes = document.getImage(src) ?? inlineImageBytes(src);
     if (!bytes) throw new Error(`Workspace preview missing image "${src}".`);
     return { src, bytes };
   });
@@ -71,6 +74,18 @@ async function collectFonts(
 ): Promise<readonly PreviewFontResource[]> {
   const embedded = embeddedFontsByTuple(document);
   const used = scanDocFonts(page.sceneGraph);
+  const sourceFaces = [...embedded.values()];
+  for (const font of used) {
+    const key = fontTupleKey(font.family, font.weight, font.italic);
+    if (embedded.has(key)) continue;
+    const source = findDocumentFont(
+      sourceFaces,
+      font.family,
+      font.weight,
+      font.italic,
+    );
+    if (source) embedded.set(key, source);
+  }
   const missing = used.filter(
     (font) =>
       !embedded.has(fontTupleKey(font.family, font.weight, font.italic)),
@@ -143,4 +158,28 @@ function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
     a.byteLength === b.byteLength &&
     a.every((value, index) => value === b[index])
   );
+}
+
+function inlineImageBytes(src: string): Uint8Array | null {
+  if (!src.startsWith('data:')) return null;
+  const comma = src.indexOf(','),
+    cap = NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes;
+  const payloadLength = src.length - comma - 1;
+  const base64 = comma >= 0 && /;base64$/i.test(src.slice(0, comma));
+  const estimated = base64
+    ? Math.floor((payloadLength * 3) / 4) -
+      (src.endsWith('==') ? 2 : src.endsWith('=') ? 1 : 0)
+    : 0;
+  if (payloadLength > cap * 3 || estimated > cap)
+    throw new Error(
+      'Workspace preview inline image exceeds the image resource budget.',
+    );
+  const decoded = decodeDataUrl(src);
+  if (!decoded.ok)
+    throw new Error('Workspace preview inline image is malformed.');
+  if (decoded.bytes.byteLength > cap)
+    throw new Error(
+      'Workspace preview inline image exceeds the image resource budget.',
+    );
+  return decoded.bytes;
 }

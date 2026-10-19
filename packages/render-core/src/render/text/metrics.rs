@@ -139,10 +139,7 @@ pub struct TextLayoutMetrics {
 ///
 /// The probe costs one layout of a single space, and only for a paragraph that
 /// has no line of its own.
-fn empty_paragraph_first_line(
-    fonts: &FontStore,
-    para: &TextParagraph,
-) -> Option<FirstLineMetrics> {
+fn empty_paragraph_first_line(fonts: &FontStore, para: &TextParagraph) -> Option<FirstLineMetrics> {
     let mut probe_span = para.spans.first()?.clone();
     probe_span.text = " ".to_string();
     let probe = TextParagraph {
@@ -177,12 +174,25 @@ fn metrics_from_cached(
         .first()
         .and_then(|paragraph| paragraph.get_line_metrics_at(0))
         .map(|line| FirstLineMetrics {
-            block_size: line.height as f32,
+            block_size: cached
+                .fractional_paragraphs
+                .first()
+                .and_then(Option::as_ref)
+                .map_or(line.height as f32, |p| p.lines[0].height),
             baseline_from_top: line.baseline as f32,
         })
         .or_else(|| {
             let source = text.paragraphs.first()?;
-            empty_paragraph_first_line(fonts, source)
+            empty_paragraph_first_line(fonts, source).map(|mut first| {
+                if let Some(precise) = cached
+                    .fractional_paragraphs
+                    .first()
+                    .and_then(Option::as_ref)
+                {
+                    first.block_size = precise.lines[0].height;
+                }
+                first
+            })
         });
 
     TextLayoutMetrics {
@@ -235,9 +245,7 @@ pub fn measure_text_layout(
 /// The absent-value slots are written as zero rather than left undefined, so a
 /// decoder that ignores the `has_*` flag still reads a determinate number
 /// instead of stale bytes from a previous call.
-pub fn encode_text_layout_metrics(
-    metrics: &TextLayoutMetrics,
-) -> [u8; TEXT_LAYOUT_METRICS_BYTES] {
+pub fn encode_text_layout_metrics(metrics: &TextLayoutMetrics) -> [u8; TEXT_LAYOUT_METRICS_BYTES] {
     let mut out = [0u8; TEXT_LAYOUT_METRICS_BYTES];
     out[0..4].copy_from_slice(&TEXT_LAYOUT_METRICS_VERSION.to_le_bytes());
     out[4..8].copy_from_slice(&metrics.revision.to_le_bytes());
@@ -294,7 +302,12 @@ pub fn snapshot_text_layout_payload(
     let constraint = layout_width(text.auto_resize, box_w);
     let cached = layout_text(fonts, &text, constraint, box_h, revision as u64, None);
     let v_offset = text_vertical_offset(Some(&text), box_h, cached.total_height);
-    Ok(serialize_layout_snapshot(&cached, &text, v_offset, revision as u64))
+    Ok(serialize_layout_snapshot(
+        &cached,
+        &text,
+        v_offset,
+        revision as u64,
+    ))
 }
 
 fn parse_text_layout_payload(

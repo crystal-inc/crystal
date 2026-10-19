@@ -82,15 +82,19 @@ async function openEditor(page: Page): Promise<EditorHandle> {
     { timeout: 60_000 },
   );
 
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New workspace' }).click();
+  await page.goto('/drafts');
+  await page.getByRole('button', { name: 'New file' }).click();
   await page.waitForURL(/\/editor\//, { timeout: 30_000 });
 
   await renderCoreLoaded; // blocker-1 LIVE confirmation: render-core is loaded.
 
-  await page.waitForFunction(() => typeof window.__designerDebug !== 'undefined', null, {
-    timeout: 30_000,
-  });
+  await page.waitForFunction(
+    () => typeof window.__designerDebug !== 'undefined',
+    null,
+    {
+      timeout: 30_000,
+    },
+  );
 
   // Deterministic camera so world↔screen is stable across the run.
   await page.evaluate(() => window.__designerDebug!.resetViewport());
@@ -123,7 +127,8 @@ async function openEditor(page: Page): Promise<EditorHandle> {
       maxY: Math.max(...ys),
     };
   });
-  if (!probe) throw new Error('no clear canvas zone found (panels cover the canvas)');
+  if (!probe)
+    throw new Error('no clear canvas zone found (panels cover the canvas)');
 
   const vp = await page.evaluate(() => window.__designerDebug!.viewport());
   return {
@@ -136,11 +141,14 @@ async function openEditor(page: Page): Promise<EditorHandle> {
   };
 }
 
-const nodeCount = (page: Page) => page.evaluate(() => window.__designerDebug!.nodeCount());
+const nodeCount = (page: Page) =>
+  page.evaluate(() => window.__designerDebug!.nodeCount());
 const selectedIds = (page: Page) =>
   page.evaluate(() => window.__designerDebug!.selectedIds());
-const nodes = (page: Page) => page.evaluate(() => window.__designerDebug!.nodes());
-const undoDepth = (page: Page) => page.evaluate(() => window.__designerDebug!.undoDepth());
+const nodes = (page: Page) =>
+  page.evaluate(() => window.__designerDebug!.nodes());
+const undoDepth = (page: Page) =>
+  page.evaluate(() => window.__designerDebug!.undoDepth());
 
 /** Press a single-key tool shortcut (rect=r, move=v, text=t, pen=p). */
 async function selectTool(page: Page, key: string) {
@@ -152,7 +160,10 @@ async function selectTool(page: Page, key: string) {
  * Draw a rect by dragging the rect tool around the safe-zone center.
  * Returns the created node's flat projection.
  */
-async function drawRectAtSafe(page: Page, ed: EditorHandle): Promise<DebugNode> {
+async function drawRectAtSafe(
+  page: Page,
+  ed: EditorHandle,
+): Promise<DebugNode> {
   await selectTool(page, 'r');
   const { cx, cy } = ed.safe;
   await page.mouse.move(cx - 80, cy - 60);
@@ -209,7 +220,9 @@ test.describe('render-core editor — committing gestures', () => {
     await page.screenshot({ path: join(SHOT_DIR, 'marquee.png') });
   });
 
-  test('drag/move: dragging the rect changes x/y + one undo entry', async ({ page }) => {
+  test('drag/move: dragging the rect changes x/y + one undo entry', async ({
+    page,
+  }) => {
     const ed = await openEditor(page);
     const rect = await drawRectAtSafe(page, ed);
     const startX = rect.x;
@@ -234,7 +247,9 @@ test.describe('render-core editor — committing gestures', () => {
     await page.screenshot({ path: join(SHOT_DIR, 'drag.png') });
   });
 
-  test('resize: dragging a corner handle changes width/height', async ({ page }) => {
+  test('resize: dragging a corner handle changes width/height', async ({
+    page,
+  }) => {
     const ed = await openEditor(page);
     const rect = await drawRectAtSafe(page, ed);
     const w0 = rect.width;
@@ -262,7 +277,9 @@ test.describe('render-core editor — committing gestures', () => {
     await page.screenshot({ path: join(SHOT_DIR, 'resize.png') });
   });
 
-  test('rotate: dragging the rotation handle changes rotation', async ({ page }) => {
+  test('rotate: dragging the rotation handle changes rotation', async ({
+    page,
+  }) => {
     const ed = await openEditor(page);
     const rect = await drawRectAtSafe(page, ed);
     const r0 = rect.rotation;
@@ -330,7 +347,11 @@ test.describe('render-core editor — committing gestures', () => {
 
     const before = await nodeCount(page);
     const id = await page.evaluate(
-      ([src, b]) => window.__designerDebug!.insertImage(src as string, b as { x: number; y: number; width: number; height: number }),
+      ([src, b]) =>
+        window.__designerDebug!.insertImage(
+          src as string,
+          b as { x: number; y: number; width: number; height: number },
+        ),
       [RED_PNG, box] as const,
     );
     expect(id).toBeTruthy();
@@ -349,7 +370,10 @@ test.describe('render-core editor — committing gestures', () => {
               // Force a fresh painted frame (the GL surface doesn't preserve the
               // drawing buffer), THEN read the pixel off the Skia surface.
               window.__designerDebug!.settleRender();
-              return window.__designerDebug!.samplePixel(x as number, y as number);
+              return window.__designerDebug!.samplePixel(
+                x as number,
+                y as number,
+              );
             },
             [devX, devY] as const,
           );
@@ -358,7 +382,9 @@ test.describe('render-core editor — committing gestures', () => {
           // the gray placeholder (~232 on every channel).
           const isReddish = px.r > 120 && px.g < 120 && px.b < 120;
           const isBackground = px.r > 200 && px.g > 200 && px.b > 200;
-          return isReddish && !isBackground ? 'red' : `other:${px.r},${px.g},${px.b}`;
+          return isReddish && !isBackground
+            ? 'red'
+            : `other:${px.r},${px.g},${px.b}`;
         },
         { timeout: 15_000 },
       )

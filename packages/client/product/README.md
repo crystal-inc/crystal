@@ -22,20 +22,57 @@ apps/web · apps/native  — composition roots: install a ClientHost, render Pro
                     └── @repo/engine      — pure TypeScript domain model (zero deps)
 ```
 
+## Realtime collaboration ownership
+
+`workspace/collaboration` owns typed ephemeral room state for the exact acquired
+`WorkspaceDoc`; its view adapters isolate page, pointer, selection and live-edit
+sessions. The authenticated document socket negotiates v3 collaboration while
+v2 retains its document-only protocol. Cursor frames are coalesced; immutable
+document updates continue through the existing durable queue.
+
+Explicit authored preview producers publish sparse scene patches. Private
+LocalScene owners and canvas preferences remain local. A gesture can span
+multiple queued updates; its terminal receipt identifies the final accepted
+update. Pending gestures retain their original page when a new gesture starts,
+and receiving views hold their final preview until their applied canonical head
+covers the verified receipt. Text presence carries Yjs-relative endpoints.
+
+A document-wide authored token preview publishes one bounded, page-addressed
+scene envelope under one gesture/receipt identity. It evaluates canonical token
+state plus its own draft and resolves indexed consumers across pages through
+Workspace's `planValueSourcePreviews`; private draft owners never enter this
+projection. A page-specific renderer decodes only its addressed scene. Invalid
+new poses do not erase admitted queued previews. Document/view disposal,
+disconnection, page changes and loss of edit authority cancel active drafts;
+already queued terminal envelopes keep their exact receipt correlation.
+
+Catalog `changed` events describe metadata and thumbnails; they advance the
+subscription cursor without pausing edit authority. Access changes, removal,
+resync and feed reconnection still refresh authority across workspace ancestors.
+The realtime socket continues its own fresh permission checks.
+
+Document sync retains the first preparation error until its exact source is
+ready. A retained foreign-source seed releases only its prerequisite; the new
+source must probe independently. The outbox freezes immutable bytes and reserves
+queue order before hashing. WebKit Blob-storage rejection retries once with the
+existing byte-array format under the same operation identity. Reservation lanes
+are transient, shared by the actual database factory/name, and exclude hashing
+and network work. Quota and unrelated database errors remain failures.
+
 ## Public surface
 
 Consumers import through explicit subpaths — there is no root barrel.
 
-| Import | What |
-| --- | --- |
-| `@repo/product/ProductApp` | the whole application, rendered by a host |
-| `@repo/product/composition` | service composition for the running app |
-| `@repo/product/createLocalProductServices` | the local (browser/native) service set |
-| `@repo/product/platform` | `ClientHost` contract + registry |
-| `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
-| `@repo/product/bench` | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens |
-| `@repo/product/testing` | `__resetForMeasurement` — puts the editor's module-level singletons back |
-| `@repo/product/styles.css` | the product stylesheet |
+| Import                                     | What                                                                                                                                                                                                                    |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@repo/product/ProductApp`                 | the whole application, rendered by a host                                                                                                                                                                               |
+| `@repo/product/composition`                | service composition for the running app                                                                                                                                                                                 |
+| `@repo/product/createLocalProductServices` | the local (browser/native) service set                                                                                                                                                                                  |
+| `@repo/product/platform`                   | `ClientHost` contract + registry                                                                                                                                                                                        |
+| `@repo/product/editor-engine`              | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench`                      | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
+| `@repo/product/testing`                    | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                                |
+| `@repo/product/styles.css`                 | the product stylesheet                                                                                                                                                                                                  |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots
 the real editor to count work. A harness supplying its own state provider or
@@ -64,6 +101,8 @@ interface ClientHost {
   localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
+  /** Present only when the shell supports isolated embedded browser sessions. */
+  browser?: BrowserHost;
 }
 ```
 
@@ -152,6 +191,80 @@ canvas-autocomplete   — the canvas ghost: a .crystal window around the selecti
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
 ```
 
+**Browser capture** — select / insert / copy from the built-in browser
+(`features/editor/core/browser`). `captureFromBrowser` asks the host's
+`capturePage` for a FRESH, hidden load of the browser's URL — never the visible
+page — and normalizes the layer tree into the shared source-import IR. **Insert
+page** loads the whole page at 1440 × 900 (`INSERT_PAGE_VIEWPORT`), whatever
+the pane's size, matching the dashboard's **Import from web**; an element
+capture loads at the pane's own size, so the element lays out as the user saw
+it, and finds it again by the picker's structural path. When the fresh load
+has no such element the capture fails with "This element isn't on a fresh load
+of the page." and the selection stays, since it is still on the live page.
+**Insert** places the result to the right of the page's content as one undo
+step (`core/operations/insertCapturedLayers`); **Copy** publishes it to the
+canvas clipboard for an ordinary paste. Only the native host provides
+`capturePage` today.
+
+Both are answered ahead of the click where they can be
+(`browserCaptureSource`, created per tab by `useBrowserCaptureActions`):
+
+- **Insert page.** Once a page has loaded without error, sat unchanged for
+  `PAGE_PREWARM_DELAY_MS` and the pane is on screen, the exact request Insert
+  page would make is captured in the background (`pageCapturePrewarm`). A click
+  uses that capture, or waits for the one under way; Insert then costs turning
+  the tree into layers. One page is kept per tab, keyed by document, address,
+  viewport and density, and dropped — cancelled when nobody waits for it — on a
+  navigation, a reload (a new `documentId`), the tab hiding or closing, and
+  after `KEPT_CAPTURE_TTL_MS` (a minute). A background failure is never shown:
+  the click makes its own attempt; a background capture that found the host
+  `busy` or was cancelled is tried again.
+- **Element Insert / Copy.** While the picker is on and the pane is shown, the
+  page is loaded at the pane's size and prepared once through the host's
+  `prepareCapture` (`elementCaptureWarmup`), so a pick costs that element's
+  capture alone. The prepared page is closed when the picker goes off, the pane
+  resizes or hides, the page changes, or after `PREPARED_PAGE_IDLE_MS` unused;
+  an expired one, or one prepared more than `KEPT_CAPTURE_TTL_MS` before a pick,
+  falls back to a fresh load. A preparation the host refused as `busy` is tried
+  again after `ELEMENT_PREPARE_RETRY_MS`. The last `MAX_KEPT_PICKS` elements are
+  kept per page, so Copy after Insert reuses the capture; they are forgotten
+  when the picker goes off or the tab hides. It is still a fresh load of the
+  page, so an element it lacks still fails with "This element isn't on a fresh
+  load of the page."
+
+**When a page is loaded a second time unasked.** Prewarming Insert page loads
+every page the user looks at a second time, in a hidden session with the
+browser's cookies. `pagePrewarmPolicy`'s `pagePrewarmAllowed` is the one rule
+for when that may happen: an `http:` / `https:` address that is not on this
+machine or the local network (`localhost`, `*.localhost`, `*.local`, and IP
+literals in loopback, private, link-local, carrier-grade NAT or unspecified
+ranges, IPv4 and IPv6), with no query or fragment parameter named like a
+credential or one-time grant (`token`, `code`, `sig`, `signature`, `otp`,
+`key`, `auth`, `session`, `reset`, `magic`, `invite`, also as a word of a longer
+name such as `access_token`). Any other page is captured only when the user
+clicks Insert page. The guest does not report whether a document was reached
+by a form POST, so that is not part of the rule; the hidden load is always a
+GET and never resubmits a form. The picker's prepared page is not subject to
+the rule: turning the picker on is the user asking for it.
+
+**How long a kept capture stands.** A kept page or pick is a fresh load from at
+most `KEPT_CAPTURE_TTL_MS` before the click. The guest reports no input events,
+so the closest signals stand in for them: a title change within the same
+document and the user focusing the guest drop what was kept (and re-prewarm the
+page once it is stable). A page that changes on its own within the minute — a
+timer, a live feed — can still answer from before the change.
+
+**One budget, and a click always wins.** Kept captures share one budget per
+host (`keptCaptures`: `MAX_KEPT_CAPTURES` entries and `MAX_KEPT_CAPTURE_BYTES`,
+measured as the UTF-8 size of the layer tree, oldest evicted first, every tab
+together). Background work for every tab of a host runs through one lane
+(`backgroundCaptureLane`): one capture at a time, the picker's before a page's,
+leaving the host's other session for a click. A click never waits behind
+background work it did not join, and when another tab's click holds that other
+session, a click answered `busy` preempts the background holder — it closes its
+session — and tries once more (`captureInForeground`). Background work a click
+already waits for is never preempted.
+
 ### Inside `features/editor`
 
 ```
@@ -226,6 +339,29 @@ history. The query client sits above it so identity changes clear shared cache.
 `features/auth` owns sign-in, sign-up, email confirmation, password recovery,
 session hooks and account controls. `features/profile` edits the signed-in
 account through `apiContract.profile`.
+
+Selected editor consumers use `useEffectiveSceneRevision` through
+`useSelectedScene`: invalidation follows selected targets, instance roots and
+canonical ancestors in the exact bound view, so unrelated private changes do
+not refresh the selection. Active authored appearance keeps canonical semantics
+and canonical transform-transport decoding, while untouched geometry fields
+retain their effective values. Ghost selection keeps its effective projection.
+
+The canvas host captures geometry source permits against the exact Doc and its
+authority snapshot. Write permission and geometry suspension stay separate from
+projection readiness, allowing view-only geometry to settle privately. Revocation,
+rebind and disposal retire outstanding authority. Deferred fixed-text baseline
+measurements preserve that authority until a real answer is available; resource
+wakes and unproved resolved-instance inputs remain private even beside a new
+owned sibling edit. These renderer rules require no broader host permit.
+
+`effectiveExportReader(doc, capturedCanonicalGraph)` resolves only that Doc's
+main presence and a registered scene based on the captured graph. `runExport`
+and plugin exports use it for SVG/text geometry and bounds, with canonical
+identity retained in SVG `sceneContext`; raster preflight uses effective bounds
+and pixel serialization already reads the effective scene. Missing canvases or
+mismatched Doc/page bindings fall back to canonical. `.crystal`, save and internal
+clipboard transport remain canonical.
 
 ## File exchange
 
@@ -310,3 +446,35 @@ DOM tests are `*.dom.test.tsx` and run under jsdom through `renderWithDoc`,
 which opens a real in-memory `WorkspaceDoc`. Prefer integration-style tests that
 drive a whole feature the way a user does over isolated component tests — see
 the repo's testing conventions.
+
+### Teams and authenticated sharing
+
+The shared product owns independent Teams, membership/settings/avatar, private projects,
+Personal Drafts/Shared with me, authenticated project/file Share, invitations/access requests,
+notifications/activity and resource transfer/trash recovery. Administrative owner/admin/member
+roles are separate from content view/edit rights: Team owners and admins automatically view
+private Team content. Edit requires resource ownership or an explicit content grant;
+Team administration grants no Personal Drafts access.
+Organizations and collaborative presence/cursors are outside this feature.
+
+The catalog owns resource query namespaces, cache invalidation and current resource link proof.
+Feature query and mutation hooks own their data callbacks; rendered UI consumes those hooks.
+Raw catalog query keys stay private to the catalog.
+
+Catalog mutations also own import attempts: original scope/capture, retry, held completion and
+committed-child recovery are shared across format adapters. Temporary refetch pauses new
+creation and acceptance without retiring a still-owned result or losing its receipt. Format
+conversion, pickers and warning presentation remain with their feature.
+
+Hosted catalogs use server capabilities1/2 and current resource records. Direct links and file
+rights do not depend on the selected Team. Acquisitions retire on account/session changes;
+current foreground access never adopts older pending updates. The editor preserves original
+operation bytes, IDs, account/session/link origin, within-source FIFO and receipt identity while
+retaining the concurrent Yjs foundation. Transfer preserves file identity/history; recovery is
+30 days from original deletion and does not renew independently revoked rights.
+
+Web/native apps remain composition roots. A native shared link requires an explicitly configured
+public application origin paired to its backend; missing/invalid configuration makes copying
+unavailable. See the [Teams release checklist](../../../docs/audits/2026-10-07-teams-release-checklist.md)
+for exact evidence layers and deferred host acceptance. Local unit/DOM/backend checks do not
+establish browser/native runtime or production release readiness.

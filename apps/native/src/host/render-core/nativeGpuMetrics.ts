@@ -1,4 +1,5 @@
-import type { GpuFrameTiming, NativeGpuMetrics } from '@repo/renderer';
+import type { NativeGpuMetrics } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
+import type { GpuFrameTiming } from '@repo/renderer/render-core/gpu/gpuFrameTiming';
 
 /**
  * GPU TIME on the native host.
@@ -36,11 +37,15 @@ export const GPU_TIMING_MEASURED = 2;
  * vocabulary, because that is where the profiler reads it from. This module owns
  * the WIRE — how the block identifies itself and how its bytes decode.
  */
-export type { NativeGpuMetrics } from '@repo/renderer';
+export type { NativeGpuMetrics } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 
 /** Decode the block at `offset`, or `null` when the magic does not match. */
-function readBlockAt(buf: ArrayBuffer, offset: number): NativeGpuMetrics | null {
-  if (offset < 0 || offset + NATIVE_GPU_METRICS_BYTES > buf.byteLength) return null;
+function readBlockAt(
+  buf: ArrayBuffer,
+  offset: number,
+): NativeGpuMetrics | null {
+  if (offset < 0 || offset + NATIVE_GPU_METRICS_BYTES > buf.byteLength)
+    return null;
   const view = new DataView(buf, offset, NATIVE_GPU_METRICS_BYTES);
   if (view.getUint32(0, true) !== NATIVE_GPU_METRICS_MAGIC) return null;
   const state = view.getUint32(4, true);
@@ -71,7 +76,11 @@ export function parseNativeGpuMetrics(
 ): NativeGpuMetrics | null {
   const atExpected = readBlockAt(buf, expectedOffset);
   if (atExpected) return atExpected;
-  for (let offset = 0; offset + NATIVE_GPU_METRICS_BYTES <= buf.byteLength; offset += 4) {
+  for (
+    let offset = 0;
+    offset + NATIVE_GPU_METRICS_BYTES <= buf.byteLength;
+    offset += 4
+  ) {
     const found = readBlockAt(buf, offset);
     if (found) return found;
   }

@@ -12,8 +12,11 @@ export {
   INSTANCE_LAYER_CAPABILITIES,
   isInstanceLayoutScalarOverrideProperty,
   propertyTargetKey,
+  materializePropertyValueOnNode,
   resolveEditDecision,
+  resolveTargetEditDecision,
   resolvePropertyAvailability,
+  preparePropertyAvailability,
 } from './propertySchema/accessors';
 export {
   NODE_FIELD_SCHEMA,
@@ -79,6 +82,15 @@ export {
   resolveTextRelativeRange,
   textFragmentToPmJson,
 } from './text/textDocFragment';
+export {
+  captureTextColorRange,
+  resolveTextColorRange,
+  resolvePinnedTextColorRange,
+  readTextRangeColor,
+  readTextRangeOpacity,
+  textColorRangeIdentity,
+} from './text/textColorRange';
+export type { TextColorRange } from './text/textColorRange';
 export type {
   TextAbsoluteRange,
   TextDocJson,
@@ -115,10 +127,7 @@ export {
   type UsedFontUsage,
 } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
-export {
-  MAX_TEXT_LINES,
-  normalizeTextMaxLines,
-} from './text/maxLines';
+export { MAX_TEXT_LINES, normalizeTextMaxLines } from './text/maxLines';
 export {
   DEFAULT_TEXT_CREATION_PROPERTIES,
   DEFAULT_TEXT_FONT_SIZE,

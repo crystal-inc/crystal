@@ -30,7 +30,10 @@ export function findClickTarget(
   rawHitId: string,
   selectedIds: ReadonlySet<string>,
 ): string | null {
-  const entered = enteredContainers(graph, selectedIds);
+  // The raw hit is usually a selected top-level node or a direct child of
+  // an already-open parent. Only a closed ancestor needs the expensive answer
+  // to "does any selected node sit inside this container?".
+  let entered: ReadonlySet<string> | null = null;
   let currentId: string | null = rawHitId;
   while (currentId !== null) {
     const current = graph.getNode(currentId);
@@ -58,8 +61,8 @@ export function findClickTarget(
       !parentParenting.selectsAsUnit;
     const parentOpen =
       selectedIds.has(parentId) ||
-      entered.has(parentId) ||
-      parentIsTopLevelContainer;
+      parentIsTopLevelContainer ||
+      (entered ??= enteredContainers(graph, selectedIds)).has(parentId);
 
     if (parentOpen) return current.id;
 

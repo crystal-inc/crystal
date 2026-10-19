@@ -1,8 +1,13 @@
+import { measureDevWork, startDevWorkTiming } from '@repo/shared';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 // packages/renderer/__tests__/render-core/RenderCoreCanvasEngine.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  createNode,
+  setPlainTextOnYFragment,
+} from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
@@ -24,9 +29,14 @@ import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { LodSystem } from '../../src/systems/LodSystem';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
-import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import {
+  SceneGeometryProjection,
+  SceneGeometrySystem,
+} from '../../src/systems/SceneGeometryProjection';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
 import {
+  OPS,
+  HEADER_SIZE,
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
 } from '../../src/render-core/generated/deltaLayoutV2';
@@ -41,6 +51,8 @@ import type {
 import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
 import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 import { isInteractionCostRecording } from '../../src/interactions/interactionCost';
+import { canvasStateFixture } from '../_canvasStateFixture';
+import { FixtureTextLayoutMetricsProvider } from '../text-metrics/FixtureTextLayoutMetricsProvider';
 
 /**
  * A recording {@link RenderCoreHost}: every wasm-bound call is logged so the
@@ -257,6 +269,7 @@ function makeStateProvider(initial: SceneGraph): {
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
+    nudgeSelection: vi.fn(),
     subscribe: (cb: () => void) => {
       subs.add(cb);
       return () => subs.delete(cb);
@@ -394,6 +407,300 @@ describe('viewport LOD transitions', () => {
       else expect(labelCounts.at(-1)).toBeGreaterThan(0);
     }
     engine.destroy();
+  });
+});
+
+describe('text editor presentation frames', () => {
+  it('keeps authored blank-line geometry when cursor capture changes the typing fallback', () => {
+    const { core, calls } = recordingCore();
+    const graph = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 300, y: 100, width: 190, height: 64, rotation: 0 },
+      text: {
+        autoResize: 'auto-height',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          {
+            runs: [
+              {
+                text: 'A',
+                marks: [{ type: 'fontSize', attrs: { value: 40 } }],
+              },
+            ],
+          },
+          { runs: [] },
+          {
+            runs: [
+              {
+                text: 'B',
+                marks: [{ type: 'fontSize', attrs: { value: 18 } }],
+              },
+            ],
+          },
+        ]),
+      },
+    });
+    graph.addNode(text);
+    const metrics = new FixtureTextLayoutMetricsProvider();
+    metrics.register(text.id, 0, {
+      revision: 0,
+      logicalSize: { width: 30, height: 120 },
+      firstLine: { blockSize: 48, baselineFromTop: 38 },
+    });
+    metrics.register(text.id, 1, {
+      revision: 1,
+      logicalSize: { width: 40, height: 140 },
+      firstLine: { blockSize: 48, baselineFromTop: 38 },
+    });
+    const sp = makeStateProvider(graph);
+    // Product's scene adapter forwards graph writes to the provider. Derived
+    // sizing must settle through that same wake before a presentation gesture.
+    const stopGraph = graph.subscribeAll(sp.fire);
+    let typingSize = 40;
+    let editing: ReturnType<CanvasStateProvider['getEditingState']> = {
+      nodeId: text.id,
+      cursorPos: 2,
+      selectionStart: null,
+      selectionEnd: null,
+    };
+    sp.provider.getEditingState = () => editing;
+    const authoredOrigin = {};
+    sp.provider.getGeometryPublicationPermit = (source) =>
+      source.local && source.origin === authoredOrigin ? () => true : null;
+    const creationProperties = canvasStateFixture().getCreationProperties;
+    sp.provider.getCreationProperties = (type) => {
+      const properties = creationProperties(type);
+      return type === 'text' && properties !== null
+        ? { ...properties, fontSize: typingSize }
+        : properties;
+    };
+    const projection = new SceneGeometryProjection({
+      textLayoutMetrics: metrics,
+    });
+    const project = vi.spyOn(projection, 'project');
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SceneGeometrySystem(projection));
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(8);
+      expect(metrics.requests).toHaveLength(1);
+      const requestBefore = metrics.requests[0]!.document.slice();
+      const local = engine.getLocalScene()!;
+      const boxBefore = {
+        ...local.getEffectiveNode(text.id)!.components.transform,
+      };
+      const canonicalBefore = {
+        ...graph.getNode(text.id)!.components.transform,
+      };
+      expect(boxBefore.height).toBe(120);
+      expect(canonicalBefore.height).toBe(64);
+      const fragment = graph.getNode(text.id)!.components.text!.doc;
+      const documentBefore = fragment.toJSON();
+      const versionBefore = graph.getVersion();
+
+      typingSize = 18;
+      editing = { ...editing, cursorPos: 7 };
+      calls.length = 0;
+      project.mockClear();
+      sp.fire();
+      flushFrames(8);
+      expect(calls.some((call) => call.kind === 'render')).toBe(true);
+      expect(local.getEffectiveNode(text.id)!.components.transform).toEqual(
+        boxBefore,
+      );
+      expect(graph.getNode(text.id)!.components.transform).toEqual(
+        canonicalBefore,
+      );
+      expect(metrics.requests).toHaveLength(1);
+      expect(project).not.toHaveBeenCalled();
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
+        0,
+      );
+      expect(fragment.toJSON()).toBe(documentBefore);
+      expect(graph.getVersion()).toBe(versionBefore);
+      expect(sp.provider.getCreationProperties('text').fontSize).toBe(18);
+
+      fragment.doc!.transact(
+        () => setPlainTextOnYFragment(fragment, 'Authored edit'),
+        authoredOrigin,
+      );
+      calls.length = 0;
+      project.mockClear();
+      engine.markDirty();
+      flushFrames(8);
+      expect(metrics.requests).toHaveLength(2);
+      expect(metrics.requests[1]!.document).not.toEqual(requestBefore);
+      expect(project).toHaveBeenCalled();
+      expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(true);
+      expect(graph.getNode(text.id)!.components.transform).toEqual({
+        ...boxBefore,
+        height: 140,
+      });
+    } finally {
+      stopGraph();
+      project.mockRestore();
+      engine.destroy();
+      graph.destroy();
+    }
+  });
+
+  it('keeps cursor and range frames out of scene deltas and geometry projection', () => {
+    const { core, calls } = recordingCore();
+    const deltas: ArrayBuffer[] = [];
+    const applyDeltas = core.applyDeltas;
+    core.applyDeltas = (buffer) => {
+      deltas.push(buffer.slice(0));
+      return applyDeltas(buffer);
+    };
+    const graph = seedGraph();
+    const text = createNode('text', {
+      transform: { x: 300, y: 100, width: 190, height: 64, rotation: 0 },
+      text: {
+        autoResize: 'fixed',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          {
+            runs: [
+              {
+                text: 'ABC',
+                marks: [{ type: 'fontSize', attrs: { value: 40 } }],
+              },
+              {
+                text: 'DEF',
+                marks: [{ type: 'fontSize', attrs: { value: 18 } }],
+              },
+            ],
+          },
+        ]),
+      },
+    });
+    graph.addNode(text);
+    const sp = makeStateProvider(graph);
+    let editing: ReturnType<CanvasStateProvider['getEditingState']> = {
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    };
+    sp.provider.getEditingState = () => editing;
+    sp.provider.getCreationProperties =
+      canvasStateFixture().getCreationProperties;
+    const projection = new SceneGeometryProjection();
+    const project = vi.spyOn(projection, 'project');
+    const geometry = new SceneGeometrySystem(projection);
+    const frames: DirtyFlags[] = [];
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(geometry);
+    const observe: EngineSystem = {
+      name: 'observe-editing-frame',
+      init() {},
+      update(dirty) {
+        if (dirty) frames.push(dirty);
+      },
+      destroy() {},
+    };
+    engine.systems.register(observe);
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(4);
+
+      editing = { ...editing, nodeId: text.id };
+      calls.length = 0;
+      sp.fire();
+      flushFrames(4);
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
+        1,
+      );
+      expect(frames.at(-1)?.nodes.has(text.id)).toBe(true);
+      const entryPayload = new Uint8Array(deltas.at(-1)!).slice(HEADER_SIZE);
+      const version = graph.getVersion();
+      const fragment = graph.getNode(text.id)!.components.text!.doc;
+      const content = fragment.toJSON();
+
+      for (const selection of [
+        { cursorPos: 6, selectionStart: null, selectionEnd: null },
+        { cursorPos: 1, selectionStart: 1, selectionEnd: 6 },
+        { cursorPos: 3, selectionStart: 3, selectionEnd: 6 },
+      ]) {
+        editing = { ...editing, ...selection };
+        calls.length = 0;
+        frames.length = 0;
+        project.mockClear();
+        sp.fire();
+        flushFrames(4);
+
+        expect(graph.getVersion()).toBe(version);
+        expect(fragment.toJSON()).toBe(content);
+        expect(new Uint8Array(deltas.at(-1)!).slice(HEADER_SIZE)).toEqual(
+          entryPayload,
+        );
+        expect(calls.some((call) => call.kind === 'render')).toBe(true);
+        expect(frames.some((dirty) => dirty.editing)).toBe(true);
+        // APPLY_DELTAS invalidates native text snapshots, even for an unchanged
+        // payload. Presentation must not enter that host boundary.
+        expect(
+          calls.filter((call) => call.kind === 'applyDeltas'),
+        ).toHaveLength(0);
+        expect(project).not.toHaveBeenCalled();
+      }
+
+      editing = {
+        nodeId: null,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      };
+      calls.length = 0;
+      sp.fire();
+      flushFrames(4);
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
+        1,
+      );
+      expect(frames.at(-1)?.nodes.has(text.id)).toBe(true);
+
+      editing = { ...editing, nodeId: text.id, cursorPos: 1 };
+      calls.length = 0;
+      sp.fire();
+      flushFrames(4);
+      expect(calls.filter((call) => call.kind === 'applyDeltas')).toHaveLength(
+        1,
+      );
+      expect(frames.at(-1)?.nodes.has(text.id)).toBe(true);
+
+      setPlainTextOnYFragment(fragment, 'Changed');
+      graph.updateComponent(text.id, 'transform', { width: 230 });
+      calls.length = 0;
+      project.mockClear();
+      engine.markDirty();
+      flushFrames(4);
+      expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(true);
+      expect(project).toHaveBeenCalled();
+      const pool = decodeDeltas(deltas);
+      const emitted = pool
+        .sortedIds()
+        .map((id) => pool.get(id))
+        .find((shape) => shape?.kind === 'text');
+      expect(emitted?.w).toBe(230);
+      expect(
+        emitted?.text?.paragraphs
+          .flatMap((paragraph) => paragraph.spans.map((span) => span.text))
+          .join(''),
+      ).toBe('Changed');
+    } finally {
+      project.mockRestore();
+      engine.destroy();
+      graph.destroy();
+    }
   });
 });
 
@@ -900,6 +1207,46 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
+  it('reapplies an unchanged live preview after an internal recovery bulk resets the host', () => {
+    const { core, calls } = recordingCore(undefined, [0, -5, 0]);
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const presence = makePresence();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.init(document.createElement('div'), provider, presence);
+    flushFrames(1);
+    const selected = graph.getRootIds()[0]!;
+    presence.setLocalPresence({
+      gestureId: 'retained-drag',
+      kind: 'drag',
+      nodeIds: [selected],
+      overrides: new Map([
+        [
+          selected,
+          {
+            transform: {
+              ...graph.getNode(selected)!.components.transform,
+              x: 30.173,
+              y: 40.173,
+            },
+          },
+        ],
+      ]),
+    });
+    flushFrames(1);
+    expect(calls.filter((c) => c.kind === 'setModifier')).toHaveLength(1);
+    calls.length = 0;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    graph.updateComponent(graph.getRootIds()[1]!, 'transform', { x: 201 });
+    engine.markDirty();
+    flushFrames(1);
+    expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(2);
+    expect(calls.filter((c) => c.kind === 'setModifier')).toHaveLength(1);
+    errorSpy.mockRestore();
+    engine.destroy();
+    graph.destroy();
+  });
+
   describe('apply_deltas status-code recovery ladder (render-core-audit P0 #19)', () => {
     /**
      * Drive the engine past its init BULK frame with a `recordingCore` whose
@@ -1348,7 +1695,7 @@ describe('RenderCoreCanvasEngine', () => {
     it('drains the engine graph changed-ids exactly ONCE per frame (shared-drain invariant)', () => {
       // The fix hands the DirtyTracker's already-flushed node-id set to the
       // serializer instead of letting the serializer re-pull
-      // `getRecentChangedNodeIds()` independently. Spying the engine graph's
+      // `getRecentNodeChanges()` independently. Spying the engine graph's
       // drain accumulator proves the single-drain: a committed-edit frame calls
       // it EXACTLY once (the DirtyTracker.poll), never twice (no independent
       // re-drain inside serializeIncremental). A reintroduced double-drain would
@@ -1363,7 +1710,7 @@ describe('RenderCoreCanvasEngine', () => {
       // Drive past the init bulk frame to a quiescent state.
       for (let i = 0; i < 10 && rafQueue.length > 0; i++) flushFrames(1);
 
-      const drainSpy = vi.spyOn(graph, 'getRecentChangedNodeIds');
+      const drainSpy = vi.spyOn(graph, 'getRecentNodeChanges');
 
       // One committed-edit frame: poll drains once; the serializer consumes the
       // handed-down set without touching the graph accumulator again.
@@ -1752,6 +2099,53 @@ describe('RenderCoreCanvasEngine', () => {
           expect(isInteractionCostRecording()).toBe(false);
         } finally {
           engine.setFrameMetricsSink(null);
+          engine.destroy();
+          vi.unstubAllEnvs();
+        }
+      },
+    );
+
+    it.each([false, true])(
+      'owns DEV work timing through sink replacement and teardown (DEV=%s)',
+      (development) => {
+        vi.stubEnv('DEV', development);
+        const { core } = metricsCore();
+        const graph = seedGraph();
+        const sp = makeStateProvider(graph);
+        const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        const samples: FrameMetricsSample[] = [];
+        try {
+          engine.setFrameMetricsSink((sample) => samples.push(sample));
+          measureDevWork('test.first', () => 42);
+          engine.markDirty();
+          flushFrames(1);
+          expect(
+            samples.some((sample) =>
+              sample.workTiming?.spans.some(
+                (span) => span.stage === 'test.first',
+              ),
+            ),
+          ).toBe(development);
+          const late = startDevWorkTiming('test.old-session');
+          engine.setFrameMetricsSink(null);
+          engine.setFrameMetricsSink((sample) => samples.push(sample));
+          late();
+          engine.markDirty();
+          flushFrames(1);
+          expect(
+            samples.some((sample) =>
+              sample.workTiming?.spans.some(
+                (span) => span.stage === 'test.old-session',
+              ),
+            ),
+          ).toBe(false);
+          engine.destroy();
+          const now = vi.spyOn(performance, 'now');
+          measureDevWork('test.after-destroy', () => 0);
+          expect(now).not.toHaveBeenCalled();
+          now.mockRestore();
+        } finally {
           engine.destroy();
           vi.unstubAllEnvs();
         }
@@ -2857,4 +3251,40 @@ it('clears and repaints Auto Layout pointer chrome when the canvas is left witho
   expect(handler.autoLayoutPointer).toBeNull();
   expect(markCounts.at(-1)).toBe(0);
   engine.destroy();
+});
+
+describe('acknowledged canonical position updates', () => {
+  it('forwards actual DirtyTracker precision through the frame driver and canvas engine', () => {
+    const { core } = recordingCore(),
+      graph = seedGraph(),
+      sp = makeStateProvider(graph);
+    const buffers: ArrayBuffer[] = [],
+      original = core.applyDeltas;
+    core.applyDeltas = (buffer) => {
+      buffers.push(buffer);
+      return original(buffer);
+    };
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    try {
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(4);
+      const id = graph.getRootIds()[0]!;
+      graph.updateComponent(id, 'transform', { x: 12.173, y: 19.789 });
+      sp.fire();
+      flushFrames(4);
+      expect(new DataView(buffers.at(-1)!).getUint8(HEADER_SIZE)).toBe(
+        OPS.POSITION,
+      );
+      // A later unclassified metadata change must erase XY precision before publication.
+      graph.updateComponent(id, 'transform', { x: 13.173 });
+      graph.updateNode(id, { name: 'renamed' });
+      sp.fire();
+      flushFrames(4);
+      expect(new DataView(buffers.at(-1)!).getUint8(HEADER_SIZE)).toBe(
+        OPS.UPSERT,
+      );
+    } finally {
+      engine.destroy();
+    }
+  });
 });

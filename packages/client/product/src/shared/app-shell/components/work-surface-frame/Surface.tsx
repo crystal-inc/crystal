@@ -2,7 +2,6 @@ import { useId, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   APP_SHELL_FOREGROUND_Z_INDEX,
-  WORK_SURFACE_CORNER_RADIUS,
   WORK_SURFACE_GUTTER,
 } from '../../metrics';
 import {
@@ -14,6 +13,7 @@ import { useContourShadowRasters } from './contourShadowRaster';
 
 interface WorkSurfaceFrameSurfaceProps {
   children: ReactNode;
+  cornerRadius: number;
   className?: string;
   leftInset: number;
   surfaceRef?: Ref<HTMLDivElement>;
@@ -22,7 +22,7 @@ interface WorkSurfaceFrameSurfaceProps {
 
 type WorkSurfaceFrameLayerProps = Pick<
   WorkSurfaceFrameSurfaceProps,
-  'leftInset' | 'topInset'
+  'cornerRadius' | 'leftInset' | 'topInset'
 >;
 
 interface WorkSurfaceFrameShadowProps extends WorkSurfaceFrameLayerProps {
@@ -31,6 +31,7 @@ interface WorkSurfaceFrameShadowProps extends WorkSurfaceFrameLayerProps {
 }
 
 function frameBounds({
+  cornerRadius,
   leftInset,
   topInset,
 }: WorkSurfaceFrameLayerProps): CSSProperties {
@@ -40,7 +41,7 @@ function frameBounds({
     left: leftInset,
     right: WORK_SURFACE_GUTTER,
     bottom: WORK_SURFACE_GUTTER,
-    borderRadius: WORK_SURFACE_CORNER_RADIUS,
+    borderRadius: cornerRadius,
   };
 }
 
@@ -53,7 +54,10 @@ export function WorkSurfaceFrameShadow({
   // Baked once per theme; null only while that first bake is in flight, during
   // which the live filter below still paints — so the first frame is correct
   // and the swap is invisible.
-  const rasters = useContourShadowRasters(inset ? topExtension : null);
+  const rasters = useContourShadowRasters(
+    inset ? topExtension : null,
+    bounds.cornerRadius,
+  );
 
   if (inset && topExtension && rasters) {
     return (
@@ -75,7 +79,7 @@ export function WorkSurfaceFrameShadow({
       topInset: bounds.topInset,
       rightInset: WORK_SURFACE_GUTTER,
       bottomInset: WORK_SURFACE_GUTTER,
-      cornerRadius: WORK_SURFACE_CORNER_RADIUS,
+      cornerRadius: bounds.cornerRadius,
       extension: topExtension,
     });
 
@@ -185,6 +189,7 @@ export function WorkSurfaceFrameShadow({
 export function WorkSurfaceFrameSurface({
   children,
   className,
+  cornerRadius,
   leftInset,
   surfaceRef,
   topInset,
@@ -198,7 +203,7 @@ export function WorkSurfaceFrameSurface({
         className,
       )}
       style={{
-        ...frameBounds({ leftInset, topInset }),
+        ...frameBounds({ cornerRadius, leftInset, topInset }),
         display: 'flex',
         minWidth: 0,
         minHeight: 0,

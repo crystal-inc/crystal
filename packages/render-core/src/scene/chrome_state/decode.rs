@@ -9,7 +9,9 @@ use crate::delta::generated_layout_v2::{
     CHROME_AUTO_LAYOUT_MARK_OFFSET_Y1, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y2,
     CHROME_AUTO_LAYOUT_MARK_OFFSET_Y3, CHROME_AUTO_LAYOUT_MARK_OFFSET_Y4,
     CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, CHROME_AUTO_LAYOUT_MARK_STATE_EMPHASIZED,
-    CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT,
+    CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, CHROME_HEADER_OFFSET_SCENEREVEALCOUNT,
+    CHROME_SCENE_REVEAL_OFFSET_OPACITY, CHROME_SCENE_REVEAL_OFFSET_CLIP,
+    CHROME_SCENE_REVEAL_OFFSET_ID, CHROME_SCENE_REVEAL_RECORD_SIZE,
 };
 use crate::delta::generated_layout_v2::{
     CHROME_COMPONENT_SET_OUTLINE_OFFSET_H, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W,
@@ -550,6 +552,21 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 color: u32_at(rec, CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR),
                 emphasized: rec[CHROME_AUTO_LAYOUT_MARK_OFFSET_STATE]
                     == CHROME_AUTO_LAYOUT_MARK_STATE_EMPHASIZED,
+            });
+        }
+    }
+
+    let reveal_count = u16_at(buf, CHROME_HEADER_OFFSET_SCENEREVEALCOUNT) as usize;
+    // Consume every record, but bound retained presentation independently of the wire count.
+    for _ in 0..reveal_count {
+        let rec = c.take(CHROME_SCENE_REVEAL_RECORD_SIZE)?;
+        let clip = f32_at(rec, CHROME_SCENE_REVEAL_OFFSET_CLIP);
+        let opacity = f32_at(rec, CHROME_SCENE_REVEAL_OFFSET_OPACITY);
+        if clip.is_finite() && opacity.is_finite() && state.scene_reveals.len() < 160 {
+            state.scene_reveals.push(ChromeSceneReveal {
+                id: u32_at(rec, CHROME_SCENE_REVEAL_OFFSET_ID),
+                clip: clip.clamp(0.0, 1.0),
+                opacity: opacity.clamp(0.0, 1.0),
             });
         }
     }

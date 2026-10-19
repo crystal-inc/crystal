@@ -1,3 +1,4 @@
+import type { ConstraintBaselines } from './constraintBaselines';
 import type { BaseNode, TextCreationProperties } from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
@@ -26,9 +27,9 @@ export interface GeometryReadView {
  */
 const CURRENT_FLEX_FRACTIONAL_TRANSFORMS = new WeakSet<object>();
 
-export function markCurrentFlexFractionalTransform<
-  T extends NodeComponentOverride,
->(patch: T): T {
+export function markCurrentFlexFractionalTransform<T extends object>(
+  patch: T,
+): T {
   CURRENT_FLEX_FRACTIONAL_TRANSFORMS.add(patch);
   return patch;
 }
@@ -46,7 +47,28 @@ export interface GeometrySize {
   readonly height: number;
 }
 
+export type GeometryTransformField = 'x' | 'y' | 'width' | 'height';
+export interface GeometryOutputScope {
+  readonly nodeId: string;
+  readonly field: GeometryTransformField;
+  readonly value?: number;
+  readonly resourceVersion?: object;
+  readonly inputs: readonly GeometryQuantityRef[];
+}
+export interface GeometryOutputTracking {
+  baselineResource(nodeId: string, version: object): void;
+  beginStage(): void;
+  defer(nodeId: string): void;
+  report(scope: GeometryOutputScope): void;
+  unknown(nodeId: string, field: GeometryTransformField): void;
+}
+
 export interface GeometryProjectionOptions {
+  /** Last private derived plan, relative to this same canonical read. Resume
+   * measurement at its resolved boxes; this grants no publication authority. */
+  readonly initialPatches?: SceneGeometryPlan;
+  /** Opt-in causal output evaluation; absent for authored previews. */
+  readonly outputTracking?: GeometryOutputTracking;
   readonly invalidatedIds?: readonly string[];
   /** Quantity-level facts; permutations and duplicates are canonicalized. */
   readonly invalidations?: readonly GeometryInvalidationFact[];
@@ -59,6 +81,7 @@ export interface GeometryProjectionOptions {
    * ever read by a registered profiler sink.
    */
   readonly measureStages?: boolean;
+  readonly constraintBaselines?: ConstraintBaselines;
   readonly previousContainerSizes?: ReadonlyMap<string, GeometrySize>;
   /**
    * The current stored typing style for the one locally edited text node.
@@ -155,9 +178,13 @@ export const ZERO_GEOMETRY_FRAME_STATS: GeometryFrameStats = Object.freeze({
 });
 
 export interface GeometryStageContext {
+  readonly baselineResource?: (nodeId: string, version: object) => void;
+  readonly deferOutput?: (nodeId: string) => void;
+  readonly reportOutput?: (scope: GeometryOutputScope) => void;
   readonly baseRead: GeometryReadView;
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
+  readonly constraintBaselines?: ConstraintBaselines;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
   readonly environment?: GeometryProjectionEnvironment;
   /** Canonical sizing authority resolved once by the projection coordinator. */

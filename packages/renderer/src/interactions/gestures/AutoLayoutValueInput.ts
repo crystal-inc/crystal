@@ -10,6 +10,8 @@ export class AutoLayoutValueInput {
     surface: HTMLElement;
     position: Point;
     value: number;
+    /** The field's accessible name: which spacing it edits. */
+    ariaLabel: string;
     preview(value: number): void;
     commit(value: number): void;
     cancel(): void;
@@ -20,7 +22,7 @@ export class AutoLayoutValueInput {
     // and caret editing (select-all, Backspace), so its value can't be replaced.
     input.type = 'text';
     input.inputMode = 'decimal';
-    input.setAttribute('aria-label', 'Auto layout padding');
+    input.setAttribute('aria-label', options.ariaLabel);
     input.value = String(options.value);
     Object.assign(input.style, {
       position: 'absolute',

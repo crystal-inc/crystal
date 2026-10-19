@@ -249,3 +249,160 @@ fn harden_webview_scroll(view: &objc2_ui_kit::UIView) {
         }
     }
 }
+
+/// Explicit pane geometry. CSS origin is top-left of the webview, while the
+/// injected parent layer uses the native webview frame and AppKit's origin.
+/// Called only on the main thread. Render-thread owns drawableSize separately.
+pub fn set_canvas_output_rect(
+    layer: &CAMetalLayer,
+    frame: CGRect,
+    dpr: f64,
+    full_window: bool,
+    anchor_right: bool,
+    clip: Option<CGRect>,
+) {
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    layer.setAutoresizingMask(if full_window {
+        CAAutoresizingMask::LayerWidthSizable | CAAutoresizingMask::LayerHeightSizable
+    } else {
+        CAAutoresizingMask::empty()
+    });
+    // Geometry and rendering cross separate native threads. Until the next
+    // drawable arrives, clip the previous frame at its stable screen edge;
+    // CALayer's default Resize gravity stretches it to the new pane width.
+    // Side's right edge is stable as its divider / Tokens opening moves; Main
+    // stays at the window's left edge. Neither order of frame/rect arrival pans
+    // the old image. Respect the texture's vertical orientation on both OSes.
+    // SAFETY: QuartzCore exports these immutable NSString constants for the
+    // entire process lifetime. No mutable framework storage is accessed here.
+    let gravity = unsafe {
+        match (anchor_right, layer.contentsAreFlipped()) {
+            (false, false) => objc2_quartz_core::kCAGravityTopLeft,
+            (false, true) => objc2_quartz_core::kCAGravityBottomLeft,
+            (true, false) => objc2_quartz_core::kCAGravityTopRight,
+            (true, true) => objc2_quartz_core::kCAGravityBottomRight,
+        }
+    };
+    layer.setContentsGravity(gravity);
+    layer.setFrame(frame);
+    layer.setContentsScale(dpr);
+    layer.setMasksToBounds(true);
+    if let Some(clip) = clip {
+        // Reuse one inexpensive mask; the full-window drawable and its painted
+        // pixels stay intact while a divider reveals or hides more of Main.
+        let mask = layer.mask().unwrap_or_else(|| {
+            let mask = CALayer::new();
+            let color = objc2_core_graphics::CGColor::new_generic_gray(0.0, 1.0);
+            mask.setBackgroundColor(Some(&color));
+            mask
+        });
+        mask.setFrame(clip);
+        // SAFETY: this Main-thread-owned mask is neither this layer nor any
+        // ancestor and has no superlayer. CALayer retains it for this lifetime.
+        unsafe { layer.setMask(Some(&mask)) };
+    } else {
+        // SAFETY: removing the owned mask cannot create a layer hierarchy cycle.
+        unsafe { layer.setMask(None) };
+    }
+    CATransaction::commit();
+}
+
+/// Stable actual WKWebView identity from Tauri, independent of toolbar/glass
+/// sibling insertion order. All conversions run only on the main thread.
+#[cfg(target_os = "macos")]
+pub fn canvas_native_frame(
+    window: &tauri::WebviewWindow,
+    webview_ptr: usize,
+    css: CGRect,
+) -> CGRect {
+    use objc2_app_kit::NSView;
+    let content_ptr = match window.window_handle().unwrap().as_raw() {
+        RawWindowHandle::AppKit(h) => h.ns_view.as_ptr() as *mut NSView,
+        _ => panic!("expected AppKit"),
+    };
+    let content = unsafe { content_ptr.as_ref().unwrap() };
+    let webview = unsafe { (webview_ptr as *mut NSView).as_ref().unwrap() };
+    let bounds = webview.bounds();
+    let y = if webview.isFlipped() {
+        bounds.origin.y + css.origin.y
+    } else {
+        bounds.origin.y + bounds.size.height - css.origin.y - css.size.height
+    };
+    let in_webview = CGRect::new(
+        objc2_core_foundation::CGPoint::new(bounds.origin.x + css.origin.x, y),
+        css.size,
+    );
+    content.convertRectToLayer(webview.convertRect_toView(in_webview, Some(content)))
+}
+#[cfg(target_os = "ios")]
+pub fn canvas_native_frame(
+    _window: &tauri::WebviewWindow,
+    _webview_ptr: usize,
+    css: CGRect,
+) -> CGRect {
+    css
+}
+
+/// Independent observation: convert the ACTUAL layer frame back through native
+/// NSView coordinates to WKWebView CSS coordinates, rather than repeat setter math.
+#[cfg(target_os = "macos")]
+pub fn canvas_css_frame(
+    window: &tauri::WebviewWindow,
+    webview_ptr: usize,
+    native: CGRect,
+) -> CGRect {
+    use objc2_app_kit::NSView;
+    let content_ptr = match window.window_handle().unwrap().as_raw() {
+        RawWindowHandle::AppKit(h) => h.ns_view.as_ptr() as *mut NSView,
+        _ => panic!("expected AppKit"),
+    };
+    let content = unsafe { content_ptr.as_ref().unwrap() };
+    let webview = unsafe { (webview_ptr as *mut NSView).as_ref().unwrap() };
+    let in_webview =
+        webview.convertRect_fromView(content.convertRectFromLayer(native), Some(content));
+    let bounds = webview.bounds();
+    let y = if webview.isFlipped() {
+        in_webview.origin.y - bounds.origin.y
+    } else {
+        bounds.origin.y + bounds.size.height - in_webview.origin.y - in_webview.size.height
+    };
+    CGRect::new(
+        objc2_core_foundation::CGPoint::new(in_webview.origin.x - bounds.origin.x, y),
+        in_webview.size,
+    )
+}
+#[cfg(target_os = "ios")]
+pub fn canvas_css_frame(
+    _window: &tauri::WebviewWindow,
+    _webview_ptr: usize,
+    native: CGRect,
+) -> CGRect {
+    native
+}
+
+#[cfg(target_os = "macos")]
+pub fn canvas_window_frame(window: &tauri::WebviewWindow, native: CGRect) -> (CGRect, CGSize) {
+    use objc2_app_kit::NSView;
+    let content_ptr = match window.window_handle().unwrap().as_raw() {
+        RawWindowHandle::AppKit(h) => h.ns_view.as_ptr() as *mut NSView,
+        _ => panic!("expected AppKit"),
+    };
+    let content = unsafe { content_ptr.as_ref().unwrap() };
+    let rect = content.convertRect_toView(content.convertRectFromLayer(native), None);
+    let size = content.window().expect("live native window").frame().size;
+    (
+        CGRect::new(
+            objc2_core_foundation::CGPoint::new(
+                rect.origin.x,
+                size.height - rect.origin.y - rect.size.height,
+            ),
+            rect.size,
+        ),
+        size,
+    )
+}
+#[cfg(target_os = "ios")]
+pub fn canvas_window_frame(_window: &tauri::WebviewWindow, native: CGRect) -> (CGRect, CGSize) {
+    (native, native.size)
+}

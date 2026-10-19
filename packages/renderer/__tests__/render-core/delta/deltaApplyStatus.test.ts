@@ -29,24 +29,42 @@ describe('deltaApplyStatus', () => {
     expect(DELTA_ERROR_CODE.BODY_LEN_MISMATCH).toBe(-7);
     expect(DELTA_ERROR_CODE.PARENT_CYCLE).toBe(-8);
     expect(DELTA_ERROR_CODE.INVALID_GEOMETRY).toBe(-10);
+    expect(DELTA_ERROR_CODE.MISSING_POSITION_NODE).toBe(-11);
   });
 
   it('the uninitialized-core sentinel is reserved outside the DeltaError range', () => {
     expect(DELTA_APPLY_UNINITIALIZED).toBe(-9);
-    expect(Object.values(DELTA_ERROR_CODE)).not.toContain(DELTA_APPLY_UNINITIALIZED);
+    expect(Object.values(DELTA_ERROR_CODE)).not.toContain(
+      DELTA_APPLY_UNINITIALIZED,
+    );
   });
 
   it('deltaApplyStatusName resolves every known code to its variant name', () => {
     expect(deltaApplyStatusName(DELTA_ERROR_CODE.MAGIC)).toBe('Magic');
     expect(deltaApplyStatusName(DELTA_ERROR_CODE.VERSION)).toBe('Version');
     expect(deltaApplyStatusName(DELTA_ERROR_CODE.UNKNOWN_OP)).toBe('UnknownOp');
-    expect(deltaApplyStatusName(DELTA_ERROR_CODE.UNKNOWN_KIND)).toBe('UnknownKind');
+    expect(deltaApplyStatusName(DELTA_ERROR_CODE.UNKNOWN_KIND)).toBe(
+      'UnknownKind',
+    );
     expect(deltaApplyStatusName(DELTA_ERROR_CODE.TRUNCATED)).toBe('Truncated');
-    expect(deltaApplyStatusName(DELTA_ERROR_CODE.BAD_REORDER)).toBe('BadReorder');
-    expect(deltaApplyStatusName(DELTA_ERROR_CODE.BODY_LEN_MISMATCH)).toBe('BodyLenMismatch');
-    expect(deltaApplyStatusName(DELTA_ERROR_CODE.PARENT_CYCLE)).toBe('ParentCycle');
-    expect(deltaApplyStatusName(DELTA_ERROR_CODE.INVALID_GEOMETRY)).toBe('InvalidGeometry');
-    expect(deltaApplyStatusName(DELTA_APPLY_UNINITIALIZED)).toBe('Uninitialized');
+    expect(deltaApplyStatusName(DELTA_ERROR_CODE.BAD_REORDER)).toBe(
+      'BadReorder',
+    );
+    expect(deltaApplyStatusName(DELTA_ERROR_CODE.BODY_LEN_MISMATCH)).toBe(
+      'BodyLenMismatch',
+    );
+    expect(deltaApplyStatusName(DELTA_ERROR_CODE.PARENT_CYCLE)).toBe(
+      'ParentCycle',
+    );
+    expect(deltaApplyStatusName(DELTA_ERROR_CODE.INVALID_GEOMETRY)).toBe(
+      'InvalidGeometry',
+    );
+    expect(deltaApplyStatusName(DELTA_ERROR_CODE.MISSING_POSITION_NODE)).toBe(
+      'MissingPositionNode',
+    );
+    expect(deltaApplyStatusName(DELTA_APPLY_UNINITIALIZED)).toBe(
+      'Uninitialized',
+    );
   });
 
   it('deltaApplyStatusName degrades gracefully for an unknown code', () => {
@@ -64,6 +82,7 @@ describe('deltaApplyStatus', () => {
       DELTA_ERROR_CODE.BODY_LEN_MISMATCH,
       DELTA_ERROR_CODE.PARENT_CYCLE,
       DELTA_ERROR_CODE.INVALID_GEOMETRY,
+      DELTA_ERROR_CODE.MISSING_POSITION_NODE,
       DELTA_APPLY_UNINITIALIZED,
       DELTA_APPLY_OK,
     ]) {

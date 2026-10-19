@@ -133,7 +133,12 @@ function validatePmJsonShape(value: unknown, label: string): void {
     assertPlainObject(value.attrs, `${label}.attrs`);
     const attrKeys =
       value.type === 'paragraph'
-        ? ['textAlign', 'paragraphSpacing', 'paragraphIndent']
+        ? [
+            'textAlign',
+            'paragraphSpacing',
+            'paragraphIndent',
+            'textWrapStrategy',
+          ]
         : value.type === 'bullet_list'
           ? ['bulletStyle']
           : value.type === 'ordered_list'
@@ -148,6 +153,12 @@ function validatePmJsonShape(value: unknown, label: string): void {
           value.attrs.textAlign,
           ['left', 'center', 'right', 'justify'],
           `${label}.attrs.textAlign`,
+        );
+      if (value.attrs.textWrapStrategy !== undefined)
+        assertEnum(
+          value.attrs.textWrapStrategy,
+          ['wrap', 'balance', 'pretty'],
+          `${label}.attrs.textWrapStrategy`,
         );
       for (const field of ['paragraphSpacing', 'paragraphIndent']) {
         if (value.attrs[field] !== undefined)
@@ -278,7 +289,7 @@ function validatePmMarkValue(
   value: unknown,
   label: string,
 ): void {
-  if (['fontSize', 'fontWeight'].includes(type))
+  if (['fontSize', 'fontWeight', 'colorOpacity'].includes(type))
     return assertNumber(value, label);
   if (['fontFamily', 'color'].includes(type)) return assertString(value, label);
   if (type === 'fontStyle')

@@ -99,6 +99,9 @@ describe('editor tokens — binding from the inspector', () => {
       const picker = await openInspectorTokenPickerByBrace(harness, WIDTH);
       await (await picker.property(SEARCH_TOKENS)).typeValue(SIZING);
       await (await picker.property(SIZING)).click();
+      await waitForTokenBinding(harness, WIDTH, SIZING);
+      await picker.waitForOpen();
+      await harness.input.keyboard.press('Escape');
       await picker.waitForClosed();
 
       await waitForTokenBinding(harness, WIDTH, SIZING);

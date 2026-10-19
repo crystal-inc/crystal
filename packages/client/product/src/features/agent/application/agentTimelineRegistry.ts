@@ -3,23 +3,35 @@ import {
   createAgentTimelineStream,
   EMPTY_AGENT_TIMELINE_SNAPSHOT,
   type AgentPendingTurn,
+  type AgentStreamObservation,
   type AgentTimelineSnapshot,
   type AgentTimelineStream,
   type OpenAgentEvents,
 } from './agentTimelineStream';
 
 export interface AgentTimelineRegistry {
+  observe(
+    sessionId: string,
+    listener: (observation: AgentStreamObservation) => void,
+  ): () => void;
   subscribe(sessionId: string, listener: () => void): () => void;
   subscribeEvents(sessionId: string, listener: (event: AgentSessionEvent) => void): () => void;
   getSnapshot(sessionId: string): AgentTimelineSnapshot;
   notePending(sessionId: string, turn: AgentPendingTurn): void;
+  reset(sessionId: string): void;
+  getRevision(sessionId: string): string;
+  subscribeRevision(listener: () => void): () => void;
   dispose(): void;
 }
 
 interface Entry {
-  readonly stream: AgentTimelineStream;
+  stream: AgentTimelineStream;
   readonly listeners: Set<() => void>;
   readonly eventListeners: Set<(event: AgentSessionEvent) => void>;
+  readonly observations: Set<{
+    listener: (observation: AgentStreamObservation) => void;
+    release(): void;
+  }>;
   release: ReturnType<typeof setTimeout> | null;
 }
 
@@ -36,22 +48,44 @@ export function createAgentTimelineRegistry(input: {
   reconnectDelaysMs?: readonly number[];
 }): AgentTimelineRegistry {
   const entries = new Map<string, Entry>();
+  // A unique registry lifetime also separates equal generations across accounts/services.
+  let lifetime = crypto.randomUUID();
+  const generations = new Map<string, number>();
+  const revisionListeners = new Set<() => void>();
+  const changedRevision = () => {
+    for (const listener of revisionListeners) listener();
+  };
+  const createStream = (sessionId: string) =>
+    createAgentTimelineStream({
+      open: input.open(sessionId),
+      ...(input.reconnectDelaysMs
+        ? { reconnectDelaysMs: input.reconnectDelaysMs }
+        : {}),
+    });
+  const connect = (entry: Entry) => {
+    const stream = entry.stream;
+    stream.subscribe(() => {
+      if (entry.stream !== stream) return;
+      for (const listener of [...entry.listeners]) listener();
+    });
+    stream.subscribeEvents((event) => {
+      if (entry.stream !== stream) return;
+      for (const listener of [...entry.eventListeners]) listener(event);
+    });
+  };
   const graceMs = input.graceMs ?? DEFAULT_GRACE_MS;
 
   const acquire = (sessionId: string): Entry => {
     let entry = entries.get(sessionId);
     if (!entry) {
-      const stream = createAgentTimelineStream({
-        open: input.open(sessionId),
-        ...(input.reconnectDelaysMs ? { reconnectDelaysMs: input.reconnectDelaysMs } : {}),
-      });
-      const created: Entry = { stream, listeners: new Set(), eventListeners: new Set(), release: null };
-      stream.subscribe(() => {
-        for (const listener of [...created.listeners]) listener();
-      });
-      stream.subscribeEvents((event) => {
-        for (const listener of [...created.eventListeners]) listener(event);
-      });
+      const created: Entry = {
+        stream: createStream(sessionId),
+        listeners: new Set(),
+        eventListeners: new Set(),
+        observations: new Set(),
+        release: null,
+      };
+      connect(created);
       entries.set(sessionId, created);
       entry = created;
     }
@@ -72,6 +106,42 @@ export function createAgentTimelineRegistry(input: {
   };
 
   return {
+    getRevision: (sessionId) =>
+      `${lifetime}:${generations.get(sessionId) ?? 0}`,
+    subscribeRevision(listener) {
+      revisionListeners.add(listener);
+      return () => {
+        revisionListeners.delete(listener);
+      };
+    },
+    reset(sessionId) {
+      generations.set(sessionId, (generations.get(sessionId) ?? 0) + 1);
+      const entry = entries.get(sessionId);
+      if (entry) {
+        entry.stream.dispose();
+        entry.stream = createStream(sessionId);
+        connect(entry);
+        for (const observation of entry.observations) {
+          observation.release();
+          observation.release = entry.stream.observe(observation.listener);
+        }
+        for (const listener of [...entry.listeners]) listener();
+      }
+      changedRevision();
+    },
+    observe(sessionId, listener) {
+      const entry = acquire(sessionId);
+      const hold = () => {};
+      entry.listeners.add(hold);
+      const observation = { listener, release: entry.stream.observe(listener) };
+      entry.observations.add(observation);
+      return () => {
+        observation.release();
+        entry.observations.delete(observation);
+        entry.listeners.delete(hold);
+        releaseLater(sessionId, entry);
+      };
+    },
     subscribe(sessionId, listener) {
       const entry = acquire(sessionId);
       entry.listeners.add(listener);
@@ -88,7 +158,9 @@ export function createAgentTimelineRegistry(input: {
         releaseLater(sessionId, entry);
       };
     },
-    getSnapshot: (sessionId) => entries.get(sessionId)?.stream.getSnapshot() ?? EMPTY_AGENT_TIMELINE_SNAPSHOT,
+    getSnapshot: (sessionId) =>
+      entries.get(sessionId)?.stream.getSnapshot() ??
+      EMPTY_AGENT_TIMELINE_SNAPSHOT,
     notePending(sessionId, turn) {
       const entry = acquire(sessionId);
       entry.stream.notePending(turn);
@@ -102,6 +174,9 @@ export function createAgentTimelineRegistry(input: {
         entry.eventListeners.clear();
       }
       entries.clear();
+      generations.clear();
+      lifetime = crypto.randomUUID();
+      changedRevision();
     },
   };
 }

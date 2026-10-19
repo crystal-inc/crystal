@@ -10,7 +10,7 @@ import { env } from '@/env';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { AvatarImageSelectionError, pickAvatarImage } from '../pickAvatarImage';
-import { uploadAvatar, type AvatarAttempt } from '../avatarUpload';
+import { uploadAvatar, type AvatarAttempt } from '@/shared/images/avatarUpload';
 
 type Stage = 'cropping' | 'uploading' | 'finalizing' | 'reconciling' | 'error';
 export type AvatarUiState =

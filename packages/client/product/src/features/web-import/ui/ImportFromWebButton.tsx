@@ -1,3 +1,7 @@
+import {
+  CommittedWorkspaceRecovery,
+  type ResourceOrigin,
+} from '@/features/workspace-catalog';
 /**
  * Workspace collection action: import a live URL into a brand-new workspace.
  *
@@ -9,7 +13,7 @@
  * the user SEES any fidelity losses before opening the editor. URLs without a
  * scheme are accepted (`stripe.com`) — `importWebPage` prepends `https://`.
  */
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { Globe, Loader2, X } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -24,15 +28,9 @@ interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
   onImported: (workspaceId: string) => void;
   location: WorkspaceLocation;
+  origin?: ResourceOrigin;
+  disabled?: boolean;
   children?: ReactNode;
-}
-
-/** A completed-but-imperfect import the user hasn't navigated away from yet. */
-interface PendingResult {
-  workspaceId: string;
-  warnings: string[];
-  /** Release the held warm doc if the user abandons it (cancel) instead of opening it. */
-  dispose: () => void;
 }
 
 // Capture has no real progress events, so cycle a few reassuring messages while
@@ -68,85 +66,37 @@ function CaptureStatus() {
 export function ImportFromWebButton({
   onImported,
   location,
+  origin,
+  disabled = false,
   children = 'Import from website',
 }: ImportFromWebButtonProps) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
-  const [pending, setPending] = useState<PendingResult | null>(null);
-  const pendingRef = useRef<PendingResult | null>(null);
-  const mountedRef = useRef(true);
-  const importGenerationRef = useRef(0);
-
-  const importMutation = useImportWebPageMutation(location);
-  const importing = importMutation.isPending;
-  const error = importMutation.error
-    ? captureErrorMessage(importMutation.error)
-    : null;
-
-  useMountEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      importGenerationRef.current += 1;
-      const abandoned = pendingRef.current;
-      pendingRef.current = null;
-      abandoned?.dispose();
-    };
-  });
-
+  const {
+    begin,
+    run,
+    pending,
+    incomplete,
+    busy: importing,
+    error: failure,
+    accept: openPendingImport,
+    discardPending,
+    another,
+    triggerRef,
+  } = useImportWebPageMutation(location, origin, onImported, disabled);
+  const error = failure ? captureErrorMessage(failure) : null;
   const handleClose = () => {
-    if (importing) return; // never abandon a capture mid-flight
-    // Abandoning a completed-but-not-opened import → release its held warm doc
-    // (navigating instead releases it via the editor's handoff claim).
-    importGenerationRef.current += 1;
-    const abandoned = pendingRef.current;
-    pendingRef.current = null;
-    abandoned?.dispose();
+    if (importing) return;
+    discardPending();
     setOpen(false);
     setUrl('');
-    setPending(null);
-    importMutation.reset();
   };
-
   const handleImport = async () => {
     const trimmed = url.trim();
-    if (!trimmed || importing) return;
-    const importGeneration = ++importGenerationRef.current;
-    const replaced = pendingRef.current;
-    pendingRef.current = null;
-    replaced?.dispose();
-    setPending(null);
-    importMutation.reset();
-
-    try {
-      const { workspaceId, warnings, dispose } =
-        await importMutation.mutateAsync(trimmed);
-      if (
-        !mountedRef.current ||
-        importGeneration !== importGenerationRef.current
-      ) {
-        dispose();
-        return;
-      }
-      if (warnings.length > 0) {
-        const result = { workspaceId, warnings, dispose };
-        pendingRef.current = result;
-        setPending(result);
-      } else {
-        onImported(workspaceId);
-      }
-    } catch {
-      // TanStack owns the visible mutation error while mounted. After unmount,
-      // the rejected result has no component state or warm handoff to release.
-    }
-  };
-
-  const openPendingImport = () => {
-    const selected = pendingRef.current;
-    if (!selected) return;
-    pendingRef.current = null;
-    setPending(null);
-    onImported(selected.workspaceId);
+    if (!trimmed) return;
+    const attempt = begin();
+    if (!attempt) return;
+    await run(attempt, trimmed);
   };
 
   return (
@@ -156,6 +106,8 @@ export function ImportFromWebButton({
           rather than carrying its own taller, rounder shape. */}
       <Button
         icon={<Globe aria-hidden='true' size={15} />}
+        disabled={disabled}
+        ref={triggerRef}
         onClick={() => setOpen(true)}
       >
         {children}
@@ -213,7 +165,18 @@ export function ImportFromWebButton({
 
           {importing && <CaptureStatus />}
 
-          {error && <InlineNotice appearance='surface' severity='error'>{error}</InlineNotice>}
+          {incomplete ? (
+            <CommittedWorkspaceRecovery
+              error={incomplete}
+              anotherLabel='Import another file'
+              onAnother={another}
+            />
+          ) : null}
+          {error && !incomplete && (
+            <InlineNotice appearance='surface' severity='error'>
+              {error}
+            </InlineNotice>
+          )}
 
           {pending && <ImportWarningsSummary warnings={pending.warnings} />}
         </div>
@@ -226,8 +189,12 @@ export function ImportFromWebButton({
             Cancel
           </Button>
           {pending ? (
-            <Button variant='primary' onClick={openPendingImport}>
-              Open workspace
+            <Button
+              variant='primary'
+              disabled={disabled}
+              onClick={openPendingImport}
+            >
+              Open file
             </Button>
           ) : (
             <Button
@@ -242,7 +209,9 @@ export function ImportFromWebButton({
                 ) : undefined
               }
               onClick={() => void handleImport()}
-              disabled={importing || url.trim().length === 0}
+              disabled={
+                disabled || importing || !!incomplete || url.trim().length === 0
+              }
             >
               {importing ? 'Importing…' : 'Import'}
             </Button>

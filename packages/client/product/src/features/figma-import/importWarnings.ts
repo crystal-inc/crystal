@@ -6,7 +6,7 @@
  * of dropping them SILENTLY, every drop site records an `ImportWarning` through
  * the collector threaded down the conversion. Collection import controls surface
  * the collected warnings in an amber summary and gate navigation behind an
- * explicit "Open workspace" click — the same lossy-report pattern web-import
+ * explicit "Open file" click — the same lossy-report pattern web-import
  * established.
  *
  * The struct is a superset of web-import's plain `string[]`: it carries the

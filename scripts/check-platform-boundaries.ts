@@ -4,53 +4,53 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-} from "node:fs";
-import { dirname, extname, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+} from 'node:fs';
+import { dirname, extname, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const IGNORED_DIRECTORIES = new Set([
-  "node_modules",
-  "dist",
-  "target",
-  "generated",
-  "cache",
-  "build",
+  'node_modules',
+  'dist',
+  'target',
+  'generated',
+  'cache',
+  'build',
 ]);
 const SOURCE_EXTENSIONS = new Set([
-  ".ts",
-  ".tsx",
-  ".mts",
-  ".cts",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
+  '.ts',
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
 ]);
-const GROUPING_DIRECTORIES = ["client", "server", "plugins", "tooling"];
-const PLATFORM_DETECTORS = ["isTauri", "__TAURI__", "__TAURI_INTERNALS__"];
+const GROUPING_DIRECTORIES = ['client', 'server', 'plugins', 'tooling'];
+const PLATFORM_DETECTORS = ['isTauri', '__TAURI__', '__TAURI_INTERNALS__'];
 const REGEX_PREFIX_KEYWORDS = new Set([
-  "await",
-  "case",
-  "delete",
-  "do",
-  "else",
-  "in",
-  "instanceof",
-  "new",
-  "of",
-  "return",
-  "throw",
-  "typeof",
-  "void",
-  "yield",
+  'await',
+  'case',
+  'delete',
+  'do',
+  'else',
+  'in',
+  'instanceof',
+  'new',
+  'of',
+  'return',
+  'throw',
+  'typeof',
+  'void',
+  'yield',
 ]);
 const CONTROL_FLOW_CONDITION_KEYWORDS = new Set([
-  "if",
-  "while",
-  "for",
-  "with",
-  "switch",
-  "catch",
+  'if',
+  'while',
+  'for',
+  'with',
+  'switch',
+  'catch',
 ]);
 
 interface ScannedFile {
@@ -87,13 +87,13 @@ interface Violation {
 }
 
 function toPosix(path: string): string {
-  return path.split(sep).join("/");
+  return path.split(sep).join('/');
 }
 
 function lineNumber(content: string, offset: number): number {
   let line = 1;
   for (let index = 0; index < offset; index += 1) {
-    if (content[index] === "\n") line += 1;
+    if (content[index] === '\n') line += 1;
   }
   return line;
 }
@@ -115,11 +115,7 @@ function walk(
     if (entry.isSymbolicLink()) {
       const relativePath = toPosix(relative(root, path));
       if (
-        !isApprovedWorkspaceLink(
-          relativePath,
-          path,
-          approvedWorkspaceLinks,
-        )
+        !isApprovedWorkspaceLink(relativePath, path, approvedWorkspaceLinks)
       ) {
         files.push({ path, relativePath, isSymbolicLink: true });
       }
@@ -154,10 +150,10 @@ function isApprovedWorkspaceLink(
 }
 
 function readApprovedWorkspaceLinks(root: string): ReadonlyMap<string, string> {
-  const manifestPath = resolve(root, "scripts", "links.manifest.sh");
+  const manifestPath = resolve(root, 'scripts', 'links.manifest.sh');
   if (!existsSync(manifestPath)) return new Map();
 
-  const manifest = readFileSync(manifestPath, "utf8");
+  const manifest = readFileSync(manifestPath, 'utf8');
   const links = new Map<string, string>();
   for (const match of manifest.matchAll(
     /^[ \t]*"([^"|]+)\|([^"]+)"[ \t]*$/gm,
@@ -170,26 +166,26 @@ function readApprovedWorkspaceLinks(root: string): ReadonlyMap<string, string> {
 }
 
 function isTauriSpecifier(specifier: string): boolean {
-  return specifier === "@tauri-apps" || specifier.startsWith("@tauri-apps/");
+  return specifier === '@tauri-apps' || specifier.startsWith('@tauri-apps/');
 }
 
 function isNativePath(relativePath: string): boolean {
   return (
-    relativePath === "apps/native" || relativePath.startsWith("apps/native/")
+    relativePath === 'apps/native' || relativePath.startsWith('apps/native/')
   );
 }
 
 function maskNonCode(content: string): string {
-  const masked = content.split("");
+  const masked = content.split('');
   const blank = (index: number): void => {
-    if (index < content.length && content[index] !== "\n") masked[index] = " ";
+    if (index < content.length && content[index] !== '\n') masked[index] = ' ';
   };
 
   function maskQuoted(index: number, quote: string): number {
     blank(index);
     for (let cursor = index + 1; cursor < content.length; cursor += 1) {
       blank(cursor);
-      if (content[cursor] === "\\") {
+      if (content[cursor] === '\\') {
         blank(cursor + 1);
         cursor += 1;
       } else if (content[cursor] === quote) {
@@ -200,17 +196,17 @@ function maskNonCode(content: string): string {
   }
 
   function maskComment(index: number): number {
-    const isLineComment = content[index + 1] === "/";
+    const isLineComment = content[index + 1] === '/';
     blank(index);
     blank(index + 1);
     let cursor = index + 2;
     while (cursor < content.length) {
-      if (isLineComment && content[cursor] === "\n") return cursor + 1;
+      if (isLineComment && content[cursor] === '\n') return cursor + 1;
       blank(cursor);
       if (
         !isLineComment &&
-        content[cursor] === "*" &&
-        content[cursor + 1] === "/"
+        content[cursor] === '*' &&
+        content[cursor + 1] === '/'
       ) {
         blank(cursor + 1);
         return cursor + 2;
@@ -223,14 +219,14 @@ function maskNonCode(content: string): string {
   function maskTemplate(index: number): number {
     blank(index);
     for (let cursor = index + 1; cursor < content.length; cursor += 1) {
-      if (content[cursor] === "\\") {
+      if (content[cursor] === '\\') {
         blank(cursor);
         blank(cursor + 1);
         cursor += 1;
-      } else if (content[cursor] === "`") {
+      } else if (content[cursor] === '`') {
         blank(cursor);
         return cursor + 1;
-      } else if (content[cursor] === "$" && content[cursor + 1] === "{") {
+      } else if (content[cursor] === '$' && content[cursor + 1] === '{') {
         blank(cursor);
         blank(cursor + 1);
         cursor = maskCode(cursor + 2, true) - 1;
@@ -246,7 +242,7 @@ function maskNonCode(content: string): string {
     while (cursor >= 0 && /\s/.test(content[cursor])) cursor -= 1;
     if (cursor < 0 || /[([{:;,=!?&|+\-*%^~<>]/.test(content[cursor]))
       return true;
-    if (content[cursor] === ")" && isControlFlowConditionClose(cursor))
+    if (content[cursor] === ')' && isControlFlowConditionClose(cursor))
       return true;
 
     const end = cursor + 1;
@@ -257,9 +253,9 @@ function maskNonCode(content: string): string {
   function isControlFlowConditionClose(index: number): boolean {
     let depth = 1;
     for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-      if (content[cursor] === ")") {
+      if (content[cursor] === ')') {
         depth += 1;
-      } else if (content[cursor] === "(") {
+      } else if (content[cursor] === '(') {
         depth -= 1;
         if (depth === 0) {
           let keywordEnd = cursor;
@@ -285,14 +281,14 @@ function maskNonCode(content: string): string {
     let inCharacterClass = false;
     for (let cursor = index + 1; cursor < content.length; cursor += 1) {
       blank(cursor);
-      if (content[cursor] === "\\") {
+      if (content[cursor] === '\\') {
         blank(cursor + 1);
         cursor += 1;
-      } else if (content[cursor] === "[") {
+      } else if (content[cursor] === '[') {
         inCharacterClass = true;
-      } else if (content[cursor] === "]") {
+      } else if (content[cursor] === ']') {
         inCharacterClass = false;
-      } else if (content[cursor] === "/" && !inCharacterClass) {
+      } else if (content[cursor] === '/' && !inCharacterClass) {
         let flags = cursor + 1;
         while (flags < content.length && /[A-Za-z]/.test(content[flags])) {
           blank(flags);
@@ -309,20 +305,20 @@ function maskNonCode(content: string): string {
     let braceDepth = stopsAtClosingBrace ? 1 : 0;
     while (cursor < content.length) {
       if (
-        content[cursor] === "/" &&
-        (content[cursor + 1] === "/" || content[cursor + 1] === "*")
+        content[cursor] === '/' &&
+        (content[cursor + 1] === '/' || content[cursor + 1] === '*')
       ) {
         cursor = maskComment(cursor);
       } else if (content[cursor] === "'" || content[cursor] === '"') {
         cursor = maskQuoted(cursor, content[cursor]);
-      } else if (content[cursor] === "`") {
+      } else if (content[cursor] === '`') {
         cursor = maskTemplate(cursor);
-      } else if (content[cursor] === "/" && isRegexStart(cursor)) {
+      } else if (content[cursor] === '/' && isRegexStart(cursor)) {
         cursor = maskRegex(cursor);
-      } else if (stopsAtClosingBrace && content[cursor] === "{") {
+      } else if (stopsAtClosingBrace && content[cursor] === '{') {
         braceDepth += 1;
         cursor += 1;
-      } else if (stopsAtClosingBrace && content[cursor] === "}") {
+      } else if (stopsAtClosingBrace && content[cursor] === '}') {
         braceDepth -= 1;
         cursor += 1;
         if (braceDepth === 0) return cursor;
@@ -334,7 +330,7 @@ function maskNonCode(content: string): string {
   }
 
   maskCode(0, false);
-  return masked.join("");
+  return masked.join('');
 }
 
 function skipWhitespaceAndComments(content: string, index: number): number {
@@ -342,11 +338,11 @@ function skipWhitespaceAndComments(content: string, index: number): number {
   while (cursor < content.length) {
     if (/\s/.test(content[cursor])) {
       cursor += 1;
-    } else if (content[cursor] === "/" && content[cursor + 1] === "/") {
-      cursor = content.indexOf("\n", cursor + 2);
+    } else if (content[cursor] === '/' && content[cursor + 1] === '/') {
+      cursor = content.indexOf('\n', cursor + 2);
       if (cursor === -1) return content.length;
-    } else if (content[cursor] === "/" && content[cursor + 1] === "*") {
-      cursor = content.indexOf("*/", cursor + 2);
+    } else if (content[cursor] === '/' && content[cursor + 1] === '*') {
+      cursor = content.indexOf('*/', cursor + 2);
       if (cursor === -1) return content.length;
       cursor += 2;
     } else {
@@ -361,20 +357,20 @@ function readStringLiteral(
   index: number,
 ): StringLiteral | null {
   const quote = content[index];
-  if (!["'", '"', "`"].includes(quote)) return null;
+  if (!["'", '"', '`'].includes(quote)) return null;
 
-  let value = "";
+  let value = '';
   for (let cursor = index + 1; cursor < content.length; cursor += 1) {
     const character = content[cursor];
-    if (character === "\\") {
+    if (character === '\\') {
       const decoded = decodeEscape(content, cursor + 1);
       if (!decoded) return null;
       value += decoded.value;
       cursor = decoded.next - 1;
     } else if (
-      quote === "`" &&
-      character === "$" &&
-      content[cursor + 1] === "{"
+      quote === '`' &&
+      character === '$' &&
+      content[cursor + 1] === '{'
     ) {
       return null;
     } else if (character === quote) {
@@ -392,14 +388,14 @@ function decodeEscape(
 ): { value: string; next: number } | null {
   const character = content[index];
   if (character === undefined) return null;
-  if (character === "\n") return { value: "", next: index + 1 };
-  if (character === "\r")
+  if (character === '\n') return { value: '', next: index + 1 };
+  if (character === '\r')
     return {
-      value: "",
-      next: content[index + 1] === "\n" ? index + 2 : index + 1,
+      value: '',
+      next: content[index + 1] === '\n' ? index + 2 : index + 1,
     };
 
-  if (character === "x") {
+  if (character === 'x') {
     const digits = content.slice(index + 1, index + 3);
     if (!/^[0-9a-fA-F]{2}$/.test(digits)) return null;
     return {
@@ -408,9 +404,9 @@ function decodeEscape(
     };
   }
 
-  if (character === "u") {
-    if (content[index + 1] === "{") {
-      const closingBrace = content.indexOf("}", index + 2);
+  if (character === 'u') {
+    if (content[index + 1] === '{') {
+      const closingBrace = content.indexOf('}', index + 2);
       const digits = content.slice(index + 2, closingBrace);
       if (closingBrace === -1 || !/^[0-9a-fA-F]{1,6}$/.test(digits))
         return null;
@@ -427,13 +423,13 @@ function decodeEscape(
   }
 
   const simpleEscapes: Readonly<Record<string, string>> = {
-    b: "\b",
-    f: "\f",
-    n: "\n",
-    r: "\r",
-    t: "\t",
-    v: "\v",
-    0: "\0",
+    b: '\b',
+    f: '\f',
+    n: '\n',
+    r: '\r',
+    t: '\t',
+    v: '\v',
+    0: '\0',
   };
   return { value: simpleEscapes[character] ?? character, next: index + 1 };
 }
@@ -451,16 +447,16 @@ function findFromSpecifier(
   while (cursor < content.length) {
     cursor = skipWhitespaceAndComments(content, cursor);
     const character = content[cursor];
-    if (!character || character === ";") return null;
+    if (!character || character === ';') return null;
 
-    if (["'", '"', "`"].includes(character)) {
+    if (["'", '"', '`'].includes(character)) {
       const literal = readStringLiteral(content, cursor);
       cursor = literal?.next ?? cursor + 1;
       continue;
     }
 
     const identifier = readIdentifier(content, cursor);
-    if (identifier?.value === "from") {
+    if (identifier?.value === 'from') {
       const literal = readStringLiteral(
         content,
         skipWhitespaceAndComments(content, identifier.next),
@@ -476,41 +472,41 @@ function importedSpecifiers(content: string): ImportedSpecifier[] {
   const matches: ImportedSpecifier[] = [];
   for (let cursor = 0; cursor < content.length; ) {
     if (
-      content[cursor] === "/" &&
-      (content[cursor + 1] === "/" || content[cursor + 1] === "*")
+      content[cursor] === '/' &&
+      (content[cursor + 1] === '/' || content[cursor + 1] === '*')
     ) {
       cursor = skipWhitespaceAndComments(content, cursor);
       continue;
     }
-    if (["'", '"', "`"].includes(content[cursor])) {
+    if (["'", '"', '`'].includes(content[cursor])) {
       const literal = readStringLiteral(content, cursor);
       cursor = literal?.next ?? cursor + 1;
       continue;
     }
 
     const identifier = readIdentifier(content, cursor);
-    if (!identifier || content[cursor - 1] === ".") {
+    if (!identifier || content[cursor - 1] === '.') {
       cursor += 1;
       continue;
     }
     cursor = identifier.next;
-    if (!["import", "export", "require"].includes(identifier.value)) continue;
+    if (!['import', 'export', 'require'].includes(identifier.value)) continue;
 
     const next = skipWhitespaceAndComments(content, identifier.next);
     let literal = null;
-    if (identifier.value === "import" && content[next] !== "(") {
-      literal = ["'", '"', "`"].includes(content[next])
+    if (identifier.value === 'import' && content[next] !== '(') {
+      literal = ["'", '"', '`'].includes(content[next])
         ? readStringLiteral(content, next)
         : findFromSpecifier(content, next);
     } else if (
-      (identifier.value === "import" || identifier.value === "require") &&
-      content[next] === "("
+      (identifier.value === 'import' || identifier.value === 'require') &&
+      content[next] === '('
     ) {
       literal = readStringLiteral(
         content,
         skipWhitespaceAndComments(content, next + 1),
       );
-    } else if (identifier.value === "export") {
+    } else if (identifier.value === 'export') {
       literal = findFromSpecifier(content, next);
     }
 
@@ -539,7 +535,7 @@ function appImport(
       return packageName;
   }
 
-  if (specifier.startsWith(".") || specifier.startsWith("/")) {
+  if (specifier.startsWith('.') || specifier.startsWith('/')) {
     const resolvedSpecifier = resolve(dirname(sourcePath), specifier);
     for (const appDirectory of appDirectories) {
       const appRoot = resolve(root, appDirectory);
@@ -560,7 +556,7 @@ function readManifest(
   | { manifest: null; malformed: true } {
   try {
     return {
-      manifest: JSON.parse(readFileSync(path, "utf8")) as PackageManifest,
+      manifest: JSON.parse(readFileSync(path, 'utf8')) as PackageManifest,
       malformed: false,
     };
   } catch {
@@ -568,15 +564,89 @@ function readManifest(
   }
 }
 
+/** A Rust composition root registers the script as an invocation bootstrap.
+ * This is structural ownership, not a filename exemption or runtime detection.
+ */
+function nativeInvocationBootstraps(
+  files: readonly ScannedFile[],
+): ReadonlySet<string> {
+  const scripts = new Set<string>();
+  for (const file of files) {
+    if (
+      !isNativePath(file.relativePath) ||
+      !file.relativePath.startsWith('apps/native/src-tauri/') ||
+      extname(file.path) !== '.rs' ||
+      file.isSymbolicLink
+    )
+      continue;
+    const source = readFileSync(file.path, 'utf8');
+    const code = maskNonCode(source);
+    for (const match of source.matchAll(
+      /\bappend_invoke_initialization_script\s*\(\s*include_str!\s*\(\s*"([^"\n]+)"\s*\)\s*\)/g,
+    )) {
+      // Ignore commented-out registration just as source detector scanning does.
+      if (
+        !code
+          .slice(
+            match.index,
+            match.index + 'append_invoke_initialization_script'.length,
+          )
+          .trim()
+      )
+        continue;
+      scripts.add(resolve(dirname(file.path), match[1]));
+    }
+  }
+  return scripts;
+}
+
+function isDirectBootstrapInvocation(code: string, offset: number): boolean {
+  // Only a direct, nonoptional invocation statement is a bridge use. Reading
+  // the bridge, aliasing invoke, conditions and optional fallbacks stay probes.
+  const prefix = code.slice(0, offset);
+  const suffix = code.slice(offset + '__TAURI_INTERNALS__'.length);
+  if (
+    !/(?:^|[;{}])\s*(?:(?:void|await|return)\s+)?window\s*\.\s*$/.test(prefix)
+  )
+    return false;
+  const invoke = /^\s*\.\s*invoke\s*\(/.exec(suffix);
+  if (!invoke) return false;
+  let cursor = invoke[0].length - 1;
+  const finishCall = () => {
+    let depth = 0;
+    for (; cursor < suffix.length; cursor += 1) {
+      if (suffix[cursor] === '(') depth += 1;
+      if (suffix[cursor] === ')' && --depth === 0) {
+        cursor += 1;
+        return true;
+      }
+    }
+    return false;
+  };
+  if (!finishCall()) return false;
+  while (true) {
+    const continuation = /^\s*\.\s*(?:catch|then|finally)\s*\(/.exec(
+      suffix.slice(cursor),
+    );
+    if (!continuation) break;
+    cursor += continuation[0].length - 1;
+    if (!finishCall()) return false;
+  }
+  // A call's result used as a condition is still a detector, even though the
+  // member expression itself is direct. Only complete invocation statements pass.
+  return /^\s*(?:;|}|$)/.test(suffix.slice(cursor));
+}
+
 export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
   const files: ScannedFile[] = [];
   const approvedWorkspaceLinks = readApprovedWorkspaceLinks(root);
-  walk(resolve(root, "apps"), root, approvedWorkspaceLinks, files);
-  walk(resolve(root, "packages"), root, approvedWorkspaceLinks, files);
+  walk(resolve(root, 'apps'), root, approvedWorkspaceLinks, files);
+  walk(resolve(root, 'packages'), root, approvedWorkspaceLinks, files);
   files.sort((left, right) =>
     left.relativePath.localeCompare(right.relativePath),
   );
 
+  const bootstraps = nativeInvocationBootstraps(files);
   const violations: Violation[] = [];
   const appPackages = new Map<string, string>();
   const appDirectories = new Set<string>();
@@ -586,12 +656,12 @@ export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
     const match = /^apps\/([^/]+)\/package\.json$/.exec(file.relativePath);
     if (!match) continue;
     const { manifest } = readManifest(file.path);
-    if (typeof manifest?.name === "string")
+    if (typeof manifest?.name === 'string')
       appPackages.set(manifest.name, `apps/${match[1]}`);
   }
 
   for (const groupingDirectory of GROUPING_DIRECTORIES) {
-    const path = resolve(root, "packages", groupingDirectory, "package.json");
+    const path = resolve(root, 'packages', groupingDirectory, 'package.json');
     if (existsSync(path) && lstatSync(path).isFile()) {
       violations.push({
         path: `packages/${groupingDirectory}/package.json`,
@@ -606,37 +676,37 @@ export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
       violations.push({
         path: file.relativePath,
         line: 1,
-        message: "Symbolic links are not allowed in scanned roots",
+        message: 'Symbolic links are not allowed in scanned roots',
       });
       continue;
     }
 
     if (
-      file.relativePath.endsWith("/package.json") ||
-      file.relativePath === "package.json"
+      file.relativePath.endsWith('/package.json') ||
+      file.relativePath === 'package.json'
     ) {
       const { manifest, malformed } = readManifest(file.path);
       if (malformed) {
         violations.push({
           path: file.relativePath,
           line: 1,
-          message: "Malformed package.json",
+          message: 'Malformed package.json',
         });
         continue;
       }
       if (isNativePath(file.relativePath)) continue;
       for (const section of [
-        "dependencies",
-        "devDependencies",
-        "optionalDependencies",
-        "peerDependencies",
+        'dependencies',
+        'devDependencies',
+        'optionalDependencies',
+        'peerDependencies',
       ]) {
         const dependencies = manifest[section];
-        if (!dependencies || typeof dependencies !== "object") continue;
+        if (!dependencies || typeof dependencies !== 'object') continue;
         for (const dependency of Object.keys(dependencies)
           .filter(isTauriSpecifier)
           .sort()) {
-          const content = readFileSync(file.path, "utf8");
+          const content = readFileSync(file.path, 'utf8');
           violations.push({
             path: file.relativePath,
             line: lineNumber(content, content.indexOf(`"${dependency}"`)),
@@ -647,12 +717,22 @@ export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
     }
 
     if (!isSourceFile(file.path)) continue;
-    const content = readFileSync(file.path, "utf8");
+    const content = readFileSync(file.path, 'utf8');
 
-    // Code injected by the Tauri shell already has a fixed native host. Its
-    // direct bridge call is not a runtime choice between product platforms.
-    for (const detector of file.relativePath.startsWith("apps/native/src-tauri/") ? [] : PLATFORM_DETECTORS) {
-      const match = new RegExp(`\\b${detector}\\b`).exec(maskNonCode(content));
+    const code = maskNonCode(content);
+    for (const detector of PLATFORM_DETECTORS) {
+      const match = [
+        ...code.matchAll(new RegExp(`\\b${detector}\\b`, 'g')),
+      ].find(
+        (candidate) =>
+          !(
+            detector === '__TAURI_INTERNALS__' &&
+            bootstraps.has(file.path) &&
+            isNativePath(file.relativePath) &&
+            extname(file.path) === '.js' &&
+            isDirectBootstrapInvocation(code, candidate.index)
+          ),
+      );
       if (match) {
         violations.push({
           path: file.relativePath,
@@ -671,7 +751,7 @@ export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
         });
       }
 
-      if (file.relativePath.startsWith("packages/")) {
+      if (file.relativePath.startsWith('packages/')) {
         const deployableApp = appImport(
           specifier,
           file.path,
@@ -705,7 +785,7 @@ if (
   const violations = checkPlatformBoundaries();
   if (violations.length > 0) {
     process.stdout.write(
-      `${violations.map((violation) => `${violation.path}:${violation.line} ${violation.message}`).join("\n")}\n`,
+      `${violations.map((violation) => `${violation.path}:${violation.line} ${violation.message}`).join('\n')}\n`,
     );
     process.exitCode = 1;
   }

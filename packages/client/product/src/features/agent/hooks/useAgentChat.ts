@@ -1,3 +1,5 @@
+import { useCanvasPorts } from '@/features/editor/core/hooks/useCanvasState';
+import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useRef, useState } from 'react';
 import {
   AGENT_FRAME_GONE_NOTICE,
@@ -18,15 +20,28 @@ import { useAgentTimeline } from './useAgentTimeline';
 export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
   const core = useAgentChatCore(input);
   const snapshot = useAgentTimeline(input.sessionId);
-  const undoableTurnIds = useAgentUndoableTurns(input.sessionId, snapshot.timeline);
+  const undoableTurnIds = useAgentUndoableTurns(
+    input.sessionId,
+    snapshot.timeline,
+  );
   const service = useAgentSessionService();
   const queryCache = useAgentQueryCache();
   const doc = useWorkspaceDoc();
+  const canvas = useOptionalCanvasSession();
+  const ports = useCanvasPorts();
   const pending = useRef(new Set<string>());
-  const [actionNotice, setActionNotice] = useState<{ sessionId: string; notice: AiNotice } | null>(null);
+  const [actionNotice, setActionNotice] = useState<{
+    sessionId: string;
+    notice: AiNotice;
+  } | null>(null);
 
   const undoTurn = async (turnId: string): Promise<void> => {
-    if (input.sessionId === null || pending.current.has(turnId) || !undoableTurnIds.has(turnId)) return;
+    if (
+      input.sessionId === null ||
+      pending.current.has(turnId) ||
+      !undoableTurnIds.has(turnId)
+    )
+      return;
     pending.current.add(turnId);
     setActionNotice(null);
     try {
@@ -34,31 +49,50 @@ export function useAgentChat(input: UseAgentChatInput): AgentChatValue {
       if (result.result !== 'conflict') {
         queryCache.removeUndoableTurn(input.sessionId, turnId);
       }
-      setActionNotice({ sessionId: input.sessionId, notice: agentServerUndoNotice(result) });
+      setActionNotice({
+        sessionId: input.sessionId,
+        notice: agentServerUndoNotice(result),
+      });
       await queryCache.refreshUndoableTurns(input.sessionId);
     } catch {
-      setActionNotice({ sessionId: input.sessionId, notice: AGENT_UNDO_FAILED_NOTICE });
+      setActionNotice({
+        sessionId: input.sessionId,
+        notice: AGENT_UNDO_FAILED_NOTICE,
+      });
     } finally {
       pending.current.delete(turnId);
     }
   };
 
   const zoomToFrame = (frameId: string): void => {
-    if (!zoomToNodes(doc, [frameId])) {
-      if (input.sessionId !== null) setActionNotice({ sessionId: input.sessionId, notice: AGENT_FRAME_GONE_NOTICE });
+    if (canvas && !canvas.binding.isCurrent()) return;
+    if (!zoomToNodes(doc, [frameId], ports)) {
+      if (input.sessionId !== null)
+        setActionNotice({
+          sessionId: input.sessionId,
+          notice: AGENT_FRAME_GONE_NOTICE,
+        });
       return;
     }
     setActionNotice(null);
   };
 
   return {
-    state: { ...core.state, notices: actionNotice?.sessionId === input.sessionId
-      ? [...core.state.notices, actionNotice.notice] : core.state.notices },
+    state: {
+      ...core.state,
+      notices:
+        actionNotice?.sessionId === input.sessionId
+          ? [...core.state.notices, actionNotice.notice]
+          : core.state.notices,
+    },
     actions: {
       ...core.actions,
       undoTurn,
       zoomToFrame,
-      dismissNotice() { setActionNotice(null); core.actions.dismissNotice(); },
+      dismissNotice() {
+        setActionNotice(null);
+        core.actions.dismissNotice();
+      },
     },
     meta: { ...core.meta, undoableTurnIds },
   };

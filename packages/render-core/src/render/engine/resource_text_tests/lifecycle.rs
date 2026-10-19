@@ -510,3 +510,53 @@ fn unrelated_shape_edit_preserves_ready_instance_paragraphs() {
     );
     assert_eq!(pixels, state.sample_pixels(0, 0, 128, 128));
 }
+
+
+#[test]
+fn effective_text_arrival_releases_pending_gesture_commands() {
+    use crate::delta::generated_layout_v2::{
+        DELTA_MAGIC_BYTES, DELTA_V2_VERSION, OP_POSITION, POSITION_RECORD_SIZE,
+    };
+    let mut state = fixture(3);
+    resource_text::with_test_layout_limit(0, || {
+        for _ in 0..8 {
+            state.render(1000., &InstantClock::new());
+        }
+        assert!(state.resource_needs.text.pending());
+        state.set_modifier_group(&[20, 21, 22], 32., 0.);
+        state.render(1000., &InstantClock::new());
+        let mut bytes = DELTA_MAGIC_BYTES.to_vec();
+        bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        for id in 20..23u32 {
+            let shape = state.pool.get(id).unwrap();
+            bytes.extend_from_slice(&[OP_POSITION, 0, 0, 0]);
+            bytes.extend_from_slice(&(POSITION_RECORD_SIZE as u32).to_le_bytes());
+            bytes.extend_from_slice(&id.to_le_bytes());
+            bytes.extend_from_slice(&(shape.x + 32.).to_le_bytes());
+            bytes.extend_from_slice(&shape.y.to_le_bytes());
+        }
+        assert_eq!(state.apply_deltas(&bytes), 0);
+        state.clean_modifiers();
+        state.render(0., &ExpiredClock(Cell::new(0.)));
+    });
+    assert!(state.scene_presentation.has_picture());
+    let before = state.sample_pixels(0, 0, 128, 128);
+    resource_text::with_test_layout_limit(1, || {
+        resource_needs::layout_resource_text(&mut state, &InstantClock::new(), f64::MAX);
+    });
+    assert!(
+        !state.scene_presentation.has_picture(),
+        "arriving instance paragraphs must release captured fallback glyphs"
+    );
+    resource_text::with_test_layout_limit(0, || {
+        state.render(0., &ExpiredClock(Cell::new(0.)));
+    });
+    assert!(
+        state.sample_pixels(0, 0, 128, 128) != before,
+        "the ready override must appear while tiles are still pending"
+    );
+    settle(&mut state);
+    assert!(!state.scene_presentation.is_pending());
+}

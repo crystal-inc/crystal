@@ -99,7 +99,6 @@ type AssetFootprints = std::collections::HashMap<u32, AssetFootprint>;
 /// rasters — roomy for a heavy editing session, small next to the wasm heap
 /// ceiling the unbounded growth was marching toward. (Flutter's `ImageCache`
 /// ships 100 MB for the same role; we round to a power of two.)
-pub(super) const CPU_ASSET_BUDGET_BYTES: usize = 128 * 1024 * 1024;
 
 /// Estimated CPU bytes a resident `cpu_source` holds: `w × h × 4`. For the RGBA
 /// path this is exact (a real raster); for the encoded path `cpu_source` is a
@@ -226,7 +225,9 @@ pub(super) fn decode_referenced_assets(
     let mut footprints = AssetFootprints::new();
     let mut visible_assets = std::collections::HashSet::new();
     #[cfg(debug_assertions)]
-    let footprint_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::Footprints);
+    let footprint_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::Footprints,
+    );
     for need in &state.resource_needs.images {
         if need.visible {
             visible_assets.insert(need.asset);

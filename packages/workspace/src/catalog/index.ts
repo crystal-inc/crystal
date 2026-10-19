@@ -21,6 +21,8 @@ export {
   isWorkspaceLocationAllowed,
   selectRecentWorkspaces,
   sortRecentWorkspaces,
+  type PersistedDraftWorkspace,
+  type PersistedDraftWorkspaceLocation,
   type PersistedProject,
   type PersistedProjectWorkspace,
   type PersistedProjectWorkspaceLocation,
@@ -31,6 +33,11 @@ export {
 } from './catalogCodec';
 export { WORKSPACE_CATALOG_ROOT_KEYS, workspaceVisitKey } from './catalogKeys';
 export type {
+  DraftWorkspaceLocation,
+  DraftWorkspaceQuery,
+  SharedWorkspaceQuery,
+  FavoriteWorkspaceQuery,
+  TeamSummary,
   CreateProjectInput,
   CreateWorkspaceInput,
   LocalIdentity,
@@ -73,3 +80,18 @@ export {
   type CatalogTeamAlias,
   type HostedCatalogBootstrap,
 } from './hostedCatalog';
+export {
+  HostedWorkspacePreviewRepository,
+  type HostedWorkspacePreviewClient,
+} from './hosted/HostedWorkspacePreviewRepository';
+
+export {
+  createHostedWorkspaceCatalog,
+  type HostedCatalogSession,
+} from './hosted/createHostedWorkspaceCatalog';
+
+export {
+  createHostedCatalogEvents,
+  type HostedCatalogEventListener,
+  type OpenHostedCatalogEvents,
+} from './hosted/createHostedCatalogEvents';

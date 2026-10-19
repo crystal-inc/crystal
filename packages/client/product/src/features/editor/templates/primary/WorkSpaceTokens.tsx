@@ -1,4 +1,6 @@
 import { TokensView } from '@/features/tokens/panel';
+import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
+import { MainTokensUnavailable } from './MainTokensUnavailable';
 
 /**
  * The Tokens work-space region.
@@ -15,9 +17,10 @@ import { TokensView } from '@/features/tokens/panel';
  * soon as either side overflowed.
  */
 export function WorkSpaceTokens() {
+  const { eligible } = useMainTokensEligibility();
   return (
     <div className='flex min-h-0 flex-1 flex-col overflow-hidden'>
-      <TokensView />
+      {eligible ? <TokensView /> : <MainTokensUnavailable />}
     </div>
   );
 }

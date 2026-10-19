@@ -1,3 +1,8 @@
+import { hostedCreatedWorkspaceFixture } from './features/workspace-catalog/_hostedCreatedWorkspace';
+import {
+  fakeTeamId,
+  fakeProjectId,
+} from './features/workspace-catalog/_fakeCatalog';
 import './features/onboarding/_existingAccountRpc';
 import {
   act,
@@ -35,6 +40,17 @@ vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
   Toaster: () => <div data-testid='product-toaster' />,
 }));
 
+const hostedFixtures: ReturnType<typeof hostedCreatedWorkspaceFixture>[] = [];
+async function prepareEditor(id = 'workspace-1') {
+  const fixture = hostedCreatedWorkspaceFixture(signedInProductAuth().session, {
+    kind: 'project',
+    teamId: fakeTeamId,
+    projectId: fakeProjectId,
+  });
+  hostedFixtures.push(fixture);
+  await fixture.create(id, createFakeWorkspaceCatalog().catalog);
+}
+
 const previousLocalAi = getClientHost().localAi;
 
 function renderProduct(
@@ -51,7 +67,9 @@ function renderProduct(
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
-          agent: discover ? { ...localServices.agent, listModels: discover } : localServices.agent,
+          agent: discover
+            ? { ...localServices.agent, listModels: discover }
+            : localServices.agent,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -66,6 +84,8 @@ function renderProduct(
 
 afterEach(() => {
   cleanup();
+  hostedFixtures.splice(0).forEach((fixture) => fixture.destroy());
+  vi.unstubAllGlobals();
   getClientHost().localAi = previousLocalAi;
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
@@ -210,6 +230,7 @@ describe('ProductApp dashboard routing', () => {
   });
 
   it('preserves the injected editor screen outside dashboard routes', async () => {
+    await prepareEditor();
     renderProduct('/editor/workspace-1');
 
     expect(
@@ -227,10 +248,12 @@ describe('ProductApp dashboard routing', () => {
   it.each(['/', '/editor/workspace-1'])(
     'leaves toast hosting to the application for %s',
     async (path) => {
-      renderProduct(path);
+      const editorId = `workspace-toast-${crypto.randomUUID()}`;
+      if (path === '/editor/workspace-1') await prepareEditor(editorId);
+      renderProduct(path === '/' ? path : `/editor/${editorId}`);
 
       await screen.findByRole('heading', {
-        name: path === '/' ? 'Recents' : 'Editor workspace-1',
+        name: path === '/' ? 'Recents' : `Editor ${editorId}`,
       });
       expect(screen.queryByTestId('product-toaster')).toBeNull();
     },

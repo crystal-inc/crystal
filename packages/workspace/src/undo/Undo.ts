@@ -1,3 +1,4 @@
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 /**
  * Thin wrapper over `Y.UndoManager`. Responsibilities:
  *
@@ -189,18 +190,13 @@ export class Undo {
           if (receipt) this.receiptsByItem.set(nextItem, receipt);
         }
 
-        // Trim undoStack to prevent unbounded growth (§7.5). Splice is O(n)
-        // vs `while shift()` which is O(n²) amortized across a burst.
-        const stack = this.manager.undoStack;
-        if (stack.length > UNDO_STACK_LIMIT) {
-          stack.splice(0, stack.length - UNDO_STACK_LIMIT);
-        }
+        // Open atomic actions still need every new entry and the full prior
+        // stack for rollback. Enforce the cap only once their outcome settles.
+        this.trimUndoStack();
       },
     );
     this.manager.on('stack-item-popped', (event: UndoEvent) => {
-      const sidecar = this.sidecars.get(
-        event.stackItem as NativeUndoStackItem,
-      );
+      const sidecar = this.sidecars.get(event.stackItem as NativeUndoStackItem);
       if (!sidecar) return;
       const amendments =
         event.type === 'undo'
@@ -263,7 +259,8 @@ export class Undo {
     amendment: HistoryAmendment,
   ): void {
     const state = this.receiptStates.get(receipt);
-    if (!state) throw new Error('History receipt is not owned by this document');
+    if (!state)
+      throw new Error('History receipt is not owned by this document');
     if (!this.manager.undoStack.includes(state.currentItem)) {
       throw new Error('History receipt does not refer to an applied undo item');
     }
@@ -301,11 +298,15 @@ export class Undo {
   }
 
   undo(): void {
-    void this.undoAsync();
+    void this.undoAsync().catch((error) => {
+      if (!(error instanceof LocalMutationDeniedError)) throw error;
+    });
   }
 
   redo(): void {
-    void this.redoAsync();
+    void this.redoAsync().catch((error) => {
+      if (!(error instanceof LocalMutationDeniedError)) throw error;
+    });
   }
 
   /** Awaitable form for callers that need to observe queue contention. */
@@ -401,6 +402,7 @@ export class Undo {
     outcome: AtomicHistoryLifecycleEvent['outcome'],
   ): void {
     if (this.currentAtomicScope === scope) this.currentAtomicScope = null;
+    this.trimUndoStack();
     const event = Object.freeze({ scope, outcome });
     for (const handler of this.atomicLifecycleHandlers) {
       try {
@@ -409,6 +411,14 @@ export class Undo {
         // Atomic lifecycle observers are observational and cannot change the
         // workspace commit/rollback outcome.
       }
+    }
+  }
+
+  private trimUndoStack(): void {
+    if (this.currentAtomicScope !== null) return;
+    const stack = this.manager.undoStack;
+    if (stack.length > UNDO_STACK_LIMIT) {
+      stack.splice(0, stack.length - UNDO_STACK_LIMIT);
     }
   }
 
@@ -445,7 +455,8 @@ export class Undo {
    *  `undefined` if none was attached. Useful for surfacing "Undo X" in UI. */
   peekUndoLabel(): string | undefined {
     const top = this.manager.undoStack[this.manager.undoStack.length - 1] as
-      UndoStackItem | undefined;
+      | UndoStackItem
+      | undefined;
     return top?.meta.get('label') as string | undefined;
   }
 
@@ -483,7 +494,8 @@ export class Undo {
   /** Label of the item currently at the top of the redo stack. */
   peekRedoLabel(): string | undefined {
     const top = this.manager.redoStack[this.manager.redoStack.length - 1] as
-      UndoStackItem | undefined;
+      | UndoStackItem
+      | undefined;
     return top?.meta.get('label') as string | undefined;
   }
 

@@ -22,6 +22,7 @@
 /// | `BodyLenMismatch`       |  -7  |
 /// | `ParentCycle`           |  -8  |
 /// | `InvalidGeometry`       | -10  |
+/// | `MissingPositionNode`   | -11  |
 ///
 /// See `DeltaError::code()` below for the canonical (only) place this mapping is
 /// materialized in Rust, and `wasm_api::apply_deltas`'s doc comment for the wire
@@ -46,7 +47,7 @@ pub enum DeltaError {
     /// Version field did not match `DELTA_V2_VERSION` — a stale or foreign
     /// buffer fails fast instead of being misparsed.
     Version(u16),
-    /// Record tag carried an op byte outside {UPSERT, REMOVE, REORDER}.
+    /// Record tag carried an op byte outside {UPSERT, REMOVE, REORDER, POSITION}.
     UnknownOp(u8),
     /// A body carried an enum byte outside the known set (node kind, paint
     /// type, effect type, blend mode, stroke position, arrowhead, vertex
@@ -70,6 +71,8 @@ pub enum DeltaError {
     /// A RADIAL record or its kind/section combination was invalid. `-9` is
     /// reserved by the wasm export, so this append-only variant uses `-10`.
     InvalidGeometry,
+    /// A POSITION references no live receiver node. Recovery must reseed in bulk.
+    MissingPositionNode,
 }
 
 impl DeltaError {
@@ -89,6 +92,7 @@ impl DeltaError {
             DeltaError::BodyLenMismatch => -7,
             DeltaError::ParentCycle => -8,
             DeltaError::InvalidGeometry => -10,
+            DeltaError::MissingPositionNode => -11,
         }
     }
 
@@ -107,6 +111,7 @@ impl DeltaError {
             DeltaError::BodyLenMismatch => "BodyLenMismatch".to_string(),
             DeltaError::ParentCycle => "ParentCycle".to_string(),
             DeltaError::InvalidGeometry => "InvalidGeometry".to_string(),
+            DeltaError::MissingPositionNode => "MissingPositionNode".to_string(),
         }
     }
 }

@@ -25,6 +25,7 @@ use skia_safe::{textlayout::Paragraph, Color};
 use crate::scene::paint_data::StrokePosition;
 use crate::text::doc::{TextData, TextParagraph};
 
+mod fractional;
 mod ink;
 mod layout;
 mod lists;
@@ -35,20 +36,21 @@ mod readback;
 mod snapshot;
 mod style;
 mod textcase;
+mod wrapping;
 
 #[cfg(test)]
 mod tests;
 
 pub use ink::{text_paint_extent, text_vertical_offset, InkBounds};
 pub use layout::{effective_layout_box, layout_text, layout_width};
+pub(crate) use layout::{
+    text_layout_working_bytes, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,
+};
 pub use measurement::TextMeasurementStore;
 pub use metrics::{
     encode_text_layout_metrics, measure_text_layout, measure_text_layout_payload,
     snapshot_text_layout_payload, FirstLineMetrics, TextLayoutMeasurementError, TextLayoutMetrics,
     MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
-};
-pub(crate) use layout::{
-    text_layout_working_bytes, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,
 };
 pub use paint::{paint_text, paint_text_shadows};
 pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for};
@@ -247,6 +249,7 @@ pub fn override_text_data(base: &TextData, override_str: &str) -> Option<TextDat
         paragraph_spacing: first_para.paragraph_spacing,
         paragraph_indent: first_para.paragraph_indent,
         list_level: first_para.list_level,
+        wrap_strategy: first_para.wrap_strategy,
         spans: vec![span],
     };
     Some(TextData {
@@ -374,6 +377,9 @@ pub struct CachedText {
     pub box_h: f32,
     /// One laid-out paragraph per logical paragraph, in document order.
     pub paragraphs: Vec<Paragraph>,
+    /// Optional exact fractional line replay; owned and invalidated with this layout.
+    fractional_paragraphs: Vec<Option<fractional::FractionalParagraph>>,
+    fractional_stroke_paragraphs: Vec<Option<fractional::FractionalParagraph>>,
     /// STROKE paragraphs (the single v1 stroke). When the node carries a visible
     /// stroke, this is a SECOND laid-out set identical to `paragraphs` except each
     /// run's `TextStyle` foreground is a stroked `SkPaint`.
@@ -449,5 +455,22 @@ pub struct EmptyTextLayoutProvider;
 impl TextLayoutProvider for EmptyTextLayoutProvider {
     fn layout(&self, _node_id: u32) -> Option<&CachedText> {
         None
+    }
+}
+
+impl CachedText {
+    /// Translation of an authored fractional visual line, shared with vector export.
+    pub fn line_translation(&self, paragraph: usize, line: usize) -> f32 {
+        self.fractional_paragraphs
+            .get(paragraph)
+            .and_then(Option::as_ref)
+            .and_then(|p| p.lines.get(line))
+            .map_or(0.0, |line| line.translation)
+    }
+
+    pub(super) fn paragraph_height(&self, slot: usize) -> f32 {
+        self.fractional_paragraphs[slot]
+            .as_ref()
+            .map_or_else(|| self.paragraphs[slot].height(), |p| p.height)
     }
 }

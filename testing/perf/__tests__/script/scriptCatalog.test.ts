@@ -7,6 +7,7 @@ describe('listScriptIds', () => {
     expect(ids).toEqual([...ids].sort());
     expect(ids).toEqual(
       expect.arrayContaining([
+        'delete-one',
         'drag-all',
         'drag-many',
         'drag-one',
@@ -20,7 +21,7 @@ describe('listScriptIds', () => {
         'zoom',
       ]),
     );
-    expect(ids).toHaveLength(11);
+    expect(ids).toHaveLength(12);
   });
 });
 
@@ -33,7 +34,9 @@ describe('loadScriptFile', () => {
   });
 
   it('throws naming known scripts when the id has no committed file', () => {
-    expect(() => loadScriptFile('does-not-exist')).toThrow(/no script "does-not-exist\.json"/);
+    expect(() => loadScriptFile('does-not-exist')).toThrow(
+      /no script "does-not-exist\.json"/,
+    );
     expect(() => loadScriptFile('does-not-exist')).toThrow(/known scripts: /);
   });
 });

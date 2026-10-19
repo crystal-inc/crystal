@@ -9,6 +9,8 @@ use super::PinRegistry;
 /// `p`; when no such change exists, the owner reads its live value instead.
 pub struct VersionHistory<K, V> {
     entries: HashMap<K, Vec<(u64, V)>>,
+    // A completed sweep leaves every stored revision above this cutoff.
+    collected_oldest: Option<u64>,
 }
 
 impl<K, V> VersionHistory<K, V>
@@ -18,6 +20,7 @@ where
     pub fn new() -> Self {
         Self {
             entries: HashMap::new(),
+            collected_oldest: None,
         }
     }
 
@@ -49,13 +52,20 @@ where
     /// Drop values that can no longer answer the oldest retained revision.
     pub fn collect(&mut self, registry: &PinRegistry) {
         let Some(oldest) = registry.oldest_revision() else {
+            self.collected_oldest = None;
             self.entries.clear();
             return;
         };
+        if self.collected_oldest == Some(oldest) {
+            return;
+        }
+        // Invalidate before dropping values: a destructor may unwind a sweep.
+        self.collected_oldest = None;
         self.entries.retain(|_, versions| {
             versions.retain(|(change_revision, _)| *change_revision > oldest);
             !versions.is_empty()
         });
+        self.collected_oldest = Some(oldest);
     }
 
     pub fn len(&self) -> usize {
@@ -82,3 +92,7 @@ where
         Self::new()
     }
 }
+
+#[cfg(test)]
+#[path = "history_tests.rs"]
+mod tests;

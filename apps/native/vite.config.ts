@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
@@ -21,10 +22,19 @@ export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
 export { nativeDevServer };
 const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 const workspaceRoot = resolve(__dirname, '../..');
+// The harfbuzzjs build `@repo/web-capture` instances fonts with (its Node loaders read the same
+// `harfbuzz-subset.wasm`). harfbuzzjs exports no subpath for the wasm, so the font normalizer
+// host imports it through this directory alias.
+export const harfbuzzjsDist = dirname(
+  createRequire(
+    resolve(workspaceRoot, 'packages/web-capture/package.json'),
+  ).resolve('harfbuzzjs'),
+);
 
 /** Browser preview talks to its own origin (the proxy below) and to local documents. */
 export const browserPreviewEnv = {
   VITE_API_URL: devStack.nativeOrigin,
+  VITE_PUBLIC_APP_URL: devStack.webOrigin,
   VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
 } as const;
 
@@ -37,6 +47,8 @@ function browserPreviewEnvPlugin(): Plugin {
       if (command !== 'serve' || mode !== 'development') return;
       const loaded = loadEnv(mode, config.envDir || __dirname, 'VITE_');
       for (const [key, value] of Object.entries(browserPreviewEnv)) {
+        if (key === 'VITE_PUBLIC_APP_URL' && loaded.VITE_API_URL !== undefined)
+          continue;
         if (loaded[key] === undefined) process.env[key] = value;
       }
     },
@@ -44,6 +56,16 @@ function browserPreviewEnvPlugin(): Plugin {
 }
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_MCP_WEB_ORIGIN':
+      JSON.stringify(
+        process.env.VITE_MCP_WEB_ORIGIN ??
+          (!process.env.VITE_API_URL ||
+          process.env.VITE_API_URL.startsWith('http://localhost:')
+            ? devStack.webOrigin
+            : undefined),
+      ) ?? 'undefined',
+  },
   server: {
     ...nativeDevServer,
     // FSEvents misses edits in macOS worktrees; Node's event watcher also
@@ -94,6 +116,7 @@ export default defineConfig({
         },
       },
       '/rpc': { target: devStack.apiOrigin },
+      '/mcp': { target: devStack.apiOrigin },
       '/realtime': { target: devStack.apiOrigin, ws: true },
     },
   },
@@ -102,6 +125,7 @@ export default defineConfig({
     alias: {
       '@': resolve(__dirname, '../../packages/client/product/src'),
       '@repo/render-core': resolve(__dirname, '../../packages/render-core'),
+      '@harfbuzzjs-dist': harfbuzzjsDist,
     },
     extensions: viteExtensions(nativePlatformTarget),
   },
@@ -125,6 +149,9 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
+  // Module workers (the plugin runtime's). The capture font worker is inlined as a single Blob
+  // bundle, so it must not split: it imports wawoff2 statically.
+  worker: { format: 'es' },
   optimizeDeps: {
     include: ['kiwi-schema', 'pako', 'jszip'],
     // HarfBuzz resolves its WASM beside import.meta.url. Prebundling moves the

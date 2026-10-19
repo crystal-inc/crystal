@@ -56,7 +56,7 @@ jobs:
           CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD")
           # Herestring, never `echo |`: `grep -q` closes the pipe on its first
           # match, and under pipefail that SIGPIPE reads as "no match".
-          if grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)|testing/perf)/' <<< "$CHANGED"; then
+          if grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)/|testing/perf/|patches/yjs@.*\.patch$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "$CHANGED"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -240,6 +240,8 @@ jobs:
           {
             echo "BASE_JSON=$RUNNER_TEMP/perf-timing-base.json"
             echo "HEAD_JSON=$RUNNER_TEMP/perf-timing-head.json"
+            echo "BASE_RELEASE_JSON=$RUNNER_TEMP/perf-release-base.json"
+            echo "HEAD_RELEASE_JSON=$RUNNER_TEMP/perf-release-head.json"
             echo "TIMING_MD=$RUNNER_TEMP/perf-timing-comment.md"
           } >> "$GITHUB_ENV"
 
@@ -267,6 +269,7 @@ jobs:
           pnpm --filter @repo/perf perf \
             --script hover --script drag-one --script marquee \
             --scene mixed-1506 --repeat "$PERF_TIMING_REPEAT" --json "$BASE_JSON"
+          pnpm --filter @repo/perf perf --script drag-all --repeat 1 --json "$BASE_RELEASE_JSON"
 
       # `clean: true` (the default) wipes untracked files, which is why
       # $BASE_JSON lives outside $GITHUB_WORKSPACE — this checkout must not
@@ -286,6 +289,7 @@ jobs:
           pnpm --filter @repo/perf perf \
             --script hover --script drag-one --script marquee \
             --scene mixed-1506 --repeat "$PERF_TIMING_REPEAT" --json "$HEAD_JSON"
+          pnpm --filter @repo/perf perf --script drag-all --repeat 1 --json "$HEAD_RELEASE_JSON"
 
       # Hand-built, not `renderComment`: reusing it would inject the same
       # COMMENT_MARKER as the counters job's comment and risk patching over
@@ -318,6 +322,24 @@ jobs:
             '
             echo ""
             echo "</details>"
+            echo ""
+            echo "### 10k drag release (one release per phase and revision)"
+            echo ""
+            echo "From pointerup through Yjs commit and deferred editor frames settling. Excludes React panels, GPU, IPC, persistence and network transport. Informational; no time-budget gate. Older harnesses without release timing report not measured."
+            echo ""
+            echo "| Scene · phase | Selected | Base release ms | Head release ms |"
+            echo "| --- | ---: | ---: | ---: |"
+            jq -n --slurpfile b "$BASE_RELEASE_JSON" --slurpfile h "$HEAD_RELEASE_JSON" -r '
+              ($b[0].releaseTiming // []) | INDEX("\(.script)|\(.scene)|\(.phase)") as $base
+              | ($h[0].releaseTiming // [])[]
+              | . as $row
+              | ($base["\(.script)|\(.scene)|\(.phase)"]
+                  | if . == null then "not measured"
+                    elif .selectedCount != $row.selectedCount then "not comparable"
+                    else (((.elapsedMs * 1000) | round) / 1000 | tostring) end) as $before
+              | (((($row.elapsedMs * 1000) | round) / 1000) | tostring) as $after
+              | "| \($row.scene) · \($row.phase) | \($row.selectedCount) | \($before) | \($after) |"
+            '
           } > "$TIMING_MD"
 
       # `gh` needs its own credential; a post/patch failure here must not
@@ -355,4 +377,6 @@ jobs:
           path: |
             ${{ env.BASE_JSON }}
             ${{ env.HEAD_JSON }}
+            ${{ env.BASE_RELEASE_JSON }}
+            ${{ env.HEAD_RELEASE_JSON }}
           retention-days: 7

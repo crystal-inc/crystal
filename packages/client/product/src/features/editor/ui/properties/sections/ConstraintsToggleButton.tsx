@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import { ConstraintsMiniIcon } from './icons/ConstraintsMiniIcon';
-import { PropertyModeButton } from '../components/PropertyModeButton';
+import { PanelToggleButton } from '../components/PanelToggleButton';
 
 /** Reveal the existing constraints editor without keeping its controls in the main inspector. */
 export function ConstraintsToggleButton({
@@ -16,9 +16,9 @@ export function ConstraintsToggleButton({
   vertical: ConstraintValue | undefined;
 }): ReactNode {
   return (
-    <PropertyModeButton
+    <PanelToggleButton
       onClick={onToggle}
-      title='Toggle constraints'
+      label='Toggle constraints'
       active={open}
       icon={
         <ConstraintsMiniIcon

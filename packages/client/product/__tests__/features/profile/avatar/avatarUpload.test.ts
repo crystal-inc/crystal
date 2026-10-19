@@ -1,10 +1,7 @@
 import { ORPCError } from '@orpc/client';
 import { expect, it } from 'vitest';
 import type { AvatarOperationStatus, Profile } from '@repo/api-contracts';
-import {
-  uploadAvatar,
-  type AvatarAttempt,
-} from '@/features/profile/avatar/avatarUpload';
+import { uploadAvatar, type AvatarAttempt } from '@/shared/images/avatarUpload';
 
 const operationId = '648ea90c-59c5-41ef-b7c1-2e4816a4a8db';
 const profile: Profile = {

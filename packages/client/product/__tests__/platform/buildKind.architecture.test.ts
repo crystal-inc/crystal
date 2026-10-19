@@ -59,7 +59,7 @@ describe('product build-kind gates', () => {
 
     expect(app).toContain('import { EditorDevtools }');
     expect(app).toMatch(
-      /import\.meta\.env\.DEV\s*\?\s*<EditorDevtools\s*\/>\s*:\s*null/,
+      /import\.meta\.env\.DEV\s*\?\s*\(\s*<AgentSessionProvider\s+service=\{composition\.services\.agent\}>\s*<EditorDevtools\s*\/>\s*<\/AgentSessionProvider>\s*\)\s*:\s*null/,
     );
     expect(canvas).not.toContain('EditorDevtools');
     expect(devtools).toContain('className="fixed ');

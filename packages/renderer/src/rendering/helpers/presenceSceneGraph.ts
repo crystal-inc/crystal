@@ -1,4 +1,4 @@
-import type { WorldTransformCache } from '@repo/engine/geometry';
+import type { SpatialIndex, WorldTransformCache } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { GesturePresence } from '../../core/PresenceProvider';
@@ -10,6 +10,7 @@ import {
   liveGestureCandidates,
   type UnindexedNodeSearch,
 } from './liveGestureCandidates';
+import { effectiveSceneGraph } from './effectiveSceneGraph';
 import { projectedSceneGraph } from './projectedSceneGraph';
 
 /**
@@ -46,15 +47,9 @@ import { projectedSceneGraph } from './projectedSceneGraph';
  * view in `drawnScene`, retaining committed identities and topology so ghosts
  * cannot become selectable.
  *
- * LOCAL, and only local, because local is all that is DRAWN. Remote presence
- * reaches nothing that paints: `collectHoverChrome`, the selection collectors
- * and `PresenceModifierBridge` all read `getLocalPresence()`, while
- * `getRemotePresences()` feeds only dirty-marking. A collaborator's gesture is
- * therefore invisible on this client, and answering the pointer about a
- * position nothing draws would re-open the very split this closes — pointing at
- * an element the user cannot see. When remote gestures start being drawn they
- * arrive through the same reader the local one does, and the pointer follows
- * with no decision of its own to make.
+ * Remote authored edits are first projected into LocalScene by
+ * RemoteSceneProjection. Pointing composes that same visible scene beneath the
+ * local gesture and excludes decorative remote ghost identities.
  *
  * With NO gesture in flight the input graph is returned VERBATIM, so a consumer
  * that adopts this cannot change what it answers on an idle canvas — that
@@ -101,19 +96,22 @@ function localPointingGraph(
   graph: SceneGraphLike,
   localScene: LocalScene,
 ): SceneGraphLike {
-  const nodes = new Map<string, BaseNode | undefined>();
-  return projectedSceneGraph(graph, (id) => {
-    if (nodes.has(id)) return nodes.get(id);
-    const committed = graph.getNode(id);
-    const effective = committed ? localScene.getEffectiveNode(id) : undefined;
-    const node =
-      committed && effective
-        ? effective.parentId === committed.parentId
-          ? effective
-          : { ...effective, parentId: committed.parentId }
-        : undefined;
-    nodes.set(id, node);
-    return node;
+  const effective = effectiveSceneGraph(graph, localScene);
+  const visible = projectedSceneGraph(effective, (id) =>
+    graph.getNode(id) ? effective.getNode(id) : undefined,
+  );
+  // Remote creation ghosts are decorative. Keep their IDs out of broad and exact pointing.
+  return Object.assign(visible, {
+    getRootIds: () =>
+      effective.getRootIds().filter((id) => graph.getNode(id) !== undefined),
+    getChildIds: (id: string | null) =>
+      effective
+        .getChildIds(id)
+        .filter((child) => graph.getNode(child) !== undefined),
+    getChildEntries: (id: string | null) =>
+      effective
+        .getChildEntries(id)
+        .filter((child) => graph.getNode(child.id) !== undefined),
   });
 }
 
@@ -142,19 +140,33 @@ export function drawnScene(
   worldTransformCache: WorldTransformCache,
   presence: GesturePresence | null,
   localScene?: LocalScene,
+  spatialIndex?: SpatialIndex,
 ): DrawnScene {
   // Presence decodes transforms against their committed base. LocalScene also
   // carries its rendering projection, so layering it underneath would apply a
   // gesture twice. Semantic layout edits have no Presence and use local data.
-  const local =
-    !presence?.overrides.size && localScene && !localScene.isEmpty()
-      ? localScene
-      : undefined;
-  const drawn = local
-    ? localPointingGraph(graph, local)
-    : presenceSceneGraph(graph, worldTransformCache, presence);
+  const local = localScene && !localScene.isEmpty() ? localScene : undefined;
+  const visible = local ? localPointingGraph(graph, local) : graph;
+  // A local gesture's transforms are decoded against its authored base once;
+  // unrelated remote previews and effective hierarchy remain visible underneath.
+  const base =
+    local && presence?.overrides.size
+      ? projectedSceneGraph(visible, (id) => {
+          const node = visible.getNode(id);
+          const committed = graph.getNode(id);
+          return node && committed && presence.overrides.has(id)
+            ? { ...committed, parentId: node.parentId }
+            : node;
+        })
+      : visible;
+  const drawn = presenceSceneGraph(base, worldTransformCache, presence);
   return {
     graph: drawn,
-    unindexed: liveGestureCandidates(drawn, presence, local?.overriddenIds()),
+    unindexed: liveGestureCandidates(
+      drawn,
+      presence,
+      local ? [...local.overriddenIds(), ...local.reparentedIds()] : undefined,
+      spatialIndex ? { graph, index: spatialIndex } : undefined,
+    ),
   };
 }

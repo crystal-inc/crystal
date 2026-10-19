@@ -6,6 +6,8 @@ import {
   RECORD_TAG_V2_SIZE,
   UPSERT_CORE_SIZE,
   REMOVE_SIZE,
+  POSITION_RECORD_SIZE,
+  POSITION_OFFSETS,
   CORE_OFFSETS,
   CORE_FLAGS,
   KINDS_V2,
@@ -21,7 +23,11 @@ import type { DeltaWireRegistry } from './deltaWireRegistry';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 import { projectWireAutoLayout } from './projectWireAutoLayout';
-import { createActiveInstanceTextLayoutProjection } from './instanceTextLayoutProjection';
+import {
+  createActiveInstanceTextLayoutProjection,
+  createInstanceTextLayoutProjection,
+} from './instanceTextLayoutProjection';
+import type { TextLayoutMetricsProvider } from '../../text-metrics/types';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -29,6 +35,12 @@ const REORDER_BODY_HEADER_SIZE = 8;
 const REORDER_CHILD_ID_SIZE = 4;
 
 export type RecordV2 =
+  | {
+      op: typeof OPS.POSITION;
+      node: BaseNode;
+      parentId: null;
+      sourcePageId?: undefined;
+    }
   | {
       op: typeof OPS.UPSERT;
       node: BaseNode;
@@ -67,6 +79,8 @@ export interface EncodeContext {
    * deferred any. The owner re-encodes them in a later batch.
    */
   onDeferredInstanceText?: (instanceIds: ReadonlySet<string>) => void;
+  /** `undefined` supports legacy callers; `null` disables measurement for this host. */
+  textLayoutMetrics?: TextLayoutMetricsProvider | null;
 }
 
 /**
@@ -169,24 +183,58 @@ export function encodeRecords(
   headerFlags: number,
   ctx: EncodeContext,
 ): ArrayBuffer {
-  const instanceTextProjection = createActiveInstanceTextLayoutProjection();
+  const instanceTextProjection =
+    ctx.textLayoutMetrics === undefined
+      ? createActiveInstanceTextLayoutProjection()
+      : createInstanceTextLayoutProjection(ctx.textLayoutMetrics);
   const isActiveUpsert = (
     record: RecordV2,
-  ): record is Extract<RecordV2, { op: typeof OPS.UPSERT }> =>
-    record.op === OPS.UPSERT &&
+  ): record is Extract<
+    RecordV2,
+    { op: typeof OPS.UPSERT | typeof OPS.POSITION }
+  > =>
+    (record.op === OPS.UPSERT || record.op === OPS.POSITION) &&
     (record.sourcePageId === undefined ||
       ctx.instanceResolution === undefined ||
       record.sourcePageId === ctx.instanceResolution.pageId);
-  const projection = projectWireAutoLayout(
-    records.filter(isActiveUpsert).map((record) => record.node),
-    ctx.graph,
-    ctx.instanceResolution,
-    ctx.effectiveScene,
-    instanceTextProjection,
-  );
+  const activeNodes: BaseNode[] = [];
+  let requiresLayout = false;
+  for (const record of records) {
+    if (!isActiveUpsert(record)) continue;
+    const node = record.node;
+    activeNodes.push(node);
+    // POSITION writes only X/Y. Ordinary roots have no instance or enclosing
+    // Flex geometry to settle; unchanged children do not require a walk.
+    // Inspect every original record, including duplicates: an unsafe earlier
+    // record must still force the complete batch through layout projection.
+    requiresLayout ||=
+      record.op === OPS.UPSERT ||
+      node.parentId !== null ||
+      node.components.instance !== undefined ||
+      node.components.children?.flexLayout !== undefined;
+  }
+  const projection = requiresLayout
+    ? projectWireAutoLayout(
+        activeNodes,
+        ctx.graph,
+        ctx.instanceResolution,
+        ctx.effectiveScene,
+        instanceTextProjection,
+      )
+    : undefined;
+  let projectedNodes: ReadonlyMap<string, BaseNode>;
+  if (projection !== undefined) {
+    projectedNodes = projection.nodes;
+  } else {
+    // Preserve the projector's last-input-wins semantics for duplicate IDs.
+    // This map belongs to this encoding call; no retained preview state.
+    const positions = new Map<string, BaseNode>();
+    for (const node of activeNodes) positions.set(node.id, node);
+    projectedNodes = positions;
+  }
   const effectiveRecords = records.map((record): RecordV2 => {
     if (!isActiveUpsert(record)) return record;
-    const node = projection.nodes.get(record.node.id);
+    const node = projectedNodes.get(record.node.id);
     return node === undefined ? record : { ...record, node };
   });
 
@@ -194,7 +242,7 @@ export function encodeRecords(
     if (record.op === OPS.UPSERT) {
       const active = isActiveUpsert(record);
       const baseResolution = active
-        ? projection.resolution
+        ? projection?.resolution
         : ctx.instanceResolution;
       const instanceResolution =
         baseResolution === undefined
@@ -205,10 +253,11 @@ export function encodeRecords(
             };
       const sections = sectionsOf(
         record.node,
-        active ? projection.graph : ctx.graph,
+        active ? (projection?.graph ?? ctx.graph) : ctx.graph,
         ctx.registry,
         instanceResolution,
         instanceTextProjection,
+        active ? projection?.occurrences.get(record.node.id) : undefined,
       );
       return {
         record,
@@ -216,6 +265,8 @@ export function encodeRecords(
         bodyLen: UPSERT_CORE_SIZE + measureNodeSections(sections),
       };
     }
+    if (record.op === OPS.POSITION)
+      return { record, bodyLen: POSITION_RECORD_SIZE };
     if (record.op === OPS.REMOVE) return { record, bodyLen: REMOVE_SIZE };
     return {
       record,
@@ -275,6 +326,23 @@ export function encodeRecords(
             `for node ${plan.record.node.id} (${plan.record.node.type})`,
         );
       }
+    } else if (plan.record.op === OPS.POSITION) {
+      // Absolute canonical projected f32 x/y, previously emitted identity only.
+      const id = ctx.registry.internedId(plan.record.node.id);
+      if (id === undefined)
+        throw new Error('POSITION requires previously interned identity');
+      view.setUint32(bodyOff + POSITION_OFFSETS.id, id, true);
+      view.setFloat32(
+        bodyOff + POSITION_OFFSETS.x,
+        plan.record.node.components.transform.x,
+        true,
+      );
+      view.setFloat32(
+        bodyOff + POSITION_OFFSETS.y,
+        plan.record.node.components.transform.y,
+        true,
+      );
+      // Retain prior nodeAssetSources: no section changed, no references cleared.
     } else if (plan.record.op === OPS.REMOVE) {
       view.setUint32(bodyOff, plan.record.removeId, true);
     } else if (plan.record.op === OPS.REORDER) {
@@ -289,6 +357,17 @@ export function encodeRecords(
       });
     }
     off = bodyOff + plan.bodyLen;
+  }
+  // Modifiers must use the box we actually encoded, not the authored box
+  // that wire-only Auto Layout just replaced. Publish only after encoding succeeds.
+  for (const record of records) {
+    if (!isActiveUpsert(record)) continue;
+    const emitted = projectedNodes.get(record.node.id) ?? record.node;
+    ctx.registry.recordProjectedTransform(
+      record.node.id,
+      record.node.components.transform,
+      emitted.components.transform,
+    );
   }
   return buf;
 }

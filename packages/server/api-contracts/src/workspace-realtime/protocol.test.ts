@@ -7,9 +7,9 @@ import {
 
 describe('workspace realtime subprotocols', () => {
   it('names one current protocol per carrier', () => {
-    expect(WORKSPACE_SUBPROTOCOLS.cookie.current).toBe('crystal-workspace-v2');
+    expect(WORKSPACE_SUBPROTOCOLS.cookie.current).toBe('crystal-workspace-v3');
     expect(WORKSPACE_SUBPROTOCOLS.bearer.current).toBe(
-      'crystal-workspace-bearer-v2',
+      'crystal-workspace-bearer-v3',
     );
   });
 

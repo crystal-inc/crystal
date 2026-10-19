@@ -67,6 +67,8 @@ export interface TextGeometryOccurrence {
 }
 
 export interface SerializeSvgOptions {
+  /** Namespace local SVG references when embedding independent exports. */
+  idPrefix?: string;
   /** Positioned text geometry. Absent → best-effort single-block text (lossy). */
   text?: TextGeometryProvider;
   /**

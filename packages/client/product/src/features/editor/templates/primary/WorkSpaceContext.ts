@@ -1,5 +1,5 @@
 import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
-import { createContext, use, useMemo, useRef, useState } from 'react';
+import { createContext, use, useCallback, useMemo, useState } from 'react';
 import {
   AGENT_SESSION_UNTITLED,
   agentFailureMessage,
@@ -23,7 +23,12 @@ import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/D
 export type WorkSpaceView =
   | { readonly kind: 'tokens' }
   | { readonly kind: 'chat'; readonly sessionId: string }
-  | { readonly kind: 'new-chat'; readonly modelId: string | null; readonly draft?: string; readonly error?: string };
+  | {
+      readonly kind: 'new-chat';
+      readonly modelId: string | null;
+      readonly draft?: string;
+      readonly error?: string;
+    };
 
 export interface WorkSpaceSessionItem {
   readonly id: string;
@@ -43,7 +48,7 @@ export interface WorkSpaceValue {
   reloadModels(): void;
   newChat(modelId?: string | null): void;
   selectSession(sessionId: string): void;
-  /** Show a session that may not be listed yet (just created). */
+  /** Publish a newly created session only while the captured chat view is still open. */
   openSession(sessionId: string): void;
   /** The canvas prompt's hand-off: a new session with this first message. */
   startChat(content: string, modelId?: string): boolean;
@@ -59,11 +64,22 @@ interface WorkSpacePanelControls {
   readonly initialSessionId?: string;
 }
 
+interface WorkSpacePresentation {
+  readonly open: boolean;
+  readonly documentId: string;
+  readonly view: WorkSpaceView;
+}
+
 const ACTIVE_STATUSES = new Set(['queued', 'running']);
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 
-export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }: WorkSpacePanelControls): WorkSpaceValue {
+export function useWorkSpaceValue({
+  open,
+  toggle,
+  documentId,
+  initialSessionId,
+}: WorkSpacePanelControls): WorkSpaceValue {
   const service = useAgentSessionService();
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
@@ -71,9 +87,31 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
   const sessionsQuery = useAgentSessions(documentId);
   const { activePageId } = usePages();
   const selectedIds = useSelectedIds();
-  const viewGeneration = useRef(0);
-  const [view, setView] = useState<WorkSpaceView>(() =>
-    initialSessionId ? { kind: 'chat', sessionId: initialSessionId } : { kind: 'tokens' },
+  // The view and its panel presentation form one publication generation.
+  // Reconcile an external close/reopen during render, before children commit,
+  // so pending requests cannot replace the reader's newer presentation.
+  const [presentation, setPresentation] = useState<WorkSpacePresentation>(
+    () => ({
+      open,
+      documentId,
+      view: initialSessionId
+        ? { kind: 'chat', sessionId: initialSessionId }
+        : { kind: 'tokens' },
+    }),
+  );
+  if (presentation.open !== open || presentation.documentId !== documentId)
+    setPresentation({ ...presentation, open, documentId });
+  const view = presentation.view;
+  const setView = useCallback((view: WorkSpaceView) => {
+    setPresentation((current) => ({ ...current, view }));
+  }, []);
+  const publishView = useCallback(
+    (admission: WorkSpacePresentation, view: WorkSpaceView) => {
+      setPresentation((current) =>
+        current === admission && current.open ? { ...current, view } : current,
+      );
+    },
+    [],
   );
   const catalog = modelsQuery.data;
   const catalogFailed = modelsQuery.isError;
@@ -84,13 +122,21 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
     const ensureOpen = () => {
       if (!open) toggle();
     };
-    const status: AgentModelCatalogStatus = catalog ? 'ready' : catalogFailed ? 'error' : 'loading';
+    const status: AgentModelCatalogStatus = catalog
+      ? 'ready'
+      : catalogFailed
+        ? 'error'
+        : 'loading';
     const models = catalog?.models ?? [];
-    const available = models.filter((model) => model.availability === 'available');
+    const available = models.filter(
+      (model) => model.availability === 'available',
+    );
     const sessions = (listed ?? []).map((session) => ({
       id: session.sessionId,
       title: session.title ?? AGENT_SESSION_UNTITLED,
-      running: session.lastTurn !== null && ACTIVE_STATUSES.has(session.lastTurn.status),
+      running:
+        session.lastTurn !== null &&
+        ACTIVE_STATUSES.has(session.lastTurn.status),
     }));
     return {
       open,
@@ -98,30 +144,38 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
       documentId,
       sessions,
       canCreateChat: available.length > 0,
-      modelCatalogNotice: modelCatalogNotice({ status, models, diagnostics: catalog?.diagnostics ?? [] }),
+      modelCatalogNotice: modelCatalogNotice({
+        status,
+        models,
+        diagnostics: catalog?.diagnostics ?? [],
+      }),
       reloadModels: () => void refetchModels(),
       newChat(modelId = null) {
-        viewGeneration.current += 1;
         setView({ kind: 'new-chat', modelId });
         ensureOpen();
       },
       selectSession(sessionId) {
         if (!sessions.some((session) => session.id === sessionId)) return;
-        viewGeneration.current += 1;
         setView({ kind: 'chat', sessionId });
         ensureOpen();
       },
       openSession(sessionId) {
-        viewGeneration.current += 1;
-        setView({ kind: 'chat', sessionId });
-        ensureOpen();
+        publishView(presentation, { kind: 'chat', sessionId });
       },
       startChat(content, modelId) {
-        const model = available.find((candidate) => candidate.id === modelId) ?? available[0];
+        const model =
+          available.find((candidate) => candidate.id === modelId) ??
+          available[0];
         const text = content.trim();
         if (!model || text.length === 0) return false;
-        const generation = ++viewGeneration.current;
-        setView({ kind: 'new-chat', modelId: model.id });
+        // Admission includes the opening requested by this command. That initial
+        // false -> true transition is valid; later close/reopen changes the owner.
+        const admission: WorkSpacePresentation = {
+          open: true,
+          documentId,
+          view: { kind: 'new-chat', modelId: model.id },
+        };
+        setPresentation(admission);
         ensureOpen();
         void (async () => {
           await documentSync?.waitForReady(documentId);
@@ -129,25 +183,27 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
             documentId,
             model,
             text,
-            editorContext: { pageId: activePageId ?? null, selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS) },
+            editorContext: {
+              pageId: activePageId ?? null,
+              selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
+            },
           });
         })().then(
           ({ sessionId }) => {
             void queryCache.refreshSessions(documentId);
-            setView((current) => current.kind === 'new-chat' && viewGeneration.current === generation
-              ? { kind: 'chat', sessionId } : current);
+            publishView(admission, { kind: 'chat', sessionId });
           },
           (error: unknown) =>
-            setView((current) =>
-              current.kind === 'new-chat' && viewGeneration.current === generation
-                ? { kind: 'new-chat', modelId: model.id, draft: content, error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE) }
-                : current,
-            ),
+            publishView(admission, {
+              kind: 'new-chat',
+              modelId: model.id,
+              draft: content,
+              error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
+            }),
         );
         return true;
       },
       showTokens() {
-        viewGeneration.current += 1;
         if (open && view.kind === 'tokens') {
           toggle();
           return;
@@ -156,15 +212,32 @@ export function useWorkSpaceValue({ open, toggle, documentId, initialSessionId }
         ensureOpen();
       },
       reset() {
-        viewGeneration.current += 1;
         setView({ kind: 'tokens' });
       },
     };
-  }, [open, toggle, view, documentId, catalog, catalogFailed, refetchModels, listed, service, documentSync, queryCache, activePageId, selectedIds]);
+  }, [
+    open,
+    toggle,
+    view,
+    documentId,
+    catalog,
+    catalogFailed,
+    refetchModels,
+    listed,
+    service,
+    documentSync,
+    queryCache,
+    activePageId,
+    selectedIds,
+    presentation,
+    setView,
+    publishView,
+  ]);
 }
 
 export function useWorkSpace(): WorkSpaceValue {
   const value = use(WorkSpaceContext);
-  if (!value) throw new Error('useWorkSpace must be used within the editor layout');
+  if (!value)
+    throw new Error('useWorkSpace must be used within the editor layout');
   return value;
 }

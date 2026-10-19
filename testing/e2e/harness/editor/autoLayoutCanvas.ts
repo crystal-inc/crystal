@@ -1,13 +1,10 @@
+import { screenRectMatches } from '../core/input/geometry.ts';
 import {
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { HeldKey } from '../core/input/program.ts';
-import type {
-  HeldPointerGesture,
-  Point,
-  Rect,
-} from '../core/input/input.ts';
+import type { HeldPointerGesture, Point, Rect } from '../core/input/input.ts';
 import { observedValue, waitUntilValue } from '../core/wait.ts';
 import type { Harness } from '../index.ts';
 import type { EditorHandle } from './handles.ts';
@@ -45,7 +42,11 @@ type CanvasHarness = Pick<
   'editor' | 'input' | 'target' | 'automationProfile'
 >;
 
-const INLINE_INPUT_NAME = 'Auto layout padding';
+/** The inline input a click on this knob opens, named for what it edits. */
+function inlineInputName(knob: SpacingKnob): string {
+  if (knob.endsWith('padding')) return 'Auto layout padding';
+  return knob === 'row gap' ? 'Auto layout row gap' : 'Auto layout gap';
+}
 /** Differences below this are the renderer's own rounding, not a change. */
 const CHANGED_PIXEL_DISTANCE = 6;
 
@@ -70,7 +71,9 @@ export async function dragSpacingKnob(
   delta: Point,
   whileHolding: readonly HeldKey[] = [],
 ): Promise<void> {
-  await (await spacingKnob(harness, frame, knob)).dragBy(delta, {
+  await (
+    await spacingKnob(harness, frame, knob)
+  ).dragBy(delta, {
     whileHolding,
   });
 }
@@ -82,9 +85,7 @@ export async function cancelSpacingKnobDrag(
   knob: SpacingKnob,
   delta: Point,
 ): Promise<void> {
-  await (
-    await spacingKnob(harness, frame, knob)
-  ).dragAndCancel({ by: delta });
+  await (await spacingKnob(harness, frame, knob)).dragAndCancel({ by: delta });
 }
 
 /** Wait until the frame no longer offers this knob (e.g. an Auto gap). */
@@ -112,13 +113,14 @@ export async function editSpacingInline(
   value: number,
   finish: InlineSpacingFinish,
 ): Promise<void> {
+  const inputName = inlineInputName(knob);
   await (await spacingKnob(harness, frame, knob)).click();
   await waitForUniqueByAccessibleName(
     harness.target,
     harness.automationProfile,
-    INLINE_INPUT_NAME,
+    inputName,
   );
-  const field = await harness.editor.property(INLINE_INPUT_NAME);
+  const field = await harness.editor.property(inputName);
   await clearFocusedField(
     harness.input,
     inputAdapterKey(harness.target, harness.automationProfile, 'pointer'),
@@ -135,7 +137,7 @@ export async function editSpacingInline(
   await waitForAbsentByAccessibleName(
     harness.target,
     harness.automationProfile,
-    INLINE_INPUT_NAME,
+    inputName,
   );
 }
 
@@ -152,16 +154,15 @@ export async function nodeCentre(
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-/** Wait until the node's box matches every given field exactly. */
+/** Wait for projected screen geometry, allowing only subpixel representation error. */
 export async function waitForNodeBounds(
   harness: CanvasHarness,
   name: string,
   expected: Partial<Rect>,
 ): Promise<Rect> {
-  const fields = Object.entries(expected) as [keyof Rect, number][];
   return waitUntilValue(
     async () => observedValue(await bounds(harness, name)),
-    (box) => fields.every(([field, value]) => box[field] === value),
+    (box) => screenRectMatches(box, expected),
     {
       description: `${JSON.stringify(name)} bounds to match ${JSON.stringify(expected)}`,
     },
@@ -246,10 +247,10 @@ async function waitForMark(
   changed: boolean,
 ): Promise<CanvasPixel> {
   return waitUntilValue(
-    async () => observedValue(await harness.editor.canvas.pointPixel(mark.point)),
+    async () =>
+      observedValue(await harness.editor.canvas.pointPixel(mark.point)),
     (pixel) =>
-      (channelDistance(pixel, mark.pixel) >= CHANGED_PIXEL_DISTANCE) ===
-      changed,
+      channelDistance(pixel, mark.pixel) >= CHANGED_PIXEL_DISTANCE === changed,
     {
       description: `canvas at ${JSON.stringify(mark.point)} to ${changed ? 'change from' : 'return to'} ${formatPixel(mark.pixel)}`,
     },

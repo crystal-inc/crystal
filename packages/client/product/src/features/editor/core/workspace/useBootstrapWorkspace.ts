@@ -30,8 +30,8 @@ import { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
-import { setCurrentDoc } from '../engine/currentDoc';
-import { presenceProvider } from '../engine/presenceProvider';
+import { publishCurrentDoc, isCurrentDocScope } from '../engine/currentDoc';
+import { getDocumentPresence } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
@@ -62,13 +62,14 @@ interface BootContext {
    * no `setCurrentDoc(null)`). Used by the loser of a StrictMode-double-mount
    * race so it doesn't trample the winner's published state.
    */
+  activate: () => void;
   disposeOwnedOnly: () => void;
   /**
    * Full teardown — own subscriptions + own doc + shared module-state reset
    * (`setActivePageId(null)`). Used by the WINNING bootstrap's React cleanup
    * when the workspace is actually being torn down.
    */
-  dispose: () => void;
+  dispose: (resetMainState: boolean) => void;
 }
 
 export function useBootstrapWorkspace(
@@ -109,11 +110,23 @@ export function useBootstrapWorkspace(
           return;
         }
         devTrace('bootstrap.publish.begin', () => ({ bootAttemptId }));
-        setCurrentDoc(boot.doc);
+        const releaseDocument = publishCurrentDoc(
+          boot.doc,
+          boot.surface.signal,
+        );
+        dispose = () => {
+          devTrace('bootstrap.winner-dispose.begin', () => ({
+            bootAttemptId,
+            doc: devTraceObjectId(boot.doc, 'doc'),
+          }));
+          boot.dispose(releaseDocument());
+          devTrace('bootstrap.winner-dispose.end', () => ({ bootAttemptId }));
+        };
+        boot.activate();
         // This editor now holds the pooled doc, so a pending IMPORT can release
         // its own held handle (refcount stays >= 1 → the warm imported doc is
         // never torn down between import and editor). No-op for a normal open.
-        claimImportHandoff(workspaceId);
+        claimImportHandoff(workspaceId, boot.doc.cacheKey);
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
         // rationale.
@@ -121,15 +134,6 @@ export function useBootstrapWorkspace(
         if (firstPageId !== undefined) {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
-        dispose = () => {
-          devTrace('bootstrap.winner-dispose.begin', () => ({
-            bootAttemptId,
-            doc: devTraceObjectId(boot.doc, 'doc'),
-          }));
-          setCurrentDoc(null);
-          boot.dispose();
-          devTrace('bootstrap.winner-dispose.end', () => ({ bootAttemptId }));
-        };
         setResult({ state: 'ready', doc: boot.doc, surface: boot.surface });
         devTrace('bootstrap.ready', () => ({
           bootAttemptId,
@@ -140,6 +144,7 @@ export function useBootstrapWorkspace(
       .catch((err) => {
         const wasAlreadyAborted = bootstrapController.signal.aborted;
         bootstrapController.abort();
+        dispose?.();
         if (wasAlreadyAborted) return;
         devTrace('bootstrap.failed', () => ({
           bootAttemptId,
@@ -200,7 +205,11 @@ async function bootstrapWorkspace(
 
   try {
     signal.throwIfAborted();
-    const surface = createWorkspaceSurface(doc, presenceProvider, signal);
+    const surface = createWorkspaceSurface(
+      doc,
+      getDocumentPresence(doc),
+      signal,
+    );
     devTrace('bootstrap.surface-created', () => ({
       bootAttemptId,
       surface: devTraceObjectId(surface, 'surface'),
@@ -238,7 +247,11 @@ async function bootstrapWorkspace(
     // The handle is scoped to this bootstrap: dispose tears down only its own
     // observer, and shared font-count writes are identity-guarded. Concurrent
     // StrictMode bootstraps cannot detach the winning scene's observer.
-    const docObserverHandle = createDocObserverHandle(firstPage.sceneGraph);
+    const docObserverHandle = createDocObserverHandle(
+      firstPage.sceneGraph,
+      undefined,
+      () => doc.getFonts(),
+    );
     setupCleanups.push(() => docObserverHandle.dispose());
 
     // Document pre-scan: fan out parallel fetches for every (family,
@@ -249,41 +262,53 @@ async function bootstrapWorkspace(
     // Pass the handle so the prescan can gate its shared module writes
     // (`setCurrentDocFontCount`) on still being the current owner. A StrictMode
     // loser that resolves after the winner exits before changing that slot.
-    loadDocumentFonts(firstPage, undefined, docObserverHandle).catch(
-      (err: unknown) => {
-        console.warn(
-          '[useBootstrapWorkspace] document font prescan failed',
-          err,
-        );
-      },
-    );
+    loadDocumentFonts(
+      firstPage,
+      undefined,
+      docObserverHandle,
+      doc.getFonts(),
+    ).catch((err: unknown) => {
+      console.warn('[useBootstrapWorkspace] document font prescan failed', err);
+    });
 
-    const sceneSync = attachActivePageScene(doc, firstPage, docObserverHandle);
-    setupCleanups.push(sceneSync);
-    const pruningSync = attachPagesPruning(doc);
-    setupCleanups.push(pruningSync);
-    const activePageGuard = attachActivePageGuard(doc);
-    setupCleanups.push(activePageGuard);
-    devTrace('bootstrap.runtime-attached', () => ({
-      bootAttemptId,
-      doc: devTraceObjectId(doc, 'doc'),
-      graph: devTraceObjectId(firstPage.sceneGraph, 'graph'),
-    }));
+    const activate = (): void => {
+      signal.throwIfAborted();
+      const sceneSync = attachActivePageScene(
+        doc,
+        firstPage,
+        docObserverHandle,
+        () => isCurrentDocScope(signal),
+      );
+      setupCleanups.push(sceneSync);
+      const pruningSync = attachPagesPruning(doc, () =>
+        isCurrentDocScope(signal),
+      );
+      setupCleanups.push(pruningSync);
+      const activePageGuard = attachActivePageGuard(doc, () =>
+        isCurrentDocScope(signal),
+      );
+      setupCleanups.push(activePageGuard);
+      devTrace('bootstrap.runtime-attached', () => ({
+        bootAttemptId,
+        doc: devTraceObjectId(doc, 'doc'),
+        graph: devTraceObjectId(firstPage.sceneGraph, 'graph'),
+      }));
 
-    // Dev-only perf harness: `window.__seed(n)` drops n rects into the active
-    // page so the renderer can be stress-tested from the console. Not a
-    // product feature — tree-shaken out of production builds.
-    if (import.meta.env.DEV) {
-      setupCleanups.push(installDevSeed(doc));
-      // Dev-only Token vocabulary: `window.__seedTokens()` writes a realistic
-      // library so the panel can be worked on without authoring one by hand.
-      setupCleanups.push(installDevTokenLibrary(doc));
-      // …and `?seed=tokens` on the URL does it on arrival, so the playground
-      // is a link rather than a thing you have to remember to type.
-      maybeSeedTokenPlaygroundFromUrl(doc, firstPage.sceneGraph);
-      // Dev-only document-read hook for the headless gesture gate (Playwright).
-      setupCleanups.push(installDevDebug(doc));
-    }
+      // Dev-only perf harness: `window.__seed(n)` drops n rects into the active
+      // page so the renderer can be stress-tested from the console. Not a
+      // product feature — tree-shaken out of production builds.
+      if (import.meta.env.DEV) {
+        setupCleanups.push(installDevSeed(doc));
+        // Dev-only Token vocabulary: `window.__seedTokens()` writes a realistic
+        // library so the panel can be worked on without authoring one by hand.
+        setupCleanups.push(installDevTokenLibrary(doc));
+        // …and `?seed=tokens` on the URL does it on arrival, so the playground
+        // is a link rather than a thing you have to remember to type.
+        maybeSeedTokenPlaygroundFromUrl(doc, firstPage.sceneGraph);
+        // Dev-only document-read hook for the headless gesture gate (Playwright).
+        setupCleanups.push(installDevDebug(doc));
+      }
+    };
 
     signal.throwIfAborted();
 
@@ -319,15 +344,12 @@ async function bootstrapWorkspace(
     return {
       doc,
       surface,
+      activate,
       disposeOwnedOnly,
-      dispose: () => {
+      dispose: (resetMainState) => {
         disposeOwnedOnly();
-        // Shared module state reset — only the WINNER ever reaches here,
-        // gated by `useBootstrapWorkspace`'s cancelled branch. `setActivePageId`
-        // has no per-bootstrap identity (both bootstraps set the same
-        // `firstPage.id`), so we can't identity-check it; instead we never
-        // call it from the loser path.
-        useActivePageStore.getState().setActivePageId(null);
+        // Only the released publication's generation may clear the main page port.
+        if (resetMainState) useActivePageStore.getState().setActivePageId(null);
       },
     };
   } catch (err) {
@@ -461,11 +483,12 @@ function attachActivePageScene(
   doc: WorkspaceDoc,
   firstPage: WorkspacePage,
   docObserverHandle: DocObserverHandle,
+  isCurrent: () => boolean,
 ): () => void {
   let sceneUnsub = attachSceneGraph(firstPage.sceneGraph);
 
   const activePageUnsub = useActivePageStore.subscribe((state, prev) => {
-    if (state.activePageId === prev.activePageId) return;
+    if (!isCurrent() || state.activePageId === prev.activePageId) return;
     const id = state.activePageId;
     const nextPage = id ? doc.getPage(id) : undefined;
     if (!nextPage) {
@@ -491,7 +514,10 @@ function attachActivePageScene(
  * from per-user selection / hover / editing stores. Returns a teardown that
  * detaches every per-page pruner and the page-list subscription.
  */
-function attachPagesPruning(doc: WorkspaceDoc): () => void {
+function attachPagesPruning(
+  doc: WorkspaceDoc,
+  isCurrent: () => boolean,
+): () => void {
   const pruningByPageId = new Map<string, () => void>();
 
   for (const page of doc.getPages()) {
@@ -502,7 +528,7 @@ function attachPagesPruning(doc: WorkspaceDoc): () => void {
         sceneGraph: page.sceneGraph,
         components: doc.componentIndex,
         isSelectionScope: () =>
-          useActivePageStore.getState().activePageId === page.id,
+          isCurrent() && useActivePageStore.getState().activePageId === page.id,
       }),
     );
   }
@@ -524,6 +550,7 @@ function attachPagesPruning(doc: WorkspaceDoc): () => void {
             sceneGraph: page.sceneGraph,
             components: doc.componentIndex,
             isSelectionScope: () =>
+              isCurrent() &&
               useActivePageStore.getState().activePageId === page.id,
           }),
         );
@@ -546,8 +573,12 @@ function attachPagesPruning(doc: WorkspaceDoc): () => void {
  * here so consumers can read the store directly without each one having to
  * defend against staleness via useEffect.
  */
-function attachActivePageGuard(doc: WorkspaceDoc): () => void {
+function attachActivePageGuard(
+  doc: WorkspaceDoc,
+  isCurrent: () => boolean,
+): () => void {
   return doc.subscribePages(() => {
+    if (!isCurrent()) return;
     const pages = doc.getPages();
     const { activePageId, setActivePageId } = useActivePageStore.getState();
     const isValid =

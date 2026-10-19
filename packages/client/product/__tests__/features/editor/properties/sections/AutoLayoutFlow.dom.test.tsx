@@ -5,7 +5,7 @@ import { LocalScene } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
 
@@ -19,7 +19,7 @@ describe('AutoLayout flow controls', () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['frame']}
-        component={TransformInputs}
+        component={LayoutSection}
       />,
       {
         setup: (workspace) => {

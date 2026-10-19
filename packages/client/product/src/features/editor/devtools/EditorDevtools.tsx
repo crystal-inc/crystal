@@ -6,7 +6,8 @@ import {
   editorDevtoolsPanelId,
   editorDevtoolsTabId,
 } from "./components/DevtoolsTabs";
-import { useEditorDevtools } from "./useEditorDevtools";
+import { AnimationsTab } from "./tabs/animations/AnimationsTab";
+import { useEditorDevtools, type EditorDevtoolsTab } from "./useEditorDevtools";
 import { PANEL_W, usePanelPosition } from "./usePanelPosition";
 import { PerformanceTab } from "./tabs/performance/PerformanceTab";
 import { usePerformanceTab } from "./tabs/performance/usePerformanceTab";
@@ -25,7 +26,7 @@ export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {
   const logs = useLogsTab(isLogsVisible);
   const { refreshActiveCount } = logs;
   const onVisibleTabChange = useCallback(
-    (tab: "performance" | "logs" | "autocomplete" | null) => {
+    (tab: EditorDevtoolsTab | null) => {
       logsVisibleRef.current = tab === "logs";
       if (tab === "logs") refreshActiveCount();
     },
@@ -90,6 +91,14 @@ export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {
         hidden={activeTab !== "autocomplete"}
       >
         {activeTab === "autocomplete" ? <AutocompleteTab /> : null}
+      </div>
+      <div
+        role="tabpanel"
+        id={editorDevtoolsPanelId("animations")}
+        aria-labelledby={editorDevtoolsTabId("animations")}
+        hidden={activeTab !== "animations"}
+      >
+        {activeTab === "animations" ? <AnimationsTab /> : null}
       </div>
     </div>
   );

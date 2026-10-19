@@ -13,7 +13,7 @@ import {
 import { TokenDraftField } from '@/features/editor/ui/values/binding/TokenDraftField';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { Properties } from '../../index';
+import { FIELD_LABEL_CLASS } from './fieldLabel';
 
 /** Letter-spacing accepts a number (px, negative allowed) or `<n>%` (percent,
  *  negative allowed). Empty input commits as `0 px`. MIXED displays empty
@@ -52,10 +52,13 @@ export function LetterSpacingInput({
       nodeId={nodeId}
       target={target}
       fieldLabel='Letter spacing'
-      label={<Properties.Label className='shrink-0'>Letter</Properties.Label>}
+      label={<span className={FIELD_LABEL_CLASS}>Letter</span>}
       currentValue={
         target
-          ? taggedLengthTokenValue(createTokenTypeForTarget(target), letterSpacing)
+          ? taggedLengthTokenValue(
+              createTokenTypeForTarget(target),
+              letterSpacing,
+            )
           : null
       }
       copyText={isMixed ? null : formatLetterSpacing(externalValue)}
@@ -66,7 +69,7 @@ export function LetterSpacingInput({
           placeholder={isMixed ? 'Mixed' : ''}
           {...bindings}
           className={cn(
-            'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary',
+            'flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-control text-foreground-secondary',
             inputClassName,
           )}
         />

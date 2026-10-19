@@ -6,6 +6,7 @@ mod providers;
 mod registry;
 mod releases;
 mod retention;
+pub(crate) mod shared_store;
 mod storage;
 pub(crate) mod update;
 
@@ -56,6 +57,7 @@ struct Installation {
     active: Mutex<Option<Arc<download::Stop>>>,
     capacity: Option<Arc<AtomicU64>>,
     verify_signer: bool,
+    pin: Mutex<Option<shared_store::Lock>>,
 }
 struct Subscription<'a> {
     owner: &'a Installation,
@@ -84,7 +86,15 @@ impl Installation {
             active: Mutex::new(None),
             capacity: None,
             verify_signer: true,
+            pin: Mutex::new(None),
         }
+    }
+    fn pin(&self) -> Result<(), String> {
+        let mut pin = self.pin.lock().unwrap();
+        if pin.is_none() {
+            *pin = Some(shared_store::pin(&self.data, &self.artifact)?);
+        }
+        Ok(())
     }
     fn capacity(&self) -> Option<u64> {
         self.capacity
@@ -166,6 +176,17 @@ impl Installation {
         if self.stopped.load(Ordering::Acquire) {
             return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
         }
+        self.pin()?;
+        // Existing immutable copies remain usable during an optional upgrade.
+        let _installation = if self.executable().exists() {
+            None
+        } else {
+            Some(shared_store::installation(self.data.clone(), self.artifact.clone()).await?)
+        };
+        if self.stopped.load(Ordering::Acquire) {
+            return Err("PROVIDER_DOWNLOAD_INTERRUPTED".into());
+        }
+        // Another application may have finished this download while we waited.
         if self.executable().exists() {
             storage::validate_installation_ancestors(&self.executable(), &self.artifact)?;
             self.publish(Progress::Verifying);
@@ -338,6 +359,8 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
     });
 }
 
+#[cfg(test)]
+mod minimum_version_tests;
 #[cfg(test)]
 mod package_tests;
 #[cfg(test)]

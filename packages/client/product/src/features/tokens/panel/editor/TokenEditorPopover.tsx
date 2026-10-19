@@ -162,7 +162,7 @@ export function TokenEditorPopover({
     if (result.setId) selectSet(result.setId);
     if (result.invalid || result.conflict || result.error) return;
     if (result.path !== undefined) {
-      target.onCreated?.({ name: result.path, type: draft.type });
+      await target.onCreated?.({ name: result.path, type: draft.type });
     }
     onClose();
   };

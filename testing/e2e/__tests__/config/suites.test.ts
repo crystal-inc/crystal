@@ -19,6 +19,8 @@ import {
   requirementsForSpec,
   resolveSpecSelection,
   wdioSuitesForTarget,
+  specEntriesUseTeams,
+  specEntriesUseDocumentTransportFault,
 } from '../../config/suites.ts';
 import { E2E_SPECS_DIR, discoverSpecs } from '../../config/specCatalog.ts';
 import { buildPrimarySuitePatterns } from '../../config/suitePatterns.ts';
@@ -48,6 +50,7 @@ test('the public taxonomy includes the editor domains and isolated renderer pari
     'editor',
     'renderer',
     'auth',
+    'teams',
   ]);
   assert.deepEqual(COMPOSED_SUITE_NAMES, [
     'full',
@@ -65,12 +68,9 @@ test('the public taxonomy includes the editor domains and isolated renderer pari
     'tokens',
     'renderer',
     'auth',
+    'teams',
   ]);
-  assert.deepEqual(FULL_SUITE_MEMBERS, [
-    'editor',
-    'renderer',
-    'auth',
-  ]);
+  assert.deepEqual(FULL_SUITE_MEMBERS, ['editor', 'renderer', 'auth', 'teams']);
   assert.deepEqual(PRIMARY_SUITES.auth, {
     dir: 'specs/auth',
     platforms: ['web', 'macos'],
@@ -101,7 +101,9 @@ test('discovery equals the intentionally retained product specs', () => {
 test('every discovered spec belongs to exactly one real primary suite', () => {
   for (const spec of discoverSpecs()) {
     const expected = spec.startsWith('specs/renderer/')
-        ? 'renderer'
+      ? 'renderer'
+      : spec.startsWith('specs/teams/')
+        ? 'teams'
         : spec.startsWith('specs/auth/')
           ? 'auth'
           : 'editor';
@@ -112,6 +114,14 @@ test('every discovered spec belongs to exactly one real primary suite', () => {
 test('creation profile metadata and explicit native gates are registered', () => {
   assert.deepEqual(EXPLICIT_ONLY_SPECS, [...NATIVE_GATES]);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
+    'specs/teams/live-collaboration.e2e.ts',
+    'specs/teams/live-collaboration-tools.e2e.ts',
+  'specs/teams/live-collaboration-text.e2e.ts',
+    'specs/teams/live-collaboration-tokens.e2e.ts',
+    'specs/teams/live-collaboration-native.e2e.ts',
+    'specs/teams/pending-origins.e2e.ts',
+    'specs/teams/provider-login.e2e.ts',
+    'specs/teams/native-links.e2e.ts',
     'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
     'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
     'specs/editor/creation/create-ellipse.e2e.ts',
@@ -232,4 +242,117 @@ test('auth runs on web and on macOS, where the session travels as a bearer token
   );
   // Sign-up opens a mailed link in the page and reads a real browser's cookie session.
   assert.equal(isSpecTargetEligible(MACOS_TARGET, SIGN_UP_SPEC), false);
+});
+
+test('Teams stack selection follows selected entries and ignores negative exclusions', () => {
+  assert.equal(
+    specEntriesUseTeams(['specs/auth/session-survives-reset.e2e.ts']),
+    false,
+  );
+  assert.equal(
+    specEntriesUseTeams(['!specs/teams/membership-journey.e2e.ts']),
+    false,
+  );
+  assert.equal(
+    specEntriesUseTeams([[e2eSpec('specs/teams/membership-journey.e2e.ts')]]),
+    true,
+  );
+});
+
+test('Teams provider browser execution is web-only and native OS links are mac2-only', () => {
+  assert.equal(
+    isSpecProfileEligible(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      'specs/teams/pending-origins.e2e.ts',
+    ),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      'specs/teams/pending-origins.e2e.ts',
+    ),
+    false,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      'specs/teams/pending-origins.e2e.ts',
+    ),
+    false,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      'specs/teams/provider-login.e2e.ts',
+    ),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      'specs/teams/provider-login.e2e.ts',
+    ),
+    false,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      'specs/teams/provider-login.e2e.ts',
+    ),
+    false,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      'specs/teams/native-links.e2e.ts',
+    ),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      'specs/teams/native-links.e2e.ts',
+    ),
+    false,
+  );
+});
+
+test('document fault capability belongs only to concrete selected pending/native-link specs', () => {
+  assert.equal(
+    specEntriesUseDocumentTransportFault([
+      'specs/teams/membership-journey.e2e.ts',
+    ]),
+    false,
+  );
+  assert.equal(
+    specEntriesUseDocumentTransportFault([
+      '!specs/teams/pending-origins.e2e.ts',
+    ]),
+    false,
+  );
+  assert.equal(
+    specEntriesUseDocumentTransportFault(['specs/teams/**/*.e2e.ts']),
+    false,
+  );
+  assert.equal(
+    specEntriesUseDocumentTransportFault([
+      [e2eSpec('specs/teams/pending-origins.e2e.ts')],
+    ]),
+    true,
+  );
+  assert.equal(
+    specEntriesUseDocumentTransportFault([
+      [e2eSpec('specs/teams/native-links.e2e.ts')],
+    ]),
+    true,
+  );
 });

@@ -3,11 +3,15 @@ identifier = "e2e-canvas"
 description = "Native canvas IPC for the local live E2E frontend."
 commands.allow = [
   "frame_commit", "frame_presentation", "read_presentation_state", "resize_surface",
+  "claim_canvas_resource_budget", "read_canvas_resource_budget",
+  "set_canvas_resource_budget", "discard_canvas_derived_resources",
   "set_debug_tiles", "set_phantom_check", "register_font", "register_asset",
   "register_asset_rgba", "text_extents", "text_layout_snapshot",
   "read_frame_metrics", "sample_pixels", "begin_export_node",
   "begin_export_region", "await_export", "cancel_export", "export_node_pdf",
-  "set_canvas_active", "set_toolbar_glass_rects", "host_platform",
+  "create_canvas_output", "set_canvas_output_rect", "close_canvas_output",
+  "read_canvas_output_geometry", "capture_canvas_window",
+  "set_canvas_active", "set_toolbar_glass_rects", "host_platform", "sample_screen_color",
   "detached_renderer_create_session", "detached_renderer_destroy_session",
   "detached_renderer_register_font", "detached_renderer_register_asset_rgba",
   "detached_renderer_seal_resources", "detached_renderer_resize_surface",
@@ -24,4 +28,5 @@ commands.allow = [
   "plugin_artifact_store_list", "plugin_artifact_store_read",
   "plugin_artifact_store_activate", "plugin_artifact_store_update_grants",
   "plugin_artifact_store_remove", "plugin_sandbox_execute", "plugin_network_request",
+  "local_mcp_start",
 ]

@@ -19,8 +19,10 @@ export function createDocumentProbe(input: {
   session: RpcSessionAuthority;
   getAccountId(): string | null;
   fetch?: SendRequest;
+  captureHeaders?(workspaceId: string): Record<string, string>;
 }) {
   return async (workspaceId: string, signal: AbortSignal) => {
+    const headers = input.captureHeaders?.(workspaceId);
     const accountId = input.getAccountId();
     const assertAccount = () => {
       signal.throwIfAborted();
@@ -38,7 +40,7 @@ export function createDocumentProbe(input: {
         `/rpc/documents/${encodeURIComponent(workspaceId)}/probe`,
         input.baseUrl,
       ),
-      { signal },
+      { signal, headers },
     );
     assertAccount();
     const payload: unknown = await response.json().catch(() => null);

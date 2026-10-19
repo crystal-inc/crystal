@@ -1,5 +1,8 @@
 import { FigImportError } from './FigImportError';
-import type { FigmaNodeChange as NodeChange } from './parseFigFile';
+import type {
+  FigmaNodeChange as NodeChange,
+  FigmaOptionalVector,
+} from './parseFigFile';
 import type { PushWarning } from './importWarnings';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
@@ -372,11 +375,13 @@ export function convertLayout(
     ['verticalPadding', nc.verticalPadding],
   ] as const)
     assertImportNumber(value, field);
-  const counterGap = wrap
+  // An unset raw Kiwi row gap is NaN, like an unclamped min/max axis: no value.
+  const rawCounterGap = wrap
     ? nc.counterAxisSpacing !== undefined
       ? nc.counterAxisSpacing
       : nc.stackCounterSpacing
     : undefined;
+  const counterGap = Number.isNaN(rawCounterGap) ? null : rawCounterGap;
   if (wrap) {
     assertImportNonNegativeNumber(
       counterGap,
@@ -488,6 +493,22 @@ export function convertLayout(
   };
 }
 
+/**
+ * One axis of a raw Kiwi min/max `OptionalVector`. Figma clamps each axis
+ * independently and writes an unclamped axis as a non-finite number (a max
+ * width with no max height has a non-finite `y`), so a non-finite axis means
+ * "no bound" — not a malformed file.
+ */
+function optionalVectorAxis(
+  vector: FigmaOptionalVector | undefined,
+  axis: 'x' | 'y',
+): number | undefined {
+  const value = vector?.value?.[axis] ?? vector?.[axis];
+  return typeof value === 'number' && !Number.isFinite(value)
+    ? undefined
+    : value;
+}
+
 /** Normalize source-relative Figma child sizing at the importer boundary. */
 export function convertLayoutChild(
   nc: NodeChange,
@@ -500,19 +521,19 @@ export function convertLayoutChild(
   const minWidth =
     nc.minWidth !== undefined
       ? nc.minWidth
-      : (nc.minSize?.value?.x ?? nc.minSize?.x);
+      : optionalVectorAxis(nc.minSize, 'x');
   const maxWidth =
     nc.maxWidth !== undefined
       ? nc.maxWidth
-      : (nc.maxSize?.value?.x ?? nc.maxSize?.x);
+      : optionalVectorAxis(nc.maxSize, 'x');
   const minHeight =
     nc.minHeight !== undefined
       ? nc.minHeight
-      : (nc.minSize?.value?.y ?? nc.minSize?.y);
+      : optionalVectorAxis(nc.minSize, 'y');
   const maxHeight =
     nc.maxHeight !== undefined
       ? nc.maxHeight
-      : (nc.maxSize?.value?.y ?? nc.maxSize?.y);
+      : optionalVectorAxis(nc.maxSize, 'y');
   const positioning = nc.layoutPositioning ?? nc.stackPositioning;
   if (
     positioning !== undefined &&

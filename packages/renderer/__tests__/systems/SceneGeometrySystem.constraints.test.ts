@@ -1,3 +1,4 @@
+import { geometryTestScene } from './_geometryTestScene';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode, type NodeComponents } from '@repo/engine/nodes';
@@ -7,6 +8,7 @@ import type { DirtyFlags } from '../../src/types';
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   return {
+    localScene: geometryTestScene(g),
     state: {
       getGraph: () => g,
       getEditingState: () => ({ nodeId: null }),
@@ -59,7 +61,9 @@ describe('SceneGeometrySystem — seed then resize', () => {
     system.update(emptyDirty());
 
     // No resize happened; the child must not move on first sight.
-    expect(g.getNode(childId)?.components.transform.x).toBe(10);
+    expect(
+      geometryTestScene(g).getEffectiveNode(childId)?.components.transform.x,
+    ).toBe(10);
   });
 
   it('applies the resolver after a resize (max child re-pins to the right)', () => {
@@ -76,7 +80,9 @@ describe('SceneGeometrySystem — seed then resize', () => {
     system.update(emptyDirty());
 
     // rightMargin = 100 - (10+20) = 70; x' = 200 - 70 - 20 = 110.
-    expect(g.getNode(childId)?.components.transform.x).toBe(110);
+    expect(
+      geometryTestScene(g).getEffectiveNode(childId)?.components.transform.x,
+    ).toBe(110);
   });
 
   it('scale child scales position + size on resize', () => {
@@ -91,7 +97,8 @@ describe('SceneGeometrySystem — seed then resize', () => {
     g.updateComponent(frameId, 'transform', { width: 200, height: 200 });
     system.update(emptyDirty());
 
-    const t = g.getNode(childId)?.components.transform;
+    const t =
+      geometryTestScene(g).getEffectiveNode(childId)?.components.transform;
     expect(t?.x).toBe(20);
     expect(t?.width).toBe(40);
     expect(t?.y).toBe(20);
@@ -107,7 +114,8 @@ describe('SceneGeometrySystem — seed then resize', () => {
     g.updateComponent(frameId, 'transform', { width: 300, height: 300 });
     system.update(emptyDirty());
 
-    const t = g.getNode(childId)?.components.transform;
+    const t =
+      geometryTestScene(g).getEffectiveNode(childId)?.components.transform;
     expect(t?.x).toBe(10);
     expect(t?.y).toBe(10);
     expect(t?.width).toBe(20);
@@ -166,28 +174,41 @@ describe('SceneGeometrySystem — auto-layout ownership', () => {
     g.updateComponent(frame.id, 'transform', { width: 300, height: 200 });
     system.update(emptyDirty());
 
-    const t = g.getNode(child.id)?.components.transform;
+    const t = geometryTestScene(g).getEffectiveNode(child.id)?.components
+      .transform;
     expect(t?.x).toBe(0);
     expect(t?.y).toBe(0);
-    expect(g.getNode(absolutes[0]!.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(absolutes[0]!.id)?.components
+        .transform,
+    ).toMatchObject({
       x: 120,
       y: 120,
       width: 20,
       height: 19,
     });
-    expect(g.getNode(absolutes[1]!.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(absolutes[1]!.id)?.components
+        .transform,
+    ).toMatchObject({
       x: 70,
       y: 70,
       width: 20,
       height: 19,
     });
-    expect(g.getNode(absolutes[2]!.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(absolutes[2]!.id)?.components
+        .transform,
+    ).toMatchObject({
       x: 20,
       y: 20,
       width: 120,
       height: 119,
     });
-    expect(g.getNode(absolutes[3]!.id)?.components.transform).toMatchObject({
+    expect(
+      geometryTestScene(g).getEffectiveNode(absolutes[3]!.id)?.components
+        .transform,
+    ).toMatchObject({
       x: 30,
       y: 40,
       width: 30,
@@ -222,7 +243,8 @@ describe('SceneGeometrySystem — skips a constraint-less container (group)', ()
     system.update(emptyDirty());
 
     // The group skips constraints and follows its boxless auto-fit policy.
-    const t = g.getNode(child.id)?.components.transform;
+    const t = geometryTestScene(g).getEffectiveNode(child.id)?.components
+      .transform;
     expect(t?.x).toBe(0);
     expect(t?.y).toBe(0);
   });
@@ -257,7 +279,9 @@ describe('SceneGeometrySystem — cache pruning + re-feed', () => {
     });
     system.update(emptyDirty()); // fresh seed — child must NOT move
 
-    expect(g.getNode(childId)?.components.transform.x).toBe(10);
+    expect(
+      geometryTestScene(g).getEffectiveNode(childId)?.components.transform.x,
+    ).toBe(10);
   });
 
   it('re-feeds moved child ids into THIS frame dirty set + nodeTouches', () => {

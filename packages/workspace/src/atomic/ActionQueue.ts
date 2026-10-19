@@ -12,7 +12,7 @@
  * skip the queue entirely when reentrant. The queue exists to serialize
  * top-level work.
  */
-import { devTrace, devTraceId } from '@repo/shared';
+import { startDevWorkTiming, devTrace, devTraceId } from '@repo/shared';
 
 export class ActionQueue {
   private readonly debugId = devTraceId('action-queue');
@@ -31,8 +31,18 @@ export class ActionQueue {
       taskId,
       pendingBefore: this.pending,
     }));
+    const endWait = startDevWorkTiming('action-queue.wait', () => ({
+      queueId: this.debugId,
+      taskId,
+      pendingBefore: this.pending,
+    }));
     this.pending += 1;
     const run = async (): Promise<T> => {
+      endWait();
+      const endTask = startDevWorkTiming('action-queue.task-elapsed', () => ({
+        queueId: this.debugId,
+        taskId,
+      }));
       devTrace('action-queue.started', () => ({
         queueId: this.debugId,
         taskId,
@@ -46,6 +56,7 @@ export class ActionQueue {
         }));
         return result;
       } catch (error) {
+        endTask('threw');
         devTrace('action-queue.rejected', () => ({
           queueId: this.debugId,
           taskId,
@@ -53,6 +64,7 @@ export class ActionQueue {
         }));
         throw error;
       } finally {
+        endTask();
         this.pending -= 1;
         devTrace('action-queue.settled', () => ({
           queueId: this.debugId,

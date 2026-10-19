@@ -1,4 +1,5 @@
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
+import { isRGBA, type Paint } from '@repo/paint';
 import {
   getPropertyDefinition,
   cloneValueSource,
@@ -15,6 +16,11 @@ import type {
 } from '../nodes/propertySchema/types';
 import type { BaseNode, NodeComponents, ValueSource } from '../nodes/types';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
+import {
+  colorsEqual,
+  readTextRangeColor,
+  readTextRangeOpacity,
+} from '../nodes/text/textColorRange';
 import type {
   InstancePropertyOverride,
   SerializedPropertyValue,
@@ -28,6 +34,7 @@ import { collectionItemIndexByIdentity } from '../scene/collectionItemIdentity';
 import { isInstanceRootOverrideProperty } from '../scene/instanceOverrideGroups';
 import {
   resolveSceneTarget,
+  textRangeReferenceForTarget,
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
 } from '../scene/resolveSceneTarget';
@@ -48,6 +55,8 @@ import { sceneTargetKey } from '../scene/targets';
 import {
   bindingTargetKey,
   bindingTargetToPropertyTarget,
+  parseBindingTargetKey,
+  type BindingTarget,
 } from '../tokens/binding/targets';
 import { permitsInstanceRootLayoutOverride } from './instanceLayoutAuthority';
 
@@ -252,6 +261,37 @@ function planBindingIntent(
   effectiveNode: BaseNode,
 ): PlanEditIntentResult {
   const property = bindingTargetToPropertyTarget(intent.binding);
+  if (
+    property.kind === 'text-field' &&
+    (property.field === 'color' || property.field === 'colorOpacity')
+  ) {
+    const doc = effectiveNode.components.text?.doc;
+    const value =
+      doc === undefined
+        ? undefined
+        : property.field === 'color'
+          ? readTextRangeColor(
+              doc,
+              property.range,
+              textRangeReferenceForTarget(resolved),
+            )
+          : readTextRangeOpacity(
+              doc,
+              property.range,
+              textRangeReferenceForTarget(resolved),
+            );
+    if (value === undefined) return unsupported();
+    return planPropertyValue(
+      context,
+      intent,
+      property,
+      value,
+      resolved,
+      effectiveNode,
+      intent.kind === 'set-binding-source' ? intent.source : undefined,
+      false,
+    );
+  }
   const bindingKey = bindingTargetKey(intent.binding);
   const clearsOrphanNodeBinding =
     intent.kind === 'clear-binding' &&
@@ -369,6 +409,50 @@ function planSetPropertyIntent(
   resolved: ResolvedSceneTarget,
   effectiveNode: BaseNode,
 ): PlanEditIntentResult {
+  if (
+    intent.property.kind === 'text-field' &&
+    (intent.property.field === 'color' ||
+      intent.property.field === 'colorOpacity')
+  ) {
+    const doc = effectiveNode.components.text?.doc;
+    const current =
+      doc === undefined
+        ? undefined
+        : intent.property.field === 'color'
+          ? readTextRangeColor(
+              doc,
+              intent.property.range,
+              textRangeReferenceForTarget(resolved),
+            )
+          : readTextRangeOpacity(
+              doc,
+              intent.property.range,
+              textRangeReferenceForTarget(resolved),
+            );
+    const unchanged =
+      typeof current === 'number'
+        ? current === intent.value
+        : current !== undefined &&
+          isRGBA(intent.value) &&
+          colorsEqual(current, intent.value);
+    if (unchanged) {
+      const decision = resolveEditDecision({
+        property: intent.property,
+        targets: [
+          {
+            target: intent.target,
+            node: effectiveNode,
+            ...(context.readOnly === undefined
+              ? {}
+              : { readOnly: context.readOnly }),
+          },
+        ],
+      });
+      return decision.enabled
+        ? { ok: true, decision, plan: null }
+        : { ok: false, decision };
+    }
+  }
   const definition = getPropertyDefinition(intent.property);
   if (
     definition.kind !== 'property' &&
@@ -478,6 +562,7 @@ function planPropertyValue(
     baseNode,
     property,
     serialized,
+    textRangeReferenceForTarget(resolved),
   );
   if (skipWhenValueMatches) {
     const unchanged =
@@ -505,7 +590,12 @@ function planPropertyValue(
   // intent is incorrectly optimized away even though the property write does
   // not persist the materializer's valueSources side effect.
   const effectiveNode =
-    intent.target.kind === 'node' && !writesInstanceOverride
+    intent.target.kind === 'node' &&
+    !writesInstanceOverride &&
+    !(
+      property.kind === 'text-field' &&
+      (property.field === 'color' || property.field === 'colorOpacity')
+    )
       ? withPreservedValueSources(materializedNode, baseNode)
       : materializedNode;
   if (intent.target.kind === 'node' && !writesInstanceOverride) {
@@ -536,6 +626,7 @@ function planPropertyValue(
   const properties = setInstancePropertyOverride(
     rootInstance.components.instanceOverrides?.properties ?? [],
     override,
+    textRangeReferenceForTarget(resolved),
   );
 
   return {
@@ -708,6 +799,12 @@ function readPropertyValue(node: BaseNode, property: PropertyTarget): unknown {
       );
       if (item === undefined) return undefined;
       const value = Reflect.get(item, property.field);
+      if ('stopId' in property) {
+        const paint = value as import('@repo/paint').Paint;
+        return paint.type === 'solid' || paint.type === 'image'
+          ? undefined
+          : paint.stops.find((stop) => stop.id === property.stopId)?.color;
+      }
       return 'subField' in property && value !== undefined && value !== null
         ? Reflect.get(value, property.subField)
         : value;
@@ -738,7 +835,9 @@ export function planEditIntents(
     string,
     NonNullable<ResolveSceneTargetInput['projection']>
   >();
-  for (const intent of intents) {
+  const pending = [...intents];
+  for (let index = 0; index < pending.length; index++) {
+    const intent = pending[index]!;
     const instanceId =
       intent.target.kind === 'instance-layer'
         ? intent.target.instanceId
@@ -769,6 +868,27 @@ export function planEditIntents(
       return { ok: false, intent, decision: result.decision };
     }
     if (result.plan === null) continue;
+    const cleanup = staleGradientStopBindings(
+      intent,
+      effectiveByTarget.get(key) ?? resolved.node,
+      result.plan.effectiveNode,
+    );
+    if (cleanup.length > 0) {
+      pending.splice(
+        index,
+        1,
+        ...cleanup.map(
+          (binding): BindingEditIntent => ({
+            kind: 'clear-binding',
+            target: intent.target,
+            binding,
+          }),
+        ),
+        intent,
+      );
+      index--;
+      continue;
+    }
     provisional.push(result.plan);
     effectiveByTarget.set(key, result.plan.effectiveNode);
     if (result.plan.write.kind === 'instance-source-switch') {
@@ -803,4 +923,57 @@ export function planEditIntents(
   }
 
   return { ok: true, plans: provisional };
+}
+
+/** Full paint edits detach only stops whose colors changed or disappeared. */
+function staleGradientStopBindings(
+  intent: EditIntent,
+  before: BaseNode,
+  after: BaseNode,
+): BindingTarget[] {
+  const fullPaintWrite =
+    intent.kind === 'set-property'
+      ? intent.property.kind === 'collection-item-field' &&
+        intent.property.field === 'paint' &&
+        !('stopId' in intent.property)
+      : (intent.kind === 'update-collection-item' ||
+          intent.kind === 'remove-collection-item' ||
+          intent.kind === 'replace-collection') &&
+        (intent.collection === 'fills' || intent.collection === 'strokes');
+  if (!fullPaintWrite) return [];
+  const readStop = (
+    node: BaseNode,
+    binding: Extract<BindingTarget, { kind: 'fill' | 'stroke' }>,
+  ) => {
+    const items =
+      binding.kind === 'fill'
+        ? node.components.fills?.fills
+        : node.components.strokes?.strokes;
+    const key = binding.kind === 'fill' ? binding.fillKey : binding.strokeKey;
+    const paint: Paint | undefined = items?.find(
+      (item) => item.referenceId === key,
+    )?.paint;
+    return paint && paint.type !== 'solid' && paint.type !== 'image'
+      ? paint.stops.find((stop) => stop.id === binding.stopId)?.color
+      : undefined;
+  };
+  const stale: BindingTarget[] = [];
+  for (const key of Object.keys(
+    before.components.valueSources?.sources ?? {},
+  )) {
+    let binding;
+    try {
+      binding = parseBindingTargetKey(key);
+    } catch {
+      continue;
+    }
+    if (
+      (binding.kind === 'fill' || binding.kind === 'stroke') &&
+      binding.stopId !== undefined &&
+      canonicalJsonStringify(readStop(before, binding) ?? null) !==
+        canonicalJsonStringify(readStop(after, binding) ?? null)
+    )
+      stale.push(binding);
+  }
+  return stale;
 }

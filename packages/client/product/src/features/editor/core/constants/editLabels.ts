@@ -74,6 +74,7 @@ export const EDIT_LABEL = {
   textTruncation: field('Truncate text'),
   listStyle: field('List style'),
   color: field('Text color'),
+  colorOpacity: field('Text color opacity'),
 
   // Image
   image: field('Image'),

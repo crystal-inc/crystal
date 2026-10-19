@@ -1,9 +1,10 @@
 import {
+  registerLiveTestScene,
   resolveTestSceneTarget,
   useResolvedNodeTargets,
 } from '@test/_sceneTargetTestUtils';
 import { uniformValue } from '@repo/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -12,7 +13,6 @@ import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useStroke } from '@/features/editor/ui/properties/hooks/useStroke';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import {
@@ -37,6 +37,11 @@ const stroke = (
   visible: true,
 });
 
+const liveSceneReleases: Array<() => void> = [];
+afterEach(() => {
+  for (const release of liveSceneReleases.splice(0)) release();
+});
+
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
@@ -47,6 +52,8 @@ async function setup(): Promise<{
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
+  const scene = registerLiveTestScene(doc);
+  liveSceneReleases.push(scene.release);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
@@ -374,7 +381,7 @@ async function setupGesture(): Promise<{
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
   const localScene = new LocalScene(page.sceneGraph);
-  setCurrentLocalScene(localScene);
+  liveSceneReleases.push(registerLiveTestScene(doc, localScene).release);
   doc.undo.stopCapturing();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>

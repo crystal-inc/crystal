@@ -13,6 +13,7 @@ tauri = { version = "~2.11.5", features = ["macos-private-api"] }
 tokio = { version = "1", features = ["time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
 objc2 = "0.6.4"
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
     "CGEvent",
@@ -21,6 +22,8 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSDate",
     "NSProcessInfo",
+    "NSOperation",
+    "block2",
     "NSRunLoop",
     "NSString",
 ] }

@@ -52,7 +52,11 @@ describe('detached render-core host architecture', () => {
     const buildId = buildScript.indexOf(
       'export RENDER_CORE_BUILD_ID="$fingerprint"',
     );
-    const cargoBuild = buildScript.indexOf('cargo build --release');
+    const cargoBuild = buildScript.indexOf('cargo "${cargo_build_args[@]}"');
+    const releaseArgs = buildScript.indexOf(
+      'cargo_build_args=(build --release',
+    );
+    expect(releaseArgs).toBeGreaterThan(-1);
     const copyArtifacts = buildScript.indexOf(
       'cp "$OUT"/render_core.js "$OUT"/render_core.wasm dist/',
     );

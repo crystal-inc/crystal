@@ -7,6 +7,9 @@ import type {
   LocalSceneChildEntry,
   LocalSceneComponentPatch,
   LocalSceneSize,
+  LocalSceneOwnerOptions,
+  LocalSceneOwnerRole,
+  LocalSceneReadOptions,
   LocalSceneView,
   OverlayOwner,
   OwnedLocalScene,
@@ -68,15 +71,32 @@ function stateIsEmpty(state: OwnerState): boolean {
 }
 
 /** Effective scene projection with explicit, independently releasable owners. */
+const nativeLocalScenes = new WeakSet<object>();
+
 export class LocalScene implements LocalSceneView {
   private readonly debugId = devTraceId('local-scene');
   private readonly ownerDebugIds = new Map<OverlayOwner, string>();
   private readonly owners = new Map<OverlayOwner, OwnerState>();
+  private readonly ownerRoles = new Map<OverlayOwner, LocalSceneOwnerRole>();
   private readonly activeTokens = new Map<OverlayOwner, object>();
   private readonly batches = new Map<OverlayOwner, PendingBatch>();
   private readonly subscribers = new Set<(change: LocalSceneChange) => void>();
   private mainScene: SceneGraphLike;
   private revision = 0;
+
+  /** Closed owner fact; foreign/subclass/overridden reads decline without getters. */
+  static readNativeEmptyBase(value: LocalSceneView, graph: object): boolean {
+    if (!isNativeLocalScene(value)) return false;
+    for (const [name, method] of nativeLocalReadMethods) {
+      if (
+        Object.getOwnPropertyDescriptor(value, name) !== undefined ||
+        Object.getOwnPropertyDescriptor(LocalScene.prototype, name)?.value !==
+          method
+      )
+        return false;
+    }
+    return value.mainScene === graph && value.isEmpty();
+  }
 
   /** Identify the canonical graph behind this overlay during canvas rebinding. */
   isBasedOn(graph: object): boolean {
@@ -84,6 +104,7 @@ export class LocalScene implements LocalSceneView {
   }
 
   constructor(mainScene: SceneGraphLike) {
+    if (new.target === LocalScene) nativeLocalScenes.add(this);
     this.mainScene = mainScene;
     devTrace('local-scene.created', () => ({
       localSceneId: this.debugId,
@@ -91,7 +112,17 @@ export class LocalScene implements LocalSceneView {
     }));
   }
 
-  forOwner(owner: OverlayOwner): OwnedLocalScene {
+  forOwner(
+    owner: OverlayOwner,
+    options?: LocalSceneOwnerOptions,
+  ): OwnedLocalScene {
+    const existingRole = this.ownerRoles.get(owner);
+    if (existingRole !== undefined && options && existingRole !== options.role)
+      throw new Error(
+        'LocalScene owner role conflicts with active registration',
+      );
+    if (existingRole === undefined)
+      this.ownerRoles.set(owner, options?.role ?? 'normal');
     const ownerId = this.ownerDebugId(owner);
     let token = this.activeTokens.get(owner);
     if (!token) {
@@ -125,6 +156,10 @@ export class LocalScene implements LocalSceneView {
       overrideNode: (id, patch) => {
         assertActive();
         this.overrideNode(owner, id, patch);
+      },
+      replaceOverride: (id, patch) => {
+        assertActive();
+        this.replaceOverride(owner, id, patch);
       },
       releaseOverride: (id) => {
         assertActive();
@@ -176,6 +211,7 @@ export class LocalScene implements LocalSceneView {
     this.owners.delete(owner);
     this.batches.delete(owner);
     this.activeTokens.delete(owner);
+    this.ownerRoles.delete(owner);
     if (affectedIds.length > 0) this.emit(owner, 'release', affectedIds);
     devTrace('local-scene.owner-release.end', () => ({
       localSceneId: this.debugId,
@@ -348,6 +384,32 @@ export class LocalScene implements LocalSceneView {
     this.record(owner, 'override', [id]);
   }
 
+  private replaceOverride(
+    owner: OverlayOwner,
+    id: NodeId,
+    patch: LocalSceneComponentPatch,
+  ): void {
+    const entries = Object.entries(patch).filter(
+      ([, value]) =>
+        value !== undefined &&
+        !(
+          value &&
+          Object.getPrototypeOf(value) === Object.prototype &&
+          Object.keys(value).length === 0
+        ),
+    );
+    const current = this.owners.get(owner)?.overrides.get(id);
+    if (entries.length === 0) {
+      this.releaseOverride(owner, id);
+      return;
+    }
+    if (!this.mainScene.getNode(id)) return;
+    const next = Object.fromEntries(entries) as LocalSceneComponentPatch;
+    if (patchesEqual(current, next)) return;
+    this.state(owner).overrides.set(id, copyPatch(next));
+    this.record(owner, 'override', [id]);
+  }
+
   private releaseOverride(owner: OverlayOwner, id: NodeId): void {
     const state = this.owners.get(owner);
     if (!state?.overrides.delete(id)) return;
@@ -414,34 +476,44 @@ export class LocalScene implements LocalSceneView {
     this.record(owner, 'visibility', [id]);
   }
 
-  private statesExcluding(excluded?: OverlayOwner): Iterable<OwnerState> {
-    // Most reads include every owner. Iterate the existing collection instead
-    // of copying/filtering/mapping it for each node and each projection layer.
-    return excluded === undefined
-      ? this.owners.values()
-      : this.statesWithoutOwner(excluded);
-  }
-
-  private *statesWithoutOwner(
-    excluded: OverlayOwner,
+  /** One streaming order for all projections; normal order remains first write. */
+  private *statesExcluding(
+    excluded?: OverlayOwner,
+    normalOnly = false,
   ): IterableIterator<OwnerState> {
-    for (const [owner, state] of this.owners) {
-      if (owner !== excluded) yield state;
+    if (!normalOnly) {
+      for (const [owner, state] of this.owners)
+        if (
+          owner !== excluded &&
+          this.ownerRoles.get(owner) === 'derived-background'
+        )
+          yield state;
     }
+    for (const [owner, state] of this.owners)
+      if (
+        owner !== excluded &&
+        this.ownerRoles.get(owner) !== 'derived-background'
+      )
+        yield state;
   }
 
   private effectiveGhost(
     id: NodeId,
     excluded?: OverlayOwner,
+    normalOnly = false,
   ): BaseNode | undefined {
     let result: BaseNode | undefined;
-    for (const state of this.statesExcluding(excluded))
+    for (const state of this.statesExcluding(excluded, normalOnly))
       result = state.ghosts.get(id) ?? result;
     return result;
   }
 
-  private isHiddenByAny(id: NodeId, excluded?: OverlayOwner): boolean {
-    for (const state of this.statesExcluding(excluded)) {
+  private isHiddenByAny(
+    id: NodeId,
+    excluded?: OverlayOwner,
+    normalOnly = false,
+  ): boolean {
+    for (const state of this.statesExcluding(excluded, normalOnly)) {
       if (state.hidden.has(id)) return true;
     }
     return false;
@@ -467,25 +539,9 @@ export class LocalScene implements LocalSceneView {
   getEffectiveNodeExcluding(
     id: NodeId,
     owner: OverlayOwner,
+    options?: LocalSceneReadOptions,
   ): BaseNode | undefined {
-    const excluded = owner as OverlayOwner | undefined;
-    const ghost = this.effectiveGhost(id, excluded);
-    if (ghost) return ghost;
-    if (this.isHiddenByAny(id, excluded)) return undefined;
-    const real = this.mainScene.getNode(id);
-    if (!real) return undefined;
-    let components: LocalSceneComponentPatch = real.components;
-    let changed = false;
-    for (const state of this.statesExcluding(excluded)) {
-      const patch = state.overrides.get(id);
-      if (patch) {
-        components = mergeComponentPatches(components, patch);
-        changed = true;
-      }
-    }
-    return changed
-      ? { ...real, components: components as BaseNode['components'] }
-      : real;
+    return this.getEffectiveNodeInternal(id, owner, options?.normalOnly);
   }
 
   getEffectiveParent(id: NodeId): NodeId | null | undefined {
@@ -495,8 +551,9 @@ export class LocalScene implements LocalSceneView {
   getEffectiveParentExcluding(
     id: NodeId,
     owner: OverlayOwner,
+    options?: LocalSceneReadOptions,
   ): NodeId | null | undefined {
-    return this.getEffectiveParentInternal(id, owner);
+    return this.getEffectiveParentInternal(id, owner, options?.normalOnly);
   }
 
   /** Renderer-facing name retained because the return value is explicitly an id. */
@@ -507,11 +564,12 @@ export class LocalScene implements LocalSceneView {
   private getEffectiveParentInternal(
     id: NodeId,
     excluded?: OverlayOwner,
+    normalOnly = false,
   ): NodeId | null | undefined {
-    const ghost = this.effectiveGhost(id, excluded);
+    const ghost = this.effectiveGhost(id, excluded, normalOnly);
     if (ghost) return ghost.parentId;
     let claim: NodeId | null | undefined;
-    for (const state of this.statesExcluding(excluded)) {
+    for (const state of this.statesExcluding(excluded, normalOnly)) {
       if (state.reparents.has(id)) claim = state.reparents.get(id)!;
     }
     if (claim !== undefined) return claim;
@@ -586,15 +644,16 @@ export class LocalScene implements LocalSceneView {
   private getEffectiveNodeInternal(
     id: NodeId,
     excluded?: OverlayOwner,
+    normalOnly = false,
   ): BaseNode | undefined {
-    const ghost = this.effectiveGhost(id, excluded);
+    const ghost = this.effectiveGhost(id, excluded, normalOnly);
     if (ghost) return ghost;
-    if (this.isHiddenByAny(id, excluded)) return undefined;
+    if (this.isHiddenByAny(id, excluded, normalOnly)) return undefined;
     const real = this.mainScene.getNode(id);
     if (!real) return undefined;
     let components: LocalSceneComponentPatch = real.components;
     let changed = false;
-    for (const state of this.statesExcluding(excluded)) {
+    for (const state of this.statesExcluding(excluded, normalOnly)) {
       const patch = state.overrides.get(id);
       if (!patch) continue;
       components = mergeComponentPatches(components, patch);
@@ -619,14 +678,14 @@ export class LocalScene implements LocalSceneView {
 
   ghostIds(): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       for (const id of state.ghosts.keys()) ids.add(id);
     }
     return ids.values();
   }
 
   isReparented(id: NodeId): boolean {
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       if (state.reparents.has(id)) return true;
     }
     return false;
@@ -634,14 +693,14 @@ export class LocalScene implements LocalSceneView {
 
   reparentedIds(): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       for (const id of state.reparents.keys()) ids.add(id);
     }
     return ids.values();
   }
 
   isOverridden(id: NodeId): boolean {
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       if (state.overrides.has(id)) return true;
     }
     return false;
@@ -649,7 +708,7 @@ export class LocalScene implements LocalSceneView {
 
   overriddenIds(): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       for (const id of state.overrides.keys()) ids.add(id);
     }
     return ids.values();
@@ -661,14 +720,14 @@ export class LocalScene implements LocalSceneView {
 
   hiddenIds(): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       for (const id of state.hidden.keys()) ids.add(id);
     }
     return ids.values();
   }
 
   isReordered(id: NodeId): boolean {
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       if (state.reorders.has(id)) return true;
     }
     return false;
@@ -676,7 +735,7 @@ export class LocalScene implements LocalSceneView {
 
   reorderedIds(): IterableIterator<NodeId> {
     const ids = new Set<NodeId>();
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       for (const id of state.reorders.keys()) ids.add(id);
     }
     return ids.values();
@@ -690,7 +749,7 @@ export class LocalScene implements LocalSceneView {
     // Transform/component previews cannot alter hierarchy or sibling order.
     // Keep the committed graph's reference-stable child list in that common
     // case, including a multi-selection drag with hundreds of overrides.
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       if (
         state.ghosts.size ||
         state.reparents.size ||
@@ -711,7 +770,7 @@ export class LocalScene implements LocalSceneView {
       hidden: 0,
       reorders: 0,
     };
-    for (const state of this.owners.values()) {
+    for (const state of this.statesExcluding()) {
       result.ghosts += state.ghosts.size;
       result.reparents += state.reparents.size;
       result.overrides += state.overrides.size;
@@ -728,6 +787,7 @@ export class LocalScene implements LocalSceneView {
     this.owners.clear();
     this.batches.clear();
     this.activeTokens.clear();
+    this.ownerRoles.clear();
     if (affected.length > 0 || hadOwners) this.emit(null, 'release', affected);
   }
 
@@ -745,6 +805,7 @@ export class LocalScene implements LocalSceneView {
     this.owners.clear();
     this.batches.clear();
     this.activeTokens.clear();
+    this.ownerRoles.clear();
     this.emit(null, 'rebind', affected);
   }
 
@@ -800,4 +861,52 @@ function mergeComponentPatches(
         : value;
   }
   return result as LocalSceneComponentPatch;
+}
+
+/** Value equality for sparse plain component data; opaque model objects stay identity-based. */
+function patchesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object')
+    return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  if (
+    !Array.isArray(left) &&
+    (Object.getPrototypeOf(left) !== Object.prototype ||
+      Object.getPrototypeOf(right) !== Object.prototype)
+  )
+    return false;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(right, key) &&
+      patchesEqual(
+        (left as Record<string, unknown>)[key],
+        (right as Record<string, unknown>)[key],
+      ),
+  );
+}
+
+function copyPatch<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(copyPatch) as T;
+  if (
+    value &&
+    typeof value === 'object' &&
+    Object.getPrototypeOf(value) === Object.prototype
+  )
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, copyPatch(entry)]),
+    ) as T;
+  return value;
+}
+
+const nativeLocalReadMethods = [
+  ['isEmpty', LocalScene.prototype.isEmpty],
+  ['isBasedOn', LocalScene.prototype.isBasedOn],
+  ['getEffectiveNode', LocalScene.prototype.getEffectiveNode],
+  ['getEffectiveParent', LocalScene.prototype.getEffectiveParent],
+] as const;
+
+function isNativeLocalScene(value: LocalSceneView): value is LocalScene {
+  return nativeLocalScenes.has(value);
 }

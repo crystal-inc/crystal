@@ -3,13 +3,16 @@ import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { StagedPathCreation } from '../../src/interactions/StagedPathCreation';
-import type { CanvasStateProvider } from '../../src/types';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
 function harness() {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
-  const commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => action(graph));
-  const state = { commit } as unknown as CanvasStateProvider;
+  const commit = vi.fn(
+    async (_label: string, action: (scene: typeof graph) => void) =>
+      action(graph),
+  );
+  const state = testCanvasStateProvider(graph, { commit });
   const staged = new StagedPathCreation({ localScene, state });
   return { graph, localScene, commit, staged };
 }
@@ -23,8 +26,20 @@ function pathNode() {
       {
         closed: false,
         vertices: [
-          { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-          { x: 30, y: 40, handleIn: null, handleOut: null, vertexType: 'straight' },
+          {
+            x: 0,
+            y: 0,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight',
+          },
+          {
+            x: 30,
+            y: 40,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight',
+          },
         ],
       },
     ],
@@ -57,6 +72,17 @@ describe('StagedPathCreation', () => {
     expect(commit).toHaveBeenCalledTimes(1);
     expect(graph.getNode(initial.id)?.components.transform.width).toBe(80);
     expect(localScene.isEmpty()).toBe(true);
+  });
+
+  it('commits a numbered copy without mutating the published preview snapshot', async () => {
+    const { graph, staged } = harness();
+    staged.preview(pathNode(), null);
+    const preview = staged.node;
+    expect(preview?.name).toBe('Path');
+    const committed = await staged.commit('Create path');
+    expect(committed?.name).toBe('Path 1');
+    expect(graph.getNode(committed!.id)?.name).toBe('Path 1');
+    expect(preview?.name).toBe('Path');
   });
 
   it('cancel and destroy only release projection state', () => {

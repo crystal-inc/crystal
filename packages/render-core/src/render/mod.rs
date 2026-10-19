@@ -44,6 +44,8 @@ pub(crate) mod primitives;
 // consumer is effect-leaf caching in the paint walk.
 pub mod snapshot_cache;
 pub mod strokes;
+#[cfg(test)]
+pub(crate) mod test_fixtures;
 pub mod text;
 // The node-local skia `Matrix` (D10) shared by the paint walk + backdrop pass; the
 // twin of `scene/shapes_pool::local_affine` (pinned by the world-AABB parity test).
@@ -60,18 +62,20 @@ pub use background::{
     paint_background, paint_pixel_grid_overlay, BackgroundPattern, BackgroundState,
 };
 pub use chrome::paint_chrome;
-pub use engine::{ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterExportStatus, RegionExportRequest, RenderState, MAX_IMAGE_UPLOADS_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME, MAX_TEXT_LAYOUTS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME};
+pub use engine::{
+    ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterExportStatus,
+    RegionExportRequest, RenderState, MAX_IMAGE_UPLOADS_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME,
+    MAX_TEXT_LAYOUTS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
+};
 pub use eviction::{EvictPool, EvictionReport, WarmSet};
 pub use frame::{run_frame, run_reindex, Clock, FrameType, InstantClock};
-pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
 pub use instances::{
     draw_instance, snapshot_base_matrix, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
 };
+pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};
 pub use paint::{paint_tile, snapshot_variant, OverrideContext};
 pub use paints::{apply_user_blend, skia_blend, skia_paint};
 pub use strokes::{draw_shape_strokes, draw_shape_strokes_dashed, DashPattern};
-pub use text::{
-    layout_text, paint_text, CachedText, EmptyTextLayoutProvider, TextLayoutProvider,
-};
+pub use text::{layout_text, paint_text, CachedText, EmptyTextLayoutProvider, TextLayoutProvider};
 pub use viewport::Viewport;

@@ -4,7 +4,10 @@ import type {
 } from '@repo/workspace/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  executeOperationAction,
+  type WorkspaceOperationContext,
+} from '@/features/editor/core/workspace/workspaceOperationContext';
 import { canAcceptChildInGraph } from '@repo/engine/nodes';
 import {
   moveNodePreservingWorldPosition,
@@ -85,7 +88,10 @@ async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
  * world-space transform. Explicit typed input, OperationResult envelope.
  * Delegates to the engine primitive.
  */
-export async function moveNode(input: MoveNodeInput): Promise<OperationResult> {
+export async function moveNode(
+  input: MoveNodeInput,
+  context?: WorkspaceOperationContext,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return {
@@ -94,7 +100,12 @@ export async function moveNode(input: MoveNodeInput): Promise<OperationResult> {
     };
   }
   try {
-    return await runWorkspaceAction(doc, 'Move node', () => _moveNode(input));
+    return await executeOperationAction(
+      doc,
+      'Move node',
+      () => _moveNode(input),
+      context,
+    );
   } catch (e) {
     return {
       ok: false,

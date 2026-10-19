@@ -1,3 +1,4 @@
+import { AgentCanvasOverlay } from '@/features/agent/ui/AgentCanvasOverlay';
 import { EditorCanvasRoot } from './CanvasRoot';
 import { EditorDropOverlay } from '../canvas/EditorDropOverlay';
 import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
@@ -14,6 +15,7 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
           <EditorDropOverlay />
           <EditorImagePlacer />
           <TextEditorOverlay />
+          <AgentCanvasOverlay />
           {children}
         </EditorCanvasRoot>
       </CanvasContextMenu.Trigger>
@@ -24,6 +26,7 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
         <CanvasContextMenu.ConvertToFrameItem />
         <CanvasContextMenu.UngroupItem />
         <CanvasContextMenu.AutoLayoutItem />
+        <CanvasContextMenu.OpenInBrowserItem />
         <CanvasContextMenu.ExportItem />
         <CanvasContextMenu.SelectSameSeparator />
         <CanvasContextMenu.SelectAllWithSameFillItem />

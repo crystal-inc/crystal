@@ -94,15 +94,7 @@ fn serialize_visual_line(
     }
 
     buf.extend_from_slice(&(pieces.len() as u32).to_le_bytes());
-    for (
-        span,
-        span_painted_start,
-        painted,
-        source_to_painted,
-        source_start,
-        source_end,
-    ) in pieces
-    {
+    for (span, span_painted_start, painted, source_to_painted, source_start, source_end) in pieces {
         let painted_start = span_painted_start + source_to_painted[source_start] as usize;
         let painted_end = span_painted_start + source_to_painted[source_end] as usize;
         let boxes = paragraph.get_rects_for_range(
@@ -158,7 +150,12 @@ fn serialize_visual_line(
 
 /// Serialize cached layout in node-local PAINT coordinates. `v_offset` is the
 /// exact vertical-alignment translation used by `paint_text` and direct queries.
-pub fn serialize_layout_snapshot(cached: &CachedText, source: &TextData, v_offset: f32, revision: u64) -> Vec<u8> {
+pub fn serialize_layout_snapshot(
+    cached: &CachedText,
+    source: &TextData,
+    v_offset: f32,
+    revision: u64,
+) -> Vec<u8> {
     let mut buf = Vec::new();
     buf.push(LAYOUT_SNAPSHOT_VERSION);
     buf.extend_from_slice(&revision.to_le_bytes());
@@ -191,14 +188,21 @@ pub fn serialize_layout_snapshot(cached: &CachedText, source: &TextData, v_offse
                 0,
                 paragraph_y,
                 paragraph_y,
-                paragraph.height(),
+                cached.paragraph_height(slot),
                 paragraph_x,
                 0.0,
             );
             continue;
         }
 
-        for line in metrics {
+        for (index, line) in metrics.into_iter().enumerate() {
+            let translation = cached.line_translation(slot, index);
+            let precise = cached.fractional_paragraphs[slot]
+                .as_ref()
+                .map(|p| &p.lines[index]);
+            let height = precise.map_or(line.height as f32, |p| p.height);
+            let painted_start = precise.map_or(line.start_index, |p| p.start);
+            let painted_end = line.end_index.max(painted_start);
             let line_top = line.baseline as f32 - line.ascent as f32;
             let line_left = line.left as f32;
             serialize_visual_line(
@@ -206,11 +210,11 @@ pub fn serialize_layout_snapshot(cached: &CachedText, source: &TextData, v_offse
                 paragraph,
                 range,
                 spans,
-                line.start_index,
-                line.end_index,
-                paragraph_y + line_top,
-                paragraph_y + line.baseline as f32,
-                line.height as f32,
+                painted_start,
+                painted_end,
+                paragraph_y + line_top + translation,
+                paragraph_y + line.baseline as f32 + translation,
+                height,
                 paragraph_x + line_left,
                 line_left,
             );

@@ -7,6 +7,9 @@ vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { LocalScene } from '@repo/engine/scene';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
 import { createNode } from '@repo/engine/nodes';
 import {
   createExportReportBuilder,
@@ -137,34 +140,22 @@ describe('runExport', () => {
   });
 
   it('SVG → surfaces a typed traversal failure and never downloads an empty document', async () => {
-    const { graph, doc } = await setup();
+    const { graph } = await setup();
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => {});
-    await doc.atomic('seed malformed cycle', () => {
-      graph.addNode(
-        {
-          ...createNode('frame', {
-            transform: {
-              x: 0,
-              y: 0,
-              width: 20,
-              height: 20,
-              rotation: 0,
-            },
-          }),
-          id: 'cyclic-child',
-        },
-        'rect',
-      );
-      graph.moveNode('rect', 'cyclic-child');
-    });
+    // Canonical CRDT cycles now project to a valid rooted forest. Inject a
+    // faulty graph read at the serializer boundary to exercise its typed failure.
+    const childRead = vi
+      .spyOn(graph, 'getChildIds')
+      .mockImplementation((parentId) => (parentId === 'rect' ? ['rect'] : []));
 
     const result = await runExport({
       nodeId: 'rect',
       setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
     });
     consoleError.mockRestore();
+    childRead.mockRestore();
 
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe('export-failed');
@@ -584,5 +575,79 @@ describe('runExport', () => {
       'rect',
       expect.objectContaining({ limits: override }),
     );
+  });
+});
+
+describe('runExport effective geometry', () => {
+  it('serializes private dimensions and child placement without committing geometry', async () => {
+    const { doc, graph } = await setup();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+      }),
+      id: 'frame',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 5, y: 6, width: 10, height: 10, rotation: 0 },
+        }),
+        id: 'child',
+      },
+      'frame',
+    );
+    const scene = new LocalScene(graph);
+    const presence = getDocumentPresence(doc);
+    setCurrentLocalScene(scene, presence);
+    cleanups.unshift(() => setCurrentLocalScene(null, presence));
+    const background = scene.forOwner('geometry', {
+      role: 'derived-background',
+    });
+    background.replaceOverride('frame', {
+      transform: { width: 153, height: 48 },
+    });
+    background.replaceOverride('child', { transform: { x: 25, y: 16 } });
+    const result = await runExport({
+      nodeId: 'frame',
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.data?.svg).toContain('viewBox="0 0 153 48"');
+    expect(result.data?.svg).toContain('matrix(1 0 0 1 25 16)');
+    expect(graph.getNode('frame')!.components.transform).toMatchObject({
+      width: 100,
+      height: 40,
+    });
+    expect(graph.getNode('child')!.components.transform).toMatchObject({
+      x: 5,
+      y: 6,
+    });
+    graph.updateComponent('frame', 'transform', { width: 153 });
+    background.replaceOverride('frame', { transform: { height: 48 } });
+    const residual = await runExport({
+      nodeId: 'frame',
+      setting: { format: 'svg', scale: 1, suffix: '' },
+    });
+    expect(residual.data?.svg).toContain('viewBox="0 0 153 48"');
+  });
+
+  it('rejects raster allocation using private effective bounds', async () => {
+    const { doc, graph } = await setup();
+    const presence = getDocumentPresence(doc);
+    const scene = new LocalScene(graph);
+    setCurrentLocalScene(scene, presence);
+    cleanups.unshift(() => setCurrentLocalScene(null, presence));
+    scene
+      .forOwner('geometry', { role: 'derived-background' })
+      .overrideNode('rect', { transform: { width: 5000, height: 5000 } });
+    publishChannel(budgetEnforcingChannel(new Uint8Array([1])));
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 1, suffix: '' },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('export-resource-limit');
+    expect(saveFile).not.toHaveBeenCalled();
+    expect(graph.getNode('rect')!.components.transform.width).toBe(100);
   });
 });

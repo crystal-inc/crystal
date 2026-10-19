@@ -1,3 +1,7 @@
+import type { CausalAllListener } from './SceneGraph';
+import type { RecentNodeChange } from './RecentChanges';
+import type { NodePlacement } from './nodePlacement';
+import type { SceneChangeReader } from './SceneChangeReader';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type {
   BaseNode,
@@ -52,6 +56,15 @@ export interface SceneGraphsByPage {
   scene(pageId: string): SceneGraphLike;
 }
 
+/** Optional causal observer capability. Read-only/resolved adapters may omit it;
+ * consumers without this capability must treat derived results as unowned. */
+export interface SceneGraphCausalSubscription {
+  subscribeAll(
+    cb: CausalAllListener,
+    options: { readonly causal: true },
+  ): () => void;
+}
+
 /**
  * Structural scene-graph interface used by helpers that don't need the
  * concrete `SceneGraph` class. Engine helpers (`getNodeWorldBounds`,
@@ -65,6 +78,9 @@ export interface SceneGraphsByPage {
 export interface SceneGraphLike {
   // --- Reads ---
   getNode(id: string): BaseNode | undefined;
+  /** Authoritative parent and transform, including earlier same-batch writes.
+   * Read-only projections must derive this through their own node projection. */
+  getNodePlacement?(id: string): NodePlacement | undefined;
   /**
    * LIVE node value, correct even mid-write-batch before the observer has
    * rebuilt the shadow. Prefer `getNode` unless a caller must read its own
@@ -93,23 +109,20 @@ export interface SceneGraphLike {
   getDescendants(id: string): BaseNode[];
   getRootIds(): readonly string[];
   getAllNodes(): ReadonlyMap<string, BaseNode>;
+  /** Live names only, without materializing node components during a write. */
+  getNodeNames?(): Iterable<string>;
   getVersion(): number;
   /** Changes when node membership, parentage, or sibling ordering changes. */
   getStructuralVersion?(): number;
-  /** Ids changed during the most recent observer batch. Empty outside a batch. */
-  getRecentChangedNodeIds(): ReadonlySet<string>;
-  /**
-   * Per-node component keys touched by incremental edits since the last call —
-   * the precise companion to `getRecentChangedNodeIds()`. Nodes added /
-   * recreated / removed are ABSENT (treated as full updates by consumers).
-   * Drains (swap-and-clears) on read, in lockstep with the id accumulator.
-   */
-  getRecentTouchedComponents(): ReadonlyMap<
-    string,
-    ReadonlySet<keyof NodeComponents>
-  >;
-  /** Optional precise transform journal; drain before changed node ids. */
-  getRecentTransformPositionOnly?(): ReadonlyMap<string, boolean>;
+  /** Atomically drain membership, touched prefixes and transform precision
+   * accumulated across observer batches since the previous polling drain. */
+  getRecentNodeChanges(): ReadonlyMap<string, RecentNodeChange>;
+  /** Whether precise transform reuse is still backed by complete hydration.
+   * A failed observer may revoke this without advancing the graph version. */
+  hasCompleteShadowProjection?(): boolean;
+
+  /** Independent pending delivery for a long-lived consumer; dispose on rebind/close. */
+  createChangeReader?(): SceneChangeReader;
 
   // --- Writes ---
   addNode(

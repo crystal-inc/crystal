@@ -11,7 +11,7 @@ import {
   textBoxFromMetrics,
 } from '../../systems/sceneGeometry/textIntrinsicSize';
 
-/** One bounded canonical-text projection shared by a complete wire batch. */
+/** One bounded canonical-text projection shared by a synchronous occurrence batch. */
 export interface InstanceTextLayoutProjection {
   readonly provider: TextLayoutMetricsProvider;
   readonly admission: TextMeasurementAdmission;
@@ -37,8 +37,16 @@ function occurrenceMeasurementKey(
 export function createActiveInstanceTextLayoutProjection():
   | InstanceTextLayoutProjection
   | undefined {
-  const provider = getActiveTextLayoutMetricsProvider();
-  if (provider === null) return undefined;
+  return createInstanceTextLayoutProjection(
+    getActiveTextLayoutMetricsProvider(),
+  );
+}
+
+/** Capture the caller's bound provider; no provider keeps last committed geometry. */
+export function createInstanceTextLayoutProjection(
+  provider: TextLayoutMetricsProvider | null | undefined,
+): InstanceTextLayoutProjection | undefined {
+  if (!provider) return undefined;
 
   let admittedBytes = 0;
   let exhausted = false;

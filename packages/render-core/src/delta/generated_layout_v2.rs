@@ -4,12 +4,18 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 11;
+pub const DELTA_V2_VERSION: u16 = 12;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
 pub const UPSERT_CORE_SIZE: usize = 68;
 pub const REMOVE_SIZE: usize = 4;
+
+// Absolute x/y patch for an existing node in an incremental buffer.
+pub const POSITION_RECORD_SIZE: usize = 12;
+pub const POSITION_OFFSET_ID: usize = 0;
+pub const POSITION_OFFSET_X: usize = 4;
+pub const POSITION_OFFSET_Y: usize = 8;
 
 // Fixed RADIAL section record — polygon/star parametric shape data.
 pub const RADIAL_RECORD_SIZE: usize = 8;
@@ -57,6 +63,7 @@ pub const INSTANCE_OVERRIDE_CORE_FLAG_Y: u16 = 0x400;
 pub const OP_UPSERT: u8 = 1;
 pub const OP_REMOVE: u8 = 2;
 pub const OP_REORDER: u8 = 3;
+pub const OP_POSITION: u8 = 4;
 
 pub const KIND_RECT: u8 = 1;
 pub const KIND_FRAME: u8 = 2;
@@ -213,7 +220,7 @@ pub const TEXT_PARAGRAPH_OFFSET_LISTSTYLE: usize = 3;
 pub const TEXT_PARAGRAPH_OFFSET_PARAGRAPHSPACING: usize = 4;
 pub const TEXT_PARAGRAPH_OFFSET_PARAGRAPHINDENT: usize = 8;
 pub const TEXT_PARAGRAPH_OFFSET_LISTLEVEL: usize = 12;
-pub const TEXT_PARAGRAPH_OFFSET__PAD: usize = 14;
+pub const TEXT_PARAGRAPH_OFFSET_FLAGS: usize = 14;
 
 pub const TEXT_SPAN_OFFSET_FONTID: usize = 0;
 pub const TEXT_SPAN_OFFSET_PMSTART: usize = 4;
@@ -264,6 +271,10 @@ pub const CHROME_AUTO_LAYOUT_MARK_KIND_PADDING_HANDLE: u8 = 3;
 pub const CHROME_AUTO_LAYOUT_MARK_KIND_INSERTION_SLOT: u8 = 4;
 pub const CHROME_AUTO_LAYOUT_MARK_STATE_QUIET: u8 = 0;
 pub const CHROME_AUTO_LAYOUT_MARK_STATE_EMPHASIZED: u8 = 1;
+pub const CHROME_SCENE_REVEAL_RECORD_SIZE: usize = 12;
+pub const CHROME_SCENE_REVEAL_OFFSET_ID: usize = 0;
+pub const CHROME_SCENE_REVEAL_OFFSET_CLIP: usize = 4;
+pub const CHROME_SCENE_REVEAL_OFFSET_OPACITY: usize = 8;
 pub const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE: usize = 40;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_X1: usize = 0;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_Y1: usize = 4;
@@ -311,7 +322,7 @@ pub const CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT: usize = 30;
 pub const CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT: usize = 32;
 pub const CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT: usize = 34;
 pub const CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT: usize = 36;
-pub const CHROME_HEADER_OFFSET__PAD2: usize = 38;
+pub const CHROME_HEADER_OFFSET_SCENEREVEALCOUNT: usize = 38;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -485,7 +496,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 11);
+        assert_eq!(DELTA_V2_VERSION, 12);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -495,6 +506,10 @@ mod tests {
         // read by a few bytes at runtime.
         assert_eq!(UPSERT_CORE_SIZE, 68);
         assert_eq!(REMOVE_SIZE, 4);
+        assert_eq!(POSITION_RECORD_SIZE, 12);
+        assert_eq!(POSITION_OFFSET_ID, 0);
+        assert_eq!(POSITION_OFFSET_X, 4);
+        assert_eq!(POSITION_OFFSET_Y, 8);
         assert_eq!(OFFSET_ID, 0);
         assert_eq!(OFFSET_KIND, 8);
         assert_eq!(OFFSET_BLENDMODE, 10);
@@ -507,6 +522,7 @@ mod tests {
         assert_eq!(OP_UPSERT, 1);
         assert_eq!(OP_REMOVE, 2);
         assert_eq!(OP_REORDER, 3);
+        assert_eq!(OP_POSITION, 4);
         assert_eq!(KIND_SECTION, 8);
         assert_eq!(KIND_TEXT, 10);
         assert_eq!(KIND_INSTANCE, 11);

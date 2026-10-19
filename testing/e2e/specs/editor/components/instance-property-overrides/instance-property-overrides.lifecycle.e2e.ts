@@ -177,8 +177,8 @@ describe('editor component instance property overrides — lifecycle', () => {
 
       await selectComponentSet(harness);
       await addVariantThroughInspector(harness);
-      await harness.editor.selectLayerPath(['Main Component', 'Variant 3']);
-      await harness.editor.waitForSelectedNames(['Variant 3']);
+      await harness.editor.selectLayerPath(['Main Component', 'Variant 1']);
+      await harness.editor.waitForSelectedNames(['Variant 1']);
       await selectMain(harness);
       await harness.input.keyboard.press('Backspace');
       await waitForSourceToBeAbsent(harness, 'Default');

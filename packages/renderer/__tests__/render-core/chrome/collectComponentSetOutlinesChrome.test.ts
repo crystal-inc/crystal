@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
+import type {
+  GesturePresence,
+  PresenceProvider,
+} from '../../../src/core/PresenceProvider';
+import { collectComponentSetOutlinesChrome } from '../../../src/render-core/chrome/collectComponentSetOutlinesChrome';
+
+function presenceProvider(local: GesturePresence | null): PresenceProvider {
+  return {
+    getLocalPresence: () => local,
+    setLocalPresence: (next) => {
+      local = next;
+    },
+    getRemotePresences: () => new Map(),
+    subscribe: () => () => {},
+    setLocalKey: () => {},
+    setSharedKey: () => {},
+    getKeyedPresences: () => new Map(),
+    subscribeKeyed: () => () => {},
+  };
+}
+
+function fittedSet() {
+  const graph = createStandaloneSceneGraph();
+  const set = createTestNode('frame', {
+    transform: { x: 10, y: 20, width: 320, height: 240, rotation: 0 },
+    componentSet: { defaultVariantId: 'first', variantAxes: [] },
+  });
+  graph.addNode(set);
+  const variants = [
+    { id: 'first', x: 20, y: 20, width: 100, height: 80 },
+    { id: 'last', x: 200, y: 140, width: 100, height: 80 },
+    { id: 'interior', x: 140, y: 90, width: 40, height: 40 },
+  ].map(({ id, ...transform }) => {
+    const node = createTestNode('frame', {
+      transform: { ...transform, rotation: 0 },
+      componentVariant: { coordinates: {} },
+    });
+    node.id = id;
+    graph.addNode(node, set.id);
+    return graph.getNode(id)!;
+  });
+  return { graph, set, interior: variants[2]! };
+}
+
+describe('persistent Component Set outlines during a variant drag', () => {
+  it.each([0, 10])(
+    'keeps the fitted outline for an interior variant movement of %i',
+    (dx) => {
+      const { graph, set, interior } = fittedSet();
+      try {
+        const presence = presenceProvider(null);
+        const worldTransformCache = new WorldTransformCache();
+        const collect = () =>
+          collectComponentSetOutlinesChrome({
+            graph,
+            presence,
+            worldTransformCache,
+          });
+        const expected = [{ x: 10, y: 20, w: 320, h: 240 }];
+        const canonical = graph.getAllNodes();
+        const version = graph.getVersion();
+
+        expect(collect()).toEqual(expected);
+        presence.setLocalPresence({
+          gestureId: 'interior-variant-drag',
+          kind: 'drag',
+          nodeIds: [interior.id],
+          overrides: new Map([
+            [
+              interior.id,
+              {
+                transform: {
+                  ...interior.components.transform,
+                  x:
+                    set.components.transform.x +
+                    interior.components.transform.x +
+                    dx,
+                  y:
+                    set.components.transform.y +
+                    interior.components.transform.y,
+                },
+              },
+            ],
+          ]),
+        });
+
+        expect(collect()).toEqual(expected);
+        expect(graph.getAllNodes()).toEqual(canonical);
+        expect(graph.getVersion()).toBe(version);
+      } finally {
+        graph.destroy();
+      }
+    },
+  );
+
+  it('still omits the outline for a non-finite live variant transform', () => {
+    const { graph, interior } = fittedSet();
+    try {
+      const presence = presenceProvider({
+        gestureId: 'invalid-interior-variant-drag',
+        kind: 'drag',
+        nodeIds: [interior.id],
+        overrides: new Map([
+          [
+            interior.id,
+            {
+              transform: {
+                ...interior.components.transform,
+                x: Number.POSITIVE_INFINITY,
+              },
+            },
+          ],
+        ]),
+      });
+
+      expect(
+        collectComponentSetOutlinesChrome({
+          graph,
+          presence,
+          worldTransformCache: new WorldTransformCache(),
+        }),
+      ).toEqual([]);
+    } finally {
+      graph.destroy();
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import { assignNumberedNodeNames } from './assignNumberedNodeNames';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { createNode } from '../nodes/factory';
 import {
@@ -22,9 +23,17 @@ import { pruneEmptyAncestors } from './pruneEmptyAncestors';
  * plus a node inside it resolves to that container's parent (both are then
  * pulled into the wrapper as siblings).
  */
-function deepestCommonAncestorId(graph: SceneGraphLike, ids: readonly string[]): string | null {
+function deepestCommonAncestorId(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+): string | null {
   // getAncestors is nearest-first ([parent, …, root]); reverse to root-first.
-  const paths = ids.map((id) => graph.getAncestors(id).map((a) => a.id).reverse());
+  const paths = ids.map((id) =>
+    graph
+      .getAncestors(id)
+      .map((a) => a.id)
+      .reverse(),
+  );
   let depth = Infinity;
   for (const p of paths) depth = Math.min(depth, p.length);
 
@@ -59,6 +68,7 @@ export function wrapInContainer(
   graph: SceneGraphLike,
   nodeIds: string[],
   type: Extract<NodeType, 'frame' | 'section' | 'group'>,
+  nameBase?: string,
 ): string | null {
   if (nodeIds.length === 0) return null;
 
@@ -69,8 +79,9 @@ export function wrapInContainer(
   const bounds = computeCombinedBounds(graph, new Set(nodeIds));
 
   const removeDefaultFills =
-    getWrappingDefinitionByType(type)
-      .removesDefaultFillsWhenWrappingExistingNodes;
+    getWrappingDefinitionByType(
+      type,
+    ).removesDefaultFillsWhenWrappingExistingNodes;
   const wrapper = createNode(type, {
     transform: {
       x: bounds.x,
@@ -139,14 +150,22 @@ export function wrapInContainer(
   const slot = topmostSlot(graph, nodeIds, parentId);
 
   graph.batchUpdate(() => {
-    graph.addNode(wrapper, parentId, slot);
+    assignNumberedNodeNames(graph, [wrapper], nameBase);
+    graph.addNode(wrapper, parentId, slot, {
+      preserveFractionalTransform: true,
+    });
     for (const node of nodes) {
       const local = localPositions.get(node!.id)!;
       graph.moveNode(node!.id, wrapper.id);
-      graph.updateComponent(node!.id, 'transform', {
-        x: local.x - localBounds.x,
-        y: local.y - localBounds.y,
-      });
+      graph.updateComponent(
+        node!.id,
+        'transform',
+        {
+          x: local.x - localBounds.x,
+          y: local.y - localBounds.y,
+        },
+        { preserveFractionalTransform: true },
+      );
     }
     for (const oldParentId of oldParentIds) {
       pruneEmptyAncestors(graph, oldParentId);
@@ -193,10 +212,7 @@ function boundsInParentSpace(
   const points: Point[] = [];
   for (const id of ids) {
     const b = getNodeBoundsRelativeToAncestor(graph, id, parentId);
-    points.push(
-      { x: b.x, y: b.y },
-      { x: b.x + b.width, y: b.y + b.height },
-    );
+    points.push({ x: b.x, y: b.y }, { x: b.x + b.width, y: b.y + b.height });
   }
   return boundsFromPoints(points);
 }

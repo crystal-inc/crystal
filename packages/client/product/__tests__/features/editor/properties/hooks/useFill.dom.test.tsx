@@ -1,8 +1,9 @@
 import {
+  registerLiveTestScene,
   resolveTestSceneTarget,
   useResolvedNodeTargets,
 } from '@test/_sceneTargetTestUtils';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -11,7 +12,6 @@ import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useFill } from '@/features/editor/ui/properties/hooks/useFill';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { createTestNode } from '@repo/engine/testing';
@@ -26,6 +26,11 @@ const RED = solid(1, 0, 0);
 const BLUE = solid(0, 0, 1);
 const GREEN = solid(0, 1, 0);
 
+const liveSceneReleases: Array<() => void> = [];
+afterEach(() => {
+  for (const release of liveSceneReleases.splice(0)) release();
+});
+
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
@@ -36,6 +41,8 @@ async function setup(): Promise<{
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
+  const scene = registerLiveTestScene(doc);
+  liveSceneReleases.push(scene.release);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
@@ -88,10 +95,8 @@ describe('useFill', () => {
     );
     expect(result.current.fills).toEqual([RED, GREEN]);
     await act(async () => result.current.updateFill(0, { opacity: 0.25 }));
-    const override = resolveTestSceneTarget(
-      doc,
-      nodeSceneTarget(instance.id),
-    ).node.components.fills?.fills;
+    const override = resolveTestSceneTarget(doc, nodeSceneTarget(instance.id))
+      .node.components.fills?.fills;
     expect(override).toHaveLength(2);
     expect(override?.[0]).toMatchObject({ opacity: 0.25 });
     expect(override?.[1]).toEqual(GREEN);
@@ -535,7 +540,7 @@ async function setupGesture(): Promise<{
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
   const localScene = new LocalScene(page.sceneGraph);
-  setCurrentLocalScene(localScene);
+  liveSceneReleases.push(registerLiveTestScene(doc, localScene).release);
   // Close the seed's capture window so each edit is a fresh discrete action.
   doc.undo.stopCapturing();
   const wrapper = ({ children }: { children: ReactNode }) => (

@@ -14,7 +14,9 @@ import {
 } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
 import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { LayoutSection } from '@/features/editor/ui/properties/sections/LayoutSection';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
+import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -28,6 +30,19 @@ const horizontal: FlexLayout = {
   sizing: { horizontal: 'fixed', vertical: 'hug' },
   wrap: true,
 };
+
+function SizingAndLayoutControls({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  return (
+    <>
+      <TransformInputs selection={selection} />
+      <LayoutSection selection={selection} />
+    </>
+  );
+}
 
 const vertical: FlexLayout = {
   ...DEFAULT_FLEX_LAYOUT,
@@ -51,7 +66,7 @@ describe('Auto Layout Properties multi-selection', () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['horizontal', 'vertical']}
-        component={TransformInputs}
+        component={SizingAndLayoutControls}
       />,
       {
         userEventOptions: { delay: null },
@@ -142,11 +157,9 @@ describe('Auto Layout Properties multi-selection', () => {
     await user.click(screen.getByRole('button', { name: 'Per-side padding' }));
     expect(screen.queryByLabelText('Padding left and right')).toBeNull();
     expect(screen.queryByLabelText('Padding top and bottom')).toBeNull();
-    const sideInputs = Array.from(
-      screen.getByText('Padding').parentElement!.querySelectorAll('input'),
-    ).filter((input) =>
-      input.getAttribute('aria-label')?.startsWith('Padding '),
-    );
+    const sideInputs = screen.getAllByRole<HTMLInputElement>('textbox', {
+      name: /^Padding /,
+    });
     expect(sideInputs.map((input) => input.getAttribute('aria-label'))).toEqual(
       ['Padding left', 'Padding right', 'Padding top', 'Padding bottom'],
     );
@@ -385,11 +398,88 @@ describe('Auto Layout Properties multi-selection', () => {
     expect(doc.undo.undoStackLength).toBe(beforeMax + 1);
   });
 
+  it.each([true, false])(
+    'keeps inherited instance layout disabled while bare instances can receive an outer wrapper (has layout: %s)',
+    async (hasLayout) => {
+      const { doc, user } = await renderWithDoc(
+        <PropertyPanelSelectionHarness
+          ids={['instance']}
+          component={SizingAndLayoutControls}
+        />,
+        {
+          userEventOptions: { delay: null },
+          setup: (workspace) => {
+            const graph = attachLiveTestScene(workspace).sceneGraph;
+            graph.addNode({
+              ...createTestNode('frame', {
+                componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+              }),
+              id: 'set',
+            });
+            graph.addNode(
+              {
+                ...createTestNode('frame', {
+                  componentVariant: { coordinates: {} },
+                  children: {
+                    clipContent: false,
+                    ...(hasLayout ? { flexLayout: horizontal } : {}),
+                  },
+                }),
+                id: 'variant',
+              },
+              'set',
+            );
+            graph.addNode({
+              ...createTestNode('frame', {
+                instance: { componentSetId: 'set', variantId: 'variant' },
+                instanceOverrides: { properties: [] },
+              }),
+              id: 'instance',
+            });
+          },
+        },
+      );
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const original = JSON.stringify(graph.getNode('variant'));
+      const button = await screen.findByRole('button', {
+        name: 'Vertical layout',
+      });
+      expect(button.closest('fieldset[disabled]') !== null).toBe(hasLayout);
+      if (hasLayout) {
+        expect(button.closest('fieldset')?.getAttribute('title')).toBe(
+          'Controlled by the main component',
+        );
+        for (const label of ['Gap', 'Padding left and right'])
+          expect(
+            screen.getByLabelText(label).closest('fieldset[disabled]'),
+          ).toBeNull();
+        await user.click(button);
+        expect(
+          graph.getNode('instance')!.components.instanceOverrides!.properties,
+        ).toEqual([]);
+      } else {
+        await user.click(button);
+        await waitFor(() =>
+          expect(graph.getNode('instance')!.parentId).not.toBeNull(),
+        );
+        const wrapper = graph.getNode(graph.getNode('instance')!.parentId!)!;
+        expect(wrapper.components.children!.flexLayout!.direction).toBe(
+          'vertical',
+        );
+        expect(wrapper.components.children!.flexLayout!.sizing).toEqual({
+          horizontal: 'hug',
+          vertical: 'hug',
+        });
+      }
+      expect(JSON.stringify(graph.getNode('variant'))).toBe(original);
+    },
+  );
+
   it('hides add/remove when the selection has no common Auto Layout contract', async () => {
     await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['with-layout', 'without-layout']}
-        component={TransformInputs}
+        component={SizingAndLayoutControls}
       />,
       {
         setup: (workspace) => {

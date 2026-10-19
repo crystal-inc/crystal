@@ -5,6 +5,8 @@ export interface SegmentedControlOption<T extends string> {
   value: T;
   /** Tooltip text shown on hover. */
   title?: string;
+  /** The segment's accessible name, when its content is an icon. */
+  ariaLabel?: string;
   /** Content rendered inside the segment — label text, icon, or both. */
   content: ReactNode;
   disabled?: boolean;
@@ -22,10 +24,12 @@ interface SegmentedControlProps<T extends string> {
     disabled?: boolean;
   };
   className?: string;
+  /** Names the track as a `group` of related choices. */
+  ariaLabel?: string;
 }
 
 const SEGMENT_CLASS =
-  'flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center text-label font-medium transition-colors first:rounded-l-md last:rounded-r-md';
+  'flex h-control min-w-0 flex-1 cursor-pointer items-center justify-center text-control font-medium transition-colors first:rounded-l-md last:rounded-r-md';
 const INACTIVE_CLASS =
   'text-foreground-muted hover:bg-[var(--panel-bg)] hover:text-foreground-secondary hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]';
 
@@ -49,9 +53,12 @@ export function SegmentedControl<T extends string>({
   options,
   trailingAction,
   className,
+  ariaLabel,
 }: SegmentedControlProps<T>) {
   return (
     <div
+      role={ariaLabel === undefined ? undefined : 'group'}
+      aria-label={ariaLabel}
       className={cn('flex overflow-hidden rounded-md', className)}
       style={{ background: 'var(--panel-input-bg)' }}
     >
@@ -64,7 +71,10 @@ export function SegmentedControl<T extends string>({
           <button
             key={option.value}
             type='button'
+            aria-label={option.ariaLabel}
             aria-pressed={active}
+            // The segment's state as a readable value, beside `aria-pressed`.
+            value={active ? 'selected' : 'not-selected'}
             onClick={() => !option.disabled && onChange(option.value)}
             disabled={option.disabled}
             title={option.title}

@@ -75,28 +75,20 @@ export function ConstraintsSection({
     center: centerActive,
   } = constraintEdgeStates(hVal, vVal);
 
-  // Rendered inline (revealed by the Position toggle) directly under X / Y — a
-  // light labelled block, NOT a bordered sub-section, so it reads as part of
-  // Position rather than a nested section.
+  // Rendered inline (revealed by the constraints toggle) directly under X / Y,
+  // with no heading of its own, so it reads as part of the position block.
   return (
     <div>
-      {/* The label lines up with the section title (8px past the body inset:
-          ui-kit Section header pl-5 vs body px-3). The inset is on this
-          container; the text itself carries NO padding, it just sits flush
-          inside. Regular weight — a sub-level, not a full section title. */}
-      <div className='mb-1.5 pl-2'>
-        <Properties.Label>Constraints</Properties.Label>
-      </div>
       <div className='flex items-center gap-2'>
         {/* Interactive pin — the SAME crossing-arms glyph as the header toggle,
             enlarged, with a transparent hit target over each arm + the centre. */}
         <div
           role='group'
           aria-label='Constraints pin'
-          className='relative shrink-0 rounded-md border border-[var(--panel-separator)]'
+          className='relative shrink-0 rounded-md'
           style={{ width: 56, height: 56, background: 'var(--panel-input-bg)' }}
         >
-          <div className='pointer-events-none absolute inset-0 grid place-items-center'>
+          <div className='pointer-events-none absolute inset-0 grid place-items-center text-foreground'>
             <ConstraintsGlyph
               startH={startActiveH}
               endH={endActiveH}
@@ -192,8 +184,8 @@ function EdgeHit({
 }
 
 interface AxisConstraintProps {
-  /** Fixed-width axis glyph — replaces a "Horizontal" / "Vertical" text label so
-   *  both rows are the same width and line up (mature-tool style). */
+  /** Axis glyph inside the select, before its value — stands in for a
+   *  "Horizontal" / "Vertical" text label. */
   icon: ReactNode;
   ariaLabel: string;
   mixed: boolean;
@@ -211,21 +203,18 @@ function AxisConstraint({
   onChange,
 }: AxisConstraintProps) {
   return (
-    <div className='flex items-center gap-2'>
-      <span
-        className='flex w-4 shrink-0 justify-center text-foreground-muted'
-        title={ariaLabel}
-      >
-        {icon}
-      </span>
-      <Select
-        aria-label={ariaLabel}
-        value={mixed ? MIXED_SENTINEL : (value ?? 'min')}
-        onChange={(v) => onChange(v as ConstraintValue)}
-        options={mixed ? [MIXED_OPTION, ...options] : options}
-        className='flex-1'
-      />
-    </div>
+    <Select
+      aria-label={ariaLabel}
+      leadingIcon={
+        <span className='flex text-foreground-muted' title={ariaLabel}>
+          {icon}
+        </span>
+      }
+      value={mixed ? MIXED_SENTINEL : (value ?? 'min')}
+      onChange={(v) => onChange(v as ConstraintValue)}
+      options={mixed ? [MIXED_OPTION, ...options] : options}
+      className='w-full'
+    />
   );
 }
 

@@ -1,3 +1,4 @@
+import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 import {
   affineBoxCenter,
   invertAffine,
@@ -12,14 +13,7 @@ import type { TransformComponent } from '@repo/engine/nodes';
 import { resolveScopes, type Scope } from '@repo/engine/selection';
 import type { SelectionScopeBox } from '../rendering/helpers/selectionScopeBoxes';
 
-type AffineTuple = readonly [
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-];
+type AffineTuple = readonly [number, number, number, number, number, number];
 
 type TransformTuple = readonly [
   id: string,
@@ -81,10 +75,7 @@ function sortedIds(ids: Iterable<string>): readonly string[] {
   return [...ids].sort(compareIds);
 }
 
-function equalIds(
-  left: readonly string[],
-  right: readonly string[],
-): boolean {
+function equalIds(left: readonly string[], right: readonly string[]): boolean {
   if (left.length !== right.length) return false;
   for (let index = 0; index < left.length; index += 1) {
     if (left[index] !== right[index]) return false;
@@ -97,9 +88,7 @@ function encodeId(id: string): string {
 }
 
 function scopeKey(scope: Scope): string {
-  const parent = scope.parentId === null
-    ? 'n'
-    : `p${encodeId(scope.parentId)}`;
+  const parent = scope.parentId === null ? 'n' : `p${encodeId(scope.parentId)}`;
   const members = sortedIds(scope.members.map(({ id }) => id));
   return `${parent}m${members.length}:${members.map(encodeId).join('')}`;
 }
@@ -167,25 +156,19 @@ function geometryAfterPatches(
   // world-affine path. A selected ancestor's own patch changes the parentWorld
   // of a descendant scope even when none of that scope's local transforms do;
   // patching only the captured members would therefore reject our own write.
-  // Object.create preserves the complete graph contract while this read-only
-  // view replaces the one read primitive resolveScopes/nodeWorldAffine need.
-  const projectedGraph = Object.assign(
-    Object.create(graph) as SceneGraphLike,
-    {
-      getNode(id: string) {
-        const node = graph.getNode(id);
-        const patch = patches.get(id);
-        if (!node || !patch) return node;
-        return {
-          ...node,
-          components: {
-            ...node.components,
-            transform: { ...node.components.transform, ...patch },
-          },
-        };
+  // The shared projected reader keeps all geometry reads in this same view.
+  const projectedGraph = projectedSceneGraph(graph, (id) => {
+    const node = graph.getNode(id);
+    const patch = patches.get(id);
+    if (!node || !patch) return node;
+    return {
+      ...node,
+      components: {
+        ...node.components,
+        transform: { ...node.components.transform, ...patch },
       },
-    },
-  );
+    };
+  });
   return geometryStamp(resolveScopes(membershipIds, projectedGraph));
 }
 
@@ -251,8 +234,10 @@ function scopesMatchMembership(
   const memberIds = scopes.flatMap((scope) =>
     scope.members.map((member) => member.id),
   );
-  return new Set(memberIds).size === memberIds.length &&
-    equalIds(sortedIds(memberIds), membershipIds);
+  return (
+    new Set(memberIds).size === memberIds.length &&
+    equalIds(sortedIds(memberIds), membershipIds)
+  );
 }
 
 function graphGeometryStamp(
@@ -276,20 +261,28 @@ export class SelectionRotationSession {
     graph: SceneGraphLike,
     selectedIds: ReadonlySet<string>,
   ): void {
-    const nextMembershipIds = sortedIds(selectedIds);
-    if (
-      graph !== this.graph ||
-      !equalIds(nextMembershipIds, this.membershipIds)
-    ) {
+    // Reuse the session's canonical IDs; inspect current Set contents because
+    // callers can mutate the same Set. Sort only when membership changes.
+    let sameMembership = selectedIds.size === this.membershipIds.length;
+    if (graph === this.graph && sameMembership) {
+      for (const id of this.membershipIds) {
+        if (!selectedIds.has(id)) {
+          sameMembership = false;
+          break;
+        }
+      }
+    }
+    if (graph !== this.graph || !sameMembership) {
       this.graph = graph;
-      this.membershipIds = nextMembershipIds;
+      this.membershipIds = sortedIds(selectedIds);
       this.invalidateSelection();
       return;
     }
 
     if (this.continuation) {
-      const observedGeometry = graphGeometryStamp(graph, nextMembershipIds);
-      const expectedGeometry = this.pendingCommit?.[EXPECTED_GEOMETRY] ??
+      const observedGeometry = graphGeometryStamp(graph, this.membershipIds);
+      const expectedGeometry =
+        this.pendingCommit?.[EXPECTED_GEOMETRY] ??
         this.continuation.expectedGeometry;
       if (
         !observedGeometry ||

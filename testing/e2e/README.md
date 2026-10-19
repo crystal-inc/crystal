@@ -27,7 +27,8 @@ full
 │   │   └── smoke
 │   └── tokens
 ├── renderer
-└── auth
+├── auth
+└── teams
 ```
 
 Select a suite, a spec, or a Mocha test name:
@@ -177,6 +178,11 @@ The run's test account is created the way a person creates one: `POST
 collected from the stack's own Mailpit, then `POST /auth/password/confirm` with a token
 pulled from that mail and a freshly generated password. Nothing here is written to the
 repo — the account's email and password exist only in this run's processes.
+Provisioning also completes optional onboarding through the real account API,
+then signs that provisioning session out. This is account preparation, not a
+local bypass: completion stays on the server across scene resets and app
+restarts. Editor specs do not replay onboarding; every isolated run still gets
+its own account and database.
 
 The application page then signs **itself** in: `signInPage` drives the built page to call
 `fetch('/auth/password/sign-in', …)` and `fetch('/auth/session', …)` from the page's own
@@ -392,6 +398,13 @@ wheel gesture against the WebKit accessibility group without moving the DOM
 scroll region. The pointer click remains real; only its visibility precondition
 is established through the page runtime.
 
+A text field can be fully covered by its idle value overlay while remaining
+keyboard-editable. On embedded macOS, focus-only activation then uses native
+Option-Tab (or Option-Shift-Tab) and observes the exact input after every key,
+with at most one tab-order cycle. It never types before focus is confirmed or
+uses a DOM focus write to bypass the interaction. Ordinary and modifier clicks
+still require a reachable pointer target.
+
 Prefer:
 
 - visible toolbar, canvas, properties-panel, keyboard, and pointer actions;
@@ -438,3 +451,41 @@ pnpm e2e:check
 
 This runs the E2E TypeScript check and internal framework tests. Product E2E
 runs are separate because they build and launch real applications.
+
+### Teams maintained actor and transport fixtures
+
+Teams scenarios use real signup/password/confirmation and invitation UI with per-run Mailpit delivery. Concurrent browsers own separate cookie profiles. Same-profile account transitions intentionally retain IndexedDB/outbox; cleanup never clears storage between logout and login. Native embedded/Mac2 use the isolated paired web/native artifacts and exact bundle identity.
+
+Only concretely selected `pending-origins.e2e.ts` or `native-links.e2e.ts` opts the auth stack into `documentTransportFaultProxy`. The public API origin stays baked into both artifacts; an owned ephemeral inner listener changes only the transport PORT. HTTP raw headers (including duplicate cookies/public Host), streams and WS frames pass unchanged. The fault requires one observed real hello socket after positive editor acquisition. It closes both selected writer ends, refuses the same credential's upgrades and fails only selected document publication endpoints, preserving auth/catalog/transfer and other/new credentials. Exact bounded activate/status/restore leases live on a separate loopback control listener with a fresh runner-env capability; it is never supplied to page code or the backend. Stack stop/failure closes owned sockets/child/listeners and restores only its own environment values. Missing or ambiguous selectors refuse; credential rotation or escaped delivery is fixture failure, not pending-proof.
+
+Real proxy validation: `CRYSTAL_E2E_STACK_TEST=1 pnpm --filter e2e exec tsx --test __tests__/services/authStack/stack.integration.test.ts`. The ordinary unit suite skips the existing opt-in Docker cases explicitly; socket/HTTP/credential/capability regressions run normally. Their pass is infrastructure evidence; actual actor UI, frozen bytes/FIFO/original origin, real SID transition and canonical assertions remain mandatory in the maintained specs.
+
+The `teams` suite has five shared web/embedded domain specs, web-only provider
+and pending-origin specs, and one macos-mac2 copied-link spec. The local OIDC
+fixture has no identity until the actually SMTP-confirmed per-run setup account
+is bound once. Select immutable `same-origin` or `same-origin-allow-popups` with
+`CRYSTAL_E2E_LOCAL_OIDC_COOP`; absent options preserve the existing password and
+non-Teams defaults. External provider credentials are excluded.
+
+For the selected native fixture only, `nativeProvider` AND `localOidc` enable the
+owned native HTML handoff hook. Its harmless inline-script enforcement preflight
+must succeed before native provider activation. An actual HttpOnly nonce/verifier
+HMAC tuple owns a single30-second lease. Effective script directives are tightened
+before original upstream headers/body reach Chrome; other headers, duplicate
+cookies, status and streaming bytes are preserved. Expired, consumed and retired
+owned tuples remain denied until their exact isolated Chrome is confirmed closed
+or the proxy stops. Foreign/default requests retain ordinary behavior. The real
+Open Crystal anchor is never clicked in Chrome; future native dispatch must target
+only the independently verified worktree E2E bundle and current native attempt.
+
+Runtime acceptance is currently deferred by explicit user instruction. The native
+picker/plugin and provider-return scenario bodies are also deferred; implemented
+native capture/transport seams and Node tests do not establish those UI journeys.
+The latest web milestone covers complete readonly gesture/Undo/plugin/agent
+canonical invariance and same-profile new-SID publication. Target-link publication,
+exact transfer/trash history preservation and both physical native profiles remain
+unverified. See the task handoff for evidence; no full Teams/runtime pass is claimed.
+
+While runtime work is paused, safe framework verification uses
+`CRYSTAL_E2E_STACK_TEST=0 pnpm e2e:check`: TypeScript and Node unit tests only.
+The explicit Docker stack opt-in and all actual runner/driver/app launches stay off.
