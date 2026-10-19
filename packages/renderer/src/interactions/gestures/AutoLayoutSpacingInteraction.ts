@@ -135,6 +135,7 @@ interface SpacingGesture {
   lastPoint: Point;
   screenStart: Point;
   horizontal: boolean;
+  deltaSign: 1 | -1;
   moved: boolean;
 }
 
@@ -217,6 +218,14 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       }),
     });
     session.begin();
+    const horizontal = dragsHorizontally(state, hit.handle);
+    // Approved UX: top/left +delta grows padding in every sizing mode.
+    // Right/bottom +delta shrinks padding under Fixed, grows it under Hug.
+    // Knobs follow the cursor; Fixed keeps its size, Hug grows with padding.
+    const reversePadding =
+      'side' in hit.handle &&
+      (hit.handle.side === 'right' || hit.handle.side === 'bottom') &&
+      state.sizing[horizontal ? 'horizontal' : 'vertical'] === 'fixed';
     this.gesture = {
       hit,
       session,
@@ -226,7 +235,8 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       lastPoint: point,
       screenStart: { x: event.clientX, y: event.clientY },
       moved: false,
-      horizontal: dragsHorizontally(state, hit.handle),
+      horizontal,
+      deltaSign: reversePadding ? -1 : 1,
     };
     this.unsubscribeKeyDown = this.context.keyboard.onKeydown(
       this.onModifierChange,
@@ -297,7 +307,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     // Shift alone lands on multiples of 10 (13 → 20 → 30); Alt+Shift picks
     // the sides and keeps 1px steps.
     const step = event.shiftKey && !event.altKey ? 10 : 1;
-    const raw = Number(handle.value) + delta;
+    const raw = Number(handle.value) + delta * gesture.deltaSign;
     this.preview(Math.round(raw / step) * step, event);
   }
 

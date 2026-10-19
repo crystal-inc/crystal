@@ -230,11 +230,26 @@ export async function resolveLayerPaths(
         );
     if (seen.size === size) break;
     const nextOffset = window.nextScrollTop ?? window.scrollTop;
-    if (nextOffset <= window.scrollTop)
+    if (nextOffset <= window.scrollTop) {
+      // Native scroll metrics can reach the end before React mounts the last
+      // virtual row. Apply the existing observation budget at this boundary too.
+      let completedWindow: LayerWindow | undefined;
+      for (let attempt = 0; attempt < readAttempts; attempt++) {
+        const observed = check(await adapter.readWindow());
+        if ((observed.rows.at(-1)?.position ?? 0) > seen.size) {
+          completedWindow = observed;
+          break;
+        }
+      }
+      if (completedWindow) {
+        window = completedWindow;
+        continue;
+      }
       fail(
         'INCOMPLETE_TREE',
         `Reached scroll end after only ${seen.size} of ${size} rows`,
       );
+    }
     const oldTop = window.scrollTop;
     const scrolled = await adapter.scrollTo(nextOffset);
     let next: LayerWindow = window;

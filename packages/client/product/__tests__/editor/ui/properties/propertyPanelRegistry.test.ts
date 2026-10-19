@@ -13,6 +13,7 @@ import {
 } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { autoLayoutCreationAvailability } from '@/features/editor/core/operations/autoLayoutSelectionAction';
 
 function ordinary(node = createTestNode('frame')): ResolvedSceneTarget {
   return {
@@ -79,6 +80,33 @@ describe('propertyPanelRegistry', () => {
     expect(selection.property(PROPERTY_TARGET.transform.width)).not.toBe(after);
     expect(selection.sections).toEqual(sections);
     expect(selection.sections).not.toBe(sections);
+  });
+
+  it('allows an instance wrapper without bypassing locks, read-only documents or protected internals', () => {
+    const root = ordinary(
+      createTestNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+      }),
+    );
+    expect(autoLayoutCreationAvailability([root]).decision).toEqual({
+      enabled: true,
+    });
+    expect(
+      autoLayoutCreationAvailability([{ ...root, readOnly: true }]).decision,
+    ).toEqual({ enabled: false, reason: 'read-only' });
+    const locked = ordinary(
+      createTestNode('frame', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        appearance: { locked: true },
+      }),
+    );
+    expect(autoLayoutCreationAvailability([root, locked]).decision).toEqual({
+      enabled: false,
+      reason: 'locked',
+    });
+    expect(
+      autoLayoutCreationAvailability([root, instanceLayer()]).decision,
+    ).toEqual({ enabled: false, reason: 'restricted-by-instance' });
   });
 
   it('keeps Product metadata limited to a stable render order', () => {

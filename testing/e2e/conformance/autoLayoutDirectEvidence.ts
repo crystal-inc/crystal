@@ -18,6 +18,49 @@ export type AutoLayoutDirectEvidence = readonly [
 ];
 
 export const AUTO_LAYOUT_DIRECT_EVIDENCE = {
+  // CRY-276: approved algorithmic permutations stay below the release journeys.
+  'AL-CREATION-AXES': [
+    'packages/client/product/__tests__/editor/core/operations/autoLayout.dom.test.tsx',
+    'distributes unequal gaps through actual Auto on the $direction axis',
+    'integration',
+    'exact-geometry',
+  ],
+  'AL-CREATION-OVERFLOW': [
+    'packages/client/product/__tests__/editor/core/operations/autoLayout.dom.test.tsx',
+    'clamps overflowing existing-host padding at zero and includes all flow children',
+    'integration',
+    'exact-geometry',
+  ],
+  'AL-CREATION-AMBIGUITY': [
+    'packages/client/product/__tests__/editor/core/operations/autoLayout.dom.test.tsx',
+    'keeps an ambiguous grid horizontal and never infers Wrap or Absolute',
+    'integration',
+    'exact-geometry',
+  ],
+  'AL-CREATION-ELIGIBILITY': [
+    'packages/client/product/__tests__/editor/core/operations/autoLayout.dom.test.tsx',
+    'skips protected targets while applying eligible targets and leaves an all-protected request untouched',
+    'integration',
+    'exact-geometry',
+  ],
+  'AL-EMPTY-PARTICIPATION': [
+    'packages/client/product/__tests__/editor/core/operations/autoLayout.dom.test.tsx',
+    'remembers empty dimensions after the last child is %s and resumes Hug on return',
+    'integration',
+    'exact-geometry',
+  ],
+  'AL-TRANSFORM-MIRRORS': [
+    'packages/engine/__tests__/layout/flexLayout.test.ts',
+    'keeps mirrors in the border reservation and projects skew before sibling advance',
+    'integration',
+    'exact-geometry',
+  ],
+  'AL-PACKED-ALIGNMENTS': [
+    'packages/engine/__tests__/layout/flexLayout.test.ts',
+    'aligns each child independently on the cross-axis at %s',
+    'integration',
+    'exact-geometry',
+  ],
   // Panel controls hidden for now (row spacing, stacking, text baseline):
   // their solver behaviour is held below the product flows.
   'FIG-OBS-046': [

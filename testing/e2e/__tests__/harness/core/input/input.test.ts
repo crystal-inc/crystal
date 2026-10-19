@@ -1,3 +1,4 @@
+import { screenRectMatches } from '../../../../harness/core/input/geometry.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -2056,5 +2057,31 @@ test('relative point defaults to center and remains distinct from viewport coord
     const _viewport: ReturnType<typeof viewportPoint> = relative;
     // @ts-expect-error Viewport points are not relative points.
     const _relative: RelativePoint = viewportPoint(1, 1);
+  }
+});
+
+test('projected screen bounds allow float32 rounding but reject a visible layout displacement', () => {
+  const expected = {
+    x: 517.5848693847656,
+    y: 416.4083251953125,
+    width: 60,
+    height: 60,
+  };
+  assert.equal(
+    screenRectMatches({ ...expected, x: 517.5848388671875 }, expected),
+    true,
+  );
+  for (const field of ['x', 'y', 'width', 'height'] as const) {
+    assert.equal(
+      screenRectMatches(
+        { ...expected, [field]: expected[field] + 0.01 },
+        expected,
+      ),
+      false,
+    );
+    assert.equal(
+      screenRectMatches({ ...expected, [field]: NaN }, expected),
+      false,
+    );
   }
 });

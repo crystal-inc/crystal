@@ -6,6 +6,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
+import { DecodedPoolV2, applyDeltaV2ToPool } from '../delta/_deltaDecodeV2';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { EMPTY_MODIFIERS, normalizeCanvasModifiers } from '@repo/shared';
@@ -39,6 +42,7 @@ interface ModifierCall {
 
 interface Fixture {
   readonly graph: SceneGraph;
+  readonly serializer: DeltaSerializerV2 | null;
   readonly localScene: LocalScene;
   readonly ctx: SharedEngineContext;
   readonly presence: () => GesturePresence | null;
@@ -65,7 +69,7 @@ function addRect(
  * A rect at the page root and a second one nested inside a frame, so a copy can
  * be dragged in both of the two frames the offset arithmetic distinguishes.
  */
-function fixture(selected: readonly string[]): Fixture {
+function fixture(selected: readonly string[], wireGeometry = false): Fixture {
   const graph = createStandaloneSceneGraph();
   addRect(graph, 'r1', { x: 10, y: 10, width: 100, height: 100 });
   graph.addNode({
@@ -113,6 +117,7 @@ function fixture(selected: readonly string[]): Fixture {
       getKeyedPresences: () => new Map(),
       subscribeKeyed: () => () => {},
     },
+    requestRender: vi.fn(),
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     getPlugin: (name: string) =>
       name === 'snap'
@@ -130,7 +135,12 @@ function fixture(selected: readonly string[]): Fixture {
     return next;
   };
 
-  const resolvers = createPresenceModifierResolvers(graph, localScene);
+  const serializer = wireGeometry
+    ? new DeltaSerializerV2(graph, localScene)
+    : null;
+  const resolvers = createPresenceModifierResolvers(graph, localScene, (id) =>
+    serializer?.projectedTransform(id),
+  );
   const bridge = createPresenceModifierBridge(
     {
       setModifier: (id, tx, ty) => modifiers.push({ id, tx, ty }),
@@ -147,6 +157,7 @@ function fixture(selected: readonly string[]): Fixture {
 
   return {
     graph,
+    serializer,
     localScene,
     ctx,
     presence: () => current,
@@ -247,5 +258,74 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
     expect([...f.localScene.ghostIds()]).toEqual([]);
     f.applyPresence();
     expect(f.modifiers).toEqual([{ id: f.internedId('r1'), tx: 100, ty: 100 }]);
+  });
+
+  it('keeps a held drag at its world target when wire Auto Layout replaces its authored local position', async () => {
+    vi.useFakeTimers();
+    const f = fixture(['r1'], true);
+    const serializer = f.serializer;
+    if (!serializer) throw new Error('Missing wire fixture');
+    try {
+      f.graph.updateComponent('frame', 'children', {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          distribution: { mode: 'packed', gap: 10 },
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+        },
+      });
+      const pool = new DecodedPoolV2();
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const session = startCanvasNodeDrag(f.ctx, {
+        primaryId: 'r1',
+        rootIds: ['r1'],
+        anchorWorld: { x: 60, y: 60 },
+      });
+      session.sample({
+        pointerWorld: { x: 350, y: 350 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      vi.advanceTimersByTime(50);
+      applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+      expect(pool.get(serializer.internedId('r1')!)!).toMatchObject({
+        x: 120,
+        y: 10,
+      });
+      f.applyPresence();
+      // Parent world (200,300), resolved slot (120,10), desired world (300,300).
+      // Authored r1 still has (10,10), which is NOT the mirrored modifier base.
+      expect(
+        f.modifiers.findLast((call) => call.id === f.internedId('r1')),
+      ).toEqual({
+        id: f.internedId('r1'),
+        tx: -20,
+        ty: -10,
+      });
+      session.sample({
+        pointerWorld: { x: 700, y: 600 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+      f.applyPresence();
+      expect(serializer.projectedTransform('r1')).toBeUndefined();
+      expect(
+        f.modifiers.findLast((call) => call.id === f.internedId('r1')),
+      ).toEqual({
+        id: f.internedId('r1'),
+        tx: 640,
+        ty: 540,
+      });
+      await session.cancel();
+    } finally {
+      serializer.dispose();
+      vi.useRealTimers();
+    }
   });
 });

@@ -648,6 +648,17 @@ export function isInstanceLayoutScalarOverrideProperty(
   );
 }
 
+/** Source-owned children fields cannot be changed on a concrete instance root. */
+export function isSourceOwnedInstanceLayoutProperty(
+  property: PropertyTarget,
+): boolean {
+  return (
+    property.kind === 'component-field' &&
+    property.component === 'children' &&
+    !isInstanceLayoutScalarOverrideProperty(property)
+  );
+}
+
 function propertyComponent(
   property: PropertyTarget,
 ): keyof EditTargetContext['node']['components'] | null {
@@ -731,6 +742,13 @@ function resolveOneTargetDecision(
   if (context.readOnly) return { enabled: false, reason: 'read-only' };
   if (context.node.components.appearance.locked && !isLockProperty) {
     return { enabled: false, reason: 'locked' };
+  }
+  if (
+    context.node.components.instance !== undefined &&
+    context.target.kind === 'node' &&
+    isSourceOwnedInstanceLayoutProperty(property)
+  ) {
+    return { enabled: false, reason: 'restricted-by-instance' };
   }
   if (
     context.target.kind === 'instance-layer' &&
