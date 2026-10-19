@@ -89,8 +89,8 @@ function compareTasks(
 ): number {
   const leftOrdinal = quantityOrdinal.get(left.quantity) ?? 0;
   const rightOrdinal = quantityOrdinal.get(right.quantity) ?? 0;
-  const leftBottomUp = leftOrdinal <= 2 || leftOrdinal >= 7;
-  const rightBottomUp = rightOrdinal <= 2 || rightOrdinal >= 7;
+  const leftBottomUp = isBottomUpOrdinal(leftOrdinal);
+  const rightBottomUp = isBottomUpOrdinal(rightOrdinal);
   if (leftBottomUp !== rightBottomUp) return leftBottomUp ? -1 : 1;
   const leftDepth = graph.depthByNodeId.get(left.nodeId) ?? 0;
   const rightDepth = graph.depthByNodeId.get(right.nodeId) ?? 0;
@@ -502,6 +502,70 @@ export function geometryRootOf(
   }
 }
 
+/** Quantities {@link compareTasks} settles bottom-up, then top-down, each in ordinal order. */
+const BOTTOM_UP_QUANTITIES = GEOMETRY_QUANTITIES.filter((_, ordinal) =>
+  isBottomUpOrdinal(ordinal),
+);
+const TOP_DOWN_QUANTITIES = GEOMETRY_QUANTITIES.filter(
+  (_, ordinal) => !isBottomUpOrdinal(ordinal),
+);
+
+function isBottomUpOrdinal(ordinal: number): boolean {
+  return ordinal <= 2 || ordinal >= 7;
+}
+
+/**
+ * Every task of `nodeIds` in exactly the order {@link compareTasks} sorts
+ * them, emitted rather than sorted. `nodeIds` is in document order and each
+ * node has a distinct document position, so the comparator's id tie-break is
+ * never reached: bottom-up quantities come first, deepest node first, then
+ * document order, then ordinal; top-down quantities follow, shallowest first.
+ * Bucketing by depth is linear, where sorting the page's ten tasks per node
+ * through Map lookups in a comparator was the dominant cost of a whole-page
+ * projection's graph (one million tasks on a 100k-node page).
+ *
+ * `rank` is each task's position, keyed by node, for ordering edges by it.
+ */
+function orderedTasks(
+  nodeIds: readonly string[],
+  depthByNodeId: ReadonlyMap<string, number>,
+): {
+  readonly tasks: GeometryQuantityRef[];
+  readonly bottomUpRank: ReadonlyMap<string, number>;
+  readonly topDownRank: ReadonlyMap<string, number>;
+} {
+  const byDepth: string[][] = [];
+  for (const nodeId of nodeIds) {
+    const depth = depthByNodeId.get(nodeId) ?? 0;
+    (byDepth[depth] ??= []).push(nodeId);
+  }
+  const tasks: GeometryQuantityRef[] = [];
+  const bottomUpRank = new Map<string, number>();
+  const topDownRank = new Map<string, number>();
+  for (let depth = byDepth.length - 1; depth >= 0; depth -= 1) {
+    for (const nodeId of byDepth[depth] ?? []) {
+      bottomUpRank.set(nodeId, tasks.length);
+      for (const quantity of BOTTOM_UP_QUANTITIES)
+        tasks.push({ nodeId, quantity });
+    }
+  }
+  for (const nodes of byDepth) {
+    for (const nodeId of nodes ?? []) {
+      topDownRank.set(nodeId, tasks.length);
+      for (const quantity of TOP_DOWN_QUANTITIES)
+        tasks.push({ nodeId, quantity });
+    }
+  }
+  return { tasks, bottomUpRank, topDownRank };
+}
+
+const bottomUpOffset = new Map<GeometryQuantity, number>(
+  BOTTOM_UP_QUANTITIES.map((quantity, offset) => [quantity, offset]),
+);
+const topDownOffset = new Map<GeometryQuantity, number>(
+  TOP_DOWN_QUANTITIES.map((quantity, offset) => [quantity, offset]),
+);
+
 export function buildGeometryDependencyGraph(
   read: GeometryReadView,
   compareCodeUnits: (left: string, right: string) => number,
@@ -509,23 +573,40 @@ export function buildGeometryDependencyGraph(
 ): GeometryDependencyGraph {
   const { nodeIds, depthByNodeId, documentOrderByNodeId, edges } =
     collectGeometryDependencies(read, rootIds);
-  const tasks = nodeIds.flatMap((nodeId) =>
-    GEOMETRY_QUANTITIES.map((quantity) => ({ nodeId, quantity })),
+  const { tasks, bottomUpRank, topDownRank } = orderedTasks(
+    nodeIds,
+    depthByNodeId,
   );
-  const graphShape = { depthByNodeId, documentOrderByNodeId };
-  tasks.sort((left, right) =>
-    compareTasks(left, right, graphShape, compareCodeUnits),
-  );
-  edges.sort(
+  // An edge's task order is its endpoints' positions in `tasks`: the same
+  // order `compareTasks` gives, read once per endpoint instead of once per
+  // comparison. Every endpoint is an indexed node (edges join a visited parent
+  // and its existing children).
+  const rankOf = (ref: GeometryQuantityRef): number => {
+    const offset = bottomUpOffset.get(ref.quantity);
+    return offset !== undefined
+      ? bottomUpRank.get(ref.nodeId)! + offset
+      : topDownRank.get(ref.nodeId)! + topDownOffset.get(ref.quantity)!;
+  };
+  const fromRank = new Float64Array(edges.length);
+  const toRank = new Float64Array(edges.length);
+  const order: number[] = [];
+  for (let index = 0; index < edges.length; index += 1) {
+    fromRank[index] = rankOf(edges[index]!.from);
+    toRank[index] = rankOf(edges[index]!.to);
+    order.push(index);
+  }
+  order.sort(
     (left, right) =>
-      compareTasks(left.from, right.from, graphShape, compareCodeUnits) ||
-      compareTasks(left.to, right.to, graphShape, compareCodeUnits) ||
-      compareCodeUnits(left.reason, right.reason),
+      fromRank[left]! - fromRank[right]! ||
+      toRank[left]! - toRank[right]! ||
+      compareCodeUnits(edges[left]!.reason, edges[right]!.reason) ||
+      left - right,
   );
+  const sortedEdges = order.map((index) => edges[index]!);
   return {
     tasks,
-    edges,
-    outgoing: outgoingEdges(edges),
+    edges: sortedEdges,
+    outgoing: outgoingEdges(sortedEdges),
     depthByNodeId,
     documentOrderByNodeId,
   };
