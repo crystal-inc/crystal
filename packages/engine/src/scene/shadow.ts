@@ -209,8 +209,9 @@ export function rebuildShadow(
   const components: { [K in keyof NodeComponents]?: NodeComponents[K] } =
     prev && touched ? { ...prev.components } : {};
 
-  const prefixes = touched ?? new Set<keyof NodeComponents>(COMPONENT_PREFIXES);
-
+  // A cold build walks the constant prefix list directly; no per-node Set.
+  const prefixes: Iterable<keyof NodeComponents> =
+    touched ?? COMPONENT_PREFIXES;
   for (const prefix of prefixes) {
     assignComponent(components, yNode, prefix);
   }
@@ -263,15 +264,17 @@ function readTransformComponent(yNode: Y.Map<unknown>): TransformComponent {
   // earlier session first become a TransformComponent the geometry layer
   // will trust, and the local write guard cannot speak for those.
   const basis = decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS));
+  // Optional fields are appended in the same order the object literal used
+  // to spread them, without allocating a temporary object per field.
   const transform: TransformComponent = {
     x: yNode.get(TRANSFORM_X) as number,
     y: yNode.get(TRANSFORM_Y) as number,
     width: yNode.get(TRANSFORM_WIDTH) as number,
     height: yNode.get(TRANSFORM_HEIGHT) as number,
     rotation: basis.rotation,
-    ...(basis.skew === 0 ? {} : { skew: basis.skew }),
-    ...(flipH ? { flipHorizontal: true } : {}),
   };
+  if (basis.skew !== 0) transform.skew = basis.skew;
+  if (flipH) transform.flipHorizontal = true;
   return transform;
 }
 
@@ -291,120 +294,90 @@ export function rebuildNodePlacement(
   };
 }
 
-/** Read one component's POJO from its Y.Map keys into the passed slot. */
-function assignComponent(
-  components: { [K in keyof NodeComponents]?: NodeComponents[K] },
-  yNode: Y.Map<unknown>,
-  prefix: keyof NodeComponents,
-): void {
-  switch (prefix) {
-    case 'transform':
-      components.transform = readTransformComponent(yNode);
-      return;
-    case 'appearance':
-      components.appearance = {
-        opacity: yNode.get(APPEARANCE_OPACITY) as number,
-        visible: yNode.get(APPEARANCE_VISIBLE) as boolean,
-        locked: yNode.get(APPEARANCE_LOCKED) as boolean,
-        blendMode: yNode.get(
-          APPEARANCE_BLEND_MODE,
-        ) as AppearanceComponent['blendMode'],
-      };
-      return;
-    case 'cornerRadius':
-      if (yNode.has(CORNER_RADIUS)) {
-        components.cornerRadius = {
-          cornerRadius: decodeCornerRadius(yNode.get(CORNER_RADIUS)),
-        };
-      } else {
-        delete components.cornerRadius;
-      }
-      return;
-    case 'cornerSmoothing':
-      if (yNode.has(CORNER_SMOOTHING)) {
-        components.cornerSmoothing = {
-          cornerSmoothing: yNode.get(CORNER_SMOOTHING) as number,
-        };
-      } else {
-        delete components.cornerSmoothing;
-      }
-      return;
-    case 'children':
-      if (yNode.has(CHILDREN_CLIP)) {
-        const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
-        const flexLayout = yNode.get(CHILDREN_FLEX_LAYOUT) as
-          | FlexLayout
-          | undefined;
-        components.children = {
-          clipContent,
-          ...(flexLayout === undefined ? {} : { flexLayout }),
-        };
-      } else {
-        delete components.children;
-      }
-      return;
-    case 'layoutChild':
-      if (yNode.has(LAYOUT_CHILD)) {
-        components.layoutChild = yNode.get(LAYOUT_CHILD) as FlexItemLayout;
-      } else {
-        delete components.layoutChild;
-      }
-      return;
-    case 'constraints':
-      if (yNode.get(CONSTRAINTS_PRESENT) === true) {
-        components.constraints = decodeCanonicalConstraints(
-          yNode.get(CONSTRAINTS_HORIZONTAL),
-          yNode.get(CONSTRAINTS_VERTICAL),
-        );
-      } else if (yNode.has(CONSTRAINTS_PRESENT)) {
-        throw new SceneSchemaError({
-          kind: 'InvalidPresenceMarker',
-          component: 'constraints',
-          value: yNode.get(CONSTRAINTS_PRESENT),
-        });
-      } else {
-        delete components.constraints;
-      }
-      return;
-    case 'layoutGrids':
-      if (yNode.has(LAYOUT_GRIDS_PRESENT)) {
-        components.layoutGrids = {
+/** A reader's answer for a component the node does not carry. Distinct from
+ *  `undefined`, which a present key may legitimately hold (`layoutChild`,
+ *  `path`) and which the slot then keeps, exactly as stored. */
+const ABSENT = Symbol('absent-component');
+
+type ComponentReaders = {
+  readonly [K in keyof NodeComponents]-?: (
+    yNode: Y.Map<unknown>,
+  ) => NodeComponents[K] | typeof ABSENT;
+};
+
+/** One decoder per component: its POJO, or `ABSENT` when the node does not
+ * carry it. Keyed by component so a cold build dispatches by property lookup
+ * instead of walking a string switch once per component per node, and
+ * exhaustive by type, so a new component cannot be added without a reader. */
+const COMPONENT_READERS: ComponentReaders = {
+  transform: readTransformComponent,
+  appearance: (yNode) => ({
+    opacity: yNode.get(APPEARANCE_OPACITY) as number,
+    visible: yNode.get(APPEARANCE_VISIBLE) as boolean,
+    locked: yNode.get(APPEARANCE_LOCKED) as boolean,
+    blendMode: yNode.get(
+      APPEARANCE_BLEND_MODE,
+    ) as AppearanceComponent['blendMode'],
+  }),
+  cornerRadius: (yNode) =>
+    yNode.has(CORNER_RADIUS)
+      ? { cornerRadius: decodeCornerRadius(yNode.get(CORNER_RADIUS)) }
+      : ABSENT,
+  cornerSmoothing: (yNode) =>
+    yNode.has(CORNER_SMOOTHING)
+      ? { cornerSmoothing: yNode.get(CORNER_SMOOTHING) as number }
+      : ABSENT,
+  children: (yNode) => {
+    if (!yNode.has(CHILDREN_CLIP)) return ABSENT;
+    const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
+    const flexLayout = yNode.get(CHILDREN_FLEX_LAYOUT) as
+      | FlexLayout
+      | undefined;
+    return flexLayout === undefined
+      ? { clipContent }
+      : { clipContent, flexLayout };
+  },
+  layoutChild: (yNode) =>
+    yNode.has(LAYOUT_CHILD)
+      ? (yNode.get(LAYOUT_CHILD) as FlexItemLayout)
+      : ABSENT,
+  constraints: (yNode) => {
+    if (yNode.get(CONSTRAINTS_PRESENT) === true) {
+      return decodeCanonicalConstraints(
+        yNode.get(CONSTRAINTS_HORIZONTAL),
+        yNode.get(CONSTRAINTS_VERTICAL),
+      );
+    }
+    if (yNode.has(CONSTRAINTS_PRESENT)) {
+      throw new SceneSchemaError({
+        kind: 'InvalidPresenceMarker',
+        component: 'constraints',
+        value: yNode.get(CONSTRAINTS_PRESENT),
+      });
+    }
+    return ABSENT;
+  },
+  layoutGrids: (yNode) =>
+    yNode.has(LAYOUT_GRIDS_PRESENT)
+      ? {
           grids: readKeyedRows(
             yNode,
             LAYOUT_GRID_ROW_PREFIX,
             LAYOUT_GRID_ORDER_PREFIX,
           ) as LayoutGridComponent['grids'],
-        };
-      } else {
-        delete components.layoutGrids;
-      }
-      return;
-    case 'fills':
-      components.fills = readFills(yNode);
-      if (!components.fills) delete components.fills;
-      return;
-    case 'strokes':
-      components.strokes = readStrokes(yNode);
-      if (!components.strokes) delete components.strokes;
-      return;
-    case 'effects':
-      components.effects = readEffects(yNode);
-      if (!components.effects) delete components.effects;
-      return;
-    case 'text':
-      if (yNode.has(TEXT_DOC)) components.text = readText(yNode);
-      else delete components.text;
-      return;
-    case 'points':
-      if (yNode.has(POINTS)) {
-        components.points = { points: yNode.get(POINTS) as [number, number][] };
-      } else {
-        delete components.points;
-      }
-      return;
-    case 'arrowheads':
-      if (yNode.has(ARROWHEADS_START) || yNode.has(ARROWHEADS_END)) {
-        components.arrowheads = {
+        }
+      : ABSENT,
+  fills: (yNode) => readFills(yNode) ?? ABSENT,
+  strokes: (yNode) => readStrokes(yNode) ?? ABSENT,
+  effects: (yNode) => readEffects(yNode) ?? ABSENT,
+  text: (yNode) => (yNode.has(TEXT_DOC) ? readText(yNode) : ABSENT),
+  points: (yNode) =>
+    yNode.has(POINTS)
+      ? { points: yNode.get(POINTS) as [number, number][] }
+      : ABSENT,
+  arrowheads: (yNode) =>
+    yNode.has(ARROWHEADS_START) || yNode.has(ARROWHEADS_END)
+      ? {
           startArrowhead:
             (yNode.get(
               ARROWHEADS_START,
@@ -412,149 +385,119 @@ function assignComponent(
           endArrowhead:
             (yNode.get(ARROWHEADS_END) as ArrowheadComponent['endArrowhead']) ??
             'none',
-        };
-      } else {
-        delete components.arrowheads;
-      }
-      return;
-    case 'image':
-      if (yNode.has(IMAGE_SRC)) {
-        const image: ImageComponent = {
-          src: yNode.get(IMAGE_SRC) as string,
-          fit: yNode.get(IMAGE_FIT) as ImageComponent['fit'],
-        };
-        if (yNode.has(IMAGE_ADJUSTMENTS)) {
-          image.adjustments = yNode.get(
-            IMAGE_ADJUSTMENTS,
-          ) as ImageComponent['adjustments'];
         }
-        if (yNode.has(IMAGE_CROP)) {
-          image.cropTransform = yNode.get(
-            IMAGE_CROP,
-          ) as ImageComponent['cropTransform'];
-        }
-        if (yNode.has(IMAGE_TILE_SCALE)) {
-          image.tileScale = yNode.get(IMAGE_TILE_SCALE) as number;
-        }
-        components.image = image;
-      } else {
-        delete components.image;
-      }
-      return;
-    case 'path':
-      if (yNode.has(PATH)) components.path = yNode.get(PATH) as PathComponent;
-      else delete components.path;
-      return;
-    case 'radialShape':
-      if (yNode.has(RADIAL_SHAPE_POINT_COUNT)) {
-        // Fail-closed decode: an out-of-range persisted count / ratio throws a
-        // typed SceneSchemaError rather than being silently clamped.
-        components.radialShape = decodeCanonicalRadialShape(
+      : ABSENT,
+  image: (yNode) => {
+    if (!yNode.has(IMAGE_SRC)) return ABSENT;
+    const image: ImageComponent = {
+      src: yNode.get(IMAGE_SRC) as string,
+      fit: yNode.get(IMAGE_FIT) as ImageComponent['fit'],
+    };
+    if (yNode.has(IMAGE_ADJUSTMENTS)) {
+      image.adjustments = yNode.get(
+        IMAGE_ADJUSTMENTS,
+      ) as ImageComponent['adjustments'];
+    }
+    if (yNode.has(IMAGE_CROP)) {
+      image.cropTransform = yNode.get(
+        IMAGE_CROP,
+      ) as ImageComponent['cropTransform'];
+    }
+    if (yNode.has(IMAGE_TILE_SCALE)) {
+      image.tileScale = yNode.get(IMAGE_TILE_SCALE) as number;
+    }
+    return image;
+  },
+  path: (yNode) =>
+    yNode.has(PATH) ? (yNode.get(PATH) as PathComponent) : ABSENT,
+  // Fail-closed decode: an out-of-range persisted count / ratio throws a
+  // typed SceneSchemaError rather than being silently clamped.
+  radialShape: (yNode) =>
+    yNode.has(RADIAL_SHAPE_POINT_COUNT)
+      ? decodeCanonicalRadialShape(
           yNode.get(RADIAL_SHAPE_POINT_COUNT),
           yNode.has(RADIAL_SHAPE_INNER_RATIO)
             ? yNode.get(RADIAL_SHAPE_INNER_RATIO)
             : undefined,
-        );
-      } else {
-        delete components.radialShape;
-      }
-      return;
-    case 'exportSettings':
-      if (yNode.has(EXPORT_SETTINGS_PRESENT)) {
-        components.exportSettings = {
+        )
+      : ABSENT,
+  exportSettings: (yNode) =>
+    yNode.has(EXPORT_SETTINGS_PRESENT)
+      ? {
           settings: readKeyedRows(
             yNode,
             EXPORT_SETTING_ROW_PREFIX,
             EXPORT_SETTING_ORDER_PREFIX,
           ) as ExportSettingsComponent['settings'],
-        };
-      } else {
-        delete components.exportSettings;
-      }
-      return;
-    case 'componentSet':
-      if (yNode.has(COMPONENT_SET_DEFAULT_VARIANT_ID)) {
-        components.componentSet = {
+        }
+      : ABSENT,
+  componentSet: (yNode) =>
+    yNode.has(COMPONENT_SET_DEFAULT_VARIANT_ID)
+      ? {
           defaultVariantId: yNode.get(
             COMPONENT_SET_DEFAULT_VARIANT_ID,
           ) as string,
           variantAxes: yNode.get(COMPONENT_SET_VARIANT_AXES) as NonNullable<
             NodeComponents['componentSet']
           >['variantAxes'],
-        };
-      } else {
-        delete components.componentSet;
-      }
-      return;
-    case 'componentVariant':
-      if (yNode.has(COMPONENT_VARIANT_COORDINATES)) {
-        components.componentVariant = {
+        }
+      : ABSENT,
+  componentVariant: (yNode) =>
+    yNode.has(COMPONENT_VARIANT_COORDINATES)
+      ? {
           coordinates: yNode.get(COMPONENT_VARIANT_COORDINATES) as NonNullable<
             NodeComponents['componentVariant']
           >['coordinates'],
-        };
-      } else delete components.componentVariant;
-      return;
-    case 'componentLayer':
-      if (yNode.has(COMPONENT_LAYER_ID)) {
-        components.componentLayer = {
+        }
+      : ABSENT,
+  componentLayer: (yNode) =>
+    yNode.has(COMPONENT_LAYER_ID)
+      ? {
           id: yNode.get(COMPONENT_LAYER_ID) as NonNullable<
             NodeComponents['componentLayer']
           >['id'],
-        };
-      } else delete components.componentLayer;
-      return;
-    case 'instance':
-      if (yNode.has(INSTANCE_COMPONENT_SET_ID)) {
-        components.instance = {
+        }
+      : ABSENT,
+  instance: (yNode) =>
+    yNode.has(INSTANCE_COMPONENT_SET_ID)
+      ? {
           componentSetId: yNode.get(INSTANCE_COMPONENT_SET_ID) as string,
           variantId: yNode.get(INSTANCE_VARIANT_ID) as string,
-        };
-      } else {
-        delete components.instance;
-      }
-      return;
-    case 'instanceOverrides':
-      if (yNode.has(INSTANCE_OVERRIDES_PROPERTIES)) {
-        components.instanceOverrides = {
+        }
+      : ABSENT,
+  instanceOverrides: (yNode) =>
+    yNode.has(INSTANCE_OVERRIDES_PROPERTIES)
+      ? {
           properties: yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as NonNullable<
             NodeComponents['instanceOverrides']
           >['properties'],
-        };
-      } else delete components.instanceOverrides;
-      return;
-    case 'componentPropertyDefs':
-      if (hasComponentPropertyDefs(yNode)) {
-        components.componentPropertyDefs = readComponentPropertyDefs(yNode);
-      } else {
-        delete components.componentPropertyDefs;
-      }
-      return;
-    case 'componentPropertyRefs': {
-      const refs = readComponentPropertyRefs(yNode);
-      if (refs) components.componentPropertyRefs = refs;
-      else delete components.componentPropertyRefs;
-      return;
-    }
-    case 'componentProperties': {
-      const props = readComponentProperties(yNode);
-      if (props) components.componentProperties = props;
-      else delete components.componentProperties;
-      return;
-    }
-    case 'valueSources': {
-      const sources = readValueSources(yNode);
-      if (sources) components.valueSources = sources;
-      else delete components.valueSources;
-      return;
-    }
-    case 'themeOverrides': {
-      const overrides = readModeOverrides(yNode);
-      if (overrides) components.themeOverrides = overrides;
-      else delete components.themeOverrides;
-      return;
-    }
-  }
+        }
+      : ABSENT,
+  componentPropertyDefs: (yNode) =>
+    hasComponentPropertyDefs(yNode) ? readComponentPropertyDefs(yNode) : ABSENT,
+  componentPropertyRefs: (yNode) => readComponentPropertyRefs(yNode) ?? ABSENT,
+  componentProperties: (yNode) => readComponentProperties(yNode) ?? ABSENT,
+  valueSources: (yNode) => readValueSources(yNode) ?? ABSENT,
+  themeOverrides: (yNode) => readModeOverrides(yNode) ?? ABSENT,
+};
+
+/** Read one component's POJO from its Y.Map keys into the passed slot. */
+function assignComponent<K extends keyof NodeComponents>(
+  components: { [P in keyof NodeComponents]?: NodeComponents[P] },
+  yNode: Y.Map<unknown>,
+  prefix: K,
+): void {
+  // Indexing the mapped record by a generic key widens to the union of all
+  // readers; restate the correlation the mapped type already guarantees.
+  const read = COMPONENT_READERS[prefix] as (
+    yNode: Y.Map<unknown>,
+  ) => NodeComponents[K] | typeof ABSENT;
+  const value = read(yNode);
+  // A cold build starts from `{}`, where most components are absent: test
+  // before deleting, so a missing slot costs a lookup, not a delete.
+  if (value === ABSENT) {
+    if (prefix in components) delete components[prefix];
+  } else components[prefix] = value;
 }
 
 function readKeyedRows(
@@ -641,15 +584,11 @@ function readStrokes(yNode: Y.Map<unknown>): StrokeComponent | undefined {
   // Fail-closed: normalize + validate each stroke's `weight` on decode, so a
   // corrupt persisted value throws a typed SceneSchemaError instead of leaking a
   // NaN / malformed weight downstream.
+  // Rows are freshly built by `readSortedByIndex`, so the decoded weight is
+  // written in place: same key position, no second copy of every row.
   const raw = readSortedByIndex(arr) as Array<Record<string, unknown>>;
-  const strokes = raw.map(
-    (item) =>
-      ({
-        ...item,
-        weight: decodeStrokeWeight(item.weight),
-      }) as unknown as Stroke,
-  );
-  return { strokes };
+  for (const item of raw) item.weight = decodeStrokeWeight(item.weight);
+  return { strokes: raw as unknown as Stroke[] };
 }
 function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {
   const arr = yNode.get(EFFECTS) as Y.Array<Y.Map<unknown>> | undefined;
@@ -657,21 +596,35 @@ function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {
   return { effects: readSortedByIndex(arr) as Effect[] };
 }
 
+/** Decode an ordered collection's rows. Each row is read in one pass over
+ *  its Y.Map — the same values, in the same key order, as `toJSON()` minus
+ *  the internal `sys:index` — so the emitted POJO never has a property
+ *  deleted from it (which would push it into dictionary mode for every
+ *  later reader). Rows sort by `sys:index`; `Array#sort` is stable. */
 function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
-  // Single pass: map→sort→strip in place, avoiding two intermediate array
-  // allocations on every fills/strokes/effects rebuild.
-  const out: Array<Record<string, unknown>> = arr.map(
-    (yMap) => yMap.toJSON() as Record<string, unknown>,
-  );
-  out.sort((a, b) => {
-    const ai = (a[SYS_INDEX] as string | undefined) ?? '';
-    const bi = (b[SYS_INDEX] as string | undefined) ?? '';
+  const rows: Array<Record<string, unknown>> = [];
+  const order: string[] = [];
+  arr.forEach((yMap) => {
+    const row: Record<string, unknown> = {};
+    let index = '';
+    yMap.forEach((value, key) => {
+      if (key === SYS_INDEX) {
+        index = (value as string | undefined) ?? '';
+        return;
+      }
+      row[key] = value instanceof Y.AbstractType ? value.toJSON() : value;
+    });
+    rows.push(row);
+    order.push(index);
+  });
+  if (rows.length < 2) return rows;
+  const positions = rows.map((_, i) => i);
+  positions.sort((a, b) => {
+    const ai = order[a]!;
+    const bi = order[b]!;
     return ai < bi ? -1 : ai > bi ? 1 : 0;
   });
-  // Strip the internal ordering field from the emitted POJO so Fill /
-  // Stroke / Effect shapes stay clean at the domain boundary.
-  for (const entry of out) delete entry[SYS_INDEX];
-  return out;
+  return positions.map((i) => rows[i]!);
 }
 
 function readText(yNode: Y.Map<unknown>): TextComponent {
@@ -728,24 +681,29 @@ function readValueSources(
   yNode: Y.Map<unknown>,
 ): ValueSourcesComponent | undefined {
   const yMap = yNode.get(VALUE_SOURCES) as Y.Map<ValueSource> | undefined;
-  if (!yMap || yMap.size === 0) return undefined;
+  if (!yMap) return undefined;
+  // `Y.Map#size` walks an iterator over every entry; the copy counts instead.
   const sources: Record<string, ValueSource> = {};
+  let count = 0;
   yMap.forEach((value, key) => {
     sources[key] = value;
+    count++;
   });
-  return { sources };
+  return count === 0 ? undefined : { sources };
 }
 
 function readModeOverrides(
   yNode: Y.Map<unknown>,
 ): TokenThemeOverridesComponent | undefined {
   const yMap = yNode.get(TOKEN_THEME_OVERRIDES) as Y.Map<string> | undefined;
-  if (!yMap || yMap.size === 0) return undefined;
+  if (!yMap) return undefined;
   const overrides: Record<string, string> = {};
+  let count = 0;
   yMap.forEach((value, key) => {
     overrides[key] = value;
+    count++;
   });
-  return { overrides };
+  return count === 0 ? undefined : { overrides };
 }
 
 /** 3 prefixed scalars (like `arrowheads:*`) — the component is present iff any is set. */
@@ -775,10 +733,12 @@ function readComponentProperties(
   const yMap = yNode.get(COMPONENT_PROPERTIES) as
     | Y.Map<string | boolean>
     | undefined;
-  if (!yMap || yMap.size === 0) return undefined;
+  if (!yMap) return undefined;
   const values: Record<string, string | boolean> = {};
+  let count = 0;
   yMap.forEach((value, key) => {
     values[key] = value;
+    count++;
   });
-  return { values };
+  return count === 0 ? undefined : { values };
 }

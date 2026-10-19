@@ -180,22 +180,15 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       initialYNodeCount: yNodes.size,
     }));
 
-    for (const [id, yNode] of this.yNodes) {
+    this.yNodes.forEach((yNode, id) => {
       const node = rebuildShadow(yNode);
       if (!node) {
         this.shadowProjectionComplete = false;
-        continue;
+        return;
       }
       this.shadow.set(id, node);
-    }
-    const parents = projectParentLinks(this.shadow);
-    for (const [id, node] of this.shadow) {
-      const parentId = parents.get(id) ?? null;
-      if (node.parentId !== parentId) this.hasProjectedParentLinks = true;
-      if (node.parentId !== parentId)
-        this.shadow.set(id, { ...node, parentId });
-      this.nodeIndex.indexAdd(id, parentId);
-    }
+    });
+    this.indexHydratedHierarchy();
 
     // Stored as a bound field so `destroy()` can detach it via unobserveDeep.
     this.observerCallback = (events, transaction) =>
@@ -226,6 +219,36 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       nonPositionVersion: graph.nonPositionCounter,
       complete: graph.shadowProjectionComplete,
     };
+  }
+
+  /** Index the freshly hydrated shadow as the rooted forest
+   *  `projectParentLinks` defines. Its first step — missing, non-string and
+   *  self parents become roots — is applied here directly. Once that is done
+   *  a forest whose every node is reachable from a root contains no cycle, so
+   *  the projection would return exactly these links; only a document that
+   *  fails the reachability count pays for the full projection's maps. */
+  private indexHydratedHierarchy(): void {
+    for (const [id, node] of this.shadow) {
+      const raw: unknown = node.parentId;
+      const parentId =
+        typeof raw === 'string' && raw !== id && this.shadow.has(raw)
+          ? raw
+          : null;
+      if (raw !== parentId) {
+        this.hasProjectedParentLinks = true;
+        this.shadow.set(id, { ...node, parentId });
+      }
+      this.nodeIndex.indexAdd(id, parentId);
+    }
+    if (this.nodeIndex.countReachableFromRoots() === this.shadow.size) return;
+    const parents = projectParentLinks(this.shadow);
+    for (const [id, node] of this.shadow) {
+      const parentId = parents.get(id) ?? null;
+      if (node.parentId === parentId) continue;
+      this.hasProjectedParentLinks = true;
+      this.nodeIndex.indexMove(id, node.parentId, parentId);
+      this.shadow.set(id, { ...node, parentId });
+    }
   }
 
   /** Detach the Yjs observer and clear all listeners, shadows, and caches.
