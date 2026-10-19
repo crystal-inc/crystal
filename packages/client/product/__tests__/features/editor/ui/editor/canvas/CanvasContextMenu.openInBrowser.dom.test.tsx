@@ -17,6 +17,7 @@ import {
 } from '../../../../../_embeddedBrowserFixture';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { EditorCanvas } from '@/features/editor/ui/editor/components/Canvas';
+import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
 
 vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
   EditorCanvasRoot: ({ children }: { children: ReactNode }) => (
@@ -38,10 +39,14 @@ vi.mock('@/features/editor/ui/editor/canvas/EditorImagePlacer', () => ({
 vi.mock('@/features/text-editor/TextEditorOverlay', () => ({
   TextEditorOverlay: () => null,
 }));
+vi.mock('@/features/focus-mode/ui/FocusOverlay', () => ({
+  FocusOverlay: () => null,
+}));
 afterEach(() => {
   cleanup();
   useSelectionStore.setState({ selection: createSceneSelection() });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+  useFocusModeStore.setState(useFocusModeStore.getInitialState());
 });
 
 it('opens a selected frame from its context menu without saving an export', async () => {
@@ -88,4 +93,26 @@ it('opens a selected frame from its context menu without saving an export', asyn
   await user.click(screen.getByRole('button', { name: 'Close preview' }));
   expect(browser.close).toHaveBeenCalledOnce();
   browser.restore();
+});
+
+it('enters Focus from the context menu', async () => {
+  const { user } = await renderWithDoc(
+    <EditorSpaceProvider>
+      <EditorCanvas />
+    </EditorSpaceProvider>,
+    {
+      setup: (workspace) => {
+        const graph = workspace.getPages()[0]!.sceneGraph;
+        attachSceneGraph(graph);
+        graph.addNode({ ...createNode('frame'), id: 'frame', name: 'Frame' });
+        useSelectionStore.getState().select(nodeSceneTarget('frame'));
+      },
+    },
+  );
+  fireEvent.contextMenu(screen.getByText('canvas surface'));
+  expect(
+    screen.queryByRole('menuitem', { name: 'Open in browser' }),
+  ).toBeNull();
+  await user.click(screen.getByRole('menuitem', { name: 'Focus' }));
+  expect(useFocusModeStore.getState().frameId).toBe('frame');
 });

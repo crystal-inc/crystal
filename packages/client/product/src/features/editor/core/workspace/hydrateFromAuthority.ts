@@ -16,6 +16,20 @@ export class WorkspaceProtocolRetiredError extends Error {
   }
 }
 
+/**
+ * The server refused this document's local changes themselves. The account may
+ * well own the file: this is an out-of-sync document, never an access denial,
+ * and reopening resends the same refused changes.
+ */
+export class WorkspaceUpdateRejectedError extends Error {
+  constructor() {
+    super(
+      "The server rejected them. They're kept on this device, but this file can't sync until they're resolved.",
+    );
+    this.name = 'WorkspaceUpdateRejectedError';
+  }
+}
+
 /** The server refused this session or account the document before its first head. */
 export class WorkspaceAccessDeniedError extends Error {
   constructor() {
@@ -51,7 +65,9 @@ export function hydrateFromAuthority(
       onFailure(
         snapshot.syncFailure === 'protocol-retired'
           ? new WorkspaceProtocolRetiredError()
-          : serverLoadFailure(),
+          : snapshot.syncFailure === 'update-rejected'
+            ? new WorkspaceUpdateRejectedError()
+            : serverLoadFailure(),
       );
       return;
     }

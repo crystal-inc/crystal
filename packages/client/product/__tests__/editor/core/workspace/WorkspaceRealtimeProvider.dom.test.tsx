@@ -22,7 +22,10 @@ import {
   type WorkspaceRealtimeProviderProps,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import type { WorkspaceRealtimeClientOptions } from '@/features/editor/core/workspace/workspaceRealtimeClient';
-import { WorkspaceProtocolRetiredError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import {
+  WorkspaceProtocolRetiredError,
+  WorkspaceUpdateRejectedError,
+} from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import type {
   DocumentSyncStatus,
@@ -517,6 +520,48 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     );
     expect(screen.queryByText('Opening file…')).toBeNull();
     expect(screen.queryByTestId('doc')).toBeNull();
+    session.invalidate();
+  });
+
+  it('reports refused local changes as out of sync, not denied access, before authority arrives', async () => {
+    const { session } = await renderJoiningClient(async (options) => {
+      options.head.setConnectivity('failed', 'update-rejected');
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      new WorkspaceUpdateRejectedError().message,
+    );
+    expect(
+      screen.queryByText("You don't have access to this workspace."),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Retry connection' }),
+    ).toBeTruthy();
+    session.invalidate();
+  });
+
+  it('keeps an opened document open when its local changes are refused', async () => {
+    let head!: WorkspaceHeadController;
+    const creator = await createDoc('shared-document');
+    const { session } = await renderJoiningClient(async (options) => {
+      head = options.head;
+      Y.applyUpdate(
+        options.document.ydoc,
+        creator.captureSnapshot().update,
+        REMOTE,
+      );
+      options.head.publishApplied({
+        generation: 1,
+        serverSequence: 1,
+        stateHash: `sha256:${'a'.repeat(64)}`,
+      });
+    });
+    await screen.findByTestId('doc');
+    act(() => head.setConnectivity('failed', 'update-rejected'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(screen.getByTestId('doc')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     session.invalidate();
   });
 

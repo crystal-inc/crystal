@@ -3,6 +3,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createDocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
 import type { OutboxRecord } from '@/features/editor/core/workspace/documentSync/outbox';
+import { DocumentUpdateRejectedError } from '@/features/editor/core/workspace/documentSync/documentUpdateRejected';
 
 type RuntimeInput = Parameters<typeof createDocumentSyncRuntime>[0];
 function deferred<T>() {
@@ -51,6 +52,7 @@ async function fixture() {
     linkId: 'current',
   };
   let receive!: Parameters<RuntimeInput['createCoordinator']>[0];
+  let block!: Parameters<RuntimeInput['createCoordinator']>[1];
   const coordinator = {
     enqueueSeed: vi.fn<
       ReturnType<RuntimeInput['createCoordinator']>['enqueueSeed']
@@ -69,8 +71,9 @@ async function fixture() {
     session,
     probe,
     captureOrigin: () => origin,
-    createCoordinator: (onReceipt) => {
+    createCoordinator: (onReceipt, onBlocked) => {
       receive = onReceipt;
+      block = onBlocked;
       return coordinator;
     },
   });
@@ -108,6 +111,7 @@ async function fixture() {
     connected,
     detach,
     receive,
+    block,
     seed,
     stop,
   };
@@ -340,3 +344,114 @@ it.each([
     expect(f.connected).toHaveBeenCalledOnce();
   },
 );
+
+it('fails the waiting update with its rejection and reports the document out of sync', async () => {
+  const f = await fixture();
+  const receipt = f.runtime.enqueueDocumentUpdate!(f.doc, {
+    workspaceId: f.doc.id,
+    generation: 1,
+    updateId: 'refused',
+    bytes: new Uint8Array([1]),
+  });
+  await vi.waitFor(() =>
+    expect(f.coordinator.enqueueUpdate).toHaveBeenCalled(),
+  );
+  const rejection = new DocumentUpdateRejectedError(
+    'server',
+    'UPDATE_REJECTED',
+  );
+  // The refused operation stays in the outbox.
+  f.coordinator.hasPendingUpdate.mockResolvedValue(true);
+  f.block(
+    {
+      kind: 'update',
+      origin: {
+        endpoint: 'https://server/',
+        sessionId: 'session',
+        linkId: 'current',
+      },
+      accountId: 'account',
+      workspaceId: f.doc.id,
+      operationId: 'refused-op',
+      generation: 1,
+      updateId: 'refused',
+      bytes: new Uint8Array([1]),
+      sha256: 'b'.repeat(64),
+      byteLength: 1,
+      uploadUrl: null,
+      uploadId: null,
+      state: 'committing',
+    },
+    rejection,
+  );
+  await expect(receipt).rejects.toBe(rejection);
+  await vi.runOnlyPendingTimersAsync();
+  expect(f.runtime.getStatus!(f.doc.id)).toMatchObject({
+    status: 'unsynced',
+    failure: 'update-rejected',
+  });
+});
+
+it('tells the editor waiting on a refused queue instead of leaving it waiting, until the queue recovers', async () => {
+  const f = await fixture();
+  const retireCoveredUpdates = vi.fn(async () => 1);
+  Object.assign(f.coordinator, { retireCoveredUpdates });
+  // The refused operation keeps the queue non-empty.
+  f.coordinator.hasPendingUpdate.mockResolvedValue(true);
+  const before = f.runtime.waitForPendingUpdates(
+    f.doc.id,
+    new AbortController().signal,
+    f.doc,
+  );
+  void before.catch(() => undefined);
+  const rejection = new DocumentUpdateRejectedError(
+    'server',
+    'UPDATE_REJECTED',
+  );
+  const refused: OutboxRecord = {
+    kind: 'update',
+    origin: {
+      endpoint: 'https://server/',
+      sessionId: 'session',
+      linkId: 'current',
+    },
+    accountId: 'account',
+    workspaceId: f.doc.id,
+    operationId: 'refused-op',
+    generation: 1,
+    updateId: 'refused',
+    bytes: new Uint8Array([1]),
+    sha256: 'b'.repeat(64),
+    byteLength: 1,
+    uploadUrl: null,
+    uploadId: null,
+    state: 'committing',
+  };
+  f.block(refused, rejection);
+  await expect(before).rejects.toBe(rejection);
+  // An editor that starts waiting after the refusal is told too.
+  await expect(
+    f.runtime.waitForPendingUpdates(
+      f.doc.id,
+      new AbortController().signal,
+      f.doc,
+    ),
+  ).rejects.toBe(rejection);
+
+  await f.runtime.retireCoveredUpdates!(f.doc, {
+    stateVector: new Uint8Array([0]),
+    deletions: new Uint8Array([0, 0]),
+  });
+  expect(retireCoveredUpdates).toHaveBeenCalledWith(
+    expect.objectContaining({ accountId: 'account', workspaceId: f.doc.id }),
+  );
+  expect(f.runtime.getStatus!(f.doc.id).failure).toBeUndefined();
+  f.coordinator.hasPendingUpdate.mockResolvedValue(false);
+  await expect(
+    f.runtime.waitForPendingUpdates(
+      f.doc.id,
+      new AbortController().signal,
+      f.doc,
+    ),
+  ).resolves.toBeUndefined();
+});

@@ -103,12 +103,18 @@ export function isTypingInInput(
   return (el as HTMLElement).isContentEditable === true;
 }
 
+/** The fields key matching reads — a `KeyboardEvent`, or a key reported from elsewhere (the Focus twin). */
+export type KeyLike = Pick<
+  KeyboardEvent,
+  'key' | 'code' | 'isComposing' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'
+>;
+
 /**
  * Returns both forms of the pressed key.
  * On macOS, Alt changes `e.key` to a special character (e.g. ⌥+K → 'ż'),
  * so we also expose `codeKey` derived from the physical key (`e.code`).
  */
-export function normalizeKey(e: KeyboardEvent): {
+export function normalizeKey(e: Pick<KeyboardEvent, 'key' | 'code'>): {
   pressedKey: string;
   codeKey: string;
 } {
@@ -140,7 +146,7 @@ export function isKey(e: KeyboardEvent, keys: string | string[]): boolean {
  * Accepts any object satisfying `KeyCombo` — the editor's `Shortcut`
  * interface extends it, so existing shortcut arrays work directly.
  */
-export function matchesShortcut(e: KeyboardEvent, combo: KeyCombo): boolean {
+export function matchesShortcut(e: KeyLike, combo: KeyCombo): boolean {
   if (e.isComposing) return false;
   const { pressedKey, codeKey } = normalizeKey(e);
   const isPlainAlphanumeric = /^[a-z0-9]$/.test(pressedKey);
