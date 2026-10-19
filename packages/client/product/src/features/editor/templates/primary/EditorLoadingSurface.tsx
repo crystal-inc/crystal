@@ -28,6 +28,7 @@ import {
   useLoadingPulsePhase,
 } from '@/features/editor/ui/status/LoadingBar';
 import { PAGE_TAB_WIDTH_CLASS_NAME } from './page-tabs/styles';
+import { SceneMirrorPreview } from './SceneMirrorPreview';
 import { COLUMN_BOTTOM_INSET } from './SidebarHomeView';
 
 /** A toolbar button's box in the unified horizontal toolbar (`h-10 w-10`). */
@@ -62,8 +63,11 @@ const DRAG_REGION_STYLE: CSSProperties = { height: APP_SHELL_BAR_HEIGHT };
  */
 export function EditorLoadingSurface({
   onBack,
+  workspaceId,
 }: {
   readonly onBack: () => void;
+  /** The file being opened, when known: its last picture stands in for the canvas. */
+  readonly workspaceId?: string;
 }) {
   const phase = useLoadingPulsePhase();
   return (
@@ -100,7 +104,9 @@ export function EditorLoadingSurface({
             borderRadius: WORK_SURFACE_CORNER_RADIUS,
           }}
         >
-          <EditorCanvasPlaceholder />
+          <EditorCanvasPlaceholder>
+            <SceneMirrorPreview workspaceId={workspaceId} />
+          </EditorCanvasPlaceholder>
           <LoadingCanvasChrome />
         </div>
       </div>

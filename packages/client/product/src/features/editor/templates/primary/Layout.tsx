@@ -164,7 +164,10 @@ export function PrimaryLayout({
 
   if (boot.state === 'loading') {
     return (
-      <EditorLoadingSurface onBack={() => navigate({ screen: 'dashboard' })} />
+      <EditorLoadingSurface
+        workspaceId={workspaceId}
+        onBack={() => navigate({ screen: 'dashboard' })}
+      />
     );
   }
 
@@ -349,7 +352,7 @@ function PrimaryEditorBody({
             main={
               <>
                 <Editor.Canvas />
-                <MainCanvasLoadingPlaceholder />
+                <MainCanvasLoadingPlaceholder workspaceId={doc.id} />
               </>
             }
           />

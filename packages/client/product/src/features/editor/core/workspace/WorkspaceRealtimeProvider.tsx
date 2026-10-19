@@ -1,3 +1,4 @@
+import { sceneMirrorHeadStart } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
 import { releaseWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
   createContext,
@@ -340,6 +341,9 @@ async function openResource(
           authorizationVersion: 'local-runtime',
         },
   );
+  // This device's last picture of the file reaches the screen before loading
+  // the document holds the thread (bounded; nothing waits without a picture).
+  await sceneMirrorHeadStart(documentId);
   const document = await (props.openDocument ?? WorkspaceDoc.open)({
     workspaceId: documentId,
     ...(legacyRealtime || cacheKey === undefined ? {} : { cacheKey }),

@@ -252,7 +252,12 @@ function AppRoutes({
           workspaceId={route.workspaceId}
           linkId={route.linkId}
           session={auth.session}
-          pending={<EditorLoadingSurface onBack={backToDashboard} />}
+          pending={
+            <EditorLoadingSurface
+              workspaceId={route.workspaceId}
+              onBack={backToDashboard}
+            />
+          }
         >
           {(origin) => (
             <WorkspaceRealtimeProvider
@@ -300,7 +305,12 @@ function AppRoutes({
                   action={{ label: 'Retry connection', onClick: retry }}
                 />
               )}
-              fallback={<EditorLoadingSurface onBack={backToDashboard} />}
+              fallback={
+                <EditorLoadingSurface
+                  workspaceId={route.workspaceId}
+                  onBack={backToDashboard}
+                />
+              }
             >
               <EditorScreen
                 workspaceId={route.workspaceId}
