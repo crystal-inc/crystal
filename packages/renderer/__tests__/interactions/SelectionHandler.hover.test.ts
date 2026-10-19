@@ -285,7 +285,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(group.id);
   });
 
-  it('hovers the child once the group is selected (you have entered the unit)', () => {
+  it('hovers the selected group instead of exposing its child', () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
@@ -303,7 +303,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     h.selection.selectedIds = new Set([group.id]);
     handler.onPointerMove(move(100, 90), canvas);
 
-    expect(h.selection.hoveredId).toBe(child.id);
+    expect(h.selection.hoveredId).toBe(group.id);
   });
 
   describe('inside a frame whose child is selected', () => {
@@ -354,10 +354,8 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     });
   });
 
-  it('shows the hover the click itself made reachable, with no further movement', async () => {
-    // What the pointer is over depends on WHAT IS SELECTED: a group is atomic
-    // until you enter it. Clicking it opens it, so the answer for this very
-    // point changes — and the pointer never moved to ask again.
+  it('keeps hover on the group after selecting it, without opening its child', async () => {
+    // Selecting a container alone does not enter its contents.
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
@@ -379,7 +377,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     await handler.onPointerUp(up(100, 90), canvas);
 
     expect(h.selection.selectedIds).toEqual(new Set([group.id]));
-    expect(h.selection.hoveredId).toBe(child.id);
+    expect(h.selection.hoveredId).toBe(group.id);
   });
 
   it('previews the parent, not the child, when the child IS the parent box', async () => {
@@ -459,7 +457,7 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     await handler.onPointerUp(shiftUp(100, 90), canvas);
 
     expect(h.selection.selectedIds).toEqual(new Set([group.id]));
-    expect(h.selection.hoveredId).toBe(child.id);
+    expect(h.selection.hoveredId).toBe(group.id);
   });
 
   it('skips hover and clears any previous hoveredId when activeTool !== "move"', () => {
@@ -952,6 +950,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
 
   it('moves the child hover target with a gap preview and vacates its old footprint', () => {
     const { graph, frame, child, h, handler, canvas } = layoutFixture();
+    h.ctx.state.select([{ kind: 'node', nodeId: child.id }]);
     const session = new LayoutLiveEditSession({
       state: h.ctx.state,
       localScene: h.ctx.localScene,
@@ -1008,6 +1007,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
 
   it('finds descendants carried by a local ancestor override without scanning the scene or selecting ghosts', () => {
     const { graph, frame, child, h, handler, canvas } = layoutFixture();
+    h.ctx.state.select([{ kind: 'node', nodeId: child.id }]);
     const preview = h.ctx.localScene.forOwner('ancestor-preview');
     preview.overrideNode(frame.id, { transform: { x: 300 } });
     preview.addGhost(

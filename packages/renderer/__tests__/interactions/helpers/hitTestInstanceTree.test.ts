@@ -281,7 +281,7 @@ describe('hitTestInstanceTree', () => {
     ).toBe(above);
   });
 
-  it('opens the virtual hierarchy one selected parent at a time', () => {
+  it('keeps virtual containers closed and exposes their direct child only as an entry target', () => {
     const container = layer('container');
     const child = layer('child');
     const childTarget: SceneTarget = {
@@ -295,31 +295,41 @@ describe('hitTestInstanceTree', () => {
       layerPath: childTarget.layerPath,
       parentTarget: container.target,
     };
-    const resolvedTree = tree([container, nestedChild]);
+    const sibling = { ...layer('sibling'), parentTarget: container.target };
+    const otherContainer = layer('other-container');
+    const otherChild = { ...layer('other-child'), parentTarget: otherContainer.target };
+    const resolvedTree = tree([container, nestedChild, sibling, otherContainer, otherChild]);
 
     expect(
       resolveInstanceClickTarget(resolvedTree, nestedChild, new Set()),
-    ).toEqual(nodeSceneTarget(root.id));
+    ).toEqual({ target: nodeSceneTarget(root.id), childEntry: container.target });
     expect(
       resolveInstanceClickTarget(
         resolvedTree,
         nestedChild,
         new Set([sceneTargetKey(nodeSceneTarget(root.id))]),
       ),
-    ).toEqual(container.target);
+    ).toEqual({ target: nodeSceneTarget(root.id), childEntry: container.target });
     expect(
       resolveInstanceClickTarget(
         resolvedTree,
         nestedChild,
         new Set([sceneTargetKey(container.target)]),
       ),
-    ).toEqual(nestedChild.target);
+    ).toEqual({ target: container.target, childEntry: nestedChild.target });
     expect(
       resolveInstanceClickTarget(
         resolvedTree,
         nestedChild,
         new Set([sceneTargetKey(nestedChild.target)]),
       ),
-    ).toEqual(nestedChild.target);
+    ).toEqual({ target: nestedChild.target, childEntry: null });
+    const entered = new Set([sceneTargetKey(nestedChild.target)]);
+    expect(resolveInstanceClickTarget(resolvedTree, sibling, entered)).toEqual({
+      target: sibling.target, childEntry: null,
+    });
+    expect(resolveInstanceClickTarget(resolvedTree, otherChild, entered)).toEqual({
+      target: otherContainer.target, childEntry: otherChild.target,
+    });
   });
 });

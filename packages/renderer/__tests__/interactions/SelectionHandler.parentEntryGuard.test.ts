@@ -2,16 +2,11 @@ import { canvasStateFixture } from '../_canvasStateFixture';
 /**
  * SelectionHandler — the parent-coverage entry guard.
  *
- * Drilling into a child with one click is the default and stays the default.
- * The exception this file pins is the case where the child leaves no parent
- * surface to grab: when a directly hit child's transform box coincides with
- * its direct parent's, the first ordinary click selects the PARENT, and
- * only a COMPLETED second click inside the double-click window enters the
- * child.
- *
- * The rule is generic — it is keyed on box coincidence, not on a node-type allow-list
- * — so the same fixture exercises a frame, a group, a nested pair and an
- * ordinary small child through one code path.
+ * Selected containers stay closed until a completed double-click enters one
+ * direct child. Ancestors of a selected child expose its siblings. With no
+ * selection the initial pointing rules remain, including coincident-box entry.
+ * Text/path entry is distinct from editing; drags and cancellation never enter.
+ * Concrete and logical instance layers share the same gesture settlement.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { isApplePlatformUA } from '@repo/shared';
@@ -463,6 +458,68 @@ function transformOf(s: Setup, id: string) {
 }
 
 describe('SelectionHandler — guarded entry into a parent-covering child', () => {
+  it('keeps a selected frame closed, enters a smaller child only after the second release, and closes again on parent selection', async () => {
+    const s = setup(['loose']);
+    const at = { clientX: PRESS.small.x, clientY: PRESS.small.y };
+    s.handler.onPointerMove(pointerEvent('pointermove', at), s.canvas);
+    expect(s.state.setHovered).toHaveBeenLastCalledWith(
+      nodeSceneTarget('loose'),
+    );
+    await click(s, PRESS.small);
+    expect(s.selectedIds).toEqual(new Set(['loose']));
+    s.handler.onPointerDown(pointerEvent('pointerdown', at), s.canvas);
+    expect(s.selectedIds).toEqual(new Set(['loose']));
+    await s.handler.onPointerUp(pointerEvent('pointerup', at), s.canvas);
+    expect(s.selectedIds).toEqual(new Set(['small']));
+    s.state.select([nodeSceneTarget('loose')]);
+    s.handler.onPointerMove(pointerEvent('pointermove', at), s.canvas);
+    expect(s.state.setHovered).toHaveBeenLastCalledWith(
+      nodeSceneTarget('loose'),
+    );
+  });
+
+  it.each([
+    { parent: 'textFrame', child: 'label', point: PRESS.label, mode: 'text' },
+    {
+      parent: 'pathFrame',
+      child: 'pathChild',
+      point: PRESS.pathChild,
+      mode: 'contour',
+    },
+  ])(
+    'enters $mode children before a separate double-click edits them',
+    async ({ parent, child, point, mode }) => {
+      const s = setup([parent]);
+      const enterEditing = vi.fn();
+      s.ctx.textEditing = {
+        enterEditing,
+        exitEditing: vi.fn(),
+        destroy: vi.fn(),
+      };
+      await click(s, point);
+      expect(s.selectedIds).toEqual(new Set([parent]));
+      await click(s, point);
+      expect(s.selectedIds).toEqual(new Set([child]));
+      expect(enterEditing).not.toHaveBeenCalled();
+      expect(s.state.setEditingPathId).not.toHaveBeenCalled();
+      await click(s, point);
+      await click(s, point);
+      if (mode === 'text') expect(enterEditing).toHaveBeenCalledWith(child);
+      else expect(s.state.setEditingPathId).toHaveBeenCalledWith(child);
+    },
+  );
+
+  it('does not enter a smaller child when the second press is cancelled or becomes a drag', async () => {
+    const s = setup(['loose']);
+    await click(s, PRESS.small);
+    await pressThenCancel(s, PRESS.small);
+    expect(s.selectedIds).toEqual(new Set(['loose']));
+    await drag(s, PRESS.small, { x: 30, y: 20 });
+    expect(s.selectedIds).toEqual(new Set(['loose']));
+    expect(transformOf(s, 'loose')).toMatchObject({ x: 430, y: 20 });
+    expect(transformOf(s, 'small')).toMatchObject({ x: 50, y: 50 });
+  });
+
   it('selects the parent frame on the first click over a full-size child', async () => {
     const s = setup();
 
@@ -741,6 +798,10 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     await click(s, PRESS.front);
     expect(s.selectedIds).toEqual(new Set(['front']));
 
+    // Once inside this parent, a full-size sibling is also one click away.
+    await click(s, PRESS.back);
+    expect(s.selectedIds).toEqual(new Set(['back']));
+
     // And where only the full-size sibling lies, the guard does apply.
     const behind = setup();
     await click(behind, PRESS.back);
@@ -949,11 +1010,13 @@ describe('SelectionHandler — the deferred selection-box click obeys the guard'
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
-  it('leaves an unguarded child reachable through the box in one click', async () => {
+  it('keeps a smaller child behind double-click entry through the selection box', async () => {
     const s = setup(['loose', 'group']);
 
     await click(s, PRESS.small);
 
+    expect(s.selectedIds).toEqual(new Set(['loose']));
+    await click(s, PRESS.small);
     expect(s.selectedIds).toEqual(new Set(['small']));
   });
 });
@@ -985,12 +1048,16 @@ describe('SelectionHandler — the guard reaches logical instance layers', () =>
     expect(s.selectedTargets).toEqual([nodeSceneTarget('instance')]);
   });
 
-  it('leaves a small logical layer one click away once the instance is open', async () => {
+  it('opens logical siblings without opening a different concrete branch', async () => {
     const s = setup();
     await click(s, PRESS.instanceCover);
 
     await click(s, PRESS.instanceBadge);
 
     expect(s.selectedTargets).toEqual([instanceLayer('badge')]);
+    await click(s, PRESS.instanceCover);
+    expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
+    await click(s, PRESS.small);
+    expect(s.selectedTargets).toEqual([nodeSceneTarget('loose')]);
   });
 });
