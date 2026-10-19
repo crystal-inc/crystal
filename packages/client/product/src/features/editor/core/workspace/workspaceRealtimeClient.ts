@@ -42,6 +42,11 @@ import {
 import { MAX_RETRY_AFTER_MS, parseRetryAfter } from './documentSync/retryAfter';
 import { updateCoversServerStateVector } from './documentSync/bootstrapCoverage';
 import {
+  captureAttachedState,
+  encodeAttachedStateMissingFrom,
+  type AttachedStateCapture,
+} from './attachedStateCapture';
+import {
   agentOriginFor,
   isAgentOrigin,
   releaseAgentOrigins,
@@ -779,7 +784,7 @@ export function createWorkspaceRealtimeClient(
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
   let rejectConnection: ((error: unknown) => void) | null = null;
-  let cachedStateAtAttach: Uint8Array | null = null;
+  let cachedStateAtAttach: AttachedStateCapture | null = null;
   let cachedPendingUpdateId: string | null = null;
   let outgoingReady = options.waitForPendingUpdates === undefined;
   const outgoingReadinessController = new AbortController();
@@ -1041,9 +1046,13 @@ export function createWorkspaceRealtimeClient(
       return;
     }
     if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
-    // Diffed on the encoded state: integrating it into a document first costs
-    // a full decode and re-encode of every struct the server already has.
-    const missing = Y.diffUpdate(cachedStateAtAttach, serverStateVector);
+    // Only what the attach-time state holds beyond the server's vector is
+    // encoded; integrating anything into a document first would cost a full
+    // decode and re-encode of every struct the server already has.
+    const missing = encodeAttachedStateMissingFrom(
+      cachedStateAtAttach,
+      serverStateVector,
+    );
     if (!hasUpdateContent(missing, serverUpdate)) {
       cachedStateAtAttach = null;
       return;
@@ -2151,7 +2160,7 @@ export function createWorkspaceRealtimeClient(
     if (attached) return;
     cachedStateAtAttach =
       outgoingReady || options.freezeRealtimeUpdate
-        ? Y.encodeStateAsUpdate(options.document.ydoc)
+        ? captureAttachedState(options.document.ydoc)
         : null;
     options.document.ydoc.on('update', onLocalUpdate);
     attached = true;
@@ -2183,7 +2192,7 @@ export function createWorkspaceRealtimeClient(
           // Include edits made during the wait, then ask for the server's vector
           // after its original durable operation; never re-upload the old diff.
           if (!options.freezeRealtimeUpdate)
-            cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+            cachedStateAtAttach = captureAttachedState(options.document.ydoc);
           if (bootstrapWhileWaiting) retryFromServer();
         })
         .catch((error: unknown) => {
