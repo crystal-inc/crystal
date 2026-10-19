@@ -24,7 +24,9 @@ const CONTENT_POINT = { x: 0.85, y: 0.85 } as const;
 describe('editor component instances — entry guard', () => {
   it('CMP-ENTER-001 — a completed double click enters a logical child that fills its instance', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
-      await (await harness.editor.node('Instance A')).doubleClick({
+      await (
+        await harness.editor.node('Instance A')
+      ).doubleClick({
         at: CONTENT_POINT,
       });
 
@@ -36,17 +38,18 @@ describe('editor component instances — entry guard', () => {
     });
   });
 
-  it('CMP-ENTER-002 — an open instance still does not give up its covering layer to one click', async () => {
+  it('CMP-ENTER-002 — a selected instance does not give up its covering layer to one click', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       // Reached through the Layers panel, so no canvas press precedes the one
       // under test.
       await selectInstance(harness, 'Instance A');
 
-      // The instance is open, which is exactly when an ordinary drill hands the
-      // click to the layer inside it. THIS is the case that tells the guard
-      // apart from the old behaviour — a double click reaches `Content` either
-      // way, so CMP-ENTER-001 alone cannot.
-      await (await harness.editor.node('Instance A')).click({
+      // Selection does not enter the instance. One click must keep the root;
+      // only a completed double click enters its direct child. CMP-ENTER-001
+      // alone cannot distinguish this from the former single-click drill.
+      await (
+        await harness.editor.node('Instance A')
+      ).click({
         at: CONTENT_POINT,
       });
 

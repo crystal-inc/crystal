@@ -1,3 +1,4 @@
+import { isApplePlatformUA } from '@repo/shared';
 import { canvasStateFixture } from '../_canvasStateFixture';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { resolveEditDecision } from '@repo/engine/nodes';
@@ -457,6 +458,7 @@ function pointerEvent(
     shiftKey?: boolean;
     altKey?: boolean;
     metaKey?: boolean;
+    ctrlKey?: boolean;
     pointerId?: number;
   },
 ): PointerEvent {
@@ -466,6 +468,7 @@ function pointerEvent(
     shiftKey: opts.shiftKey ?? false,
     altKey: opts.altKey ?? false,
     metaKey: opts.metaKey ?? false,
+    ctrlKey: opts.ctrlKey ?? false,
     button: 0,
     pointerId: opts.pointerId ?? 1,
     bubbles: true,
@@ -2221,10 +2224,32 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
       pointerEvent('pointermove', { clientX: 530, clientY: 30 }),
       canvas,
     );
-    expect(state.setHovered).toHaveBeenLastCalledWith(target);
+    expect(state.setHovered).toHaveBeenLastCalledWith(
+      nodeSceneTarget(instance.id),
+    );
 
     handler.onPointerDown(
       pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.select).toHaveBeenLastCalledWith(
+      [nodeSceneTarget(instance.id)],
+      'preview',
+    );
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.select).toHaveBeenLastCalledWith(
+      [nodeSceneTarget(instance.id)],
+      'preview',
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 530, clientY: 30 }),
       canvas,
     );
     expect(state.select).toHaveBeenLastCalledWith([target], 'preview');
@@ -2331,7 +2356,13 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
     );
 
     handler.onPointerMove(
-      pointerEvent('pointermove', { clientX: 350, clientY: nearMiss }),
+      pointerEvent('pointermove', {
+        clientX: 350,
+        clientY: nearMiss,
+        ...(isApplePlatformUA(navigator.userAgent)
+          ? { metaKey: true }
+          : { ctrlKey: true }),
+      }),
       canvas,
     );
     expect(state.setHovered).toHaveBeenLastCalledWith(layerTarget);
@@ -3055,8 +3086,11 @@ describe('SelectionHandler Auto Layout spacing', () => {
     expect(t.undo!.undoStack).toHaveLength(0);
     t.handler.destroy();
   });
-  it('leaves child body clicks outside the negative-gap knob available', async () => {
+  it('keeps a child outside the negative-gap knob behind double-click entry', async () => {
     const t = spacing(-20);
+    await send(t, 'pointerdown', 480, 425);
+    await send(t, 'pointerup', 480, 425);
+    expect(t.selectedIds).toEqual(new Set(['f']));
     await send(t, 'pointerdown', 480, 425);
     await send(t, 'pointerup', 480, 425);
     expect(t.selectedIds).toEqual(new Set(['d']));
@@ -3384,7 +3418,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     },
   );
 
-  it('lets an instance child win outside the short gap knob while keeping the knob draggable', async () => {
+  it('enters an instance child by double-click outside the short gap knob while keeping the knob draggable', async () => {
     const t = spacing();
     const source = createStandaloneSceneGraph();
     const set = {
@@ -3459,6 +3493,9 @@ describe('SelectionHandler Auto Layout spacing', () => {
     t.undo!.clear();
     await send(t, 'pointermove', 500, 425);
     expect(t.handler.autoLayoutPointer?.target).toBeNull();
+    await send(t, 'pointerdown', 500, 425);
+    await send(t, 'pointerup', 500, 425);
+    expect([...selection.targets.values()]).toEqual([nodeSceneTarget('f')]);
     await send(t, 'pointerdown', 500, 425);
     await send(t, 'pointerup', 500, 425);
     expect([...selection.targets.values()]).toEqual([

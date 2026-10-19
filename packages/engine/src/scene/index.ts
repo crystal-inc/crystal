@@ -101,7 +101,11 @@ export {
   type NodeHitContour,
 } from './shapeHit';
 export { getVisibleContentBounds } from './contentBounds';
-export { findClickTarget } from './findClickTarget';
+export {
+  findClickTarget,
+  resolveClickTarget,
+  type ClickTarget,
+} from './findClickTarget';
 export {
   findFrameAtPoint,
   findDropTargetContainer,
