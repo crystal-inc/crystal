@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createNode, readPlainText } from '@repo/engine/nodes';
 import { createDefaultStroke, solidFill } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
-import { attrsFromComponents, componentsFromAttrs } from '../../src/model/attrs';
+import { ATTR_BY_NAME, ATTR_SPECS, SUMMARY_ATTRS, attrsFromComponents, componentsFromAttrs, summaryAttrs, type AttrSpec } from '../../src/model/attrs';
 import { nodeTypeForTag, tagForNode } from '../../src/model/tags';
 
 describe('attrsFromComponents', () => {
@@ -244,5 +244,74 @@ describe('tags', () => {
     expect(nodeTypeForTag('Instance')).toBe('frame');
     expect(nodeTypeForTag('Ellipse')).toBe('ellipse');
     expect(nodeTypeForTag('Nope')).toBeUndefined();
+  });
+});
+
+describe('behavior attribute', () => {
+  const entry = { id: 'e1', kind: 'hover', title: 'Lift', enabled: true, css: '&:hover{scale:1.08}' } as const;
+
+  it('round-trips behavior through attrs, printed only when present and non-empty', () => {
+    const node = createNode('rect', { behavior: { entries: [entry] } });
+    const attrs = attrsFromComponents('rect', 'R', node.components);
+    expect(attrs.behavior).toEqual([entry]);
+    expect(Object.keys(attrs).indexOf('behavior')).toBeGreaterThan(-1);
+    expect(componentsFromAttrs('rect', attrs, null).components.behavior).toEqual({ entries: [entry] });
+    expect(attrsFromComponents('rect', 'R', createNode('rect').components)).not.toHaveProperty('behavior');
+    expect(
+      attrsFromComponents('rect', 'R', createNode('rect', { behavior: { entries: [] } }).components),
+    ).not.toHaveProperty('behavior');
+  });
+
+  it('orders behavior after bind and before themes', () => {
+    const names = ATTR_SPECS.map((s) => s.attr);
+    expect(names.indexOf('behavior')).toBe(names.indexOf('bind') + 1);
+    expect(names.indexOf('themes')).toBe(names.indexOf('behavior') + 1);
+  });
+
+  it.each([
+    ['a non-array', { a: 1 }],
+    ['an invalid kind', [{ ...entry, kind: 'explode' }]],
+    ['a missing id', [{ kind: 'hover', title: '', enabled: true }]],
+    ['duplicate ids', [entry, { ...entry }]],
+    ['more than 32 entries', Array.from({ length: 33 }, (_, i) => ({ ...entry, id: `e${i}` }))],
+  ])('rejects %s strictly', (_l, value) => {
+    const { diagnostics } = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 1, h: 1, behavior: value } as never,
+      null,
+    );
+    expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'behavior']]);
+  });
+
+  it('normalizes behavior={[]} to no component rather than creating an empty one (strict)', () => {
+    const { components, diagnostics } = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 1, h: 1, behavior: [] } as never,
+      null,
+    );
+    expect(diagnostics).toEqual([]);
+    expect(components.behavior).toBeUndefined();
+  });
+
+  it('refuses behavior on a slice', () => {
+    const { diagnostics } = componentsFromAttrs(
+      'slice',
+      { name: 'S', x: 0, y: 0, w: 1, h: 1, behavior: [entry] } as never,
+      null,
+    );
+    expect(diagnostics.map((d) => d.attr)).toEqual(['behavior']);
+    expect(diagnostics[0]?.message).toBe('behavior: not supported on Slice nodes');
+  });
+});
+
+describe('collapsed summary attributes', () => {
+  it('never collide with a real attribute name', () => {
+    expect(SUMMARY_ATTRS.has('behaviors')).toBe(true);
+    for (const name of SUMMARY_ATTRS) expect(ATTR_BY_NAME.has(name)).toBe(false);
+  });
+
+  it('refuses a summary name that shadows an attribute', () => {
+    const shadowing = { ...(ATTR_BY_NAME.get('behavior') as AttrSpec), collapsedSummary: { attr: 'fill', summarize: () => '1' } };
+    expect(() => summaryAttrs([shadowing], ATTR_BY_NAME)).toThrow('collapsed summary "fill" collides with an attribute name');
   });
 });

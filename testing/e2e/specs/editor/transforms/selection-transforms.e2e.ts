@@ -53,24 +53,6 @@ async function prepare(harness: Harness): Promise<void> {
   await harness.editor.waitForSelectedNames([]);
 }
 
-async function select(
-  harness: Harness,
-  names: readonly string[],
-): Promise<void> {
-  const [first, ...rest] = names;
-  if (first === undefined) {
-    throw new Error('Selection requires a public node name');
-  }
-  await (await harness.editor.node(first)).click();
-  await harness.editor.waitForSelectedNames([first]);
-  for (const name of rest) {
-    await (await harness.editor.node(name)).click({ whileHolding: ['Shift'] });
-    await harness.editor.waitForSelectedNames(
-      names.slice(0, names.indexOf(name) + 1),
-    );
-  }
-}
-
 function center(bounds: Bounds): Point {
   return {
     x: bounds.x + bounds.width / 2,
@@ -127,7 +109,8 @@ describe('editor selection transform contracts', () => {
 
   it('modifier resize applies Shift, Alt, and Shift+Alt from one exact baseline with one-step undo/redo', async () => {
     await prepare(harness);
-    await select(harness, [MODIFIER_RESIZE_RECT]);
+    await (await harness.editor.node(MODIFIER_RESIZE_RECT)).click();
+    await harness.editor.waitForSelectedNames([MODIFIER_RESIZE_RECT]);
     await waitForResizeState(harness, RESIZE_STATES.baseline);
 
     for (const variant of [
@@ -187,12 +170,28 @@ describe('editor selection transform contracts', () => {
 
   it('multi-parent selection exposes one shared box and flips around it with one-step undo/redo', async () => {
     await prepare(harness);
-    await select(harness, FLIP_MEMBERS);
+    // Canvas clicks stay within the entered branch. Choose exact descendants
+    // across parents through Layers; this case owns the shared transform box.
+    const [first, ...rest] = FLIP_MEMBERS;
+    await harness.editor.selectLayerPath([FLIP_PARENT[first], first]);
+    for (const member of rest) {
+      await harness.editor.addLayerPathToSelection([
+        FLIP_PARENT[member],
+        member,
+      ]);
+    }
+    await harness.editor.waitForSelectedNames(FLIP_MEMBERS);
 
-    const expectedBox = union(await readFlipMemberBounds(harness, FLIP_MEMBERS));
+    const expectedBox = union(
+      await readFlipMemberBounds(harness, FLIP_MEMBERS),
+    );
     const [topLeft, bottomRight] = await Promise.all([
-      (await harness.editor.handle('Selection — top left resize handle')).bounds(),
-      (await harness.editor.handle('Selection — bottom right resize handle')).bounds(),
+      (
+        await harness.editor.handle('Selection — top left resize handle')
+      ).bounds(),
+      (
+        await harness.editor.handle('Selection — bottom right resize handle')
+      ).bounds(),
     ]);
     expectPointClose(center(topLeft), { x: expectedBox.x, y: expectedBox.y });
     expectPointClose(center(bottomRight), {

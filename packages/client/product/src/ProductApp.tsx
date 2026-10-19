@@ -11,7 +11,10 @@ import {
   type WorkspaceRealtimeProviderProps,
   WorkspaceRealtimeProvider,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
-import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import {
+  WorkspaceAccessDeniedError,
+  WorkspaceUpdateRejectedError,
+} from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
 import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
@@ -275,6 +278,17 @@ function AppRoutes({
                     resource={{ kind: 'workspace', id: route.workspaceId }}
                     onBack={backToDashboard}
                     onRetry={retry ?? undefined}
+                  />
+                ) : error instanceof WorkspaceUpdateRejectedError ? (
+                  <EditorFailureScreen
+                    title="Your recent changes to this file couldn't be saved"
+                    message={error.message}
+                    onBack={backToDashboard}
+                    action={
+                      retry
+                        ? { label: 'Retry sync', onClick: retry }
+                        : undefined
+                    }
                   />
                 ) : (
                   <EditorFailureScreen

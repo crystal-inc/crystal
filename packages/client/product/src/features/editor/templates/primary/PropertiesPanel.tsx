@@ -27,6 +27,7 @@ import {
   EffectsInputs,
   AppearanceInputs,
   ArrowheadInputs,
+  BehaviorSection,
   ImageInputs,
   PageSection,
   PreferencesSection,
@@ -39,7 +40,7 @@ import { type PropertyPanelSectionId } from '@/features/editor/ui/properties/pro
 import { usePropertyPanelSelection } from '@/features/editor/ui/properties/hooks/usePropertyPanelSelection';
 import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
-import { OpenInBrowserButton } from '@/features/editor/ui/properties/sections/OpenInBrowserButton';
+import { PreviewSplitButton } from '@/features/editor/ui/properties/sections/PreviewSplitButton';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
 
 export function PrimaryPropertiesPanel() {
@@ -164,7 +165,7 @@ function SelectionInspector({
             ids={selection.nodeIds}
             action={
               <div className='flex items-center gap-1'>
-                <OpenInBrowserButton selection={selection} />
+                <PreviewSplitButton selection={selection} />
                 {isMultiInstanceSelection && (
                   <InstanceOptionsMenu
                     targets={targets.map(({ target }) => target)}
@@ -259,6 +260,11 @@ function SelectionInspector({
             />
           </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
+      )}
+      {has('behavior') && (
+        <ReactProfilerBoundary id='inspector-behavior'>
+          <BehaviorSection selection={selection} />
+        </ReactProfilerBoundary>
       )}
       {has('arrowheads') && (
         <PropertyDecisionBoundary

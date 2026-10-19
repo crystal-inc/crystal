@@ -5,9 +5,7 @@
 import type { Point } from '@repo/engine/geometry';
 import { componentFieldTarget, resolveEditDecision } from '@repo/engine/nodes';
 import { normalizeCanvasModifiers, type ModifierState } from '@repo/shared';
-import {
-  projectSelectedTargets,
-} from '../../../selection/projectSceneSelection';
+import { projectSelectedTargets } from '../../../selection/projectSceneSelection';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { drawnSceneRead } from '../../helpers/drawnSceneRead';
 import type { CanvasInteraction } from '../../CanvasInteraction';
@@ -38,6 +36,11 @@ export class NodeDragInteraction implements CanvasInteraction {
 
   constructor(context: SharedEngineContext) {
     this.context = context;
+  }
+
+  /** True only after movement, not while a plain press is merely armed. */
+  get isDragging(): boolean {
+    return this.session?.isDragging ?? false;
   }
 
   /** Presses belong to `SelectionHandler`, which arms this via {@link beginDragFor}. */

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { devStack, serverEnv } from '../dev-stack';
+
+for (const mode of ['native', 'web'] as const) {
+  test(`${mode}:dev serves the server catalog its clients read`, () => {
+    const env = serverEnv(devStack(1), mode);
+    assert.equal(env.TEAMS_CATALOG_V2, 'true');
+    // Teams needs a document tenant and an invitation key to compose.
+    assert.equal(env.LOCAL_DOCUMENT_PROVISIONING_TENANT_ID, 'tenant-local-1');
+    assert.match(env.INVITATION_DELIVERY_KEY ?? '', /^[0-9a-f]{64}$/);
+    assert.equal(env.BIND_ADDRESS, '127.0.0.1');
+  });
+}
+
+test('each stack scopes its agent worker to its own turns', () => {
+  const scopes = [0, 1, 2].flatMap((slot) =>
+    (['native', 'web'] as const).map(
+      (mode) => serverEnv(devStack(slot), mode).AGENT_WORKER_SCOPE,
+    ),
+  );
+  assert.deepEqual(scopes, [
+    'dev-3011',
+    'dev-3011',
+    'dev-3111',
+    'dev-3111',
+    'dev-3211',
+    'dev-3211',
+  ]);
+});

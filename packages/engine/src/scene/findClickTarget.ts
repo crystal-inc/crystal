@@ -1,43 +1,62 @@
-import { getHoverBehavior, getParentingConfig } from '../nodes/typeConfig';
+import {
+  getHoverBehavior,
+  getParentingConfig,
+  isInertContainer,
+} from '../nodes/typeConfig';
 import type { SceneGraphLike } from './SceneGraphLike';
 
-/**
- * Walk up from `rawHitId` to find the node that a single click (or hover)
- * should target. Implements step-by-step drill navigation:
- *
- *   - A parent is "open" when it's in `selectedIds`, holds a selected node
- *     (the user is already inside it), OR it's a top-level CLICK-INTO
- *     container (`acceptsChildren` with no parent, and NOT a `selectsAsUnit`
- *     container). Open means "its direct children are reachable".
- *   - A `selectsAsUnit` container (a group) is NEVER auto-open, even at the
- *     document root: it is an atomic selection unit, so a hit on its
- *     descendant bubbles up to the group. It opens ONLY once it or something
- *     inside it is selected (you ENTER it), so nested groups drill one level
- *     per click.
- *   - The target is the first ancestor (including `rawHitId`) whose parent
- *     is open AND whose own `getHoverBehavior` is `'body'`.
- *   - Label-only nodes (sections at any depth, ordinary top-level frames with
- *     children) are skipped during the walk — their body never selects them.
- *
- * Per-type semantics live in `getHoverBehavior` and `getParentingConfig`
- * (engine `typeConfig`); this function only orchestrates the scope walk.
- *
- * Returns null if no in-scope target is found — callers treat that as an
- * empty-space click (clear selection / start marquee).
- */
+/** Ordinary pointing target and the direct child a completed double-click can enter. */
+export interface ClickTarget<Id = string> {
+  readonly target: Id;
+  readonly childEntry: Id | null;
+}
+
+/** Hover and a single click share the same closed-container target. */
 export function findClickTarget(
   graph: SceneGraphLike,
   rawHitId: string,
   selectedIds: ReadonlySet<string>,
 ): string | null {
+  return resolveClickTarget(graph, rawHitId, selectedIds)?.target ?? null;
+}
+
+/**
+ * Selecting a container does not enter it. Only ancestors of a selected child
+ * are open to ordinary pointing; its siblings stay reachable in one click.
+ * Keep the next direct child alongside the target for double-click entry,
+ * without opening the container for hover, single clicks or drag initiation.
+ */
+export function resolveClickTarget(
+  graph: SceneGraphLike,
+  rawHitId: string,
+  selectedIds: ReadonlySet<string>,
+): ClickTarget | null {
   // The raw hit is usually a selected top-level node or a direct child of
   // an already-open parent. Only a closed ancestor needs the expensive answer
   // to "does any selected node sit inside this container?".
   let entered: ReadonlySet<string> | null = null;
   let currentId: string | null = rawHitId;
+  let childEntry: string | null = null;
   while (currentId !== null) {
     const current = graph.getNode(currentId);
     if (!current) return null;
+
+    if (
+      selectedIds.has(current.id) &&
+      getParentingConfig(current).hoverBehavior !== 'label-only'
+    )
+      return { target: current.id, childEntry };
+
+    // With a selection in another branch, a root frame is a closed target.
+    // With no selection its existing click-through workspace behavior remains.
+    if (
+      childEntry !== null &&
+      selectedIds.size > 0 &&
+      current.parentId === null &&
+      !isInertContainer(current) &&
+      getParentingConfig(current).hoverBehavior === 'body-when-empty'
+    )
+      return { target: current.id, childEntry };
 
     if (getHoverBehavior(graph, current) === 'label-only') {
       currentId = current.parentId;
@@ -45,27 +64,34 @@ export function findClickTarget(
     }
 
     const parentId = current.parentId;
-    if (parentId === null) return current.id;
+    if (parentId === null) return { target: current.id, childEntry };
 
     const parent = graph.getNode(parentId);
     if (!parent) return null;
 
-    // A top-level CLICK-INTO container (frame / section) is auto-open — its
-    // children are directly reachable. A `selectsAsUnit` container (a group) is
-    // NOT auto-open: it's an atomic selection unit that opens only once it (or
-    // an ancestor path) is in `selectedIds`, so a hit bubbles up to the group.
+    // Initial pointing can enter root frames. Once a selection establishes a
+    // scope, another branch stays closed. Sections and inert wrappers stay pass-through.
     const parentParenting = getParentingConfig(parent);
     const parentIsTopLevelContainer =
       parent.parentId === null &&
       parentParenting.acceptsChildren &&
-      !parentParenting.selectsAsUnit;
+      !parentParenting.selectsAsUnit &&
+      (selectedIds.size === 0 ||
+        parentParenting.hoverBehavior === 'label-only' ||
+        isInertContainer(parent));
+    if (
+      selectedIds.has(parentId) &&
+      parentParenting.hoverBehavior !== 'label-only'
+    )
+      return { target: parentId, childEntry: current.id };
     const parentOpen =
       selectedIds.has(parentId) ||
       parentIsTopLevelContainer ||
       (entered ??= enteredContainers(graph, selectedIds)).has(parentId);
 
-    if (parentOpen) return current.id;
+    if (parentOpen) return { target: current.id, childEntry };
 
+    childEntry = current.id;
     currentId = parentId;
   }
   return null;
@@ -73,7 +99,7 @@ export function findClickTarget(
 
 /**
  * Containers the user is already inside: every ancestor of a selected node.
- * Their children are reachable directly, like the children of a selected one.
+ * Their children are reachable directly; selected containers themselves stay closed.
  */
 function enteredContainers(
   graph: SceneGraphLike,

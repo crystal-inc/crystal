@@ -14,6 +14,7 @@ import {
 } from '../../packages/tooling/platform-resolution/src/index';
 import {
   currentDevStack,
+  DEV_CLIENT_CATALOG_ENV,
   nativeDevAuthScheme,
 } from '../../scripts/dev-stack.ts';
 
@@ -35,7 +36,7 @@ export const harfbuzzjsDist = dirname(
 export const browserPreviewEnv = {
   VITE_API_URL: devStack.nativeOrigin,
   VITE_PUBLIC_APP_URL: devStack.webOrigin,
-  VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+  ...DEV_CLIENT_CATALOG_ENV,
 } as const;
 
 // Defaults only for `vite` dev serving: process env and .env files still win,

@@ -450,6 +450,8 @@ const AGENT_TURN_FAILURE_MESSAGES: Readonly<
   'deadline-exceeded': 'The agent ran out of time for this turn.',
   'step-limit': 'The agent reached the step limit for this turn.',
   'token-budget': 'The agent used the full budget for this turn.',
+  'history-limit':
+    'This turn gathered more context than the agent can hold. Select a smaller part of the design and try again.',
   'no-progress': 'The agent stopped making progress and ended the turn.',
   'document-unavailable': 'The document was unavailable to the agent.',
   'retries-exhausted':

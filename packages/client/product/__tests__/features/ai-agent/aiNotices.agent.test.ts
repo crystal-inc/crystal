@@ -129,6 +129,12 @@ describe('agent copy', () => {
     }
   });
 
+  it('tells a full context apart from a spent token budget', () => {
+    const history = agentTurnFailureNotice('history-limit').message;
+    expect(history).not.toBe(agentTurnFailureNotice('token-budget').message);
+    expect(history).toMatch(/smaller part of the design/);
+  });
+
   it('words the review, children and undo outcomes', () => {
     expect(agentReviewLintLine({ errorCount: 0, warningCount: 0 })).toBe(
       'Lint: no errors',

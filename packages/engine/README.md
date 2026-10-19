@@ -21,6 +21,11 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/layout      — current Flex auto-layout contract, canonicalizer, solver, and layout-box helpers
 @repo/engine/tokens      — TokenStore + Token type registry + Property contracts +
                             types + resolver + binding + import/export
+@repo/engine/html-export — HTML documents of a node subtree: serializeNodesToHtml, serializeTwin (live twin + patch),
+                            twin bridge message parsers, collectNavigateClosure
+@repo/engine/html-export/behavior — the export's pure behavior checks on their own (admitNodeBehavior,
+                            behaviorCssRule, behaviorParamsRule, behaviorHtmlIsSafe), for a writer that
+                            reports what the export would refuse without serializing a document
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/testing     — factories for standalone scene graph / token store (tests only)
 ```
@@ -42,6 +47,7 @@ src/
 │   ├── clone.ts               — cloneNode, clonePaint
 │   ├── guards.ts              — hasComponent (the only generic runtime guard)
 │   ├── radialShape.ts          — polygon/star component and authoring validation
+│   ├── behavior.ts            — BehaviorComponent/BehaviorEntry, entry validation, createBehaviorEntry, per-node limits
 │   └── typeConfig/            — declarative per-type + per-component behavior
 │       ├── types.ts               — NodeTypeDefinition behavior groups + ComponentConfig
 │       ├── baseDefinition.ts      — inherited behavior and component-config baselines
@@ -136,6 +142,11 @@ src/
 │   └── nativeScene*Validation.ts   — total validators: components, text, tokens, references, limits
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
+├── html-export/           — HTML documents of a subtree (see "HTML export" below)
+│   ├── serialize.ts, emitLook.ts, emitBehavior.ts — markup, look rules, behavior admission + guards
+│   ├── navigateClosure.ts      — collectNavigateClosure
+│   ├── twin/                   — serializeTwin, TwinPatch, bridge message parsers
+│   └── runtime/                — in-page runtime: behavior bindings, crystal API, keyed morph, host adapters
 ├── geometry/, layout/, paths/, snapping/
 │   └── cornerKernel.ts    — the ONE rounded / smoothed corner construction,
 │                            at any interior angle, shared by rectangles and
@@ -187,6 +198,9 @@ interface NodeComponents {
 
   // auto-layout
   layoutChild?: LayoutChildComponent; // per-child overrides when the parent has layout
+
+  // behavior
+  behavior?: BehaviorComponent; // per-node HTML behavior entries (css/js/html/navigate), inert data carrier
 }
 ```
 
@@ -216,6 +230,59 @@ Tests whose geometry is irrelevant may instead import `createTestNode` from
 `@repo/engine/testing`; it supplies the same neutral 100×100 transform and must
 not be used by production code. `createImageNode(src, naturalW, naturalH, x, y,
 maxSize)` handles async image creation.
+
+### Behavior
+
+`behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries — each a
+`BehaviorEntry { id, kind, title, enabled, description?, params?, css?, js?, html?, navigate? }` that an
+agent authors and the HTML twin renders. It is pure data: the canvas never
+executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
+`inertContainer`, parenting, hit-test or hover effect). Every node type may carry it except
+`slice`. `validateBehaviorEntry` checks one entry (`MAX_BEHAVIOR_CODE_BYTES` =
+16 384 UTF-8 bytes per `css` / `js` / `html` field, `MAX_BEHAVIOR_TITLE_LENGTH` =
+120). For the list, the component writer (`nodeWrites`) refuses more than 32
+entries (`MAX_BEHAVIOR_ENTRIES_PER_NODE`) and the row helpers refuse duplicate
+ids; the native snapshot validator enforces both again at its boundary. The
+cap holds for one writer only: concurrent peers each adding entries under it
+can merge into a node with more than 32 rows. Reads do not cap; HTML export
+emits the first 32 and warns `behavior-limit-exceeded`.
+`createBehaviorEntry` mints an entry with a fresh id.
+
+An entry may also carry a plain-language `description` (trimmed, 1..500
+characters, `MAX_BEHAVIOR_DESCRIPTION_LENGTH`) and up to 8 agent-authored
+`params` (`MAX_BEHAVIOR_PARAMS`), each a `BehaviorParam` `{ key, label, type,
+value, … }` of type `number` (`unit` one of `px ms s % deg ''`, optional
+`min` / `max` / `step`), `color` (`#RRGGBB` / `#RRGGBBAA`), `select`
+(`options`, 1..12, `value` one of them) or `toggle`. A `key` is a lowercase
+slug (`BEHAVIOR_PARAM_KEY_PATTERN`, at most 32 characters) so it is safe as the
+CSS custom property `--<key>`; a select option matches
+`BEHAVIOR_SELECT_OPTION_PATTERN` and its parentheses must balance, so it can be
+emitted verbatim as a CSS value. Neither field ever costs the entry: an invalid
+description and each invalid param are dropped on their own, a repeated key or
+a param past the cap is dropped, and a number outside its `min` / `max` is
+clamped. `repairBehaviorEntry` returns the entry together with every such
+repair — what a strict boundary refuses (the native snapshot validator, strict
+`.crystal` parse) and a lenient one reports — and `validateBehaviorEntry` is its
+entry alone. `diagnoseBehaviorEntry` is the same check answering WHY an entry
+must be dropped (`unknown key "trigger"`, `enabled must be true or false`,
+`css is 17210 bytes (max 16384)`, …), so a lenient reader can say it.
+`validateBehaviorParam` checks one param; `behaviorParamCssValue`
+and `behaviorParamValues` are the CSS value and the typed script value a param
+exports.
+
+In Yjs each entry is its OWN keyed row — `behavior:row:<id>` plus a fractional
+`behavior:order:<id>`, ids `encodeURIComponent`-encoded, under a
+`behavior:present` marker — rather than one array value, so concurrent edits to
+DIFFERENT entries merge instead of one overwriting the other. An entry's
+`description` and `params` live inside its row, so a param edit rewrites that
+one row. An empty list
+(`{ entries: [] }`) means no component: it is stored as absent, and a client
+older than the component reads the keys as absent too. `cloneNode` gives every
+copied entry a fresh id (and its own copy of every param); an instance occurrence keeps the source's entries and
+their ids. The property target is `componentFieldTarget('behavior', ['entries'])`
+behind the `'behavior'` edit capability, which is read-only on instance layers.
+`navigate.frameId` is a SOFT reference: nothing removes or rewrites it when the
+target frame goes away, so a reader must tolerate a missing frame.
 
 `CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural
 corner operations are owned by `@repo/shared`; the engine stores the value and
@@ -1334,6 +1401,229 @@ ProseMirror schema + headless commands shared by every editing surface — the i
 **`plainText.ts`.** Plain-text content access for a text node's `Y.XmlFragment`: `setPlainTextOnYFragment(fragment, text)` replaces the content with a single paragraph of plain text (an empty paragraph for `''`), `readPlainText(fragment)` reads it back, `countTextBlocks(fragment)` counts the block nodes. Same `prosemirrorJSONToYXmlFragment` write pattern as the rest of the subsystem.
 
 **Document font scanners.** `scanDocFonts(scene) → UsedFont[]` walks text-node ProseMirror documents and returns the deduplicated `(family, weight, italic)` tuples used by the workspace, which drives font prewarming at open. `fontTupleKey(family, weight, italic)` is the shared tuple-key builder used by engine, renderer, and web font registries. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner that emits one `(family, weight, size, color, charCount)` sample per run rather than deduplicating, so consumers can weight typography reuse by character count. Both scanners are pure document-model readers with no rendering dependency.
+
+## HTML export (`@repo/engine/html-export`)
+
+`serializeNodesToHtml(graph, rootIds, options)` writes one self-contained HTML
+document for a subtree: `layout: 'snapshot'` keeps the captured geometry,
+`'responsive'` ships a layout model and runtime that re-solve it in the page.
+Resources are injected readers that may return only `data:` URLs, the document
+CSP is `default-src 'none'` (inline scripts only when a runtime or behavior is
+present), and `maxBytes` / `maxNodes` fail the whole export with a
+`resource-limit` error rather than truncate it.
+
+**Markup splits geometry from look.** Every occurrence is a `.crystal-node`
+(`data-crystal-id`, `data-crystal-name`, `data-crystal-key`, and
+`data-crystal-behavior-owner` when it runs another node's behavior — see below)
+carrying only its size and transform inline. This is the occurrence DOM
+contract behavior code is written against:
+
+```text
+.crystal-node[data-crystal-id][data-crystal-key]
+└── .crystal-body                 ← behavior CSS `&` and the script's `el`
+    └── (.crystal-variant)        ← an instance's active variant only
+        ├── .crystal-paint …      ← fills, strokes, image, shadows (one layer each)
+        ├── .crystal-text         ← a text node's content
+        └── .crystal-children     ← child occurrences, then each enabled entry's
+            └── [data-crystal-behavior="<entry id>"]   behavior `html` wrapper
+```
+
+`.crystal-children` ignores the pointer (`pointer-events:none`), so anything
+clickable inside a behavior `html` wrapper needs `pointer-events:auto`.
+Opacity, radius, effects and blend live as rules keyed by occurrence key in
+`<style data-crystal-look>`, so a colour edit rewrites a rule rather than an
+element.
+
+**Colour variables.** Paint sits in layers ABOVE the body, so a `background` or
+`color` set on the body is hidden or never reaches the glyphs. Instead, two
+custom properties are read with the authored colour as the fallback:
+
+- `--crystal-fill` — the topmost visible solid fill of a box-painted node
+  (rect, frame, section, group, image) is `background:var(--crystal-fill,<colour>)`.
+  Vector shapes (ellipse, polygon, star, path, line) paint through SVG and do
+  not read it; gradient and image fills do not either.
+- `--crystal-text-color` — a text node's glyph colour (its fill, every run's
+  colour mark, and the default black) is `color:var(--crystal-text-color,<colour>)`.
+
+Every `.crystal-node` resets both to `initial`, so a value set on a node's
+`.crystal-body` (`&:hover{--crystal-fill:#222}`) recolours only that node's own
+paint and glyphs, never a descendant's; reach a child by its own body,
+`&:hover [data-crystal-id="<child>"]>.crystal-body{--crystal-text-color:#fff}`.
+The override replaces the colour, alpha included (`FILL_COLOR_VARIABLE` /
+`TEXT_COLOR_VARIABLE` in `format.ts`).
+
+**Behavior emission** (`emitBehavior.ts`). Entries are admitted once per
+OWNER node id — shape-validated (`behavior-invalid`), each code field held to
+`MAX_BEHAVIOR_CODE_BYTES` and the list to 32 (`behavior-limit-exceeded`), an
+entry id owned by another node dropped (`behavior-entry-duplicate`). Disabled
+entries ride the manifest with their flag and emit nothing. `css` becomes one
+`[data-crystal-id=…]>.crystal-body{…}` rule in `<style data-crystal-behavior>`
+only if a CSS-tokenizer pass proves it cannot close or escape that block
+(`behavior-css-rejected`); `html` is emitted as a `data-crystal-behavior`
+wrapper inside every occurrence's `.crystal-children`, after its child nodes,
+only when it is a balanced fragment with no comment, raw-text or document-level
+tag and no svg/math breakout (`behavior-html-rejected`). The manifest
+(`#crystal-behavior`) lists every admitted entry, the page root keys and,
+parallel to them, the node id each page stands for.
+
+**Inherited variant behavior.** An instance occurrence keeps its own id but
+draws its body from the active variant, so a variant ROOT's entries are
+inherited by every instance that carries no `behavior` of its own (one that
+does keeps its own entries instead). Those entries are admitted once, under the
+variant, whichever occurrence is seen first — the variant itself, exported
+alongside, included — and every inheriting occurrence carries
+`data-crystal-behavior-owner="<variant id>"` (`BEHAVIOR_OWNER_ATTRIBUTE`). The
+variant's rules then scope to
+`[data-crystal-id=V]>.crystal-body,[data-crystal-behavior-owner=V]>.crystal-body`,
+the runtime's body index lists each such body under the variant too, so the
+entry (whose manifest `nodeId` is the variant) runs and cleans up once per
+instance with that instance's body as `el`, and `crystal.el(V)` from inside an
+instance resolves to that instance's own root. Layers inside a variant need
+none of this: they keep their source id in every instance.
+
+**Keyframes.** A browser drops an `@keyframes` nested in a style rule, so each
+`@keyframes` (or vendor-prefixed `@-webkit-keyframes`) block at the TOP LEVEL of
+an entry's `css` is hoisted out of the scope rule to the top of the behavior
+sheet, renamed `crystal-<digest of owner and entry>-<name>`
+(`behaviorKeyframesName`, stable across exports), and every reference to it in
+that entry's `animation` / `animation-name` / `-webkit-animation(-name)`
+declarations is renamed to match. An entry sees only its own keyframes; a name
+reached through `var()` is not renamed. The whole `css` is refused
+(`behavior-css-rejected`) when a keyframes block cannot be hoisted safely: one
+nested in a rule, a condition or another keyframes block, a name that is not a
+plain identifier (a string, two names, a comment), a reserved name (`none`, a
+CSS-wide keyword or any `animation` shorthand keyword such as `ease`,
+`infinite` or `forwards`), or no block. The hoisted block passed the same
+tokenizer scope check, so it is balanced and cannot escape.
+
+An enabled entry's `params` become one more rule on the same body scope,
+emitted just before the entry's own CSS: `--<key>:<value>` per param (number +
+unit, the color hex, the select option, a toggle as `1` / `0`). Param values
+are document data, so only a validated entry's params reach it, and the
+declarations pass the same scope admission as authored CSS
+(`behavior-params-rejected`). Rules land in entry order, so when two enabled
+entries of one node declare the same key the later entry wins by the cascade.
+The manifest carries each entry's typed values as `params` (absent when it has
+none).
+
+**Runtime contract.** An entry's `js` is compiled through a one-shot inline
+`<script>` (the CSP forbids `eval`) as the body of
+`(el, crystal) => void | cleanup` and runs once per occurrence body; the
+returned cleanup runs before the entry re-runs or its element leaves. Listeners,
+timers, frames and microtasks it registers are attributed to that binding and
+released with it, and a throw, a compile error or a missing target is reported
+on that entry without stopping the others. `crystal.el(id)` returns the nearest
+occurrence body of a node (same instance first), `crystal.els(id)` all of them;
+`crystal.navigate(frameId)`, `crystal.back()` and `crystal.report(entryId,
+message)` go to the host adapter, which decides what they mean.
+`crystal.params` is the calling entry's own `{ key: number | string | boolean }`
+values, a frozen copy (empty on the unbound `window.crystal`), so CSS reads a
+param as `var(--lift)` and script as `crystal.params.lift`.
+
+**What behavior code cannot reach.** The CSP's `default-src 'none'` refuses
+`fetch`, XHR, WebSocket, EventSource and every remote resource, and the runtime
+deletes `RTCPeerConnection` (with its `webkit` / `moz` aliases) and
+`RTCDataChannel` from the page window before the first entry runs, since no
+shipped CSP directive governs WebRTC. A same-origin child frame an entry
+creates still carries its own WebRTC globals. Navigation is the limit that
+remains: a page can navigate its own frame (`location.href = …`), and that
+request cannot be prevented from inside an iframe — a sandbox stops only
+top-level navigation and CSP has no directive for a frame's own navigation.
+Focus restores the twin when its frame loads something it did not ask for.
+
+**Standalone pages.** With `behavior: { host: 'standalone', additionalRoots }`
+and one selected root, each additional root (an existing node-subtree frame,
+not selected, not an ancestor of the selection, not nested in another page)
+renders as a further hidden `<main>`; anything else warns
+`behavior-root-unavailable`. Pages are addressed by NODE id, which differs from
+the root key only for an instance root. The standalone adapter shows one page at
+a time and keeps a 50-page `back` history. `collectNavigateClosure(graph,
+rootIds)` supplies those roots: frames reachable through enabled `navigate`
+entries, transitively, skipping missing targets, slices and anything already
+inside an included frame, bounded by `maxNodes` visited.
+
+**The live twin.** `serializeTwin(graph, rootId, { viewport, … })` forces the
+responsive layout and the twin host, renders the frame alone, sizes `<main>` to
+the viewport, and returns the document plus the `TwinPatch` (`bodyHtml`,
+`lookCss`, `behaviorCss`, `model`, `entries`) read from the same build — so
+applying a fresh patch to a document of the same state changes nothing. A twin
+always carries its runtime and a manifest, even with behavior off, so it can
+take patches.
+
+Bridge messages cross a trust boundary in both directions and are read only
+through the total parsers `parseTwinToHostMessage` / `parseHostToTwinMessage`,
+which never throw and return a fresh object of known fields or `null`.
+Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
+`crystal:back`, `crystal:diagnostic { entryId, nodeId, message }`,
+`crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
+`crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`,
+`crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input` — a
+forwarded key (Escape, Shift+F and the editor's zoom shortcuts; none of them
+while a text field has focus, except the Cmd/Ctrl zoom keys) or wheel.
+`crystal:pan-hold` reports the canvas's pan modifier, Space, held or released
+with focus in the twin (released too on blur, hiding or uninstall); Space typed
+into a field, pressed on a control Space activates (buttons, non-text inputs,
+`summary`, their ARIA roles) or chorded with Cmd/Ctrl stays with the page, and
+a claimed Space is prevented so it does not scroll the page. A middle-button
+press is kept from the page entirely; while it is held each pointer move posts
+`crystal:pan` with its `screenX`/`screenY` delta, so the twin moving under a
+still pointer reads as no movement. A wheel carries a delta on its DOMINANT axis only, the other always 0,
+plus `canScrollX/Y` for the page's capacity on both axes, so the host never
+pans sideways while the page scrolls; the twin keeps a wheel it can scroll and
+prevents one it cannot (or a zoom wheel or pinch). A click with the canvas's
+primary modifier (`normalizeCanvasModifiers`: Cmd on Apple platforms, Ctrl
+elsewhere) is the canvas's deep select: every pointer, mouse and click event of
+it is stopped in the capture phase on the page window, so neither behavior code
+nor a link sees it, and its primary-button press posts `crystal:select` with
+the nearest `.crystal-node`'s `data-crystal-key` and `data-crystal-id`. A
+plain click goes to the page as before. Host → twin: `crystal:patch`,
+`crystal:viewport` and `crystal:inspect { on, keys }`.
+
+**Inspect mode** (`runtime/twinInspect.ts`, twin host adapter only — never in a
+standalone export). The twin posts `crystal:modifier` whenever its view of that
+same select modifier changes: a key pressed or released with focus in the twin,
+a pointer move carrying it, or the twin losing focus or being hidden
+(released). While the host says `crystal:inspect { on: true, keys }`, the twin
+shows the default arrow cursor everywhere and, at most once per animation
+frame, measures the nearest `.crystal-node` under the pointer and every
+occurrence whose `data-crystal-key` is in `keys`, posting
+`crystal:inspect-geometry` only when that changed — so scrolling, a resize, a
+patch or an animation are followed without a listener for each. Each entry is
+an occurrence's key, node id and `quad`: the four corners, in twin CSS px, of
+what it PAINTS — its `.crystal-body`, whose own transform carries a behavior's
+hover lift or press scale — with every ancestor's transform applied, so the
+outline follows the lifted element rather than the box it left. `getBoxQuads` is
+Firefox-only, so the quad is built from the bounding rect: the linear part of a
+chain of 2D transforms is the product of each element's own (origins, offsets
+and scrolling only translate), which carries the untransformed `offsetWidth ×
+offsetHeight` box, and the bounding rect fixes the translation — exact in every
+engine for 2D transforms (a 3D transform contributes its 2D part; the separate
+`rotate` / `scale` properties are not read). Off, the twin measures nothing and
+the page is untouched; the page's own hover styling is never suppressed.
+
+Strings are capped (`TWIN_MESSAGE_LIMITS`, `MAX_TWIN_PATCH_CHARS`), inspect
+keys and quads to `TWIN_MESSAGE_LIMITS.inspect` (256), viewport sides to
+`MAX_TWIN_VIEWPORT`. The twin adapter never navigates itself away: a link click
+is kept unless it is an in-page `#` anchor.
+
+**Patch apply** (`twinRuntime.ts`), in order: parse the body inertly and refuse
+an unmorphable one before anything changes; clean up entries whose code, node,
+enabled flag or params changed or vanished (`sameTwinBehaviorEntry`, the one
+identity the twin and the behavior runtime diff by); morph `<main>` by occurrence key
+(`morphByKey`) — a kept key keeps its element and page-script state, a key that
+moves to another parent is re-created; swap the look and behavior style sheets
+only when their text changed; then lay out; and finally re-bind entries against
+the DOM as it now is. A param edit is therefore a style-sheet swap plus a
+re-run of that entry alone, with no reload. Replacing a paint layer (a colour edit) is Crystal's look
+and keeps the node's entries running; replacing a behavior wrapper or text
+block releases them so they run again on the new markup. Layout takes one of
+three tiers: changed paint layers, or a model that differs only in paint
+(corners, borders), are re-sized from the geometry already solved (`repaint`);
+added, removed or rebuilt nodes or replaced text re-solve with the current
+model (`relayout`); any other model change — or one alongside structural
+change — replaces the model and re-solves (`replaceModel`). A patch
+that throws is reported as `crystal:patch-failed`; a patch arriving mid-apply is
+queued, newest wins.
 
 ## Writes (CRDT plumbing)
 
