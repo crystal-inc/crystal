@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   cleanup,
@@ -9,14 +12,17 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import type {
-  AgentSessionModelOption,
-} from '@repo/api-contracts';
+import type { AgentSessionModelOption } from '@repo/api-contracts';
 import type { AgentModelCatalog } from '@/features/agent/application/agentSessionService';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { AgentsSettings } from '@/features/settings/AgentsSettings';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createLocalProductServices } from '@/createLocalProductServices';
+
+const themeStyles = readFileSync(
+  resolve(process.cwd(), 'src/styles/index.css'),
+  'utf8',
+);
 
 vi.mock('@/features/auth/core/hooks/useSession', () => ({
   useSession: () => ({
@@ -31,7 +37,9 @@ afterEach(() => {
   getClientHost().localAi = previousLocalAi;
 });
 
-function model(adapterId: 'codex-cli' | 'claude-code-cli'): AgentSessionModelOption {
+function model(
+  adapterId: 'codex-cli' | 'claude-code-cli',
+): AgentSessionModelOption {
   return {
     id: `device:${adapterId}:model`,
     displayName: adapterId,
@@ -100,6 +108,31 @@ it('reads provider readiness and refreshes shared model discovery after a connec
   if (!codex) throw new Error('Missing Codex connector');
   await user.click(within(codex).getByText('Connect'));
   await waitFor(() => expect(within(codex).getByText('Ready')).toBeTruthy());
+  expect(
+    within(codex).getByText('Ready').firstElementChild?.className,
+  ).toContain('bg-[var(--success)]');
+  const previousClass = document.documentElement.className;
+  try {
+    for (const dark of [false, true]) {
+      document.documentElement.classList.toggle('dark', dark);
+      const style = document.createElement('style');
+      // Tailwind's build-time import is unrelated to the real theme declarations.
+      style.textContent = themeStyles.replace('@import "tailwindcss";', '');
+      document.head.append(style);
+      try {
+        expect(
+          getComputedStyle(document.documentElement)
+            .getPropertyValue('--success')
+            .trim(),
+        ).not.toBe('');
+      } finally {
+        style.remove();
+      }
+    }
+  } finally {
+    document.documentElement.className = previousClass;
+  }
+
   expect(connectProvider).not.toHaveBeenCalled();
   const claude = screen.getByText('Claude Code').closest('details');
   if (!claude) throw new Error('Missing Claude connector');
@@ -122,9 +155,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
       { code: 'agent.device-disconnected', message: 'Helper unavailable' },
     ],
   });
-  await act(() =>
-    client.invalidateQueries({ queryKey: ['agent', 'models'] }),
-  );
+  await act(() => client.invalidateQueries({ queryKey: ['agent', 'models'] }));
   await waitFor(() =>
     expect(screen.getAllByText('Unavailable')).toHaveLength(2),
   );
@@ -141,7 +172,9 @@ it('shows ready Codex while Claude is still being checked', async () => {
   const discover = vi.fn(async (): Promise<AgentModelCatalog> => {
     if (refresh) await claude;
     return {
-      models: refresh ? [model('codex-cli'), model('claude-code-cli')] : [model('codex-cli')],
+      models: refresh
+        ? [model('codex-cli'), model('claude-code-cli')]
+        : [model('codex-cli')],
       diagnostics: [],
     };
   });

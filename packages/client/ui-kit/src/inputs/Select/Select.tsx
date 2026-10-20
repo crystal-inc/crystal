@@ -3,7 +3,7 @@
 // heuristic mis-flags them — the same documented exception `Dialog` /
 // `ContextMenu` carry. Disable it for this file.
 /* eslint-disable react-hooks/refs */
-import { useRef, useState, type JSX, type ReactNode } from 'react';
+import { useRef, useState, type AriaAttributes, type JSX, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Check, ChevronDown } from '../../icons';
 import { cn } from '../../utils/cn';
@@ -27,7 +27,7 @@ import {
 } from '../../overlays';
 import { type SelectNode, flattenSelect, findSelectPath } from './types';
 
-interface SelectBaseProps {
+interface SelectBaseProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-describedby'> {
   /** Flat options, or nested `{ label, options }` groups for a tree. */
   options: SelectNode[];
   /** Transient option hover / keyboard focus; null on dismissal or selection. */
@@ -346,6 +346,8 @@ export function Select(props: SelectProps): JSX.Element {
         // open. Floating UI's reference props are withheld so no interaction
         // reaches the open state at all.
         {...(disabled ? {} : getReferenceProps())}
+        aria-invalid={props['aria-invalid']}
+        aria-describedby={props['aria-describedby']}
         className={cn(
           'relative flex h-control items-center text-left text-control transition-colors',
           appearance === 'plain'

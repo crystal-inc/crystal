@@ -165,7 +165,7 @@ describe('Tokens panel — empty state', () => {
     const { user, doc } = await renderTokensPanel();
     await chooseBasics(user);
     await waitFor(() =>
-      expect(getToastsSnapshot().at(-1)).toMatchObject({ error: true }),
+      expect(getToastsSnapshot().at(-1)).toMatchObject({ severity: 'error' }),
     );
     expect(tokenCount(doc)).toBe(0);
     logged.mockRestore();

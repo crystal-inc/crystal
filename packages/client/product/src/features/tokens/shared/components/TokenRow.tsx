@@ -277,7 +277,7 @@ export function TokenRow({
           applied
             ? 'bg-foreground text-primary-foreground'
             : 'bg-[var(--panel-input-bg)] text-[var(--foreground)]',
-          unresolved && 'border-l-2 border-red-400/60 pl-2',
+          unresolved && 'border-l-2 border-danger/60 pl-2',
         )}
         onClick={press}
       >
@@ -292,7 +292,7 @@ export function TokenRow({
         )}
         <span className='truncate'>{leafName}</span>
         {unresolved && (
-          <span className='absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-red-400' />
+          <span className='absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-danger' />
         )}
       </button>
     );

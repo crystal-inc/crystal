@@ -11,7 +11,7 @@ import {
 } from '@/features/editor/core/hooks';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
-import { AiChatInput, AiNotices } from '@/features/editor/ui/ai';
+import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
 import {
   composerNotices,
   type AgentModelCatalogStatus,
@@ -76,12 +76,20 @@ function ToolbarAiChatInput({
     <>
       <AiNotices
         scope='editor-ai-prompt-notice'
-        className='rounded-[10px] bg-app-surface py-2 shadow-sm'
         notices={notices}
         handlers={{ 'reload-models': onReloadModels }}
       />
       <AiChatInput
         id='editor-ai-prompt'
+        descriptionId={
+          notices.length > 0
+            ? notices
+                .map((notice) =>
+                  aiNoticeDomId('editor-ai-prompt-notice', notice.id),
+                )
+                .join(' ')
+            : undefined
+        }
         actionLeading={
           <AiModelSelect
             value={modelId}

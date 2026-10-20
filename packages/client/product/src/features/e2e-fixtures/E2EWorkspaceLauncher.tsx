@@ -1,5 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   WorkspaceDoc,
   workspaceDbName,
@@ -388,11 +389,11 @@ export function E2EWorkspaceLauncher() {
         className='sr-only'
       />
       {launcher.blocked && (
-        <p role='status'>
+        <InlineNotice appearance='plain' severity='info'>
           Waiting for E2E workspace database deletion to finish…
-        </p>
+        </InlineNotice>
       )}
-      {error && <p role='alert'>{error}</p>}
+      {error && <InlineNotice appearance='surface' severity='error'>{error}</InlineNotice>}
     </>
   );
 }

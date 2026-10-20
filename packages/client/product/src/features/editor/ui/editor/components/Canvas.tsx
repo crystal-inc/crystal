@@ -4,10 +4,11 @@ import { EditorDropOverlay } from '../canvas/EditorDropOverlay';
 import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
+import type { ReactNode } from 'react';
 import { FocusOverlay } from '@/features/focus-mode/ui/FocusOverlay';
 
 /** Full canvas experience — root + drop overlay + image placer + canvas context menu. */
-export function EditorCanvas() {
+export function EditorCanvas({ children }: { children?: ReactNode }) {
   return (
     <CanvasContextMenu.Root>
       <CanvasContextMenu.Trigger>
@@ -17,6 +18,7 @@ export function EditorCanvas() {
           <TextEditorOverlay />
           <FocusOverlay />
           <AgentCanvasOverlay />
+          {children}
         </EditorCanvasRoot>
       </CanvasContextMenu.Trigger>
       <CanvasContextMenu.Content>

@@ -53,7 +53,7 @@ export function useTokenImportFlow(): TokenImportFlow {
       if (!files) return;
       const read = await readTokenFile(await files[0].toFile());
       if (!read.ok) {
-        notify(read.error, { error: true });
+        notify(read.error, { severity: 'error' });
         return;
       }
       setPending({
@@ -63,7 +63,7 @@ export function useTokenImportFlow(): TokenImportFlow {
       });
     })().catch((error: unknown) => {
       console.error('Token file selection failed', error);
-      notify('Could not read the selected Token file.', { error: true });
+      notify('Could not read the selected Token file.', { severity: 'error' });
     });
   }, [doc]);
 
@@ -75,10 +75,10 @@ export function useTokenImportFlow(): TokenImportFlow {
     void (async () => {
       const result = await commitTokenImport(doc, file, mode);
       if (result.ok) notify(`Imported: ${formatImportSummary(preview.counts)}`);
-      else notify(result.error, { error: true });
+      else notify(result.error, { severity: 'error' });
     })().catch((error: unknown) => {
       console.error('Token import failed', error);
-      notify('Could not import the Token file.', { error: true });
+      notify('Could not import the Token file.', { severity: 'error' });
     });
   };
 

@@ -1,4 +1,5 @@
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import { messageForCode } from '@/shared/messageForCode';
 import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
@@ -241,7 +242,7 @@ export function agentFailureMessage(
     return 'You need edit access to ask the agent to work on this workspace.';
   const code = orpcErrorCode(error);
   if (code !== undefined) {
-    const known = TRANSPORT_MESSAGES[code];
+    const known = messageForCode(TRANSPORT_MESSAGES, code, undefined);
     if (known) return known;
   }
   if (error instanceof DOMException && error.name === 'AbortError')
@@ -252,7 +253,7 @@ export function agentFailureMessage(
   )
     return OFFLINE_MESSAGE;
   if (error instanceof Error) {
-    const known = KNOWN_FAILURES[error.message];
+    const known = messageForCode(KNOWN_FAILURES, error.message, undefined);
     if (known) return known;
   }
   return fallback;
@@ -413,6 +414,19 @@ export function agentToolCardDetail({
   return parts.length === 0
     ? 'Check: no issues'
     : `Check: ${parts.join(' · ')}`;
+}
+
+/** Tool checks use the same severity policy as the rest of the AI surface. */
+export function agentToolCardDetailSeverity({
+  status,
+  lint,
+}: Readonly<{
+  status: AgentToolCardStatus;
+  lint: Readonly<{ errorCount: number; warningCount: number }> | null;
+}>): AiNoticeSeverity {
+  if (status === 'failed' || (lint?.errorCount ?? 0) > 0) return 'error';
+  if ((lint?.warningCount ?? 0) > 0) return 'warning';
+  return 'info';
 }
 
 /** Why an agent turn ended `failed`, by the contract's closed code. */

@@ -23,6 +23,7 @@ type PopoverSurfaceStyle = Pick<
 >;
 
 interface PopoverProps {
+  'aria-label'?: string;
   children: ReactNode;
   /** Element or rect the popover positions itself against. */
   anchor: HTMLElement | DOMRect;
@@ -72,6 +73,7 @@ export function Popover({
   surfaceStyle,
   surface = 'glass',
   focusTransparent,
+  'aria-label': ariaLabel,
 }: PopoverProps): JSX.Element {
   const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay(
     {
@@ -111,6 +113,7 @@ export function Popover({
       )}
       style={style}
       {...getFloatingProps()}
+      aria-label={ariaLabel}
     >
       {children}
     </div>

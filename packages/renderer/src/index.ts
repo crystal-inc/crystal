@@ -372,3 +372,9 @@ export * from './render-core/resource-budget/SharedResourceBudget';
 export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';
 
 export type { SceneReveal, SceneRevealPort } from './render-core/SceneReveal';
+export {
+  resolveBoxLabelPlacementFromCorners,
+  projectBoxLabelPlacement,
+  boxLabelBounds,
+  type ScreenBoxLabelPlacement,
+} from './rendering/helpers/boxLabelPlacement';
