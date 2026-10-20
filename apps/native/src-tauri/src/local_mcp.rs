@@ -22,7 +22,19 @@ pub struct McpConnection {
 
 struct Running {
     child: Child,
-    connection: McpConnection,
+    output: mpsc::Receiver<Result<McpConnection, &'static str>>,
+}
+
+fn validate_connection(connection: &McpConnection) -> Result<(), &'static str> {
+    let url = url::Url::parse(&connection.origin).map_err(|_| "MCP_PROCESS_OUTPUT_INVALID")?;
+    if url.scheme() != "http"
+        || url.host_str() != Some("127.0.0.1")
+        || url.port().is_none()
+        || url.origin().ascii_serialization() != connection.origin
+    {
+        return Err("MCP_PROCESS_OUTPUT_INVALID");
+    }
+    Ok(())
 }
 
 pub struct LocalMcpState {
@@ -58,9 +70,23 @@ impl LocalMcpState {
                     .map_err(|_| "MCP_PROCESS_STATUS_FAILED")?
                     .is_none()
                 {
-                    return Ok(existing.connection.clone());
+                    let refreshed = (|| -> Result<McpConnection, &'static str> {
+                        let stdin = existing.child.stdin.as_mut().ok_or("MCP_PROCESS_INPUT_MISSING")?;
+                        writeln!(stdin, "{{\"action\":\"resolve\"}}")
+                            .map_err(|_| "MCP_PROCESS_INPUT_FAILED")?;
+                        let connection = existing.output
+                            .recv_timeout(Duration::from_secs(15))
+                            .map_err(|_| "MCP_PROCESS_START_TIMEOUT")??;
+                        validate_connection(&connection)?;
+                        Ok(connection)
+                    })();
+                    if let Ok(connection) = refreshed {
+                        return Ok(connection);
+                    }
                 }
-                state.take();
+                if let Some(previous) = state.take() {
+                    crate::local_ai::stop_child(previous.child);
+                }
             }
             crate::local_ai::verify_manifest(&root)?;
             if !root.join("mcp.mjs").is_file() {
@@ -84,7 +110,7 @@ impl LocalMcpState {
                 }
             }
             let mut child = command.spawn().map_err(|_| "MCP_PROCESS_START_FAILED")?;
-            let result = (|| {
+            let result = (|| -> Result<_, &'static str> {
                 let input = serde_json::json!({
                     "apiOrigin": api_origin, "hostOrigin": host_origin,
                     "dataDirectory": data,
@@ -103,36 +129,29 @@ impl LocalMcpState {
                 });
                 let (send, receive) = mpsc::channel();
                 std::thread::spawn(move || {
-                    let mut output = BufReader::new(stdout).take(64 * 1024);
-                    let mut line = String::new();
-                    let result = output
-                        .read_line(&mut line)
-                        .map_err(|_| "MCP_PROCESS_OUTPUT_FAILED")
-                        .and_then(|_| {
-                            serde_json::from_str::<McpConnection>(&line)
-                                .map_err(|_| "MCP_PROCESS_OUTPUT_INVALID")
-                        });
-                    let _ = send.send(result);
-                    let _ = std::io::copy(&mut output, &mut std::io::sink());
+                    let mut output = BufReader::new(stdout);
+                    loop {
+                        let mut line = String::new();
+                        let read = (&mut output).take(64 * 1024).read_line(&mut line);
+                        if matches!(read, Ok(0)) { break; }
+                        let result = read
+                            .map_err(|_| "MCP_PROCESS_OUTPUT_FAILED")
+                            .and_then(|_| serde_json::from_str::<McpConnection>(&line)
+                                .map_err(|_| "MCP_PROCESS_OUTPUT_INVALID"));
+                        if send.send(result).is_err() { break; }
+                    }
                 });
                 let connection = receive
                     .recv_timeout(Duration::from_secs(15))
                     .map_err(|_| "MCP_PROCESS_START_TIMEOUT")??;
-                let url = url::Url::parse(&connection.origin)
-                    .map_err(|_| "MCP_PROCESS_OUTPUT_INVALID")?;
-                if url.scheme() != "http"
-                    || url.host_str() != Some("127.0.0.1")
-                    || url.port().is_none()
-                {
-                    return Err("MCP_PROCESS_OUTPUT_INVALID");
-                }
-                Ok(connection)
+                validate_connection(&connection)?;
+                Ok((connection, receive))
             })();
             match result {
-                Ok(connection) => {
+                Ok((connection, output)) => {
                     *state = Some(Running {
                         child,
-                        connection: connection.clone(),
+                        output,
                     });
                     Ok(connection)
                 }
