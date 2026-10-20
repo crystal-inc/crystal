@@ -21,6 +21,13 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
   await writeFile(join(artifactDirectory, 'metafile.json'), '{}');
   const nodeBinary = join(root, 'node');
   await writeFile(nodeBinary, 'portable-node');
+  const npmDirectory = join(root, 'npm');
+  await mkdir(join(npmDirectory, 'bin'), { recursive: true });
+  await writeFile(join(npmDirectory, 'bin', 'npm-cli.js'), 'npm cli fixture');
+  await writeFile(
+    join(npmDirectory, 'package.json'),
+    JSON.stringify({ name: 'npm', version: '11.0.0' }),
+  );
   const mcpArtifact = join(root, 'mcp.mjs');
   await writeFile(mcpArtifact, 'process.stdout.write("mcp ready")');
   const manifest = await prepareLocalAi(
@@ -28,6 +35,7 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
       artifactDirectory,
       mcpArtifact,
       nodeBinary,
+      npmDirectory,
       targetArch: 'arm64',
       destination,
     },
@@ -38,6 +46,13 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
         portable: true,
       }),
     },
+  );
+  expect(
+    await readFile(join(destination, 'npm', 'bin', 'npm-cli.js'), 'utf8'),
+  ).toBe('npm cli fixture');
+  expect(manifest.assets['npm/bin/npm-cli.js']).toMatch(/^sha256:/);
+  expect(await readFile(join(destination, 'bin', 'npm'), 'utf8')).toContain(
+    '../npm/bin/npm-cli.js',
   );
   expect(manifest.protocolVersion).toBe(1);
   expect(manifest.targetArch).toBe('arm64');

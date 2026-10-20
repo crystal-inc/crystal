@@ -677,6 +677,33 @@ pub fn navigate(id: &str, value: &str) -> Result<(), String> {
         Ok(())
     })
 }
+pub fn screenshot(id: &str, done: Box<dyn FnOnce(Result<String, String>) + Send>) -> Result<(), String> {
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("unknown-view: browser tab was closed")?;
+        let bounds = guest.view.bounds();
+        if guest.view.isHidden() || bounds.size.width <= 0. || bounds.size.height <= 0. {
+            return Err("screenshot-unavailable: browser viewport is hidden".into());
+        }
+        let config = unsafe { WKSnapshotConfiguration::new(guest.delegate.mtm()) };
+        unsafe { config.setAfterScreenUpdates(true); }
+        let delegate = guest.delegate.clone();
+        let document_id = delegate.ivars().document_id.get();
+        let done = RefCell::new(Some(done));
+        let callback = block2::RcBlock::new(move |image: *mut objc2_app_kit::NSImage, error: *mut NSError| {
+            let Some(done) = done.borrow_mut().take() else { return };
+            if delegate.ivars().closed.get() { done(Err("unknown-view: browser tab was closed".into())); return; }
+            if delegate.ivars().document_id.get() != document_id { done(Err("page-changed: browser navigated during capture".into())); return; }
+            let image = unsafe { image.as_ref() }.filter(|_| error.is_null());
+            let result = image.and_then(super::snapshot::encode)
+                .ok_or_else(|| "screenshot-failed: unavailable or oversized image".to_string());
+            done(result);
+        });
+        unsafe { guest.view.takeSnapshotWithConfiguration_completionHandler(Some(&config), &callback); }
+        Ok(())
+    })
+}
+
 pub fn action(id: &str, action: &str) -> Result<(), String> {
     if action == "close" {
         SESSIONS.with(|sessions| {

@@ -978,3 +978,50 @@ describe('native prepared page', () => {
     }
   });
 });
+
+
+it.each(['image/png', 'image/jpeg'] as const)('captures the actual guest viewport as %s without opening a separate page', async mediaType => {
+  const png = `data:${mediaType};base64,iVBORw0KGgo=`;
+  const native = transport(vi.fn(async (command: string) =>
+    command === 'browser_screenshot' ? png : undefined));
+  const session = native.host.create({ id: 'actual-guest', initialUrl: committed.url });
+  await session.readiness;
+  native.send({ type: 'state', state: committed });
+  await session.updateView({ x: 0, y: 0, width: 800, height: 600 }, true);
+  expect(session.screenshot).toBeTypeOf('function');
+  const image = await session.screenshot!();
+  expect(image).toEqual({ mediaType, base64: 'iVBORw0KGgo=' });
+  expect(native.invoke.mock.calls.filter(([name]) => name === 'browser_create')).toHaveLength(1);
+  expect(native.invoke).toHaveBeenCalledWith('browser_screenshot', { id: 'actual-guest' });
+});
+
+it('rejects a viewport image when the guest navigated during its capture', async () => {
+  let finish!: (value: string) => void;
+  let capturing = false;
+  const native = transport(vi.fn(async (command: string) => {
+    if (command !== 'browser_screenshot') return undefined;
+    capturing = true;
+    return new Promise<string>(resolve => { finish = resolve; });
+  }));
+  const session = native.host.create({ id: 'navigating-guest', initialUrl: committed.url });
+  await session.readiness;
+  native.send({ type: 'state', state: committed });
+  await session.updateView({ x: 0, y: 0, width: 800, height: 600 }, true);
+  const work = session.screenshot!();
+  const rejected = expect(work).rejects.toThrow('page-changed');
+  await vi.waitFor(() => expect(capturing).toBe(true));
+  native.send({ type: 'state', state: { ...committed, documentId: 2, url: 'http://localhost:5173/next' } });
+  finish('data:image/png;base64,iVBORw0KGgo=');
+  await rejected;
+});
+
+it('ends a capture waiting for the viewport when its tab closes', async () => {
+  const native = transport();
+  const session = native.host.create({ id: 'closing-capture' });
+  await session.readiness;
+  const work = session.screenshot!();
+  const rejected = expect(work).rejects.toThrow('closed');
+  await session.close();
+  await rejected;
+  expect(native.invoke.mock.calls.some(([name]) => name === 'browser_screenshot')).toBe(false);
+});

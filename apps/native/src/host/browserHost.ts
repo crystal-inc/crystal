@@ -133,7 +133,10 @@ const OPEN_FAILURES: Readonly<Record<string, keyof typeof CAPTURE_MESSAGES>> = {
   'navigation-failed:timeout': 'capture-timeout',
 };
 
-function hasCause(error: unknown, type: abstract new (...args: never[]) => Error) {
+function hasCause(
+  error: unknown,
+  type: abstract new (...args: never[]) => Error,
+) {
   for (let at = error, depth = 0; at && depth < 8; depth++) {
     if (at instanceof type) return true;
     at = (at as { cause?: unknown }).cause;
@@ -146,7 +149,10 @@ const SESSION_CLOSED = 'capture-session-closed';
 
 function sessionClosed(error: unknown): boolean {
   for (let at = error, depth = 0; at && depth < 8; depth++) {
-    if (at === SESSION_CLOSED || (at instanceof Error && at.message === SESSION_CLOSED))
+    if (
+      at === SESSION_CLOSED ||
+      (at instanceof Error && at.message === SESSION_CLOSED)
+    )
       return true;
     at = (at as { cause?: unknown }).cause;
   }
@@ -215,8 +221,9 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
     rect.width < 0 ||
     rect.height < 0 ||
     (rect.bottomCornerRadius !== undefined &&
-      !(Number.isFinite(rect.bottomCornerRadius) &&
-        rect.bottomCornerRadius >= 0))
+      !(
+        Number.isFinite(rect.bottomCornerRadius) && rect.bottomCornerRadius >= 0
+      ))
   )
     throw new Error('Invalid browser view bounds.');
   return rect;
@@ -236,7 +243,10 @@ const CAPTURE_LIMITS = DEFAULT_CAPTURE_LIMITS;
  */
 const PREPARED_KEEP_ALIVE_MS = 30_000;
 
-function capturedResult({ layerTree, warnings }: CaptureResult): BrowserCaptureResult {
+function capturedResult({
+  layerTree,
+  warnings,
+}: CaptureResult): BrowserCaptureResult {
   return { ok: true, layerTree, warnings };
 }
 
@@ -311,7 +321,9 @@ export function createNativeBrowserHost(
     }
     const close = async () => {
       // Idempotent natively; a failed close leaves the session to its idle timeout.
-      await invoke('capture_session_close', { sessionId }).catch(() => undefined);
+      await invoke('capture_session_close', { sessionId }).catch(
+        () => undefined,
+      );
       free();
     };
     if (typeof sessionId !== 'string') {
@@ -471,6 +483,8 @@ export function createNativeBrowserHost(
       };
       const listeners = new Set<() => void>();
       const actionListeners = new Set<(action: BrowserPickerAction) => void>();
+      const surfaceListeners = new Set<() => void>();
+      let surfaceVisible = false;
       let closed = false;
       let created = false;
       let creationFailed = false;
@@ -572,6 +586,79 @@ export function createNativeBrowserHost(
           command('browser_navigate', () => ({
             url: normalizeBrowserUrl(url),
           })),
+        async screenshot(signal) {
+          const bounded = AbortSignal.any([
+            AbortSignal.timeout(10_000),
+            ...(signal ? [signal] : []),
+          ]);
+          const until = async <T>(work: Promise<T>): Promise<T> => {
+            bounded.throwIfAborted();
+            return new Promise<T>((resolve, reject) => {
+              const abort = () =>
+                reject(
+                  new Error('screenshot-cancelled: browser capture ended'),
+                );
+              bounded.addEventListener('abort', abort, { once: true });
+              void work
+                .then(resolve, reject)
+                .finally(() => bounded.removeEventListener('abort', abort));
+            });
+          };
+          await until(readiness);
+          if (closed) throw new Error('unknown-view: browser tab was closed');
+          await until(
+            new Promise<void>((resolve, reject) => {
+              const check = () => {
+                if (!surfaceVisible && !closed && !bounded.aborted) return;
+                surfaceListeners.delete(check);
+                bounded.removeEventListener('abort', check);
+                if (closed || bounded.aborted)
+                  reject(
+                    new Error(
+                      'screenshot-unavailable: browser viewport is unavailable',
+                    ),
+                  );
+                else resolve();
+              };
+              surfaceListeners.add(check);
+              bounded.addEventListener('abort', check, { once: true });
+              check();
+            }),
+          );
+          await until(pending);
+          const before = state;
+          const value = await until(invoke('browser_screenshot', { id }));
+          if (closed) throw new Error('unknown-view: browser tab was closed');
+          if (
+            before.documentId !== state.documentId ||
+            before.url !== state.url
+          )
+            throw new Error(
+              'page-changed: capture the tab again after navigation',
+            );
+          const mediaType =
+            typeof value === 'string' &&
+            value.startsWith('data:image/png;base64,')
+              ? 'image/png'
+              : typeof value === 'string' &&
+                  value.startsWith('data:image/jpeg;base64,')
+                ? 'image/jpeg'
+                : null;
+          if (!mediaType || typeof value !== 'string')
+            throw new Error(
+              'screenshot-failed: browser did not return an image',
+            );
+          const base64 = value.slice(`data:${mediaType};base64,`.length);
+          if (
+            !base64 ||
+            base64.length > 5_592_408 ||
+            !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)
+          )
+            throw new Error(
+              'screenshot-failed: browser returned an invalid or oversized image',
+            );
+          return { mediaType, base64 };
+        },
         back: () => command('browser_back'),
         forward: () => command('browser_forward'),
         reload: () => command('browser_reload'),
@@ -582,7 +669,11 @@ export function createNativeBrowserHost(
           return command('browser_update_view', () => ({
             rect: browserBounds(bounds),
             visible,
-          }));
+          })).then(() => {
+            surfaceVisible =
+              !closed && visible && bounds.width > 0 && bounds.height > 0;
+            for (const listener of surfaceListeners) listener();
+          });
         },
         setPicking: (on) => command('browser_set_picking', { on }),
         clearSelection: () => command('browser_clear_selection'),
@@ -609,6 +700,8 @@ export function createNativeBrowserHost(
         close() {
           if (closing) return closing;
           closed = true;
+          for (const listener of surfaceListeners) listener();
+          surfaceListeners.clear();
           listeners.clear();
           actionListeners.clear();
           closing = pending

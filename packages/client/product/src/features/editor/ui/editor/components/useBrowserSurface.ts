@@ -99,7 +99,13 @@ export function useBrowserSurface(session: BrowserSession) {
       }
     };
     const schedule = () => {
-      if (!closed && frame === null) frame = requestAnimationFrame(measure);
+      if (closed) return;
+      // WebKit suspends animation frames when the window is occluded. Geometry
+      // still belongs to this surface and must reach the native browser then.
+      if (document.hidden) {
+        if (frame !== null) cancelAnimationFrame(frame);
+        measure();
+      } else if (frame === null) frame = requestAnimationFrame(measure);
     };
     // A density change resizes nothing on its own; the media query for the current density
     // stops matching when it changes, and is watched again at the new one.
@@ -127,16 +133,18 @@ export function useBrowserSurface(session: BrowserSession) {
       attributeFilter: ['style', 'class', 'hidden', 'aria-hidden'],
     });
     const unsubscribe = session.subscribe(schedule);
+    document.addEventListener('visibilitychange', schedule);
     window.addEventListener('resize', schedule);
     window.addEventListener('scroll', schedule, true);
     void session.readiness.then(schedule, schedule);
-    schedule();
+    measure();
     return () => {
       closed = true;
       if (frame !== null) cancelAnimationFrame(frame);
       resize.disconnect();
       mutation.disconnect();
       unsubscribe();
+      document.removeEventListener('visibilitychange', schedule);
       window.removeEventListener('resize', schedule);
       window.removeEventListener('scroll', schedule, true);
       density?.removeEventListener('change', densityChanged);

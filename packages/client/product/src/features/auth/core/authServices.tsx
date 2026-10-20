@@ -32,8 +32,12 @@ export function AuthServicesProvider({
   );
 }
 
+export function useOptionalAuthServices(): AuthServices | null {
+  return use(AuthServicesContext);
+}
+
 export function useAuthServices(): AuthServices {
-  const services = use(AuthServicesContext);
+  const services = useOptionalAuthServices();
   if (!services) {
     throw new Error('Auth hooks must be used within <AuthServicesProvider>');
   }

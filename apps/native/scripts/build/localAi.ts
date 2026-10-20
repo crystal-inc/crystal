@@ -6,11 +6,12 @@ import {
   mkdir,
   readFile,
   readdir,
+  realpath,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -85,6 +86,7 @@ export async function prepareLocalAi(
     artifactDirectory: string;
     mcpArtifact?: string;
     nodeBinary: string;
+    npmDirectory?: string;
     targetArch: 'arm64' | 'x64';
     destination: string;
   }>,
@@ -110,6 +112,11 @@ export async function prepareLocalAi(
     throw new Error('LOCAL_AI_ARTIFACT_INCOMPLETE');
   if (input.mcpArtifact && !(await stat(input.mcpArtifact)).isFile())
     throw new Error('MCP_ARTIFACT_INCOMPLETE');
+  const npmDirectory =
+    input.npmDirectory ??
+    dirname(dirname(await realpath(join(dirname(input.nodeBinary), 'npm'))));
+  if (!(await stat(join(npmDirectory, 'bin', 'npm-cli.js'))).isFile())
+    throw new Error('LOCAL_AI_NPM_RUNTIME_MISSING');
   const destination = resolve(input.destination);
   await rm(destination, { recursive: true, force: true });
   await mkdir(join(destination, 'bin'), { recursive: true });
@@ -123,6 +130,21 @@ export async function prepareLocalAi(
     { recursive: true },
   );
   await cp(input.nodeBinary, join(destination, 'bin', 'node'));
+  await cp(npmDirectory, join(destination, 'npm'), {
+    recursive: true,
+    dereference: true,
+  });
+  for (const [name, entry] of [
+    ['npm', 'npm-cli.js'],
+    ['npx', 'npx-cli.js'],
+  ] as const) {
+    const path = join(destination, 'bin', name);
+    await writeFile(
+      path,
+      `#!/usr/bin/env node\nrequire('../npm/bin/${entry}');\n`,
+    );
+    await chmod(path, 0o755);
+  }
   if (input.mcpArtifact)
     await cp(input.mcpArtifact, join(destination, 'mcp.mjs'));
   await chmod(join(destination, 'bin', 'node'), 0o755);

@@ -113,6 +113,7 @@ import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/Workspac
 import { restoreBrowserContent } from '@/features/editor/core/browser/browserContent';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
+import { workspaceIdFromPageEditorSpaceAnchor } from '@/features/editor/core/workspace/usePageEditorSpaceAnchor';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
@@ -406,10 +407,13 @@ function ProductEditorLifetime({
         persistence={{
           ownerId: session.principal.userId,
           content: {
-            browser: (tab) =>
-              restoreBrowserContent(tab, getClientHost().browser, (request) => (
-                <BrowserView request={request} />
-              )),
+            browser: (tab, context) =>
+              restoreBrowserContent(
+                tab,
+                getClientHost().browser,
+                (request) => <BrowserView request={request} />,
+                workspaceIdFromPageEditorSpaceAnchor(context.anchor),
+              ),
             canvas: (tab) =>
               restoreWorkspaceCanvasContent(tab, (request) => (
                 <WorkspaceCanvas request={request} />

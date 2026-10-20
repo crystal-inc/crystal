@@ -34,6 +34,7 @@ const savedStateSchema = z.object({
   url: browserUrl.nullable(),
   requestedUrl: browserUrl.nullable().optional(),
   preview: z.literal(false).optional(),
+  workspaceId: z.string().min(1).optional(),
 });
 
 /** Observable session ownership; React must subscribe to this value instead of reading a mutable getter during render. */
@@ -43,6 +44,7 @@ export interface BrowserRuntimeSnapshot {
 }
 
 export interface BrowserContentRequest {
+  readonly workspaceId?: string;
   readonly adapter: EditorContentAdapter;
   readonly descriptor: EditorViewDescriptor;
   readonly signal: AbortSignal;
@@ -60,19 +62,27 @@ export function restoreBrowserContent(
   saved: SavedEditorTab,
   host: BrowserHost | undefined,
   render: (request: BrowserContentRequest) => ReactNode,
+  workspaceId?: string,
 ): EditorPaneContent | null {
   if (!host || !resourceSchema.safeParse(saved.descriptor.resource).success)
     return null;
   const state = savedStateSchema.safeParse(saved.viewState);
   if (!state.success) return null;
-  return ownBrowserContent(saved, host, render, state.data);
+  return ownBrowserContent(saved, host, render, {
+    ...state.data,
+    workspaceId: state.data.workspaceId ?? workspaceId,
+  });
 }
 
 function ownBrowserContent(
   saved: SavedEditorTab,
   host: BrowserHost,
   render: (request: BrowserContentRequest) => ReactNode,
-  state: { url: string | null; requestedUrl?: string | null },
+  state: {
+    url: string | null;
+    requestedUrl?: string | null;
+    workspaceId?: string;
+  },
   initialHtml?: BrowserHtmlDocument,
 ): EditorPaneContent {
   const controller = new AbortController();
@@ -140,12 +150,19 @@ function ownBrowserContent(
     descriptor,
     signal: controller.signal,
     commands: {},
+    browser: {
+      workspaceId: state.workspaceId,
+      getSnapshot,
+      getSession: () => runtime.session,
+      subscribe,
+    },
     release() {},
     captureViewState: () => {
       const snapshot = getSnapshot();
       return {
         url: snapshot.url,
         requestedUrl: snapshot.errorUrl ?? requestedUrl,
+        ...(state.workspaceId ? { workspaceId: state.workspaceId } : {}),
         ...(snapshot.previewTitle !== undefined ||
         (initialHtml && snapshot.url === null)
           ? { preview: true }
@@ -157,6 +174,7 @@ function ownBrowserContent(
     subscribeMetadata: subscribe,
   };
   const request: BrowserContentRequest = {
+    ...(state.workspaceId ? { workspaceId: state.workspaceId } : {}),
     adapter,
     descriptor,
     signal: controller.signal,
@@ -217,8 +235,9 @@ export function createBrowserContent(
   host: BrowserHost | undefined,
   render: (request: BrowserContentRequest) => ReactNode,
   initialUrl: string | null = null,
+  options: { viewId?: string; workspaceId?: string } = {},
 ): EditorPaneContent | null {
-  const viewId = crypto.randomUUID();
+  const viewId = options.viewId ?? crypto.randomUUID();
   return restoreBrowserContent(
     {
       descriptor: {
@@ -227,7 +246,10 @@ export function createBrowserContent(
         resource: { kind: 'browser', key: viewId },
       },
       title: 'Browser',
-      viewState: { url: initialUrl },
+      viewState: {
+        url: initialUrl,
+        ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
+      },
     },
     host,
     render,
@@ -239,6 +261,7 @@ export function createBrowserPreviewContent(
   host: BrowserHost | undefined,
   render: (request: BrowserContentRequest) => ReactNode,
   document: BrowserHtmlDocument,
+  workspaceId?: string,
 ): EditorPaneContent | null {
   if (!host) return null;
   const viewId = crypto.randomUUID();
@@ -254,7 +277,7 @@ export function createBrowserPreviewContent(
     },
     host,
     render,
-    { url: null },
+    { url: null, workspaceId },
     document,
   );
 }

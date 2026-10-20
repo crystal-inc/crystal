@@ -586,9 +586,12 @@ export async function runNativeLifecycle(
   } finally {
     remove(stagedAppPath);
   }
+  // LaunchServices otherwise connects the app's stderr to /dev/null.
+  const stderrPath = join(stagingDirectory, 'native.stderr.log');
+  writeFile(stderrPath, '');
   await deps.run({
     command: 'open',
-    args: ['-W', appBundlePath],
+    args: ['-W', '--stderr', stderrPath, appBundlePath],
     cwd: tauriRoot,
   });
 }

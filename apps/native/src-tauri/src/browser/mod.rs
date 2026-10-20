@@ -14,10 +14,12 @@ mod capture;
 mod capture_session;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod snapshot;
 
 /// Command caller identity AND document origin are required. A label alone is
 /// not authorization if the main document were ever navigated away from Crystal.
-fn trusted_caller(webview: &tauri::Webview) -> Result<(), String> {
+pub(crate) fn trusted_caller(webview: &tauri::Webview) -> Result<(), String> {
     let url = webview.url().map_err(|e| e.to_string())?;
     if webview.label() == "main" && url.scheme() == "tauri" && url.host_str() == Some("localhost") {
         Ok(())
@@ -130,6 +132,23 @@ macro_rules! browser_action {
         }
     };
 }
+/// Captures the current viewport of the same visible guest, including its live state.
+#[tauri::command]
+pub async fn browser_screenshot(webview: tauri::Webview, id: String) -> Result<String, String> {
+    trusted_caller(&webview)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let (send, receive) = tokio::sync::oneshot::channel();
+        on_main(webview.app_handle(), move || macos::screenshot(&id, Box::new(move |result| { let _ = send.send(result); }))).await?;
+        return tokio::time::timeout(std::time::Duration::from_secs(10), receive).await
+            .map_err(|_| "screenshot-timeout".to_string())?
+            .map_err(|_| "screenshot-failed".to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = id; Err("Embedded browsing is available on macOS".into()) }
+}
+
 browser_action!(browser_back, "back");
 browser_action!(browser_forward, "forward");
 browser_action!(browser_reload, "reload");

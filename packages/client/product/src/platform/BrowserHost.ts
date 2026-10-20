@@ -130,6 +130,8 @@ export interface BrowserSession {
   subscribe(listener: () => void): () => void;
   /** Commands report failures in the snapshot and resolve after settlement. */
   navigate(url: string): Promise<void>;
+  /** The current viewport of this exact guest; never reloads it or opens a hidden page. */
+  screenshot?(signal?: AbortSignal): Promise<{ readonly mediaType: 'image/png' | 'image/jpeg'; readonly base64: string }>;
   back(): Promise<void>;
   forward(): Promise<void>;
   reload(): Promise<void>;

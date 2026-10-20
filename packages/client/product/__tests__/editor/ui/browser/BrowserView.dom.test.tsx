@@ -182,6 +182,39 @@ it('shows the feature list before any page is open', async () => {
   ).toBe(true);
 });
 
+it('lays out a browser opened in the background without an animation frame', async () => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  const { session } = await renderBrowser({ url: 'https://ex.com' });
+
+  await waitFor(() =>
+    expect(session.updateView).toHaveBeenCalledWith(
+      expect.objectContaining({ width: PANE.width, height: PANE.height }),
+      true,
+    ),
+  );
+  expect(frame).not.toHaveBeenCalled();
+});
+
+it('publishes pending browser geometry when its window becomes hidden', async () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+  const { session } = await renderBrowser({ url: 'https://ex.com' });
+  session.updateView.mockClear();
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+    new DOMRect(20, 30, 600, 400),
+  );
+  await act(async () => window.dispatchEvent(new Event('resize')));
+  expect(session.updateView).not.toHaveBeenCalled();
+
+  hidden.mockReturnValue(true);
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  expect(session.updateView).toHaveBeenLastCalledWith(
+    expect.objectContaining({ x: 20, y: 30, width: 600, height: 400 }),
+    true,
+  );
+});
+
 it('toggles select mode from the toolbar', async () => {
   const { user, session } = await renderBrowser({
     url: 'https://ex.com',
