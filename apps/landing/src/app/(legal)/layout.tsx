@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CrystalMark } from '../../components/crystal-mark';
+import { LegalBackButton } from '../../components/legal-back-button';
 import styles from './legal-document.module.css';
 
 export default function LegalLayout({
@@ -11,10 +12,12 @@ export default function LegalLayout({
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
-        <Link aria-label="Crystal home" className={styles.homeLink} href="/">
-          <CrystalMark className={styles.mark} solid />
-          <span>Crystal</span>
-        </Link>
+        <div className={styles.headerInner}>
+          <LegalBackButton className={styles.backButton} />
+          <Link aria-label='Crystal home' className={styles.homeLink} href='/'>
+            <CrystalMark className={styles.mark} solid />
+          </Link>
+        </div>
       </header>
 
       <main className={styles.main}>
