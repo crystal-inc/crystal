@@ -429,6 +429,8 @@ pub fn run() {
                 app.manage(local_mcp::LocalMcpState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("mcp"),
+                    app.config().identifier.clone(),
+                    app.config().main_binary_name.clone(),
                 ));
                 startup::start(app.handle());
             }

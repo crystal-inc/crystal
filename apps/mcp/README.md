@@ -18,7 +18,10 @@ connection again if a borrowed relay exits; the editor retries at the new addres
 A process closes only the relay it started. The main canvas must be open for
 reads/writes.
 
-On startup, Crystal configures the `crystal` server for installed local clients:
+On startup, production Crystal configures `crystal`; each development app uses
+the port shown in its app name, such as `crystal-dev-3011` or `crystal-dev-4211`, regardless of
+whether its backend is local or hosted. Registrations never replace another
+installation's connection. Installed local clients are:
 
 - Codex: `$CODEX_HOME/config.toml` or `~/.codex/config.toml`.
 - Claude Code: `~/.claude.json`, respecting `CLAUDE_CONFIG_DIR`.

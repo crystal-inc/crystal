@@ -37,17 +37,42 @@ fn validate_connection(connection: &McpConnection) -> Result<(), &'static str> {
     Ok(())
 }
 
+// Registration follows the app identity, including dev builds on a hosted backend.
+fn client_name(application_id: &str, binary_name: Option<&str>) -> Result<String, &'static str> {
+    let canonical = crate::build_identity::CANONICAL_APP_BUNDLE_ID;
+    if application_id == canonical {
+        return Ok("crystal".into());
+    }
+    let suffix = application_id
+        .strip_prefix(&format!("{canonical}.dev."))
+        .filter(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
+        .ok_or("MCP_APPLICATION_ID_INVALID")?;
+    if suffix.strip_prefix('s').is_some_and(|slot| !slot.is_empty() && slot.bytes().all(|byte| byte.is_ascii_digit())) {
+        let port = binary_name
+            .and_then(|name| name.strip_prefix("Crystal "))
+            .and_then(|port| port.parse::<u16>().ok())
+            .filter(|port| *port != 0)
+            .ok_or("MCP_APPLICATION_NAME_INVALID")?;
+        return Ok(format!("crystal-dev-{port}"));
+    }
+    Ok(format!("crystal-dev-{suffix}"))
+}
+
 pub struct LocalMcpState {
     root: PathBuf,
     data: PathBuf,
+    application_id: String,
+    binary_name: Option<String>,
     running: Arc<Mutex<Option<Running>>>,
 }
 
 impl LocalMcpState {
-    pub fn new(root: PathBuf, data: PathBuf) -> Self {
+    pub fn new(root: PathBuf, data: PathBuf, application_id: String, binary_name: Option<String>) -> Self {
         Self {
             root,
             data,
+            application_id,
+            binary_name,
             running: Arc::new(Mutex::new(None)),
         }
     }
@@ -58,6 +83,7 @@ impl LocalMcpState {
         host_origin: String,
         web_origin: Option<String>,
     ) -> Result<McpConnection, String> {
+        let client_name = client_name(&self.application_id, self.binary_name.as_deref())?;
         let root = self.root.clone();
         let data = self.data.clone();
         let running = self.running.clone();
@@ -114,6 +140,7 @@ impl LocalMcpState {
                 let input = serde_json::json!({
                     "apiOrigin": api_origin, "hostOrigin": host_origin,
                     "dataDirectory": data,
+                    "clientName": client_name,
                     "webOrigin": web_origin,
                     "applicationPath": std::env::current_exe().ok().and_then(|path| {
                         path.ancestors().find(|ancestor| ancestor.extension().is_some_and(|extension| extension == "app"))
@@ -191,4 +218,32 @@ pub async fn local_mcp_start(
     state: State<'_, LocalMcpState>,
 ) -> Result<McpConnection, String> {
     state.start(api_origin, host_origin, web_origin).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::client_name;
+
+    #[test]
+    fn registration_follows_each_app_identity() {
+        let canonical = crate::build_identity::CANONICAL_APP_BUNDLE_ID;
+        assert_eq!(client_name(canonical, None), Ok("crystal".into()));
+        for (suffix, label, expected) in [
+            ("s0", Some("Crystal 3011"), "crystal-dev-3011"),
+            ("s1", Some("Crystal 3111"), "crystal-dev-3111"),
+            ("s12", Some("Crystal 4211"), "crystal-dev-4211"),
+            ("wabc123", None, "crystal-dev-wabc123"),
+        ] {
+            assert_eq!(client_name(&format!("{canonical}.dev.{suffix}"), label), Ok(expected.into()));
+        }
+        for (identifier, label) in [
+            (format!("{canonical}.dev."), None),
+            (format!("{canonical}.dev.s0.other"), None),
+            (format!("{canonical}.dev.s0"), Some("Crystal")),
+            (format!("{canonical}.dev.s0"), Some("Crystal 0")),
+            ("other.app".into(), None),
+        ] {
+            assert!(client_name(&identifier, label).is_err());
+        }
+    }
 }
