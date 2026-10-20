@@ -1,0 +1,25 @@
+{
+  "name": "@repo/document-ops",
+  "sideEffects": false,
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
+    "lint": "eslint . --max-warnings 0",
+    "check-types": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "eslint": "catalog:eslint-9",
+    "fast-check": "catalog:testing",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
+  }
+}
