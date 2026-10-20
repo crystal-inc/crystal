@@ -145,13 +145,13 @@ test('concurrent dev registrations keep both entries and unrelated settings', as
   expect(parse(config).model).toBe('test-model');
 });
 
-test('renames only stale dev entries pointing at the same installation', async () => {
+test('renames the shared registration only for the same dev installation', async () => {
   const connection = join(profile, 'dev/connection.json');
   const entry = {
     command: process.execPath,
     args: ['/installed/mcp.mjs', '--stdio', '--connection', connection],
   };
-  const production = {
+  const otherInstallation = {
     command: process.execPath,
     args: [
       '/production/mcp.mjs',
@@ -161,8 +161,8 @@ test('renames only stale dev entries pointing at the same installation', async (
     ],
   };
   const servers = {
-    crystal: production,
-    'crystal-dev-s0': entry,
+    crystal: entry,
+    'crystal-dev-4211': otherInstallation,
     other: { url: 'https://example.com/mcp' },
   };
   await writeFile(
@@ -181,7 +181,7 @@ test('renames only stale dev entries pointing at the same installation', async (
   );
   for (const registered of await registrations()) {
     expect(registered).toEqual({
-      crystal: production,
+      'crystal-dev-4211': otherInstallation,
       other: { url: 'https://example.com/mcp' },
       'crystal-dev-3011': expect.objectContaining(entry),
     });

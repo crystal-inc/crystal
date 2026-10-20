@@ -81,25 +81,20 @@ function managedEntry(entry: unknown, connectionPath: string): boolean {
   );
 }
 
-/** Migrate only this installation's old production/slot registration names. */
-function removeLegacyDevEntries(
+/** Remove this installation's shared registration when giving it a dev name. */
+function removePreviousRegistration(
   servers: Record<string, unknown>,
   name: string,
   connectionPath: string,
-): Set<string> {
-  const removed = new Set<string>();
-  if (name === 'crystal') return removed;
-  for (const key of Object.keys(servers)) {
-    if (
-      key !== name &&
-      (key === 'crystal' || /^crystal-dev-s\d+$/.test(key)) &&
-      managedEntry(servers[key], connectionPath)
-    ) {
-      delete servers[key];
-      removed.add(key);
-    }
-  }
-  return removed;
+): boolean {
+  if (
+    name === 'crystal' ||
+    servers.crystal === undefined ||
+    !managedEntry(servers.crystal, connectionPath)
+  )
+    return false;
+  delete servers.crystal;
+  return true;
 }
 
 function updateCodex(
@@ -114,8 +109,12 @@ function updateCodex(
     throw new Error('INVALID_CLIENT_CONFIGURATION');
   const servers = { ...(isJsonObject(candidate) ? candidate : {}) };
   if (!managedEntry(servers[name], connectionPath)) return undefined;
-  const removedLegacy = removeLegacyDevEntries(servers, name, connectionPath);
-  if (!removedLegacy.size && isDeepStrictEqual(servers[name], entry))
+  const removedPrevious = removePreviousRegistration(
+    servers,
+    name,
+    connectionPath,
+  );
+  if (!removedPrevious && isDeepStrictEqual(servers[name], entry))
     return previous;
   // Keep other settings and comments verbatim. Validate the edited document
   // semantically before writing; unsupported inline/table spellings stay intact.
@@ -129,7 +128,7 @@ function updateCodex(
             line,
           );
         const key = match?.[1] ?? match?.[2] ?? match?.[3];
-        skip = key === name || removedLegacy.has(key ?? '');
+        skip = key === name || (removedPrevious && key === 'crystal');
       }
       return !skip;
     })
@@ -216,7 +215,7 @@ export async function configureLocalClients(
           ...(isJsonObject(config.mcpServers) ? config.mcpServers : {}),
         };
         if (managedEntry(servers[name], connectionPath)) {
-          removeLegacyDevEntries(servers, name, connectionPath);
+          removePreviousRegistration(servers, name, connectionPath);
           config.mcpServers = {
             ...servers,
             [name]: {
