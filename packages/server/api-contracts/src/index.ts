@@ -31,6 +31,7 @@ export * from './app-usage/contract';
 export * from './workspace-realtime/protocol';
 export * from './workspace-realtime/author';
 export * from './workspace-realtime/collaboration';
+export * from './document-ops/contract';
 
 /**
  * The namespaced registry of every backend feature's contract — the ONE shape the server mounts
