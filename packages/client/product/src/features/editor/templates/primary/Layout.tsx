@@ -1,3 +1,6 @@
+import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
+import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
+import { TabPalette } from './tab-palette/TabPalette';
 import { useReducer, type CSSProperties } from 'react';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
@@ -5,7 +8,7 @@ import { Panel } from '@/shared/panel';
 import {
   AppShell,
   CONTROL_HEIGHT,
-  PROPERTIES_PANEL_DEFAULT_WIDTH,
+  CONTROL_ROW_INSET,
   RIGHT_PANEL_TOP,
   WORK_SURFACE_GUTTER,
   TRAFFIC_LIGHT_RESERVE,
@@ -57,13 +60,13 @@ import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibil
 import { AgentChatPanel } from './AgentChatPanel';
 import { AgentCanvasActivity } from '@/features/agent/canvas/AgentCanvasActivity';
 import { useCanvasActivitySessions } from '@/features/agent/hooks/useCanvasActivitySessions';
-import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
+import { TopBarShare } from './TopBarShare';
 import { TopBarTools } from './TopBarTools';
-import { TopBarSideTabs } from './TopBarSideTabs';
-import { useEditorTitlebarLayout } from './shell/useEditorTitlebarLayout';
+import { TOP_BAR_SEPARATOR_CLASS_NAME } from './topBarStyles';
+
 import {
   WORK_SURFACE_TRAY_RADIUS,
   WORK_SURFACE_PANE_INSET,
@@ -230,6 +233,9 @@ function PrimaryEditorBody({
   initialSessionId,
 }: NavigationActions & { initialSessionId?: string }) {
   const { pages, activePageId } = usePages();
+  const editorSpace = useEditorSpace();
+  const mainIsBrowser =
+    editorSpace?.mainContent?.adapter.descriptor.resource.kind === 'browser';
   const doc = useWorkspaceDoc();
   const modelQuery = useAgentModels();
   const modelDiscovery = modelQuery.data;
@@ -253,13 +259,29 @@ function PrimaryEditorBody({
   const canvasChromeRightInset = useCanvasChromeRightInset(
     WORK_SURFACE_PANE_INSET,
   );
-  const titlebarLayout = useEditorTitlebarLayout();
+
   // Everything floating over the canvases lays itself out in their box — the
   // pane(s) nested in the frame — rather than in the whole frame: the one box
   // both the frame's content and the right-hand overlay column below read.
   // Until the work area is measured, the panes' uniform inset stands in.
   const surfaceLayout = useWorkSurfaceLayout(WORK_SURFACE_PANE_INSET);
   const canvasChrome = surfaceLayout?.chrome ?? UNMEASURED_PANE_INSETS;
+  const mainCanvasShown =
+    !mainIsBrowser && editorSpace?.layout.maximizedPaneId !== 'side';
+  const sideCanvasShown = !!editorSpace?.side?.adapter.canvasSession;
+  const canvasChromeHidden = !mainCanvasShown && !sideCanvasShown;
+  const nonCanvasPaneShown =
+    mainIsBrowser || (!!surfaceLayout?.panes.side && !sideCanvasShown);
+  // Keep chrome mounted, but confined to the visible canvas. Insets alone do
+  // not stop a wide module from painting across a browser or a maximized view.
+  const canvasChromeBoundaryStyle: CSSProperties = {
+    overflow: nonCanvasPaneShown ? 'clip' : undefined,
+    visibility: canvasChromeHidden ? 'hidden' : undefined,
+  };
+  const fullscreenViewNavigationShown =
+    editorSpace?.sidePaneVisible && editorSpace.layout.maximizedPaneId !== null;
+  const navigationClearance = CONTROL_HEIGHT + CONTROL_ROW_INSET;
+
   // The empty-page mark is Main's CANVAS, not shared chrome: it centres in
   // Main's own pane even where the chrome spans both canvases.
   const mainPane = surfaceLayout?.main ?? UNMEASURED_PANE_INSETS;
@@ -319,6 +341,7 @@ function PrimaryEditorBody({
   const mainTokens = useMainTokensEligibility();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
+    !mainIsBrowser &&
     mainTokens.eligible &&
     activePage?.emptyCanvasIntroPending === true &&
     rootIds.length === 0;
@@ -343,6 +366,8 @@ function PrimaryEditorBody({
       meta={{}}
     >
       <WorkSpaceContext value={workSpace}>
+        <TabPalette />
+        <DocumentPagesDialog />
         <AppShell.Frame aria-label='Editor shell'>
           {/*
               One full-window renderer layer under the whole shell, never inside
@@ -451,28 +476,26 @@ function PrimaryEditorBody({
                     >
                       <div className='flex h-full min-w-0 flex-1 items-center'>
                         <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
-                          <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
+                        <div
+                          role='separator'
+                          aria-orientation='vertical'
+                          className={`pointer-events-none ml-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
+                        />
+                        <div className='pointer-events-none flex h-full min-w-0 grow items-center'>
+                          <div className='pointer-events-auto h-full min-w-0 flex-1'>
                             <TopBarPages />
                           </div>
-                          {titlebarLayout.full ? (
-                            <div className='pointer-events-auto ml-1.5 h-full min-w-0 flex-1'>
-                              <TopBarSideTabs />
-                            </div>
-                          ) : null}
                         </div>
-                        {/* Outside the fixed trailing column, which its own
-                          children already fill: while shown, the status takes
-                          its width from the page strip instead. */}
+                        {/* Trailing controls take only their content width;
+                          the page strip uses the remaining titlebar space. */}
                         <Collaborators />
                         <TopBarSyncStatus />
-                        <div
-                          className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
-                          style={{ minWidth: PROPERTIES_PANEL_DEFAULT_WIDTH }}
-                        >
+                        <div className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'>
                           <TopBarResources />
-                          <TopBarModeSwitch />
-                          <TopBarPlay />
+                          <div className='flex shrink-0 items-center'>
+                            <TopBarShare />
+                            <TopBarPlay />
+                          </div>
                           <AccountMenu compact />
                           <TopBarTools />
                         </div>
@@ -529,16 +552,33 @@ function PrimaryEditorBody({
                       style={EDITOR_WORK_SURFACE_STYLE}
                       surfaceRef={canvasViewportRef}
                     >
-                      {showEmptyCanvasIntro ? (
-                        <div
-                          className='pointer-events-none absolute'
-                          style={mainCanvasBox}
-                        >
-                          <EmptyCanvasIntro />
-                        </div>
-                      ) : null}
-                      <SidebarHomeView />
-                      {/* A rail spanning the whole surface, ignoring the
+                      <div
+                        className='pointer-events-none absolute inset-0'
+                        style={canvasChromeBoundaryStyle}
+                        aria-hidden={canvasChromeHidden || undefined}
+                        inert={canvasChromeHidden}
+                      >
+                        {showEmptyCanvasIntro ? (
+                          <div
+                            className='pointer-events-none absolute'
+                            style={mainCanvasBox}
+                          >
+                            <EmptyCanvasIntro />
+                          </div>
+                        ) : null}
+                        {!mainIsBrowser ? (
+                          <div
+                            className='pointer-events-none absolute inset-0'
+                            style={{
+                              top: fullscreenViewNavigationShown
+                                ? navigationClearance
+                                : 0,
+                            }}
+                          >
+                            <SidebarHomeView />
+                          </div>
+                        ) : null}
+                        {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the
                             cluster inside takes the pointer back over its own
                             box alone.
@@ -564,13 +604,13 @@ function PrimaryEditorBody({
                             inspector while the compact tools row stays above
                             it. The inspector reserves a toolbar-height footer,
                             so both sets of controls remain reachable. */}
-                      <div
-                        className='pointer-events-none absolute inset-x-0 flex justify-center'
-                        style={{
-                          bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
-                        }}
-                      >
-                        {/*
+                        <div
+                          className='pointer-events-none absolute inset-x-0 flex justify-center'
+                          style={{
+                            bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
+                          }}
+                        >
+                          {/*
                             The column takes no pointer events; each child claims them. As a single
                             `pointer-events-auto` box it would size to its widest child, so the gap
                             band and the flanks either side of the narrower toolbar became invisible
@@ -580,18 +620,19 @@ function PrimaryEditorBody({
                             toolbar's AI input and the left panel's AI surface, which is where
                             generation lives. A third floating box over the canvas duplicated both.
                           */}
-                        <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
-                          <PrimaryToolbar
-                            key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
-                            forceAiOpen={showEmptyCanvasIntro}
-                            availableModels={availableModels}
-                            agentAvailabilityDiagnostics={
-                              agentAvailabilityDiagnostics
-                            }
-                            modelCatalogStatus={modelCatalogStatus}
-                            onReloadModels={reloadModels}
-                            onSubmitAiPrompt={workSpace.startChat}
-                          />
+                          <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
+                            <PrimaryToolbar
+                              key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
+                              forceAiOpen={showEmptyCanvasIntro}
+                              availableModels={availableModels}
+                              agentAvailabilityDiagnostics={
+                                agentAvailabilityDiagnostics
+                              }
+                              modelCatalogStatus={modelCatalogStatus}
+                              onReloadModels={reloadModels}
+                              onSubmitAiPrompt={workSpace.startChat}
+                            />
+                          </div>
                         </div>
                       </div>
                     </PageTabConnectedWorkSurfaceFrame>
@@ -602,12 +643,19 @@ function PrimaryEditorBody({
           </AppShell.Main>
 
           <div
+            aria-hidden={canvasChromeHidden || undefined}
+            inert={canvasChromeHidden}
             className='pointer-events-none absolute inset-y-0 left-0'
             style={{
+              ...canvasChromeBoundaryStyle,
               right: canvasChromeRightInset,
               // Split, the column also starts and ends with the panes, so the
               // inspector and its controls keep their margins from them.
-              top: canvasChrome?.top ?? 0,
+              top:
+                canvasChrome.top +
+                (sideCanvasShown || fullscreenViewNavigationShown
+                  ? navigationClearance
+                  : 0),
               bottom: canvasChrome?.bottom ?? 0,
             }}
           >
@@ -632,8 +680,8 @@ function PrimaryEditorBody({
               </AppShell.RightPanel.Overlay>
             </Panel.Provider>
 
-            <AppShell.RightPanel.Controls className='flex-col items-stretch'>
-              <div className='flex items-center gap-2'>
+            <AppShell.RightPanel.Controls className='flex-col items-stretch gap-y-1.5'>
+              <div className='flex items-center gap-1.5'>
                 <EditorZoomControl />
                 <AppShell.PanelToggle
                   side='right'

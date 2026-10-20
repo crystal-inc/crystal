@@ -1,4 +1,5 @@
 import { Plus, X } from '@repo/ui-kit/icons';
+import { PageTabLabel } from './page-tabs/PageTabLabel';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useEditorSpace,
@@ -80,7 +81,7 @@ function SideTab({ tab }: { tab: EditorPaneContent }) {
         )}
       >
         <SideViewIcon presentation={presentation} />
-        <span className='truncate'>{title}</span>
+        <PageTabLabel>{title}</PageTabLabel>
         <SideViewAgentWorkIndicator tab={tab} />
       </button>
       <button

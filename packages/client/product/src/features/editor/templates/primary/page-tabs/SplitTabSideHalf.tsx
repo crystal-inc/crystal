@@ -1,4 +1,5 @@
 import { Check, ChevronDown, X } from '@repo/ui-kit/icons';
+import { PageTabLabel } from './PageTabLabel';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
@@ -121,7 +122,7 @@ function SideHalf({
           <SideViewIcon presentation={presentation} />
         )}
         {presentation.compact === 'icon' ? null : (
-          <span className='truncate'>{title}</span>
+          <PageTabLabel>{title}</PageTabLabel>
         )}
         <SideViewAgentWorkIndicator tab={tab} />
       </button>

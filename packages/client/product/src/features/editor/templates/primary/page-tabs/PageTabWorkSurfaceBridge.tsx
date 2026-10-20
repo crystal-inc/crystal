@@ -27,6 +27,7 @@ type GeometryListener = (geometry: WorkSurfaceTopExtension | null) => void;
 
 const GEOMETRY_SETTLE_FRAMES = 12;
 const FRAME_RESIZE_RECONCILE_MS = 80;
+const TAB_STRIP_EDGE_FADE = 16;
 
 function sameGeometry(
   previous: WorkSurfaceTopExtension | null | undefined,
@@ -41,7 +42,11 @@ function sameGeometry(
     previous.width === next.width &&
     previous.height === next.height &&
     previous.shoulderRadius === next.shoulderRadius &&
-    previous.topRadius === next.topRadius
+    previous.topRadius === next.topRadius &&
+    previous.viewport?.left === next.viewport?.left &&
+    previous.viewport?.right === next.viewport?.right &&
+    previous.viewport?.fadeLeft === next.viewport?.fadeLeft &&
+    previous.viewport?.fadeRight === next.viewport?.fadeRight
   );
 }
 
@@ -66,6 +71,51 @@ export function connectPageTabWorkSurfaceGeometry(
   let scheduledMeasurement: 'frame' | 'full' | null = null;
   let cutout: PageTabWorkSurfaceCutout | null = null;
   let lastGeometry: WorkSurfaceTopExtension | null | undefined;
+  const strip = candidate.closest<HTMLElement>('[role="tablist"]');
+  const resolveProjectedCutout = (frameRect: DOMRect) => {
+    const viewport = strip?.getBoundingClientRect();
+    const fadeLeft =
+      strip && viewport
+        ? Math.min(
+            TAB_STRIP_EDGE_FADE,
+            viewport.width / 2,
+            Math.max(0, strip.scrollLeft),
+          )
+        : 0;
+    const fadeRight =
+      strip && viewport
+        ? Math.min(
+            TAB_STRIP_EDGE_FADE,
+            viewport.width / 2,
+            Math.max(
+              0,
+              strip.scrollWidth - strip.clientWidth - strip.scrollLeft,
+            ),
+          )
+        : 0;
+    // One measurement owns both the DOM mask and the separately drawn shadow.
+    // Write only changes so the chrome mutation observer settles immediately.
+    for (const [property, value] of [
+      ['--tab-strip-fade-left', fadeLeft + 'px'],
+      ['--tab-strip-fade-right', fadeRight + 'px'],
+    ]) {
+      if (strip && strip.style.getPropertyValue(property) !== value)
+        strip.style.setProperty(property, value);
+    }
+    return resolvePageTabWorkSurfaceCutout(
+      cutout,
+      frameRect,
+      frameCornerRadius,
+      viewport
+        ? {
+            left: viewport.left - frameRect.left,
+            width: viewport.width,
+            fadeLeft,
+            fadeRight,
+          }
+        : undefined,
+    );
+  };
   const commit = (geometry: WorkSurfaceTopExtension | null) => {
     if (!sameGeometry(lastGeometry, geometry)) {
       lastGeometry = geometry;
@@ -82,9 +132,7 @@ export function connectPageTabWorkSurfaceGeometry(
       candidate.getBoundingClientRect(),
       frameRect,
     );
-    commit(
-      resolvePageTabWorkSurfaceCutout(cutout, frameRect, frameCornerRadius),
-    );
+    commit(resolveProjectedCutout(frameRect));
     onMeasure();
     if (settleFrames > 0) {
       settleFrames -= 1;
@@ -101,13 +149,7 @@ export function connectPageTabWorkSurfaceGeometry(
       return;
     }
     if (measurement === 'frame') {
-      commit(
-        resolvePageTabWorkSurfaceCutout(
-          cutout,
-          frame.getBoundingClientRect(),
-          frameCornerRadius,
-        ),
-      );
+      commit(resolveProjectedCutout(frame.getBoundingClientRect()));
       onMeasure();
     }
   };
@@ -134,7 +176,7 @@ export function connectPageTabWorkSurfaceGeometry(
   };
   const scheduleFrame = () => {
     // A panel drag moves the frame's left edge, but the tab cutout stays fixed
-    // in frame-local coordinates. Reuse it and read only the changing frame.
+    // in frame-local coordinates. Reuse it and recheck the visible strip bounds.
     frameResizeActive = true;
     settleFrames = 0;
     scheduledMeasurement = 'frame';
@@ -152,7 +194,6 @@ export function connectPageTabWorkSurfaceGeometry(
   };
   const candidateObserver = new ResizeObserver(scheduleCandidate);
   const frameObserver = new ResizeObserver(scheduleFrame);
-  const strip = candidate.closest<HTMLElement>('[role="tablist"]');
   // Workspace/project crumbs are preceding siblings of the strip. Loading or
   // renaming them can move the tab without resizing it or the frame, so observe
   // the row that owns those layout inputs. The decorative titlebar surface is
@@ -165,6 +206,7 @@ export function connectPageTabWorkSurfaceGeometry(
       : null;
 
   candidateObserver.observe(candidate);
+  if (strip) candidateObserver.observe(strip);
   frameObserver.observe(frame);
   if (mutationObserver && layoutRoot) {
     mutationObserver.observe(layoutRoot, {
@@ -194,6 +236,8 @@ export function connectPageTabWorkSurfaceGeometry(
     candidateObserver.disconnect();
     frameObserver.disconnect();
     mutationObserver?.disconnect();
+    strip?.style.removeProperty('--tab-strip-fade-left');
+    strip?.style.removeProperty('--tab-strip-fade-right');
     strip?.removeEventListener('scroll', scheduleSettledFull);
     document.fonts?.removeEventListener('loadingdone', scheduleSettledFull);
     window.removeEventListener('resize', scheduleSettledFull);

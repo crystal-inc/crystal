@@ -110,7 +110,11 @@ import { env } from '@/env';
 import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
-import { restoreBrowserContent } from '@/features/editor/core/browser/browserContent';
+import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
+import {
+  createBrowserContent,
+  restoreBrowserContent,
+} from '@/features/editor/core/browser/browserContent';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
@@ -402,23 +406,57 @@ function ProductEditorLifetime({
         },
       }}
     >
-      <EditorSpaceProvider
-        persistence={{
-          ownerId: session.principal.userId,
-          content: {
-            browser: (tab) =>
-              restoreBrowserContent(tab, getClientHost().browser, (request) => (
-                <BrowserView request={request} />
-              )),
-            canvas: (tab) =>
-              restoreWorkspaceCanvasContent(tab, (request) => (
-                <WorkspaceCanvas request={request} />
-              )),
-          },
-        }}
+      <EditorTabsProvider
+        key={session.principal.userId}
+        ownerId={session.principal.userId}
+        createCanvas={(workspaceId, pageId, title) =>
+          restoreWorkspaceCanvasContent(
+            {
+              descriptor: {
+                viewId: crypto.randomUUID(),
+                paneId: 'side',
+                resource: {
+                  kind: 'canvas',
+                  key: workspaceId + ':' + pageId,
+                  workspaceId,
+                  pageId,
+                },
+              },
+              title,
+              viewState: null,
+            },
+            (request) => <WorkspaceCanvas request={request} />,
+          )
+        }
+        createBrowser={(paneId, url = null) =>
+          createBrowserContent(
+            getClientHost().browser,
+            (request) => <BrowserView request={request} />,
+            url,
+            paneId,
+          )
+        }
       >
-        {children}
-      </EditorSpaceProvider>
+        <EditorSpaceProvider
+          persistence={{
+            ownerId: session.principal.userId,
+            content: {
+              browser: (tab) =>
+                restoreBrowserContent(
+                  tab,
+                  getClientHost().browser,
+                  (request) => <BrowserView request={request} />,
+                ),
+              canvas: (tab) =>
+                restoreWorkspaceCanvasContent(tab, (request) => (
+                  <WorkspaceCanvas request={request} />
+                )),
+            },
+          }}
+        >
+          {children}
+        </EditorSpaceProvider>
+      </EditorTabsProvider>
     </WorkspaceRealtimeScope>
   );
 }
@@ -435,7 +473,9 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   return (
     <RequireWorkspaceCatalog
       pending={
-        <InlineNotice appearance='plain' severity='info'>Loading workspace catalog…</InlineNotice>
+        <InlineNotice appearance='plain' severity='info'>
+          Loading workspace catalog…
+        </InlineNotice>
       }
       failed={(error) => (
         <InlineNotice appearance='surface' severity='error'>

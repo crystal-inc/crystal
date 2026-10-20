@@ -57,30 +57,75 @@ export function ContourShadowLayers({
   // The sprite owns the full blur reach around each shoulder, including the
   // straight-edge pixels that make its cut edges match the bands. End the bands
   // at those cut edges so the same shadow is never composited twice.
-  const bandLeftEnd = spriteLeft;
+  // Clip only the projected sprite. Outside the strip, the frame retains
+  // its straight top edge; the underlying tab geometry remains unchanged.
+  const viewport = extension.viewport;
+  const visibleLeft = Math.max(spriteLeft, viewport?.left ?? spriteLeft);
+  const visibleRight = Math.min(spriteRight, viewport?.right ?? spriteRight);
+  const visibleWidth = Math.max(0, visibleRight - visibleLeft);
+  const leftFade =
+    viewport && spriteLeft < viewport.left
+      ? Math.min(viewport.fadeLeft ?? 0, visibleWidth)
+      : 0;
+  const rightFade =
+    viewport && spriteRight > viewport.right
+      ? Math.min(viewport.fadeRight ?? 0, visibleWidth)
+      : 0;
+  const spriteMask = viewport
+    ? 'linear-gradient(to right, transparent ' +
+      (viewport.left - spriteLeft) +
+      'px, #000 ' +
+      (viewport.left + (viewport.fadeLeft ?? 0) - spriteLeft) +
+      'px, #000 ' +
+      (viewport.right - (viewport.fadeRight ?? 0) - spriteLeft) +
+      'px, transparent ' +
+      (viewport.right - spriteLeft) +
+      'px)'
+    : undefined;
+  const straightEnd = contourRight + bleed - cap;
+  const bandLeftEnd = visibleWidth > 0 ? visibleLeft + leftFade : straightEnd;
   const bandLeftWidth = Math.max(0, bandLeftEnd - bandLeftStart);
-  const bandRightStart = spriteRight;
+  const bandRightStart =
+    visibleWidth > 0 ? visibleRight - rightFade : straightEnd;
   const bandRightWidth = Math.max(
     0,
     contourRight + bleed - cap - bandRightStart,
   );
 
-  const band = (start: number, width: number): CSSProperties => ({
-    position: 'absolute',
-    left: 0,
-    top: topInset - bleed,
-    width: 1,
-    height: cap,
-    // A one-pixel column of the top edge, stretched. The edge is uniform along
-    // its length, so this repeats pixels rather than resampling them.
-    backgroundImage: `url(${rasters.band})`,
-    backgroundSize: `${cap * 2 + 8}px ${cap * 2 + 8}px`,
-    backgroundPosition: `${-(cap + 4)}px 0`,
-    transformOrigin: 'left top',
-    transform: `translateX(${start}px) scaleX(${width})`,
-    pointerEvents: 'none',
-    zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
-  });
+  const band = (
+    start: number,
+    width: number,
+    fade: number,
+    side: 'left' | 'right',
+  ): CSSProperties => {
+    const fadePercent = width > 0 ? Math.min(100, (fade / width) * 100) : 0;
+    const mask =
+      fadePercent > 0
+        ? side === 'left'
+          ? 'linear-gradient(to right, #000 ' +
+            (100 - fadePercent) +
+            '%, transparent)'
+          : 'linear-gradient(to right, transparent, #000 ' + fadePercent + '%)'
+        : undefined;
+    return {
+      position: 'absolute',
+      left: 0,
+      top: topInset - bleed,
+      width: 1,
+      height: cap,
+      // A one-pixel column of the top edge, stretched. The edge is uniform along
+      // its length, so this repeats pixels rather than resampling them.
+      backgroundImage: `url(${rasters.band})`,
+      backgroundSize: `${cap * 2 + 8}px ${cap * 2 + 8}px`,
+      backgroundPosition: `${-(cap + 4)}px 0`,
+      transformOrigin: 'left top',
+      transform: `translateX(${start}px) scaleX(${width})`,
+      pointerEvents: 'none',
+      zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
+      maskImage: mask,
+      WebkitMaskImage: mask,
+    };
+  };
 
   return (
     <>
@@ -107,12 +152,12 @@ export function ContourShadowLayers({
       <div
         aria-hidden='true'
         data-work-surface-frame-contour='band-left'
-        style={band(bandLeftStart, bandLeftWidth)}
+        style={band(bandLeftStart, bandLeftWidth, leftFade, 'left')}
       />
       <div
         aria-hidden='true'
         data-work-surface-frame-contour='band-right'
-        style={band(bandRightStart, bandRightWidth)}
+        style={band(bandRightStart, bandRightWidth, rightFade, 'right')}
       />
       <div
         aria-hidden='true'
@@ -123,6 +168,17 @@ export function ContourShadowLayers({
           top: topInset - spriteRise,
           width: spriteWidth,
           height: spriteHeight,
+          maskImage: spriteMask,
+          WebkitMaskImage: spriteMask,
+          clipPath: viewport
+            ? visibleWidth > 0
+              ? 'inset(0 ' +
+                Math.max(0, spriteRight - visibleRight) +
+                'px 0 ' +
+                Math.max(0, visibleLeft - spriteLeft) +
+                'px)'
+              : 'inset(0 100% 0 0)'
+            : undefined,
           // Movement is a transform so a tab drag never relayouts this element.
           transform: `translateX(${spriteLeft}px)`,
           willChange: 'transform',

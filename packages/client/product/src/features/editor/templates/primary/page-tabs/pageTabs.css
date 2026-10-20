@@ -1,0 +1,55 @@
+/* The full-width host leaves the plus after short lists and pins its column
+   beside the scroll viewport when the tabs exhaust the available space. */
+.editor-tab-strip {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 30px;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-tab-viewport {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: calc(100% + 1px);
+  margin-bottom: -1px;
+  align-items: center;
+  gap: 6px;
+  padding-block: 6px 7px;
+
+  /* Connected-tab shoulders extend 12px beyond the control. This is real
+     paint space in the viewport, not extra width assigned to the tab.
+     Without these gutters one fitting tab creates scrollable overflow. */
+  padding-inline: 12px;
+  scroll-padding-inline: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+
+  /* Native scrollbars must not consume the connector's vertical space.
+     Trackpad/keyboard horizontal scrolling remains available on overflow. */
+  scrollbar-width: none;
+}
+
+.editor-tab-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.editor-tab-label[data-overflowing] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 8px), transparent);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - 8px),
+    transparent
+  );
+}
+
+/* Agent work retains the trailing slot during hover; Command hints replace the
+   whole slot in React. A close affordance must not hide ongoing work. */
+.page-tab-work-indicator:has(.agent-page-loader) {
+  display: flex;
+}
+.page-tab-work-indicator:has(.agent-page-loader) ~ .page-tab-close {
+  display: none;
+}
