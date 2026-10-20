@@ -2470,6 +2470,9 @@ export function createWorkspaceRealtimeClient(
       rejectHandshake(
         error instanceof Error ? error : new Error(String(error)),
       );
+      // Access/credential lookups can fail before a socket exists to emit close.
+      // Keep the same reconnect backoff alive without replaying any tool write.
+      scheduleReconnectAfterLoss();
     };
     try {
       if (typeof options.webSocketProtocols === 'function') {

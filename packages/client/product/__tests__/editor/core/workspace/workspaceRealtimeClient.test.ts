@@ -3065,6 +3065,66 @@ describe('canonical head reconciliation', () => {
     }
   });
 
+  it.each(['access', 'credentials'] as const)(
+    'recovers and sends retained local edits when %s lookup fails during reconnect',
+    async (failure) => {
+      const doc = await openDoc();
+      const reconnect = backoffScheduler();
+      const sockets: FakeSocket[] = [];
+      const head = createWorkspaceHeadController(doc.id);
+      let unavailable = false;
+      const lookup = async () => {
+        if (unavailable) throw new TypeError('Failed to fetch');
+      };
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        head,
+        webSocketProtocols: async () => {
+          if (failure === 'credentials') await lookup();
+          return ['crystal-workspace-v2', 'csrf-proof'];
+        },
+        refreshAccess: failure === 'access' ? lookup : undefined,
+        webSocketFactory: () => {
+          const socket = new FakeSocket();
+          sockets.push(socket);
+          return socket;
+        },
+        scheduleReconnect: reconnect.schedule,
+      });
+      try {
+        const started = client.start();
+        await vi.waitFor(() => expect(sockets).toHaveLength(1));
+        sockets[0]!.open();
+        sockets[0]!.message(accepted(doc));
+        await started;
+        unavailable = true;
+        sockets[0]!.serverClose();
+        doc.ydoc.transact(
+          () => doc.ydoc.getMap('meta').set('kept-through-outage', 1),
+          doc,
+        );
+        reconnect.fire();
+        await vi.waitFor(() => expect(reconnect.pending()).toBe(1));
+        expect(sockets).toHaveLength(1);
+        unavailable = false;
+        reconnect.fire();
+        await vi.waitFor(() => expect(sockets).toHaveLength(2));
+        sockets[1]!.open();
+        sockets[1]!.message(accepted(doc));
+        await vi.waitFor(() =>
+          expect(head.store.getSnapshot().connectivity).toBe('online'),
+        );
+        expect(doc.ydoc.getMap('meta').get('kept-through-outage')).toBe(1);
+        expect(
+          sockets[1]!.sent.map((frame) => JSON.parse(frame).kind),
+        ).toContain('update');
+      } finally {
+        await client.dispose();
+      }
+    },
+  );
+
   it('retryConnection recovers from failed and sends pending local edits', async () => {
     const doc = await openDoc();
     const rows = twoEdits(doc);

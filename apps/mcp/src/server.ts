@@ -31,6 +31,7 @@ async function start() {
   let configuration: LocalConfiguration | undefined;
   let connectionPath: string | undefined;
   let nativeLines: Interface | undefined;
+  let clientName: string | undefined;
   let useSavedOrigin = true;
   if (native) {
     const lines = createInterface({ input: process.stdin });
@@ -43,7 +44,8 @@ async function start() {
       !isJsonObject(input) ||
       typeof input.apiOrigin !== 'string' ||
       typeof input.hostOrigin !== 'string' ||
-      typeof input.dataDirectory !== 'string'
+      typeof input.dataDirectory !== 'string' ||
+      typeof input.clientName !== 'string'
     )
       throw new Error('MCP_STARTUP_INPUT_INVALID');
     const backend = new URL(input.apiOrigin);
@@ -70,6 +72,7 @@ async function start() {
     }
     port = typeof input.port === 'number' ? input.port : MCP_LOCAL_PORT;
     connectionPath = join(input.dataDirectory, 'connection.json');
+    clientName = input.clientName;
     useSavedOrigin = input.port === undefined;
     configuration = {
       apiOrigin,
@@ -115,6 +118,7 @@ async function start() {
     const clients = await configureLocalClients(
       resolve(process.argv[1]!),
       connectionPath!,
+      clientName!,
     );
     process.stdout.write(
       JSON.stringify({ origin: server.origin, clients }) + '\n',

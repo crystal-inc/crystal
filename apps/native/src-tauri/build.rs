@@ -36,7 +36,7 @@ fn write_build_identity(canonical_app_bundle_id: &str, plugin_host_bundle_id: &s
     );
     let plugin_host_code_signing_requirement = format!("identifier \"{plugin_host_bundle_id}\"");
     let generated = format!(
-        "#[cfg(any(test, all(target_os = \"macos\", any(debug_assertions, feature = \"e2e-runtime\"))))]\n\
+        "#[cfg(any(test, target_os = \"macos\"))]\n\
          pub const CANONICAL_APP_BUNDLE_ID: &str = {canonical_app_bundle_id:?};\n\
          #[cfg(any(test, all(target_os = \"macos\", any(debug_assertions, feature = \"e2e-runtime\"))))]\n\
          pub const WORKSPACE_DIGEST: &str = {:?};\n\

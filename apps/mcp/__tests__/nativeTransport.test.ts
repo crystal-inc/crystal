@@ -198,6 +198,7 @@ syncBuiltinESMExports();
           apiOrigin: `http://127.0.0.1:${portOf(backend)}`,
           hostOrigin,
           dataDirectory: join(home, 'app-data'),
+          clientName: 'crystal',
           port: 0,
           applicationPath: opener + '.app',
           webOrigin: 'http://localhost:5173',
@@ -214,6 +215,27 @@ syncBuiltinESMExports();
       lines.close();
       return result.origin;
     }
+    await start(undefined, {
+      clientName: 'crystal-dev-3111',
+      dataDirectory: join(home, 'dev-data'),
+    });
+    const devConfig = parse(
+      await readFile(join(home, '.codex/config.toml'), 'utf8'),
+    );
+    assert.ok(isJsonObject(devConfig.mcp_servers));
+    assert.deepEqual(devConfig.mcp_servers['crystal-dev-3111'], {
+      command: process.execPath,
+      args: [
+        executable,
+        '--stdio',
+        '--connection',
+        join(home, 'dev-data/connection.json'),
+      ],
+    });
+    assert.equal(devConfig.mcp_servers.crystal, undefined);
+    const devStopped = once(currentChild(), 'exit');
+    currentChild().stdin.end();
+    assert.equal((await devStopped)[0], 0);
     const origin = await start();
     const token = (
       await readFile(join(home, 'app-data/client-token'), 'utf8')
@@ -229,6 +251,10 @@ syncBuiltinESMExports();
     assert.ok(isJsonObject(codex.mcp_servers));
     assert.ok(isJsonObject(codex.mcp_servers.other));
     assert.ok(isJsonObject(codex.mcp_servers.crystal));
+    assert.deepEqual(
+      codex.mcp_servers['crystal-dev-3111'],
+      devConfig.mcp_servers['crystal-dev-3111'],
+    );
     assert.equal(codex.model, 'test-model');
     assert.equal(codex.mcp_servers.other.url, 'https://example.com/mcp');
     assert.equal(codex.mcp_servers.crystal.command, process.execPath);
