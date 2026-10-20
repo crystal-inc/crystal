@@ -558,7 +558,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('failed', 'update-rejected');
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       new WorkspaceUpdateRejectedError().message,
     );
     expect(

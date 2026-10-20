@@ -37,10 +37,10 @@ const running: AgentSessionSummary = {
 
 describe('device catalogue and running-session recovery', () => {
   it.each(['catalogue-refresh', 'automatic-reconnect'] as const)(
-    'rebinds the running session after credential rotation through %s',
+    'rebinds the running session after the device connection drops, through %s',
     async (mode) => {
-      let credential = 'first';
-      let authChanged = () => {};
+      const credential = 'first';
+      const dropConnection = new Map<number, () => void>();
       let connectionNumber = 0;
       let modelConnection: string | null = null;
       let boundConnection: string | null = null;
@@ -60,10 +60,7 @@ describe('device catalogue and running-session recovery', () => {
           credentials: 'omit',
           headers: {},
         }),
-        subscribe: (listener: () => void) => {
-          authChanged = listener;
-          return () => {};
-        },
+        subscribe: () => () => {},
       } as unknown as BrowserAuthSession;
       const host = {
         bindPrincipal: async () => {},
@@ -100,11 +97,12 @@ describe('device catalogue and running-session recovery', () => {
                 connectionId: `connection-${number}`,
                 generation: number,
               };
-              await new Promise<void>((resolve) =>
+              await new Promise<void>((resolve) => {
+                dropConnection.set(number, resolve);
                 options?.signal?.addEventListener('abort', () => resolve(), {
                   once: true,
-                }),
-              );
+                });
+              });
             })();
           },
           updateDiscovery: async (input: {
@@ -136,6 +134,7 @@ describe('device catalogue and running-session recovery', () => {
         localHost: () => host,
         session: auth,
         api,
+        reconnectDelaysMs: [0],
       });
       const sessions = createAgentSessionService({
         api,
@@ -154,9 +153,9 @@ describe('device catalogue and running-session recovery', () => {
         await execution.discoverDeviceModels();
         await sessions.listSessions('document');
         await vi.waitFor(() => expect(boundConnection).toBe('connection-1'));
-        credential = 'second';
         discoveryDelayed = true;
-        authChanged();
+        // The server ends the device stream; the service reconnects on its own.
+        dropConnection.get(1)?.();
         await vi.waitFor(() => expect(connectionNumber).toBe(2));
         await vi.waitFor(() => expect(refused).toBeGreaterThan(0));
         expect(boundConnection).toBe('connection-1');

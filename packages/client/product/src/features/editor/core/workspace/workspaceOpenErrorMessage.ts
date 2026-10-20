@@ -5,6 +5,7 @@ import {
   WorkspaceAccessDeniedError,
   WorkspaceProtocolRetiredError,
   WorkspaceServerLoadError,
+  WorkspaceUpdateRejectedError,
 } from './hydrateFromAuthority';
 
 const MESSAGES = {
@@ -27,6 +28,8 @@ export function workspaceOpenErrorMessage(error: unknown): string {
       'Could not open this workspace. Please try again.',
     );
   }
+  // Its message is written for the user and says what happens to the changes.
+  if (error instanceof WorkspaceUpdateRejectedError) return error.message;
   if (error instanceof WorkspaceSchemaVersionError)
     return 'This workspace uses a different version of Crystal. Update the app and try again.';
   return (
