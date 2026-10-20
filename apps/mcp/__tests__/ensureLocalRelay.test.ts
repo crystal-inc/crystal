@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { portOf, closeServer } from './_http';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { test } from 'node:test';
-import { ensureLocalRelay } from '../src/ensureLocalRelay.ts';
-import { startLocalServer } from '../src/localServer.ts';
+import { test, type TestContext } from 'vitest';
+import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
+import { ensureLocalRelay } from '../src/ensureLocalRelay.js';
+import { startLocalServer } from '../src/localServer.js';
 
 const credential = () => randomBytes(32).toString('base64url');
-const config = (origin) => ({
+const config = (origin: string) => ({
   origin,
   apiOrigin: 'https://api.crystal.design',
   hostOrigins: ['tauri://localhost'],
@@ -22,7 +24,7 @@ test('does not accept the reusable installation key as an MCP bearer', async (t)
     hostOrigins: ['tauri://localhost'],
     credential: key,
   });
-  t.after(() => owner.close());
+  t.onTestFinished(() => owner.close());
   const response = await fetch(owner.origin + '/mcp', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + key },
@@ -30,22 +32,19 @@ test('does not accept the reusable installation key as an MCP bearer', async (t)
   assert.equal(response.status, 401);
 });
 
-async function foreignListener(t, respond) {
-  const headers = [];
+async function foreignListener(
+  t: TestContext,
+  respond: (response: ServerResponse) => void,
+) {
+  const headers: IncomingHttpHeaders[] = [];
   const server = createServer((request, response) => {
     headers.push(request.headers);
     respond(response);
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(
-    () =>
-      new Promise((resolve) => {
-        server.close(resolve);
-        server.closeAllConnections();
-      }),
-  );
-  return { origin: `http://127.0.0.1:${server.address().port}`, headers };
+  t.onTestFinished(() => closeServer(server));
+  return { origin: `http://127.0.0.1:${portOf(server)}`, headers };
 }
 
 test('skips a foreign HTTP listener without sending it the credential', async (t) => {
@@ -57,14 +56,14 @@ test('skips a foreign HTTP listener without sending it the credential', async (t
     credential(),
     saveCatalog,
   );
-  t.after(() => relay.close());
+  t.onTestFinished(() => relay.close());
   assert.equal(
     relay.origin,
     `http://127.0.0.1:${Number(new URL(foreign.origin).port) + 1}`,
   );
   assert.equal(relay.owned, true);
   assert.equal(foreign.headers.length, 1);
-  assert.equal(foreign.headers[0].authorization, undefined);
+  assert.equal(foreign.headers[0]?.authorization, undefined);
 });
 
 test('skips an occupied port whose listener does not answer HTTP', async (t) => {
@@ -74,7 +73,7 @@ test('skips an occupied port whose listener does not answer HTTP', async (t) => 
     credential(),
     saveCatalog,
   );
-  t.after(() => relay.close());
+  t.onTestFinished(() => relay.close());
   assert.notEqual(relay.origin, foreign.origin);
 });
 
@@ -85,7 +84,7 @@ test('reuses a compatible authenticated relay without taking ownership', async (
     key,
     saveCatalog,
   );
-  t.after(() => owner.close());
+  t.onTestFinished(() => owner.close());
   const reused = await ensureLocalRelay(config(owner.origin), key, saveCatalog);
   assert.equal(reused.origin, owner.origin);
   assert.equal(reused.owned, false);
@@ -102,7 +101,7 @@ for (const mismatch of ['credential', 'backend', 'editor origins']) {
       hostOrigins: ['tauri://localhost'],
       credential: key,
     });
-    t.after(() => owner.close());
+    t.onTestFinished(() => owner.close());
     const requested = config(owner.origin);
     if (mismatch === 'backend') requested.apiOrigin = 'https://other.example';
     if (mismatch === 'editor origins')
@@ -112,7 +111,7 @@ for (const mismatch of ['credential', 'backend', 'editor origins']) {
       mismatch === 'credential' ? credential() : key,
       saveCatalog,
     );
-    t.after(() => relay.close());
+    t.onTestFinished(() => relay.close());
     assert.notEqual(relay.origin, owner.origin);
     assert.equal(relay.owned, true);
   });

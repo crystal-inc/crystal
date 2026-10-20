@@ -69,10 +69,11 @@ endpoint is deployed by this setup.
 ```sh
 pnpm --filter @crystal/mcp build
 pnpm --filter @crystal/mcp check-types
-pnpm --filter @crystal/mcp verify:io
+pnpm --filter @crystal/mcp test
 ```
 
-The input/output check launches the distributed executable, exercises HTTP and
+Vitest tests in `__tests__` cover relay selection and authentication. The native
+transport test launches the distributed executable, exercises HTTP and
 the MCP SDK, and uses temporary client profiles, a simulated editor launcher,
 and a test host authority. It
 does not open a UI or access real user documents or configuration.

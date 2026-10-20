@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
+import { portOf, closeServer } from './_http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { startLocalServer } from '../src/localServer.ts';
+import { startLocalServer } from '../src/localServer.js';
 import {
   createRelayFetch,
   authenticateRelay,
-} from '../src/relayAuthentication.ts';
+} from '../src/relayAuthentication.js';
 
 test('background reconnect and shutdown never authorize a replacement listener', async () => {
   const key = randomBytes(32).toString('base64url');
@@ -36,7 +37,10 @@ test('background reconnect and shutdown never authorize a replacement listener',
       }),
     );
   });
-  let relay, replacement, client, transport;
+  let relay: Awaited<ReturnType<typeof startLocalServer>> | undefined;
+  let replacement: Server | undefined;
+  let client: Client | undefined;
+  let transport: StreamableHTTPClientTransport | undefined;
   const polling = new AbortController();
   let poll;
   try {
@@ -44,7 +48,7 @@ test('background reconnect and shutdown never authorize a replacement listener',
     await once(backend, 'listening');
     const config = {
       origin: 'http://127.0.0.1:0',
-      apiOrigin: `http://127.0.0.1:${backend.address().port}`,
+      apiOrigin: `http://127.0.0.1:${portOf(backend)}`,
       hostOrigins: [hostOrigin],
     };
     relay = await startLocalServer({ ...config, port: 0, credential: key });
@@ -100,9 +104,12 @@ test('background reconnect and shutdown never authorize a replacement listener',
     await poll;
     await relay.close();
     relay = undefined;
-    const requests = [];
-    let sawReconnect;
-    const reconnect = new Promise((resolve) => {
+    const requests: {
+      url: string | undefined;
+      authorization: string | undefined;
+    }[] = [];
+    let sawReconnect!: () => void;
+    const reconnect = new Promise<void>((resolve) => {
       sawReconnect = resolve;
     });
     replacement = createServer((request, response) => {
@@ -126,7 +133,7 @@ test('background reconnect and shutdown never authorize a replacement listener',
       requests.length >= 2,
       'both background reconnect and DELETE must check relay identity',
     );
-    assert.ok(requests.every((request) => request.url.startsWith('/health?')));
+    assert.ok(requests.every((request) => request.url?.startsWith('/health?')));
     assert.ok(requests.every((request) => request.authorization === undefined));
   } finally {
     polling.abort();
@@ -134,11 +141,9 @@ test('background reconnect and shutdown never authorize a replacement listener',
     await client?.close();
     await relay?.close();
     if (replacement) {
-      replacement.closeAllConnections();
-      await new Promise((resolve) => replacement.close(resolve));
+      await closeServer(replacement);
     }
-    backend.closeAllConnections();
-    await new Promise((resolve) => backend.close(resolve));
+    await closeServer(backend);
   }
 });
 

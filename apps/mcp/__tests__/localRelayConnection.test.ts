@@ -1,38 +1,45 @@
 import assert from 'node:assert/strict';
+import { portOf, closeServer } from './_http';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { test } from 'node:test';
-import { acquireLocalRelay } from '../src/localRelayConnection.ts';
+import { test } from 'vitest';
+import { acquireLocalRelay } from '../src/localRelayConnection.js';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-function launch(path, options) {
+function launch(
+  path: string,
+  options: NonNullable<Parameters<typeof acquireLocalRelay>[2]>,
+) {
   const child = spawn(
     process.execPath,
     [
       '--import',
       'tsx',
-      fileURLToPath(new URL('./_relayConnectionWorker.mjs', import.meta.url)),
+      fileURLToPath(new URL('./_relayConnectionWorker.ts', import.meta.url)),
       path,
       JSON.stringify(options),
     ],
     { stdio: ['pipe', 'pipe', 'pipe'] },
   );
   const lines = createInterface({ input: child.stdout });
-  let started, ready;
-  const starting = new Promise((resolve) => {
+  let started!: () => void;
+  let ready!: (selection: { origin: string; owned: boolean }) => void;
+  const starting = new Promise<void>((resolve) => {
     started = resolve;
   });
-  const selected = new Promise((resolve, reject) => {
-    ready = resolve;
-    child.once('exit', (code) =>
-      reject(new Error('Worker exited before selection: ' + code)),
-    );
-  });
+  const selected = new Promise<{ origin: string; owned: boolean }>(
+    (resolve, reject) => {
+      ready = resolve;
+      child.once('exit', (code) =>
+        reject(new Error('Worker exited before selection: ' + code)),
+      );
+    },
+  );
   lines.on('line', (line) => {
     const value = JSON.parse(line);
     if (value.phase === 'started') started();
@@ -43,8 +50,9 @@ function launch(path, options) {
 
 test('selection and publication stay exclusive when a foreign port frees mid-probe', async () => {
   const directory = await mkdtemp('/private/tmp/crystal-relay-selection-');
-  let respond, requestSeen;
-  const seen = new Promise((resolve) => {
+  let respond: ServerResponse | undefined;
+  let requestSeen!: () => void;
+  const seen = new Promise<void>((resolve) => {
     requestSeen = resolve;
   });
   const foreign = createServer((_request, response) => {
@@ -56,7 +64,7 @@ test('selection and publication stay exclusive when a foreign port frees mid-pro
   try {
     foreign.listen(0, '127.0.0.1');
     await once(foreign, 'listening');
-    const origin = `http://127.0.0.1:${foreign.address().port}`;
+    const origin = `http://127.0.0.1:${portOf(foreign)}`;
     const path = join(directory, 'connection.json');
     const options = {
       configuration: {
@@ -74,14 +82,14 @@ test('selection and publication stay exclusive when a foreign port frees mid-pro
     workers.push(workerB);
     await workerB.starting;
     await delay(150);
+    assert.ok(respond);
     respond.end('foreign application');
     [first, second] = await Promise.all([workerA.selected, workerB.selected]);
     assert.equal(first.origin, second.origin);
     assert.equal([first, second].filter((relay) => relay.owned).length, 1);
     assert.equal(JSON.parse(await readFile(path, 'utf8')).origin, first.origin);
   } finally {
-    foreign.closeAllConnections();
-    foreign.close();
+    await closeServer(foreign);
     for (const { child } of workers) {
       const exited = once(child, 'exit');
       child.stdin.end();
