@@ -13,6 +13,7 @@ import {
   toggleStrike,
   setTextAlign,
   textSchema,
+  type TextBodyEditor,
 } from '@repo/engine/nodes';
 import {
   Selection,
@@ -20,7 +21,6 @@ import {
   type Command,
   type Plugin,
 } from 'prosemirror-state';
-import type * as Y from 'yjs';
 import type { LayoutResult } from '@repo/renderer/shapes/text/layout';
 import {
   mapPMPosToLayout,
@@ -33,11 +33,10 @@ import type { EditingNodeSnapshot } from './selectionDecoration';
 /**
  * Build the text-editor keymap plugin set.
  *
- * `fragment` is the Y.XmlFragment for the active text node — the paragraph
- * alignment shortcuts (`Mod-l/e/r/Shift-j`) close over it to write through
- * `setTextAlign` so the keymap and the property-panel alignment button share
- * one primitive (see `setTextAlign` doc comment in
- * `packages/engine/src/nodes/text/commands.ts`).
+ * `editTextBody` edits the active text node's body through its graph — the
+ * mark and paragraph-alignment shortcuts (`Mod-b/i/u`, `Mod-l/e/r/Shift-j`)
+ * write through it via the engine commands (`toggleBold`, `setTextAlign`, …;
+ * see `packages/engine/src/nodes/text/commands.ts`).
  *
  * `onUndo` / `onRedo` route Cmd+Z / Cmd+Shift+Z to workspace undo. The PM
  * editor is a contentEditable, which means the global `useUndoKeyboard`
@@ -47,11 +46,11 @@ import type { EditingNodeSnapshot } from './selectionDecoration';
  * state.
  */
 export function buildTextKeymap(
-  fragment: Y.XmlFragment,
+  editTextBody: TextBodyEditor,
   onUndo: () => void,
   onRedo: () => void,
 ): Plugin[] {
-  const fragmentResolver = (): Y.XmlFragment => fragment;
+  const fragmentResolver = { editTextBody };
   const undoCommand = () => {
     onUndo();
     return true;

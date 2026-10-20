@@ -24,6 +24,7 @@ import {
   componentPrefixOf,
 } from './keys';
 import { readHierarchyParent } from './hierarchyPlacement';
+import { isSoleUnpublishedTransaction } from '../crdt/yjsTransactions';
 
 const COLLECTIONS: ReadonlyMap<string, SceneCollectionKey> = new Map([
   [FILLS, 'fills'],
@@ -221,13 +222,11 @@ export function scanEvents(
   const parentsAffected = new Set<string | null>();
   let transformOnly = true;
   const transaction = events[0]?.transaction;
-  const cleanups = transaction?.doc._transactionCleanups;
   // Local setters append winning map values. Remote conflict losers and
   // queued writes can have changed names without matching net key changes.
   const exclusiveLocalPublication =
     transaction?.local === true &&
-    cleanups?.length === 1 &&
-    cleanups[0] === transaction &&
+    isSoleUnpublishedTransaction(transaction.doc, transaction) &&
     events.every((event) => event.transaction === transaction);
 
   for (const event of sorted) {

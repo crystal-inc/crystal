@@ -118,8 +118,7 @@ export function useTextMarkNumberEditBinding(
       const context = getActiveTextEditingContext();
       if (
         context?.nodeId !== current.scope.nodeId ||
-        scene?.graph.getNode(current.scope.nodeId)?.components.text?.doc !==
-          context.fragment
+        scene?.graph.textBodyFragment(current.scope.nodeId) !== context.fragment
       )
         return;
       const session = new StoredMarkLiveEditSession();
@@ -131,8 +130,7 @@ export function useTextMarkNumberEditBinding(
       const context = getActiveTextEditingContext();
       if (
         context?.nodeId === current.scope.nodeId &&
-        scene?.graph.getNode(current.scope.nodeId)?.components.text?.doc ===
-          context.fragment
+        scene?.graph.textBodyFragment(current.scope.nodeId) === context.fragment
       )
         context.view.focus();
     }

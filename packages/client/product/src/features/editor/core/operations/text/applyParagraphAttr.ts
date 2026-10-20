@@ -3,7 +3,6 @@ import type {
   ApplyParagraphAttrInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import { applyParagraphAttrToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
@@ -23,13 +22,8 @@ function _applyParagraphAttr(
     if (input.nodeIds.length === 0) return { ok: true };
     const options = { range: input.range };
     for (const id of input.nodeIds) {
-      const node = graph.getNode(id);
-      if (!node?.components.text) continue;
-      applyParagraphAttrToYFragment(
-        node.components.text.doc,
-        input.attrName,
-        input.value,
-        options,
+      graph.editTextBody(id, (body) =>
+        body.applyParagraphAttr(input.attrName, input.value, options),
       );
     }
     return { ok: true };

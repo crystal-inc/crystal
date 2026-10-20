@@ -2,6 +2,7 @@ import type { CausalAllListener } from './SceneGraph';
 import type { RecentNodeChange } from './RecentChanges';
 import type { NodePlacement } from './nodePlacement';
 import type { SceneChangeReader } from './SceneChangeReader';
+import type { SceneTextBodyAccess } from './textBodyAccess';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type {
   BaseNode,
@@ -75,7 +76,21 @@ export interface SceneGraphCausalSubscription {
  * helpers invoke. Callers that need the richer subscription API should
  * use the concrete `SceneGraph` type.
  */
-export interface SceneGraphLike {
+export interface SceneGraphLike extends SceneTextBodyAccess {
+  // --- Text bodies (declared on `SceneTextBodyAccess`) ---
+  //
+  // A text node's rich-text body is reached ONLY through these four verbs:
+  //   editTextBody(nodeId, edit) — edit the body in place through a
+  //     `TextBodyHandle`. Runs inside the caller's open transaction and marks
+  //     the node changed with a `textBody` fact, exactly as any nested body
+  //     write does. `false` when the node has no body.
+  //   readTextBody(nodeId) — the body's content as PM JSON.
+  //   getTextBodyRevision(nodeId) — changes with every body change from any
+  //     writer; caches key on `(nodeId, revision)`, never fragment identity.
+  //   textBodyFragment(nodeId) — the live fragment, for binding an editor
+  //     (ySyncPlugin) and for read-only position helpers. Never write to it.
+  // `node.components.text.doc` on a node VALUE is for reading only.
+
   // --- Reads ---
   getNode(id: string): BaseNode | undefined;
   /** Authoritative parent and transform, including earlier same-batch writes.

@@ -3,12 +3,14 @@ import {
   cloneNode,
   materializePropertyValueOnNode,
   createStandaloneTextFragment,
+  editDetachedTextBody,
   textFragmentToPmJson,
   type BaseNode,
   type TextDocJson,
 } from '@repo/engine/nodes';
 import {
   collectionItemIndexByIdentity,
+  nodeTextBody,
   type CollectionItem,
   type CollectionKey,
 } from '@repo/engine/scene';
@@ -281,6 +283,12 @@ function detachedValueWriter(node: BaseNode): ValueSourceWritePort {
         (item) => item.referenceId === itemId,
       );
       if (current) Object.assign(current, patch, { referenceId: itemId });
+    },
+    editTextBody: (id, edit) => {
+      const body = id === node.id ? nodeTextBody(node) : undefined;
+      if (body === undefined) return false;
+      editDetachedTextBody(body, edit);
+      return true;
     },
   };
 }

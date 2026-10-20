@@ -3,7 +3,6 @@ import type {
   ApplyTextMarkInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import { applyMarkToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
@@ -24,13 +23,8 @@ export function _applyTextMark(
     if (input.nodeIds.length === 0) return { ok: true };
     const options = { tokenRef: input.tokenRef, range: input.range };
     for (const id of input.nodeIds) {
-      const node = graph.getNode(id);
-      if (!node?.components.text) continue;
-      applyMarkToYFragment(
-        node.components.text.doc,
-        input.markName,
-        input.value,
-        options,
+      graph.editTextBody(id, (body) =>
+        body.applyMark(input.markName, input.value, options),
       );
     }
     return { ok: true };

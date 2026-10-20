@@ -103,7 +103,7 @@ export {
   toggleStrike,
   setTextAlign,
 } from './text/commands';
-export type { ParagraphAlign } from './text/commands';
+export type { ParagraphAlign, TextBodyCommandTarget } from './text/commands';
 export {
   findActiveMark,
   findParagraphRangeAt,
@@ -112,6 +112,12 @@ export {
   applyListKindToYFragment,
   type ListKind,
 } from './text/markOps';
+export {
+  editDetachedTextBody,
+  textBodyRevision,
+  type TextBodyEditor,
+  type TextBodyHandle,
+} from './text/textBody';
 export {
   setPlainTextOnYFragment,
   readPlainText,

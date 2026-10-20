@@ -2,7 +2,6 @@ import type {
   SetTextContentInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import { setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
@@ -18,8 +17,10 @@ import {
 export function _setTextContent(input: SetTextContentInput): OperationResult {
   try {
     const graph = requireGraph();
-    const node = graph.getNode(input.nodeId);
-    if (!node?.components.text) {
+    if (
+      !graph.getNode(input.nodeId)?.components.text ||
+      !graph.editTextBody(input.nodeId, (body) => body.setPlainText(input.text))
+    ) {
       return {
         ok: false,
         error: {
@@ -28,7 +29,6 @@ export function _setTextContent(input: SetTextContentInput): OperationResult {
         },
       };
     }
-    setPlainTextOnYFragment(node.components.text.doc, input.text);
     return { ok: true };
   } catch (e) {
     return {
@@ -43,7 +43,7 @@ export function _setTextContent(input: SetTextContentInput): OperationResult {
 
 /**
  * Canonical setTextContent — replaces a text node's content with a single
- * paragraph of plain text via the engine's `setPlainTextOnYFragment` helper
+ * paragraph of plain text through the graph's text-body capability
  * (the same headless-PM-state → write-back path the mark/paragraph ops use).
  * Marks, lists, and paragraph attrs are dropped — formatting edits go through
  * their own ops. Fails when the node is missing or has no `text` component.

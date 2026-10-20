@@ -11,7 +11,6 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
-  hydrateTextFragment,
   textFragmentToPmJson,
   type NodeComponents,
   type PropertyTarget,
@@ -137,11 +136,11 @@ function applyNodeProperty(
       const text = plan.effectiveNode.components.text;
       if (text !== undefined) {
         if (property.field === 'color' || property.field === 'colorOpacity') {
-          const live = graph.getNodeLive(nodeId)?.components.text?.doc;
-          if (live === undefined) return;
-          // Diff marks into the live fragment: replacing the document would
+          // Diff marks into the live body: replacing the document would
           // delete the CRDT items its range bindings and open editors anchor to.
-          hydrateTextFragment(live, textFragmentToPmJson(text.doc));
+          const json = textFragmentToPmJson(text.doc);
+          if (!graph.editTextBody(nodeId, (body) => body.replaceContent(json)))
+            return;
           const sources = plan.effectiveNode.components.valueSources?.sources;
           if (sources === undefined)
             graph.removeComponent(nodeId, 'valueSources');

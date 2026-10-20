@@ -33,22 +33,46 @@ describe('SceneGraph reads inside a transaction', () => {
     try {
       graph.addNode({ ...createNode('frame'), id: 'parent' });
       const before = graph.getNode('rect')!;
-      doc.transact(() => {
+      graph.batchUpdate(() => {
         expect(graph.getNode('rect')).toBe(before);
         const node = nodes.get('rect')!;
         for (const x of [10, 25, -4]) {
-          node.set(TRANSFORM_X, x);
+          graph.updateComponent('rect', 'transform', { x });
           const read = graph.getNode('rect')!;
           expect(read).toEqual(rebuildShadow(node));
           expect(read.components.appearance).toBe(before.components.appearance);
           expect(read.components.fills).toBe(before.components.fills);
           expect(read.components.transform.x).toBe(x);
         }
+        graph.updateNode('rect', { name: 'renamed' });
+        graph.moveNode('rect', 'parent');
+        expect(graph.getNode('rect')).toEqual(rebuildShadow(node));
+        expect(graph.getAllNodes().get('rect')).toEqual(rebuildShadow(node));
+        expect(graph.getNodeLive('rect')).toEqual(rebuildShadow(node));
+      });
+      expect(graph.getNode('rect')?.name).toBe('renamed');
+    } finally {
+      graph.destroy();
+      doc.destroy();
+    }
+  });
+
+  it('reads raw writes made inside a transaction the engine did not open', () => {
+    const { doc, nodes, graph } = fixture();
+    try {
+      graph.addNode({ ...createNode('frame'), id: 'parent' });
+      doc.transact(() => {
+        const node = nodes.get('rect')!;
+        for (const x of [10, 25, -4]) {
+          node.set(TRANSFORM_X, x);
+          expect(graph.getNode('rect')).toEqual(rebuildShadow(node));
+        }
         node.set(SYS_NAME, 'renamed');
         node.set(SYS_PARENT_ID, 'parent');
         expect(graph.getNode('rect')).toEqual(rebuildShadow(node));
         expect(graph.getAllNodes().get('rect')).toEqual(rebuildShadow(node));
         expect(graph.getNodeLive('rect')).toEqual(rebuildShadow(node));
+        expect(graph.getChildIds('parent')).toEqual(['rect']);
       });
       expect(graph.getNode('rect')?.name).toBe('renamed');
     } finally {
@@ -155,7 +179,7 @@ describe('SceneGraph reads inside a transaction', () => {
       graph.addNode(text);
       const before = graph.getNode('text')!;
       const fragment = before.components.text!.doc;
-      doc.transact(() => {
+      graph.batchUpdate(() => {
         const paragraph = new Y.XmlElement('paragraph');
         const content = new Y.XmlText();
         content.insert(0, 'live');
@@ -167,8 +191,10 @@ describe('SceneGraph reads inside a transaction', () => {
         expect(
           graph.getNode('text')?.components.text?.doc.toString(),
         ).toContain('live');
+        // A writer outside the graph API declares what it wrote.
         const replacement = new Y.XmlFragment();
         nodes.get('text')!.set(TEXT_DOC, replacement);
+        graph.noteComponentWrite('text', 'text');
         expect(graph.getNode('text')?.components.text?.doc).toBe(replacement);
         expect(graph.getNode('text')).toEqual(
           rebuildShadow(nodes.get('text')!),
