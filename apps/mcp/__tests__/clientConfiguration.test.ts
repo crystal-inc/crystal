@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parse, stringify } from 'smol-toml';
+import { parse } from 'smol-toml';
 import assert from 'node:assert/strict';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
 import { configureLocalClients } from '../src/clientConfiguration';
@@ -145,45 +145,42 @@ test('concurrent dev registrations keep both entries and unrelated settings', as
   expect(parse(config).model).toBe('test-model');
 });
 
-test('renames the shared registration only for the same dev installation', async () => {
-  const connection = join(profile, 'dev/connection.json');
-  const entry = {
-    command: process.execPath,
-    args: ['/installed/mcp.mjs', '--stdio', '--connection', connection],
-  };
-  const otherInstallation = {
-    command: process.execPath,
-    args: [
-      '/production/mcp.mjs',
-      '--stdio',
-      '--connection',
-      '/production/connection.json',
-    ],
-  };
-  const servers = {
-    crystal: entry,
-    'crystal-dev-4211': otherInstallation,
-    other: { url: 'https://example.com/mcp' },
-  };
-  await writeFile(
-    join(profile, '.codex/config.toml'),
-    stringify({ mcp_servers: servers }),
-  );
-  for (const path of ['.claude.json', '.cursor/mcp.json'])
-    await writeFile(
-      join(profile, path),
-      JSON.stringify({ mcpServers: servers }),
-    );
+test('refreshes only the named installation when its bundled runtime changes', async () => {
+  const devConnection = join(profile, 'dev/connection.json');
+  const productionConnection = join(profile, 'production/connection.json');
   await configureLocalClients(
     '/installed/mcp.mjs',
-    connection,
+    devConnection,
     'crystal-dev-3011',
   );
-  for (const registered of await registrations()) {
-    expect(registered).toEqual({
-      'crystal-dev-4211': otherInstallation,
-      other: { url: 'https://example.com/mcp' },
-      'crystal-dev-3011': expect.objectContaining(entry),
+  await configureLocalClients(
+    '/production/mcp.mjs',
+    productionConnection,
+    'crystal',
+  );
+  const results = await configureLocalClients(
+    '/updated/mcp.mjs',
+    devConnection,
+    'crystal-dev-3011',
+  );
+  expect(results.map(({ status }) => status)).toEqual([
+    'configured',
+    'configured',
+    'configured',
+  ]);
+  for (const servers of await registrations()) {
+    expect(servers).toMatchObject({
+      'crystal-dev-3011': {
+        args: ['/updated/mcp.mjs', '--stdio', '--connection', devConnection],
+      },
+      crystal: {
+        args: [
+          '/production/mcp.mjs',
+          '--stdio',
+          '--connection',
+          productionConnection,
+        ],
+      },
     });
   }
 });

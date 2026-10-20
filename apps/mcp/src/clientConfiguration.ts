@@ -81,22 +81,6 @@ function managedEntry(entry: unknown, connectionPath: string): boolean {
   );
 }
 
-/** Remove this installation's shared registration when giving it a dev name. */
-function removePreviousRegistration(
-  servers: Record<string, unknown>,
-  name: string,
-  connectionPath: string,
-): boolean {
-  if (
-    name === 'crystal' ||
-    servers.crystal === undefined ||
-    !managedEntry(servers.crystal, connectionPath)
-  )
-    return false;
-  delete servers.crystal;
-  return true;
-}
-
 function updateCodex(
   previous: string,
   entry: { command: string; args: string[] },
@@ -107,15 +91,9 @@ function updateCodex(
   const candidate: unknown = config.mcp_servers;
   if (candidate !== undefined && !isJsonObject(candidate))
     throw new Error('INVALID_CLIENT_CONFIGURATION');
-  const servers = { ...(isJsonObject(candidate) ? candidate : {}) };
+  const servers = isJsonObject(candidate) ? candidate : {};
   if (!managedEntry(servers[name], connectionPath)) return undefined;
-  const removedPrevious = removePreviousRegistration(
-    servers,
-    name,
-    connectionPath,
-  );
-  if (!removedPrevious && isDeepStrictEqual(servers[name], entry))
-    return previous;
+  if (isDeepStrictEqual(servers[name], entry)) return previous;
   // Keep other settings and comments verbatim. Validate the edited document
   // semantically before writing; unsupported inline/table spellings stay intact.
   let skip = false;
@@ -128,7 +106,7 @@ function updateCodex(
             line,
           );
         const key = match?.[1] ?? match?.[2] ?? match?.[3];
-        skip = key === name || (removedPrevious && key === 'crystal');
+        skip = key === name;
       }
       return !skip;
     })
@@ -211,11 +189,10 @@ export async function configureLocalClients(
           (config.mcpServers !== undefined && !isJsonObject(config.mcpServers))
         )
           throw new Error('INVALID_CLIENT_CONFIGURATION');
-        const servers = {
-          ...(isJsonObject(config.mcpServers) ? config.mcpServers : {}),
-        };
+        const servers = isJsonObject(config.mcpServers)
+          ? config.mcpServers
+          : {};
         if (managedEntry(servers[name], connectionPath)) {
-          removePreviousRegistration(servers, name, connectionPath);
           config.mcpServers = {
             ...servers,
             [name]: {
