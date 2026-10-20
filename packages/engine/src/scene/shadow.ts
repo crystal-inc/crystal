@@ -102,7 +102,6 @@ import {
   TEXT_MAX_LINES,
   TEXT_TRUNCATION,
   TEXT_VERTICAL_ALIGN,
-  componentPrefixOf,
 } from './keys';
 import { readHierarchyParent } from './hierarchyPlacement';
 import { readInstanceOverrideProperties } from './instanceOverrideRecords';
@@ -114,73 +113,6 @@ import { decodeCanonicalTransformBasis } from './transformBasisSchema';
 import { decodeStrokeWeight } from './strokeWeightSchema';
 import { SceneSchemaError } from './errors';
 import { decodeCornerRadius } from './cornerRadiusSchema';
-
-// These slots decode nested Y types into POJOs. The text document itself is
-// retained by reference, so editing its children requires no shadow rebuild.
-const NESTED_COMPONENT_KEYS = [
-  FILLS,
-  STROKES,
-  EFFECTS,
-  VALUE_SOURCES,
-  TOKEN_THEME_OVERRIDES,
-  COMPONENT_PROPERTIES,
-] as const;
-
-function changedWithin(
-  type: Y.AbstractType<unknown>,
-  transaction: Y.Transaction,
-): boolean {
-  const changes: ReadonlyMap<
-    object,
-    ReadonlySet<string | null>
-  > = transaction.changed;
-  if (changes.has(type)) return true;
-  // A row edit is recorded on the row, not its array or owning node. Walk only
-  // nested Y types; JSON values need no traversal because Yjs replaces them.
-  if (type instanceof Y.Map || type instanceof Y.Array) {
-    for (const value of type instanceof Y.Map ? type.values() : type) {
-      if (value instanceof Y.AbstractType && changedWithin(value, transaction))
-        return true;
-    }
-  }
-  return false;
-}
-
-/** Read preceding writes without decoding untouched component slots again.
- * `prev` must describe this same Y.Map at the beginning of the transaction;
- * callers omit it for a new/replaced node. No derived data survives this call.
- */
-export function rebuildTransactionShadow(
-  yNode: Y.Map<unknown>,
-  prev: BaseNode | undefined,
-  transaction: Y.Transaction,
-): BaseNode | null {
-  if (!prev) return rebuildShadow(yNode);
-  const changes: ReadonlyMap<
-    object,
-    ReadonlySet<string | null>
-  > = transaction.changed;
-  const keys = changes.get(yNode);
-  if (keys?.has(SYS_ID) || keys?.has(SYS_TYPE)) return rebuildShadow(yNode);
-  const touched = new Set<keyof NodeComponents>();
-  if (keys) {
-    for (const key of keys) {
-      if (typeof key !== 'string') continue;
-      const component = componentPrefixOf(key);
-      if (component) touched.add(component);
-    }
-  }
-  for (const key of NESTED_COMPONENT_KEYS) {
-    const component = componentPrefixOf(key)!;
-    if (touched.has(component)) continue;
-    const value = yNode.get(key);
-    if (value instanceof Y.AbstractType && changedWithin(value, transaction))
-      touched.add(component);
-  }
-  return !keys?.size && touched.size === 0
-    ? prev
-    : rebuildShadow(yNode, prev, touched);
-}
 
 /**
  * Build a fresh `BaseNode` POJO from a Y.Map, reusing unchanged component

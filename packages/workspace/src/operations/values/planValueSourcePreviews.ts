@@ -16,7 +16,9 @@ import {
 } from '@repo/engine/tokens';
 import {
   mintCollectionItemId,
+  nodeTextBody,
   resolveSceneTarget,
+  textBodyAccess,
   type CollectionItem,
   type CollectionKey,
   type LocalSceneComponentPatch,
@@ -256,9 +258,20 @@ function createValueSourcePreviewGraph(
       const node = read(childId);
       return node ? [node] : [];
     });
+  // Text bodies follow the private copies: a body edit clones its node first,
+  // like every other write here, so the canonical body is never reached.
+  const bodies = textBodyAccess((id) => nodeTextBody(read(id)));
   const overrides: Partial<SceneGraphLike> = {
     getNode: read,
     getNodeLive: read,
+    readTextBody: bodies.readTextBody,
+    getTextBodyRevision: bodies.getTextBodyRevision,
+    textBodyFragment: bodies.textBodyFragment,
+    editTextBody: (id, edit) => {
+      if (!nodeTextBody(read(id))) return false;
+      write(id, (node) => node);
+      return bodies.editTextBody(id, edit);
+    },
     getParent: parent,
     getChildren: children,
     getAncestors: (id) => {

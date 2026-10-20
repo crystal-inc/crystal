@@ -308,6 +308,19 @@ node's outgoing edge is cut in each cycle. Fresh additions under an existing
 canonical parent skip full-forest projection; orphan arrivals, cycles, deletion,
 recreation and reparenting still reproject the affected forest deterministically.
 
+**Reads inside a transaction.** Every write through the `SceneGraph` API is
+recorded in the open transaction's `SceneTransaction` (`scene/SceneTransaction.ts`):
+created/removed nodes, written components, raw placements and collection rows by
+id. A read in the same transaction answers from the committed shadow plus that
+overlay, re-decoding only pending nodes; untouched nodes are the committed
+objects themselves. A transaction the engine did not open (Undo/Redo, an applied
+update, a ProseMirror binding), one queued behind an unpublished transaction, or
+an incomplete shadow falls back to decoding the store directly. A writer that
+changes a node outside the API inside an engine transaction declares it with
+`noteComponentWrite(nodeId, component)`; an in-place text body edit needs no
+note. `crdt/yjsTransactions.ts` is the only module that reads Yjs's private
+transaction state.
+
 `SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it. `getRecentNodeChanges()` is its polling journal boundary.
 
 **Coherent change journal.** `getRecentNodeChanges()` returns a `ReadonlyMap<nodeId, RecentNodeChange>` containing every changed id plus its touched component keys and transform-position precision. Changes accumulate across observer batches; reading detaches the complete journal and clears the next polling batch. Missing `touched` means a full update (structural or unclassified changes), and a full update dominates later incremental edits until drained. A non-position transform write revokes position-only precision for that accumulated row. Detached journals remain unchanged by later writes or teardown.
@@ -1353,12 +1366,25 @@ against the original it was made from.
 
 ProseMirror schema + headless commands shared by every editing surface — the in-canvas PM keymap, the property-panel buttons, and any future scripted call. Editing surfaces converge on these primitives so behavior stays in lockstep across keyboard shortcuts and panel UI.
 
+**Text bodies — one capability (`scene/textBodyAccess.ts`, `nodes/text/textBody.ts`).** A text node's rich-text body is reached ONLY through four verbs on `SceneGraphLike`:
+
+- `editTextBody(nodeId, edit)` — edit the body in place through a `TextBodyHandle` (`applyMark`, `applyParagraphAttr`, `applyListKind`, `setPlainText`, `materializeTextOverride`, `replaceContent`; `fragment` is exposed for READ helpers such as range resolution). It runs inside the caller's open transaction with no `transact()` of its own, so the node is reported changed with a `textBody` fact exactly as any nested body write. Returns `false` when the node has no body.
+- `readTextBody(nodeId)` — the body as PM JSON.
+- `getTextBodyRevision(nodeId)` — a revision that changes with every body change from ANY writer (the capability, the editor's `ySyncPlugin`, undo, remote updates) and is never reused across nodes, replaced bodies or graphs (`textBodyRevision(fragment)` is the value-level form). Caches over a body key on `(nodeId, revision)`, never on fragment identity — e.g. the renderer's `textIntrinsicSize` caches.
+- `textBodyFragment(nodeId)` — the live fragment, for binding the text editor (`EditorMount`'s `ySyncPlugin`) and read-only position helpers. Never write to it.
+
+A body VALUE no graph owns — a clone being materialized, a LocalScene overlay patch, an import draft — is edited with `editDetachedTextBody(fragment, edit)`, the same handle vocabulary. `node.components.text.doc` on a node value is for reading only. `SceneGraph` implements the verbs over `storedTextBody` (the nested `text:doc` fragment); projections (`projectedSceneGraph`, the value-preview graph) build them with `textBodyAccess(id => nodeTextBody(project(id)))`. PM commands take a `TextBodyCommandTarget` — `{ editTextBody }` (the keymap) or an explicit fragment resolver.
+
+`__tests__/scene/textBodyBoundary.architecture.test.ts` enforces this: production code outside `nodes/text/`, `scene/nodeWrites.ts` and `typeConfig/defaultComponents.ts` may not call a fragment write op (`applyMarkToYFragment`, `hydrateTextFragment`, `prosemirrorJSONToYXmlFragment`, …) or mutate `components.text.doc`, and only `text-editor/EditorMount.ts` may call `ySyncPlugin`.
+
+Stage S3 (one Y.Doc per text node) repoints the lookup behind these verbs — `storedTextBody` and `nodeTextBody` — and `textBodyRevision`'s source; callers of the capability do not change.
+
 **Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, tokenRef }` so any run can bind to a token.
 
 **Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
 
 - `toggleBold` / `toggleItalic` / `toggleUnderline` / `toggleStrike` — all four read the active mark via `findActiveMark` and dispatch `toggleMark` with the next state. Underline / strike compose so each shortcut flips its own bit of `'none' | 'underline' | 'strike' | 'underline-strike'` independently.
-- `setTextAlign(fragmentResolver, align)` — closes over a `() => Y.XmlFragment` resolver and writes `textAlign` to every paragraph touched by the current PM selection via `applyParagraphAttrToYFragment`. The keymap binds it directly (`Mod-l/e/r/Shift-j`); the property-panel alignment button calls the same factory with a resolver that points at the active editor's fragment. One write path through the CRDT, no dual-source races.
+- `setTextAlign(target, align)` — closes over a `TextBodyCommandTarget` and writes `textAlign` to every paragraph touched by the current PM selection through the body's `applyParagraphAttr`. The keymap binds it directly (`Mod-l/e/r/Shift-j`); the property-panel alignment button calls the same factory with a resolver that points at the active editor's fragment. One write path through the CRDT, no dual-source races.
 
 **`markOps.ts`.** Y-fragment write helpers shared by commands and binding code:
 

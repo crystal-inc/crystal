@@ -13,10 +13,6 @@ import {
   narrowPaint,
   narrowString,
 } from '../narrowing';
-import {
-  applyMarkToYFragment,
-  applyParagraphAttrToYFragment,
-} from '../../nodes/text/markOps';
 import type {
   LineHeightValue,
   LetterSpacingValue,
@@ -44,6 +40,7 @@ export type ValueSourceWritePort = Pick<
   | 'ensureCollectionItemId'
   | 'getCollectionItem'
   | 'updateCollectionItem'
+  | 'editTextBody'
 >;
 
 /**
@@ -332,21 +329,14 @@ export function writeResolvedValue(
       if (!hasComponent(node, 'text')) break;
       if (target.field === 'color') {
         if (literal.type !== 'color') break;
-        applyMarkToYFragment(
-          node.components.text.doc,
-          'color',
-          rgbaToHex8(literal.rgba),
-          {
-            ...(target.range === undefined
+        const range = target.range;
+        graph.editTextBody(nodeId, (body) =>
+          body.applyMark('color', rgbaToHex8(literal.rgba), {
+            ...(range === undefined
               ? {}
-              : {
-                  range: resolveTextColorRange(
-                    node.components.text.doc,
-                    target.range,
-                  ),
-                }),
+              : { range: resolveTextColorRange(body.fragment, range) }),
             tokenRef: tokenPath,
-          },
+          }),
         );
         break;
       }
@@ -388,23 +378,28 @@ export function writeResolvedValue(
         fieldValue = String(literal);
       }
 
-      const fragment = node.components.text.doc;
+      const opacityRange =
+        target.field === 'colorOpacity' ? target.range : undefined;
       switch (meta.storage) {
         case 'mark':
           // Apply uniformly across the whole doc, stamping the token ref so
           // downstream reads (properties panel, future range-binding UI) know
           // this run is bound.
-          applyMarkToYFragment(fragment, target.field, fieldValue, {
-            tokenRef: tokenPath ?? null,
-            ...(target.field === 'colorOpacity' && target.range !== undefined
-              ? { range: resolveTextColorRange(fragment, target.range) }
-              : {}),
-          });
+          graph.editTextBody(nodeId, (body) =>
+            body.applyMark(target.field, fieldValue, {
+              tokenRef: tokenPath ?? null,
+              ...(opacityRange !== undefined
+                ? { range: resolveTextColorRange(body.fragment, opacityRange) }
+                : {}),
+            }),
+          );
           break;
         case 'paragraph-attr':
           // Paragraph attrs don't currently track which binding wrote them —
           // tokenRef is intentionally omitted here.
-          applyParagraphAttrToYFragment(fragment, target.field, fieldValue);
+          graph.editTextBody(nodeId, (body) =>
+            body.applyParagraphAttr(target.field, fieldValue),
+          );
           break;
         case 'content':
           // No-op for now — content binding doesn't ride the typography fanout

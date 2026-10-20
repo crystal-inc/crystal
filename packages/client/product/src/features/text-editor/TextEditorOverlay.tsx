@@ -121,7 +121,13 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     // before scene-graph bootstrap completes, which crashes the overlay.
     const textComponent = node?.components.text;
     if (!textComponent) return;
-    const fragment = textComponent.doc;
+    // Bind to the live body through the graph's text-body capability — the
+    // one accessor that knows where a body is stored.
+    const graph = actions.getGraph();
+    const fragment = graph?.textBodyFragment(nodeId);
+    if (!graph || !fragment) return;
+    const editTextBody = (edit: Parameters<typeof graph.editTextBody>[1]) =>
+      graph.editTextBody(nodeId, edit);
 
     const preset = DEFAULT_TEXT_PRESET;
     const autoResize = textComponent.autoResize;
@@ -152,6 +158,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
       ...(canvasContext ? { canvasContext } : {}),
       hostElement: host,
       fragment,
+      editTextBody,
       preset,
       initialTextCreationProperties,
       entrySelection,

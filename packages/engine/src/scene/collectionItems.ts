@@ -250,6 +250,7 @@ export function insertCollectionItem<K extends CollectionKey>(
  * Patch the item `itemId`. `undefined` values are skipped (omit-this-key
  * semantics — see `clearCollectionItemField`). The id itself is immutable: a
  * `referenceId` in the patch is ignored. No-op when no item carries the id.
+ * Returns whether any field was written.
  */
 export function updateCollectionItem<K extends CollectionKey>(
   yNodes: Y.Map<Y.Map<unknown>>,
@@ -257,26 +258,32 @@ export function updateCollectionItem<K extends CollectionKey>(
   collection: K,
   itemId: string,
   partial: Partial<CollectionItem<K>>,
-): void {
+): boolean {
   const found = rowById(collectionArray(yNodes, nodeId, collection), itemId);
-  if (!found) return;
+  if (!found) return false;
+  let wrote = false;
   for (const [k, v] of Object.entries(partial as Record<string, unknown>)) {
     if (v === undefined || k === COLLECTION_ITEM_ID || k === SYS_INDEX) continue;
-    if (!shallowEqual(found.row.get(k), v)) found.row.set(k, deepClone(v) as unknown);
+    if (!shallowEqual(found.row.get(k), v)) {
+      found.row.set(k, deepClone(v) as unknown);
+      wrote = true;
+    }
   }
+  return wrote;
 }
 
-/** Remove the item `itemId`. No-op when no item carries the id. */
+/** Remove the item `itemId`. No-op (false) when no item carries the id. */
 export function removeCollectionItem<K extends CollectionKey>(
   yNodes: Y.Map<Y.Map<unknown>>,
   nodeId: string,
   collection: K,
   itemId: string,
-): void {
+): boolean {
   const arr = collectionArray(yNodes, nodeId, collection);
   const found = rowById(arr, itemId);
-  if (!arr || !found) return;
+  if (!arr || !found) return false;
   arr.delete(found.raw, 1);
+  return true;
 }
 
 /**
@@ -291,11 +298,12 @@ export function clearCollectionItemField<K extends CollectionKey>(
   collection: K,
   itemId: string,
   field: keyof CollectionItem<K> & string,
-): void {
-  if (field === COLLECTION_ITEM_ID) return;
+): boolean {
+  if (field === COLLECTION_ITEM_ID) return false;
   const found = rowById(collectionArray(yNodes, nodeId, collection), itemId);
-  if (!found || !found.row.has(field)) return;
+  if (!found || !found.row.has(field)) return false;
   found.row.delete(field);
+  return true;
 }
 
 export function replaceCollectionItems<K extends CollectionKey>(
@@ -303,10 +311,11 @@ export function replaceCollectionItems<K extends CollectionKey>(
   nodeId: string,
   collection: K,
   items: readonly CollectionItem<K>[],
-): void {
+): boolean {
   const yNode = yNodes.get(nodeId);
-  if (!yNode) return;
+  if (!yNode) return false;
   writeArrayCollection(yNode, COLLECTION_KEYS[collection], items, 'unique');
+  return true;
 }
 
 /**

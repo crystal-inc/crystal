@@ -26,6 +26,11 @@ export {
   type CollectionKey,
   type CollectionItem,
 } from './SceneGraphLike';
+export {
+  nodeTextBody,
+  textBodyAccess,
+  type SceneTextBodyAccess,
+} from './textBodyAccess';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export {
   componentIndexChangeInstances,

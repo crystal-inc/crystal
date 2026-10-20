@@ -23,6 +23,7 @@ import {
 import * as Y from 'yjs';
 import {
   textSchema,
+  type TextBodyEditor,
   type TextCreationProperties,
   type TextPreset,
 } from '@repo/engine/nodes';
@@ -74,7 +75,10 @@ export interface MountTextEditorOptions {
     >;
     captureProperties(): void;
   };
+  /** The live body this editor binds to (`SceneGraphLike.textBodyFragment`). */
   fragment: Y.XmlFragment;
+  /** Edits that same body through its graph (`SceneGraphLike.editTextBody`). */
+  editTextBody: TextBodyEditor;
   preset: TextPreset;
   /**
    * One-shot snapshot sampled when a new text gesture began. Existing text
@@ -328,6 +332,7 @@ export function mountTextEditor(
   const {
     nodeId,
     fragment,
+    editTextBody,
     preset,
     initialTextCreationProperties,
     autoResize,
@@ -392,7 +397,7 @@ export function mountTextEditor(
       options.canvasContext?.getLayoutSnapshot ??
         resolveLayoutSnapshotFromSource,
     ),
-    ...buildTextKeymap(fragment, onUndo, onRedo),
+    ...buildTextKeymap(editTextBody, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {
         // Capture and leave while the live PM range still describes what the
