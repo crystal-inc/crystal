@@ -83,9 +83,9 @@ interface EditingStoreState {
 
   /**
    * User-driven entry into text editing for `nodeId`. Sync-flips Zustand
-   * (React mounts the PM EditorView) and fires an atomic that writes the
-   * same target into the doc's per-client `yEditingSessions` slot — the
-   * yjs write is what gives Y.UndoManager its stack item to undo. The
+   * (React mounts the PM EditorView) and fires an atomic that sets the
+   * same target as the doc's local editing session — recorded as a local
+   * history effect, which is what gives the action its undo entry. The
    * selection sidecar's default POST-write snapshot is fine here because
    * the callers (SelectionHandler / CreationHandler / shortcuts) always
    * `select([nodeId])` BEFORE entering editing — so pre and post
@@ -121,9 +121,8 @@ interface EditingStoreState {
    *     triggered it already owns the undo entry; a separate "Exit editing"
    *     entry stacked on top would just create undo noise.
    *
-   * Writes through `setLocalEditingNodeIdSilently` so the Y.Doc slot stays
-   * in sync with Zustand (multiplayer remote-user awareness) without
-   * producing a tracked Yjs transaction.
+   * Writes through `setLocalEditingNodeIdSilently` so the doc's editing
+   * session stays in sync with Zustand without producing a history entry.
    */
   exitEditingSilently: () => void;
   updateCursor: (
@@ -134,9 +133,9 @@ interface EditingStoreState {
   /** Promote a passive Yjs-restored session after a genuine local edit. */
   claimEditingOwnership: (nodeId: string) => void;
   /**
-   * Direct Zustand setter used by the `yEditingSessions` → Zustand bridge.
-   * The bridge subscribes to the Y.Map and forwards changes here so undo /
-   * redo / remote multiplayer writes flow into the live store without
+   * Direct Zustand setter used by the doc editing-session → Zustand bridge.
+   * The bridge subscribes to the session and forwards changes here so undo /
+   * redo flow into the live store without
    * re-entering the atomic-wrapping `enterEditing` / `exitEditing` paths
    * (which would create new stack items and recurse).
    *
@@ -341,12 +340,11 @@ export function createEditingStore(
       // Zustand notifications when our own atomic write reflects back through
       // the Y observer (we already sync-flipped before the atomic).
       if (get().nodeId === nodeId) return;
-      // Keep `pendingCleanup` in sync with the yjs slot. Without this, an
-      // undo that re-restores editing (Cmd+Z reverts "Exit editing" → Yjs
-      // editingSessions goes back to N) would leave `pendingCleanup` null
-      // — and the next `exitEditing` would hit the early-return and skip
-      // the cleanup atomic entirely, leaving Yjs editingSessions stale at N
-      // forever.
+      // Keep `pendingCleanup` in sync with the doc's editing session.
+      // Without this, an undo that re-restores editing (Cmd+Z reverts "Exit
+      // editing" → the session goes back to N) would leave `pendingCleanup`
+      // null — and the next `exitEditing` would hit the early-return and skip
+      // the cleanup atomic entirely, leaving the session stale at N forever.
       if (nodeId === null) {
         pendingCleanup = null;
         set({

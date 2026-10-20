@@ -1,11 +1,12 @@
 import { getParentingConfig } from '@repo/engine/nodes';
 import { hasAutoLayout } from '@repo/engine/layout';
 import type {
+  SceneChangeFact,
   SceneGraphLike,
-  SceneGraphWriteFact,
   LocalSceneComponentPatch,
 } from '@repo/engine/scene';
 import type { GeometryReadView, GeometrySize } from './types';
+import { replacedComponentFields, transformFieldLabel } from './causalGeometry';
 
 export interface ConstraintAxisBaseline {
   readonly parentExtent: number;
@@ -54,17 +55,11 @@ export class PendingConstraintBaselines {
   }
   receive(
     graph: SceneGraphLike,
-    facts: readonly SceneGraphWriteFact[],
+    facts: readonly SceneChangeFact[],
     owned: boolean,
     previous: Map<string, GeometrySize>,
   ): void {
-    const touches = new Map<string, Set<string>>();
-    for (const fact of facts) {
-      if (fact.kind !== 'map' || fact.path.length > 0) continue;
-      const keys = touches.get(fact.nodeId) ?? new Set<string>();
-      for (const { key } of fact.keys) keys.add(key);
-      touches.set(fact.nodeId, keys);
-    }
+    const touches = replacedComponentFields(facts);
     for (const [key, axis] of this.axes) {
       const parent = graph.getNode(axis.parentId);
       if (!parent) {
@@ -81,8 +76,8 @@ export class PendingConstraintBaselines {
         }
         const fields = touches.get(id);
         if (
-          fields?.has(`transform:${position}`) ||
-          fields?.has(`transform:${axis.dimension}`)
+          fields?.has(transformFieldLabel(position)) ||
+          fields?.has(transformFieldLabel(axis.dimension))
         ) {
           child.baseline = {
             parentExtent: owned ? currentExtent : axis.projectedExtent,

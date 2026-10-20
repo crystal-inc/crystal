@@ -69,8 +69,9 @@ describe('strokeWidth fan-out over unstamped strokes (itemIndex)', () => {
 
     // No dangling entry: every entry key resolves to an existing item, and the
     // two entries land on DISTINCT items (0 and 1).
-    const idx0 = graph.findCollectionItemIndex(id, 'strokes', ref0!);
-    const idx1 = graph.findCollectionItemIndex(id, 'strokes', ref1!);
+    const ids = strokes.map((s) => s.referenceId);
+    const idx0 = ids.indexOf(ref0!);
+    const idx1 = ids.indexOf(ref1!);
     expect(idx0).toBeGreaterThanOrEqual(0);
     expect(idx1).toBeGreaterThanOrEqual(0);
     expect(new Set([idx0, idx1])).toEqual(new Set([0, 1]));

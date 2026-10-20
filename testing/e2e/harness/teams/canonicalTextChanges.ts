@@ -75,6 +75,7 @@ const ROOTS = [
   'pages',
   'pageGroups',
   'tokenSets',
+  'tokens',
   'themes',
   'themeGroups',
   'activeThemes',

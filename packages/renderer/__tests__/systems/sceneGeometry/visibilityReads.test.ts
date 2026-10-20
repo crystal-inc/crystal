@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { projectAutoLayout } from '../../../src/systems/sceneGeometry/defaultStages';
 import { graphGeometryRead } from '../../../src/systems/sceneGeometry/readPlan';
 import type { GeometryReadView } from '../../../src/systems/sceneGeometry/types';

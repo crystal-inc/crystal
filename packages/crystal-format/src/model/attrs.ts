@@ -177,6 +177,33 @@ const seeds = {
 
 // ── fill / stroke shorthand ─────────────────────────────────────
 
+/**
+ * The collection items as the text shows them. Every stored item carries a
+ * `referenceId`, but the text prints only the ids something on THIS node binds
+ * to (its `bind={…}` value sources) — exactly the items that carried an id
+ * before ids were mandatory, so the printed text is unchanged and a plain
+ * solid still prints as hex. An id the text leaves out is not lost:
+ * `applyPatch` hands it back to the item replacing it at the same position
+ * (see `withCarriedItemIds`).
+ */
+function printedItems<T extends { readonly referenceId?: string }>(
+  components: NodeComponents,
+  kind: 'fill' | 'stroke' | 'effect',
+  items: readonly T[],
+): readonly T[] {
+  const bound = new Set<string>();
+  for (const key of Object.keys(components.valueSources?.sources ?? {})) {
+    const [keyKind, id] = key.split(':');
+    if (keyKind === kind && id) bound.add(id);
+  }
+  if (items.every((item) => item.referenceId === undefined || bound.has(item.referenceId))) return items;
+  return items.map((item) => {
+    if (item.referenceId === undefined || bound.has(item.referenceId)) return item;
+    const { referenceId: _referenceId, ...rest } = item;
+    return rest as unknown as T;
+  });
+}
+
 function isPlainSolid(item: { paint: { type: string; color?: { a: number } }; opacity: number; visible: boolean; blendMode?: string; referenceId?: string }): boolean {
   return item.paint.type === 'solid' && item.opacity === 1 && item.visible && item.blendMode === undefined && item.referenceId === undefined;
 }
@@ -225,8 +252,9 @@ const fillSpec: AttrSpec<'fills'> = {
   attr: 'fill',
   component: 'fills',
   read(components) {
-    const fills = components.fills?.fills;
-    if (fills === undefined) return undefined;
+    const stored = components.fills?.fills;
+    if (stored === undefined) return undefined;
+    const fills = printedItems(components, 'fill', stored);
     const only = fills.length === 1 ? fills[0]! : null;
     if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
       const canonical = canonicalColor(only.paint.color);
@@ -266,8 +294,9 @@ const strokeSpec: AttrSpec<'strokes'> = {
   component: 'strokes',
   group: 'stroke',
   read(components) {
-    const strokes = components.strokes?.strokes;
-    if (strokes === undefined) return undefined;
+    const stored = components.strokes?.strokes;
+    if (stored === undefined) return undefined;
+    const strokes = printedItems(components, 'stroke', stored);
     const only = strokes.length === 1 ? strokes[0]! : null;
     if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
       const canonical = canonicalColor(only.paint.color);
@@ -316,7 +345,8 @@ function strokeCompanion(
     component: 'strokes',
     group: 'stroke',
     read(components) {
-      const strokes = components.strokes?.strokes;
+      const stored = components.strokes?.strokes;
+      const strokes = stored && printedItems(components, 'stroke', stored);
       const only = strokes?.length === 1 ? strokes[0]! : null;
       if (!only || only.paint.type !== 'solid' || !isPlainStroke(only) || !hexRoundTrips(canonicalColor(only.paint.color))) return undefined;
       const value = pick(only);
@@ -594,7 +624,10 @@ export const ATTR_SPECS = [
   {
     attr: 'effects',
     component: 'effects',
-    read: (components) => components.effects?.effects as CrystalAttrValue | undefined,
+    read: (components) => {
+      const stored = components.effects?.effects;
+      return stored && (printedItems(components, 'effect', stored) as unknown as CrystalAttrValue);
+    },
     write(value, draft) {
       if (!isArr(value)) return 'effects: expected an array of effects';
       const error = listError(value, 'effects', effectError);

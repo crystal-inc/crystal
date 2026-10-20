@@ -301,7 +301,7 @@ describe('pasteInternalClipboard', () => {
     const clone = graph.getNode(cloneId!)!;
     expect(clone.parentId).toBe(outer.id);
     expect(clone.components.children?.flexLayout).toEqual(capturedFlexLayout);
-    expect(clone.components.strokes).toEqual(source.components.strokes);
+    expect(clone.components.strokes).toMatchObject(source.components.strokes!);
     const [clonedChildId] = graph.getChildIds(clone.id);
     expect(clonedChildId).toBeDefined();
     expect(clonedChildId).not.toBe(child.id);
@@ -579,9 +579,9 @@ describe('path replacement shortcuts', () => {
     expect(result.parentId).toBe(parent.id);
     expect(result.components.transform).toEqual(source.components.transform);
     expect(result.components.appearance).toEqual(source.components.appearance);
-    expect(result.components.fills).toEqual(source.components.fills);
-    expect(result.components.strokes).toEqual(source.components.strokes);
-    expect(result.components.effects).toEqual(source.components.effects);
+    expect(result.components.fills).toMatchObject(source.components.fills!);
+    expect(result.components.strokes).toMatchObject(source.components.strokes!);
+    expect(result.components.effects).toMatchObject(source.components.effects!);
   });
 
   it('flattens a rounded rectangle into a rounded contour, not its square box', async () => {

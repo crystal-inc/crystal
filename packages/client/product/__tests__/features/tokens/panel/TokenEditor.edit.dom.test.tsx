@@ -216,13 +216,15 @@ describe('Token editor — edit and rename consumer consent', () => {
     );
     const original = doc.tokenStore.getTokenAtPath(COLORS_SET, 'brand');
     if (original.kind !== 'Found') throw new Error('missing original');
-    const set = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get(COLORS_SET)!;
-    const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
+    // A remote peer replaces the token: flat records keyed by id, membership
+    // carried as `setId`.
+    const tokens = doc.ydoc.getMap<Y.Map<unknown>>('tokens');
     const replacementId = createTokenId();
     act(() => {
       doc.ydoc.transact(() => {
         tokens.delete(original.tokenId);
         const replacement = new Y.Map<unknown>();
+        replacement.set('setId', COLORS_SET);
         replacement.set('path', 'brand');
         replacement.set('type', 'number');
         replacement.set('value', { type: 'number', source: '7' });

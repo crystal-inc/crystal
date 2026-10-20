@@ -15,7 +15,7 @@ describe('convertNodeType', () => {
     const after = graph.getNode(frame.id)!;
     expect(after.type).toBe('section');
     expect(after.components.transform).toEqual(frame.components.transform);
-    expect(after.components.fills).toEqual(frame.components.fills);
+    expect(after.components.fills).toMatchObject(frame.components.fills!);
   });
 
   it('converts section → frame and preserves components', () => {
@@ -28,8 +28,8 @@ describe('convertNodeType', () => {
     expect(ok).toBe(true);
     const after = graph.getNode(section.id)!;
     expect(after.type).toBe('frame');
-    expect(after.components.fills).toEqual(section.components.fills);
-    expect(after.components.strokes).toEqual(section.components.strokes);
+    expect(after.components.fills).toMatchObject(section.components.fills!);
+    expect(after.components.strokes).toMatchObject(section.components.strokes!);
   });
 
   it('rejects frame → section when nested inside a non-section frame', () => {

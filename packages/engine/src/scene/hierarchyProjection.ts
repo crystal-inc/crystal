@@ -1,8 +1,10 @@
-import { SYS_PARENT_ID } from './keys';
+import { SYS_PARENT_ID, SYS_PLACEMENT } from './keys';
 
-/** Wire keys whose changes can affect the effective hierarchy. */
+/** Wire keys whose changes can affect the effective hierarchy: the legacy
+ * parent link and the composite placement that carries it (see
+ * `./hierarchyPlacement`). The sibling index alone never moves a node. */
 export function affectsHierarchy(key: string): boolean {
-  return key === SYS_PARENT_ID;
+  return key === SYS_PARENT_ID || key === SYS_PLACEMENT;
 }
 
 /**

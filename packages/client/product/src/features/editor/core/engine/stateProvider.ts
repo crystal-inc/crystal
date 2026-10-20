@@ -387,12 +387,13 @@ export function createStateProvider(
       key: K,
       partial: Partial<NonNullable<NodeComponents[K]>>,
     ) => getGraph().updateComponent(id, key, partial),
-    updateCollectionItem: (nodeId, collection, index, partial) =>
-      getGraph().updateCollectionItem(nodeId, collection, index, partial),
-    insertCollectionItem: (nodeId, collection, item, index) =>
-      getGraph().insertCollectionItem(nodeId, collection, item, index),
-    removeCollectionItem: (nodeId, collection, index) =>
-      getGraph().removeCollectionItem(nodeId, collection, index),
+    updateCollectionItem: (nodeId, collection, itemId, partial) =>
+      getGraph().updateCollectionItem(nodeId, collection, itemId, partial),
+    insertCollectionItem: (nodeId, collection, item, index) => {
+      getGraph().insertCollectionItem(nodeId, collection, item, index);
+    },
+    removeCollectionItem: (nodeId, collection, itemId) =>
+      getGraph().removeCollectionItem(nodeId, collection, itemId),
 
     // Labeled interaction commit. The callback receives the scene capability
     // owned by the active workspace action, so the full edit becomes one undo

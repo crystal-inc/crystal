@@ -30,30 +30,49 @@ export interface TokenSetState {
   snapshot: MaterializedTokenSet | null;
 }
 
-export function rebuildSetState(ySet: Y.Map<unknown>, setId: string): TokenSetState {
+/**
+ * Rebuild one Set's state from its record plus its flat members.
+ *
+ * Tokens are the legacy nested ones (in their map's order) followed by the
+ * flat records whose `setId` is this Set. One id held both nested here and as
+ * a flat member of this same Set resolves to the flat record — the layout
+ * every write since the flat root lands in. (A nested copy in a DIFFERENT
+ * Set is still a second location and surfaces as `TokenLocationConflict`.)
+ */
+export function rebuildSetState(
+  ySet: Y.Map<unknown>,
+  setId: string,
+  flatMembers?: ReadonlyMap<TokenId, MaterializedToken>,
+): TokenSetState {
   const yTokens = readCanonicalTokenSetTokens(ySet);
   assertMatchingIdentityString(ySet.get(SYS_ID), setId, 'sets.id');
   const name = ySet.get(SYS_NAME);
   assertValidSetName(name, 'sets.name');
-  const tokens: Array<readonly [TokenId, MaterializedToken]> = [];
+  const tokens = new Map<TokenId, MaterializedToken>();
   yTokens.forEach((yToken, rawTokenId) => {
     const tokenId = rawTokenId as TokenId;
-    tokens.push([
-      tokenId,
-      deepFreeze(
-        decodePersistedTokenRecord(yToken, {
-          setId,
-          tokenId,
-        }),
-      ) as MaterializedToken,
-    ]);
+    tokens.set(tokenId, decodeNestedToken(yToken, setId, tokenId));
   });
+  for (const [tokenId, token] of flatMembers ?? []) tokens.set(tokenId, token);
   return {
     id: setId,
     name,
     tokens: persistentOrderedMapFrom(tokens),
     snapshot: null,
   };
+}
+
+export function decodeNestedToken(
+  yToken: Y.Map<unknown>,
+  setId: string,
+  tokenId: TokenId,
+): MaterializedToken {
+  return deepFreeze(
+    decodePersistedTokenRecord(yToken, {
+      setId,
+      tokenId,
+    }),
+  ) as MaterializedToken;
 }
 
 export function ownershipSource(state: TokenSetState): SetOwnershipSource {

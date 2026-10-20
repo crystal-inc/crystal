@@ -13,7 +13,7 @@ import type { EditIntent } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
   SceneGraphLike,
-  SceneGraphTransactionSource,
+  SceneChangeSource,
   SceneGraphsByPage,
   CollectionKey,
   CollectionItem,
@@ -142,9 +142,10 @@ export interface CanvasStateProvider {
 
   /**
    * Patch a single item in an array-backed component (`fills`/`strokes`/
-   * `effects`) by its sort-order index. Preserves CRDT semantics: only
-   * the touched fields are mutated, concurrent peer edits to other items
-   * or other fields merge cleanly.
+   * `effects`), addressed by its `referenceId` — never by position, which
+   * names a neighbour once a peer inserts or removes a sibling. Preserves
+   * CRDT semantics: only the touched fields are mutated, concurrent peer
+   * edits to other items or other fields merge cleanly.
    *
    * `updateComponent(nodeId, 'fills'|'strokes'|'effects', ...)` is a NO-OP
    * in the Yjs-backed SceneGraph — callers must use these collection
@@ -153,7 +154,7 @@ export interface CanvasStateProvider {
   updateCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
     partial: Partial<CollectionItem<K>>,
   ): void;
   insertCollectionItem<K extends CollectionKey>(
@@ -165,7 +166,7 @@ export interface CanvasStateProvider {
   removeCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
   ): void;
 
   /**
@@ -209,9 +210,13 @@ export interface CanvasStateProvider {
   canCommitDerivedGeometry?(): boolean;
   /** Projection readiness is independent of document edit permission. */
   canProjectDerivedGeometry?(): boolean;
-  /** Capture exact local authorship now; retain only this revocable permission. */
+  /**
+   * Capture exact local authorship now; retain only this revocable permission.
+   * `source` is the document-classified source of one causal batch, handed
+   * back to the document that classified it.
+   */
   getGeometryPublicationPermit?(
-    source: SceneGraphTransactionSource,
+    source: SceneChangeSource,
   ): (() => boolean) | null;
 
   // Selection mutations

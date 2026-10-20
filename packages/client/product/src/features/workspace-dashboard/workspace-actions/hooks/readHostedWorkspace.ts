@@ -5,10 +5,7 @@ import {
   pack,
   print,
 } from '@repo/crystal-format';
-import {
-  installLocalMutationGuard,
-  LocalMutationDeniedError,
-} from '@repo/engine/scene';
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 import {
   createHostedCatalogApi,
   type HostedCatalogRuntime,
@@ -89,7 +86,7 @@ export async function readHostedWorkspace(
     head.store.requireAuthoritativeHead();
     if (document.isAwaitingAuthority())
       await document.completeFreshHydration('authoritative');
-    installLocalMutationGuard(document.ydoc, refuseWrite);
+    document.installLocalMutationGuard(refuseWrite);
     await assertExport();
     const model = fromWorkspace(document);
     const assets = await collectAssets(document, model);

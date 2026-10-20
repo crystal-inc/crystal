@@ -80,6 +80,8 @@ export type UndoEventHandler = (event: UndoEvent) => void;
 
 interface ManagerInternals {
   currStackItem: UndoStackItem | null;
+  lastChange: number;
+  captureTimeout: number;
 }
 
 type NativeUndoStackItem = Y.UndoManager['redoStack'][number];
@@ -92,7 +94,20 @@ interface HistoryReceiptState {
 /** @internal Redo history detached for one atomic action. */
 export interface AtomicRedoScope {
   readonly stackItems: NativeUndoStackItem[];
+  /** Undo depth when the action opened; items above it belong to the action. */
+  readonly baselineUndoLength: number;
   settled: boolean;
+}
+
+/**
+ * A reversible change to state that lives OUTSIDE the document (per-view UI
+ * state such as the text-editing target) but must still ride history: undo
+ * reverts it, redo re-applies it, together with whatever document writes the
+ * same entry carries. Recorded through `Undo.recordLocalEffect`.
+ */
+export interface LocalHistoryEffect {
+  readonly apply: () => void;
+  readonly revert: () => void;
 }
 
 export type UndoHistoryAction = 'undo' | 'redo' | 'rollback';
@@ -136,6 +151,13 @@ export class Undo {
     NativeUndoStackItem,
     HistoryReceipt
   >();
+  /**
+   * Entries minted by `recordLocalEffect` that carry no document change. A
+   * Y.UndoManager pop silently discards an item that changes nothing, so
+   * these are popped here instead — until a later write in the same capture
+   * window merges document changes into one, which makes it ordinary.
+   */
+  private readonly localItems = new WeakSet<NativeUndoStackItem>();
   private pendingHistoryError: unknown;
   private hasPendingHistoryError = false;
   private currentHistoryAction: UndoHistoryAction | null = null;
@@ -243,7 +265,8 @@ export class Undo {
           revert: () => runUntracked(amendment.revert),
         }),
     });
-    const state: HistoryReceiptState = {
+    // A local history effect may already ride this item; share its sidecar.
+    const state: HistoryReceiptState = this.sidecars.get(item) ?? {
       currentItem: item,
       amendments: [],
     };
@@ -333,13 +356,153 @@ export class Undo {
     return this.currentHistoryAction;
   }
 
+  /**
+   * Record a change to state outside the document so history restores it.
+   * The effect has ALREADY been applied by the caller; history only replays
+   * `revert` on undo and `apply` on redo. No document write happens.
+   *
+   * It lands where a tracked write made at this moment would: inside an
+   * atomic action, on that action's entry (minting the entry when the action
+   * has not written yet, so a later write in the action joins it); outside
+   * one, on the entry still inside the capture window, or a fresh entry.
+   * `origin` is reported on `stack-item-added` like a transaction origin.
+   */
+  recordLocalEffect(effect: LocalHistoryEffect, origin: unknown): void {
+    const internals = this.manager as unknown as ManagerInternals;
+    const stack = this.manager.undoStack;
+    const scope = this.currentAtomicScope;
+    const now = Date.now();
+    const top = stack[stack.length - 1];
+    const joinsTop = scope
+      ? stack.length > scope.baselineUndoLength
+      : internals.lastChange > 0 &&
+        now - internals.lastChange < internals.captureTimeout;
+    if (top && joinsTop) {
+      this.attachLocalEffect(top, effect);
+      return;
+    }
+    // A new entry outside an action invalidates redo exactly as a tracked
+    // write does; inside one, the action's redo scope settles it on commit.
+    if (!scope) this.clearRedo();
+    const item = this.createLocalItem();
+    stack.push(item);
+    this.attachLocalEffect(item, effect);
+    // Open the capture window so the action's (or the burst's) next tracked
+    // write merges into this entry instead of starting a second one.
+    internals.lastChange = now;
+    this.emitStackEvent('stack-item-added', {
+      stackItem: item,
+      origin,
+      type: 'undo',
+    });
+  }
+
+  private attachLocalEffect(
+    item: NativeUndoStackItem,
+    effect: LocalHistoryEffect,
+  ): void {
+    let state = this.sidecars.get(item);
+    if (!state) {
+      state = { currentItem: item, amendments: [] };
+      this.sidecars.set(item, state);
+    }
+    state.amendments.push(effect);
+  }
+
+  private createLocalItem(): NativeUndoStackItem {
+    const item = {
+      insertions: Y.createDeleteSet(),
+      deletions: Y.createDeleteSet(),
+      meta: new Map(),
+    } as unknown as NativeUndoStackItem;
+    this.localItems.add(item);
+    return item;
+  }
+
+  private isLocalOnly(item: NativeUndoStackItem): boolean {
+    return (
+      this.localItems.has(item) &&
+      item.insertions.clients.size === 0 &&
+      item.deletions.clients.size === 0
+    );
+  }
+
+  private emitStackEvent(
+    name: UndoEventType,
+    event: { stackItem: UndoStackItem; origin: unknown; type: 'undo' | 'redo' },
+  ): void {
+    (
+      this.manager as unknown as {
+        emit(name: string, args: unknown[]): void;
+      }
+    ).emit(name, [{ ...event, changedParentTypes: new Map() }, this.manager]);
+  }
+
+  /**
+   * Pop one history entry. Y.UndoManager handles document entries; an entry
+   * carrying only local effects is popped here, mirroring Yjs's event order
+   * (counterpart `stack-item-added`, then `stack-item-popped`). Local entries
+   * are hidden from Yjs while it pops, because its loop would otherwise
+   * discard one as a no-op on its way past a dead document entry.
+   */
+  private popHistoryItem(kind: 'undo' | 'redo'): void {
+    const stack =
+      kind === 'undo' ? this.manager.undoStack : this.manager.redoStack;
+    let localIndex = -1;
+    for (let index = stack.length - 1; index >= 0; index -= 1) {
+      if (this.isLocalOnly(stack[index]!)) {
+        localIndex = index;
+        break;
+      }
+    }
+    if (localIndex === stack.length - 1 && localIndex >= 0) {
+      this.popLocalItem(kind);
+      return;
+    }
+    const hidden = localIndex >= 0 ? stack.splice(0, localIndex + 1) : [];
+    let popped: unknown;
+    try {
+      popped = kind === 'undo' ? this.manager.undo() : this.manager.redo();
+    } finally {
+      stack.unshift(...hidden);
+    }
+    // Every document entry above the local one was dead; Yjs would have
+    // carried on to the next entry, which is the local one.
+    if (popped === null && hidden.length > 0) this.popLocalItem(kind);
+  }
+
+  private popLocalItem(kind: 'undo' | 'redo'): void {
+    const internals = this.manager as unknown as ManagerInternals;
+    const from =
+      kind === 'undo' ? this.manager.undoStack : this.manager.redoStack;
+    const to = kind === 'undo' ? this.manager.redoStack : this.manager.undoStack;
+    const popped = from.pop()!;
+    const counterpart = this.createLocalItem();
+    if (kind === 'undo') this.manager.stopCapturing();
+    internals.currStackItem = popped;
+    try {
+      to.push(counterpart);
+      this.emitStackEvent('stack-item-added', {
+        stackItem: counterpart,
+        origin: this.manager,
+        type: kind === 'undo' ? 'redo' : 'undo',
+      });
+      this.emitStackEvent('stack-item-popped', {
+        stackItem: popped,
+        origin: this.manager,
+        type: kind,
+      });
+    } finally {
+      internals.currStackItem = null;
+    }
+  }
+
   private runHistoryAction(action: UndoHistoryAction): void {
     this.currentHistoryAction = action;
     this.pendingHistoryError = undefined;
     this.hasPendingHistoryError = false;
     try {
-      if (action === 'undo' || action === 'rollback') this.manager.undo();
-      else this.manager.redo();
+      this.popHistoryItem(action === 'redo' ? 'redo' : 'undo');
 
       // Sidecar effects run from Yjs' synchronous `stack-item-popped` event.
       // Surface the first failure only after Yjs has cleared `currStackItem`.
@@ -359,6 +522,7 @@ export class Undo {
   beginAtomicRedoScope(): AtomicRedoScope {
     const scope = {
       stackItems: this.manager.redoStack.splice(0),
+      baselineUndoLength: this.manager.undoStack.length,
       settled: false,
     };
     this.currentAtomicScope = scope;

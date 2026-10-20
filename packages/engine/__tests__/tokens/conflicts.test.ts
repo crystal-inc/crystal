@@ -252,16 +252,63 @@ describe('local token name uniqueness', () => {
   });
 });
 
+/** A token record in the LEGACY layout: nested inside its Set's `tokens` map. */
+function addLegacyNestedToken(
+  ydoc: Y.Doc,
+  setId: string,
+  rawId: string,
+  path: string,
+): TokenId {
+  const tokens = ydoc
+    .getMap<Y.Map<unknown>>('tokenSets')
+    .get(setId)!
+    .get('tokens') as Y.Map<Y.Map<unknown>>;
+  const record = new Y.Map<unknown>();
+  record.set('path', path);
+  record.set('type', 'number');
+  record.set('value', { type: 'number', source: '1' });
+  tokens.set(rawId, record);
+  return tokenId(rawId);
+}
+
 describe('remote token identity conflicts', () => {
-  it('invalidates every cached old and new path when a duplicate ID appears and clears', () => {
+  it('concurrent creation of one ID in two sets converges on exactly one location', () => {
+    const baseline = openStore();
+    baseline.store.addSet({ id: 'left-set', name: 'Left', tokens: {} });
+    baseline.store.addSet({ id: 'right-set', name: 'Right', tokens: {} });
+    const left = fork(baseline.ydoc);
+    const right = fork(baseline.ydoc);
+    const sharedId = addToken(left.store, 'left-set', 'shared-id', 'left.path');
+    addToken(right.store, 'right-set', 'shared-id', 'right.path');
+
+    mergeBoth(left.ydoc, right.ydoc);
+
+    const leftLocation = left.store.getTokenLocation(sharedId);
+    expect(leftLocation.kind).toBe('Found');
+    expect(right.store.getTokenLocation(sharedId)).toEqual(leftLocation);
+    expect(left.store.getTokenLocationConflicts()).toEqual([]);
+    if (leftLocation.kind !== 'Found') throw new Error('expected Found');
+    const [winner, loser] =
+      leftLocation.location.path === 'left.path'
+        ? ['left.path', 'right.path']
+        : ['right.path', 'left.path'];
+    for (const { store } of [left, right]) {
+      expect(store.getFlatContext().has(winner)).toBe(true);
+      expect(store.getFlatContext().has(loser)).toBe(false);
+    }
+  });
+
+  it('invalidates every cached old and new path when a legacy duplicate ID appears and clears', () => {
     const baseline = openStore();
     baseline.store.addSet({ id: 'left-set', name: 'Left', tokens: {} });
     baseline.store.addSet({ id: 'right-set', name: 'Right', tokens: {} });
     const leftWork = vi.fn();
     const left = fork(baseline.ydoc, leftWork);
     const right = fork(baseline.ydoc);
-    const sharedId = addToken(left.store, 'left-set', 'shared-id', 'left.path');
-    addToken(right.store, 'right-set', 'shared-id', 'right.path');
+    // Two nested records under one id can only come from a document written
+    // before tokens became flat; they still surface as a location conflict.
+    const sharedId = addLegacyNestedToken(left.ydoc, 'left-set', 'shared-id', 'left.path');
+    addLegacyNestedToken(right.ydoc, 'right-set', 'shared-id', 'right.path');
 
     expect(left.store.getFlatContext().has('left.path')).toBe(true);
     expect(right.store.getFlatContext().has('right.path')).toBe(true);

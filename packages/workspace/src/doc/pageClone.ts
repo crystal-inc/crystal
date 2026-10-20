@@ -17,6 +17,8 @@ import {
   SYS_NAME,
   SYS_PARENT_ID,
   SYS_VERSION,
+  readHierarchyPlacement,
+  writeHierarchyPlacement,
 } from '@repo/engine/scene';
 import {
   PAGE_CANVAS_BACKGROUND,
@@ -81,7 +83,8 @@ export function clonePageInto(params: ClonePageIntoParams): void {
       // Read remap-relevant fields from the SOURCE before cloning — the cloned
       // Y.Map must be attached to its parent before any reads/writes on it, so
       // we gather the remap inputs from the source first.
-      const oldParent = yNode.get(SYS_PARENT_ID) as string | null | undefined;
+      const placement = readHierarchyPlacement(yNode);
+      const oldParent = placement.parentId as string | null | undefined;
       const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as
         | string
         | undefined;
@@ -97,10 +100,12 @@ export function clonePageInto(params: ClonePageIntoParams): void {
       newYNodes.set(newId, cloned);
 
       cloned.set(SYS_ID, newId);
-      cloned.set(
-        SYS_PARENT_ID,
-        oldParent ? (idMap.get(oldParent) ?? oldParent) : null,
-      );
+      const newParent = oldParent ? (idMap.get(oldParent) ?? oldParent) : null;
+      // The placement is one value: rewrite the composite with the legacy
+      // pair, or the copied composite would keep the SOURCE page's parent id.
+      if (typeof placement.index === 'string')
+        writeHierarchyPlacement(cloned, newParent, placement.index);
+      else cloned.set(SYS_PARENT_ID, newParent);
       if (oldDefaultVariant !== undefined) {
         cloned.set(
           COMPONENT_SET_DEFAULT_VARIANT_ID,

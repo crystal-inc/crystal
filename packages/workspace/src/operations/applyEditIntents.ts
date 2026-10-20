@@ -219,40 +219,33 @@ function applyPlannedCollection(
       );
       return;
     }
-    const index = resolveCollectionItemIndex(
+    const itemId = resolveCollectionItemId(
       graph,
       nodeId,
       collection,
       intent.itemId,
       intent.itemIndex,
     );
+    if (itemId === undefined) return;
     if (intent.kind === 'update-collection-item') {
-      if (index < 0) return;
-      const current = graph.getCollectionItem(nodeId, collection, index);
-      if (current === undefined) return;
-      const patch: Record<string, unknown> = {
-        ...intent.changes,
-        ...(current.referenceId === undefined
-          ? { referenceId: intent.itemId }
-          : {}),
-      };
-      for (const [field, value] of Object.entries(patch)) {
+      for (const [field, value] of Object.entries(intent.changes)) {
+        if (field === 'referenceId') continue;
         if (value === undefined) {
           graph.clearCollectionItemField(
             nodeId,
             collection,
-            index,
+            itemId,
             field as never,
           );
         } else {
-          graph.updateCollectionItem(nodeId, collection, index, {
+          graph.updateCollectionItem(nodeId, collection, itemId, {
             [field]: value,
           } as never);
         }
       }
       return;
     }
-    if (index >= 0) graph.removeCollectionItem(nodeId, collection, index);
+    graph.removeCollectionItem(nodeId, collection, itemId);
     return;
   }
 
@@ -280,22 +273,37 @@ function applyPlannedCollection(
   }
 }
 
-function resolveCollectionItemIndex(
+/**
+ * The stored id of the item an intent addresses. The item's own id when one
+ * carries it (read live, so earlier writes in this transaction count); else the
+ * legacy fallback — the intent's id was fabricated for a row stored without
+ * one, located by `collectionItemIndexByIdentity` on the view — and that row is
+ * stamped with the intent's id now, as part of the write it precedes.
+ * `undefined` when the intent names no item, or names a row that turned out to
+ * carry a different identity.
+ */
+function resolveCollectionItemId(
   graph: SceneGraphLike,
   nodeId: string,
   collection: CollectionKey,
   itemId: string,
   itemIndex: number | undefined,
-): number {
+): string | undefined {
+  if (graph.getCollectionItem(nodeId, collection, itemId)) return itemId;
   const node = graph.getNode(nodeId);
   const component = node?.components[collection] as
     | Record<string, readonly { readonly referenceId?: string }[]>
     | undefined;
-  return collectionItemIndexByIdentity(
-    component?.[collection] ?? [],
+  const items = component?.[collection] ?? [];
+  const index = collectionItemIndexByIdentity(items, itemId, itemIndex);
+  if (index < 0 || items[index]!.referenceId !== undefined) return undefined;
+  const stamped = graph.ensureCollectionItemId(
+    nodeId,
+    collection,
+    index,
     itemId,
-    itemIndex,
   );
+  return stamped === itemId ? itemId : undefined;
 }
 
 function applyCollectionItemField(
@@ -305,29 +313,21 @@ function applyCollectionItemField(
   plan: PlannedEditIntent,
 ): void {
   const collection = property.component;
-  const liveIndex = graph.findCollectionItemIndex(
+  const itemId = resolveCollectionItemId(
+    graph,
     nodeId,
     collection,
     property.itemId,
+    undefined,
   );
-  const index =
-    liveIndex >= 0
-      ? liveIndex
-      : resolveCollectionItemIndex(
-          graph,
-          nodeId,
-          collection,
-          property.itemId,
-          undefined,
-        );
-  if (index < 0) return;
+  if (itemId === undefined) return;
   const serialized =
     plan.write.kind === 'node-property' ? plan.write.value : undefined;
   if (serialized?.kind === 'absent') {
     graph.clearCollectionItemField(
       nodeId,
       collection,
-      index,
+      itemId,
       property.field as never,
     );
     return;
@@ -342,8 +342,7 @@ function applyCollectionItemField(
   );
   if (effective === undefined) return;
   const value = Reflect.get(effective, property.field);
-  graph.updateCollectionItem(nodeId, collection, index, {
-    referenceId: effective.referenceId,
+  graph.updateCollectionItem(nodeId, collection, itemId, {
     [property.field]: value,
   } as never);
 }

@@ -68,7 +68,7 @@ describe('prepared candidate document revision CAS', () => {
       const occupied = doc.atomic('Occupy queue', () => blocker.promise);
       const expectedRevision = doc.getRevision();
       const mutation = doc.atomic('Intervening edit', () => {
-        doc.setLocalEditingNodeId('changed-before-keep');
+        doc.renamePage(doc.getPages()[0]!.id, 'changed-before-keep');
       });
       let bodyCalls = 0;
       const keep = atomicWithPreparedCandidateResources(

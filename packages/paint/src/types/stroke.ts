@@ -26,10 +26,12 @@ export type StrokeWeight = SideValue<number>;
 
 export interface Stroke {
   /**
-   * Stable reference identifier for external systems (Token binding,
-   * animations, component overrides). Generated lazily via generateId()
-   * when first referenced externally. Not an entity identity — purely a
-   * handle for referencing this specific stroke within the node's strokes array.
+   * The item's stable identity within its node's collection — what edits,
+   * Token bindings, instance overrides and concurrent peers address this
+   * stroke by, never its position. The document stores one on every item it
+   * writes (minting it when absent); it is optional here because an item a
+   * caller is about to write may not have one yet, and because documents
+   * persisted before ids were mandatory hold items without one.
    */
   referenceId?: string;
   paint: Paint;

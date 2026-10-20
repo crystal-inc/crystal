@@ -19,7 +19,7 @@ import { SET_TOKENS, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '../keys';
 import {
   buildTokenThemeGroupYMap,
   buildTokenThemeYMap,
-  buildTokenYMap,
+  buildFlatTokenYMap,
   syncStringMap,
   writeSetStatuses,
 } from '../setState';
@@ -28,6 +28,7 @@ import { prepareTokenThemeGroup, prepareTokenTheme } from '../preparedEntities';
 import { transact } from '../../crdt/transact';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
 import { lastSetIndex } from './setOps';
+import { deleteFlatMembersOf, getTokenLocation } from '../queries';
 
 export function setBaseFontSize(internals: TokenStoreInternals, v: number): void {
   if (!Number.isFinite(v) || v <= 0) return;
@@ -66,6 +67,7 @@ export function commitImportPlan(
     assertValidIdentityString(setId, 'setStatuses.setId');
   }
   const setRecords: Array<readonly [string, Y.Map<unknown>]> = [];
+  const tokenRecords: Array<readonly [TokenId, Y.Map<unknown>]> = [];
   let previousSetIndex = replaceExisting ? null : lastSetIndex(internals.ySets);
   for (const set of plan.sets) {
     if (!replaceExisting && internals.ySets.has(set.id)) continue;
@@ -76,12 +78,20 @@ export function commitImportPlan(
     const nextIndex = indexAfter(previousSetIndex);
     previousSetIndex = nextIndex;
     ySet.set(SYS_INDEX, nextIndex);
-    const yTokens = new Y.Map<Y.Map<unknown>>();
     for (const [rawTokenId, token] of Object.entries(set.tokens)) {
       const tokenId = rawTokenId as TokenId;
       if (token.path === undefined) {
         throw new TokenSetPreparationError({
           reason: 'PreparedImportTokenInvalid',
+          setId: set.id,
+          tokenId: rawTokenId,
+        });
+      }
+      // One flat root holds every token, so an id already live elsewhere would
+      // be silently MOVED by this write — refuse it before anything is written.
+      if (!replaceExisting && getTokenLocation(internals, tokenId).kind !== 'Missing') {
+        throw new TokenSetPreparationError({
+          reason: 'IdentityAlreadyLive',
           setId: set.id,
           tokenId: rawTokenId,
         });
@@ -94,9 +104,9 @@ export function commitImportPlan(
         },
         set.id,
       );
-      yTokens.set(tokenId, buildTokenYMap(prepared));
+      tokenRecords.push([tokenId, buildFlatTokenYMap(prepared)]);
     }
-    ySet.set(SET_TOKENS, yTokens);
+    ySet.set(SET_TOKENS, new Y.Map<Y.Map<unknown>>());
     setRecords.push([set.id, ySet]);
   }
 
@@ -119,12 +129,17 @@ export function commitImportPlan(
       internals.setBaseFontSizeValue(plan.baseFontSize);
       if (replaceExisting) {
         internals.ySets.clear();
+        internals.yTokens.clear();
         internals.yTokenThemes.clear();
         internals.yTokenThemeGroups.clear();
         internals.yActiveTokenThemes.clear();
         internals.ySetStatuses.clear();
       }
-      for (const [id, ySet] of setRecords) internals.ySets.set(id, ySet);
+      for (const [id, ySet] of setRecords) {
+        if (!replaceExisting) deleteFlatMembersOf(internals, id);
+        internals.ySets.set(id, ySet);
+      }
+      for (const [id, yToken] of tokenRecords) internals.yTokens.set(id, yToken);
       for (const [id, yMode] of modeRecords) internals.yTokenThemes.set(id, yMode);
       for (const [id, yCollection] of collectionRecords)
         internals.yTokenThemeGroups.set(id, yCollection);

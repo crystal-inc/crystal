@@ -44,6 +44,7 @@ function gradientFills(stops: readonly unknown[]): unknown {
         paint: { type: 'linear-gradient', stops, angle: 0 },
         opacity: 1,
         visible: true,
+        referenceId: 'gradient-fill',
       },
     ],
   };

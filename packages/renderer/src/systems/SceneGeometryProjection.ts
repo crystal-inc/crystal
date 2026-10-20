@@ -24,7 +24,7 @@ import {
   type OwnedLocalScene,
   type SceneGraphLike,
   type SceneGraphCausalSubscription,
-  type SceneGraphWriteFact,
+  type SceneChangeFact,
   createInstanceTreeWorkBudget,
   isComponentIndexChangeSource,
 } from '@repo/engine/scene';
@@ -114,6 +114,8 @@ import {
   GeometryInputLedger,
   GeometryOutputCollector,
   outputKey,
+  replacedComponentFields,
+  transformFieldLabel,
 } from './sceneGeometry/causalGeometry';
 
 export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
@@ -1705,15 +1707,9 @@ export class SceneGeometrySystem implements EngineSystem {
    * This grants no derived publication permission, including on receiving peers. */
   private retireReplacedPrivateFields(
     graph: SceneGraphLike,
-    facts: readonly SceneGraphWriteFact[],
+    facts: readonly SceneChangeFact[],
   ): void {
-    const touched = new Map<string, Set<string>>();
-    for (const fact of facts) {
-      if (fact.kind !== 'map' || fact.path.length !== 0) continue;
-      const keys = touched.get(fact.nodeId) ?? new Set<string>();
-      for (const { key } of fact.keys) keys.add(key);
-      touched.set(fact.nodeId, keys);
-    }
+    const touched = replacedComponentFields(facts);
     this.background?.batch(() => {
       for (const [id, keys] of touched) {
         const patch = this.privatePatches.get(id);
@@ -1728,13 +1724,13 @@ export class SceneGeometrySystem implements EngineSystem {
           const axis = field === 'width' ? 'horizontal' : 'vertical';
           const fixedTransition =
             (field === 'width' || field === 'height') &&
-            ((keys.has('children:flexLayout') &&
+            ((keys.has('children.flexLayout') &&
               previousSizing?.[field].hug &&
               node.components.children?.flexLayout?.sizing[axis] === 'fixed') ||
               (keys.has('layoutChild') &&
                 previousSizing?.[field].fill &&
                 node.components.layoutChild?.sizing[axis] === 'fixed'));
-          if (keys.has(`transform:${field}`) || fixedTransition)
+          if (keys.has(transformFieldLabel(field)) || fixedTransition)
             delete transform[field];
         }
         const next = Object.keys(transform).length ? { transform } : {};

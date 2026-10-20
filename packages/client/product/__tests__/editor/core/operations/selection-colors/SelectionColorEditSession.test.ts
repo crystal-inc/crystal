@@ -687,7 +687,7 @@ describe('SelectionColorEditSession', () => {
     expect(doc.undo.undoStackLength).toBe(before);
   });
 
-  it('rejects a moved unstamped slot before it can overwrite a newly inserted paint', async () => {
+  it('follows its slot by identity when a paint is inserted before it, never the new paint', async () => {
     const { doc, page, graph, entry, localScene } = await fixture();
     const edit = new SelectionColorEditSession({
       doc,
@@ -696,7 +696,12 @@ describe('SelectionColorEditSession', () => {
       localScene,
     });
     graph.insertCollectionItem('first', 'fills', fill(green), 0);
-    expect(() => edit.preview(blue, 1)).toThrow('paint slot has changed');
+    edit.preview(blue, 1);
+    expect(
+      localScene
+        .getEffectiveNode('first')
+        ?.components.fills?.fills.map((item) => item.paint),
+    ).toEqual([green, blue, blue]);
     edit.cancel();
     expect(
       graph.getNode('first')?.components.fills?.fills.map((item) => item.paint),

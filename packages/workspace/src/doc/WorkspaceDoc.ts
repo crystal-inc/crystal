@@ -51,27 +51,29 @@ import {
 import {
   indexAfter,
   indexBetween,
+  installLocalMutationGuard,
   transact,
   type ComponentIndexReader,
   type LocalOrigin,
-  type SceneGraphTransactionSource,
+  type SceneChangeSource,
+  type SceneChangeSourceKind,
+  type SceneTransactionProvenance,
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
 import { assertCurrentWorkspaceSchemaVersion } from './workspaceSchema';
 import {
+  META,
   META_STORE_VERSION,
+  META_WORKSPACE_ID,
+  META_WORKSPACE_NAME,
   bindWorkspaceRoots,
   inspectHydratedRootTypes,
   type WorkspaceRoots,
 } from './workspaceRoots';
 import { seedFreshWorkspace } from './seedWorkspace';
 import { assertHydratedWorkspaceSchema } from './hydratedWorkspaceSchema';
-import {
-  deleteLocalEditingSlot,
-  readLocalEditingNodeId,
-  writeLocalEditingNodeId,
-} from './editingSessions';
+import { LocalEditingSession } from './editingSessions';
 import {
   buildPageStripEntries,
   flattenPageStrip,
@@ -176,11 +178,11 @@ export interface WorkspaceBinaryResourceBundle {
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
 export interface WorkspaceRuntimeAttachmentState {
   pageObserverAttached: boolean;
-  editingObserverAttached: boolean;
   undoInitialized: boolean;
   tokenStoreInitialized: boolean;
 }
 
+let nextInstanceId = 0;
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 
 function copyFontResource(
@@ -346,6 +348,9 @@ export class WorkspaceDoc {
   private get ySets(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().sets;
   }
+  private get yTokens(): Y.Map<Y.Map<unknown>> {
+    return this.requireRoots().tokens;
+  }
   private get yTokenThemes(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().modes;
   }
@@ -359,25 +364,11 @@ export class WorkspaceDoc {
     return this.requireRoots().setStatuses;
   }
   /**
-   * Per-client text-editing sessions. Each Y.Doc client (one per user in a
-   * future multiplayer world) writes its current editing target into its own
-   * slot keyed by `ydoc.clientID`. Tracked by the local UndoManager so that
-   * entering/exiting text editing produces a stack item — the editing-store
-   * sidecar then restores the node + selection on undo.
-   *
-   * Storing this in the Y.Doc (rather than session-only Zustand) keeps the
-   * undo entries coherent across the whole document and primes the future
-   * multiplayer awareness lane: remote clients can read this map to render
-   * "user X is editing node N" indicators without a separate channel.
-   *
-   * `trackedOrigins` keeps cross-client undo isolated: only writes from this
-   * `WorkspaceDoc` instance go on our local undo stack.
+   * This view's text-editing target. Per-view UI state, deliberately NOT in
+   * the Y.Doc: entering / exiting editing still gets an undo entry, carried
+   * as a local history effect on that entry (see `Undo.recordLocalEffect`).
    */
-  private get yEditingSessions(): Y.Map<string | null> {
-    return this.requireRoots().editingSessions;
-  }
-  private editingSessionsObserver: (() => void) | null = null;
-  private readonly editingSessionsListeners = new Set<() => void>();
+  private readonly editingSession = new LocalEditingSession();
   /**
    * Document image registry: content-hash → raw image bytes. Populated by the
    * plugin facade's `createImage` and by importers, and read by the
@@ -424,12 +415,66 @@ export class WorkspaceDoc {
     };
   }
 
-  /** Classify synchronously; retain only document lifetime after the scope closes. */
+  /**
+   * The provenance behind every change source this document classified.
+   * Weak: a source lives only as long as a subscriber retains it.
+   */
+  private readonly classifiedProvenance = new WeakMap<
+    SceneChangeSource,
+    SceneTransactionProvenance
+  >();
+
+  /**
+   * Classify one transaction into the engine's change-source vocabulary. This
+   * document owns its origins, so it is the one place they are interpreted:
+   * installed on every page's SceneGraph, and published to causal subscribers
+   * in place of the raw origin. `local-authored` is granted only by identity
+   * (this document, the ProseMirror binding, a registered open action scope);
+   * `bootstrap` / `agent` are read off the origin's declared kind and are
+   * descriptive only — they grant nothing.
+   */
+  readonly classifyChangeSource = (
+    transaction: SceneTransactionProvenance,
+  ): SceneChangeSource => {
+    const { local, origin } = transaction;
+    const declared =
+      typeof origin === 'object' && origin !== null
+        ? (origin as Partial<LocalOrigin>).kind
+        : undefined;
+    const kind: SceneChangeSourceKind = !local
+      ? 'remote'
+      : origin === this ||
+          origin === ySyncPluginKey ||
+          this.authoredGeometryOrigins.has(origin as LocalOrigin)
+        ? 'local-authored'
+        : this._undo !== null && origin === this._undo.manager
+          ? 'local-undo'
+          : declared === 'bootstrap'
+            ? 'bootstrap'
+            : declared === 'agent'
+              ? 'agent'
+              : 'local-derived';
+    const source: SceneChangeSource = { kind };
+    this.classifiedProvenance.set(source, {
+      local,
+      origin,
+    });
+    return source;
+  };
+
+  /**
+   * Capture exact local authorship of a change this document classified;
+   * retain only document lifetime after the scope closes. The check is made
+   * against the transaction's actual origin at capture time, not against the
+   * reported kind, so a source from another document — or one whose action
+   * scope has since closed — grants nothing.
+   */
   captureAuthoredGeometrySource(
-    source: SceneGraphTransactionSource,
+    source: SceneChangeSource,
   ): (() => boolean) | null {
-    if (this.destroyed || !source.local) return null;
-    const origin = source.origin;
+    const provenance = this.classifiedProvenance.get(source);
+    if (this.destroyed || !provenance?.local) return null;
+    const origin = provenance.origin;
     if (
       origin !== this &&
       (this._undo === null || origin !== this._undo.manager) &&
@@ -458,6 +503,55 @@ export class WorkspaceDoc {
   /** Stable identity of the open workspace. */
   get id(): string {
     return this.workspaceId;
+  }
+
+  /**
+   * Identity of THIS in-memory instance, distinct from every other instance
+   * in the process — including a later acquisition of the same workspace.
+   * Use it to key per-instance UI (a remount on document switch) instead of
+   * reaching for the underlying store's client id.
+   */
+  readonly instanceId = `workspace-instance-${(nextInstanceId += 1)}`;
+
+  /**
+   * The workspace's stored identity metadata, as the document itself records
+   * it. Missing fields read as `''` / `'Untitled'`.
+   */
+  getWorkspaceMeta(): { workspaceId: string; workspaceName: string } {
+    const meta = this.roots?.meta ?? this.ydoc.share.get(META);
+    const read = (key: string) =>
+      meta instanceof Y.Map ? (meta.get(key) as unknown) : undefined;
+    const workspaceId = read(META_WORKSPACE_ID);
+    const workspaceName = read(META_WORKSPACE_NAME);
+    return {
+      workspaceId: typeof workspaceId === 'string' ? workspaceId : '',
+      workspaceName:
+        typeof workspaceName === 'string' ? workspaceName : 'Untitled',
+    };
+  }
+
+  /**
+   * Install the host's permission decision for local mutations of THIS
+   * document: every guarded write (scene, tokens, plugin data, atomic
+   * actions, undo/redo) calls `assert` first and is refused when it throws.
+   * Remote updates and atomic rollback are exempt. Replaces any previous
+   * guard; the returned function removes this one if it is still installed.
+   */
+  installLocalMutationGuard(assert: () => void): () => void {
+    return installLocalMutationGuard(this.ydoc, assert);
+  }
+
+  /**
+   * Notified once when this document's underlying store is destroyed — the
+   * last step of `destroy()`. Returns an unsubscribe.
+   */
+  subscribeDestroyed(listener: () => void): () => void {
+    const onDestroy = () => {
+      this.ydoc.off('destroy', onDestroy);
+      listener();
+    };
+    this.ydoc.on('destroy', onDestroy);
+    return () => this.ydoc.off('destroy', onDestroy);
   }
 
   /**
@@ -1029,57 +1123,48 @@ export class WorkspaceDoc {
     };
   }
 
-  // --- Editing sessions (per-client text-editing marker) ---
+  // --- Editing session (this view's text-editing target) ---
 
   /**
-   * Write the local client's editing-session target. Must be called inside
-   * `doc.atomic(label, fn)` — the atomic's stack item is what carries the
-   * undoable "enter editing" / "exit editing" semantics. The Y.Map slot is
-   * keyed by the local `ydoc.clientID` so concurrent clients don't clobber
-   * each other.
-   *
-   * Wraps the Y.Map write in `transact(..., this, ...)` so the WorkspaceDoc
-   * instance is the Yjs transaction origin — that's what makes the write
-   * appear on the UndoManager's tracked origin set (matching how the
-   * SceneGraph routes all of its mutations).
-   *
-   * Passing `null` clears the slot rather than deleting the key; this keeps
-   * the undo inverse symmetric (a future write can replace it cleanly).
+   * Set this view's editing target with history: called inside
+   * `doc.atomic(label, fn)`, the action's undo entry carries the change, so
+   * undo / redo restore it ("Enter editing" / "Exit editing"). Nothing is
+   * written into the document; the change rides the entry as a local effect
+   * that undo reverts only while the target is still the one it set.
    */
   setLocalEditingNodeId(nodeId: string | null): void {
-    writeLocalEditingNodeId(this.ydoc, this.yEditingSessions, this, nodeId);
-  }
-
-  /**
-   * Untracked variant of `setLocalEditingNodeId`. Writes through the same
-   * ephemeral origin as drag-tick presence — Yjs `UndoManager` skips it, so
-   * no stack item is produced. Use for system-driven exits where the source
-   * action already has its own undo entry (the selection-pruning path on
-   * node removal) or where undoing wouldn't make sense (page switch).
-   */
-  setLocalEditingNodeIdSilently(nodeId: string | null): void {
-    writeLocalEditingNodeId(
-      this.ydoc,
-      this.yEditingSessions,
-      DRAG_ORIGIN,
-      nodeId,
+    const before = this.editingSession.get();
+    this.editingSession.set(nodeId);
+    this.undo.recordLocalEffect(
+      {
+        apply: () => this.editingSession.replace(before, nodeId),
+        revert: () => this.editingSession.replace(nodeId, before),
+      },
+      this,
     );
   }
 
-  /** Read the local client's current editing-session target. */
+  /**
+   * Untracked variant of `setLocalEditingNodeId`: no history entry. Use for
+   * system-driven exits where the source action already has its own undo
+   * entry (the selection-pruning path on node removal) or where undoing
+   * wouldn't make sense (page switch).
+   */
+  setLocalEditingNodeIdSilently(nodeId: string | null): void {
+    this.editingSession.set(nodeId);
+  }
+
+  /** Read this view's current editing target. */
   getLocalEditingNodeId(): string | null {
-    return readLocalEditingNodeId(this.ydoc, this.yEditingSessions);
+    return this.editingSession.get();
   }
 
   /**
-   * Subscribe to any change in the editing-sessions map. Used by the
-   * product editing store to bridge Y.Doc state into Zustand on undo/redo,
-   * and (future) by multiplayer awareness UI to render remote-user editing
-   * indicators.
+   * Subscribe to changes of this view's editing target, including the ones
+   * undo / redo make. Used by the product editing store to mirror it.
    */
   subscribeEditingSessions(cb: () => void): () => void {
-    this.editingSessionsListeners.add(cb);
-    return () => this.editingSessionsListeners.delete(cb);
+    return this.editingSession.subscribe(cb);
   }
 
   // --- Image registry (content-hash → bytes) ---
@@ -1473,27 +1558,6 @@ export class WorkspaceDoc {
         cleanupErrors.push(error);
       }
     };
-    // Best-effort: clear our local editing-session slot before tearing down
-    // so the persisted Y.Doc doesn't accumulate one stale `clientID → null`
-    // key per browser session over the workspace's lifetime. Untracked
-    // origin — this is house-keeping, not user-undoable. Crashes / kill -9
-    // will still leak a slot; that's the residual case for a
-    // backend-side cleanup pass (sweep keys whose clientID isn't in the
-    // current awareness presence set).
-    //
-    // TODO(backend-presence-sweep): once the multiplayer backend lands,
-    // run a periodic / on-connect sweep here that deletes slots from
-    // clients not in `awareness.getStates()`. That covers crash-leaks
-    // and stale entries from peers who dropped without clean disconnect.
-    await attempt(() => {
-      if (this.runtimeInitialized) {
-        // Terminal presence cleanup owns this one deletion; it must not restore
-        // edit authority on the retired document for any retained caller.
-        this.ydoc.transact(() => {
-          deleteLocalEditingSlot(this.ydoc, this.yEditingSessions);
-        }, DRAG_ORIGIN);
-      }
-    });
     // Pages manager owns the pageObserver + per-page meta observers + the
     // pages map; it unobserves them (pageObserver first, then per-page) and
     // destroys each page, collecting failures through the same `attempt`.
@@ -1502,12 +1566,7 @@ export class WorkspaceDoc {
     this.cacheScope.dispose();
     await this._pageGroups.teardown(attempt);
     await this._pages.teardown(attempt);
-    if (this.editingSessionsObserver) {
-      await attempt(() =>
-        this.yEditingSessions.unobserve(this.editingSessionsObserver!),
-      );
-    }
-    this.editingSessionsObserver = null;
+    this.editingSession.dispose();
     if (this.undoDiagnosticsCleanup) {
       await attempt(this.undoDiagnosticsCleanup);
       this.undoDiagnosticsCleanup = null;
@@ -1600,7 +1659,11 @@ export class WorkspaceDoc {
   private initializeRuntime(): void {
     if (this.runtimeInitialized || this.destroyed) return;
 
-    this._pluginData = new PluginDataStore(this.yPluginData, this.ydoc, this);
+    // Plugin data is document content: its writes take the engine's guarded
+    // transact under this document's tracked origin, like scene writes.
+    this._pluginData = new PluginDataStore(this.yPluginData, (fn) =>
+      transact(this.ydoc, this, fn),
+    );
 
     // Bootstrap every existing page + attach the registry-level page observer.
     // Undo scope is DUAL-PATH: on this init path the pages manager's undo is
@@ -1620,9 +1683,6 @@ export class WorkspaceDoc {
       }),
     ];
 
-    this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
-    this.yEditingSessions.observe(this.editingSessionsObserver);
-
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs's UndoManager scope API requires AbstractType<any> event variance.
     const scope: Y.AbstractType<any>[] = [
       // The page registry itself — pages and groups added, removed, renamed,
@@ -1633,12 +1693,12 @@ export class WorkspaceDoc {
       this.yPageGroups,
       ...this._pages.yNodesList(),
       this.ySets,
+      this.yTokens,
       this.yTokenThemes,
       this.yTokenThemeGroups,
       this.yActiveTokenThemes,
       this.ySetStatuses,
       this.yMeta,
-      this.yEditingSessions,
       this.yPluginData,
     ];
     this._undo = new Undo(scope, this);
@@ -1655,6 +1715,7 @@ export class WorkspaceDoc {
       this.yActiveTokenThemes,
       this.ySetStatuses,
       this,
+      { tokensRoot: this.yTokens },
     );
     this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
@@ -1680,14 +1741,9 @@ export class WorkspaceDoc {
   private runtimeAttachmentState(): WorkspaceRuntimeAttachmentState {
     return {
       pageObserverAttached: this._pages.isPageObserverAttached(),
-      editingObserverAttached: this.editingSessionsObserver !== null,
       undoInitialized: this._undo !== null,
       tokenStoreInitialized: this._tokenStore !== null,
     };
-  }
-
-  private notifyEditingSessionsListeners(): void {
-    for (const cb of [...this.editingSessionsListeners]) cb();
   }
 }
 

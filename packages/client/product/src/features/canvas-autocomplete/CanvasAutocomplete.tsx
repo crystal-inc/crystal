@@ -26,10 +26,10 @@ function CanvasAutocompleteSession({ doc }: { doc: WorkspaceDoc }) {
 
 function CanvasAutocompleteForDocument() {
   const doc = useWorkspaceDoc();
-  // Keyed per document + client so a document switch remounts the runtime.
+  // Keyed per document instance so a document switch remounts the runtime.
   return (
     <CanvasAutocompleteSession
-      key={`${doc.id}:${doc.ydoc.clientID}`}
+      key={`${doc.id}:${doc.instanceId}`}
       doc={doc}
     />
   );

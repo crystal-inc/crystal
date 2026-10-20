@@ -102,7 +102,12 @@ it('attributes a rectangular outline to the top stroke and its interior to the t
       'stroke:outline:paint': { source: '{brand.blue}' },
     },
   });
-  graph.updateCollectionItem('source', 'strokes', 0, { dashPattern: [2, 2] });
+  graph.updateCollectionItem(
+    'source',
+    'strokes',
+    graph.getNode('source')!.components.strokes!.strokes[0]!.referenceId!,
+    { dashPattern: [2, 2] },
+  );
   expect(sample(5)).toBeNull();
   expect(sample(50)?.path).toBe('brand.red');
 });

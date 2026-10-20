@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { SceneGeometryProjection } from '../../../src/systems/SceneGeometryProjection';
 import {
   graphGeometryRead,

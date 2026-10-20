@@ -17,12 +17,7 @@ it.prop([fc.array(fc.boolean(), { maxLength: 32 }), fc.boolean()])(
       ledger.record(
         graph,
         [
-          {
-            kind: 'map',
-            nodeId: `node-${index}`,
-            path: [],
-            keys: [{ key: 'transform:width', action: 'update' }],
-          },
+          { kind: 'field', nodeId: `node-${index}`, component: 'transform', field: 'width', replaced: true },
         ],
         ownership[index] ? () => true : null,
       );
@@ -53,12 +48,7 @@ example(
       ledger.record(
         graph,
         [
-          {
-            kind: 'map',
-            nodeId,
-            path: [],
-            keys: [{ key: 'transform:width', action: 'update' }],
-          },
+          { kind: 'field', nodeId, component: 'transform', field: 'width', replaced: true },
         ],
         () => true,
       );
@@ -82,12 +72,7 @@ it.prop([fc.boolean()])(
     ledger.record(
       graph,
       [
-        {
-          kind: 'map',
-          nodeId: 'text',
-          path: [],
-          keys: [{ key: 'text:maxLines', action: 'update' }],
-        },
+        { kind: 'field', nodeId: 'text', component: 'text', field: 'maxLines', replaced: true },
       ],
       () => true,
     );

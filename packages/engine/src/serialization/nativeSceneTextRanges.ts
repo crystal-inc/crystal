@@ -95,7 +95,18 @@ export function nativeInstanceTextRangeMapper(graph: SceneGraph) {
               target: { kind: 'node', nodeId: node.id },
             });
       const reference = resolved && textRangeReferenceForTarget(resolved);
-      if (!reference) return override;
+      if (!reference) {
+        // A portable snapshot keeps only the numeric endpoints.
+        return capture
+          ? override
+          : ({
+              ...override,
+              property: {
+                ...property,
+                range: { from: property.range.from, to: property.range.to },
+              },
+            } as InstancePropertyOverride);
+      }
       const absolute = resolveTextColorRange(reference, property.range);
       const range: TextColorRange = capture
         ? captureTextColorRange(reference, absolute)

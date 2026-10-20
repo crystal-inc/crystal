@@ -16,6 +16,14 @@ export const SYS_TYPE = 'sys:type';
 export const SYS_NAME = 'sys:name';
 export const SYS_PARENT_ID = 'sys:parentId';
 export const SYS_INDEX = 'sys:index';
+/**
+ * A node's hierarchy placement — `{ parentId, index }` — as ONE value, so a
+ * concurrent move resolves as a whole (last writer wins) and can never pair
+ * one writer's parent with another's index. Written together with the legacy
+ * `SYS_PARENT_ID` / `SYS_INDEX` pair during the transition; read only through
+ * `./hierarchyPlacement` (see the rule there).
+ */
+export const SYS_PLACEMENT = 'sys:placement';
 export const SYS_VERSION = 'sys:version';
 export const EXT = 'ext';
 
@@ -93,7 +101,16 @@ export const COMPONENT_VARIANT_COORDINATES = 'componentVariant:coordinates';
 export const COMPONENT_LAYER_ID = 'componentLayer:id';
 export const INSTANCE_COMPONENT_SET_ID = 'instance:componentSetId';
 export const INSTANCE_VARIANT_ID = 'instance:variantId';
+/** Legacy: every override in one JSON array. Read (merged under the entries)
+ *  until the next write migrates it; never written. */
 export const INSTANCE_OVERRIDES_PROPERTIES = 'instanceOverrides:properties';
+/** The component is present (possibly with zero overrides). */
+export const INSTANCE_OVERRIDES_PRESENT = 'instanceOverrides:present';
+/** One override per key: `<prefix><instanceOverrideKey(layerPath, property)>`. */
+export const INSTANCE_OVERRIDE_ENTRY_PREFIX = 'instanceOverrides:entry:';
+/** Text-colour range anchors of override ranges, keyed by range id. */
+export const INSTANCE_OVERRIDES_RANGE_ANCHOR_PREFIX =
+  'instanceOverrides:rangeAnchor:';
 
 // --- Component properties ---
 
@@ -143,6 +160,8 @@ export const EFFECTS = 'effects';
 // --- Token bindings / mode overrides ---
 
 export const VALUE_SOURCES = 'valueSources';
+/** Text-colour range anchors of ranged valueSources keys, keyed by range id. */
+export const VALUE_SOURCES_RANGE_ANCHOR_PREFIX = 'valueSources:rangeAnchor:';
 export const TOKEN_THEME_OVERRIDES = 'themeOverrides';
 
 // --- Helpers ---

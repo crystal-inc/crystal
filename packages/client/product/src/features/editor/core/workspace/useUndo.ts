@@ -26,8 +26,8 @@ import {
  *     entry would have empty meta).
  *
  * What is NOT in the sidecar (and why):
- *   - `editing.nodeId` — rides yjs undo directly via `yEditingSessions`;
- *     the `editingSessionsBridge` fans Y.Map changes into Zustand.
+ *   - `editing.nodeId` — the doc's local editing session rides history as
+ *     a local effect; the `editingSessionsBridge` fans it into Zustand.
  *   - PM cursor / selection range — y-prosemirror's reverse-sync owns
  *     it, and `yUndoBridge` stamps PM's relative position onto a
  *     separate stack-item meta key for accurate restore.
@@ -60,8 +60,8 @@ interface UndoSnapshot {
  *   - `useSelectionStore` (scene targets, hover target, editingPathId).
  *
  * Intentionally NOT restored here:
- *   - `editing.nodeId` — lives in `yEditingSessions` and rides yjs undo
- *     directly; the editing bridge fans the Y.Map change into Zustand.
+ *   - `editing.nodeId` — the doc's local editing session rides history as a
+ *     local effect; the editing bridge fans the change into Zustand.
  *   - PM cursor / selection range — y-prosemirror's reverse-sync handles
  *     it naturally, and `yUndoBridge` stamps PM's relative position onto
  *     a separate stack-item meta key for accurate restore.

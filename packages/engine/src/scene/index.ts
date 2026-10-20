@@ -1,7 +1,11 @@
 export type {
-  SceneGraphTransactionSource,
-  SceneGraphWriteFact,
-} from './observerBatch';
+  SceneChangeFact,
+  SceneChangeSource,
+  SceneChangeSourceKind,
+  SceneChangeSourceClassifier,
+  SceneCollectionKey,
+  SceneTransactionProvenance,
+} from './changeFacts';
 export type { RecentNodeChange } from './RecentChanges';
 export {
   SceneGraph,
@@ -74,6 +78,14 @@ export { SceneSchemaError, type SceneSchemaIssue } from './errors';
 // conventions without reaching into engine internals via relative paths.
 export * from './keys';
 export {
+  readHierarchyIndex,
+  readHierarchyParent,
+  readHierarchyPlacement,
+  writeHierarchyPlacement,
+  type RawHierarchyPlacement,
+  type StoredHierarchyPlacement,
+} from './hierarchyPlacement';
+export {
   indexAfter,
   indexBefore,
   indexBetween,
@@ -86,6 +98,7 @@ export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { collectionItemIndexByIdentity } from './collectionItemIdentity';
+export { mintCollectionItemId } from './collectionItems';
 export { hitTest, nodeHitDistance, type EffectiveNodeBox } from './traversal';
 export {
   distanceToPlacedBox,

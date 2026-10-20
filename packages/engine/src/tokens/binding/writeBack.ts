@@ -41,7 +41,7 @@ export type ValueSourceWritePort = Pick<
   SceneGraphLike,
   | 'getNode'
   | 'updateComponent'
-  | 'findCollectionItemIndex'
+  | 'ensureCollectionItemId'
   | 'getCollectionItem'
   | 'updateCollectionItem'
 >;
@@ -100,9 +100,9 @@ function narrowToTaggedDimension(
  * Write a resolved token value into the node property addressed by
  * `target`.
  *
- * Collection-item lookups (fill/stroke/effect) go through
- * `graph.findCollectionItemIndex`, which reads the live CRDT state instead
- * of the POJO shadow — correct even when called inside the same Yjs
+ * Collection items (fill/stroke/effect) are addressed by the target's item key
+ * — the item's `referenceId` — and read through `graph.getCollectionItem`,
+ * which reads the live CRDT state instead of the POJO shadow — correct even when called inside the same Yjs
  * transaction that just stamped a `referenceId` (the shadow hasn't rebuilt
  * yet at that point).
  *
@@ -110,7 +110,7 @@ function narrowToTaggedDimension(
  * stamp the id up front via `writeValueSourceEntries` (a no-op here), but the
  * trivial plain-number `setValueSource` path writes a resolved value to a
  * collection item with NO source entry to hang identity off — without this the
- * item is unaddressable (`findCollectionItemIndex` → -1) and the write is
+ * item is unaddressable (no item carries the key) and the write is
  * silently dropped (a typed stroke width reverting to its prior value).
  *
  * `baseFontSize` is used for rem→px conversion when narrowing dimension
@@ -173,17 +173,14 @@ export function writeResolvedValue(
 
     case 'fill': {
       if (!hasComponent(node, 'fills')) break;
-      const idx = graph.findCollectionItemIndex(
-        nodeId,
-        'fills',
-        target.fillKey,
-      );
-      if (idx < 0) break;
+      const itemId = target.fillKey;
+      const current = graph.getCollectionItem(nodeId, 'fills', itemId);
+      if (!current) break;
       if (target.field === 'paint') {
         if (target.stopId !== undefined) {
-          const paint = graph.getCollectionItem(nodeId, 'fills', idx)?.paint;
+          const paint = current.paint;
           if (!paint || paint.type === 'solid' || paint.type === 'image') break;
-          graph.updateCollectionItem(nodeId, 'fills', idx, {
+          graph.updateCollectionItem(nodeId, 'fills', itemId, {
             paint: {
               ...paint,
               stops: paint.stops.map((stop) =>
@@ -195,11 +192,11 @@ export function writeResolvedValue(
           });
           break;
         }
-        graph.updateCollectionItem(nodeId, 'fills', idx, {
+        graph.updateCollectionItem(nodeId, 'fills', itemId, {
           paint: narrowPaint(literal),
         });
       } else {
-        graph.updateCollectionItem(nodeId, 'fills', idx, {
+        graph.updateCollectionItem(nodeId, 'fills', itemId, {
           opacity: narrowNumber(literal, baseFontSize),
         });
       }
@@ -208,17 +205,14 @@ export function writeResolvedValue(
 
     case 'stroke': {
       if (!hasComponent(node, 'strokes')) break;
-      const idx = graph.findCollectionItemIndex(
-        nodeId,
-        'strokes',
-        target.strokeKey,
-      );
-      if (idx < 0) break;
+      const itemId = target.strokeKey;
+      const current = graph.getCollectionItem(nodeId, 'strokes', itemId);
+      if (!current) break;
       if (target.field === 'paint') {
         if (target.stopId !== undefined) {
-          const paint = graph.getCollectionItem(nodeId, 'strokes', idx)?.paint;
+          const paint = current.paint;
           if (!paint || paint.type === 'solid' || paint.type === 'image') break;
-          graph.updateCollectionItem(nodeId, 'strokes', idx, {
+          graph.updateCollectionItem(nodeId, 'strokes', itemId, {
             paint: {
               ...paint,
               stops: paint.stops.map((stop) =>
@@ -230,26 +224,24 @@ export function writeResolvedValue(
           });
           break;
         }
-        graph.updateCollectionItem(nodeId, 'strokes', idx, {
+        graph.updateCollectionItem(nodeId, 'strokes', itemId, {
           paint: narrowPaint(literal),
         });
       } else if (target.field === 'width') {
         // A stroke/width binding sets the UNIFORM weight — byte-identical to the
         // pre-per-side behaviour. Per-side edges bind through the `borderSide`
         // target below.
-        graph.updateCollectionItem(nodeId, 'strokes', idx, {
+        graph.updateCollectionItem(nodeId, 'strokes', itemId, {
           weight: uniformValue(narrowNumber(literal, baseFontSize)),
         });
       } else if (target.field === 'style') {
         const style = narrowString(literal);
         const width =
-          node.components.strokes.strokes[idx]?.weight.kind === 'uniform'
-            ? node.components.strokes.strokes[idx]!.weight.value
-            : 1;
+          current.weight.kind === 'uniform' ? current.weight.value : 1;
         graph.updateCollectionItem(
           nodeId,
           'strokes',
-          idx,
+          itemId,
           style === 'solid'
             ? { dashPattern: [], dashCap: 'butt', dashOffset: 0 }
             : style === 'dotted'
@@ -260,7 +252,7 @@ export function writeResolvedValue(
               : { dashPattern: [8, 4], dashCap: 'butt' },
         );
       } else {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, {
+        graph.updateCollectionItem(nodeId, 'strokes', itemId, {
           opacity: narrowNumber(literal, baseFontSize),
         });
       }
@@ -269,36 +261,29 @@ export function writeResolvedValue(
 
     case 'effect': {
       if (!hasComponent(node, 'effects')) break;
-      const idx = graph.findCollectionItemIndex(
-        nodeId,
-        'effects',
-        target.effectKey,
-      );
-      if (idx < 0) break;
-      // `cur.offset` is read from the shadow to preserve the untouched axis
-      // on offsetX/offsetY writes. Safe here because this write only mutates
-      // the effect's own fields — no other write in the same transaction
-      // touches `offset`, so the shadow's value is still current.
-      const cur = node.components.effects.effects[idx];
+      const itemId = target.effectKey;
+      // `cur.offset` is read LIVE to preserve the untouched axis on
+      // offsetX/offsetY writes, so two axis writes in one transaction compose.
+      const cur = graph.getCollectionItem(nodeId, 'effects', itemId);
       if (!cur) break;
       switch (target.field) {
         case 'type':
-          graph.updateCollectionItem(nodeId, 'effects', idx, {
+          graph.updateCollectionItem(nodeId, 'effects', itemId, {
             type: narrowString(literal) as 'dropShadow' | 'innerShadow',
           });
           break;
         case 'color':
-          graph.updateCollectionItem(nodeId, 'effects', idx, {
+          graph.updateCollectionItem(nodeId, 'effects', itemId, {
             color: narrowRGBA(literal),
           });
           break;
         case 'radius':
-          graph.updateCollectionItem(nodeId, 'effects', idx, {
+          graph.updateCollectionItem(nodeId, 'effects', itemId, {
             radius: narrowNumber(literal, baseFontSize),
           });
           break;
         case 'offsetX':
-          graph.updateCollectionItem(nodeId, 'effects', idx, {
+          graph.updateCollectionItem(nodeId, 'effects', itemId, {
             offset: {
               ...(cur.offset ?? { x: 0, y: 0 }),
               x: narrowNumber(literal, baseFontSize),
@@ -306,7 +291,7 @@ export function writeResolvedValue(
           });
           break;
         case 'offsetY':
-          graph.updateCollectionItem(nodeId, 'effects', idx, {
+          graph.updateCollectionItem(nodeId, 'effects', itemId, {
             offset: {
               ...(cur.offset ?? { x: 0, y: 0 }),
               y: narrowNumber(literal, baseFontSize),
@@ -314,12 +299,12 @@ export function writeResolvedValue(
           });
           break;
         case 'spread':
-          graph.updateCollectionItem(nodeId, 'effects', idx, {
+          graph.updateCollectionItem(nodeId, 'effects', itemId, {
             spread: narrowNumber(literal, baseFontSize),
           });
           break;
         case 'blendMode':
-          graph.updateCollectionItem(nodeId, 'effects', idx, {
+          graph.updateCollectionItem(nodeId, 'effects', itemId, {
             blendMode: narrowString(literal) as never,
           });
           break;
@@ -478,14 +463,18 @@ export function writeResolvedValue(
       // geometry contract is approved.
       if (target.aspect !== 'width') break;
       if (!hasComponent(node, 'strokes')) break;
-      const first = graph.getCollectionItem(nodeId, 'strokes', 0);
+      // "The first stroke" is positional by definition: resolve the row the
+      // stroke list currently shows first to its id, then address it by that.
+      const firstId = graph.ensureCollectionItemId(nodeId, 'strokes', 0);
+      if (firstId === undefined) break;
+      const first = graph.getCollectionItem(nodeId, 'strokes', firstId);
       if (!first) break;
       const next = withSideValue(
         first.weight,
         target.side,
         narrowNumber(literal, baseFontSize),
       );
-      graph.updateCollectionItem(nodeId, 'strokes', 0, { weight: next });
+      graph.updateCollectionItem(nodeId, 'strokes', firstId, { weight: next });
       break;
     }
   }

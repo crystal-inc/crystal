@@ -473,8 +473,16 @@ describe('text editor presentation frames', () => {
     };
     sp.provider.getEditingState = () => editing;
     const authoredOrigin = {};
+    // The document layer's role: classify the authored origin it owns.
+    graph.setChangeSourceClassifier(({ local, origin }) => ({
+      kind: !local
+        ? 'remote'
+        : origin === authoredOrigin
+          ? 'local-authored'
+          : 'local-derived',
+    }));
     sp.provider.getGeometryPublicationPermit = (source) =>
-      source.local && source.origin === authoredOrigin ? () => true : null;
+      source.kind === 'local-authored' ? () => true : null;
     const creationProperties = canvasStateFixture().getCreationProperties;
     sp.provider.getCreationProperties = (type) => {
       const properties = creationProperties(type);

@@ -417,10 +417,12 @@ it('captures geometry publication independently of suspension and revokes after 
     getGraph: () => doc.getPages()[0]!.sceneGraph,
   });
   const resume = suspendAutomaticGeometry(doc.id);
-  const permit = provider.getGeometryPublicationPermit!({
-    local: true,
-    origin: doc,
-  });
+  const permit = provider.getGeometryPublicationPermit!(
+    doc.classifyChangeSource({
+      local: true,
+      origin: doc,
+    }),
+  );
   expect(permit).not.toBeNull();
   expect(permit?.()).toBe(false);
   expect(provider.canProjectDerivedGeometry!()).toBe(false);
@@ -432,7 +434,9 @@ it('captures geometry publication independently of suspension and revokes after 
   setCurrentDoc(foreground);
   expect(permit?.()).toBe(true);
   expect(
-    provider.getGeometryPublicationPermit!({ local: true, origin: foreground }),
+    provider.getGeometryPublicationPermit!(
+      doc.classifyChangeSource({ local: true, origin: foreground }),
+    ),
   ).toBeNull();
   authority.update({
     authorizationVersion: '2',
@@ -446,21 +450,29 @@ it('captures geometry publication independently of suspension and revokes after 
   });
   expect(permit?.()).toBe(false);
   expect(
-    provider.getGeometryPublicationPermit!({ local: true, origin: doc })?.(),
+    provider.getGeometryPublicationPermit!(
+      doc.classifyChangeSource({ local: true, origin: doc }),
+    )?.(),
   ).toBe(true);
   expect(
-    provider.getGeometryPublicationPermit!({ local: false, origin: doc }),
+    provider.getGeometryPublicationPermit!(
+      doc.classifyChangeSource({ local: false, origin: doc }),
+    ),
   ).toBeNull();
   expect(
-    provider.getGeometryPublicationPermit!({
-      local: true,
-      origin: { kind: 'local', host: doc },
-    }),
+    provider.getGeometryPublicationPermit!(
+      doc.classifyChangeSource({
+        local: true,
+        origin: { kind: 'local', host: doc },
+      }),
+    ),
   ).toBeNull();
-  const fresh = provider.getGeometryPublicationPermit!({
-    local: true,
-    origin: doc,
-  });
+  const fresh = provider.getGeometryPublicationPermit!(
+    doc.classifyChangeSource({
+      local: true,
+      origin: doc,
+    }),
+  );
   await doc.destroy();
   expect(fresh?.()).toBe(false);
   setCurrentDoc(null);
@@ -473,10 +485,12 @@ it('revokes an explicitly local unbound permit when hosted authority is bound', 
     document: doc,
     getGraph: () => doc.getPages()[0]!.sceneGraph,
   });
-  const permit = provider.getGeometryPublicationPermit!({
-    local: true,
-    origin: doc,
-  });
+  const permit = provider.getGeometryPublicationPermit!(
+    doc.classifyChangeSource({
+      local: true,
+      origin: doc,
+    }),
+  );
   expect(permit?.()).toBe(true);
   const authority = createWorkspaceEditAuthority({
     authorizationVersion: '1',
@@ -485,7 +499,9 @@ it('revokes an explicitly local unbound permit when hosted authority is bound', 
   bindWorkspaceEditAuthority(doc, authority);
   expect(permit?.()).toBe(false);
   expect(
-    provider.getGeometryPublicationPermit!({ local: true, origin: doc })?.(),
+    provider.getGeometryPublicationPermit!(
+      doc.classifyChangeSource({ local: true, origin: doc }),
+    )?.(),
   ).toBe(true);
   await doc.destroy();
 });
