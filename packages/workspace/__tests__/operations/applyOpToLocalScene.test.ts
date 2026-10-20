@@ -965,7 +965,7 @@ describe('applyOpToLocalScene', () => {
       expect((fills[1]!.paint as { color: { r: number } }).color.r).toBe(0.25);
     });
 
-    it('updateCollectionItem patches a single item by index', () => {
+    it('updateCollectionItem patches a single item by its id', () => {
       const graph = createStandaloneSceneGraph();
       const rect = createNode('rect', {
         fills: { fills: [solidFill(1), solidFill(0)] },
@@ -979,7 +979,8 @@ describe('applyOpToLocalScene', () => {
           input: {
             nodeId: rect.id,
             collection: 'fills',
-            index: 0,
+            itemId: graph.getNode(rect.id)!.components.fills!.fills[0]!
+              .referenceId!,
             patch: { opacity: 0.2 },
           },
         },
@@ -993,7 +994,7 @@ describe('applyOpToLocalScene', () => {
       expect(fills[1]!.opacity).toBe(1);
     });
 
-    it('removeCollectionItem drops the item at the index', () => {
+    it('removeCollectionItem drops the item with that id', () => {
       const graph = createStandaloneSceneGraph();
       const rect = createNode('rect', {
         fills: { fills: [solidFill(1), solidFill(0)] },
@@ -1004,7 +1005,12 @@ describe('applyOpToLocalScene', () => {
       applyOpToLocalScene(
         {
           kind: 'removeCollectionItem',
-          input: { nodeId: rect.id, collection: 'fills', index: 0 },
+          input: {
+            nodeId: rect.id,
+            collection: 'fills',
+            itemId: graph.getNode(rect.id)!.components.fills!.fills[0]!
+              .referenceId!,
+          },
         },
         localScene.forOwner('test'),
         graph,

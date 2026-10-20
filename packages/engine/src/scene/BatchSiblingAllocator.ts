@@ -9,7 +9,7 @@
 
 import * as Y from 'yjs';
 import { createCacheScope } from '@repo/shared';
-import { SYS_INDEX } from './keys';
+import { readHierarchyIndex } from './hierarchyPlacement';
 import type { BaseNode } from '../nodes/types';
 import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import type { NodeIndex } from './NodeIndex';
@@ -88,17 +88,17 @@ export class BatchSiblingAllocator {
       ) {
         const lastId = siblings[siblings.length - 1];
         const last = lastId
-          ? (this.yNodes.get(lastId)?.get(SYS_INDEX) as string | undefined)
+          ? readHierarchyIndex(this.yNodes.get(lastId))
           : undefined;
         return indexAfter(last ?? null);
       }
       const prevId = siblings[index - 1];
       const nextId = siblings[index];
       const prev = prevId
-        ? (this.yNodes.get(prevId)?.get(SYS_INDEX) as string | undefined)
+        ? readHierarchyIndex(this.yNodes.get(prevId))
         : undefined;
       const next = nextId
-        ? (this.yNodes.get(nextId)?.get(SYS_INDEX) as string | undefined)
+        ? readHierarchyIndex(this.yNodes.get(nextId))
         : undefined;
       return indexBetween(prev ?? null, next ?? null);
     }
@@ -134,7 +134,7 @@ export class BatchSiblingAllocator {
         }
         siblings.push({
           id,
-          sysIndex: this.yNodes.get(id)!.get(SYS_INDEX) as string,
+          sysIndex: readHierarchyIndex(this.yNodes.get(id)) as string,
         });
       }
       for (const siblings of this.batchSiblingsCache.values()) {
@@ -153,7 +153,9 @@ export class BatchSiblingAllocator {
       // this group's ordering changed, so refresh its entries without scanning
       // every other parent in the scene.
       for (const entry of list) {
-        entry.sysIndex = this.yNodes.get(entry.id)!.get(SYS_INDEX) as string;
+        entry.sysIndex = readHierarchyIndex(
+          this.yNodes.get(entry.id),
+        ) as string;
       }
       list.sort((a, b) =>
         a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0,

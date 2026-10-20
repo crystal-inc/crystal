@@ -677,7 +677,9 @@ export function parseBindingTargetKey(key: string): BindingTarget {
           target.range.from < 0 ||
           target.range.to <= target.range.from ||
           (target.range.anchor !== undefined &&
-            typeof target.range.anchor !== 'string'))
+            typeof target.range.anchor !== 'string') ||
+          (target.range.id !== undefined &&
+            typeof target.range.id !== 'string'))
       ) {
         throw new Error(`Invalid text color range key: ${key}`);
       }

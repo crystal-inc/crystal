@@ -78,7 +78,6 @@ import {
   LAYOUT_GRID_ORDER_PREFIX,
   INSTANCE_VARIANT_ID,
   INSTANCE_COMPONENT_SET_ID,
-  INSTANCE_OVERRIDES_PROPERTIES,
   TOKEN_THEME_OVERRIDES,
   PATH,
   POINTS,
@@ -88,7 +87,6 @@ import {
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
-  SYS_PARENT_ID,
   SYS_TYPE,
   TRANSFORM_BASIS,
   TRANSFORM_FLIP_HORIZONTAL,
@@ -106,6 +104,9 @@ import {
   TEXT_VERTICAL_ALIGN,
   componentPrefixOf,
 } from './keys';
+import { readHierarchyParent } from './hierarchyPlacement';
+import { readInstanceOverrideProperties } from './instanceOverrideRecords';
+import { hydratedValueSourceKey } from './valueSourceRangeKeys';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
@@ -225,7 +226,7 @@ export function rebuildShadow(
     id,
     type: type as NodeType,
     name: (yNode.get(SYS_NAME) as string | undefined) ?? '',
-    parentId: (yNode.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
+    parentId: (readHierarchyParent(yNode) as string | null | undefined) ?? null,
     components: components as NodeComponents,
   };
 
@@ -289,7 +290,7 @@ export function rebuildNodePlacement(
   )
     return undefined;
   return {
-    parentId: (yNode.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
+    parentId: (readHierarchyParent(yNode) as string | null | undefined) ?? null,
     transform: readTransformComponent(yNode),
   };
 }
@@ -465,14 +466,10 @@ const COMPONENT_READERS: ComponentReaders = {
           variantId: yNode.get(INSTANCE_VARIANT_ID) as string,
         }
       : ABSENT,
-  instanceOverrides: (yNode) =>
-    yNode.has(INSTANCE_OVERRIDES_PROPERTIES)
-      ? {
-          properties: yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as NonNullable<
-            NodeComponents['instanceOverrides']
-          >['properties'],
-        }
-      : ABSENT,
+  instanceOverrides: (yNode) => {
+    const properties = readInstanceOverrideProperties(yNode);
+    return properties === undefined ? ABSENT : { properties };
+  },
   componentPropertyDefs: (yNode) =>
     hasComponentPropertyDefs(yNode) ? readComponentPropertyDefs(yNode) : ABSENT,
   componentPropertyRefs: (yNode) => readComponentPropertyRefs(yNode) ?? ABSENT,
@@ -686,7 +683,7 @@ function readValueSources(
   const sources: Record<string, ValueSource> = {};
   let count = 0;
   yMap.forEach((value, key) => {
-    sources[key] = value;
+    sources[hydratedValueSourceKey(yNode, key)] = value;
     count++;
   });
   return count === 0 ? undefined : { sources };

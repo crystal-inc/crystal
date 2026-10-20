@@ -343,13 +343,15 @@ export function applyOpToLocalScene(
       if (op.kind === 'insertCollectionItem') {
         const at = op.input.index ?? next.length;
         next.splice(Math.max(0, Math.min(at, next.length)), 0, op.input.item);
-      } else if (op.kind === 'updateCollectionItem') {
-        const existing = next[op.input.index];
-        if (!existing) return;
-        next[op.input.index] = { ...existing, ...op.input.patch };
       } else {
-        if (op.input.index < 0 || op.input.index >= next.length) return;
-        next.splice(op.input.index, 1);
+        const itemId = op.input.itemId;
+        const at = next.findIndex((item) => item.referenceId === itemId);
+        if (at < 0) return;
+        if (op.kind === 'updateCollectionItem') {
+          next[at] = { ...next[at]!, ...op.input.patch, referenceId: itemId };
+        } else {
+          next.splice(at, 1);
+        }
       }
       localScene.overrideNode(op.input.nodeId, {
         [collection]: { [collection]: next },

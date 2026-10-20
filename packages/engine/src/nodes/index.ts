@@ -87,6 +87,7 @@ export {
   resolvePinnedTextColorRange,
   readTextRangeColor,
   readTextRangeOpacity,
+  textColorRangeId,
   textColorRangeIdentity,
 } from './text/textColorRange';
 export type { TextColorRange } from './text/textColorRange';

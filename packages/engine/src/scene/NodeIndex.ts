@@ -12,7 +12,7 @@
 import * as Y from 'yjs';
 import { createCacheScope } from '@repo/shared';
 import type { BaseNode } from '../nodes/types';
-import { SYS_INDEX } from './keys';
+import { readHierarchyIndex } from './hierarchyPlacement';
 import { compareIndices } from '../crdt/FractionalIndex';
 import { getOrCreateSet } from '../utils/collection';
 
@@ -118,7 +118,7 @@ export class NodeIndex {
     for (const id of set) {
       entries.push({
         id,
-        raw: this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined,
+        raw: readHierarchyIndex(this.yNodes.get(id)),
       });
     }
     entries.sort((a, b) => {

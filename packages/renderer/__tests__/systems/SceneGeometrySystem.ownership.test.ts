@@ -1,7 +1,12 @@
 import { flattenTextDoc } from '../../src/render-core/readback/flattenTextDoc';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { LocalScene, SceneGraph, componentLayerId } from '@repo/engine/scene';
+import {
+  LocalScene,
+  SceneGraph,
+  componentLayerId,
+  type SceneChangeSource,
+} from '@repo/engine/scene';
 import {
   DEFAULT_FLEX_LAYOUT,
   DEFAULT_FLEX_ITEM_LAYOUT,
@@ -117,12 +122,10 @@ function fixture(
         components?.(activeGraph) ?? createTestComponentIndex(activeGraph),
       getEditingState: () => ({ nodeId: null }),
       canProjectDerivedGeometry: () => !suspended,
-      getGeometryPublicationPermit: (source: {
-        local: boolean;
-        origin: unknown;
-      }) => {
+      getGeometryPublicationPermit: (source: SceneChangeSource) => {
         const captured = authority;
-        return source.local && source.origin === origin
+        // The graph's own writes (its constructor origin) are authored.
+        return source.kind === 'local-authored'
           ? () => allowed && !suspended && captured === authority
           : null;
       },
@@ -1156,11 +1159,11 @@ describe('final fix wave contributors', () => {
       });
       receive(f, (graph, doc) => {
         if (kind === 'weight')
-          graph.updateCollectionItem('frame', 'strokes', 0, {
+          graph.updateCollectionItem('frame', 'strokes', firstStrokeId(graph), {
             weight: uniformValue(4),
           });
         else if (kind === 'remove')
-          graph.removeCollectionItem('frame', 'strokes', 0);
+          graph.removeCollectionItem('frame', 'strokes', firstStrokeId(graph));
         else if (kind === 'presence') {
           doc.getMap<Y.Map<unknown>>('nodes').get('frame')!.delete('strokes');
           graph.insertCollectionItem('frame', 'strokes', stroke);
@@ -1230,11 +1233,11 @@ describe('final fix wave contributors', () => {
       });
       f.mutate(true, () => {
         if (kind === 'weight')
-          f.graph.updateCollectionItem('frame', 'strokes', 0, {
+          f.graph.updateCollectionItem('frame', 'strokes', firstStrokeId(f.graph), {
             weight: uniformValue(4),
           });
         else if (kind === 'remove')
-          f.graph.removeCollectionItem('frame', 'strokes', 0);
+          f.graph.removeCollectionItem('frame', 'strokes', firstStrokeId(f.graph));
         else f.graph.insertCollectionItem('frame', 'strokes', stroke);
       });
       f.updates.length = 0;
@@ -1272,7 +1275,7 @@ describe('final fix wave contributors', () => {
         graph.updateCollectionItem(
           'frame',
           'strokes',
-          0,
+          firstStrokeId(graph),
           included
             ? { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } }
             : { weight: uniformValue(20) },
@@ -1774,3 +1777,10 @@ describe('derived-background LocalScene echoes', () => {
     f.system.destroy();
   });
 });
+
+/** Collection items are addressed by id: the frame's first stroke's. */
+function firstStrokeId(graph: {
+  getNode(id: string): { components: { strokes?: { strokes: readonly { referenceId?: string }[] } } } | undefined;
+}): string {
+  return graph.getNode('frame')!.components.strokes!.strokes[0]!.referenceId!;
+}

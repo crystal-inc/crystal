@@ -76,7 +76,7 @@ async function _updateCollectionItem(
     graph.updateCollectionItem(
       input.nodeId,
       input.collection,
-      input.index,
+      input.itemId,
       input.patch,
     );
     return { ok: true };
@@ -109,7 +109,7 @@ async function _removeCollectionItem(
         },
       };
     }
-    graph.removeCollectionItem(input.nodeId, input.collection, input.index);
+    graph.removeCollectionItem(input.nodeId, input.collection, input.itemId);
     return { ok: true };
   } catch (e) {
     return {
@@ -147,9 +147,9 @@ export async function insertCollectionItem(
 }
 
 /**
- * Canonical updateCollectionItem — merges a partial onto the collection item at
- * `index` (fill / stroke / effect). Returns failure when the node id does not
- * exist; an out-of-range index is a no-op (still `ok`).
+ * Canonical updateCollectionItem — merges a partial onto the collection item
+ * whose `referenceId` is `itemId` (fill / stroke / effect). Returns failure
+ * when the node id does not exist; an unknown item id is a no-op (still `ok`).
  */
 export async function updateCollectionItem(
   input: UpdateCollectionItemInput,
@@ -171,9 +171,9 @@ export async function updateCollectionItem(
 }
 
 /**
- * Canonical removeCollectionItem — removes the collection item at `index`
- * (fill / stroke / effect). Returns failure when the node id does not exist;
- * an out-of-range index is a no-op (still `ok`).
+ * Canonical removeCollectionItem — removes the collection item whose
+ * `referenceId` is `itemId` (fill / stroke / effect). Returns failure when the
+ * node id does not exist; an unknown item id is a no-op (still `ok`).
  */
 export async function removeCollectionItem(
   input: RemoveCollectionItemInput,

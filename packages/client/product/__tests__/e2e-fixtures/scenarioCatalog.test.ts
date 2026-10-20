@@ -612,13 +612,16 @@ describe('scenarioCatalog', () => {
       ).toBe(120);
 
       const variant = nodesByName.get('Default');
+      // A new node's items are named by position, so the build is deterministic.
       expect(variant?.components.fills?.fills).toEqual([
         {
+          referenceId: 'fill-0',
           paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
           opacity: 1,
           visible: true,
         },
         {
+          referenceId: 'fill-1',
           paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
           opacity: 0.2,
           visible: true,
@@ -626,6 +629,7 @@ describe('scenarioCatalog', () => {
       ]);
       expect(variant?.components.strokes?.strokes).toEqual([
         {
+          referenceId: 'stroke-0',
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
           weight: { kind: 'uniform', value: 1 },
           opacity: 1,
@@ -633,6 +637,7 @@ describe('scenarioCatalog', () => {
           visible: true,
         },
         {
+          referenceId: 'stroke-1',
           paint: {
             type: 'solid',
             color: {
@@ -650,6 +655,7 @@ describe('scenarioCatalog', () => {
       ]);
       expect(variant?.components.effects?.effects).toEqual([
         {
+          referenceId: 'effect-0',
           type: 'dropShadow',
           visible: true,
           color: { r: 0, g: 0, b: 0, a: 1 },
@@ -657,7 +663,7 @@ describe('scenarioCatalog', () => {
           radius: 4,
           spread: 0,
         },
-        { type: 'blur', visible: true, radius: 4 },
+        { referenceId: 'effect-1', type: 'blur', visible: true, radius: 4 },
       ]);
 
       for (const name of ['Instance A', 'Instance B', 'Instance C']) {

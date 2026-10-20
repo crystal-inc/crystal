@@ -1,8 +1,5 @@
 import { generateId as defaultGenerateId } from '@repo/shared';
-import {
-  installLocalMutationGuard,
-  LocalMutationDeniedError,
-} from '@repo/engine/scene';
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 import type {
   Workspace,
   WorkspaceCatalog,
@@ -162,7 +159,7 @@ export async function materializeImportedWorkspace(
       prepare = async (doc) => {
         await assertCurrentEdit();
         let retired = false;
-        installLocalMutationGuard(doc.ydoc, () => {
+        doc.installLocalMutationGuard(() => {
           runtime.scope.assertActive();
           if (retired) throw new LocalMutationDeniedError('Import ended.');
         });

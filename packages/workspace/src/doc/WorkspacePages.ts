@@ -27,6 +27,7 @@ import {
   SYS_NAME,
   SYS_VERSION,
   type NodeLifecycleHooks,
+  type SceneChangeSourceClassifier,
 } from '@repo/engine/scene';
 import { WorkspacePage } from './WorkspacePage';
 import { clonePageInto } from './pageClone';
@@ -52,6 +53,8 @@ export interface WorkspacePagesHost {
   readonly componentRegistry: ComponentRegistry;
   readonly pluginData: PluginDataStore;
   registerAtomicRollback(callback: () => void): void;
+  /** The document's change-source classifier, installed on every page graph. */
+  readonly classifyChangeSource: SceneChangeSourceClassifier;
 }
 
 export class WorkspacePages {
@@ -304,6 +307,7 @@ export class WorkspacePages {
     const page = new WorkspacePage(this.ydoc, yPage, this.host, (callback) =>
       this.host.registerAtomicRollback(callback),
     );
+    page.sceneGraph.setChangeSourceClassifier(this.host.classifyChangeSource);
     this.pages.set(id, page);
     // Register the page's yNodes as an undo scope before any hooks run. For
     // the constructor path, `this._undo` isn't assigned yet — initial pages

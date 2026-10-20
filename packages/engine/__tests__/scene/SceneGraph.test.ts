@@ -22,7 +22,7 @@ import {
   CONSTRAINTS_HORIZONTAL,
   CONSTRAINTS_PRESENT,
   CORNER_RADIUS,
-  INSTANCE_OVERRIDES_PROPERTIES,
+  INSTANCE_OVERRIDE_ENTRY_PREFIX,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
@@ -35,6 +35,12 @@ import {
   TRANSFORM_Y,
 } from '../../src/scene/keys';
 import { indexAfter } from '../../src/crdt/FractionalIndex';
+import { instanceOverrideKey } from '../../src/scene/instanceOverrideStorage';
+
+const ROOT_NAME_ENTRY = `${INSTANCE_OVERRIDE_ENTRY_PREFIX}${instanceOverrideKey(
+  [],
+  { kind: 'node-field', field: 'name' },
+)}`;
 
 const ORIGIN = Symbol('test-origin');
 
@@ -127,13 +133,11 @@ describe('SceneGraph MVP', () => {
       'Bare 4',
     ]);
     ydoc.transact(() => {
-      yNodes.get(instance.id)!.set(INSTANCE_OVERRIDES_PROPERTIES, [
-        {
-          layerPath: [],
-          property: { kind: 'node-field', field: 'name' },
-          value: { kind: 'value', value: 'Hero 12' },
-        },
-      ]);
+      yNodes.get(instance.id)!.set(ROOT_NAME_ENTRY, {
+        layerPath: [],
+        property: { kind: 'node-field', field: 'name' },
+        value: { kind: 'value', value: 'Hero 12' },
+      });
       expect([...graph.getNodeNames()]).toEqual([
         'Hero 12',
         'Ordinary 7',
@@ -142,7 +146,7 @@ describe('SceneGraph MVP', () => {
       expect(yNodes.get(instance.id)!.get(SYS_NAME)).toBe('Card 2');
     });
     ydoc.transact(() => {
-      yNodes.get(instance.id)!.delete(INSTANCE_OVERRIDES_PROPERTIES);
+      yNodes.get(instance.id)!.delete(ROOT_NAME_ENTRY);
       expect([...graph.getNodeNames()]).toEqual([
         'Card 2',
         'Ordinary 7',
@@ -1473,7 +1477,7 @@ describe('SceneGraph.replaceCollectionItems', () => {
     };
 
     graph.replaceCollectionItems('replace-fills', 'fills', [blue]);
-    expect(graph.getNode('replace-fills')?.components.fills?.fills).toEqual([
+    expect(graph.getNode('replace-fills')?.components.fills?.fills).toMatchObject([
       blue,
     ]);
 

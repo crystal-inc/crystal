@@ -86,20 +86,20 @@ describe('useFill', () => {
       { wrapper },
     );
 
-    expect(result.current.fills).toEqual([RED, BLUE]);
+    expect(result.current.fills).toMatchObject([RED, BLUE]);
     act(() =>
       source.sceneGraph.replaceCollectionItems(variant.id, 'fills', [
         RED,
         GREEN,
       ]),
     );
-    expect(result.current.fills).toEqual([RED, GREEN]);
+    expect(result.current.fills).toMatchObject([RED, GREEN]);
     await act(async () => result.current.updateFill(0, { opacity: 0.25 }));
     const override = resolveTestSceneTarget(doc, nodeSceneTarget(instance.id))
       .node.components.fills?.fills;
     expect(override).toHaveLength(2);
     expect(override?.[0]).toMatchObject({ opacity: 0.25 });
-    expect(override?.[1]).toEqual(GREEN);
+    expect(override?.[1]).toMatchObject(GREEN);
   });
 
   it('reads inherited fills reactively from an instance active variant', async () => {
@@ -125,10 +125,10 @@ describe('useFill', () => {
       () => useFill(useResolvedNodeTargets(['instance'])),
       { wrapper },
     );
-    expect(result.current.fills).toEqual([RED]);
+    expect(result.current.fills).toMatchObject([RED]);
 
     act(() => graph.replaceCollectionItems(variant.id, 'fills', [GREEN]));
-    expect(result.current.fills).toEqual([GREEN]);
+    expect(result.current.fills).toMatchObject([GREEN]);
   });
 
   it('does not create an override or history when an inherited fill is set to its effective value', async () => {
@@ -195,7 +195,7 @@ describe('useFill', () => {
 
     const overridden = resolveTestSceneTarget(doc, nodeSceneTarget('instance'))
       .node.components.fills?.fills;
-    expect(overridden?.slice(0, 2)).toEqual([RED, BLUE]);
+    expect(overridden?.slice(0, 2)).toMatchObject([RED, BLUE]);
     expect(overridden).toHaveLength(3);
   });
 
@@ -235,7 +235,7 @@ describe('useFill', () => {
       resolveTestSceneTarget(doc, nodeSceneTarget('instance')).node.components
         .fills,
     ).toBeUndefined();
-    expect(result.current.fills).toEqual([GREEN]);
+    expect(result.current.fills).toMatchObject([GREEN]);
 
     await act(async () => doc.undo.redoAsync());
     const restored = resolveTestSceneTarget(doc, nodeSceneTarget('instance'))

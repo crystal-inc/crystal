@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { ySyncPluginKey } from 'y-prosemirror';
 import { WorkspaceTesting } from '../../src/testing';
 import { createTestNode } from '@repo/engine/testing';
@@ -14,10 +15,21 @@ describe('WorkspaceDoc geometry source identities', () => {
       workspaceId: crypto.randomUUID(),
     });
     const capture = (origin: unknown, local = true) =>
-      doc.captureAuthoredGeometrySource({ local, origin });
+      doc.captureAuthoredGeometrySource(
+        doc.classifyChangeSource({ local, origin }),
+      );
     expect(capture(doc)?.()).toBe(true);
     expect(capture(doc, false)).toBeNull();
     expect(capture(foreign)).toBeNull();
+    // A source another document classified grants nothing here, whatever its kind.
+    expect(
+      doc.captureAuthoredGeometrySource(
+        foreign.classifyChangeSource({ local: true, origin: foreign }),
+      ),
+    ).toBeNull();
+    expect(
+      doc.captureAuthoredGeometrySource({ kind: 'local-authored' }),
+    ).toBeNull();
     expect(capture({ kind: 'local', host: doc })).toBeNull();
     expect(capture({ kind: 'drag' })).toBeNull();
     expect(capture(undefined)).toBeNull();
@@ -46,12 +58,14 @@ describe('WorkspaceDoc geometry source identities', () => {
     const graph = doc.getPages()[0]!.sceneGraph;
     const node = createTestNode('rect');
     graph.addNode(node);
-    const received: Array<{ origin: unknown; permit: (() => boolean) | null }> =
-      [];
+    const received: Array<{
+      kind: string;
+      permit: (() => boolean) | null;
+    }> = [];
     const detach = graph.subscribeAll(
       (_dirty, batch) => {
         received.push({
-          origin: batch.source.origin,
+          kind: batch.source.kind,
           permit: doc.captureAuthoredGeometrySource(batch.source),
         });
       },
@@ -67,22 +81,21 @@ describe('WorkspaceDoc geometry source identities', () => {
     expect(result.ok).toBe(true);
     expect(received.at(-1)?.permit?.()).toBe(true);
     if (result.ok) {
-      expect(received.at(-1)?.origin).toBe(result.origin);
+      expect(received.at(-1)?.kind).toBe('local-authored');
       expect(
-        doc.captureAuthoredGeometrySource({
-          local: true,
-          origin: result.origin,
-        }),
+        doc.captureAuthoredGeometrySource(
+          doc.classifyChangeSource({ local: true, origin: result.origin }),
+        ),
       ).toBeNull();
     }
     await doc.undo.undo();
-    expect(received.at(-1)?.origin).toBe(doc.undo.manager);
+    expect(received.at(-1)?.kind).toBe('local-undo');
     expect(received.at(-1)?.permit?.()).toBe(true);
     doc.ydoc.transact(
       () => graph.updateComponent(node.id, 'transform', { width: 125 }),
       ySyncPluginKey,
     );
-    expect(received.at(-1)?.origin).toBe(ySyncPluginKey);
+    expect(received.at(-1)?.kind).toBe('local-authored');
     expect(received.at(-1)?.permit?.()).toBe(true);
     let failedOrigin: unknown;
     const failure = await runner.run('Fail', (_mutation, scope) => {
@@ -96,18 +109,63 @@ describe('WorkspaceDoc geometry source identities', () => {
     expect(failure.ok).toBe(false);
     expect(graph.getNode(node.id)?.components.transform.width).toBe(125);
     expect(
-      doc.captureAuthoredGeometrySource({ local: true, origin: failedOrigin }),
+      doc.captureAuthoredGeometrySource(
+        doc.classifyChangeSource({ local: true, origin: failedOrigin }),
+      ),
     ).toBeNull();
     const context = new AtomicContext('Rollback', doc);
     context.open();
     context.rollback();
     expect(
-      doc.captureAuthoredGeometrySource({
-        local: true,
-        origin: context.localOrigin,
-      }),
+      doc.captureAuthoredGeometrySource(
+        doc.classifyChangeSource({ local: true, origin: context.localOrigin }),
+      ),
     ).toBeNull();
     detach();
+    await doc.destroy();
+  });
+  it('classifies derived, remote, bootstrap and agent transactions without granting authorship', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    const kinds: string[] = [];
+    const permits: unknown[] = [];
+    graph.subscribeAll(
+      (_dirty, batch) => {
+        kinds.push(batch.source.kind);
+        permits.push(doc.captureAuthoredGeometrySource(batch.source));
+      },
+      { causal: true },
+    );
+    const width = (origin: unknown, value: number) =>
+      doc.ydoc.transact(
+        () => graph.updateComponent(node.id, 'transform', { width: value }),
+        origin,
+      );
+    width({ kind: 'drag' }, 1);
+    width({ kind: 'bootstrap' }, 2);
+    width({ kind: 'agent', runId: 'r' }, 3);
+    const peer = new Y.Doc();
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc));
+    const vector = Y.encodeStateVector(doc.ydoc);
+    peer.transact(() => {
+      const pages = peer.getMap('pages');
+      for (const [, page] of pages as Y.Map<Y.Map<unknown>>) {
+        const nodes = page.get('nodes') as Y.Map<Y.Map<unknown>> | undefined;
+        nodes?.get(node.id)?.set('transform:width', 4);
+      }
+    });
+    Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer, vector), doc);
+    expect(kinds).toEqual([
+      'local-derived',
+      'bootstrap',
+      'agent',
+      'remote',
+    ]);
+    expect(permits).toEqual([null, null, null, null]);
     await doc.destroy();
   });
 });

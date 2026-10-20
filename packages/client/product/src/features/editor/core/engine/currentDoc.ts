@@ -11,7 +11,7 @@
  * for non-React code paths.
  *
  * Side effect: `setCurrentDoc` attaches / detaches the
- * `yEditingSessions ↔ useEditingStore` bridge. Co-locating this with the
+ * doc editing-session → `useEditingStore` bridge. Co-locating this with the
  * current-doc singleton gives us one place that decides "this doc is now
  * driving the editor" — production (`useBootstrapWorkspace`) and tests
  * (`setCurrentDoc(doc)` in beforeEach) both pick up the bridge for free,

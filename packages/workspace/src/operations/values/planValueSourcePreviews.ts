@@ -15,6 +15,7 @@ import {
   type TokenPreviewSelection,
 } from '@repo/engine/tokens';
 import {
+  mintCollectionItemId,
   resolveSceneTarget,
   type CollectionItem,
   type CollectionKey,
@@ -310,35 +311,61 @@ function createValueSourcePreviewGraph(
           },
         };
       }),
-    findCollectionItemIndex: (id, key, reference) =>
-      items(id, key).findIndex((item) => item.referenceId === reference),
-    getCollectionItem: (id, key, index) => items(id, key)[index],
-    replaceCollectionItems: replace,
-    updateCollectionItem: (id, key, index, partial) =>
+    getCollectionItem: (id, key, itemId) =>
+      items(id, key).find((item) => item.referenceId === itemId),
+    ensureCollectionItemId: (id, key, index, preferredId) => {
+      const current = items(id, key);
+      const item = current[index];
+      if (item === undefined) return undefined;
+      if (item.referenceId !== undefined) return item.referenceId;
+      // A legacy row stored without an id: stamp it in this private copy only.
+      // The canonical commit stamps its own (see `ensureCollectionItemId`).
+      const taken = new Set(current.map((entry) => entry.referenceId));
+      const stamped =
+        preferredId !== undefined && !taken.has(preferredId)
+          ? preferredId
+          : mintCollectionItemId(
+              new Set([...taken].filter((v): v is string => v !== undefined)),
+            );
       replace(
         id,
         key,
-        items(id, key).map((item, i) =>
-          i === index ? { ...item, ...partial } : item,
+        current.map((entry, i) =>
+          i === index ? { ...entry, referenceId: stamped } : entry,
+        ),
+      );
+      return stamped;
+    },
+    replaceCollectionItems: replace,
+    updateCollectionItem: (id, key, itemId, partial) =>
+      replace(
+        id,
+        key,
+        items(id, key).map((item) =>
+          item.referenceId === itemId
+            ? { ...item, ...partial, referenceId: itemId }
+            : item,
         ),
       ),
     insertCollectionItem: (id, key, item, index) => {
       const next = [...items(id, key)];
       next.splice(index ?? next.length, 0, item);
       replace(id, key, next);
+      return item.referenceId;
     },
-    removeCollectionItem: (id, key, index) =>
+    removeCollectionItem: (id, key, itemId) =>
       replace(
         id,
         key,
-        items(id, key).filter((_, i) => i !== index),
+        items(id, key).filter((item) => item.referenceId !== itemId),
       ),
-    clearCollectionItemField: (id, key, index, field) =>
+    clearCollectionItemField: (id, key, itemId, field) =>
       replace(
         id,
         key,
-        items(id, key).map((item, i) => {
-          if (i !== index) return item;
+        items(id, key).map((item) => {
+          if (item.referenceId !== itemId || field === 'referenceId')
+            return item;
           const next = { ...item };
           delete next[field];
           return next;

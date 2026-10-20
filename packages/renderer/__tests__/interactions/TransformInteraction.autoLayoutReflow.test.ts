@@ -5,7 +5,11 @@
  */
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import { SceneGraph, type SceneTarget } from '@repo/engine/scene';
+import {
+  SceneGraph,
+  type SceneChangeSource,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { LocalScene } from '@repo/engine/scene';
 import {
   componentFieldTarget,
@@ -52,6 +56,14 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     (_targets: readonly SceneTarget[]) => {},
   );
   const authoredOrigin = {};
+  // The document layer's role: classify the authored origin it owns.
+  graph.setChangeSourceClassifier(({ local, origin }) => ({
+    kind: !local
+      ? 'remote'
+      : origin === authoredOrigin
+        ? 'local-authored'
+        : 'local-derived',
+  }));
   let editable = true;
   const commit = vi.fn(async (_label: string, fn: (scene: Graph) => void) => {
     fixtureDocs.get(graph)!.transact(() => fn(graph), authoredOrigin);
@@ -74,11 +86,8 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     commit,
     commitEditIntents,
     createCreationPropertyCapture: () => captureCreationProperties,
-    getGeometryPublicationPermit: (source: {
-      local: boolean;
-      origin: unknown;
-    }) =>
-      source.local && source.origin === authoredOrigin ? () => editable : null,
+    getGeometryPublicationPermit: (source: SceneChangeSource) =>
+      source.kind === 'local-authored' ? () => editable : null,
     commitEphemeral: (fn: () => void) => fn(),
   });
   const ctx = {

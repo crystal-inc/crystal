@@ -11,18 +11,20 @@ import { createNode } from '../../../src/nodes/factory';
 import { hasComponent } from '../../../src/nodes/guards';
 import type { Fill, RGBA } from '@repo/paint';
 import type { ColorModifier } from '../../../src/tokens/types';
+import { stripCollectionItemIds } from '../../_legacyCollectionRows';
 
 const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 
 /**
- * Seed initial fills via the node object passed to `addNode` — the Yjs-backed
- * `SceneGraph` only serialises collection arrays at node-creation time. The
- * mirrors the `writeBack.test.ts` fixture pattern.
+ * Seed initial fills via the node object passed to `addNode`. Seeded fills are
+ * turned into LEGACY rows (no `referenceId`) — the documents whose first
+ * binding is also the moment an item is given the binding's key as its id.
  */
 function addRect(graph: SceneGraph, extras: { fills?: Fill[] } = {}) {
   const node = createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } });
   if (extras.fills) node.components.fills = { fills: extras.fills };
   graph.addNode(node);
+  if (extras.fills) stripCollectionItemIds(graph, node.id, 'fills');
   return node.id;
 }
 
@@ -160,7 +162,7 @@ describe('clearValueSourceEntries', () => {
     expect(hasComponent(graph.getNode(id)!, 'valueSources')).toBe(false);
   });
 
-  it('clears an orphaned fill referenceId on removal', () => {
+  it('keeps a fill referenceId after its last entry is removed — the id is the item identity', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRect(graph, {
       fills: [{ paint: { type: 'solid', color: BLACK }, opacity: 1, visible: true }],
@@ -173,7 +175,7 @@ describe('clearValueSourceEntries', () => {
 
     clearValueSourceEntry(graph, id, 'fill:f1:paint');
 
-    expect(graph.getNode(id)!.components.fills?.fills[0]?.referenceId).toBeUndefined();
+    expect(graph.getNode(id)!.components.fills?.fills[0]?.referenceId).toBe('f1');
   });
 
   it('keeps a fill referenceId still referenced by another remaining entry', () => {

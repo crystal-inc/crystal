@@ -100,9 +100,15 @@ async function setupBoundFill(): Promise<Seeded> {
     transform: { x: 120, y: 0, width: 100, height: 100, rotation: 0 },
   });
   page.sceneGraph.addNode(documentColorSource);
-  page.sceneGraph.updateCollectionItem(documentColorSource.id, 'fills', 0, {
-    paint: { type: 'solid', color: DOCUMENT_GREEN },
-  });
+  page.sceneGraph.updateCollectionItem(
+    documentColorSource.id,
+    'fills',
+    page.sceneGraph.getNode(documentColorSource.id)!.components.fills!.fills[0]!
+      .referenceId!,
+    {
+      paint: { type: 'solid', color: DOCUMENT_GREEN },
+    },
+  );
 
   rendered.rerender(
     <PropertyPanelSelectionHarness ids={[rect.id]} component={FillInputs} />,
@@ -131,10 +137,15 @@ async function setupPlainFill({
   });
   page.sceneGraph.addNode(rect);
   // Give it a clearly-coloured plain fill.
-  page.sceneGraph.updateCollectionItem(rect.id, 'fills', 0, {
-    paint: { type: 'solid', color },
-    opacity,
-  });
+  page.sceneGraph.updateCollectionItem(
+    rect.id,
+    'fills',
+    page.sceneGraph.getNode(rect.id)!.components.fills!.fills[0]!.referenceId!,
+    {
+      paint: { type: 'solid', color },
+      opacity,
+    },
+  );
 
   rendered.rerender(
     <PropertyPanelSelectionHarness ids={[rect.id]} component={FillInputs} />,

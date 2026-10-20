@@ -22,6 +22,7 @@ import type { ParsedLiteral } from '../../../src/tokens/source/literalParsers';
 import { textSchema } from '../../../src/nodes/text/schema';
 import { parseTokenId } from '../../../src/tokens/identity';
 import type { Token, ColorModifier } from '../../../src/tokens/types';
+import { stripCollectionItemIds } from '../../_legacyCollectionRows';
 
 /**
  * The Yjs-backed `SceneGraph` only serialises array collections
@@ -30,7 +31,9 @@ import type { Token, ColorModifier } from '../../../src/tokens/types';
  * insertCollectionItem/updateCollectionItem/removeCollectionItem for
  * ongoing edits). These fixtures seed the initial state via the node
  * object passed to `addNode`, so tests run against the real production
- * graph rather than a parallel in-memory fixture.
+ * graph rather than a parallel in-memory fixture. A seeded item WITHOUT a
+ * `referenceId` becomes a LEGACY row (stored without one, as documents from
+ * before ids were mandatory are) — the rows the "unstamped" cases exercise.
  */
 function addRect(
   graph: SceneGraph,
@@ -43,6 +46,17 @@ function addRect(
   if (extras.strokes) node.components.strokes = { strokes: extras.strokes };
   if (extras.effects) node.components.effects = { effects: extras.effects };
   graph.addNode(node);
+  for (const [collection, items] of [
+    ['fills', extras.fills],
+    ['strokes', extras.strokes],
+    ['effects', extras.effects],
+  ] as const) {
+    if (!items) continue;
+    const keep = new Set(
+      items.flatMap((item) => (item.referenceId ? [item.referenceId] : [])),
+    );
+    stripCollectionItemIds(graph, node.id, collection, keep);
+  }
   return node.id;
 }
 

@@ -594,7 +594,7 @@ it('retains bitmap bodies, font tuples and rich text independently of source edi
     height: 60,
     rotation: 15,
   });
-  expect(pastedBitmap.components.fills).toEqual(bitmap.components.fills);
+  expect(pastedBitmap.components.fills).toMatchObject(bitmap.components.fills!);
   expect(textFragmentToPmJson(pastedText.components.text!.doc)).toEqual(
     sourceText,
   );
@@ -1701,7 +1701,7 @@ it('freezes nested swaps, hidden layers, text properties, token literals and exa
   expect(graph.getChildren(body.id)[0]?.components.children?.clipContent).toBe(
     true,
   );
-  expect(body.components.effects?.effects).toEqual(
+  expect(body.components.effects?.effects).toMatchObject(
     variant.components.effects!.effects,
   );
   expect(

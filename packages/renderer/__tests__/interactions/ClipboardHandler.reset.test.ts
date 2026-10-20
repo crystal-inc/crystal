@@ -201,7 +201,7 @@ describe('ClipboardHandler reset boundary', () => {
     await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
 
     expect(stageImagePaint).toHaveBeenCalledWith(file);
-    expect(graph.getNode(rect.id)?.components.fills?.fills).toEqual([
+    expect(graph.getNode(rect.id)?.components.fills?.fills).toMatchObject([
       { paint: imagePaint, opacity: 1, visible: true },
     ]);
     expect(commit).toHaveBeenCalledWith(

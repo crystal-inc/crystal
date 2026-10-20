@@ -94,4 +94,16 @@ describe('composite component CRDT representation', () => {
     exports.left.updateComponent('n', 'exportSettings', { settings: [svg, png] });
     expect(exports.left.getNode('n')?.components.exportSettings?.settings).toEqual([svg, png]);
   });
+
+  it('keeps both rows when two peers add the same row concurrently', () => {
+    const png: ExportSetting = { format: 'png', scale: 1, suffix: '' };
+    const svg: ExportSetting = { format: 'svg', scale: 1, suffix: '' };
+    const p = peersWithComponents({ exportSettings: { settings: [png] } });
+    p.left.updateComponent('n', 'exportSettings', { settings: [png, svg] });
+    p.right.updateComponent('n', 'exportSettings', { settings: [png, svg] });
+    sync(p.leftDoc, p.rightDoc);
+    for (const graph of [p.left, p.right]) {
+      expect(graph.getNode('n')?.components.exportSettings?.settings).toEqual([png, svg, svg]);
+    }
+  });
 });

@@ -1,10 +1,9 @@
-import {
-  copyWriteFacts,
-  scanEvents,
-  type ObserverBatch,
-  type SceneGraphTransactionSource,
-  type SceneGraphWriteFact,
-} from './observerBatch';
+import { copyChangeFacts, scanEvents, type ObserverBatch } from './observerBatch';
+import type {
+  SceneChangeFact,
+  SceneChangeSource,
+  SceneChangeSourceClassifier,
+} from './changeFacts';
 /**
  * Yjs-backed SceneGraph adapter. Public API matches the prior
  * `@repo/engine/scene/SceneGraph` closely so consumers (renderer, hooks)
@@ -55,6 +54,11 @@ import {
 import { placementOfNode, type NodePlacement } from './nodePlacement';
 import { affectsHierarchy, projectParentLinks } from './hierarchyProjection';
 import {
+  readHierarchyIndex,
+  readHierarchyParent,
+  writeHierarchyPlacement,
+} from './hierarchyPlacement';
+import {
   buildNodeYMap,
   clearComponent,
   populateNestedYTypes,
@@ -62,7 +66,8 @@ import {
 } from './nodeWrites';
 import {
   clearCollectionItemField as clearCollectionItemFieldIn,
-  findCollectionItemIndex as findCollectionItemIndexIn,
+  collectionItemIdAt,
+  ensureCollectionItemId as ensureCollectionItemIdIn,
   insertCollectionItem as insertCollectionItemIn,
   readCollectionItem,
   removeCollectionItem as removeCollectionItemIn,
@@ -77,16 +82,13 @@ import {
   COMPONENT_PROPERTIES,
   SYS_ID,
   INSTANCE_COMPONENT_SET_ID,
-  INSTANCE_OVERRIDES_PROPERTIES,
-  SYS_INDEX,
   SYS_NAME,
-  SYS_PARENT_ID,
   SYS_TYPE,
 } from './keys';
 import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
-import { getInstanceRootNameOverride } from './instanceOverrideStorage';
+import { readInstanceRootNameOverride } from './instanceOverrideRecords';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { assertNever } from '../utils/assert';
 import { safeCall } from '../crdt/observerDispatch';
@@ -113,8 +115,10 @@ export interface SceneGraphBatchInfo {
   readonly transformOnly: boolean;
 }
 export interface SceneGraphCausalBatchInfo extends SceneGraphBatchInfo {
-  readonly source: SceneGraphTransactionSource;
-  readonly facts: readonly SceneGraphWriteFact[];
+  /** Who made the change, as classified by the owning document. */
+  readonly source: SceneChangeSource;
+  /** What changed, in the engine's semantic vocabulary (`./changeFacts`). */
+  readonly facts: readonly SceneChangeFact[];
 }
 export type CausalAllListener = (
   dirtyIds: ReadonlySet<string>,
@@ -124,6 +128,10 @@ export type AllListener = (
   dirtyIds: ReadonlySet<string>,
   batch: SceneGraphBatchInfo,
 ) => void;
+
+const REMOTE_SOURCE: SceneChangeSource = { kind: 'remote' };
+const OWN_AUTHORED_SOURCE: SceneChangeSource = { kind: 'local-authored' };
+const LOCAL_DERIVED_SOURCE: SceneChangeSource = { kind: 'local-derived' };
 
 // Weak construction provenance only: no node/history data is retained here.
 const nativeSceneReaders = new WeakSet<object>();
@@ -269,6 +277,29 @@ export class SceneGraph implements SceneGraphCausalSubscription {
 
   // --- Lifecycle hooks ---
 
+  /**
+   * Install the document layer's change-source classifier. Without one, a
+   * standalone graph classifies its own writes (its constructor origin) as
+   * `local-authored`, other local writes as `local-derived`, and received
+   * updates as `remote`.
+   */
+  setChangeSourceClassifier(
+    classifier: SceneChangeSourceClassifier | null,
+  ): void {
+    this.classifySource = classifier ?? this.classifyOwnWrites;
+  }
+
+  private readonly classifyOwnWrites: SceneChangeSourceClassifier = ({
+    local,
+    origin,
+  }) =>
+    !local
+      ? REMOTE_SOURCE
+      : origin === this.origin
+        ? OWN_AUTHORED_SOURCE
+        : LOCAL_DERIVED_SOURCE;
+  private classifySource: SceneChangeSourceClassifier = this.classifyOwnWrites;
+
   setHooks(hooks: NodeLifecycleHooks): void {
     this.hooks = hooks;
   }
@@ -314,7 +345,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
           typeof yNode.get(SYS_TYPE) !== 'string'
         )
           break;
-        const parentId = yNode.get(SYS_PARENT_ID);
+        const parentId = readHierarchyParent(yNode);
         chain.set(current, { parentId });
         current = typeof parentId === 'string' ? parentId : null;
       }
@@ -334,11 +365,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   *getNodeNames(): IterableIterator<string> {
     for (const yNode of this.yNodes.values()) {
       const authoredName = yNode.has(INSTANCE_COMPONENT_SET_ID)
-        ? getInstanceRootNameOverride(
-            yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as
-              | NonNullable<NodeComponents['instanceOverrides']>['properties']
-              | undefined,
-          )
+        ? readInstanceRootNameOverride(yNode)
         : undefined;
       const name: unknown = authoredName ?? yNode.get(SYS_NAME);
       if (typeof name === 'string') yield name;
@@ -463,7 +490,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       }
       entries.push({
         id,
-        index: (yNode.get(SYS_INDEX) as string | undefined) ?? '',
+        index: readHierarchyIndex(yNode) ?? '',
       });
     }
     entries.sort((a, b) => {
@@ -481,7 +508,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       if (node) nodes.set(id, node);
     }
     const parents = projectParentLinks(nodes, (id) =>
-      this.yNodes.get(id)?.get(SYS_PARENT_ID),
+      readHierarchyParent(this.yNodes.get(id)),
     );
     for (const [id, node] of nodes) {
       const parentId = parents.get(id) ?? null;
@@ -514,9 +541,10 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         visited?.add(current);
         const yNode = this.yNodes.get(current);
         if (!yNode) break;
-        if (changed.get(yNode)?.has(SYS_PARENT_ID)) return true;
+        if (this.parentLinkChanged(current, yNode, changed.get(yNode)))
+          return true;
         const parent: unknown = this.hasProjectedParentLinks
-          ? yNode.get(SYS_PARENT_ID)
+          ? readHierarchyParent(yNode)
           : this.shadow.get(current)?.parentId;
         current = typeof parent === 'string' ? parent : null;
       }
@@ -525,11 +553,40 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     for (const [target, keys] of transaction.changed) {
       if (Object.is(target, this.yNodes)) return true;
       if (target.parent !== this.yNodes) continue;
-      for (const key of keys) {
-        if (key !== null && affectsHierarchy(key)) return true;
-      }
+      const yNode = target as unknown as Y.Map<unknown>;
+      const id = yNode.get(SYS_ID);
+      if (typeof id !== 'string' || this.parentLinkChanged(id, yNode, keys))
+        return true;
     }
     return false;
+  }
+
+  /**
+   * Did this batch change the node's RAW parent link? Every placement write —
+   * a reorder included — restates the parent alongside the index (see
+   * `./hierarchyPlacement`), so a written key alone does not mean the node
+   * moved. While no link is projected the pre-batch shadow holds every node's
+   * raw parent exactly, so an equal current value is no hierarchy change and
+   * a reorder keeps its sibling-only cost. Otherwise answer conservatively.
+   */
+  private parentLinkChanged(
+    id: string,
+    yNode: Y.Map<unknown>,
+    keys: Iterable<string | null> | undefined,
+  ): boolean {
+    if (!keys) return false;
+    let written = false;
+    for (const key of keys) {
+      if (key !== null && affectsHierarchy(key)) {
+        written = true;
+        break;
+      }
+    }
+    if (!written) return false;
+    if (this.hasProjectedParentLinks || !this.shadowProjectionComplete)
+      return true;
+    const previous = this.shadow.get(id);
+    return !previous || readHierarchyParent(yNode) !== previous.parentId;
   }
 
   /** Valid bulk writes maintain sibling groups incrementally. Projection can
@@ -553,7 +610,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     while (id !== null && !chain.has(id)) {
       const yNode = this.yNodes.get(id);
       if (!yNode) break;
-      const parentId = yNode.get(SYS_PARENT_ID);
+      const parentId = readHierarchyParent(yNode);
       chain.set(id, { parentId });
       id = typeof parentId === 'string' ? parentId : null;
     }
@@ -764,7 +821,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         const yNode = this.yNodes.get(vid);
         if (!yNode) continue;
         this.batchSiblings.drop(
-          (yNode.get(SYS_PARENT_ID) as string | null) ?? null,
+          (readHierarchyParent(yNode) as string | null) ?? null,
           vid,
         );
         this.yNodes.delete(vid);
@@ -796,7 +853,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       if (!yNode) return;
       this.batchNeedsProjectedSiblings = true;
       this.batchSiblings.drop(
-        (yNode.get(SYS_PARENT_ID) as string | null) ?? null,
+        (readHierarchyParent(yNode) as string | null) ?? null,
         id,
       );
       this.yNodes.delete(id);
@@ -812,10 +869,11 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         if (!yNode) return;
         const node = this.getNodeLive(id);
         if (node) this.prepareHierarchyWrite(node, newParentId);
-        const oldParentId = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
+        const oldParentId =
+          (readHierarchyParent(yNode) as string | null) ?? null;
         const sysIndex = this.batchSiblings.computeIndexAt(newParentId, index);
-        yNode.set(SYS_PARENT_ID, newParentId);
-        yNode.set(SYS_INDEX, sysIndex);
+        // One placement value (+ the legacy pair) — see hierarchyPlacement.
+        writeHierarchyPlacement(yNode, newParentId, sysIndex);
         // Batch sibling cache: the node leaves its old slot and lands at the
         // new index — AFTER computeIndexAt, so a same-parent reposition sees
         // the same sibling set the live-scan path saw (self included).
@@ -841,7 +899,10 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         if (!yNode) continue;
         if (this.getNode(id)?.parentId !== parentId) continue;
         const next = indexAfter(prev);
-        yNode.set(SYS_INDEX, next);
+        // A reorder is a placement write too: restating the (unchanged)
+        // parent with the new index keeps parent and index one value, so a
+        // reorder racing a move resolves to one writer's whole placement.
+        writeHierarchyPlacement(yNode, parentId, next);
         prev = next;
         writes++;
       }
@@ -910,15 +971,16 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     });
   }
 
+  /** Patch the item `itemId` (see `SceneGraphLike.updateCollectionItem`). */
   updateCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
     partial: Partial<CollectionItem<K>>,
   ): void {
     this.assertNotNotifying('updateCollectionItem');
     transact(this.ydoc, this.origin, () => {
-      updateCollectionItemIn(this.yNodes, nodeId, collection, index, partial);
+      updateCollectionItemIn(this.yNodes, nodeId, collection, itemId, partial);
     });
   }
 
@@ -933,76 +995,76 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     });
   }
 
-  /**
-   * Delete a single field from a collection item. Use this when an optional
-   * field should physically disappear from the Y.Map (vs. `updateCollectionItem`
-   * which skips undefined values to preserve omit-this-key semantics).
-   */
+  /** Delete one optional field of the item `itemId`. */
   clearCollectionItemField<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
     field: keyof CollectionItem<K> & string,
   ): void {
     this.assertNotNotifying('clearCollectionItemField');
     transact(this.ydoc, this.origin, () => {
-      clearCollectionItemFieldIn(this.yNodes, nodeId, collection, index, field);
+      clearCollectionItemFieldIn(this.yNodes, nodeId, collection, itemId, field);
     });
   }
 
-  /**
-   * Find a collection item's sort-order index by its `referenceId`. Reads
-   * directly from the Y.Map CRDT state (not the POJO shadow), so it sees
-   * writes queued in the current Yjs transaction. Use this inside a
-   * transaction where the shadow hasn't rebuilt yet.
-   */
-  findCollectionItemIndex<K extends CollectionKey>(
-    nodeId: string,
-    collection: K,
-    itemKey: string,
-  ): number {
-    return findCollectionItemIndexIn(this.yNodes, nodeId, collection, itemKey);
-  }
-
-  /**
-   * Decode ONE collection item (fill / stroke / effect) at its sort-order
-   * `index`, reading the live Y.Map CRDT directly instead of the POJO shadow —
-   * so it reflects writes already queued in the SAME Yjs transaction (where the
-   * shadow hasn't rebuilt yet). This is the read companion to
-   * `updateCollectionItem`: a caller that patches an item and then re-reads it
-   * within one `batchUpdate` sees its own write compose. Strokes decode their
-   * `weight` through the canonical `decodeStrokeWeight` — the SAME fail-closed
-   * gate the shadow rebuild runs — so a corrupt weight throws rather than
-   * leaking. Returns `undefined` when the collection or index is absent.
-   */
-  getCollectionItem<K extends CollectionKey>(
+  /** Resolve a view position to an item id, stamping a legacy row
+   *  (see `SceneGraphLike.ensureCollectionItemId`). */
+  ensureCollectionItemId<K extends CollectionKey>(
     nodeId: string,
     collection: K,
     index: number,
-  ): CollectionItem<K> | undefined {
-    return readCollectionItem(this.yNodes, nodeId, collection, index);
+    preferredId?: string,
+  ): string | undefined {
+    const current = collectionItemIdAt(this.yNodes, nodeId, collection, index);
+    if (current !== null) return current;
+    this.assertNotNotifying('ensureCollectionItemId');
+    let id: string | undefined;
+    transact(this.ydoc, this.origin, () => {
+      id = ensureCollectionItemIdIn(
+        this.yNodes,
+        nodeId,
+        collection,
+        index,
+        preferredId,
+      );
+    });
+    return id;
   }
 
+  /** Live (same-transaction) read of the item `itemId`. */
+  getCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    itemId: string,
+  ): CollectionItem<K> | undefined {
+    return readCollectionItem(this.yNodes, nodeId, collection, itemId);
+  }
+
+  /** Insert an item; returns the id it was stored under. */
   insertCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
     item: CollectionItem<K>,
     index?: number,
-  ): void {
+  ): string | undefined {
     this.assertNotNotifying('insertCollectionItem');
+    let id: string | undefined;
     transact(this.ydoc, this.origin, () => {
-      insertCollectionItemIn(this.yNodes, nodeId, collection, item, index);
+      id = insertCollectionItemIn(this.yNodes, nodeId, collection, item, index);
     });
+    return id;
   }
 
+  /** Remove the item `itemId`. */
   removeCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
   ): void {
     this.assertNotNotifying('removeCollectionItem');
     transact(this.ydoc, this.origin, () => {
-      removeCollectionItemIn(this.yNodes, nodeId, collection, index);
+      removeCollectionItemIn(this.yNodes, nodeId, collection, itemId);
     });
   }
 
@@ -1062,8 +1124,11 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     this.batchNeedsProjectedSiblings = false;
     const causal = this.subscriptions.hasCausalListeners()
       ? {
-          source: { local: transaction.local, origin: transaction.origin },
-          facts: copyWriteFacts(events, this.yNodes),
+          source: this.classifySource({
+            local: transaction.local,
+            origin: transaction.origin,
+          }),
+          facts: copyChangeFacts(events, this.yNodes),
         }
       : undefined;
     const batch = measureDevWork(
@@ -1096,7 +1161,11 @@ export class SceneGraph implements SceneGraphCausalSubscription {
             event.target === this.yNodes ||
             (event.path.length === 1 &&
               event instanceof Y.YMapEvent &&
-              event.keysChanged.has(SYS_PARENT_ID)),
+              this.parentLinkChanged(
+                String(event.path[0]),
+                event.target as Y.Map<unknown>,
+                event.keysChanged,
+              )),
         );
       const previousParents =
         hierarchyChanged &&
@@ -1189,7 +1258,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     if (this.hasProjectedParentLinks) return false;
     for (const [id, { op }] of batch.nodeChanges) {
       if (op !== 'added') return false;
-      const parentId = this.yNodes.get(id)?.get(SYS_PARENT_ID);
+      const parentId = readHierarchyParent(this.yNodes.get(id));
       if (parentId === null) continue;
       if (
         typeof parentId !== 'string' ||
@@ -1325,13 +1394,13 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     previousParents: ReadonlyMap<string, string | null>,
   ): void {
     const parents = projectParentLinks(this.shadow, (id) =>
-      this.yNodes.get(id)?.get(SYS_PARENT_ID),
+      readHierarchyParent(this.yNodes.get(id)),
     );
     this.hasProjectedParentLinks = false;
     batch.reparented.clear();
     for (const [id, node] of this.shadow) {
       const parentId = parents.get(id) ?? null;
-      if (this.yNodes.get(id)?.get(SYS_PARENT_ID) !== parentId)
+      if (readHierarchyParent(this.yNodes.get(id)) !== parentId)
         this.hasProjectedParentLinks = true;
       if (node.parentId !== parentId) {
         this.nodeIndex.indexMove(id, node.parentId, parentId);

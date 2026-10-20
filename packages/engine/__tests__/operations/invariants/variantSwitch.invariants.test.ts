@@ -101,12 +101,14 @@ describe('variant switch invariants', () => {
         throw new Error('expected an instance-source-switch write');
       }
       const incomingSet = new Set(incomingIds);
+      // Overrides are state keyed by address; stored order is canonical.
       expect(
-        result.plan.write.overrides.map(({ layerPath }) => layerPath[0]),
+        result.plan.write.overrides.map(({ layerPath }) => layerPath[0]).sort(),
       ).toEqual(
         overrideIds
           .filter((id) => incomingSet.has(id))
-          .map((id) => componentLayerId(`layer-${id}`)),
+          .map((id) => componentLayerId(`layer-${id}`))
+          .sort(),
       );
       expect(result.plan.effectiveNode.components.transform).toMatchObject({
         x: 640,

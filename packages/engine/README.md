@@ -256,10 +256,13 @@ graph.updateNode(id, { name })
 graph.updateComponent(id, 'transform', { x: 50 })
 graph.removeComponent(id, key)               // only OptionalComponentKey
 
-// Collection items (fills / strokes / effects) — CRDT-friendly reordering
-graph.insertCollectionItem(id, 'fills', item, index?)
-graph.updateCollectionItem(id, 'fills', index, partial)
-graph.removeCollectionItem(id, 'fills', index)
+// Collection items (fills / strokes / effects) — addressed by referenceId
+graph.insertCollectionItem(id, 'fills', item, index?)   // → the id it was stored under
+graph.updateCollectionItem(id, 'fills', itemId, partial)
+graph.removeCollectionItem(id, 'fills', itemId)
+graph.clearCollectionItemField(id, 'fills', itemId, field)
+graph.getCollectionItem(id, 'fills', itemId)           // live (same-transaction) read
+graph.ensureCollectionItemId(id, 'fills', index, preferredId?) // view position → id
 
 // Reads
 graph.getNode(id)             // BaseNode | undefined
@@ -282,6 +285,22 @@ graph.subscribeAll(cb)             // any batch
 graph.setHooks(hooks)              // NodeLifecycleHooks — index maintenance
 graph.destroy()
 ```
+
+**Collection item identity.** A fill, stroke or effect is addressed by its
+`referenceId`, never by its sorted position: a position is one replica's view,
+and names a neighbour once a peer inserts or removes a sibling. Every item the
+graph writes carries an id — node creation, insert and replace keep an item's
+own id and name the item when it has none or repeats a sibling's. A new node's
+items are named by position (`fill-0`, `stroke-1`, …), so building the same
+node twice builds the same document; insert and replace into an existing
+collection mint a fresh `generateId`, so a newcomer never inherits the identity
+of the item that used to sit at its position. No write changes or clears an id. Documents persisted before ids
+were mandatory hold rows without one; they read exactly as stored (no id is
+invented on read) and are stamped on their first write, through
+`ensureCollectionItemId`, the one positional entry point: it resolves the
+position a caller's view shows to an id, stamping a legacy row with the
+caller's `preferredId` or, without one, an id derived from the row's own CRDT
+identity, so replicas that first touch the same row concurrently agree.
 
 Concurrent parent intent is projected into a rooted forest without CRDT repair
 writes: missing, self and invalid parents become roots, and the lexically smallest
@@ -307,14 +326,31 @@ recreation and reparenting still reproject the affected forest deterministically
 
 Re-entrance is asserted in dev — hooks must not synchronously mutate the graph. Defer with `queueMicrotask()` if you must.
 
-`subscribeAll(cb, { causal: true })` opts into immutable copied transaction facts:
-exact source identity, `local`, and node-relative map/sequence actions, including
-XmlText delta formatting keys. Collection is synchronous and retains no Yjs
-events, mutable types or inserted content. Ordinary callbacks and recent-change
-drain contracts remain unchanged. Renderer consumers retain only bounded current
-parent/inset snapshots to attribute surviving-container changes; deleted-node
-facts do not require retaining Yjs history. Collection presence, sequence and
-item facts remain distinct at this source boundary.
+`subscribeAll(cb, { causal: true })` opts into the engine's semantic change
+vocabulary (`scene/changeFacts.ts`), so no consumer interprets a Yjs key, event
+path or transaction origin:
+
+- **facts** name what changed, in write order: `node` (added / replaced /
+  removed), `placement` (`parent` and/or `order` — one fact for the composite
+  placement and the legacy parent/index pair written beside it), `field`
+  (`component` + `field`, or `field: null` for a component stored as one value;
+  `replaced` = set as a whole vs. edited in place), `collection` (fills /
+  strokes / effects; `replaced` vs. items edited), `textBody` (`replaced`, or
+  `content` inserted/removed plus the changed mark / block-attribute `formats`)
+  and `meta` (name / type / other identity).
+- **source** is a `SceneChangeSource` — `local-authored`, `local-undo`,
+  `local-derived`, `remote`, `agent` or `bootstrap` — produced by the
+  classifier the owning document installs with `setChangeSourceClassifier`. A
+  standalone graph classifies its own writes (its constructor origin) as
+  `local-authored`, other local writes as `local-derived` and received updates
+  as `remote`. The source object is handed back to the document that
+  classified it (e.g. for a publication permit), never inspected.
+
+Facts carry no values or content and are copied synchronously, before shadow
+rebuild or any subscriber, so they are safe to retain. Ordinary callbacks and
+recent-change drain contracts remain unchanged. Renderer consumers retain only
+bounded current parent/inset snapshots to attribute surviving-container
+changes; deleted-node facts do not require retaining Yjs history.
 
 ## LocalScene (overlay primitive)
 
@@ -359,7 +395,7 @@ The interpreter that walks a typed `Operation` and applies it to a `LocalScene` 
 
 ## TokenStore
 
-CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Persisted keys use the Token / Token Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
+CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach — six canonical top-level Y.Maps (`tokenSets`, `tokens`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. A Token is a flat entity in `tokens` (`TokenId → { setId, path, type, value, description? }`): Set membership is the `setId` property, so a move is one property write and concurrent moves converge on one Set. Documents written before that layout keep tokens nested in `tokenSets[setId].tokens`; they are read in place (never migrated on open), patched in place, and converted to a flat record on their first move. A flat record naming a removed Set is an invisible orphan; re-creating a Set under that id deletes it. Persisted keys use the Token / Token Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
 
 ```ts
 // Tests:
@@ -454,7 +490,7 @@ Releasing an owner removes its revision state with the overlay.
 Direct executable Property sources use `tokens/preparePropertySource.ts` as the canonical target-aware policy and materialization boundary. It resolves the authored source, validates Property compatibility and live collection/effect shape, and emits edit intents; Workspace plans and applies those intents atomically. `tokens/binding/writeBack.ts` remains the scalar writer for legacy/composite and inherited-instance paths that do not yet have direct Property-source ownership. Its `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, tokenPath?)` dispatches on `target.kind`:
 
 - `transform` / `appearance` / `cornerRadius` / `cornerSmoothing` — `graph.updateComponent` with the narrowed scalar (`narrowNumber` / `narrowBoolean`).
-- `fill` / `stroke` / `effect` — `graph.findCollectionItemIndex` + `updateCollectionItem` so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
+- `fill` / `stroke` / `effect` — `graph.getCollectionItem` + `updateCollectionItem` by the target's item key (the item's `referenceId`), so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
 - `text` — dispatches further on `TEXT_FIELD_SCHEMA[target.field].storage` (`mark` / `paragraph-attr` / `container` / `content`).
 
 **Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units` — if present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth — letterSpacing's `units: ['px', 'percent']` means a bound token can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.

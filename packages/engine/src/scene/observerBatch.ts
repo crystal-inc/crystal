@@ -8,63 +8,123 @@
 
 import * as Y from 'yjs';
 import type { BaseNode, NodeComponents } from '../nodes/types';
+import type { SceneChangeFact, SceneCollectionKey } from './changeFacts';
 import {
+  EFFECTS,
+  FILLS,
+  STROKES,
   SYS_INDEX,
+  SYS_NAME,
   SYS_PARENT_ID,
+  SYS_PLACEMENT,
+  SYS_TYPE,
+  TEXT_DOC,
   TRANSFORM_X,
   TRANSFORM_Y,
   componentPrefixOf,
 } from './keys';
+import { readHierarchyParent } from './hierarchyPlacement';
 
-/** Copied synchronous provenance; consumers classify origin before retaining causes. */
-export interface SceneGraphTransactionSource {
-  readonly local: boolean;
-  readonly origin: unknown;
+const COLLECTIONS: ReadonlyMap<string, SceneCollectionKey> = new Map([
+  [FILLS, 'fills'],
+  [STROKES, 'strokes'],
+  [EFFECTS, 'effects'],
+]);
+
+/** The composite placement and the legacy parent/index pair written beside it. */
+function isPlacementKey(key: string): boolean {
+  return key === SYS_PLACEMENT || key === SYS_PARENT_ID || key === SYS_INDEX;
 }
 
-export type SceneGraphWriteFact =
-  | {
-      readonly kind: 'map';
-      readonly nodeId: string;
-      readonly path: readonly (string | number)[];
-      readonly keys: readonly {
-        readonly key: string;
-        readonly action: 'add' | 'update' | 'delete';
-      }[];
-    }
-  | {
-      readonly kind: 'node';
-      readonly nodeId: string;
-      readonly action: 'add' | 'update' | 'delete';
-    }
-  | {
-      readonly kind: 'sequence';
-      readonly nodeId: string;
-      readonly path: readonly (string | number)[];
-      readonly inserted: number;
-      readonly deleted: number;
-      readonly formatKeys: readonly string[];
+/**
+ * Name one node-level stored key in the semantic vocabulary. `replaced` says
+ * whether the stored value was set/removed as a whole (a top-level key change)
+ * or edited in place (an event nested under that key).
+ */
+function propertyFact(
+  nodeId: string,
+  key: string,
+  replaced: boolean,
+): SceneChangeFact {
+  const collection = COLLECTIONS.get(key);
+  if (collection) return { kind: 'collection', nodeId, collection, replaced };
+  if (key === TEXT_DOC)
+    return { kind: 'textBody', nodeId, replaced, content: false, formats: [] };
+  const component = componentPrefixOf(key);
+  if (component === null)
+    return {
+      kind: 'meta',
+      nodeId,
+      field: key === SYS_NAME ? 'name' : key === SYS_TYPE ? 'type' : 'other',
     };
+  const colon = key.indexOf(':');
+  return {
+    kind: 'field',
+    nodeId,
+    component,
+    // `<component>:<field>`; a bare key is the whole component value.
+    field: colon === -1 ? null : key.slice(colon + 1),
+    replaced,
+  };
+}
 
-/** Snapshot before shadow rebuilding, hooks or subscriber dispatch. Never copy content. */
-export function copyWriteFacts(
+/**
+ * Translate one observer batch's raw Yjs events into the engine's semantic
+ * change facts (see `./changeFacts`). Snapshot before shadow rebuilding, hooks
+ * or subscriber dispatch; never copies values or content.
+ */
+export function copyChangeFacts(
   events: readonly Y.YEvent<Y.AbstractType<unknown>>[],
   yNodes: Y.Map<Y.Map<unknown>>,
-): readonly SceneGraphWriteFact[] {
-  const facts: SceneGraphWriteFact[] = [];
+): readonly SceneChangeFact[] {
+  const facts: SceneChangeFact[] = [];
   for (const event of events) {
     if (event.target === yNodes) {
       for (const [nodeId, change] of event.changes.keys)
-        facts.push({ kind: 'node', nodeId, action: change.action });
+        facts.push({
+          kind: 'node',
+          nodeId,
+          change:
+            change.action === 'add'
+              ? 'added'
+              : change.action === 'delete'
+                ? 'removed'
+                : 'replaced',
+        });
       continue;
     }
     const nodeId = String(event.path[0]);
-    const path = event.path.slice(1);
-    const keys = [...event.changes.keys].map(([key, change]) => ({
-      key,
-      action: change.action,
-    }));
-    if (keys.length) facts.push({ kind: 'map', nodeId, path, keys });
+    const nested = event.path.length > 1;
+    const owner = nested ? String(event.path[1]) : null;
+    const keys = [...event.changes.keys.keys()];
+    if (owner === null) {
+      // Direct node keys: one fact per named property, in write order. The
+      // placement keys — the composite and the legacy parent/index pair the
+      // transition still writes beside it — fold into ONE placement fact.
+      let placed = false;
+      for (const key of keys) {
+        if (isPlacementKey(key)) {
+          if (placed) continue;
+          placed = true;
+          facts.push({
+            kind: 'placement',
+            nodeId,
+            parent: keys.some((k) => isPlacementKey(k) && k !== SYS_INDEX),
+            order: keys.some((k) => isPlacementKey(k) && k !== SYS_PARENT_ID),
+          });
+          continue;
+        }
+        facts.push(propertyFact(nodeId, key, true));
+      }
+    } else if (keys.length) {
+      const fact = propertyFact(nodeId, owner, false);
+      facts.push(
+        fact.kind === 'textBody'
+          ? // Element attributes of the body (paragraph / list attributes).
+            { ...fact, formats: keys }
+          : fact,
+      );
+    }
     let inserted = 0;
     let deleted = 0;
     const formatKeys = new Set<string>();
@@ -86,15 +146,14 @@ export function copyWriteFacts(
       )
         for (const key of Object.keys(part.attributes)) formatKeys.add(key);
     }
-    if (inserted || deleted || formatKeys.size)
-      facts.push({
-        kind: 'sequence',
-        nodeId,
-        path,
-        inserted,
-        deleted,
-        formatKeys: [...formatKeys],
-      });
+    if (owner !== null && (inserted || deleted || formatKeys.size)) {
+      const fact = propertyFact(nodeId, owner, false);
+      facts.push(
+        fact.kind === 'textBody'
+          ? { ...fact, content: inserted > 0 || deleted > 0, formats: [...formatKeys] }
+          : fact,
+      );
+    }
   }
   return facts;
 }
@@ -188,7 +247,7 @@ export function scanEvents(
           // populated yet — that happens in Phase 1).
           const yNode = yNodes.get(key);
           parentsAffected.add(
-            (yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
+            (readHierarchyParent(yNode) as string | null | undefined) ?? null,
           );
         } else if (change.action === 'update') {
           // Y.Map reports delete+set of the same key in one txn as `update`.
@@ -202,7 +261,7 @@ export function scanEvents(
           // New parent: freshly-set yNode.
           const yNode = yNodes.get(key);
           parentsAffected.add(
-            (yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null,
+            (readHierarchyParent(yNode) as string | null | undefined) ?? null,
           );
         } else if (change.action === 'delete') {
           nodeChanges.set(key, {
@@ -277,7 +336,7 @@ export function scanEvents(
         parentsAffected.add(oldParent);
         const yNode = yNodes.get(nodeId);
         const parentId =
-          (yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null;
+          (readHierarchyParent(yNode) as string | null | undefined) ?? null;
         parentsAffected.add(parentId);
         if (key === SYS_PARENT_ID && oldParent !== parentId) {
           reparented.set(nodeId, {

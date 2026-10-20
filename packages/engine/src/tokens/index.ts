@@ -197,6 +197,8 @@ export {
 } from './persistedToken';
 export {
   SET_TOKENS,
+  TOKENS_ROOT,
+  TOKEN_SET_ID,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
