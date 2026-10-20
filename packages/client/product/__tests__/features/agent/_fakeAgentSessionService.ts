@@ -38,13 +38,18 @@ export function createFakeAgentSessionService(
     open: (sessionId) => async (sinceSeq, signal) =>
       (async function* () {
         let cursor = sinceSeq;
+        let nextIndex = 0;
         let caughtUp = false;
         while (!signal.aborted) {
-          for (const event of (logs.get(sessionId) ?? []).filter(
-            (candidate) => candidate.seq > cursor,
-          )) {
-            cursor = event.seq;
-            yield event;
+          const log = logs.get(sessionId) ?? [];
+          while (nextIndex < log.length) {
+            const event = log[nextIndex++]!;
+            if (event.payload.kind === 'stream.ready') {
+              if (event.seq === cursor) yield event;
+            } else if (event.seq > cursor) {
+              cursor = event.seq;
+              yield event;
+            }
           }
           if (!caughtUp) {
             caughtUp = true;
@@ -120,14 +125,10 @@ export function createFakeAgentSessionService(
     payloads: readonly AgentSessionEventPayload[],
   ) => {
     const log = logs.get(sessionId) ?? [];
-    for (const payload of payloads)
-      log.push({
-        seq: log.length + 1,
-        turnId,
-        sessionPath: [...sessionPath],
-        payload,
-        createdAt: new Date(0).toISOString(),
-      });
+    for (const payload of payloads) {
+      const cursor = log.at(-1)?.seq ?? 0;
+      log.push({ seq: cursor + (payload.kind === 'stream.ready' ? 0 : 1), turnId, sessionPath: [...sessionPath], payload, createdAt: new Date(0).toISOString() });
+    }
     logs.set(sessionId, log);
     const set = wakers.get(sessionId);
     wakers.delete(sessionId);

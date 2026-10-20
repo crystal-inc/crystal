@@ -265,6 +265,12 @@ function measureBox(box: OrientedLabelBox): BoxEdges | null {
     box.rotation,
     box.skew,
   );
+  return measureBoxCorners(corners);
+}
+
+/** Measure already placed affine corners without decomposing ancestor transforms. */
+function measureBoxCorners(corners: readonly Point[]): BoxEdges | null {
+  if (corners.length !== 4) return null;
   if (!corners.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) {
     return null;
   }
@@ -398,6 +404,19 @@ export function resolveBoxLabelPlacement(
   request: BoxLabelPlacementRequest,
 ): BoxLabelPlacement | null {
   return resolveRelativeToVisualSide(box, request, SAME_EDGE);
+}
+
+/** The same placement rule for complete affine corners in local box order. */
+export function resolveBoxLabelPlacementFromCorners(
+  corners: readonly Point[],
+  request: BoxLabelPlacementRequest,
+): BoxLabelPlacement | null {
+  const edges = measureBoxCorners(corners);
+  if (edges === null) return null;
+  const index = selectVisualEdge(edges, request.side);
+  if (index === null) return null;
+  const edge = edges[index];
+  return edge === null ? null : placeOnEdge(edge, index, request);
 }
 
 /**

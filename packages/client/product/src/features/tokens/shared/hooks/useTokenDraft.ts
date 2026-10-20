@@ -30,15 +30,15 @@ import { DEFAULT_CREATE_TOKEN_TYPE } from '../domain/tokenTypeGroups';
 import { useUsageCount } from './useUsageCount';
 
 /** Engine validators for the typed name + value, in display order. */
-function computeValidationError(
+function computeValidation(
   isEmpty: boolean,
   name: string,
   type: TokenType,
   value: TokenValue,
-): string | null {
+): { field: 'name' | 'value'; message: string } | null {
   if (isEmpty) return null;
   const nameCheck = validateName(name);
-  if (!nameCheck.ok) return nameCheck.reason;
+  if (!nameCheck.ok) return { field: 'name', message: nameCheck.reason };
   // A Token opens with NO value (`emptyTokenValue`), so the "say what this is
   // before it can be saved" the name already enforces has to cover the value
   // too. Without it the form that starts empty would simply ship `''` where it
@@ -47,9 +47,10 @@ function computeValidationError(
   // because an empty `source` is structurally fine: `validateTokenValue` asks
   // whether the value has the right SHAPE, not whether anyone filled it in.
   const emptySlot = firstEmptyValueLabel(type, value);
-  if (emptySlot !== null) return `${emptySlot} cannot be empty`;
+  if (emptySlot !== null)
+    return { field: 'value', message: `${emptySlot} cannot be empty` };
   const tokenCheck = validateTokenValue(type, value);
-  if (!tokenCheck.ok) return tokenCheck.reason;
+  if (!tokenCheck.ok) return { field: 'value', message: tokenCheck.reason };
   return null;
 }
 
@@ -80,6 +81,7 @@ export interface TokenDraft {
   namePrefix: string | null;
   isDuplicate: boolean;
   validationError: string | null;
+  validationField: 'name' | 'value' | null;
   saveError: string | null;
   resolutionError: string | null;
   canSave: boolean;
@@ -259,8 +261,7 @@ export function useTokenDraft(
     )
       return false;
     return (
-      computeValidationError(empty, draft.name, stored.type, draft.value) ===
-      null
+      computeValidation(empty, draft.name, stored.type, draft.value) === null
     );
   }, [doc, editPath, editSetId, editTokenId]);
 
@@ -421,12 +422,10 @@ export function useTokenDraft(
   // and surface errors via the broken-ref badge. Plain const — the React
   // Compiler memoizes it (a manual useMemo on the derived `type` tripped
   // preserve-manual-memoization).
-  const validationError: string | null = computeValidationError(
-    isEmpty,
-    name,
-    type,
-    value,
-  );
+  const validation = computeValidation(isEmpty, name, type, value);
+
+  const validationError = validation?.message ?? null;
+  const validationField = validation?.field ?? null;
 
   // The type is always concrete, so nothing gates Save on a pending choice.
   const canSave =
@@ -453,7 +452,7 @@ export function useTokenDraft(
       resolutionError ||
       isEmpty ||
       isDuplicate ||
-      computeValidationError(isEmpty, name, type, latestValue) !== null
+      computeValidation(isEmpty, name, type, latestValue) !== null
     )
       return { invalid: true };
     setSaveError(null);
@@ -528,6 +527,7 @@ export function useTokenDraft(
     namePrefix,
     isDuplicate,
     validationError,
+    validationField,
     saveError,
     resolutionError,
     canSave,

@@ -48,7 +48,11 @@ it('presents a completed update once whether it arrives before or during subscri
         durationMs: 0,
         placement: 'bottom-right',
         dismissible: true,
-        button: { text: 'Restart now', action: expect.any(Function) },
+        button: {
+          text: 'Restart now',
+          variant: 'primary',
+          action: expect.any(Function),
+        },
       },
     );
     cleanup();
@@ -100,7 +104,7 @@ it('requests one restart at a time and preserves the notice when restart fails',
   await vi.waitFor(() =>
     expect(bridge.notify).toHaveBeenLastCalledWith(
       'Couldn’t restart. Close and reopen the app to update.',
-      { error: true },
+      { severity: 'error' },
     ),
   );
   bridge.invoke.mockResolvedValueOnce(null);

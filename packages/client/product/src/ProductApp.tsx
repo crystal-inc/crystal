@@ -22,6 +22,7 @@ import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -116,6 +117,8 @@ import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpac
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
+import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
+import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
 
 import { type BrowserAuthSession } from '@/features/auth/authSession';
 import {
@@ -290,7 +293,7 @@ function AppRoutes({
                 ) : (
                   <EditorFailureScreen
                     title='File failed to open'
-                    message={error.message}
+                    message={workspaceOpenErrorMessage(error)}
                     onBack={backToDashboard}
                     action={
                       retry
@@ -302,6 +305,7 @@ function AppRoutes({
               }
               offline={(retry) => (
                 <EditorFailureScreen
+                  severity='warning'
                   title="Can't reach the server"
                   message='Still trying to open this file…'
                   onBack={backToDashboard}
@@ -430,8 +434,15 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   // acquisition rather than a screen.
   return (
     <RequireWorkspaceCatalog
-      pending={<p role='status'>Loading workspace catalog…</p>}
-      failed={(error) => <p role='alert'>{error.message}</p>}
+      pending={
+        <InlineNotice appearance='plain' severity='info'>Loading workspace catalog…</InlineNotice>
+      }
+      failed={(error) => (
+        <InlineNotice appearance='surface' severity='error'>
+          {describeLocalStorageFailure(error) ??
+            'Could not load your workspace catalog. Please try again.'}
+        </InlineNotice>
+      )}
     >
       <RequireWorkspacePreviewRuntime>
         <ReactProfilerBoundary id='dashboard'>

@@ -252,7 +252,7 @@ export function PluginPanelProvider({
           }
           setRuntime({ pluginId: entry.id, state: 'failed' });
           setIssue({
-            kind: 'runtime',
+            kind: result.error.kind === 'RuntimeUnavailable' ? 'unavailable' : 'runtime',
             message:
               result.error.kind === 'RuntimeUnavailable'
                 ? 'Plugin runtime is unavailable in this environment.'

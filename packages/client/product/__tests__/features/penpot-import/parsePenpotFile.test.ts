@@ -302,3 +302,13 @@ describe('parsePenpotFile', () => {
     await expect(parsePenpotFile(file)).rejects.toThrow(/frameId.*ancestor/i);
   });
 });
+
+it('classifies an unsupported archive without leaking parser detail', async () => {
+  const file = new File(['not a zip'], 'input.penpot');
+  await expect(parsePenpotFile(file)).rejects.toMatchObject({ code: 'unsupported-format', userMessage: 'This .penpot file uses an unsupported export format.' });
+});
+
+it('classifies a damaged ZIP through the importer instead of leaking its library exception', async () => {
+  const file = new File([new Uint8Array([80, 75, 0, 0, 0, 0, 0, 0])], 'damaged.penpot');
+  await expect(parsePenpotFile(file)).rejects.toMatchObject({ code: 'invalid-design', userMessage: 'This .penpot file contains invalid design data.' });
+});

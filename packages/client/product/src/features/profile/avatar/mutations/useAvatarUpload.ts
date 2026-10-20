@@ -9,7 +9,7 @@ import { orpc } from '@/shared/api/orpc';
 import { env } from '@/env';
 import { useAuthServices } from '@/features/auth/core/authServices';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
-import { pickAvatarImage } from '../pickAvatarImage';
+import { AvatarImageSelectionError, pickAvatarImage } from '../pickAvatarImage';
 import { uploadAvatar, type AvatarAttempt } from '@/shared/images/avatarUpload';
 
 type Stage = 'cropping' | 'uploading' | 'finalizing' | 'reconciling' | 'error';
@@ -156,9 +156,9 @@ export function useAvatarUpload() {
         setState({
           stage: 'idle',
           error:
-            error instanceof Error
+            error instanceof AvatarImageSelectionError
               ? error.message
-              : 'Could not open this photo.',
+              : 'Could not open this photo. Please try again.',
         });
       }
     } finally {

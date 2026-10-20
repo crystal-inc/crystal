@@ -1,3 +1,4 @@
+import { FigImportError } from './FigImportError';
 import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
 import { Inflate } from 'pako';
 import { Decompress as ZstdDecompress } from 'fzstd';
@@ -35,7 +36,8 @@ export function createFigImportBudgetLedger(): FigImportBudgetLedger {
 }
 
 function budgetError(detail: string): Error {
-  return new Error(
+  return new FigImportError(
+    'limit-exceeded',
     `This .fig file is too large or compressed too heavily (${detail}).`,
   );
 }
@@ -505,7 +507,10 @@ function parseFigKiwiArchive(buffer: Uint8Array): Uint8Array[] {
     ...buffer.slice(0, FIG_KIWI_PRELUDE.length),
   );
   if (prelude !== FIG_KIWI_PRELUDE) {
-    throw new Error(`Invalid fig-kiwi prelude: "${prelude}"`);
+    throw new FigImportError(
+      'invalid-archive',
+      `Invalid fig-kiwi prelude: "${prelude}"`,
+    );
   }
   offset += FIG_KIWI_PRELUDE.length;
 
@@ -540,7 +545,11 @@ async function extractFromFile(
 
   // Check if ZIP (modern .fig format)
   if (bytes.length >= 2 && ((bytes[0] << 8) | bytes[1]) === ZIP_SIGNATURE) {
-    const zip = await JSZip.loadAsync(buffer);
+    const zip = await JSZip.loadAsync(buffer).catch((cause: unknown) => {
+      throw new FigImportError('invalid-archive', 'Invalid .fig ZIP archive', {
+        cause,
+      });
+    });
     const entries = Object.values(zip.files);
     if (entries.length > limits.maxEntries)
       throw budgetError('too many ZIP entries');
@@ -614,7 +623,10 @@ async function extractFromFile(
       }
     }
 
-    throw new Error('Invalid .fig file: no canvas data found in ZIP');
+    throw new FigImportError(
+      'missing-canvas',
+      'Invalid .fig file: no canvas data found in ZIP',
+    );
   }
 
   // Check if direct fig-kiwi format
@@ -625,7 +637,10 @@ async function extractFromFile(
     return { archiveBytes: bytes, zipImages };
   }
 
-  throw new Error('Invalid .fig file: unrecognized format');
+  throw new FigImportError(
+    'invalid-format',
+    'Invalid .fig file: unrecognized format',
+  );
 }
 
 export async function parseFigFile(
@@ -645,7 +660,10 @@ export async function parseFigFile(
   const files = parseFigKiwiArchive(archiveBytes);
 
   if (files.length < 2) {
-    throw new Error('Invalid .fig file: expected schema and data chunks');
+    throw new FigImportError(
+      'invalid-archive',
+      'Invalid .fig file: expected schema and data chunks',
+    );
   }
 
   const [schemaCompressed, dataCompressed] = files;
@@ -670,10 +688,7 @@ export async function parseFigFile(
     try {
       return decompressFigChunk(data, 'raw', limits, ledger);
     } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.startsWith('This .fig file is too large')
-      )
+      if (error instanceof FigImportError && error.code === 'limit-exceeded')
         throw error;
       // Not compressed — return as-is
       return data;
@@ -683,15 +698,22 @@ export async function parseFigFile(
   const schemaInflated = decompress(schemaCompressed);
   const dataInflated = decompress(dataCompressed);
 
-  const schema = decodeBinarySchema(schemaInflated);
-  const compiledSchema = compileSchema(schema);
-  const message = compiledSchema.decodeMessage(dataInflated);
-
-  return {
-    nodeChanges: message.nodeChanges ?? [],
-    blobs: message.blobs ?? [],
-    zipImages,
-  };
+  try {
+    const schema = decodeBinarySchema(schemaInflated);
+    const compiledSchema = compileSchema(schema);
+    const message = compiledSchema.decodeMessage(dataInflated);
+    return {
+      nodeChanges: message.nodeChanges ?? [],
+      blobs: message.blobs ?? [],
+      zipImages,
+    };
+  } catch (cause) {
+    throw new FigImportError(
+      'invalid-archive',
+      'Invalid .fig schema or design chunks',
+      { cause },
+    );
+  }
 }
 
 export function decompressFigChunk(
@@ -716,7 +738,16 @@ export function decompressFigChunk(
   };
   if (format === 'zstd') {
     const decoder = new ZstdDecompress((chunk) => onData(chunk));
-    decoder.push(data, true);
+    try {
+      decoder.push(data, true);
+    } catch (error) {
+      if (error instanceof FigImportError) throw error;
+      throw new FigImportError(
+        'invalid-compression',
+        'Invalid compressed .fig data',
+        { cause: error },
+      );
+    }
   } else {
     const decoder = new Inflate({
       raw: format === 'raw',
@@ -725,7 +756,10 @@ export function decompressFigChunk(
     decoder.onData = onData;
     decoder.push(data, true);
     if (decoder.err)
-      throw new Error(decoder.msg || 'Invalid compressed .fig data');
+      throw new FigImportError(
+        'invalid-compression',
+        decoder.msg || 'Invalid compressed .fig data',
+      );
   }
   const out = new Uint8Array(total);
   let offset = 0;

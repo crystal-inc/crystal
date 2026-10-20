@@ -53,7 +53,7 @@ export async function openNodesInBrowser(
       const message =
         ('detail' in result.error ? result.error.detail : undefined) ??
         'Could not open frame in browser';
-      notify(message, { error: true });
+      notify(message, { severity: 'error' });
       return {
         ok: false,
         error: {
@@ -84,7 +84,7 @@ export async function openNodesInBrowser(
       error instanceof Error
         ? error.message
         : 'Could not open frame in browser';
-    notify(message, { error: true });
+    notify(message, { severity: 'error' });
     return {
       ok: false,
       error: {

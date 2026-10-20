@@ -562,7 +562,7 @@ describe('workspace collection actions', () => {
     const toast = await screen.findByText(
       'Open this workspace once before exporting it.',
     );
-    expect(toast.closest('[role="status"]')).not.toBeNull();
+    expect(toast.closest('[aria-live]')?.getAttribute('aria-live')).toBe('polite');
     expect(save).not.toHaveBeenCalled();
     expect(logged).not.toHaveBeenCalledWith(
       '.crystal export error:',
@@ -592,7 +592,8 @@ describe('workspace collection actions', () => {
     const toast = await screen.findByText(
       "Couldn't export workspace. Try again.",
     );
-    expect(toast.closest('[role="status"]')).not.toBeNull();
+    expect(toast.closest('[aria-live]')?.getAttribute('aria-live')).toBe('polite');
+    expect(getToastsSnapshot().at(-1)?.severity).toBe('error');
     expect(logged).toHaveBeenCalledWith(
       '.crystal export error:',
       expect.any(Error),

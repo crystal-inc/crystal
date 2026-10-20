@@ -145,7 +145,7 @@ export function useWorkspaceActions(
             kind === 'duplicate'
               ? 'Could not duplicate file. Try again.'
               : 'Could not export file. Try again.',
-            { error: true },
+            { severity: 'error' },
           );
       }
     } finally {
@@ -180,12 +180,12 @@ export function useWorkspaceActions(
       (error: unknown) => {
         if (error instanceof CrystalExportError && error.code === 'not-local') {
           notify('Open this workspace once before exporting it.', {
-            error: true,
+            severity: 'warning',
           });
           return;
         }
         console.error('.crystal export error:', error);
-        notify("Couldn't export workspace. Try again.", { error: true });
+        notify("Couldn't export workspace. Try again.", { severity: 'error' });
       },
     );
   };
@@ -214,7 +214,7 @@ export function useWorkspaceActions(
           })
           .catch(() => {
             if (alive.current && !hosted?.scope.signal.aborted)
-              notify('Could not move file to trash.', { error: true });
+              notify('Could not move file to trash.', { severity: 'error' });
           });
         return;
       }
@@ -222,7 +222,7 @@ export function useWorkspaceActions(
         () => notify(`Moved ${workspace.name} to trash.`),
         () =>
           notify("Couldn't move file to trash. Try again.", {
-            error: true,
+            severity: 'error',
           }),
       );
     });
@@ -243,7 +243,9 @@ export function useWorkspaceActions(
     onFavorite: () =>
       void favoriteMutation
         .mutateAsync()
-        .catch(() => notify('Could not change favorite.', { error: true })),
+        .catch(() =>
+          notify('Could not change favorite.', { severity: 'error' }),
+        ),
     trashPending: trashMutation.isPending,
     onRename: () => setOpenDialog('rename'),
     onMove: () => setOpenDialog('move'),

@@ -12,6 +12,7 @@ import {
   type WorkspaceDocOptions,
 } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   WorkspaceConnectionProvider,
   WorkspaceDocProvider,
@@ -37,6 +38,7 @@ import {
 import { WorkspacePermissionStatus } from './WorkspacePermissionStatus';
 import { WorkspaceAccessDeniedError } from './hydrateFromAuthority';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
+import { workspaceOpenErrorMessage } from './workspaceOpenErrorMessage';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
 import {
@@ -178,12 +180,12 @@ function AwaitingAuthorityFallback({
   if (offline) return offline(awaiting.retry);
   return (
     <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-      <p className='text-title text-foreground-muted' role='status'>
+      <InlineNotice appearance='surface'
+        severity='warning'
+        action={{ label: 'Retry connection', onClick: awaiting.retry }}
+      >
         Can&apos;t reach the server. Still trying to open this file…
-      </p>
-      <button type='button' onClick={awaiting.retry}>
-        Retry connection
-      </button>
+      </InlineNotice>
     </main>
   );
 }
@@ -698,9 +700,18 @@ function ResourceView({
         {failed ? (
           failed(error, retry)
         ) : (
-          <main>
-            <p role='alert'>{error.message}</p>
-            {retry ? <button onClick={retry}>Retry connection</button> : null}
+          <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
+            <InlineNotice
+              appearance='surface'
+              severity='error'
+              action={
+                retry
+                  ? { label: 'Retry connection', onClick: retry }
+                  : undefined
+              }
+            >
+              {workspaceOpenErrorMessage(error)}
+            </InlineNotice>
           </main>
         )}
         {status}
@@ -824,9 +835,16 @@ function WorkspaceRealtimeDocumentProvider({
     return props.failed ? (
       props.failed(failure, retry)
     ) : (
-      <main>
-        <p role='alert'>{failure.message}</p>
-        {retry ? <button onClick={retry}>Retry connection</button> : null}
+      <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
+        <InlineNotice
+          appearance='surface'
+          severity='error'
+          action={
+            retry ? { label: 'Retry connection', onClick: retry } : undefined
+          }
+        >
+          {workspaceOpenErrorMessage(failure)}
+        </InlineNotice>
       </main>
     );
   }

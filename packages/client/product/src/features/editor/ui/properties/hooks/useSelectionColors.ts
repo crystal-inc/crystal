@@ -49,7 +49,7 @@ export function useSelectionColors() {
       error instanceof Error
         ? error.message
         : 'Unable to change selection colors',
-      { error: true },
+      { severity: 'error' },
     );
   const createSession = (entry: SelectionColor) => {
     if (!pageId) throw new Error('The selection is no longer available');

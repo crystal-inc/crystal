@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useCallback, useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { notify } from '@repo/ui-kit/feedback/notify';
@@ -84,13 +85,9 @@ export function RenameWorkspaceDialog({
           className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-foreground disabled:opacity-50'
         />
         {error ? (
-          <p
-            id={errorId}
-            role='alert'
-            className='text-section-label text-foreground-muted'
-          >
+          <InlineNotice appearance='surface' severity='error' id={errorId}>
             {error}
-          </p>
+          </InlineNotice>
         ) : null}
       </FormDialog.Body>
 

@@ -48,7 +48,10 @@ import { createWarningCollector } from './importWarnings';
  * unreachable from `rootIds` (shouldn't happen, but cheap to guard) are dropped —
  * they'd have no live parent anyway.
  */
-function orderParentsFirst(nodes: readonly BaseNode[], rootIds: readonly string[]): BaseNode[] {
+function orderParentsFirst(
+  nodes: readonly BaseNode[],
+  rootIds: readonly string[],
+): BaseNode[] {
   const byId = new Map<string, BaseNode>();
   for (const node of nodes) byId.set(node.id, node);
 

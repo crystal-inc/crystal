@@ -11,7 +11,7 @@ export async function pickFilesWithFeedback(
       result.code === 'busy'
         ? 'Another file picker is already open.'
         : 'Could not open the file picker.',
-      { error: true },
+      { severity: 'error' },
     );
     return null;
   }

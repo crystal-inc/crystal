@@ -19,6 +19,21 @@ function hangingOpen() {
 }
 
 describe('agent timeline registry', () => {
+  it('shares raw-event and snapshot subscriptions and retains an event-only owner', async () => {
+    const { opened, open } = hangingOpen();
+    const registry = createAgentTimelineRegistry({ open, graceMs: 0 });
+    const stopEvents = registry.subscribeEvents('s1', vi.fn());
+    const stopSnapshots = registry.subscribe('s1', vi.fn());
+    await vi.waitFor(() => expect(opened).toEqual(['s1']));
+    stopSnapshots();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(registry.getSnapshot('s1')).not.toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
+    stopEvents();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(registry.getSnapshot('s1')).toBe(EMPTY_AGENT_TIMELINE_SNAPSHOT);
+    registry.dispose();
+  });
+
   it('shares one stream per session and releases it after the last subscriber', async () => {
     const { opened, open } = hangingOpen();
     const registry = createAgentTimelineRegistry({ open, graceMs: 0 });

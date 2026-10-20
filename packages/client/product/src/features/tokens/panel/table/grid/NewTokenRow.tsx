@@ -1,4 +1,5 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
+import { useRef, useState, useId, type KeyboardEvent } from 'react';
 import type { TokenType, TokenValue } from '@repo/engine/tokens';
 import { useMountEffect } from '@repo/shared/react';
 import { Select } from '@repo/ui-kit/inputs/Select';
@@ -34,6 +35,7 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
     editPath: null,
     defaultType: type,
   });
+  const errorId = useId();
   const [typeChosen, setTypeChosen] = useState(type !== null);
   const [text, setText] = useState('');
   const rowRef = useRef<HTMLTableRowElement>(null);
@@ -101,6 +103,15 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
 
   const summary = tokenTypeSummary(draft.type);
   const numeric = summary.authoring.kind === 'number-source';
+  const nameError = draft.isDuplicate
+    ? DUPLICATE
+    : draft.validationField === 'name'
+      ? draft.validationError
+      : null;
+  const valueError =
+    typeChosen && draft.validationField === 'value'
+      ? draft.validationError
+      : null;
   const error = draft.isDuplicate
     ? DUPLICATE
     : (draft.saveError ??
@@ -111,6 +122,8 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
       <td className={BODY_CELL}>
         <input
           aria-label='New token name'
+          aria-invalid={nameError ? true : undefined}
+          aria-describedby={nameError ? errorId : undefined}
           autoFocus
           placeholder='Name'
           value={draft.name}
@@ -118,9 +131,14 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
           className={CELL_INPUT}
         />
         {error ? (
-          <span role='alert' className='block text-caption text-danger'>
+          <InlineNotice
+            appearance='plain'
+            severity='error'
+            live={draft.saveError ? 'assertive' : 'off'}
+            id={errorId}
+          >
             {error}
-          </span>
+          </InlineNotice>
         ) : null}
       </td>
       <td className={BODY_CELL}>
@@ -141,6 +159,8 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
             value={valueSource(draft.value)}
             placeholder='Value'
             aria-label='New token value'
+            aria-invalid={valueError ? true : undefined}
+            aria-describedby={valueError ? errorId : undefined}
             options={summary.authoring.options.map((option) => ({
               value: option,
               label: option,
@@ -153,6 +173,8 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
         ) : (
           <ValueSourceInput
             ariaLabel='New token value'
+            aria-invalid={valueError ? true : undefined}
+            aria-describedby={valueError ? errorId : undefined}
             text={text}
             onTextChange={(next) => {
               setText(next);

@@ -1,3 +1,4 @@
+import { FigImportError } from './FigImportError';
 import type {
   FigmaNodeChange as NodeChange,
   FigmaOptionalVector,
@@ -74,7 +75,10 @@ export interface FigmaPrimaryFieldDecode {
 }
 
 function invalidEnum(field: string, value: unknown): never {
-  throw new Error(`Invalid Figma Auto Layout ${field}: ${String(value)}`);
+  throw new FigImportError(
+    'invalid-layout',
+    `Invalid Figma Auto Layout ${field}: ${String(value)}`,
+  );
 }
 
 function mapStackSizing(
@@ -125,7 +129,10 @@ function assertImportNumber(value: unknown, field: string): void {
     !Number.isFinite(value) ||
     Math.abs(value) > MAX_FLEX_MAGNITUDE
   ) {
-    throw new Error(`Invalid Figma Auto Layout ${field}`);
+    throw new FigImportError(
+      'invalid-layout',
+      `Invalid Figma Auto Layout ${field}`,
+    );
   }
 }
 
@@ -137,7 +144,10 @@ function assertImportNonNegativeNumber(
   if (value === null && nullable) return;
   assertImportNumber(value, field);
   if (typeof value === 'number' && value < 0) {
-    throw new Error(`Invalid Figma Auto Layout ${field}`);
+    throw new FigImportError(
+      'invalid-layout',
+      `Invalid Figma Auto Layout ${field}`,
+    );
   }
 }
 

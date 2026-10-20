@@ -5,6 +5,7 @@ import type {
   AgentTurnFailureCode,
 } from '@repo/api-contracts';
 import type { AgentToolCardStatus } from '@/features/ai-agent/domain/aiNotices';
+import { projectAgentActivity, type AgentActivityTrace } from './agentActivity';
 
 /** A pure projection of the ordered session log. `lastSeq` makes replay after reconnect idempotent. */
 export type AgentTurnPhase = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
@@ -24,6 +25,7 @@ export interface AgentToolItem {
   readonly subject: string | null;
   readonly count: number;
   readonly status: AgentToolCardStatus;
+  readonly activitySeq?: number;
   readonly changedIds: readonly string[];
   readonly lint: Readonly<{ errorCount: number; warningCount: number }> | null;
   readonly lookAssetRefs: readonly string[];
@@ -70,6 +72,7 @@ export interface AgentTimelineTurn {
   readonly endedAtMs: number | null;
   readonly failureCode: AgentTurnFailureCode | null;
   readonly items: readonly AgentTimelineItem[];
+  readonly activity?: AgentActivityTrace;
   readonly review: AgentReview;
   readonly undone: Readonly<{ result: 'undone' | 'partial'; reverted: number; skipped: number; seq: number }> | null;
 }
@@ -125,7 +128,7 @@ function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEve
     case 'message.retracted':
       return items.filter((item) => item.kind !== 'text' || item.step !== payload.step);
     case 'tool.started':
-      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, name: payload.name, subject: payload.subject, count: payload.count }));
+      return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, name: payload.name, subject: payload.subject, count: payload.count, activitySeq: tool.activitySeq ?? seq }));
     case 'tool.completed':
       return upsertTool(items, payload.toolCallId, () => newTool(payload.toolCallId, payload.name), (tool) => ({ ...tool, status: 'completed', subject: payload.subject, count: payload.count, changedIds: payload.changedIds, lint: payload.lint, photoAttribution: payload.photoAttribution ?? null, photoAttributions: payload.photoAttributions ?? (payload.photoAttribution ? [payload.photoAttribution] : []) }));
     case 'tool.failed':
@@ -208,9 +211,11 @@ export function foldAgentEvent(timeline: AgentTimeline, event: AgentSessionEvent
     ? byTurnId
     : timeline.turns.findIndex((turn) => containsChild(turn.items, childSessionId));
   const current = index < 0 ? newTurn(event.turnId) : timeline.turns[index];
-  const updated = event.sessionPath.length === 0
+  const projected = event.sessionPath.length === 0
     ? applyToTurn(current, event.payload, event.seq, event.createdAt)
     : { ...current, items: applyToChild(current.items, event.sessionPath, event.payload, event.seq) };
+  const activity = projectAgentActivity(current, projected, event.payload, event.seq, event.sessionPath);
+  const updated = activity ? { ...projected, activity } : projected;
   return { lastSeq: event.seq, turns: index < 0 ? [...timeline.turns, updated] : replaceAt(timeline.turns, index, updated) };
 }
 
