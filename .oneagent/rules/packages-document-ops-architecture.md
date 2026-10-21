@@ -36,10 +36,15 @@ batch   = { opId, baseSeq, ops[] }            — one user action
   plain reference, not an owner: the engine keeps themes whose group is the
   ungrouped sentinel or no record at all, and removing a group keeps its themes.
 - **Delete is a property**, `sys:tombstone = true`. Undo writes it ABSENT. An
-  entity whose owner chain reaches a tombstone is deleted with it. A
-  tombstoned entity's owner reference may still be rewritten (it stays
-  deleted), so a restore — a re-created id, an undo — can land under a live
-  owner when its old one is deleted too; restoring needs a live owner chain.
+  entity whose owner chain reaches a tombstoned page, page group or Token Set
+  is deleted with it. A NODE's tombstone does not cascade: deleting a node
+  tombstones its subtree node by node, so a node under a tombstoned parent is
+  an orphan (a child a peer added while the parent was deleted) and stays live
+  as a root of its page — the engine's projection of an orphan, on the Yjs
+  graph and on the compact client alike (`inheritsDeletion`). A tombstoned
+  entity's owner reference may still be rewritten (it stays deleted), so a
+  restore — a re-created id, an undo — can land under a live owner when its old
+  one is deleted too; restoring needs a live owner.
 - **Property keys mirror the engine's storage keys.** The full mapping table
   lives with the wire schemas in `@repo/api-contracts` (`document-ops/contract.ts`).
 

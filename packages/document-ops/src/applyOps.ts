@@ -18,6 +18,7 @@ import { OWNER_RULES, REQUIRED_PROPS, SYS_NAME, SYS_PLACEMENT, SYS_TOMBSTONE, SY
 import { DOCUMENT_OPS_LIMITS } from './limits';
 import {
   CompactDocumentState,
+  inheritsDeletion,
   isDeleted,
   ownerOf,
   placementParentKind,
@@ -276,23 +277,28 @@ function validateOp(
       const value = 'absent' in op ? undefined : op.value;
       if (value !== undefined) validateValue(index, self, key, value);
       const owner = ownerOf(view, kind, op.id);
-      const ownerDeleted = owner !== null && isDeleted(view, owner.kind, owner.id, view.bound);
       if (key === SYS_TOMBSTONE) {
         if (value !== undefined && value !== true) refuse('schema', index, `${SYS_TOMBSTONE} is true or absent`, self, key);
-        // Restoring needs a live owner chain; deleting never does.
-        if (value === undefined && ownerDeleted) refuse('deleted-parent', index, `restore ${owner!.id} first`, self, key);
+        // Restoring needs a live owner; deleting never does.
+        if (value === undefined && owner !== null && isDeleted(view, owner.kind, owner.id, view.bound)) {
+          refuse('deleted-parent', index, `restore ${owner.id} first`, self, key);
+        }
         view.stage(kind, op.id, key, value ?? ABSENT);
         return;
       }
       // A TOMBSTONED entity may still have its owner reference rewritten — it
       // stays deleted, but a later restore (a re-created id) can then land
       // under a live owner instead of the deleted one it left. Nothing else is
-      // written into a deleted entity, and a live entity inside a deleted
-      // subtree cannot be moved out of it (delete wins).
+      // written into a deleted entity, and a live entity that inherits a
+      // deletion (a node on a deleted page, a token of a deleted Set) cannot
+      // be moved out of it (delete wins). An orphan node — its parent node
+      // tombstoned — inherits nothing: it is live, so it takes writes.
       const tombstoned = view.get(kind, op.id, SYS_TOMBSTONE) === true;
       const relocation = tombstoned && OWNER_RULES[kind]?.key === key;
       if (tombstoned && !relocation) refuse('deleted-entity', index, `${op.id} is deleted`, self, key);
-      if (ownerDeleted && !relocation) refuse('deleted-parent', index, `${op.id} is inside a deleted entity`, self, key);
+      if (!relocation && inheritsDeletion(view, kind, op.id, view.bound)) {
+        refuse('deleted-parent', index, `${op.id} is inside a deleted entity`, self, key);
+      }
       validateReserved(index, self, key, value);
       view.stage(kind, op.id, key, value ?? ABSENT);
       if (OWNER_RULES[kind]?.key === key) validateOwner(view, policy, index, self, value);

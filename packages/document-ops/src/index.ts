@@ -14,6 +14,7 @@ export {
 export {
   CompactDocumentState,
   compareClocks,
+  inheritsDeletion,
   isDeleted,
   isTombstoned,
   ownerOf,

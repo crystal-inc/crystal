@@ -105,15 +105,32 @@ export function isTombstoned(view: DocumentView, kind: EntityKind, id: string): 
 }
 
 /**
- * Whether `(kind, id)` or anything in its owner chain is tombstoned. The walk
- * is bounded so a corrupted (cyclic) chain answers `true` rather than looping.
+ * Whether `(kind, id)` is deleted: its own tombstone, or a deletion it
+ * inherits through its owner chain ({@link inheritsDeletion}).
  */
 export function isDeleted(view: DocumentView, kind: EntityKind, id: string, bound: number): boolean {
-  let current: EntityRef | null = { kind, id };
+  if (!view.exists(kind, id)) return false;
+  if (isTombstoned(view, kind, id)) return true;
+  return inheritsDeletion(view, kind, id, bound);
+}
+
+/**
+ * Whether a tombstone above `(kind, id)` deletes it. A page, page group or
+ * Token Set takes everything it owns with it; a NODE's tombstone does not
+ * reach the nodes placed under it. Deleting a node tombstones its subtree node
+ * by node, so a node under a tombstoned parent is an ORPHAN — a child a peer
+ * added while the parent was being deleted — and it stays live as a root of
+ * the page its placement chain reaches, exactly as the engine projects an
+ * orphan (the Yjs graph's rooted forest, the compact client's own-tombstone
+ * liveness). The walk is bounded so a corrupted (cyclic) chain answers `true`
+ * rather than looping.
+ */
+export function inheritsDeletion(view: DocumentView, kind: EntityKind, id: string, bound: number): boolean {
+  let current = ownerOf(view, kind, id);
   for (let steps = 0; current !== null; steps++) {
     if (steps > bound) return true;
     if (!view.exists(current.kind, current.id)) return false;
-    if (isTombstoned(view, current.kind, current.id)) return true;
+    if (current.kind !== 'node' && isTombstoned(view, current.kind, current.id)) return true;
     current = ownerOf(view, current.kind, current.id);
   }
   return false;

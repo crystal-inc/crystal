@@ -24,9 +24,10 @@
  *
  * Liveness: an entity is LIVE while it exists and its own `sys:tombstone` is
  * not set. A node whose parent is tombstoned is still live (it reads as a
- * root of its page, exactly as the Yjs graph projects an orphan); the server's
- * owner-chain rule refuses writes into it, which reaches this client as a
- * rejection.
+ * root of its page, exactly as the Yjs graph projects an orphan); the server
+ * agrees (`@repo/document-ops` `inheritsDeletion`: a node tombstone does not
+ * cascade to the nodes under it), so it accepts writes into an orphan. A node
+ * on a tombstoned page is not shown: no graph serves that page.
  */
 import {
   CompactDocumentState,
