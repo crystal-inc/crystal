@@ -1,7 +1,12 @@
 /**
- * Per-page wrapper: owns the page's `nodes: Y.Map` slice + the bound
- * SceneGraph. Lifecycle hooks (ValueSourceIndex + ComponentRegistry) are
- * merged and attached from WorkspaceDoc.
+ * Per-page wrapper: the page's record (name, strip order, group, canvas
+ * background, first-use state) + the bound SceneGraph. Lifecycle hooks
+ * (ValueSourceIndex + ComponentRegistry) are merged and attached from
+ * WorkspaceDoc.
+ *
+ * Storage-agnostic: the record comes through a {@link WorkspacePageRecord} —
+ * a Yjs page map (`yjsPageRecord`) or a compact `page` entity
+ * (`compact/CompactWorkspacePages.ts`).
  */
 
 import * as Y from 'yjs';
@@ -28,75 +33,170 @@ export const EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN = Symbol(
   'empty-canvas-intro-reconcile',
 );
 
+/** What a page reads and writes of its own record, whatever stores it. */
+export interface WorkspacePageRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly index: string;
+  readonly groupId: string | null;
+  /** A page property other than the strip fields (raw stored value). */
+  read(key: string): unknown;
+  /** Write one page property (`undefined` removes it) under `origin`. */
+  write(key: string, value: unknown, origin: unknown): void;
+  /** The page's graph holds at least one node record. */
+  hasNodes(graph: SceneGraph): boolean;
+  /** Notified after the page's node set changed (any writer). */
+  observeNodes(graph: SceneGraph, callback: () => void): () => void;
+  /** The Yjs node map, for a Yjs-backed page only. */
+  readonly yNodes?: Y.Map<Y.Map<unknown>>;
+}
+
+/** Builds a page's graph on first use (a lazily loaded compact page). */
+export type WorkspacePageGraphSource =
+  | SceneGraph
+  | {
+      readonly load: () => SceneGraph;
+      /** Runs once, right after the graph was built (index binding). */
+      readonly onLoaded?: (page: WorkspacePage) => void;
+    };
+
 export class WorkspacePage {
   readonly id: string;
-  readonly sceneGraph: SceneGraph;
-  private readonly yPage: Y.Map<unknown>;
-  private readonly yNodesMap: Y.Map<Y.Map<unknown>>;
-  private readonly ydoc: Y.Doc;
+  private graph: SceneGraph | null = null;
+  private readonly graphSource: WorkspacePageGraphSource;
+  private readonly record: WorkspacePageRecord;
   private readonly registerAtomicRollback: (callback: () => void) => void;
+  private stopObservingNodes: (() => void) | null = null;
+  private destroyed = false;
   private readonly restoreEmptyCanvasIntro = () => {
-    if (this.emptyCanvasIntroPending || this.yNodes.size > 0) return;
-    transact(this.ydoc, EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN, () => {
-      this.yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
-    });
+    if (this.emptyCanvasIntroPending || this.record.hasNodes(this.sceneGraph))
+      return;
+    this.record.write(
+      PAGE_EMPTY_CANVAS_INTRO_PENDING,
+      true,
+      EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
+    );
   };
   private readonly consumeEmptyCanvasIntro = () => {
-    if (!this.emptyCanvasIntroPending || this.yNodes.size === 0) return;
+    if (!this.emptyCanvasIntroPending || !this.record.hasNodes(this.sceneGraph))
+      return;
     this.registerAtomicRollback(this.restoreEmptyCanvasIntro);
-    transact(this.ydoc, EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN, () => {
-      this.yPage.delete(PAGE_EMPTY_CANVAS_INTRO_PENDING);
-    });
+    this.record.write(
+      PAGE_EMPTY_CANVAS_INTRO_PENDING,
+      undefined,
+      EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
+    );
   };
 
-  constructor(
+  /** A Yjs-backed page over its `pages` entry. */
+  static fromYjs(
     ydoc: Y.Doc,
     yPage: Y.Map<unknown>,
     origin: unknown,
     registerAtomicRollback: (callback: () => void) => void,
-  ) {
-    this.ydoc = ydoc;
-    this.yPage = yPage;
-    this.registerAtomicRollback = registerAtomicRollback;
-    this.id = yPage.get(SYS_ID) as string;
+  ): WorkspacePage {
     let yNodes = yPage.get(NODES) as Y.Map<Y.Map<unknown>> | undefined;
     if (!yNodes) {
       yNodes = new Y.Map<Y.Map<unknown>>();
       yPage.set(NODES, yNodes);
     }
-    this.yNodesMap = yNodes;
-    this.sceneGraph = new SceneGraph(ydoc, yNodes, origin);
+    const nodes = yNodes;
+    const record: WorkspacePageRecord = {
+      id: yPage.get(SYS_ID) as string,
+      get name() {
+        return (yPage.get(SYS_NAME) as string | undefined) ?? '';
+      },
+      get index() {
+        return (yPage.get(SYS_INDEX) as string | undefined) ?? '';
+      },
+      get groupId() {
+        return (yPage.get(SYS_PARENT_ID) as string | undefined) ?? null;
+      },
+      read: (key) => yPage.get(key),
+      write: (key, value, writeOrigin) =>
+        transact(ydoc, writeOrigin, () => {
+          if (value === undefined) yPage.delete(key);
+          else yPage.set(key, value);
+        }),
+      hasNodes: () => nodes.size > 0,
+      observeNodes: (_graph, callback) => {
+        nodes.observe(callback);
+        return () => nodes.unobserve(callback);
+      },
+      yNodes: nodes,
+    };
+    return new WorkspacePage(
+      record,
+      new SceneGraph(ydoc, nodes, origin),
+      registerAtomicRollback,
+    );
+  }
+
+  constructor(
+    record: WorkspacePageRecord,
+    graph: WorkspacePageGraphSource,
+    registerAtomicRollback: (callback: () => void) => void,
+  ) {
+    this.record = record;
+    this.id = record.id;
+    this.graphSource = graph;
+    this.registerAtomicRollback = registerAtomicRollback;
+    if (graph instanceof SceneGraph) this.attachGraph(graph);
+  }
+
+  /** The page's graph; a lazily loaded page builds it on first access. */
+  get sceneGraph(): SceneGraph {
+    if (this.graph) return this.graph;
+    if (this.destroyed) throw new Error(`WorkspacePage ${this.id} is destroyed`);
+    const source = this.graphSource as Exclude<WorkspacePageGraphSource, SceneGraph>;
+    this.attachGraph(source.load());
+    source.onLoaded?.(this);
+    return this.graph!;
+  }
+
+  /** Whether the graph exists yet (always, except for a lazy page). */
+  get isSceneGraphLoaded(): boolean {
+    return this.graph !== null;
+  }
+
+  private attachGraph(graph: SceneGraph): void {
+    this.graph = graph;
     // Fallback for hydrated or remote data that bypassed SceneGraph.addNode.
-    yNodes.observe(this.consumeEmptyCanvasIntro);
+    this.stopObservingNodes = this.record.observeNodes(
+      graph,
+      this.consumeEmptyCanvasIntro,
+    );
     this.consumeEmptyCanvasIntro();
   }
 
   get name(): string {
-    return (this.yPage.get(SYS_NAME) as string | undefined) ?? '';
+    return this.record.name;
   }
 
   get index(): string {
-    return (this.yPage.get(SYS_INDEX) as string | undefined) ?? '';
+    return this.record.index;
   }
 
   /** Owning page-group id, or `null` for a root-level page. */
   get groupId(): string | null {
-    return (this.yPage.get(SYS_PARENT_ID) as string | undefined) ?? null;
+    return this.record.groupId;
   }
 
   /** The page's own canvas background, or `null` to use the reader's default. */
   get canvasBackground(): PageCanvasBackground | null {
-    return parsePageCanvasBackground(this.yPage.get(PAGE_CANVAS_BACKGROUND));
+    return parsePageCanvasBackground(this.record.read(PAGE_CANVAS_BACKGROUND));
   }
 
   /** True only until this newly-created page receives its first node. */
   get emptyCanvasIntroPending(): boolean {
-    return this.yPage.get(PAGE_EMPTY_CANVAS_INTRO_PENDING) === true;
+    return this.record.read(PAGE_EMPTY_CANVAS_INTRO_PENDING) === true;
   }
 
-  /** Backing Y.Map of nodes — the page's nodes, below the `pages` history root. */
+  /** Backing Y.Map of nodes — Yjs-backed pages only. */
   get yNodes(): Y.Map<Y.Map<unknown>> {
-    return this.yNodesMap;
+    if (!this.record.yNodes)
+      throw new Error('WorkspacePage.yNodes: this page is not stored in Yjs');
+    return this.record.yNodes;
   }
 
   setHooks(hooks: NodeLifecycleHooks): void {
@@ -106,7 +206,9 @@ export class WorkspacePage {
   /** Tear down SceneGraph observers + listeners. Called from `WorkspaceDoc`
    *  when the page is removed or the doc itself is destroyed. */
   destroy(): void {
-    this.yNodesMap.unobserve(this.consumeEmptyCanvasIntro);
-    this.sceneGraph.destroy();
+    this.destroyed = true;
+    this.stopObservingNodes?.();
+    this.stopObservingNodes = null;
+    this.graph?.destroy();
   }
 }

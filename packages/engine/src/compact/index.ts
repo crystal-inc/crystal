@@ -5,7 +5,8 @@
  * that implements the scene-graph contract over it, its native history
  * target, and the node codec shared with the Yjs → compact migration.
  *
- * Not wired into production yet: `WorkspaceDoc` still uses the Yjs graph.
+ * `@repo/workspace`'s `WorkspaceDoc` runs on it behind a flag
+ * (`backend: 'compact'`); production defaults to the Yjs graph.
  */
 export {
   CompactDocument,
@@ -13,6 +14,8 @@ export {
   jsonEqual,
   TEXT_JOURNAL_KEY,
   type CompactDocumentOptions,
+  type CompactLedgerEvent,
+  type CompactLedgerListener,
   type CompactOutbox,
   type DocumentChange,
   type DocumentChangeListener,

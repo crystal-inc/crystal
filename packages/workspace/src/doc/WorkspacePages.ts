@@ -52,7 +52,63 @@ export interface WorkspacePagesHost {
   readonly classifyChangeSource: SceneChangeSourceClassifier;
 }
 
-export class WorkspacePages {
+/** The page registry `WorkspaceDoc` delegates to (Yjs or compact storage). */
+export interface WorkspacePageRegistry {
+  getPages(): readonly WorkspacePage[];
+  getPage(id: string): WorkspacePage | undefined;
+  addPage(name: string, index?: string, id?: string): string;
+  setPageCanvasBackground(id: string, background: PageCanvasBackground | null): void;
+  renamePage(id: string, name: string): void;
+  reorderPages(newOrder: readonly string[]): void;
+  duplicatePage(
+    id: string,
+    newName?: string,
+    index?: string,
+    groupId?: string | null,
+  ): string;
+  subscribePageList(cb: () => void): () => void;
+  bootstrapInitial(): void;
+  isPageObserverAttached(): boolean;
+  teardown(
+    attempt: (cleanup: () => void | Promise<void>) => Promise<void>,
+  ): Promise<void>;
+}
+
+/**
+ * Attach the cross-page indexes to one page: merged lifecycle hooks
+ * (value sources, component registry, plugin-data cleanup) and a rebuild
+ * against the page's existing content.
+ */
+export function bindPageIndexes(
+  host: Pick<
+    WorkspacePagesHost,
+    'valueSourceIndex' | 'componentRegistry' | 'pluginData' | 'classifyChangeSource'
+  >,
+  page: WorkspacePage,
+  rebuildComponentRegistry: boolean,
+): void {
+  page.sceneGraph.setChangeSourceClassifier(host.classifyChangeSource);
+  const valueSourceHooks = host.valueSourceIndex.createHooksForPage(
+    page.id,
+    () => page.sceneGraph,
+  );
+  const registryHooks = host.componentRegistry.createHooksForPage(
+    page.id,
+    () => page.sceneGraph,
+  );
+  const pluginDataHooks: NodeLifecycleHooks = {
+    onNodeRemoved: (nodeId) => host.pluginData.removeTarget(nodeId),
+  };
+  page.setHooks(
+    mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
+  );
+  // Rebuild indexes against any pre-existing content (cold-loaded pages).
+  host.valueSourceIndex.rebuildPage(page.id, page.sceneGraph);
+  if (rebuildComponentRegistry)
+    host.componentRegistry.rebuildPage(page.id, page.sceneGraph);
+}
+
+export class WorkspacePages implements WorkspacePageRegistry {
   private readonly host: WorkspacePagesHost;
   private readonly ydoc: Y.Doc;
   private readonly getYPages: () => Y.Map<Y.Map<unknown>>;
@@ -279,10 +335,9 @@ export class WorkspacePages {
     yPage: Y.Map<unknown>,
     rebuildComponentRegistry = true,
   ): void {
-    const page = new WorkspacePage(this.ydoc, yPage, this.host, (callback) =>
+    const page = WorkspacePage.fromYjs(this.ydoc, yPage, this.host, (callback) =>
       this.host.registerAtomicRollback(callback),
     );
-    page.sceneGraph.setChangeSourceClassifier(this.host.classifyChangeSource);
     this.pages.set(id, page);
     // Shallow observer: sys:name / sys:index changes on this yPage trigger a
     // page-list re-sort and listener fan-out. Must be `observe` (not
@@ -290,26 +345,7 @@ export class WorkspacePages {
     const metaObserver = () => this.notifyPageListListeners();
     yPage.observe(metaObserver);
     this.pageMetaObservers.set(id, metaObserver);
-    // Merge per-page hooks from both cross-page indexes.
-    const valueSourceHooks = this.host.valueSourceIndex.createHooksForPage(
-      id,
-      () => page.sceneGraph,
-    );
-    const registryHooks = this.host.componentRegistry.createHooksForPage(
-      id,
-      () => page.sceneGraph,
-    );
-    const pluginDataHooks: NodeLifecycleHooks = {
-      onNodeRemoved: (nodeId) => this.host.pluginData.removeTarget(nodeId),
-    };
-    page.setHooks(
-      mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
-    );
-    // Rebuild indexes against any pre-existing content (cold-loaded pages).
-    this.host.valueSourceIndex.rebuildPage(id, page.sceneGraph);
-    if (rebuildComponentRegistry) {
-      this.host.componentRegistry.rebuildPage(id, page.sceneGraph);
-    }
+    bindPageIndexes(this.host, page, rebuildComponentRegistry);
   }
 
   private notifyPageListListeners(): void {
@@ -347,7 +383,7 @@ export class WorkspacePages {
   }
 }
 
-function mergeHooks(
+export function mergeHooks(
   a: NodeLifecycleHooks,
   b: NodeLifecycleHooks,
 ): NodeLifecycleHooks {

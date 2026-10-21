@@ -31,6 +31,7 @@
 import {
   CompactDocumentState,
   decodeBase64,
+  DOCUMENT_OPS_LIMITS,
   openSnapshot,
   type SnapshotReader,
   encodeBase64,
@@ -46,7 +47,7 @@ import {
   type JsonValue,
   type Rejection,
 } from '@repo/document-ops';
-import { generateId } from '@repo/shared';
+import { generateId, sha256 } from '@repo/shared';
 import type { SceneTransactionProvenance } from '../scene/changeFacts';
 import type { TextBodyEventEffect } from '../scene/textBodyEvents';
 import { CompactTextBodies } from './CompactTextBodies';
@@ -113,11 +114,29 @@ export interface DocumentChange {
 
 export type DocumentChangeListener = (change: DocumentChange) => void;
 
+/**
+ * What a durable copy of the document has to record (`CompactPersistence`):
+ * the pending batch list after any change to it, and every batch that entered
+ * the committed state (this client's own acknowledged batch, or another
+ * client's), in sequence order.
+ */
+export type CompactLedgerEvent =
+  | { readonly kind: 'pending'; readonly batches: readonly ClientBatch[] }
+  | { readonly kind: 'committed'; readonly seq: number; readonly batch: ClientBatch };
+
+export type CompactLedgerListener = (event: CompactLedgerEvent) => void;
+
 export interface CompactDocumentOptions {
   readonly outbox?: CompactOutbox;
   /** Client id the text bodies (and scratch documents) write under. */
   readonly clientID?: number;
   readonly mintOpId?: () => string;
+  /**
+   * Seed of the committed revision chain ({@link CompactDocument.revision}).
+   * Two documents holding the same committed state must be given the same
+   * seed; omitted, it is derived from the committed head sequence.
+   */
+  readonly revisionSeed?: string;
 }
 
 /** A write recorded in the open transaction, in order (graphs replay it). */
@@ -187,6 +206,16 @@ export class CompactDocument {
   private nextIncarnation = 0;
   private destroyed = false;
 
+  /** Host permission check, run before a LOCAL transaction opens. */
+  private localWriteGuard: (() => void) | null = null;
+  /** Nesting depth of {@link holdOutbound}; batches made meanwhile wait. */
+  private holdDepth = 0;
+  /** Local batches made while held, in order (all at the tail of `pending`). */
+  private held: ClientBatch[] = [];
+  private readonly ledgerListeners = new Set<CompactLedgerListener>();
+  /** Fold over every batch the committed state replayed, by op id. */
+  private committedChain: string;
+
   /** Lazily decoded pages of the snapshot this document was opened from. */
   private readonly snapshot: SnapshotReader | null;
 
@@ -213,6 +242,143 @@ export class CompactDocument {
       bodyUpdates: (nodeId) => this.bodyUpdates(nodeId),
       recordBodyUpdate: (nodeId, update, origin) => this.recordBodyUpdate(nodeId, update, origin),
     });
+    this.committedChain = options.revisionSeed ?? `seq:${state.headSeq}`;
+    this.indexNodes();
+  }
+
+  // --- Revision ------------------------------------------------------------
+
+  /**
+   * A content identity of the EFFECTIVE state: the committed chain (a fold of
+   * every sequenced batch's op id over the seed) continued over the pending
+   * batches' op ids. Folding an acknowledged batch into the committed chain
+   * gives the same value it had while pending, so an acknowledgement with no
+   * remote batch in between does not move it; a remote batch, a rejection, a
+   * new local batch and coalescing held batches do.
+   */
+  /** The committed part of {@link revision} (a durable copy stores it as the
+   * next open's `revisionSeed`). */
+  get committedRevision(): string {
+    return this.committedChain;
+  }
+
+  get revision(): string {
+    let chain = this.committedChain;
+    for (const batch of this.pending) chain = foldRevision(chain, batch.opId);
+    return chain;
+  }
+
+  // --- Host integration ----------------------------------------------------
+
+  /**
+   * Install the host's permission check for local writes: it runs before an
+   * outermost LOCAL transaction opens (not for server answers, and not for a
+   * body document's own change, which has already happened). `null` removes it.
+   */
+  setLocalWriteGuard(guard: (() => void) | null): void {
+    this.localWriteGuard = guard;
+  }
+
+  /**
+   * Hold outbound batches: local transactions still commit (and publish) at
+   * once, but their batches reach the outbox only when the last hold is
+   * released, coalesced in order into as few batches as the op limit allows —
+   * one user action, one batch. Returns the release (idempotent).
+   */
+  holdOutbound(): () => void {
+    this.holdDepth += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.holdDepth -= 1;
+      if (this.holdDepth === 0) this.flushHeld();
+    };
+  }
+
+  private flushHeld(): void {
+    const held = this.held;
+    this.held = [];
+    if (held.length === 0) return;
+    const first = this.pending.indexOf(held[0]!);
+    if (first === -1 || this.pending.length - first !== held.length) {
+      // Not the tail any more (cannot happen: only local commits append).
+      for (const batch of held) this.outbox?.send(batch);
+      return;
+    }
+    const merged: ClientBatch[] = [];
+    let current: { opId: string; baseSeq: number; ops: DocumentOp[] } | null = null;
+    for (const batch of held) {
+      if (current && current.ops.length + batch.ops.length <= DOCUMENT_OPS_LIMITS.maxOpsPerBatch) {
+        current.ops.push(...batch.ops);
+        continue;
+      }
+      if (current) merged.push(current);
+      current = { opId: batch.opId, baseSeq: batch.baseSeq, ops: [...batch.ops] };
+    }
+    if (current) merged.push(current);
+    this.pending.splice(first, held.length, ...merged);
+    this.emitLedger({ kind: 'pending', batches: this.pending });
+    for (const batch of merged) this.outbox?.send(batch);
+  }
+
+  /** Durable-copy events (see {@link CompactLedgerEvent}). */
+  subscribeLedger(listener: CompactLedgerListener): () => void {
+    this.ledgerListeners.add(listener);
+    return () => this.ledgerListeners.delete(listener);
+  }
+
+  private emitLedger(event: CompactLedgerEvent): void {
+    for (const listener of [...this.ledgerListeners]) listener(event);
+  }
+
+  /**
+   * Re-establish pending batches a durable copy kept (a reload before the
+   * server answered them). Only before anything read the document: no graph,
+   * no transaction, nothing pending. `send` hands them to the outbox again.
+   */
+  restorePending(batches: readonly ClientBatch[], options: { readonly send?: boolean } = {}): void {
+    if (this.txn || this.pending.length > 0) throw new Error('CompactDocument.restorePending: document already in use');
+    if (batches.length === 0) return;
+    this.pending = [...batches];
+    this.rebuildOverlay();
+    this.nodeParent.clear();
+    this.childrenOf.clear();
+    this.pageMemo.clear();
+    this.indexNodes();
+    if (options.send) for (const batch of this.pending) this.outbox?.send(batch);
+  }
+
+  /**
+   * Replay batches a durable copy sequenced after its snapshot into the
+   * committed state, silently — like {@link restorePending}, only before
+   * anything read the document. Decodes every page first (a log entry may
+   * touch any page).
+   */
+  replayCommitted(entries: readonly { readonly seq: number; readonly batch: ClientBatch }[]): void {
+    if (this.txn || this.pending.length > 0) throw new Error('CompactDocument.replayCommitted: document already in use');
+    if (entries.length === 0) return;
+    this.snapshot?.loadAll();
+    for (const { seq, batch } of entries) {
+      if (seq <= this.committed.headSeq) continue;
+      replayBatch(this.committed, batch, seq);
+      this.committedChain = foldRevision(this.committedChain, batch.opId);
+    }
+    this.nodeParent.clear();
+    this.childrenOf.clear();
+    this.pageMemo.clear();
+    this.indexNodes();
+  }
+
+  /** Hand every pending batch to the outbox again (a reconnect). */
+  resendPending(): void {
+    for (const batch of this.pending) if (!this.held.includes(batch)) this.outbox?.send(batch);
+  }
+
+  /** Decode every page of a lazily opened snapshot. */
+  loadAllPages(): void {
+    if (!this.snapshot) return;
+    this.snapshot.loadAll();
     this.indexNodes();
   }
 
@@ -488,6 +654,15 @@ export class CompactDocument {
       fn();
       return;
     }
+    this.localWriteGuard?.();
+    this.openTransaction(origin, fn);
+  }
+
+  private openTransaction(origin: unknown, fn: () => void): void {
+    if (this.txn) {
+      fn();
+      return;
+    }
     const txn: OpenTransaction = { origin, ops: [], log: new Map(), text: new Set(), journal: [] };
     this.txn = txn;
     try {
@@ -605,6 +780,11 @@ export class CompactDocument {
     return entity;
   }
 
+  /** A node's body updates, committed then pending (a copy reproduces it). */
+  textUpdatesOf(nodeId: string): readonly Uint8Array[] {
+    return this.bodyUpdates(nodeId);
+  }
+
   private bodyUpdates(nodeId: string): readonly Uint8Array[] {
     const committed = this.committed.textUpdates(nodeId);
     const pending = this.pendingText.get(nodeId);
@@ -613,7 +793,7 @@ export class CompactDocument {
 
   private recordBodyUpdate(nodeId: string, update: Uint8Array, origin: unknown): void {
     if (this.txn) this.text(nodeId, update);
-    else this.transact(origin, () => this.text(nodeId, update));
+    else this.openTransaction(origin, () => this.text(nodeId, update));
   }
 
   private commit(txn: OpenTransaction): void {
@@ -636,7 +816,9 @@ export class CompactDocument {
       // event with no net key change does.
       entities.set(key, entry);
     }
-    this.outbox?.send(batch);
+    if (this.holdDepth > 0) this.held.push(batch);
+    else this.outbox?.send(batch);
+    this.emitLedger({ kind: 'pending', batches: this.pending });
     this.publish({
       provenance: { local: true, origin: txn.origin },
       entities,
@@ -659,8 +841,11 @@ export class CompactDocument {
     this.reconcile({ local: false, origin: null }, batch.ops, 'value', () => {
       this.pending.splice(at, 1);
       replayBatch(this.committed, batch, seq);
+      this.committedChain = foldRevision(this.committedChain, batch.opId);
       this.rebuildOverlay();
     });
+    this.emitLedger({ kind: 'committed', seq, batch });
+    this.emitLedger({ kind: 'pending', batches: this.pending });
     return true;
   }
 
@@ -678,6 +863,7 @@ export class CompactDocument {
       this.rebuildOverlay();
       for (const nodeId of rebuilt) this.bodies.invalidate(nodeId);
     }, rebuilt);
+    this.emitLedger({ kind: 'pending', batches: this.pending });
     return true;
   }
 
@@ -691,12 +877,14 @@ export class CompactDocument {
     const clientBatch: ClientBatch = { opId: batch.opId, baseSeq: batch.seq - 1, ops: batch.ops };
     this.reconcile({ local: false, origin: null }, batch.ops, 'cell', () => {
       replayBatch(this.committed, clientBatch, batch.seq);
+      this.committedChain = foldRevision(this.committedChain, batch.opId);
       for (const op of batch.ops) {
         if (op.op !== 'text') continue;
         const bytes = decodeBase64(op.update);
         if (bytes) this.bodies.integrate(op.id, bytes);
       }
     });
+    this.emitLedger({ kind: 'committed', seq: batch.seq, batch: clientBatch });
   }
 
   private assertIdle(method: string): void {
@@ -903,6 +1091,7 @@ export class CompactDocument {
 
   destroy(): void {
     this.destroyed = true;
+    this.ledgerListeners.clear();
     this.listeners.clear();
     this.afterListeners.clear();
     this.bodies.dispose();
@@ -952,6 +1141,8 @@ export class PropertyCursor {
 }
 
 const EMPTY_JOURNAL: readonly JournalEntry[] = [];
+
+const foldRevision = (chain: string, opId: string): string => sha256(`${chain}\u0000${opId}`);
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 function emptyOverlay(): Record<EntityKind, Map<string, OverlayEntity>> {

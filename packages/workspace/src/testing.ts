@@ -18,6 +18,16 @@ import {
   type WorkspaceUndoFactory,
 } from './doc/WorkspaceDoc';
 import type { WorkspacePersistenceFactory } from './persistence/types';
+import { configureWorkspaceBackend } from './doc/workspaceBackend';
+
+/**
+ * `CRYSTAL_WORKSPACE_BACKEND=compact` runs a test process on the compact
+ * store: every document a test opens (through this module or `WorkspaceDoc`)
+ * defaults to it. Read once, when the test helpers load.
+ */
+const envBackend =
+  typeof process !== 'undefined' ? process.env.CRYSTAL_WORKSPACE_BACKEND : undefined;
+if (envBackend === 'compact' || envBackend === 'yjs') configureWorkspaceBackend(envBackend);
 
 /**
  * Testing factory for `WorkspaceDoc`. Namespace sibling to
@@ -38,6 +48,11 @@ export const WorkspaceTesting = {
    */
   open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
     return WorkspaceDoc.__openInMemoryForTesting(opts);
+  },
+
+  /** Open an in-memory document on the compact store (see `CompactWorkspaceOptions`). */
+  openCompact(opts: Omit<WorkspaceDocOptions, 'backend'>): Promise<WorkspaceDoc> {
+    return WorkspaceDoc.__openInMemoryForTesting({ ...opts, backend: 'compact' });
   },
 
   /** Apply a persistence-shaped Yjs update after construction, then run the real schema gate. */
@@ -63,7 +78,11 @@ export const WorkspaceTesting = {
 
   /** Run a test-only outer Yjs transaction around workspace mutations. */
   runYTransaction(doc: WorkspaceDoc, fn: () => void): void {
-    doc.ydoc.transact(fn);
+    // Compact: one outer transaction on both stores, as one Y.Doc transaction
+    // covered every write before.
+    const compact = doc.compactDocument;
+    if (compact) compact.transact(null, () => doc.ydoc.transact(fn));
+    else doc.ydoc.transact(fn);
   },
 
   /** Apply a remote-shaped update to an already initialized test document. */

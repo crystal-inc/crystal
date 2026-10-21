@@ -379,6 +379,86 @@ subscriptions, hooks, undo / redo through `HistoryManager`, remote peers through
 an in-memory server) and conversion (direct and through a lazily opened CDS2
 snapshot) against the Yjs page graphs.
 
+## Compact store backend (behind a flag)
+
+A `WorkspaceDoc` can run on the compact, server-ordered property store
+(`@repo/engine/compact`, plan stage S4) instead of one Y.Doc. The backend is
+chosen when a document opens: `WorkspaceDocOptions.backend`, else the process
+default `configureWorkspaceBackend('yjs' | 'compact')` (default `'yjs'`; the
+product sets it from `VITE_DOCUMENT_STORE`). The public surface is unchanged;
+`doc.backend` says which store is in use and `doc.compactDocument` exposes the
+`CompactDocument` (the transport seam).
+
+What lives where:
+
+- **Compact entities** — `meta` (workspace meta + active themes / set
+  statuses), `page` / `pageGroup` (strip position and group are the
+  placement), nodes (one `CompactSceneGraph` per page, handed out as the page's
+  `sceneGraph`), tokens (the unchanged `TokenStore` over `CompactTokenMirror`).
+  Text bodies are per-node Y.Docs whose updates are `text` ops.
+- **Resource Y.Doc** (`doc.ydoc` on this backend) — images, fonts, font
+  bodies, plugin data and the server ledgers, unchanged. Plugin data stays
+  undoable: ONE history spans both stores through `RoutedHistoryTarget`
+  (`['pluginData', …]` paths to the Y.Doc, everything else to the compact
+  target), fed by both recorders. A resource write nested in a compact
+  transaction takes that transaction's origin, as Yjs flattening did.
+
+Pages and groups (`compact/CompactWorkspacePages.ts`) reuse the strip
+arithmetic of `WorkspacePageGroups` through its `PageGroupStorage` port.
+Removing a page or group is a tombstone (undo brings its nodes back
+untouched); `duplicatePage` copies every live node's properties and body
+updates with remapped ids, placements and in-page references; a cross-page
+move is one placement write. With `compact.eagerPages: false` only the first
+page's graph is built while opening and the rest on first access or through
+`doc.loadRemainingPages()`; indexes bind as each graph is built.
+
+Writes and history:
+
+- `doc.atomic` holds the document's outbound batches for the action
+  (`holdOutboundForAtomic`) and releases them coalesced: one user action, one
+  batch. Rollback COMPENSATES through history (as on Yjs); the compensation
+  joins the held batches, so the server only ever sees the net effect.
+- `ephemeralLive` (gesture previews, derived geometry publication) is one
+  untracked compact transaction under the `drag` origin: never in history,
+  still sent, because every peer must converge on it.
+- Edit authority: `installLocalMutationGuard` installs on the resource Y.Doc
+  (whose guard every compact local transaction consults, with the atomic
+  rollback exemption) and on the token mirror. Server answers are never
+  guarded. Change sources and geometry authority are classified from the
+  compact change's provenance exactly as from a Yjs transaction.
+- `getRevision()` folds the committed batch chain, the pending op ids and the
+  resource Y.Doc's identity; an acknowledgement without an interleaving
+  remote batch does not move it. `captureSnapshot()` is a `CWS1` capture
+  (the effective state as one settled CDS2 snapshot — the same state gives
+  the same bytes whether or not the server answered — plus the resource
+  update);
+  `createEphemeralFromSnapshot` recognises it.
+
+Transport. A compact document connects to a `CompactTransport`
+(`compact.transport`): a link that is the document's `CompactOutbox` and
+answers through `acknowledge` / `reject` / `applyRemote` / `resendPending` —
+the seam the v4 realtime client implements. Without one it talks to a
+`CompactLoopbackServer`: a private TRUSTING one by default (sequences every
+batch locally, holds no state), or a shared VALIDATING one (runs `applyOps`
+like the server) so tests can put several documents on one document.
+`compact.snapshot` + `compact.resources` open a CDS2 snapshot and its
+resource update, the shape the server hands out. The realtime Yjs client refuses a compact
+document, and the product does not start document sync for it.
+
+Persistence (`persistence/CompactPersistence.ts`, `WorkspaceDoc.open` on this
+backend): a write-ahead log in `<db>:compact` — the CDS2 committed snapshot,
+the batches sequenced since, and the unanswered pending batches — written one
+small IndexedDB transaction per ledger event, compacted after 500 log entries
+or 5 s of quiet. Reopening replays the log and restores and re-sends the
+pending batches, so a reload keeps local edits. The resource Y.Doc persists
+through y-indexeddb in `<db>:compact-resources`.
+
+Not supported on this backend (yet): node ids repeated on two pages (one node
+id space per document), applying raw Yjs updates to the document, and the
+Yjs realtime / document-sync protocol. Tests can run a whole process on the
+compact store with `CRYSTAL_WORKSPACE_BACKEND=compact` (read by
+`@repo/workspace/testing`).
+
 ## Editing sessions
 
 `doc.setLocalEditingNodeId(nodeId | null)` sets this view's editing target with history (see above); `doc.setLocalEditingNodeIdSilently(nodeId | null)` sets it without any history entry, used by system-driven exits — page switch, selection pruning on external node removal. History replay applies only while the target is still the value the entry set, so a later change wins. `doc.getLocalEditingNodeId()` reads it; `doc.subscribeEditingSessions(cb)` notifies on every change, including undo/redo (the product editing-store bridge).

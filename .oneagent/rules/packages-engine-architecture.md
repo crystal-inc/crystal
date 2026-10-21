@@ -31,7 +31,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/history     — store-agnostic history steps (property / lifecycle / text) + the
                             HistoryTarget port, and the Yjs recorder / target implementing them
-@repo/engine/compact     — the compact store's client core (S4, not wired yet): CompactDocument
+@repo/engine/compact     — the compact store's client core (S4, behind a flag): CompactDocument
                             (committed + pending), CompactSceneGraph, native history, token mirror
 @repo/engine/testing     — factories for standalone scene graph / token store (tests only)
 ```
@@ -389,8 +389,8 @@ changes; deleted-node facts do not require retaining Yjs history.
 ## Compact store (`@repo/engine/compact`)
 
 The client side of the compact document model (`@repo/document-ops`, plan
-stage S4). It is complete and tested but NOT wired into production:
-`WorkspaceDoc` still builds the Yjs `SceneGraph`.
+stage S4). `WorkspaceDoc` runs on it behind a flag (`backend: 'compact'`, see
+the `@repo/workspace` README); production defaults to the Yjs `SceneGraph`.
 
 **`CompactDocument`** holds the committed, server-ordered `CompactDocumentState`
 plus a PENDING overlay of this client's unacknowledged batches; every read
@@ -428,6 +428,18 @@ materializes a touched nested member into a scratch Y.Doc and diffs it back,
 and `addNode` builds the node with `buildNodeYMap` and converts it with the
 migration codec (`compactPropsOfYNode`). A page membership is the placement
 chain: one write moves a root and its subtree to another page's graph.
+
+**Host integration** (used by `@repo/workspace`'s compact-backed
+`WorkspaceDoc`): `setLocalWriteGuard(fn)` runs a permission check before an
+outermost LOCAL transaction (never for server answers or a body document's own
+change); `holdOutbound()` keeps local batches back until released and then
+sends them coalesced in order (one user action, one batch, split only at the op
+limit); `subscribeLedger` reports the pending list after every change and every
+batch that entered the committed state, for a durable copy;
+`restorePending(batches)` / `replayCommitted(entries)` rebuild a document from
+such a copy before anything reads it; `revision` is a fold of the committed
+batches' op ids continued over the pending ones (an acknowledgement does not
+move it); `loadAllPages()` decodes a lazily opened snapshot entirely.
 
 **Text bodies** (`CompactTextBodies`) are one Y.Doc per text node with the same
 semantics as `TextBodyStore`, minus the carrier: the body's updates ARE the

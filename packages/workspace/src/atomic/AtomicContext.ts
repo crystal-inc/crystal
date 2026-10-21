@@ -33,6 +33,8 @@ export class AtomicContext {
   private readonly networkBuffer: NetworkUpdateBuffer;
   private historyScope: AtomicHistoryScope | null = null;
   private releaseGeometryOrigin: (() => void) | null = null;
+  /** Releases the store's outbound hold: the action leaves as one batch. */
+  private releaseOutbound: (() => void) | null = null;
   private readonly beforeRollback: (() => void) | null;
 
   constructor(
@@ -81,6 +83,7 @@ export class AtomicContext {
       this.baselineUndoStackLen = this.doc.undo.undoStackLength;
       this.networkBuffer.open();
       networkOpened = true;
+      this.releaseOutbound = this.doc.holdOutboundForAtomic?.() ?? null;
       devTrace('atomic-context.open.end', () => ({
         contextId: this.debugId,
         label: this.label,
@@ -94,6 +97,8 @@ export class AtomicContext {
       }));
       this.releaseGeometryOrigin?.();
       this.releaseGeometryOrigin = null;
+      this.releaseOutbound?.();
+      this.releaseOutbound = null;
       // Unwind in reverse order of mutation.
       if (networkOpened) this.networkBuffer.discard();
       if (trackedOriginAdded)
@@ -146,6 +151,8 @@ export class AtomicContext {
     // action sidecars, and discard both forward and inverse Yjs updates
     // without leaking a partial action to collaborators.
     this.networkBuffer.commit();
+    this.releaseOutbound?.();
+    this.releaseOutbound = null;
     devTrace('atomic-context.commit.end', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -190,6 +197,12 @@ export class AtomicContext {
     });
     if (reconcileUntrackedMetadata) step(reconcileUntrackedMetadata);
     step(() => this.networkBuffer.discard());
+    // The action's writes and their compensation leave together, as one
+    // batch whose net effect is the rollback.
+    step(() => {
+      this.releaseOutbound?.();
+      this.releaseOutbound = null;
+    });
     step(() => this.releaseGeometryOrigin?.());
     this.releaseGeometryOrigin = null;
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));

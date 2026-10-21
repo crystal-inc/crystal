@@ -1,8 +1,11 @@
 /**
- * CRDT manager for page-group records and page membership.
+ * Manager for page-group records and page membership: the strip arithmetic
+ * (anchors, fractional indices, emptied groups), over a
+ * {@link PageGroupStorage} — the Yjs `pageGroups` / `pages` maps
+ * (`yjsPageGroupStorage`) or the compact `pageGroup` / `page` entities.
  *
- * Membership lives on pages through SYS_PARENT_ID. Group records deliberately
- * stay outside history, matching the existing pages registry.
+ * Membership lives on pages (SYS_PARENT_ID in Yjs, the page placement in the
+ * compact model).
  */
 
 import * as Y from 'yjs';
@@ -26,7 +29,6 @@ import {
   type PageStripPage,
   type PageStripSibling,
 } from './pageStripOrder';
-import type { WorkspacePagesHost } from './WorkspacePages';
 
 export const GROUP_COLOR = 'group:color';
 
@@ -51,54 +53,118 @@ function indicesForAnchor(
   );
 }
 
-interface GroupObserver {
-  readonly yGroup: Y.Map<unknown>;
-  readonly callback: () => void;
+/** Writes one page-group action makes (one store transaction). */
+export interface PageGroupWriter {
+  createGroup(
+    id: string,
+    fields: { readonly name: string; readonly color: PageGroupColor; readonly index: string },
+  ): void;
+  /** Set a field of a live group; a missing group is a no-op. */
+  setGroupField(id: string, key: string, value: unknown): void;
+  deleteGroup(id: string): void;
+  /** Place a live page under `groupId` (`null`: the root) at `index`. */
+  setPageMembership(pageId: string, groupId: string | null, index: string): void;
+  deletePage(pageId: string): void;
+}
+
+/** Where page groups and page membership are stored. */
+export interface PageGroupStorage {
+  /** Every live group's raw record. */
+  forEachGroup(fn: (id: string, read: (key: string) => unknown) => void): void;
+  hasPage(pageId: string): boolean;
+  /** Run one action's writes as one store transaction. */
+  write(fn: (writer: PageGroupWriter) => void): void;
+  /** Notified when any group record appears, disappears or changes. */
+  observe(callback: () => void): () => void;
+}
+
+/** The Yjs storage: `pageGroups` records, membership as page `SYS_PARENT_ID`. */
+export function yjsPageGroupStorage(
+  ydoc: Y.Doc,
+  origin: unknown,
+  getYGroups: () => Y.Map<Y.Map<unknown>>,
+  getYPages: () => Y.Map<Y.Map<unknown>>,
+): PageGroupStorage {
+  return {
+    forEachGroup: (fn) =>
+      getYGroups().forEach((yGroup, id) => fn(id, (key) => yGroup.get(key))),
+    hasPage: (pageId) => getYPages().has(pageId),
+    write: (fn) =>
+      transact(ydoc, origin, () =>
+        fn({
+          createGroup: (id, fields) => {
+            const yGroup = new Y.Map<unknown>();
+            yGroup.set(SYS_ID, id);
+            yGroup.set(SYS_NAME, fields.name);
+            yGroup.set(GROUP_COLOR, fields.color);
+            yGroup.set(SYS_INDEX, fields.index);
+            getYGroups().set(id, yGroup);
+          },
+          setGroupField: (id, key, value) => getYGroups().get(id)?.set(key, value),
+          deleteGroup: (id) => getYGroups().delete(id),
+          setPageMembership: (pageId, groupId, index) => {
+            const yPage = getYPages().get(pageId);
+            if (!yPage) return;
+            yPage.set(SYS_PARENT_ID, groupId);
+            yPage.set(SYS_INDEX, index);
+          },
+          deletePage: (pageId) => getYPages().delete(pageId),
+        }),
+      ),
+    observe: (callback) => {
+      // Registry-level add/remove plus a shallow observer per group record
+      // (never observeDeep — see WorkspacePages).
+      const perGroup = new Map<string, Y.Map<unknown>>();
+      const watch = () => {
+        const groups = getYGroups();
+        for (const [id, yGroup] of perGroup) {
+          if (groups.get(id) === yGroup) continue;
+          yGroup.unobserve(callback);
+          perGroup.delete(id);
+        }
+        groups.forEach((yGroup, id) => {
+          if (perGroup.has(id)) return;
+          yGroup.observe(callback);
+          perGroup.set(id, yGroup);
+        });
+      };
+      const registry = () => {
+        watch();
+        callback();
+      };
+      watch();
+      getYGroups().observe(registry);
+      return () => {
+        getYGroups().unobserve(registry);
+        for (const yGroup of perGroup.values()) yGroup.unobserve(callback);
+        perGroup.clear();
+      };
+    },
+  };
 }
 
 export class WorkspacePageGroups {
-  private readonly host: WorkspacePagesHost;
-  private readonly ydoc: Y.Doc;
-  private readonly getYPageGroups: () => Y.Map<Y.Map<unknown>>;
-  private readonly getYPages: () => Y.Map<Y.Map<unknown>>;
-
-  private groupObserver: (() => void) | null = null;
-  private readonly groupMetaObservers = new Map<string, GroupObserver>();
+  private readonly storage: PageGroupStorage;
+  private stopObserving: (() => void) | null = null;
   private readonly cacheScope = createCacheScope();
   private readonly sortedGroupsCache = this.cacheScope.slot<
     readonly PageStripGroup[] | null
   >(null);
   private readonly listeners = new Set<() => void>();
 
-  constructor(
-    host: WorkspacePagesHost,
-    getYPageGroups: () => Y.Map<Y.Map<unknown>>,
-    getYPages: () => Y.Map<Y.Map<unknown>>,
-  ) {
-    this.host = host;
-    this.ydoc = host.ydoc;
-    this.getYPageGroups = getYPageGroups;
-    this.getYPages = getYPages;
-  }
-
-  private get yGroups(): Y.Map<Y.Map<unknown>> {
-    return this.getYPageGroups();
-  }
-
-  private get yPages(): Y.Map<Y.Map<unknown>> {
-    return this.getYPages();
+  constructor(storage: PageGroupStorage) {
+    this.storage = storage;
   }
 
   getGroups(): readonly PageStripGroup[] {
     if (this.sortedGroupsCache.current) return this.sortedGroupsCache.current;
     const groups: PageStripGroup[] = [];
-    this.yGroups.forEach((yGroup, id) => {
+    this.storage.forEachGroup((id, read) => {
       groups.push({
         id,
-        name: (yGroup.get(SYS_NAME) as string | undefined) ?? '',
-        color:
-          (yGroup.get(GROUP_COLOR) as PageGroupColor | undefined) ?? 'gray',
-        index: (yGroup.get(SYS_INDEX) as string | undefined) ?? '',
+        name: (read(SYS_NAME) as string | undefined) ?? '',
+        color: (read(GROUP_COLOR) as PageGroupColor | undefined) ?? 'gray',
+        index: (read(SYS_INDEX) as string | undefined) ?? '',
       });
     });
     groups.sort(byIndexThenId);
@@ -169,36 +235,27 @@ export class WorkspacePageGroups {
     const [groupIndex] = indicesForAnchor(remaining, anchor, 1);
     const memberIndices = indicesBetween(null, null, movingPages.length);
 
-    transact(this.ydoc, this.host, () => {
-      const yGroup = new Y.Map<unknown>();
-      yGroup.set(SYS_ID, id);
-      yGroup.set(SYS_NAME, name);
-      yGroup.set(GROUP_COLOR, color);
-      yGroup.set(SYS_INDEX, groupIndex ?? indexBetween(null, null));
-      this.yGroups.set(id, yGroup);
-
-      movingPages.forEach((page, index) => {
-        const yPage = this.yPages.get(page.id);
-        if (!yPage) return;
-        yPage.set(SYS_PARENT_ID, id);
-        yPage.set(SYS_INDEX, memberIndices[index]!);
+    this.storage.write((writer) => {
+      writer.createGroup(id, {
+        name,
+        color,
+        index: groupIndex ?? indexBetween(null, null),
       });
+      movingPages.forEach((page, index) =>
+        writer.setPageMembership(page.id, id, memberIndices[index]!),
+      );
       for (const sourceGroupId of emptiedSourceGroups)
-        this.yGroups.delete(sourceGroupId);
+        writer.deleteGroup(sourceGroupId);
     });
     return id;
   }
 
   renameGroup(id: string, name: string): void {
-    transact(this.ydoc, this.host, () =>
-      this.yGroups.get(id)?.set(SYS_NAME, name),
-    );
+    this.storage.write((writer) => writer.setGroupField(id, SYS_NAME, name));
   }
 
   setGroupColor(id: string, color: PageGroupColor): void {
-    transact(this.ydoc, this.host, () =>
-      this.yGroups.get(id)?.set(GROUP_COLOR, color),
-    );
+    this.storage.write((writer) => writer.setGroupField(id, GROUP_COLOR, color));
   }
 
   movePagesToGroup(
@@ -222,7 +279,7 @@ export class WorkspacePageGroups {
         : groupMembers(pagesSnapshot, groups, groupId).filter(
             (page) => !moving.has(page.id),
           );
-    const livePageIds = pageIds.filter((pageId) => this.yPages.has(pageId));
+    const livePageIds = pageIds.filter((pageId) => this.storage.hasPage(pageId));
     const indices = indicesForAnchor(siblings, anchor, livePageIds.length);
     const sourceGroupIds = new Set(
       pagesSnapshot.flatMap((page) =>
@@ -230,14 +287,11 @@ export class WorkspacePageGroups {
       ),
     );
 
-    transact(this.ydoc, this.host, () => {
-      livePageIds.forEach((pageId, index) => {
-        const yPage = this.yPages.get(pageId);
-        if (!yPage) return;
-        yPage.set(SYS_PARENT_ID, groupId);
-        yPage.set(SYS_INDEX, indices[index]!);
-      });
-      this.deleteEmptyGroups(sourceGroupIds, moving, pagesSnapshot, groupId);
+    this.storage.write((writer) => {
+      livePageIds.forEach((pageId, index) =>
+        writer.setPageMembership(pageId, groupId, indices[index]!),
+      );
+      this.deleteEmptyGroups(writer, sourceGroupIds, moving, pagesSnapshot, groupId);
     });
   }
 
@@ -250,8 +304,8 @@ export class WorkspacePageGroups {
       (sibling) => sibling.id !== groupId,
     );
     const [index] = indicesForAnchor(siblings, anchor, 1);
-    transact(this.ydoc, this.host, () => {
-      if (index !== undefined) this.yGroups.get(groupId)?.set(SYS_INDEX, index);
+    this.storage.write((writer) => {
+      if (index !== undefined) writer.setGroupField(groupId, SYS_INDEX, index);
     });
   }
 
@@ -269,14 +323,11 @@ export class WorkspacePageGroups {
       members.length,
     );
 
-    transact(this.ydoc, this.host, () => {
-      members.forEach((page, index) => {
-        const yPage = this.yPages.get(page.id);
-        if (!yPage) return;
-        yPage.set(SYS_PARENT_ID, null);
-        yPage.set(SYS_INDEX, indices[index]!);
-      });
-      this.yGroups.delete(groupId);
+    this.storage.write((writer) => {
+      members.forEach((page, index) =>
+        writer.setPageMembership(page.id, null, indices[index]!),
+      );
+      writer.deleteGroup(groupId);
     });
   }
 
@@ -285,20 +336,20 @@ export class WorkspacePageGroups {
     pagesSnapshot: readonly PageStripPage[],
   ): void {
     const removing = new Set(pageIds);
-    // WorkspacePage reads lazily from its Y.Map, so capture every parent before
-    // deleting records detaches those maps from the document.
+    // A page reads its record lazily, so capture every parent before the
+    // records go.
     const sourceGroupIds = new Set(
       pagesSnapshot.flatMap((page) =>
         removing.has(page.id) && page.groupId !== null ? [page.groupId] : [],
       ),
     );
-    transact(this.ydoc, this.host, () => {
-      removing.forEach((pageId) => this.yPages.delete(pageId));
+    this.storage.write((writer) => {
+      removing.forEach((pageId) => writer.deletePage(pageId));
       sourceGroupIds.forEach((groupId) => {
         const hasSurvivingMember = pagesSnapshot.some(
           (page) => page.groupId === groupId && !removing.has(page.id),
         );
-        if (!hasSurvivingMember) this.yGroups.delete(groupId);
+        if (!hasSurvivingMember) writer.deleteGroup(groupId);
       });
     });
   }
@@ -313,25 +364,15 @@ export class WorkspacePageGroups {
   }
 
   bootstrapInitial(): void {
-    this.yGroups.forEach((yGroup, id) => this.observeGroup(id, yGroup));
-    this.groupObserver = () => {
-      this.reconcileGroups();
-      this.notify();
-    };
-    this.yGroups.observe(this.groupObserver);
+    this.stopObserving = this.storage.observe(() => this.notify());
   }
 
   async teardown(
     attempt: (cleanup: () => void | Promise<void>) => Promise<void>,
   ): Promise<void> {
-    await attempt(() => {
-      if (this.groupObserver) this.yGroups.unobserve(this.groupObserver);
-    });
-    this.groupObserver = null;
-    for (const { yGroup, callback } of this.groupMetaObservers.values()) {
-      await attempt(() => yGroup.unobserve(callback));
-    }
-    this.groupMetaObservers.clear();
+    const stop = this.stopObserving;
+    this.stopObserving = null;
+    if (stop) await attempt(stop);
     this.listeners.clear();
     this.cacheScope.dispose();
   }
@@ -345,26 +386,8 @@ export class WorkspacePageGroups {
     for (const callback of [...this.listeners]) callback();
   }
 
-  private observeGroup(id: string, yGroup: Y.Map<unknown>): void {
-    const callback = () => this.notify();
-    yGroup.observe(callback);
-    this.groupMetaObservers.set(id, { yGroup, callback });
-  }
-
-  private reconcileGroups(): void {
-    const liveIds = new Set(this.yGroups.keys());
-    for (const [id, observer] of this.groupMetaObservers) {
-      if (liveIds.has(id)) continue;
-      observer.yGroup.unobserve(observer.callback);
-      this.groupMetaObservers.delete(id);
-    }
-    this.yGroups.forEach((yGroup, id) => {
-      if (!this.groupMetaObservers.has(id)) this.observeGroup(id, yGroup);
-    });
-    this.invalidate();
-  }
-
   private deleteEmptyGroups(
+    writer: PageGroupWriter,
     candidateIds: ReadonlySet<string>,
     moving: ReadonlySet<string>,
     pagesSnapshot: readonly PageStripPage[],
@@ -375,7 +398,7 @@ export class WorkspacePageGroups {
       const stillHeld = pagesSnapshot.some(
         (page) => page.groupId === candidateId && !moving.has(page.id),
       );
-      if (!stillHeld) this.yGroups.delete(candidateId);
+      if (!stillHeld) writer.deleteGroup(candidateId);
     }
   }
 }
