@@ -17,6 +17,7 @@ import {
 import {
   RealtimeAuthorSchema,
   WORKSPACE_REALTIME_CLOSE_CODE,
+  isCompactDocumentClose,
   type RealtimeAuthor,
 } from '@repo/api-contracts';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
@@ -338,6 +339,13 @@ export interface WorkspaceRealtimeClientOptions {
    * for tracks its updates in undo. Absent or `null`, every update applies as remote.
    */
   readonly currentUserId?: () => string | null;
+  /**
+   * The server holds this document in the compact format (a v3 hello closed
+   * `4426 'document format compact'`). Present: the host reopens the document
+   * on the compact store with the v4 client, and this client stops quietly.
+   * Absent: the close is terminal, as for every shipped v3 client.
+   */
+  readonly onCompactDocument?: () => void;
 }
 
 export class WorkspaceRealtimeProtocolError extends Error {
@@ -625,6 +633,15 @@ function socketMessageData(event: unknown): string {
     throw new WorkspaceRealtimeProtocolError('NON_TEXT_REALTIME_FRAME');
   }
   return event.data;
+}
+
+function socketCloseReason(event: unknown): string {
+  return event !== null &&
+    typeof event === 'object' &&
+    'reason' in event &&
+    typeof event.reason === 'string'
+    ? event.reason
+    : '';
 }
 
 function socketCloseCode(event: unknown): number {
@@ -2345,6 +2362,19 @@ export function createWorkspaceRealtimeClient(
         ) {
           legacyFallback = true;
           scheduleReconnectAfterLoss();
+          return;
+        }
+        if (
+          options.onCompactDocument &&
+          isCompactDocumentClose(code, socketCloseReason(event))
+        ) {
+          // Not retired: the document moved to the compact format. The host
+          // reopens it with the v4 client; nothing here can reconnect.
+          options.head.setConnectivity('connecting');
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError('DOCUMENT_FORMAT_COMPACT'),
+          );
+          options.onCompactDocument();
           return;
         }
         if (code === CLOSE.protocolRetired) {

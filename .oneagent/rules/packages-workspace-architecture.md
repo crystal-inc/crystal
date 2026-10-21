@@ -436,14 +436,24 @@ Writes and history:
 - `getRevision()` folds the committed batch chain, the pending op ids and the
   resource Y.Doc's identity; an acknowledgement without an interleaving
   remote batch does not move it. `captureSnapshot()` is a `CWS1` capture
-  (CDS2 committed state + pending batches + resource update);
+  (the effective state as one settled CDS2 snapshot — the same state gives
+  the same bytes whether or not the server answered — plus the resource
+  update);
   `createEphemeralFromSnapshot` recognises it.
 
-Transport. Without a server speaking the batch protocol, every compact
-document talks to a `CompactLoopbackServer`: a private TRUSTING one by default
-(sequences every batch locally, holds no state), or a shared VALIDATING one
-(`compact.server`, runs `applyOps` like the server) so tests can put several
-documents on one document. The realtime Yjs client refuses a compact
+Transport. A compact document connects to a `CompactTransport`
+(`compact.transport`): a link that is the document's `CompactOutbox` and
+answers through `acknowledge` / `reject` / `applyRemote` / `resendPending` —
+the seam the v4 realtime client implements. Without one it talks to a
+`CompactLoopbackServer`: a private TRUSTING one by default (sequences every
+batch locally, holds no state), or a shared VALIDATING one (runs `applyOps`
+like the server) so tests can put several documents on one document.
+`compact.snapshot` + `compact.resources` open a CDS2 snapshot and its
+resource update, the shape the server hands out. With persistence they are used
+when the durable copy is empty (or `compact.replaceStored` empties it first),
+and the snapshot is then stored as the copy's committed state;
+`compact.pending` holds batches over it (unanswered edits carried across a
+snapshot reload of the same generation). The realtime Yjs client refuses a compact
 document, and the product does not start document sync for it.
 
 Persistence (`persistence/CompactPersistence.ts`, `WorkspaceDoc.open` on this
@@ -451,8 +461,11 @@ backend): a write-ahead log in `<db>:compact` — the CDS2 committed snapshot,
 the batches sequenced since, and the unanswered pending batches — written one
 small IndexedDB transaction per ledger event, compacted after 500 log entries
 or 5 s of quiet. Reopening replays the log and restores and re-sends the
-pending batches, so a reload keeps local edits. The resource Y.Doc persists
-through y-indexeddb in `<db>:compact-resources`.
+pending batches, so a reload keeps local edits. Beside them it keeps the
+transport's resume cursor (`persistCompactCursor`, read back as
+`compactStoredCursorAtOpen`, or without opening through
+`WorkspaceDoc.readStoredCompactCursor`), written after the batches it covers.
+The resource Y.Doc persists through y-indexeddb in `<db>:compact-resources`.
 
 Not supported on this backend (yet): node ids repeated on two pages (one node
 id space per document), applying raw Yjs updates to the document, and the

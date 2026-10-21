@@ -9,6 +9,8 @@
  * | --------- | ----------- | ------------------------------------------------ |
  * | `state`   | `committed` | `{ headSeq, revision, snapshot }` — CDS2 bytes   |
  * | `state`   | `pending`   | `ClientBatch[]` — unanswered local batches      |
+ * | `state`   | `cursor`    | `{ generation, serverSeq, stateHash? }` — the    |
+ * |           |             | server head the realtime client holds (resume)   |
  * | `log`     | seq         | `ClientBatch` — sequenced after the snapshot    |
  *
  * Why this shape: it is a write-ahead log. Every ledger event of the
@@ -46,6 +48,29 @@ const STATE = 'state';
 const LOG = 'log';
 const COMMITTED = 'committed';
 const PENDING = 'pending';
+const CURSOR = 'cursor';
+
+/**
+ * The server head a realtime transport holds for this copy: the contiguous
+ * sequence it has applied in one generation, and the state hash after it when
+ * known. Opaque to persistence; written by the host's transport adapter and
+ * read back to resume by cursor instead of downloading a snapshot.
+ */
+export interface CompactStoredCursor {
+  readonly generation: number;
+  readonly serverSeq: number;
+  readonly stateHash?: string;
+}
+
+function isStoredCursor(value: unknown): value is CompactStoredCursor {
+  if (typeof value !== 'object' || value === null) return false;
+  const cursor = value as Record<string, unknown>;
+  return (
+    Number.isSafeInteger(cursor.generation) &&
+    Number.isSafeInteger(cursor.serverSeq) &&
+    (cursor.stateHash === undefined || typeof cursor.stateHash === 'string')
+  );
+}
 
 /** Log length that triggers compaction. */
 export const COMPACT_LOG_ENTRIES = 500;
@@ -74,6 +99,8 @@ export interface CompactStoredState {
   /** Batches sequenced after the snapshot, in sequence order. */
   readonly log: readonly { readonly seq: number; readonly batch: ClientBatch }[];
   readonly pending: readonly ClientBatch[];
+  /** The resume cursor last written ({@link CompactPersistence.writeCursor}), or `null`. */
+  readonly cursor: CompactStoredCursor | null;
 }
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
@@ -128,8 +155,16 @@ export class CompactPersistence {
     this.logEntries = logEntries;
   }
 
-  /** Open (creating if needed) and read what is stored. */
-  static async open(name: string): Promise<{ persistence: CompactPersistence; stored: CompactStoredState }> {
+  /**
+   * Open (creating if needed) and read what is stored. `replace` empties the
+   * copy first (one transaction): the caller is about to open the document
+   * from a newer snapshot, and the old committed state, log, pending batches
+   * and cursor belong to a state the server no longer answers for.
+   */
+  static async open(
+    name: string,
+    options: { readonly replace?: boolean } = {},
+  ): Promise<{ persistence: CompactPersistence; stored: CompactStoredState }> {
     const release = holdWorkspaceDatabase(name);
     let db: IDBDatabase;
     try {
@@ -138,10 +173,23 @@ export class CompactPersistence {
       release();
       throw error;
     }
+    if (options.replace) {
+      const clear = db.transaction([STATE, LOG], 'readwrite');
+      clear.objectStore(STATE).clear();
+      clear.objectStore(LOG).clear();
+      try {
+        await done(clear);
+      } catch (error) {
+        db.close();
+        release();
+        throw error;
+      }
+    }
     const tx = db.transaction([STATE, LOG], 'readonly');
-    const [committed, pending, keys, values] = await Promise.all([
+    const [committed, pending, cursor, keys, values] = await Promise.all([
       request(tx.objectStore(STATE).get(COMMITTED)) as Promise<StoredCommitted | undefined>,
       request(tx.objectStore(STATE).get(PENDING)) as Promise<ClientBatch[] | undefined>,
+      request(tx.objectStore(STATE).get(CURSOR)) as Promise<unknown>,
       request(tx.objectStore(LOG).getAllKeys()) as Promise<IDBValidKey[]>,
       request(tx.objectStore(LOG).getAll()) as Promise<ClientBatch[]>,
     ]);
@@ -156,14 +204,80 @@ export class CompactPersistence {
         revision: committed?.revision ?? null,
         log,
         pending: pending ?? [],
+        cursor: isStoredCursor(cursor) ? cursor : null,
       },
     };
+  }
+
+  /**
+   * The resume cursor stored under `name`, without opening the document:
+   * `null` when the database holds none (never synced with a server, or
+   * absent — opening creates it empty, which is harmless).
+   */
+  static async readCursor(name: string): Promise<CompactStoredCursor | null> {
+    const release = holdWorkspaceDatabase(name);
+    try {
+      const db = await openDatabase(name);
+      try {
+        const tx = db.transaction([STATE], 'readonly');
+        const [cursor, committed] = await Promise.all([
+          request(tx.objectStore(STATE).get(CURSOR)) as Promise<unknown>,
+          request(tx.objectStore(STATE).count(COMMITTED)),
+        ]);
+        // An empty copy cannot resume whatever its cursor says.
+        return committed > 0 && isStoredCursor(cursor) ? cursor : null;
+      } finally {
+        db.close();
+      }
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * Record the server head the document now holds. Issued after the ledger
+   * writes of the batches it covers (the caller writes it once they are
+   * applied), so a crash never leaves a cursor ahead of the stored state.
+   */
+  writeCursor(cursor: CompactStoredCursor | null): void {
+    if (this.destroyed) return;
+    const tx = this.db.transaction([STATE], 'readwrite');
+    if (cursor === null) tx.objectStore(STATE).delete(CURSOR);
+    else
+      tx.objectStore(STATE).put(
+        {
+          generation: cursor.generation,
+          serverSeq: cursor.serverSeq,
+          ...(cursor.stateHash ? { stateHash: cursor.stateHash } : {}),
+        },
+        CURSOR,
+      );
+    this.track(done(tx));
+  }
+
+  /**
+   * Store `snapshot` (CDS2) as the committed state, verbatim — a document
+   * opened from a server snapshot, so a reload before the first compaction
+   * finds the state its log continues from.
+   */
+  seedCommitted(snapshot: Uint8Array, headSeq: number, revision: string): void {
+    if (this.destroyed) return;
+    const value: StoredCommitted = { headSeq, revision, snapshot: snapshot.slice() };
+    const tx = this.db.transaction([STATE, LOG], 'readwrite');
+    tx.objectStore(STATE).put(value, COMMITTED);
+    tx.objectStore(LOG).delete(IDBKeyRange.upperBound(headSeq));
+    this.track(done(tx));
   }
 
   /** Start recording `doc`'s ledger. */
   attach(doc: CompactDocument): void {
     this.doc = doc;
     this.unsubscribe = doc.subscribeLedger((event) => this.record(event));
+  }
+
+  /** Record `batches` as the pending list (restored before {@link attach}). */
+  recordPending(batches: readonly ClientBatch[]): void {
+    this.record({ kind: 'pending', batches });
   }
 
   private record(event: CompactLedgerEvent): void {

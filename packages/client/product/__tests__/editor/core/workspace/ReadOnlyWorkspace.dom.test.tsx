@@ -182,6 +182,7 @@ it('an explicit legacy capability still waits for authenticated room access befo
   expect(openDocument).toHaveBeenCalledWith({
     workspaceId: doc.id,
     onFreshDocument: undefined,
+    backend: 'yjs',
   });
   expect(screen.queryByText('Private document contents')).toBeNull();
   const { getWorkspaceEditAuthority } =
