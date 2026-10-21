@@ -25,3 +25,10 @@ Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
     return TEST_VIEWPORT_HEIGHT_PX;
   },
 });
+
+// jsdom has no scrolling implementation. Real browser tests cover movement;
+// DOM tests still mount controls that reveal active tabs and palette rows.
+Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+  configurable: true,
+  value: () => undefined,
+});

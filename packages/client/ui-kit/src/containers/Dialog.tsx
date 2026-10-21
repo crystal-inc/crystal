@@ -32,6 +32,9 @@ interface DialogProps {
   /** Close when clicking outside the dialog. Default: false. */
   closeOnOutsideClick?: boolean;
   className?: string;
+  backdropClassName?: string;
+  /** Placement within the modal backdrop, retaining full-screen dismissal and focus trapping. */
+  backdropStyle?: CSSProperties;
   /** Inline styles applied to the dialog surface. */
   style?: CSSProperties;
   /** Accessible name for the dialog (`aria-label`). Strongly recommended — a
@@ -57,6 +60,8 @@ export function Dialog({
   anchor,
   closeOnOutsideClick = false,
   className,
+  backdropClassName,
+  backdropStyle,
   style,
   ariaLabel,
   children,
@@ -118,9 +123,14 @@ export function Dialog({
             ref={setFloating}
             {...floatingProps}
             role='dialog'
+            data-dialog-backdrop
             aria-modal={true}
             aria-label={ariaLabel}
-            className='fixed inset-0 z-50 flex items-center justify-center'
+            style={backdropStyle}
+            className={cn(
+              'fixed inset-0 z-50 flex items-center justify-center',
+              backdropClassName,
+            )}
             onPointerDown={(e) => {
               if (closeOnOutsideClick && e.target === e.currentTarget)
                 onClose();
@@ -146,7 +156,7 @@ function Surface({
   children: ReactNode;
 }) {
   return (
-    <div style={PANEL_SURFACE_STYLE} className='rounded-xl'>
+    <div data-dialog-surface style={PANEL_SURFACE_STYLE} className='rounded-xl'>
       <div className={cn('relative rounded-xl', className)} style={style}>
         {children}
       </div>

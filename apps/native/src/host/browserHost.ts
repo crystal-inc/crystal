@@ -469,7 +469,16 @@ export function createNativeBrowserHost(
       };
       return { ok: true, prepared };
     },
-    create({ id, initialUrl = null, initialHtml, onOpenUrl, onFocusAddress }) {
+    create({
+      id,
+      initialUrl = null,
+      initialHtml,
+      onOpenUrl,
+      onFocusAddress,
+      onNewTab,
+      onSelectTab,
+      onCommandModifier,
+    }) {
       let state: BrowserState = {
         url: null,
         title: '',
@@ -533,6 +542,20 @@ export function createNativeBrowserHost(
           } else if (event.type === 'open-url' && typeof event.url === 'string')
             onOpenUrl?.(normalizeBrowserUrl(event.url));
           else if (event.type === 'focus-address') onFocusAddress?.();
+          else if (event.type === 'new-tab') onNewTab?.();
+          else if (
+            event.type === 'select-tab' &&
+            typeof event.number === 'number' &&
+            Number.isInteger(event.number) &&
+            event.number >= 1 &&
+            event.number <= 9
+          )
+            onSelectTab?.(event.number);
+          else if (
+            event.type === 'command-modifier' &&
+            typeof event.pressed === 'boolean'
+          )
+            onCommandModifier?.(event.pressed);
           else throw invalidEvent();
         } catch {
           report(invalidEvent());
@@ -694,11 +717,23 @@ export function createNativeBrowserHost(
         reload: () => command('browser_reload'),
         stop: () => command('browser_stop'),
         focus: () => command('browser_focus'),
-        updateView: (rect, visible) => {
+        updateView: (rect, visible, occlusions = []) => {
           const bounds = { ...rect };
           return command('browser_update_view', () => ({
             rect: browserBounds(bounds),
             visible,
+            occlusions: occlusions.map((clip) => {
+              browserBounds(clip);
+              if (!Number.isFinite(clip.radius) || clip.radius < 0)
+                throw new Error('Invalid browser occlusion radius.');
+              if (
+                clip.color?.some(
+                  (value) => !Number.isFinite(value) || value < 0 || value > 1,
+                )
+              )
+                throw new Error('Invalid browser backdrop color.');
+              return { ...clip };
+            }),
           })).then(() => {
             surfaceVisible =
               !closed && visible && bounds.width > 0 && bounds.height > 0;

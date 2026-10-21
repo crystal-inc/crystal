@@ -21,13 +21,24 @@ import { EditorSideTools } from './EditorSideTools';
  * container, painted over the full-window canvas layer everywhere but the
  * panes, with each pane's shadow cast onto it.
  */
-export function EditorCanvases({ main }: { main: ReactNode }) {
+export function EditorCanvases({
+  main,
+  paneNavigation,
+}: {
+  main: ReactNode;
+  paneNavigation?: ReactNode;
+}) {
   const editor = useEditorSpace();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
+  const mainContent = editor?.mainContent;
   const publishOutlet = editor?.publishOutlet;
   const outlet = useCallback(
     (element: HTMLDivElement | null) => publishOutlet?.('side', element),
+    [publishOutlet],
+  );
+  const mainOutlet = useCallback(
+    (element: HTMLDivElement | null) => publishOutlet?.('main', element),
     [publishOutlet],
   );
   const rect =
@@ -82,10 +93,24 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         <div
           data-canvas-surface='window'
           className='absolute left-0 top-0 h-screen w-screen'
-          style={{ left: -mainLeft, top: -mainTop }}
+          inert={!!mainContent}
+          aria-hidden={!!mainContent || undefined}
+          style={{
+            left: -mainLeft,
+            top: -mainTop,
+            visibility: mainContent ? 'hidden' : undefined,
+          }}
         >
           {main}
         </div>
+        <div
+          ref={mainOutlet}
+          className='absolute inset-0 overflow-hidden'
+          style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
+        />
+        {editor?.sidePaneVisible && editor.layout.maximizedPaneId === 'main'
+          ? paneNavigation
+          : null}
       </div>
       {panes.side && editor ? (
         <div
@@ -100,6 +125,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
               <EditorSideTools />
             ) : null}
           </div>
+          {paneNavigation}
         </div>
       ) : null}
       {/* The tray: the page's own container, painted opaque over the canvases

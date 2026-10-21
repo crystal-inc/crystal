@@ -191,6 +191,7 @@ it('lays out a browser opened in the background without an animation frame', asy
     expect(session.updateView).toHaveBeenCalledWith(
       expect.objectContaining({ width: PANE.width, height: PANE.height }),
       true,
+      [],
     ),
   );
   expect(frame).not.toHaveBeenCalled();
@@ -212,6 +213,7 @@ it('publishes pending browser geometry when its window becomes hidden', async ()
   expect(session.updateView).toHaveBeenLastCalledWith(
     expect.objectContaining({ x: 20, y: 30, width: 600, height: 400 }),
     true,
+    [],
   );
 });
 

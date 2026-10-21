@@ -529,7 +529,7 @@ function SidebarHomeViewContent() {
         <div
           role='group'
           aria-label='Workspace actions'
-          className='pointer-events-auto flex shrink-0 items-center gap-2'
+          className='pointer-events-auto flex shrink-0 items-center gap-1.5'
         >
           <button
             type='button'
@@ -618,7 +618,11 @@ function SidebarHomeViewContent() {
                       onClick={() => workSpace.selectSession(session.id)}
                     >
                       <span className='truncate'>{session.title}</span>
-                      <TaskAgentWorkIndicator document={document} sessionId={session.id} running={session.running} />
+                      <TaskAgentWorkIndicator
+                        document={document}
+                        sessionId={session.id}
+                        running={session.running}
+                      />
                     </AppShell.Menu.Button>
                   ))}
                 </div>

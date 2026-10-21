@@ -56,6 +56,13 @@ pub enum BrowserEvent {
         url: String,
     },
     FocusAddress,
+    NewTab,
+    SelectTab {
+        number: u8,
+    },
+    CommandModifier {
+        pressed: bool,
+    },
     Selection {
         #[serde(rename = "documentId")]
         document_id: u64,
@@ -144,4 +151,32 @@ pub enum ScreenshotTarget {
 pub enum ScreenshotArea {
     Viewport,
     Page,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserOcclusionKind {
+    #[default]
+    Cutout,
+    Backdrop,
+}
+
+/// Trusted product overlays, in window CSS pixels.
+#[derive(Clone, Copy, Deserialize)]
+pub struct BrowserOcclusion {
+    #[serde(default = "overlay_is_interactive")]
+    pub interactive: bool,
+    #[serde(default)]
+    pub kind: BrowserOcclusionKind,
+    #[serde(default)]
+    pub color: [f64; 4],
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub radius: f64,
+}
+
+fn overlay_is_interactive() -> bool {
+    true
 }

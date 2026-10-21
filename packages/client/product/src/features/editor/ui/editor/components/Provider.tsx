@@ -1,3 +1,13 @@
+import { useEditorTabsBinding } from '@/features/editor/core/hooks/useEditorTabsBinding';
+import {
+  EditorTabsProvider,
+  useOptionalEditorTabsOwner,
+} from '@/features/editor/core/hooks/useEditorTabs';
+import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
+import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
+import { BrowserView } from './BrowserView';
+import { WorkspaceCanvas } from './WorkspaceCanvas';
+import { getClientHost } from '@/platform';
 import { useMainCanvasSession } from '@/features/editor/core/workspace/useMainCanvasSession';
 import {
   useEditorSpace,
@@ -15,6 +25,44 @@ import type { CanvasStateBinding } from '@/features/editor/core/engine/canvasSta
 
 /** Installs editor-wide workspace and keyboard hooks. */
 export function EditorProvider({ children }: { children: ReactNode }) {
+  const owner = useOptionalEditorTabsOwner();
+  if (owner) return <ReadyEditorProvider>{children}</ReadyEditorProvider>;
+  return (
+    <EditorTabsProvider
+      ownerId='standalone'
+      createBrowser={(paneId, url, workspaceId) =>
+        createBrowserContent(
+          getClientHost().browser,
+          (request) => <BrowserView request={request} />,
+          url,
+          { paneId, workspaceId },
+        )
+      }
+      createCanvas={(workspaceId, pageId, title) =>
+        restoreWorkspaceCanvasContent(
+          {
+            descriptor: {
+              viewId: crypto.randomUUID(),
+              paneId: 'side',
+              resource: {
+                kind: 'canvas',
+                key: workspaceId + ':' + pageId,
+                workspaceId,
+                pageId,
+              },
+            },
+            title,
+            viewState: null,
+          },
+          (request) => <WorkspaceCanvas request={request} />,
+        )
+      }
+    >
+      <ReadyEditorProvider>{children}</ReadyEditorProvider>
+    </EditorTabsProvider>
+  );
+}
+function ReadyEditorProvider({ children }: { children: ReactNode }) {
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
   const { session, space, history } = useMainCanvasSession();
@@ -48,6 +96,7 @@ function PageAnchor({
   documentId: string;
   binding: CanvasStateBinding;
 }) {
+  useEditorTabsBinding();
   usePageEditorSpaceAnchor(documentId, binding);
   return null;
 }

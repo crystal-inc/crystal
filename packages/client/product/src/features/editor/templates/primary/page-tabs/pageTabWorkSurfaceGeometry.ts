@@ -4,7 +4,8 @@ import {
   WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell/metrics';
 
-const CONNECTED_PAGE_TAB_HEIGHT = 36;
+// 32px active control + 6px connector; the painted surface adds a 1px lap.
+const CONNECTED_PAGE_TAB_HEIGHT = 38;
 const CONNECTED_PAGE_TAB_SHOULDER_RADIUS = 12;
 const CONNECTED_PAGE_TAB_TOP_RADIUS = 12;
 
@@ -17,7 +18,7 @@ export interface RectLike {
 
 export type PageTabWorkSurfaceCutout = Omit<
   WorkSurfaceTopExtension,
-  'frameWidth' | 'frameHeight'
+  'frameWidth' | 'frameHeight' | 'viewport'
 >;
 
 export function measurePageTabWorkSurfaceCutout(
@@ -45,12 +46,18 @@ export function measurePageTabWorkSurfaceCutout(
 /**
  * `frameCornerRadius` is the frame's OUTER corner radius — larger than the
  * standard one while the frame holds split panes — since a tab's shoulder has
- * to clear whichever corner the frame actually draws.
+ * to clear whichever corner the frame actually draws. The optional viewport
+ * records the tab strip's visible interval for paint clipping. It never
+ * changes the connected state just because a tab is partially scrolled out.
  */
 export function resolvePageTabWorkSurfaceCutout(
   cutout: PageTabWorkSurfaceCutout | null,
   frameRect: Pick<RectLike, 'width' | 'height'>,
   frameCornerRadius: number = WORK_SURFACE_CORNER_RADIUS,
+  viewport?: Pick<RectLike, 'left' | 'width'> & {
+    fadeLeft?: number;
+    fadeRight?: number;
+  },
 ): WorkSurfaceTopExtension | null {
   if (!cutout || frameRect.width <= 0 || frameRect.height <= 0) return null;
 
@@ -67,6 +74,16 @@ export function resolvePageTabWorkSurfaceCutout(
 
   return {
     ...cutout,
+    ...(viewport
+      ? {
+          viewport: {
+            left: viewport.left,
+            right: viewport.left + viewport.width,
+            fadeLeft: viewport.fadeLeft,
+            fadeRight: viewport.fadeRight,
+          },
+        }
+      : {}),
     frameWidth: frameRect.width,
     frameHeight: frameRect.height,
   };

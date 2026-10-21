@@ -106,6 +106,19 @@ export type BrowserCaptureResult =
     }
   | BrowserCaptureFailure;
 
+/** Shared overlay composition: panels reveal trusted chrome; backdrops keep
+ * the live guest painted, tint it, and route pointer input to the modal. */
+export interface BrowserViewOcclusion {
+  readonly kind?: 'cutout' | 'backdrop';
+  readonly interactive?: boolean;
+  readonly color?: readonly [number, number, number, number];
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly radius: number;
+}
+
 /** Content bounds in the main webview's CSS pixels, below browser controls. */
 export interface BrowserViewRect {
   readonly x: number;
@@ -145,7 +158,11 @@ export interface BrowserSession {
   stop(): Promise<void>;
   focus(): Promise<void>;
   /** Hidden sessions keep their page; hiding is not closing. */
-  updateView(rect: BrowserViewRect, visible: boolean): Promise<void>;
+  updateView(
+    rect: BrowserViewRect,
+    visible: boolean,
+    occlusions?: readonly BrowserViewOcclusion[],
+  ): Promise<void>;
   /** Terminal and idempotent, including while native creation is pending. */
   close(): Promise<void>;
   /** Present when the host can pick elements; failures land in the snapshot. */
@@ -178,6 +195,10 @@ export interface BrowserHost {
     readonly onOpenUrl?: (url: string) => void;
     /** Native address shortcut received while the guest has keyboard focus. */
     readonly onFocusAddress?: () => void;
+    /** Trusted application shortcut from the native guest first responder. */
+    readonly onNewTab?: () => void;
+    readonly onSelectTab?: (number: number) => void;
+    readonly onCommandModifier?: (pressed: boolean) => void;
   }): BrowserSession;
   /**
    * Captures a fresh, hidden load of a page — never the visible session. Present when the host

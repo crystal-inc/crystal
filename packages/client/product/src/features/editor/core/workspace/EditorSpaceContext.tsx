@@ -1,3 +1,6 @@
+import { requestTabPalette } from '../editor-tabs/tabPalette';
+import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
+import { editorTabAnchor } from '../editor-tabs/editorTabs';
 import { createSharedResourceBudget } from '@repo/renderer';
 import {
   createContext,
@@ -110,6 +113,14 @@ function useOwnedEditorSpace(
   space: ReturnType<typeof createEditorSpace>,
   persistence?: EditorSpacePersistence,
 ) {
+  const tabsOwner = useOptionalEditorTabsOwner();
+  const tabSnapshot = useSyncExternalStore(
+    tabsOwner?.controller.subscribe ?? noAnchorSubscribe,
+    tabsOwner?.controller.getSnapshot ?? (() => null),
+  );
+  const activeTab = tabSnapshot?.tabs.find(
+    (tab) => tab.id === tabSnapshot.activeTabId,
+  );
   const [resourceBudgets] = useState(createSharedResourceBudget);
   const [storage] = useState(() =>
     persistence ? createEditorSpaceStorage(persistence.ownerId) : null,
@@ -208,8 +219,19 @@ function useOwnedEditorSpace(
   const observeContent = (content: EditorPaneContent) => {
     const id = content.adapter.descriptor.viewId;
     if (subscriptions.current.has(id)) return;
-    const release = content.adapter.subscribeViewState?.(checkpoint);
-    if (release) subscriptions.current.set(id, release);
+    const releaseState = content.adapter.subscribeViewState?.(checkpoint);
+    const metadata = () => {
+      tabsOwner?.controller.updateTitle(
+        id,
+        content.adapter.getMetadata?.().title ?? '',
+      );
+      checkpoint();
+    };
+    const releaseMetadata = content.adapter.subscribeMetadata?.(metadata);
+    subscriptions.current.set(id, () => {
+      releaseState?.();
+      releaseMetadata?.();
+    });
   };
   const lifetime = useRef(0);
   const [outlets, setOutlets] = useState<ReadonlyMap<string, HTMLElement>>(
@@ -219,19 +241,39 @@ function useOwnedEditorSpace(
   const [anchorSource, setAnchorSource] =
     useState<EditorSpaceAnchorSource | null>(null);
   const anchorSourceRef = useRef<EditorSpaceAnchorSource | null>(null);
-  const anchor = useSyncExternalStore(
+  const pageAnchor = useSyncExternalStore(
     anchorSource?.subscribe ?? noAnchorSubscribe,
     anchorSource?.get ?? NO_ANCHOR,
   );
   // Read in event handlers, where the subscribed value may be a render behind.
-  const currentAnchor = () => anchorSourceRef.current?.get() ?? null;
-  const mainFocus = () =>
-    space.focus('main-canvas', { awaitRegistration: true });
+  const anchor = activeTab ? editorTabAnchor(activeTab) : pageAnchor;
+  const currentAnchor = () => {
+    const snapshot = tabsOwner?.controller.getSnapshot();
+    const tab = snapshot?.tabs.find((tab) => tab.id === snapshot.activeTabId);
+    return tab
+      ? editorTabAnchor(tab)
+      : (anchorSourceRef.current?.get() ?? null);
+  };
+  const mainFocus = () => {
+    const snapshot = tabsOwner?.controller.getSnapshot();
+    const resource = snapshot?.tabs.find(
+      (tab) => tab.id === snapshot.activeTabId,
+    )?.resource;
+    space.focus(
+      resource?.kind === 'browser' ? resource.contentViewId : 'main-canvas',
+      { awaitRegistration: true },
+    );
+  };
+  const currentPane = (paneId: string) =>
+    panesRef.current.find(
+      (pane) => pane.id === paneId && isAnchoredAt(pane, currentAnchor()),
+    );
+
   const open = (content: EditorPaneContent) => {
     const { viewId, paneId, resource } = content.adapter.descriptor;
     if (owners.current.has(viewId))
       throw new Error(`Editor tab ${viewId} is already open`);
-    const pane = panesRef.current.find((value) => value.id === paneId);
+    const pane = currentPane(paneId);
     const active = pane?.tabs.find(
       (tab) => tab.adapter.descriptor.viewId === pane.activeViewId,
     );
@@ -257,7 +299,9 @@ function useOwnedEditorSpace(
     if (preserveMaximize) space.focus(viewId, { awaitRegistration: true });
     else mainFocus();
     setPanes((previous) => {
-      const pane = previous.find((value) => value.id === paneId);
+      const pane = previous.find(
+        (value) => value.id === paneId && isAnchoredAt(value, currentAnchor()),
+      );
       const next: EditorPane = {
         id: paneId,
         tabs: replaced
@@ -270,11 +314,11 @@ function useOwnedEditorSpace(
         anchor: currentAnchor(),
       };
       return pane
-        ? previous.map((value) => (value.id === paneId ? next : value))
+        ? previous.map((value) => (value === pane ? next : value))
         : [...previous, next];
     });
   };
-  const openTools = (paneId = 'side') => open(createToolsContent(paneId));
+  const openTools = () => requestTabPalette('side');
   const activateMain = () => {
     if (layoutOwner.getSnapshot().maximizedPaneId !== null)
       layoutOwner.maximize('main');
@@ -287,7 +331,7 @@ function useOwnedEditorSpace(
       layoutOwner.maximize(content.adapter.descriptor.paneId);
     setPanes((previous) =>
       previous.map((pane) =>
-        pane.id === content.adapter.descriptor.paneId
+        pane.tabs.includes(content)
           ? { ...pane, activeViewId: viewId, hidden: false }
           : pane,
       ),
@@ -300,17 +344,23 @@ function useOwnedEditorSpace(
     else space.focus(viewId, { awaitRegistration: true });
   };
   const close = (viewId?: string) => {
-    const id = viewId ?? panes.find((pane) => pane.id === 'side')?.activeViewId;
+    const id = viewId ?? currentPane('side')?.activeViewId;
     if (!id) return;
     const content = owners.current.get(id);
     if (!content) return;
+    const owningPane = panesRef.current.find((pane) =>
+      pane.tabs.includes(content),
+    );
     if (
-      panes.find((pane) => pane.id === content.adapter.descriptor.paneId)?.tabs
-        .length === 1
+      owningPane?.tabs.length === 1 &&
+      !owningPane.hidden &&
+      isAnchoredAt(owningPane, currentAnchor())
     )
       layoutOwner.restore();
     if (space.getFocusedViewId() === id) {
-      const pane = panes.find((value) => value.tabs.includes(content));
+      const pane = panesRef.current.find((value) =>
+        value.tabs.includes(content),
+      );
       const siblings = pane?.tabs.filter((tab) => tab !== content) ?? [];
       const replacement =
         siblings[
@@ -351,18 +401,25 @@ function useOwnedEditorSpace(
     mainFocus();
     setPanes((previous) =>
       previous.map((pane) =>
-        pane.id === paneId ? { ...pane, hidden: true } : pane,
-      ),
-    );
-  };
-  const show = (paneId = 'side') =>
-    setPanes((previous) =>
-      previous.map((pane) =>
-        pane.id === paneId
-          ? { ...pane, hidden: false, anchor: currentAnchor() }
+        pane.id === paneId && isAnchoredAt(pane, currentAnchor())
+          ? { ...pane, hidden: true }
           : pane,
       ),
     );
+  };
+  const show = (paneId = 'side') => {
+    if (!currentPane(paneId)) {
+      open(createToolsContent(paneId));
+      return;
+    }
+    setPanes((previous) =>
+      previous.map((pane) =>
+        pane.id === paneId && isAnchoredAt(pane, currentAnchor())
+          ? { ...pane, hidden: false }
+          : pane,
+      ),
+    );
+  };
   const publishOutlet = useCallback(
     (paneId: string, outlet: HTMLElement | null) =>
       setOutlets((previous) => {
@@ -383,6 +440,15 @@ function useOwnedEditorSpace(
   const registerAnchor = (source: EditorSpaceAnchorSource) => {
     anchorSourceRef.current = source;
     setAnchorSource(source);
+    // Pre-anchor saved panes belong to the first restored main tab. Give them
+    // that ownership once, so a later close or switch cannot leak the split.
+    const restoredAnchor = currentAnchor();
+    if (restoredAnchor && panesRef.current.some((pane) => pane.anchor === null))
+      setPanes((previous) =>
+        previous.map((pane) =>
+          pane.anchor === null ? { ...pane, anchor: restoredAnchor } : pane,
+        ),
+      );
     // A pane whose anchor is gone can never come back on screen: close its
     // content rather than keep it alive, and persisted, forever.
     const closeOrphans = () => {
@@ -417,7 +483,7 @@ function useOwnedEditorSpace(
     let previous = source.get();
     const release = source.subscribe(() => {
       closeOrphans();
-      const here = source.get();
+      const here = currentAnchor();
       if (here === previous) return;
       previous = here;
       const focusedId = space.getFocusedViewId();
@@ -480,7 +546,12 @@ function useOwnedEditorSpace(
       });
     };
   });
-  const sidePane = panes.find((pane) => pane.id === 'side');
+  const sidePane = panes.find(
+    (pane) => pane.id === 'side' && isAnchoredAt(pane, anchor),
+  );
+  const mainContent =
+    panes.find((pane) => pane.id === 'main' && isAnchoredAt(pane, anchor))
+      ?.tabs[0] ?? null;
   const sidePaneVisible =
     !!sidePane && !sidePane.hidden && isAnchoredAt(sidePane, anchor);
   const sidePaneShown = sidePaneVisible && layout.maximizedPaneId !== 'main';
@@ -491,7 +562,7 @@ function useOwnedEditorSpace(
         ) ?? null)
       : null;
   const maximize = (paneId = 'side') => {
-    const pane = panes.find((value) => value.id === paneId);
+    const pane = currentPane(paneId);
     if (
       !pane ||
       pane.hidden ||
@@ -503,6 +574,18 @@ function useOwnedEditorSpace(
     space.focus(pane.activeViewId, { awaitRegistration: true });
   };
   return {
+    mainContent,
+    mainFocus,
+    closeOwned: (ownedAnchor: string) => {
+      const ids = panesRef.current
+        .filter((pane) => pane.anchor === ownedAnchor)
+        .flatMap((pane) =>
+          pane.tabs.map((tab) => tab.adapter.descriptor.viewId),
+        );
+      for (const id of ids) close(id);
+    },
+    getPaneForAnchor: (ownedAnchor: string) =>
+      panes.find((pane) => pane.id === 'side' && pane.anchor === ownedAnchor),
     persistenceEnabled: storage !== null,
     getPanes: () => panesRef.current,
     getAnchor: currentAnchor,

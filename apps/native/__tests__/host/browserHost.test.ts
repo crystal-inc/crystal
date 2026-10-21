@@ -124,6 +124,7 @@ describe('native browser session', () => {
     );
     expect(native.invoke).toHaveBeenCalledWith('browser_update_view', {
       id: 'rounded',
+      occlusions: [],
       rect: { x: 0, y: 50, width: 400, height: 300, bottomCornerRadius: 12 },
       visible: true,
     });
@@ -246,6 +247,7 @@ describe('native browser session', () => {
         'browser_update_view',
         {
           id: 'controls',
+          occlusions: [],
           rect: { x: 25, y: 60, width: 400, height: 300 },
           visible: false,
         },

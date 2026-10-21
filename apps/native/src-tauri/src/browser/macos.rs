@@ -2,7 +2,8 @@
 //! script is the picker bridge, confined to its own content world (`capture.rs`).
 use super::capture::{self, CaptureHandler, Reply};
 use super::{
-    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, PickedElement, PickerAction,
+    BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect,
+    BrowserState, PickedElement, PickerAction,
 };
 use objc2::{
     define_class, msg_send,
@@ -11,16 +12,18 @@ use objc2::{
     sel, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSEvent, NSEventModifierFlags, NSMenu, NSPasteboard, NSView, NSWindowDidBecomeKeyNotification,
-    NSWindowDidResignKeyNotification, NSWindowDidUpdateNotification,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSMenu, NSPasteboard, NSView,
+    NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
+    NSWindowDidUpdateNotification,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{CGColor, CGMutablePath};
 use objc2_foundation::{
-    NSDictionary, NSError, NSKeyValueObservingOptions, NSNotification,
-    NSNotificationCenter, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString,
-    NSURLRequest, NSURL, NSUUID,
+    NSDictionary, NSError, NSKeyValueObservingOptions, NSNotification, NSNotificationCenter,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString, NSURLRequest, NSURL,
+    NSUUID,
 };
-use objc2_quartz_core::CACornerMask;
+use objc2_quartz_core::{kCAFillRuleEvenOdd, CACornerMask, CAShapeLayer, CATransaction};
 use objc2_web_kit::*;
 use sha2::{Digest, Sha256};
 use std::{
@@ -45,6 +48,8 @@ struct DelegateState {
     main_view: Cell<*const WKWebView>, // retained by Guest; cleared before owner teardown
     channel: Channel<BrowserEvent>,
     persistent: bool,
+    occlusions: RefCell<Vec<BrowserOcclusion>>,
+    backdrops: RefCell<Vec<Retained<CAShapeLayer>>>,
     error: RefCell<Option<String>>,
     error_url: RefCell<Option<String>>,
     requested_url: RefCell<Option<String>>,
@@ -53,6 +58,8 @@ struct DelegateState {
     last: RefCell<Option<BrowserState>>,
     denied_origins: Vec<url::Origin>,
     closed: Cell<bool>,
+    command_held: Cell<bool>,
+    modifier_monitor: RefCell<Option<Retained<AnyObject>>>,
     /// Bumped on every committed main-frame navigation; see `BrowserState`.
     document_id: Cell<u64>,
     /// Reported by the capture world; a new document starts not picking.
@@ -77,9 +84,13 @@ define_class!(
         #[unsafe(method(browserWindowUpdated:))]
         fn window_updated(&self, _notification: &NSNotification) {
             let Some(view) = self.view() else { return };
+            self.update_command_hint(NSEvent::modifierFlags_class());
             // This notification owns focus only. Page state has its separate KVO
             // callbacks, so a window redraw need not read or allocate page data.
-            if self.ivars().last.borrow().as_ref().is_none_or(|state| state.focused != is_focused(view)) { self.emit(); }
+            if self.ivars().last.borrow().as_ref().is_none_or(|state| state.focused != is_focused(view)) {
+                self.emit();
+                let _ = self.ivars().channel.send(BrowserEvent::CommandModifier { pressed: self.ivars().command_held.get() });
+            }
         }
         // Older supported WebKit exposes these permission hooks only as SPI.
         // They are guest-scoped deny callbacks, never grants or preference bypasses.
@@ -161,7 +172,26 @@ define_class!(
     }
 );
 impl BrowserDelegate {
+    fn update_command_hint(&self, flags: NSEventModifierFlags) {
+        let Some(view) = self.view() else { return };
+        let pressed = view.window().is_some_and(|window| window.isKeyWindow())
+            && flags.contains(NSEventModifierFlags::Command)
+            && !flags.intersects(
+                NSEventModifierFlags::Control
+                    | NSEventModifierFlags::Option
+                    | NSEventModifierFlags::Shift,
+            );
+        if self.ivars().command_held.replace(pressed) != pressed {
+            let _ = self
+                .ivars()
+                .channel
+                .send(BrowserEvent::CommandModifier { pressed });
+        }
+    }
     fn focus_address(&self) {
+        self.focus_chrome(BrowserEvent::FocusAddress);
+    }
+    fn focus_chrome(&self, event: BrowserEvent) {
         if self.ivars().closed.get() {
             return;
         }
@@ -175,7 +205,7 @@ impl BrowserDelegate {
         };
         if window.makeFirstResponder(Some(main)) {
             self.emit();
-            let _ = self.ivars().channel.send(BrowserEvent::FocusAddress);
+            let _ = self.ivars().channel.send(event);
         } else {
             self.deny("The address bar could not receive keyboard focus.");
         }
@@ -340,6 +370,8 @@ pub(super) fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GuestShortcut {
     FocusAddress,
+    NewTab,
+    SelectTab(u8),
     Reload,
     Back,
     Forward,
@@ -350,6 +382,10 @@ enum GuestShortcut {
 /// the same binding the editor uses while it holds focus.
 fn guest_shortcut(key: &str, shift: bool) -> Option<GuestShortcut> {
     match key.to_ascii_lowercase().as_str() {
+        "t" if !shift => Some(GuestShortcut::NewTab),
+        value if !shift && value.len() == 1 && matches!(value.as_bytes()[0], b'1'..=b'9') => {
+            Some(GuestShortcut::SelectTab(value.as_bytes()[0] - b'0'))
+        }
         "l" => Some(GuestShortcut::FocusAddress),
         "r" => Some(GuestShortcut::Reload),
         "[" => Some(GuestShortcut::Back),
@@ -368,6 +404,23 @@ define_class!(
     struct BrowserView;
     unsafe impl NSObjectProtocol for BrowserView {}
     impl BrowserView {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: CGPoint) -> Option<Retained<NSView>> {
+            let covered = unsafe { self.ivars().get().as_ref() }.is_some_and(|delegate| {
+                let parent = unsafe { self.superview() };
+                let local = self.convertPoint_fromView(point, parent.as_deref());
+                delegate.ivars().occlusions.borrow().iter().any(|clip| {
+                    let x = local.x.clamp(clip.x + clip.radius, clip.x + clip.width - clip.radius);
+                    let y = local.y.clamp(clip.y + clip.radius, clip.y + clip.height - clip.radius);
+                    (local.x - x).powi(2) + (local.y - y).powi(2) <= clip.radius.powi(2)
+                })
+            });
+            if covered {
+                None
+            } else {
+                unsafe { msg_send![super(self), hitTest: point] }
+            }
+        }
         #[unsafe(method(performKeyEquivalent:))]
         fn key_equivalent(&self, event: &NSEvent) -> objc2::runtime::Bool {
             let flags = event.modifierFlags();
@@ -375,6 +428,8 @@ define_class!(
                 let key = event.charactersIgnoringModifiers().map(|key| key.to_string()).unwrap_or_default();
                 if let Some(shortcut) = guest_shortcut(&key, flags.contains(NSEventModifierFlags::Shift)) {
                     unsafe { match shortcut {
+                        GuestShortcut::NewTab => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_chrome(BrowserEvent::NewTab); } },
+                        GuestShortcut::SelectTab(number) => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_chrome(BrowserEvent::SelectTab { number }); } },
                         GuestShortcut::FocusAddress => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_address(); } },
                         GuestShortcut::Reload => { if let Some(delegate) = self.ivars().get().as_ref() { reload_view(self, delegate); } },
                         GuestShortcut::Back => { self.goBack(); },
@@ -400,6 +455,22 @@ define_class!(
         fn menu_for_event(&self, _event: &NSEvent) -> Option<Retained<NSMenu>> { None }
     }
 );
+// Cutouts pass input through to trusted chrome; the screenshot shield remains interactive.
+define_class!(
+    #[unsafe(super(NSView))]
+    #[name = "CrystalBrowserContainer"]
+    #[thread_kind = MainThreadOnly]
+    struct BrowserContainer;
+    unsafe impl NSObjectProtocol for BrowserContainer {}
+    impl BrowserContainer {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: CGPoint) -> Option<Retained<NSView>> {
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            let container: &NSView = self;
+            hit.filter(|view| !std::ptr::eq(&**view, container))
+        }
+    }
+);
 struct Guest {
     container: Retained<NSView>,
     view: Retained<BrowserView>,
@@ -411,6 +482,11 @@ impl Drop for Guest {
         let mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
         let capture = self.delegate.ivars().capture.borrow_mut().take();
         if let Some(capture) = capture { capture.close(); }
+        if let Some(monitor) = self.delegate.ivars().modifier_monitor.borrow_mut().take() {
+            unsafe {
+                NSEvent::removeMonitor(&monitor);
+            }
+        }
         self.view.ivars().set(std::ptr::null());
         self.delegate.ivars().closed.set(true);
         self.delegate.ivars().view.set(std::ptr::null());
@@ -546,7 +622,10 @@ pub(super) fn create_on_view(
     let view: Retained<BrowserView> = unsafe {
         msg_send![super(view), initWithFrame: CGRect::new(CGPoint::new(0.,0.), CGSize::new(1.,1.)), configuration: &*config]
     };
-    let container = NSView::initWithFrame(mtm.alloc(), view.frame());
+    let container: Retained<BrowserContainer> = unsafe {
+        msg_send![mtm.alloc::<BrowserContainer>(), initWithFrame: view.frame()]
+    };
+    let container: Retained<NSView> = container.into_super();
     container.setHidden(true);
     container.addSubview(&view);
     let delegate = mtm.alloc::<BrowserDelegate>().set_ivars(DelegateState {
@@ -555,6 +634,8 @@ pub(super) fn create_on_view(
         main_view: Cell::new(Retained::as_ptr(&main_view)),
         channel,
         persistent: unsafe { profile.isPersistent() },
+        occlusions: RefCell::new(Vec::new()),
+        backdrops: RefCell::new(Vec::new()),
         error: RefCell::new(None),
         error_url: RefCell::new(None),
         requested_url: RefCell::new(None),
@@ -563,6 +644,8 @@ pub(super) fn create_on_view(
         last: RefCell::new(None),
         denied_origins,
         closed: Cell::new(false),
+        command_held: Cell::new(false),
+        modifier_monitor: RefCell::new(None),
         document_id: Cell::new(0),
         picking: Cell::new(false),
         picker_busy: Cell::new(false),
@@ -576,6 +659,21 @@ pub(super) fn create_on_view(
     });
     *delegate.ivars().handler.borrow_mut() = Some(handler);
     view.ivars().set(Retained::as_ptr(&delegate));
+    let weak = objc2::rc::Weak::from_retained(&delegate);
+    let modifier_events = block2::RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
+        if let Some(delegate) = weak.load() {
+            // Observe app-local modifier changes without consuming the event
+            // or moving focus away from the guest page.
+            delegate.update_command_hint(unsafe { event.as_ref() }.modifierFlags());
+        }
+        event.as_ptr()
+    });
+    *delegate.ivars().modifier_monitor.borrow_mut() = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            NSEventMask::FlagsChanged,
+            &modifier_events,
+        )
+    };
     unsafe {
         view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         view.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -621,6 +719,31 @@ pub(super) fn create_on_view(
     Ok(())
 }
 pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), String> {
+    update_view_with_occlusions(id, rect, visible, &[])
+}
+pub fn update_view_with_occlusions(
+    id: &str,
+    rect: BrowserRect,
+    visible: bool,
+    occlusions: &[BrowserOcclusion],
+) -> Result<(), String> {
+    if occlusions.len() > 32
+        || occlusions.iter().any(|clip| {
+            [clip.x, clip.y, clip.width, clip.height, clip.radius]
+                .iter()
+                .any(|n| !n.is_finite())
+                || clip.width < 0.
+                || clip.height < 0.
+                || clip.radius < 0.
+                || clip
+                    .color
+                    .iter()
+                    .any(|n| !n.is_finite() || *n < 0. || *n > 1.)
+        })
+    {
+        return Err("Invalid browser occlusions".into());
+    }
+
     if [rect.x, rect.y, rect.width, rect.height]
         .iter()
         .any(|value| !value.is_finite())
@@ -663,8 +786,17 @@ pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), Str
                 view.setFrame(guest.container.bounds());
             }
         }
+        for backdrop in guest.delegate.ivars().backdrops.borrow_mut().drain(..) {
+            backdrop.removeFromSuperlayer();
+        }
+        let (hit_regions, backdrops) = cut_out_overlays(view, &guest.container, rect, occlusions);
+        *guest.delegate.ivars().occlusions.borrow_mut() = hit_regions;
+        *guest.delegate.ivars().backdrops.borrow_mut() = backdrops;
         let show = visible && rect.width > 0. && rect.height > 0.;
-        if !show && is_focused(view) {
+        let modal = occlusions
+            .iter()
+            .any(|clip| clip.kind == BrowserOcclusionKind::Backdrop);
+        if (!show || modal) && is_focused(view) {
             if let Some(window) = view.window() {
                 window.makeFirstResponder(Some(main));
             }
@@ -674,10 +806,106 @@ pub fn update_view(id: &str, rect: BrowserRect, visible: bool) -> Result<(), Str
         Ok(())
     })
 }
-/// A native guest cannot be clipped by the DOM above it, so the pane's rounded
-/// corners are applied to its own layer. Which layer edge is the visual bottom
-/// depends on whether the layer's geometry is flipped, so ask the layer rather
-/// than assume WKWebView's orientation.
+/// Each mask subtracts one rounded overlay. Chaining masks also handles overlapping overlays.
+fn cut_out_overlays(
+    view: &WKWebView,
+    container: &NSView,
+    rect: BrowserRect,
+    occlusions: &[BrowserOcclusion],
+) -> (Vec<BrowserOcclusion>, Vec<Retained<CAShapeLayer>>) {
+    let Some(layer) = container.layer() else {
+        return (Vec::new(), Vec::new());
+    };
+    let bounds = CGRect::new(CGPoint::new(0., 0.), CGSize::new(rect.width, rect.height));
+    let mut mask: Option<Retained<CAShapeLayer>> = None;
+    let mut hit_regions = Vec::new();
+    let mut backdrops = Vec::new();
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    for clip in occlusions {
+        if clip.width <= 0. || clip.height <= 0. {
+            continue;
+        }
+        let top = clip.y - rect.y;
+        let left = clip.x - rect.x;
+        let radius = clip.radius.min(clip.width / 2.).min(clip.height / 2.);
+        if clip.interactive {
+            hit_regions.push(BrowserOcclusion {
+                x: left,
+                y: if view.isFlipped() {
+                    top
+                } else {
+                    rect.height - top - clip.height
+                },
+                width: clip.width,
+                height: clip.height,
+                radius,
+                ..*clip
+            });
+        }
+
+        let hole = CGRect::new(
+            CGPoint::new(
+                left,
+                if layer.contentsAreFlipped() {
+                    top
+                } else {
+                    rect.height - top - clip.height
+                },
+            ),
+            CGSize::new(clip.width, clip.height),
+        );
+        if clip.kind == BrowserOcclusionKind::Backdrop {
+            // Keep the guest rendered under modal dimming, but send all input
+            // in this region to the trusted modal/backdrop via hitTest.
+            if clip.color[3] > 0. {
+                let path = CGMutablePath::new();
+                unsafe {
+                    CGMutablePath::add_rounded_rect(
+                        Some(&path),
+                        std::ptr::null(),
+                        hole,
+                        radius,
+                        radius,
+                    );
+                }
+                let shade = CAShapeLayer::layer();
+                shade.setFrame(bounds);
+                shade.setPath(Some(&path));
+                let [r, g, b, a] = clip.color;
+                let color = CGColor::new_srgb(r, g, b, a);
+                shade.setFillColor(Some(&color));
+                shade.setZPosition(1_000_000.);
+                layer.addSublayer(&shade);
+                backdrops.push(shade);
+            }
+            continue;
+        }
+        let path = CGMutablePath::new();
+        unsafe {
+            CGMutablePath::add_rect(Some(&path), std::ptr::null(), bounds);
+            CGMutablePath::add_rounded_rect(Some(&path), std::ptr::null(), hole, radius, radius);
+        }
+        let next = CAShapeLayer::layer();
+        next.setFrame(bounds);
+        next.setPath(Some(&path));
+        unsafe {
+            next.setFillRule(kCAFillRuleEvenOdd);
+        }
+        // Masks are freshly allocated and only point at the previous owned mask.
+        unsafe {
+            next.setMask(mask.as_deref().map(|shape| &**shape));
+        }
+        mask = Some(next);
+    }
+    // Clearing the last cutout restores the same live page; no snapshot, resize or reload.
+    unsafe {
+        layer.setMask(mask.as_deref().map(|shape| &**shape));
+    }
+    CATransaction::commit();
+    (hit_regions, backdrops)
+}
+/// The container owns presentation clipping; screenshots retain the unmasked page.
 fn round_bottom_corners(view: &NSView, radius: f64) {
     view.setWantsLayer(true);
     let Some(layer) = view.layer() else { return };
@@ -758,14 +986,7 @@ pub fn action(id: &str, action: &str) -> Result<(), String> {
 }
 /// Starts or stops the element picker in the guest's current document.
 pub(super) fn set_picking(id: &str, on: bool) -> Result<(), String> {
-    run_in_capture_world(
-        id,
-        if on {
-            SET_PICKING_ON
-        } else {
-            SET_PICKING_OFF
-        },
-    )
+    run_in_capture_world(id, if on { SET_PICKING_ON } else { SET_PICKING_OFF })
 }
 const SET_PICKING_ON: &str = "globalThis.__crystalWebCapture?.setPicking(true)";
 const SET_PICKING_OFF: &str = "globalThis.__crystalWebCapture?.setPicking(false)";
@@ -872,8 +1093,14 @@ mod tests {
 
     #[test]
     fn shift_command_c_toggles_picking_whatever_its_case() {
-        assert_eq!(guest_shortcut("C", true), Some(GuestShortcut::TogglePicking));
-        assert_eq!(guest_shortcut("c", true), Some(GuestShortcut::TogglePicking));
+        assert_eq!(
+            guest_shortcut("C", true),
+            Some(GuestShortcut::TogglePicking)
+        );
+        assert_eq!(
+            guest_shortcut("c", true),
+            Some(GuestShortcut::TogglePicking)
+        );
     }
 
     #[test]
@@ -883,7 +1110,10 @@ mod tests {
 
     #[test]
     fn navigation_shortcuts_are_unchanged() {
-        assert_eq!(guest_shortcut("l", false), Some(GuestShortcut::FocusAddress));
+        assert_eq!(
+            guest_shortcut("l", false),
+            Some(GuestShortcut::FocusAddress)
+        );
         assert_eq!(guest_shortcut("r", false), Some(GuestShortcut::Reload));
         assert_eq!(guest_shortcut("[", false), Some(GuestShortcut::Back));
         assert_eq!(guest_shortcut("]", false), Some(GuestShortcut::Forward));
