@@ -86,8 +86,15 @@ export function TopBarWorkspace({
       }}
     >
       <EditorBackButton onClick={() => navigate({ screen: 'dashboard' })} />
-      <WorkspaceName />
-      <WorkspaceShare />
+      {/* The back button was already here on the loading surface; only what
+          follows it enters with the rest of the chrome. */}
+      <div
+        className='flex h-full min-w-0 items-center gap-1'
+        data-editor-chrome-enter='top'
+      >
+        <WorkspaceName />
+        <WorkspaceShare />
+      </div>
     </div>
   );
 }

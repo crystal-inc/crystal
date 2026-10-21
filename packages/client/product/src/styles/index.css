@@ -247,6 +247,67 @@
   }
 }
 
+/* The editor chrome's entrance, played once when an opening file becomes the
+   editor (`useEditorChromeEntrance`). The shell carries the phase; each piece
+   of chrome names the edge it enters from. Only opacity and transform move, on
+   the chrome itself — never on an ancestor of the canvas pane or of anything
+   the shell measures — so the canvas keeps its box and nothing reflows. The
+   titlebar only fades: its active tab is measured to draw the tab's bridge. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-editor-chrome-entrance] [data-editor-chrome-enter] {
+    transition:
+      opacity 260ms cubic-bezier(0.2, 0, 0, 1),
+      transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  [data-editor-chrome-entrance] [data-editor-chrome-enter='left'],
+  [data-editor-chrome-entrance] [data-editor-chrome-enter='right'] {
+    transition-delay: 30ms;
+  }
+
+  [data-editor-chrome-entrance] [data-editor-chrome-enter='bottom'] {
+    transition-delay: 60ms;
+  }
+
+  [data-editor-chrome-entrance='pending'] [data-editor-chrome-enter] {
+    opacity: 0;
+  }
+
+  [data-editor-chrome-entrance='pending'] [data-editor-chrome-enter='left'] {
+    transform: translateX(-20px);
+  }
+
+  [data-editor-chrome-entrance='pending'] [data-editor-chrome-enter='right'] {
+    transform: translateX(20px);
+  }
+
+  [data-editor-chrome-entrance='pending'] [data-editor-chrome-enter='bottom'] {
+    transform: translateY(16px);
+  }
+}
+
+/* The opening bar's track: a soft band sweeping across the part not yet
+   filled, so a bar standing still between milestones still reads as working. */
+@keyframes editor-opening-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(200%);
+  }
+}
+
+.editor-opening-shimmer {
+  animation: editor-opening-shimmer 1.4s cubic-bezier(0.45, 0, 0.55, 1)
+    infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-opening-shimmer {
+    display: none;
+  }
+}
+
 .macos-titlebar-drag-region {
   position: absolute;
   top: 0;

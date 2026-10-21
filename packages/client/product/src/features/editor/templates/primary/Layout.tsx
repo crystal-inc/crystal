@@ -75,6 +75,10 @@ import { Collaborators } from '@/features/editor/core/workspace/collaboration/Co
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
+import {
+  editorChromeEntranceProps,
+  useEditorChromeEntrance,
+} from './shell/useEditorChromeEntrance';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import {
@@ -256,6 +260,9 @@ function PrimaryEditorBody({
     WORK_SURFACE_PANE_INSET,
   );
   const titlebarLayout = useEditorTitlebarLayout();
+  // The chrome enters once, as the opening file becomes the editor; the canvas
+  // pane stays exactly where the loading surface had it.
+  const chromeEntrance = useEditorChromeEntrance();
   // Everything floating over the canvases lays itself out in their box — the
   // pane(s) nested in the frame — rather than in the whole frame: the one box
   // both the frame's content and the right-hand overlay column below read.
@@ -341,7 +348,10 @@ function PrimaryEditorBody({
       meta={{}}
     >
       <WorkSpaceContext value={workSpace}>
-        <AppShell.Frame aria-label='Editor shell'>
+        <AppShell.Frame
+          aria-label='Editor shell'
+          {...editorChromeEntranceProps(chromeEntrance)}
+        >
           {/*
               One full-window renderer layer under the whole shell, never inside
               AppShell.Main, Editor.Content, or the work-surface frame. The
@@ -447,7 +457,10 @@ function PrimaryEditorBody({
                     >
                       <div className='flex h-full min-w-0 flex-1 items-center'>
                         <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
+                        <div
+                          className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'
+                          data-editor-chrome-enter='top'
+                        >
                           <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
                             <TopBarPages />
                           </div>
@@ -464,6 +477,7 @@ function PrimaryEditorBody({
                         <TopBarSyncStatus />
                         <div
                           className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
+                          data-editor-chrome-enter='top'
                           style={{ minWidth: PROPERTIES_PANEL_DEFAULT_WIDTH }}
                         >
                           <TopBarResources />
@@ -562,6 +576,7 @@ function PrimaryEditorBody({
                             so both sets of controls remain reachable. */}
                       <div
                         className='pointer-events-none absolute inset-x-0 flex justify-center'
+                        data-editor-chrome-enter='bottom'
                         style={{
                           bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
                         }}
@@ -599,6 +614,7 @@ function PrimaryEditorBody({
 
           <div
             className='pointer-events-none absolute inset-y-0 left-0'
+            data-editor-chrome-enter='right'
             style={{
               right: canvasChromeRightInset,
               // Split, the column also starts and ends with the panes, so the

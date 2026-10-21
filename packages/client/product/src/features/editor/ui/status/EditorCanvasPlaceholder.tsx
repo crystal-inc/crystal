@@ -97,12 +97,14 @@ export function EditorCanvasPlaceholder({
 const FILL_MS = 150;
 
 /**
- * The loading bar: a thin black fill across a faint track, standing on how far
+ * The loading bar: an ink fill across a faint track, standing on how far
  * opening the file has come (`openingProgress`) and full only once the canvas
  * has painted it. Between milestones it advances at the pace the same stretch
  * took last time, as a compositor animation, so it keeps moving while the
- * document's decode holds the thread. Decorative — the placeholder announces
- * the loading state. Under reduced motion it moves only at milestones.
+ * document's decode holds the thread. A soft band sweeps the unfilled track
+ * meanwhile, so a bar standing between milestones never reads as frozen.
+ * Decorative — the placeholder announces the loading state. Under reduced
+ * motion it moves only at milestones and the sweep is off.
  */
 function CanvasLoadingBar({ workspaceId }: { readonly workspaceId?: string }) {
   const drive = useCallback(
@@ -150,10 +152,14 @@ function CanvasLoadingBar({ workspaceId }: { readonly workspaceId?: string }) {
     [workspaceId],
   );
   return (
-    <span className='block h-1 w-40 overflow-hidden rounded-full bg-black/10'>
+    <span className='relative block h-1.5 w-44 overflow-hidden rounded-full bg-foreground/10'>
+      <span
+        data-opening-shimmer=''
+        className='editor-opening-shimmer absolute inset-y-0 left-0 w-1/2 bg-linear-to-r from-transparent via-foreground/20 to-transparent'
+      />
       <span
         ref={drive}
-        className='block h-full w-full origin-left rounded-full bg-black'
+        className='relative block h-full w-full origin-left rounded-full bg-foreground'
         style={{ transform: 'scaleX(0)' }}
       />
     </span>

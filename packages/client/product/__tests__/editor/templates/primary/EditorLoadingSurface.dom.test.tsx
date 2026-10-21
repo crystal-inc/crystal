@@ -52,34 +52,37 @@ describe('EditorLoadingSurface', () => {
     expect(workSurface!.style.right).toBe(`${WORK_SURFACE_GUTTER}px`);
   });
 
-  it("draws the editor's own static chrome, inert, around the one live control", () => {
+  it('shows the canvas alone: no stand-in toolbar, panels or layers', () => {
     render(<EditorLoadingSurface onBack={() => {}} />);
     const surface = screen.getByRole('status', { name: 'Opening file' });
 
-    // The tools row is the editor's own, every tool in it.
-    const tools = screen.getByRole('toolbar', { name: 'Editor tools' });
-    for (const name of ['Text', 'Comment', 'Components', 'Crystal']) {
-      expect(
-        screen.getByRole('button', { name: new RegExp(`^${name}`) }),
-      ).toBeTruthy();
-    }
-    // The labels that do not depend on the file are written out.
-    for (const label of ['Share', 'Design', 'New task', 'Canvas']) {
-      expect(screen.getByText(label)).toBeTruthy();
-    }
-    expect(screen.getByRole('button', { name: 'Play preview' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open tools' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Show inspector' })).toBeTruthy();
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Workspace actions' })).toBeNull();
+    expect(screen.queryByText('Layers')).toBeNull();
+    expect(screen.queryByText('Share')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show inspector' })).toBeNull();
+    // The way back is the one control on it.
+    expect(
+      [...surface.querySelectorAll('button')].map((button) =>
+        button.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Go to dashboard']);
+    // The canvas pane carries the opening bar.
+    expect(surface.querySelector('.origin-left')).not.toBeNull();
+  });
 
-    // None of it can be used yet: everything is inside an inert subtree…
-    expect(tools.closest('[inert]')).not.toBeNull();
-    const live = [...surface.querySelectorAll('button')].filter(
-      (button) => button.closest('[inert]') === null,
+  it('sweeps the unfilled bar so a pause never reads as frozen, except under reduced motion', () => {
+    render(<EditorLoadingSurface onBack={() => {}} />);
+    const shimmer = screen
+      .getByRole('status', { name: 'Opening file' })
+      .querySelector('[data-opening-shimmer]');
+
+    expect(shimmer).not.toBeNull();
+    // The sweep runs on the track, under the fill that covers the done part.
+    expect(shimmer!.classList.contains('editor-opening-shimmer')).toBe(true);
+    expect(shimmer!.nextElementSibling?.classList.contains('origin-left')).toBe(
+      true,
     );
-    // …except the way back to the dashboard.
-    expect(live.map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Go to dashboard',
-    ]);
   });
 
   it('stops pulsing for readers who asked for reduced motion', () => {

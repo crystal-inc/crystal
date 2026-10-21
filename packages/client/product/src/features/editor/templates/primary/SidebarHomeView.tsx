@@ -568,6 +568,7 @@ function SidebarHomeViewContent() {
     <Layers.Provider>
       <div
         className='pointer-events-none absolute z-40 flex flex-col'
+        data-editor-chrome-enter='left'
         style={{
           left: WORK_SURFACE_GUTTER,
           top: CONTROL_ROW_INSET,
