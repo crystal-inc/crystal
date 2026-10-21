@@ -37,6 +37,7 @@ import {
   Drag as IconoirDrag,
   DragHandGesture as IconoirDragHandGesture,
   EditPencil as IconoirEditPencil,
+  Enlarge as IconoirEnlarge,
   Expand as IconoirExpand,
   Eye as IconoirEye,
   EyeClosed as IconoirEyeClosed,
@@ -73,6 +74,7 @@ import {
   PlusSquare as IconoirPlusSquare,
   PlusCircle as IconoirPlusCircle,
   Puzzle as IconoirPuzzle,
+  Reduce as IconoirReduce,
   Refresh as IconoirRefresh,
   RefreshDouble as IconoirRefreshDouble,
   Repeat as IconoirRepeat,
@@ -269,6 +271,7 @@ export const GripVertical = createIcon(IconoirDrag, 'GripVertical');
 export const Group = createIcon(IconoirGroup, 'Group');
 export const Hand = createIcon(IconoirDragHandGesture, 'Hand');
 export const ExternalLink = createIcon(IconoirOpenNewWindow, 'ExternalLink');
+export const Enlarge = createIcon(IconoirEnlarge, 'Enlarge');
 export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
 export const Info = createIcon(IconoirInfoCircle, 'Info');
 export const InsertPage = createIcon(IconoirImport, 'InsertPage');
@@ -321,6 +324,7 @@ export const Play = createIcon(IconoirPlay, 'Play');
 export const Plus = createIcon(IconoirPlus, 'Plus');
 export const PlusSquare = createIcon(IconoirPlusSquare, 'PlusSquare');
 export const Puzzle = createIcon(IconoirPuzzle, 'Puzzle');
+export const Reduce = createIcon(IconoirReduce, 'Reduce');
 export const Replace = createIcon(IconoirRepeat, 'Replace');
 export const RotateCw = createIcon(IconoirRefresh, 'RotateCw');
 export const Rows3 = createIcon(IconoirTableRows, 'Rows3');

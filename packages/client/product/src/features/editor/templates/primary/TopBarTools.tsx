@@ -1,6 +1,6 @@
 import {
-  Maximize2,
-  Minimize2,
+  Enlarge,
+  Reduce,
   PanelRightClose,
   PlusSquare,
 } from '@repo/ui-kit/icons';
@@ -32,22 +32,27 @@ export function TopBarTools({ separated = true }: { separated?: boolean }) {
         />
       ) : null}
       <div className='flex shrink-0 items-center gap-1'>
+        <button
+          type='button'
+          aria-label={maximized ? 'Restore split' : 'Maximize side view'}
+          title={maximized ? 'Restore split' : 'Maximize side view'}
+          onClick={() => {
+            if (maximized) editor.restore();
+            else {
+              editor.show();
+              editor.maximize();
+            }
+          }}
+          className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
+        >
+          {maximized ? (
+            <Reduce aria-hidden='true' size={16} strokeWidth={1.75} />
+          ) : (
+            <Enlarge aria-hidden='true' size={16} strokeWidth={1.75} />
+          )}
+        </button>
         {editor.sidePaneVisible && hasViews ? (
           <>
-            <button
-              type='button'
-              aria-label={maximized ? 'Restore split' : 'Maximize side view'}
-              title={maximized ? 'Restore split' : 'Maximize side view'}
-              disabled={!editor.side && !maximized}
-              onClick={() => (maximized ? editor.restore() : editor.maximize())}
-              className={`${TOP_BAR_ICON_BUTTON_CLASS_NAME} disabled:opacity-40 disabled:pointer-events-none`}
-            >
-              {maximized ? (
-                <Minimize2 aria-hidden='true' size={16} strokeWidth={1.75} />
-              ) : (
-                <Maximize2 aria-hidden='true' size={16} strokeWidth={1.75} />
-              )}
-            </button>
             <button
               type='button'
               aria-label='Hide side panel'

@@ -401,7 +401,11 @@ function useOwnedEditorSpace(
       ),
     );
   };
-  const show = (paneId = 'side') =>
+  const show = (paneId = 'side') => {
+    if (!currentPane(paneId)) {
+      open(createToolsContent(paneId));
+      return;
+    }
     setPanes((previous) =>
       previous.map((pane) =>
         pane.id === paneId && isAnchoredAt(pane, currentAnchor())
@@ -409,6 +413,7 @@ function useOwnedEditorSpace(
           : pane,
       ),
     );
+  };
   const publishOutlet = useCallback(
     (paneId: string, outlet: HTMLElement | null) =>
       setOutlets((previous) => {
