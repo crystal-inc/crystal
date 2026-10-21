@@ -23,6 +23,7 @@ import {
 import * as Y from 'yjs';
 import {
   textSchema,
+  type TextBodyEditor,
   TEXT_CREATION_PROPERTY_FIELD_CONFIG,
   type TextCreationProperties,
   type TextPreset,
@@ -44,6 +45,7 @@ import {
   type SelectionDecorationPluginContext,
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
+import type { UndoEventSource } from '@repo/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import {
   getCurrentEffectiveNode,
@@ -81,7 +83,10 @@ export interface MountTextEditorOptions {
     >;
     captureProperties(): void;
   };
+  /** The live body this editor binds to (`SceneGraphLike.textBodyFragment`). */
   fragment: Y.XmlFragment;
+  /** Edits that same body through its graph (`SceneGraphLike.editTextBody`). */
+  editTextBody: TextBodyEditor;
   editingSession?: TextEditingSession;
   preset: TextPreset;
   /**
@@ -95,18 +100,18 @@ export interface MountTextEditorOptions {
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   hostElement: HTMLElement;
   onExit: () => void;
-  /** Cmd+Z handler. Routes to workspace undo (Yjs UndoManager). */
+  /** Cmd+Z handler. Routes to workspace undo (`doc.undo`). */
   onUndo: () => void;
   /** Cmd+Shift+Z / Cmd+Y handler. */
   onRedo: () => void;
   /**
-   * Shared workspace `Y.UndoManager`. When provided, `yUndoBridge` attaches
-   * PM cursor-restore meta to the manager's stack items so cmd+z after a
-   * typing burst lands the caret at the start of the burst. `null` only in
-   * edge cases where the editor mounts before a `WorkspaceDoc` is available
-   * — typing still works but cmd+z doesn't restore the pre-burst caret.
+   * The workspace's undo history (`doc.undo`). When provided, `yUndoBridge`
+   * attaches PM cursor-restore meta to its entries so cmd+z after a typing
+   * burst lands the caret at the start of the burst. `null` only in edge
+   * cases where the editor mounts before a `WorkspaceDoc` is available —
+   * typing still works but cmd+z doesn't restore the pre-burst caret.
    */
-  undoManager: Y.UndoManager | null;
+  undoManager: UndoEventSource | null;
   /**
    * User entry selects the whole document and chooses a new sticky-property
    * source. A Yjs-driven mount restores editing/history context without
@@ -333,6 +338,7 @@ export function mountTextEditor(
   const {
     nodeId,
     fragment,
+    editTextBody,
     preset,
     initialTextCreationProperties,
     autoResize,
@@ -397,7 +403,7 @@ export function mountTextEditor(
       options.canvasContext?.getLayoutSnapshot ??
         resolveLayoutSnapshotFromSource,
     ),
-    ...buildTextKeymap(fragment, onUndo, onRedo),
+    ...buildTextKeymap(editTextBody, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {
         // Capture and leave while the live PM range still describes what the

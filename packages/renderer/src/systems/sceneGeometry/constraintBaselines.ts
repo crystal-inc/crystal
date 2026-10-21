@@ -1,11 +1,12 @@
 import { getParentingConfig } from '@repo/engine/nodes';
 import { getNodeConstraints, hasAutoLayout } from '@repo/engine/layout';
 import type {
+  SceneChangeFact,
   SceneGraphLike,
-  SceneGraphWriteFact,
   LocalSceneComponentPatch,
 } from '@repo/engine/scene';
 import type { GeometryReadView, GeometrySize } from './types';
+import { replacedComponentFields, transformFieldLabel } from './causalGeometry';
 
 export interface ConstraintAxisBaseline {
   readonly parentExtent: number;
@@ -57,17 +58,11 @@ export class PendingConstraintBaselines {
   }
   receive(
     graph: SceneGraphLike,
-    facts: readonly SceneGraphWriteFact[],
+    facts: readonly SceneChangeFact[],
     owned: boolean,
     previous: Map<string, GeometrySize>,
   ): void {
-    const touches = new Map<string, Set<string>>();
-    for (const fact of facts) {
-      if (fact.kind !== 'map' || fact.path.length > 0) continue;
-      const keys = touches.get(fact.nodeId) ?? new Set<string>();
-      for (const { key } of fact.keys) keys.add(key);
-      touches.set(fact.nodeId, keys);
-    }
+    const touches = replacedComponentFields(facts);
     for (const [key, axis] of this.axes) {
       const parent = graph.getNode(axis.parentId);
       if (!parent) {
@@ -84,12 +79,13 @@ export class PendingConstraintBaselines {
         }
         const fields = touches.get(id);
         if (
-          fields?.has(`transform:${position}`) ||
-          fields?.has(`transform:${axis.dimension}`)
+          fields?.has(transformFieldLabel(position)) ||
+          fields?.has(transformFieldLabel(axis.dimension))
         ) {
           const joint =
-            touches.get(axis.parentId)?.has('transform:' + axis.dimension) ===
-              true &&
+            touches
+              .get(axis.parentId)
+              ?.has(transformFieldLabel(axis.dimension)) === true &&
             previous.get(axis.parentId)?.[axis.dimension] !== currentExtent;
           const fieldScoped =
             joint ||
@@ -99,22 +95,22 @@ export class PendingConstraintBaselines {
             const parentExtent = currentExtent;
             child.baseline = {
               ...child.baseline,
-              ...(fields?.has('transform:' + position)
+              ...(fields?.has(transformFieldLabel(position))
                 ? {
                     position: node.components.transform[position],
                     positionParentExtent: parentExtent,
                   }
                 : {}),
-              ...(fields?.has('transform:' + axis.dimension)
+              ...(fields?.has(transformFieldLabel(axis.dimension))
                 ? {
                     extent: node.components.transform[axis.dimension],
                     extentParentExtent: parentExtent,
                   }
                 : {}),
             };
-            if (fields?.has('transform:' + position))
+            if (fields?.has(transformFieldLabel(position)))
               child.predictedPosition = node.components.transform[position];
-            if (fields?.has('transform:' + axis.dimension))
+            if (fields?.has(transformFieldLabel(axis.dimension)))
               child.predictedExtent = node.components.transform[axis.dimension];
           } else {
             child.baseline = {
@@ -172,15 +168,15 @@ export class PendingConstraintBaselines {
           dimension === 'width' ? constraints.horizontal : constraints.vertical;
         const currentExtent = parent.components.transform[dimension];
         if (
-          !parentFields.has('transform:' + dimension) ||
+          !parentFields.has(transformFieldLabel(dimension)) ||
           currentExtent === old[dimension]
         )
           continue;
         const positionWritten =
-          fields.has('transform:' + position) &&
+          fields.has(transformFieldLabel(position)) &&
           (mode === 'max' || mode === 'center' || mode === 'scale');
         const extentWritten =
-          fields.has('transform:' + dimension) &&
+          fields.has(transformFieldLabel(dimension)) &&
           (mode === 'stretch' || mode === 'scale');
         if (!positionWritten && !extentWritten) continue;
         const key = node.parentId + '\0' + dimension;
@@ -225,12 +221,22 @@ export class PendingConstraintBaselines {
     projected: GeometryReadView,
     privatePatches: ReadonlyMap<string, LocalSceneComponentPatch>,
     previous: ReadonlyMap<string, GeometrySize>,
+    /**
+     * The only containers whose axes can have changed: every other container
+     * keeps its size, its children and their private patches, so recapturing
+     * an axis that is already open would write the values it holds. Omitted
+     * on a whole-scene frame, which visits every container.
+     */
+    candidates?: ReadonlySet<string>,
   ): void {
     if (privatePatches.size === 0) {
       this.axes.clear();
       return;
     }
-    for (const [parentId, old] of previous) {
+    const parents = candidates ?? previous.keys();
+    for (const parentId of parents) {
+      const old = previous.get(parentId);
+      if (!old) continue;
       const parent = projected.getNode(parentId);
       if (!parent || !getParentingConfig(parent).constrainsChildren) continue;
       for (const dimension of ['width', 'height'] as const) {

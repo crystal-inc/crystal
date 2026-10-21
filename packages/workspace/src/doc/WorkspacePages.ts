@@ -9,11 +9,7 @@
  * construction + the cross-page index hooks — plus a late-bound `yPages`
  * accessor because the registry Y.Map only exists after schema hydration).
  * Consistent with how `PluginDataStore` / `WorkspacePage` already take `this`.
- *
- * Undo scope is DUAL-PATH: initial pages are scoped via the `scope` array the
- * doc passes to `new Undo(...)` (the manager surfaces its `yNodes` list through
- * `yNodesList()`); runtime page-adds use `addToScope` after the doc hands the
- * created `Undo` back via `attachUndo`.
+
  */
 
 import * as Y from 'yjs';
@@ -27,6 +23,7 @@ import {
   SYS_NAME,
   SYS_VERSION,
   type NodeLifecycleHooks,
+  type SceneChangeSourceClassifier,
 } from '@repo/engine/scene';
 import { WorkspacePage } from './WorkspacePage';
 import { clonePageInto } from './pageClone';
@@ -35,7 +32,6 @@ import {
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
 } from './pageKeys';
 import type { PageCanvasBackground } from './pageCanvasBackground';
-import type { Undo } from '../undo/Undo';
 import type { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
 import type { PluginDataStore } from '../plugin-data/PluginDataStore';
@@ -44,7 +40,7 @@ import type { PluginDataStore } from '../plugin-data/PluginDataStore';
  * The subset of `WorkspaceDoc` the pages manager depends on. The host is ALSO
  * the transaction origin (page CRUD writes go `transact(ydoc, host, …)`) and
  * the `WorkspacePage` origin — the manager passes it straight through so the
- * UndoManager's tracked-origin identity is preserved.
+ * history's tracked-origin identity is preserved.
  */
 export interface WorkspacePagesHost {
   readonly ydoc: Y.Doc;
@@ -52,9 +48,67 @@ export interface WorkspacePagesHost {
   readonly componentRegistry: ComponentRegistry;
   readonly pluginData: PluginDataStore;
   registerAtomicRollback(callback: () => void): void;
+  /** The document's change-source classifier, installed on every page graph. */
+  readonly classifyChangeSource: SceneChangeSourceClassifier;
 }
 
-export class WorkspacePages {
+/** The page registry `WorkspaceDoc` delegates to (Yjs or compact storage). */
+export interface WorkspacePageRegistry {
+  getPages(): readonly WorkspacePage[];
+  getPage(id: string): WorkspacePage | undefined;
+  addPage(name: string, index?: string, id?: string): string;
+  setPageCanvasBackground(id: string, background: PageCanvasBackground | null): void;
+  renamePage(id: string, name: string): void;
+  reorderPages(newOrder: readonly string[]): void;
+  duplicatePage(
+    id: string,
+    newName?: string,
+    index?: string,
+    groupId?: string | null,
+  ): string;
+  subscribePageList(cb: () => void): () => void;
+  bootstrapInitial(): void;
+  isPageObserverAttached(): boolean;
+  teardown(
+    attempt: (cleanup: () => void | Promise<void>) => Promise<void>,
+  ): Promise<void>;
+}
+
+/**
+ * Attach the cross-page indexes to one page: merged lifecycle hooks
+ * (value sources, component registry, plugin-data cleanup) and a rebuild
+ * against the page's existing content.
+ */
+export function bindPageIndexes(
+  host: Pick<
+    WorkspacePagesHost,
+    'valueSourceIndex' | 'componentRegistry' | 'pluginData' | 'classifyChangeSource'
+  >,
+  page: WorkspacePage,
+  rebuildComponentRegistry: boolean,
+): void {
+  page.sceneGraph.setChangeSourceClassifier(host.classifyChangeSource);
+  const valueSourceHooks = host.valueSourceIndex.createHooksForPage(
+    page.id,
+    () => page.sceneGraph,
+  );
+  const registryHooks = host.componentRegistry.createHooksForPage(
+    page.id,
+    () => page.sceneGraph,
+  );
+  const pluginDataHooks: NodeLifecycleHooks = {
+    onNodeRemoved: (nodeId) => host.pluginData.removeTarget(nodeId),
+  };
+  page.setHooks(
+    mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
+  );
+  // Rebuild indexes against any pre-existing content (cold-loaded pages).
+  host.valueSourceIndex.rebuildPage(page.id, page.sceneGraph);
+  if (rebuildComponentRegistry)
+    host.componentRegistry.rebuildPage(page.id, page.sceneGraph);
+}
+
+export class WorkspacePages implements WorkspacePageRegistry {
   private readonly host: WorkspacePagesHost;
   private readonly ydoc: Y.Doc;
   private readonly getYPages: () => Y.Map<Y.Map<unknown>>;
@@ -80,7 +134,6 @@ export class WorkspacePages {
     readonly WorkspacePage[] | null
   >(null);
   private readonly pageListListeners = new Set<() => void>();
-  private _undo: Undo | null = null;
 
   constructor(
     host: WorkspacePagesHost,
@@ -247,25 +300,6 @@ export class WorkspacePages {
     this.yPages.observe(this.pageObserver);
   }
 
-  /**
-   * The `yNodes` maps of every currently-bootstrapped page. The doc splices
-   * these into the `scope` array passed to `new Undo(...)` so initial pages are
-   * tracked from the first transaction.
-   */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors the doc's `scope: Y.AbstractType<any>[]` + `Undo.addToScope`
-  yNodesList(): Y.AbstractType<any>[] {
-    return [...this.pages.values()].map((page) => page.yNodes);
-  }
-
-  /**
-   * Hand the created `Undo` to the manager AFTER `new Undo(...)`. From here on
-   * the runtime page-add path (`reconcilePages` → `bootstrapPage`) can call
-   * `undo.addToScope(page.yNodes)` — the truthy `if (this.undo)` branch.
-   */
-  attachUndo(undo: Undo): void {
-    this._undo = undo;
-  }
-
   /** Whether the registry-level page observer is currently attached. */
   isPageObserverAttached(): boolean {
     return this.pageObserver !== null;
@@ -301,43 +335,17 @@ export class WorkspacePages {
     yPage: Y.Map<unknown>,
     rebuildComponentRegistry = true,
   ): void {
-    const page = new WorkspacePage(this.ydoc, yPage, this.host, (callback) =>
+    const page = WorkspacePage.fromYjs(this.ydoc, yPage, this.host, (callback) =>
       this.host.registerAtomicRollback(callback),
     );
     this.pages.set(id, page);
-    // Register the page's yNodes as an undo scope before any hooks run. For
-    // the constructor path, `this._undo` isn't assigned yet — initial pages
-    // are instead scoped via the `scope` array passed to `new Undo(...)`. For
-    // `reconcilePages` (runtime page add), the UndoManager exists and accepts
-    // scope additions mid-transaction per Yjs docs — this ensures node adds
-    // in the same transaction that created the page are tracked.
-    if (this._undo) this._undo.addToScope(page.yNodes);
     // Shallow observer: sys:name / sys:index changes on this yPage trigger a
     // page-list re-sort and listener fan-out. Must be `observe` (not
     // `observeDeep`) to avoid polluting SceneGraph's nested path semantics.
     const metaObserver = () => this.notifyPageListListeners();
     yPage.observe(metaObserver);
     this.pageMetaObservers.set(id, metaObserver);
-    // Merge per-page hooks from both cross-page indexes.
-    const valueSourceHooks = this.host.valueSourceIndex.createHooksForPage(
-      id,
-      () => page.sceneGraph,
-    );
-    const registryHooks = this.host.componentRegistry.createHooksForPage(
-      id,
-      () => page.sceneGraph,
-    );
-    const pluginDataHooks: NodeLifecycleHooks = {
-      onNodeRemoved: (nodeId) => this.host.pluginData.removeTarget(nodeId),
-    };
-    page.setHooks(
-      mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
-    );
-    // Rebuild indexes against any pre-existing content (cold-loaded pages).
-    this.host.valueSourceIndex.rebuildPage(id, page.sceneGraph);
-    if (rebuildComponentRegistry) {
-      this.host.componentRegistry.rebuildPage(id, page.sceneGraph);
-    }
+    bindPageIndexes(this.host, page, rebuildComponentRegistry);
   }
 
   private notifyPageListListeners(): void {
@@ -375,7 +383,7 @@ export class WorkspacePages {
   }
 }
 
-function mergeHooks(
+export function mergeHooks(
   a: NodeLifecycleHooks,
   b: NodeLifecycleHooks,
 ): NodeLifecycleHooks {

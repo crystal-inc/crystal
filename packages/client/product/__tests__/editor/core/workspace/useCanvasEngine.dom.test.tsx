@@ -16,15 +16,31 @@ import type { ProfileRecordingHost } from '@/platform';
 
 const forkInit = vi.fn();
 const getExportChannel = vi.fn<() => RasterExportChannel | null>(() => null);
+type LocalSceneChangeStub = { affectedIds: readonly string[] };
 const getLocalScene = vi.fn<
-  () => { subscribe(listener: () => void): () => void } | null
+  () => {
+    subscribe(listener: (change: LocalSceneChangeStub) => void): () => void;
+  } | null
 >(() => null);
 const sceneReveal = { set: vi.fn() };
+const firstFrameListeners = new Set<() => void>();
+const subscribeFirstFrame = vi.fn((listener: () => void) => {
+  firstFrameListeners.add(listener);
+  return () => {
+    firstFrameListeners.delete(listener);
+  };
+});
+/** What the real engine does on its first Full frame after the graph binds. */
+function paintFirstFrame(): void {
+  for (const listener of [...firstFrameListeners]) listener();
+}
 const forkEngine = {
+  subscribeFirstFrame,
   sceneReveal,
   init: forkInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
+  invalidateLocalSceneChange: vi.fn(),
   getLocalScene,
   getExportChannel,
   reapplyAfterRestore: vi.fn(),
@@ -187,6 +203,23 @@ describe('useCanvasEngine — one render-core backend', () => {
     );
   });
 
+  it('records the first painted frame only when the engine reports it', async () => {
+    firstFrameListeners.clear();
+    mountWithContainer();
+    await waitFor(() =>
+      expect(useRendererStatusStore.getState().status.kind).toBe('ready'),
+    );
+    // Ready is engine initialization; nothing has been drawn yet.
+    expect(useRendererStatusStore.getState().firstFramePainted).toBe(false);
+    expect(subscribeFirstFrame).toHaveBeenCalledTimes(1);
+
+    act(() => paintFirstFrame());
+
+    expect(useRendererStatusStore.getState().firstFramePainted).toBe(true);
+    // One mount, one record: the listener releases itself.
+    expect(firstFrameListeners.size).toBe(0);
+  });
+
   it.each(['wasm', 'native'] as const)(
     'exposes screen-only insertion presentation through the actual %s canvas engine port',
     async (kind) => {
@@ -238,20 +271,25 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(readEditorExportChannel()).toBeNull();
   });
 
-  it('keeps LocalScene invalidations wired for the engine lifetime', async () => {
-    let notifyChange = (): void => {};
+  it('forwards every LocalScene change to its engine for the engine lifetime', async () => {
+    let notifyChange = (_change: LocalSceneChangeStub): void => {};
     const unsubscribe = vi.fn();
-    const subscribe = vi.fn((listener: () => void) => {
-      notifyChange = listener;
-      return unsubscribe;
-    });
+    const subscribe = vi.fn(
+      (listener: (change: LocalSceneChangeStub) => void) => {
+        notifyChange = listener;
+        return unsubscribe;
+      },
+    );
     getLocalScene.mockReturnValue({ subscribe });
 
     const { result } = mountWithContainer();
     await waitFor(() => expect(subscribe).toHaveBeenCalledOnce());
 
-    notifyChange();
-    expect(forkEngine.markDirty).toHaveBeenCalledOnce();
+    // The engine owns which changes its own systems already carried.
+    const change = { affectedIds: ['a', 'b'] };
+    notifyChange(change);
+    expect(forkEngine.invalidateLocalSceneChange).toHaveBeenCalledWith(change);
+    expect(forkEngine.markDirty).not.toHaveBeenCalled();
 
     result.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();

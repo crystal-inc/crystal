@@ -75,8 +75,7 @@ and a test host authority. It
 does not open a UI or access real user documents or configuration.
 
 `pnpm native:dev` and the native release lifecycle build and package MCP
-automatically. Hosted development with `VITE_NATIVE_LOCAL_AI=false` omits the
-bundled Node runtime and local MCP. The standalone developer entry point keeps
+automatically, hosted development included. The standalone developer entry point keeps
 the existing `CRYSTAL_MCP_*` environment settings.
 
 ## Working indicators

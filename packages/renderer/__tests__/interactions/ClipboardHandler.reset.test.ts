@@ -92,6 +92,7 @@ describe('ClipboardHandler reset boundary', () => {
         appearance: { locked: permission === 'locked' },
       });
       graph.addNode(node);
+      const stored = graph.getNode(node.id);
       const selectedIds = new Set([node.id]);
       const commitLabels: string[] = [];
       const interactionTasks = new InteractionTaskScope();
@@ -131,7 +132,7 @@ describe('ClipboardHandler reset boundary', () => {
       window.dispatchEvent(event);
       if (permission !== 'editable') {
         await interactionTasks.awaitCurrentTasks();
-        expect(graph.getNode(node.id)).toEqual(node);
+        expect(graph.getNode(node.id)).toEqual(stored);
         expect(selectedIds).toEqual(new Set([node.id]));
         expect(commitLabels).toEqual([]);
         expect(getInternalClipboard()).toEqual([]);
@@ -217,7 +218,7 @@ describe('ClipboardHandler reset boundary', () => {
     await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
 
     expect(stageImagePaint).toHaveBeenCalledWith(file);
-    expect(graph.getNode(rect.id)?.components.fills?.fills).toEqual([
+    expect(graph.getNode(rect.id)?.components.fills?.fills).toMatchObject([
       { paint: imagePaint, opacity: 1, visible: true },
     ]);
     expect(commit).toHaveBeenCalledWith(

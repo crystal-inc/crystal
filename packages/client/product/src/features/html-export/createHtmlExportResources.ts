@@ -33,7 +33,12 @@ export interface HtmlExportAssetCache {
  */
 export function createHtmlExportResources(
   doc: WorkspaceDoc | null,
-  options: { maxResourceBytes?: number; cache?: HtmlExportAssetCache } = {},
+  options: {
+    maxResourceBytes?: number;
+    /** Bytes read ahead of a synchronous serialization (some live outside the document). */
+    images?: ReadonlyMap<string, Uint8Array>;
+    cache?: HtmlExportAssetCache;
+  } = {},
 ): HtmlExportResources {
   const cache = options.cache;
   const max = options.maxResourceBytes ?? 24 * 1024 * 1024;
@@ -73,7 +78,9 @@ export function createHtmlExportResources(
         const inline = source.startsWith('data:')
           ? decodeDataUrl(source)
           : null;
-        const bytes = inline?.ok ? inline.bytes : doc?.getImage(source);
+        const bytes = inline?.ok
+          ? inline.bytes
+          : (options.images?.get(source) ?? doc?.getImage(source));
         if (bytes) {
           charge(bytes.byteLength);
           const dataUrl = encodeImageDataUrl(bytes);

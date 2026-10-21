@@ -25,23 +25,27 @@ export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {
   const isLogsVisible = useCallback(() => logsVisibleRef.current, []);
   const logs = useLogsTab(isLogsVisible);
   const { refreshActiveCount } = logs;
-  const onVisibleTabChange = useCallback(
-    (tab: EditorDevtoolsTab | null) => {
-      logsVisibleRef.current = tab === "logs";
-      if (tab === "logs") refreshActiveCount();
-    },
-    [refreshActiveCount],
-  );
-  const { open, activeTab, close, selectTab, isVisible } =
-    useEditorDevtools(onVisibleTabChange);
+  const visibleTabRef = useRef<EditorDevtoolsTab | null>(null);
   const isPerformanceVisible = useCallback(
-    () => isVisible("performance"),
-    [isVisible],
+    () => visibleTabRef.current === "performance",
+    [],
   );
   const performance = usePerformanceTab(
     isPerformanceVisible,
     profileRecordingHost,
   );
+  const { watchFrames } = performance;
+  const onVisibleTabChange = useCallback(
+    (tab: EditorDevtoolsTab | null) => {
+      visibleTabRef.current = tab;
+      watchFrames(tab !== null);
+      logsVisibleRef.current = tab === "logs";
+      if (tab === "logs") refreshActiveCount();
+    },
+    [refreshActiveCount, watchFrames],
+  );
+  const { open, activeTab, close, selectTab } =
+    useEditorDevtools(onVisibleTabChange);
   const { pos, onHeaderPointerDown, onHeaderPointerMove, onHeaderPointerUp } =
     usePanelPosition();
 

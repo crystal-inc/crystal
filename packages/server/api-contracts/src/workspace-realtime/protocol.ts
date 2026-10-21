@@ -16,7 +16,10 @@ export type WorkspaceSessionCarrier = 'cookie' | 'bearer';
 type CarrierSubprotocols = Readonly<{
   /** Offered first; the credential (CSRF proof or bearer token) rides in the second slot. */
   current: string;
-  /** Older document-only peers remain admitted while collaboration is introduced. */
+  /**
+   * Also admitted: older document-only peers (v2) and the compact-document protocol (v4,
+   * `./compact.ts`), which a client offers only for a document it knows to be compact.
+   */
   supported: readonly string[];
   /** Retired names still complete the upgrade and are then closed with the mapped code. */
   retired: ReadonlyMap<string, number>;
@@ -31,14 +34,14 @@ export const WORKSPACE_SUBPROTOCOLS: Readonly<
 > = {
   cookie: {
     current: 'crystal-workspace-v3',
-    supported: ['crystal-workspace-v2'],
+    supported: ['crystal-workspace-v2', 'crystal-workspace-v4'],
     retired: new Map([
       ['crystal-workspace-v1', WORKSPACE_REALTIME_CLOSE_CODE.forbidden],
     ]),
   },
   bearer: {
     current: 'crystal-workspace-bearer-v3',
-    supported: ['crystal-workspace-bearer-v2'],
+    supported: ['crystal-workspace-bearer-v2', 'crystal-workspace-bearer-v4'],
     retired: new Map([
       ['crystal-workspace-bearer-v1', WORKSPACE_REALTIME_CLOSE_CODE.forbidden],
     ]),

@@ -9,6 +9,7 @@
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { CustomValueStore } from './CustomValueStore';
+import { holdWorkspaceDatabase } from './databaseLock';
 
 export class WorkspaceDatabaseAlreadyExistsError extends Error {
   readonly code = 'WorkspaceDatabaseAlreadyExists' as const;
@@ -51,10 +52,23 @@ export function reserveNewWorkspaceDatabase(dbName: string): Promise<void> {
 
 export class Persistence {
   private readonly provider: IndexeddbPersistence;
+  /** Marks the database as in use for cross-tab cleanup (see `databaseLock`). */
+  private readonly releaseDatabase: () => void;
   private destroyed = false;
 
   constructor(dbName: string, ydoc: Y.Doc) {
-    this.provider = new IndexeddbPersistence(dbName, ydoc);
+    this.releaseDatabase = holdWorkspaceDatabase(dbName);
+    const provider = new IndexeddbPersistence(dbName, ydoc);
+    this.provider = provider;
+    // y-indexeddb listens for updates from construction, so loading the stored
+    // state made Yjs encode every loaded struct into an update message only for
+    // that listener to discard it as its own (2 s for modern-100k). Nothing else
+    // writes before `whenSynced`, so listen from the moment loading completes:
+    // `synced` is emitted synchronously right after the load transaction.
+    ydoc.off('update', provider._storeUpdate);
+    provider.once('synced', () => {
+      if (!this.destroyed) ydoc.on('update', provider._storeUpdate);
+    });
   }
 
   /** Resolves after the Y.Doc has been bootstrapped from IndexedDB. */
@@ -76,7 +90,8 @@ export class Persistence {
     this.destroyed = true;
     // Wait for any in-flight sync to complete before destroying.
     await this.provider.whenSynced.catch(() => undefined);
-    this.provider.destroy();
+    // The database stays marked in use until its connection has actually closed.
+    void Promise.resolve(this.provider.destroy()).finally(this.releaseDatabase);
   }
 
   isDestroyed(): boolean {

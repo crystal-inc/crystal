@@ -3,10 +3,7 @@ import { useState } from 'react';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import type {
-  ColorModifier,
-  PrimitiveTokenValue,
-} from '@repo/engine/tokens';
+import type { ColorModifier, PrimitiveTokenValue } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { PageSection } from '@/features/editor/ui/properties/sections/PageSection';
@@ -24,12 +21,18 @@ function seedDocumentColor(doc: WorkspaceDoc) {
     transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
   });
   page.sceneGraph.addNode(source);
-  page.sceneGraph.updateCollectionItem(source.id, 'fills', 0, {
-    paint: {
-      type: 'solid',
-      color: { r: 0, g: 1, b: 0, a: 1 },
+  page.sceneGraph.updateCollectionItem(
+    source.id,
+    'fills',
+    page.sceneGraph.getNode(source.id)!.components.fills!.fills[0]!
+      .referenceId!,
+    {
+      paint: {
+        type: 'solid',
+        color: { r: 0, g: 1, b: 0, a: 1 },
+      },
     },
-  });
+  );
 }
 
 function expectSolidOnlyPicker({

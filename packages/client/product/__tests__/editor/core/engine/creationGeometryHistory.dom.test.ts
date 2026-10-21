@@ -418,7 +418,12 @@ it('does not recertify a reentrant foreign rollback write even when its scalar m
   await expect(f.finish()).rejects.toThrow('foreign terminal failed');
   writer.mockRestore();
   await f.doc.undo.undoAsync();
-  expect(f.graph.getNode('parent')!.components.transform.width).toBe(25);
+  // `HistoryManager` judges the store's state, not Yjs item history: the
+  // creation's own recorded step (150 → 25) still finds 25 in the store and
+  // is inverted, whoever wrote that 25 last. (`Y.UndoManager` skipped it,
+  // because the item it inserted had been replaced.) The geometry receipt
+  // itself certifies nothing the foreign writer produced.
+  expect(f.graph.getNode('parent')!.components.transform.width).toBe(150);
 });
 
 it.each(['local', 'remote'] as const)(

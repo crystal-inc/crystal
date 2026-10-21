@@ -17,32 +17,7 @@ import {
   type AgentModelCatalogStatus,
 } from '@/features/ai-agent/domain/aiNotices';
 import { Toolbar } from '@/features/editor/ui/toolbar';
-import {
-  MoveTool,
-  HandTool,
-  FrameTool,
-  SliceTool,
-  SectionTool,
-  RectangleTool,
-  EllipseTool,
-  PolygonTool,
-  StarTool,
-  LineTool,
-  ArrowTool,
-  ImageTool,
-  PenTool,
-  PencilTool,
-  TextTool,
-  CommentTool,
-  ComponentsTool,
-  AiTool,
-} from '@/features/editor/ui/toolbar/tools';
-import {
-  MoveMenuTrigger,
-  FrameMenuTrigger,
-  ShapeMenuTrigger,
-  PenMenuTrigger,
-} from '@/features/editor/ui/toolbar/triggers';
+import { EditorToolBars } from './EditorToolBars';
 
 function ToolbarAiChatInput({
   autoFocus,
@@ -130,7 +105,7 @@ export function PrimaryToolbar({
   onSubmitAiPrompt,
 }: PrimaryToolbarProps) {
   const samplingEditor = useToolShortcuts();
-  const { activeTool, setTool } = useActiveTool();
+  const { activeTool } = useActiveTool();
   const { aiActive, toggleAi } = useAiMode();
   const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
   const [introDismissed, setIntroDismissed] = useState(false);
@@ -189,84 +164,7 @@ export function PrimaryToolbar({
               onSubmit={submitAiPrompt}
             />
           ) : null}
-          <div
-            role='toolbar'
-            aria-label='Editor tools'
-            className='relative z-50 flex items-center gap-2'
-          >
-            <ReactProfilerBoundary id='toolbar-tools'>
-              <Toolbar.Bar className='gap-1'>
-                <Toolbar.Menu
-                  active={activeTool === 'move'}
-                  label='Move'
-                  onPrimaryClick={() => setTool('move')}
-                >
-                  <Toolbar.Menu.Trigger>
-                    <MoveMenuTrigger />
-                  </Toolbar.Menu.Trigger>
-                  <Toolbar.Menu.Items>
-                    <MoveTool />
-                    <HandTool />
-                  </Toolbar.Menu.Items>
-                </Toolbar.Menu>
-                <Toolbar.Separator />
-                <Toolbar.Menu
-                  active={activeTool === 'frame'}
-                  label='Frame'
-                  onPrimaryClick={() => setTool('frame')}
-                >
-                  <Toolbar.Menu.Trigger>
-                    <FrameMenuTrigger />
-                  </Toolbar.Menu.Trigger>
-                  <Toolbar.Menu.Items>
-                    <FrameTool />
-                    <SliceTool />
-                    <SectionTool />
-                  </Toolbar.Menu.Items>
-                </Toolbar.Menu>
-                <Toolbar.Menu
-                  active={activeTool === 'shapes'}
-                  label='Shapes'
-                  onPrimaryClick={() => setTool('shapes')}
-                >
-                  <Toolbar.Menu.Trigger>
-                    <ShapeMenuTrigger />
-                  </Toolbar.Menu.Trigger>
-                  <Toolbar.Menu.Items>
-                    <RectangleTool />
-                    <EllipseTool />
-                    <PolygonTool />
-                    <StarTool />
-                    <LineTool />
-                    <ArrowTool />
-                    <ImageTool />
-                  </Toolbar.Menu.Items>
-                </Toolbar.Menu>
-                <Toolbar.Menu
-                  active={activeTool === 'pen'}
-                  label='Pen'
-                  onPrimaryClick={() => setTool('pen')}
-                >
-                  <Toolbar.Menu.Trigger>
-                    <PenMenuTrigger />
-                  </Toolbar.Menu.Trigger>
-                  <Toolbar.Menu.Items>
-                    <PenTool />
-                    <PencilTool />
-                  </Toolbar.Menu.Items>
-                </Toolbar.Menu>
-                <TextTool />
-                <Toolbar.Separator />
-                <CommentTool />
-                <ComponentsTool />
-              </Toolbar.Bar>
-            </ReactProfilerBoundary>
-            <ReactProfilerBoundary id='toolbar-actions'>
-              <Toolbar.Bar className='!p-1'>
-                <AiTool active={aiOpen} onClick={toggleAiOpen} />
-              </Toolbar.Bar>
-            </ReactProfilerBoundary>
-          </div>
+          <EditorToolBars aiOpen={aiOpen} onToggleAi={toggleAiOpen} />
         </div>
       </Toolbar.Provider>
     </ReactProfilerBoundary>

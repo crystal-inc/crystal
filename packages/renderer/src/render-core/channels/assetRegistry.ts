@@ -7,7 +7,13 @@ export interface RegisteredAsset {
   bytes: Uint8Array;
 }
 
-export type AssetByteResolver = (key: string) => Uint8Array | null;
+/**
+ * Bytes for an asset key. A document image may have to be fetched, so the
+ * answer can arrive later; a late `register` re-pushes and redraws.
+ */
+export type AssetByteResolver = (
+  key: string,
+) => Uint8Array | null | Promise<Uint8Array | null>;
 
 /**
  * Encoded image bytes owned by one render engine.
@@ -23,10 +29,26 @@ export class AssetRegistry {
   private readonly registrationListeners =
     this.cacheScope.set<(entry: RegisteredAsset) => void>();
   private readonly inFlight = this.cacheScope.map<string, Promise<void>>();
+  /** `src → wire assetId`, monotonic from 1 and stable for the engine's life. */
+  private readonly assetIds = this.cacheScope.map<string, number>();
+  private nextAssetId = 1;
   private readonly resolveBytes: AssetByteResolver | null;
 
   constructor(resolveBytes: AssetByteResolver | null = null) {
     this.resolveBytes = resolveBytes;
+  }
+
+  /**
+   * The wire asset id for `src`. Owned here rather than by a page's serializer
+   * so every page of the engine names one image with one id, and bitmaps the
+   * core already holds keep answering it after a page switch.
+   */
+  assetIdFor(src: string): number {
+    const existing = this.assetIds.get(src);
+    if (existing !== undefined) return existing;
+    const id = this.nextAssetId++;
+    this.assetIds.set(src, id);
+    return id;
   }
 
   /** Register or replace bytes and notify the engine's resource push channel. */
@@ -97,12 +119,16 @@ export class AssetRegistry {
   }
 
   private async loadBytes(src: string): Promise<Uint8Array | null> {
-    const resolved = this.resolveBytes?.(src) ?? null;
+    const answer = this.resolveBytes?.(src) ?? null;
+    const resolved = answer instanceof Promise ? await answer : answer;
     if (resolved) return resolved;
     if (src.startsWith('data:')) {
       const result = decodeDataUrl(src);
       return result.ok ? result.bytes : null;
     }
+    // A bare content key the resolver could not answer is not a URL: fetching
+    // it would request a path relative to the page, which an SPA answers 200.
+    if (!/^(?:https?|blob):/i.test(src)) return null;
     const response = await fetch(src);
     if (!response.ok) return null;
     return new Uint8Array(await response.arrayBuffer());

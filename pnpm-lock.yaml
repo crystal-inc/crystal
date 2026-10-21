@@ -171,7 +171,7 @@ patchedDependencies:
     hash: evfcp5w4efxfdgmcvdksfzeuta
     path: patches/wawoff2@2.0.1.patch
   yjs@13.6.30:
-    hash: y4j4pv4sbvvh42ahzttwzzv4au
+    hash: 3rhcw5fq526l2nmk4chumb7zni
     path: patches/yjs@13.6.30.patch
 
 importers:
@@ -523,6 +523,9 @@ importers:
       '@repo/crystal-format':
         specifier: workspace:*
         version: link:../../packages/crystal-format
+      '@repo/document-ops':
+        specifier: workspace:*
+        version: link:../../packages/document-ops
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine
@@ -609,10 +612,10 @@ importers:
         version: 2.0.1(patch_hash=evfcp5w4efxfdgmcvdksfzeuta)
       y-protocols:
         specifier: 1.0.7
-        version: 1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 13.6.30
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
       zod:
         specifier: 'catalog:'
         version: 3.25.76
@@ -893,10 +896,10 @@ importers:
         version: 4.3.1
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
       zod:
         specifier: 'catalog:'
         version: 3.25.76
@@ -910,6 +913,9 @@ importers:
       '@fast-check/vitest':
         specifier: catalog:testing
         version: 0.3.0(vitest@3.2.4)
+      '@repo/document-ops':
+        specifier: workspace:*
+        version: link:../../document-ops
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../tooling/eslint-config
@@ -1072,7 +1078,7 @@ importers:
         version: 0.8.3
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1099,8 +1105,35 @@ importers:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
 
+  packages/document-ops:
+    devDependencies:
+      '@fast-check/vitest':
+        specifier: catalog:testing
+        version: 0.3.0(vitest@3.2.4)
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../tooling/eslint-config
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../tooling/typescript-config
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.4(jiti@2.7.0)
+      fast-check:
+        specifier: catalog:testing
+        version: 4.7.0
+      typescript:
+        specifier: catalog:typescript-5
+        version: 5.9.3
+      vitest:
+        specifier: catalog:testing
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
+
   packages/engine:
     dependencies:
+      '@repo/document-ops':
+        specifier: workspace:*
+        version: link:../document-ops
       '@repo/paint':
         specifier: workspace:*
         version: link:../paint
@@ -1145,10 +1178,10 @@ importers:
         version: 5.3.1
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1292,10 +1325,10 @@ importers:
         version: 1.2.0
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1333,6 +1366,9 @@ importers:
       '@orpc/contract':
         specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)
+      '@repo/document-ops':
+        specifier: workspace:*
+        version: link:../../document-ops
       '@repo/engine':
         specifier: workspace:*
         version: link:../../engine
@@ -1511,6 +1547,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../server/api-contracts
+      '@repo/document-ops':
+        specifier: workspace:*
+        version: link:../document-ops
       '@repo/engine':
         specifier: workspace:*
         version: link:../engine
@@ -1522,13 +1561,13 @@ importers:
         version: link:../shared
       y-indexeddb:
         specifier: ^9.0.12
-        version: 9.0.12(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 9.0.12(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       y-prosemirror:
         specifier: catalog:prosemirror
-        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
+        version: 1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
     devDependencies:
       '@fast-check/vitest':
         specifier: catalog:testing
@@ -1643,7 +1682,7 @@ importers:
         version: 9.29.1
       yjs:
         specifier: 'catalog:'
-        version: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+        version: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
 
   testing/perf:
     dependencies:
@@ -12937,10 +12976,6 @@ snapshots:
       mime-types: 3.0.2
       negotiator: 1.0.0
 
-  acorn-jsx@5.3.2(acorn@8.15.0):
-    dependencies:
-      acorn: 8.15.0
-
   acorn-jsx@5.3.2(acorn@8.18.0):
     dependencies:
       acorn: 8.18.0
@@ -14062,8 +14097,8 @@ snapshots:
       '@next/eslint-plugin-next': 16.3.3(eslint@9.39.4(jiti@2.7.0))
       eslint: 9.39.4(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.9
-      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0))
-      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0))
+      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.4(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4(jiti@2.7.0))
       eslint-plugin-jsx-a11y: 6.10.2(eslint@9.39.4(jiti@2.7.0))
       eslint-plugin-react: 7.37.5(eslint@9.39.4(jiti@2.7.0))
       eslint-plugin-react-hooks: 7.0.1(eslint@9.39.4(jiti@2.7.0))
@@ -14096,7 +14131,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)):
+  eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.4(jiti@2.7.0)):
     dependencies:
       '@nolyfill/is-core-module': 1.0.39
       debug: 4.4.3(supports-color@8.1.1)
@@ -14107,7 +14142,7 @@ snapshots:
       tinyglobby: 0.2.15
       unrs-resolver: 1.12.2
     optionalDependencies:
-      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4(jiti@2.7.0))
     transitivePeerDependencies:
       - supports-color
 
@@ -14126,13 +14161,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-module-utils@2.12.1(eslint-import-resolver-node@0.3.9)(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)):
+  eslint-module-utils@2.12.1(eslint-import-resolver-node@0.3.9)(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4(jiti@2.7.0)):
     dependencies:
       debug: 3.2.7
     optionalDependencies:
       eslint: 9.39.4(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.9
-      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0))
+      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0)(eslint@9.39.4(jiti@2.7.0))
     transitivePeerDependencies:
       - supports-color
 
@@ -14161,7 +14196,7 @@ snapshots:
       - eslint-import-resolver-webpack
       - supports-color
 
-  eslint-plugin-import@2.32.0(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)):
+  eslint-plugin-import@2.32.0(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4(jiti@2.7.0)):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.1.9
@@ -14172,7 +14207,7 @@ snapshots:
       doctrine: 2.1.0
       eslint: 9.39.4(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.9
-      eslint-module-utils: 2.12.1(eslint-import-resolver-node@0.3.9)(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0))
+      eslint-module-utils: 2.12.1(eslint-import-resolver-node@0.3.9)(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4(jiti@2.7.0))
       hasown: 2.0.2
       is-core-module: 2.16.1
       is-glob: 4.0.3
@@ -14334,8 +14369,8 @@ snapshots:
 
   espree@10.4.0:
     dependencies:
-      acorn: 8.15.0
-      acorn-jsx: 5.3.2(acorn@8.15.0)
+      acorn: 8.18.0
+      acorn-jsx: 5.3.2(acorn@8.18.0)
       eslint-visitor-keys: 4.2.1
 
   esprima@4.0.1: {}
@@ -18985,24 +19020,24 @@ snapshots:
 
   xtend@4.0.2: {}
 
-  y-indexeddb@9.0.12(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)):
+  y-indexeddb@9.0.12(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)):
     dependencies:
       lib0: 0.2.117
-      yjs: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+      yjs: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
 
-  y-prosemirror@1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)))(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)):
+  y-prosemirror@1.3.7(prosemirror-model@1.25.7)(prosemirror-state@1.4.4)(prosemirror-view@1.41.8)(y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)))(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)):
     dependencies:
       lib0: 0.2.117
       prosemirror-model: 1.25.7
       prosemirror-state: 1.4.4
       prosemirror-view: 1.41.8
-      y-protocols: 1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au))
-      yjs: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+      y-protocols: 1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni))
+      yjs: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
 
-  y-protocols@1.0.7(yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)):
+  y-protocols@1.0.7(yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)):
     dependencies:
       lib0: 0.2.117
-      yjs: 13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au)
+      yjs: 13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni)
 
   y18n@5.0.8: {}
 
@@ -19046,7 +19081,7 @@ snapshots:
       buffer-crc32: 0.2.13
       fd-slicer: 1.1.0
 
-  yjs@13.6.30(patch_hash=y4j4pv4sbvvh42ahzttwzzv4au):
+  yjs@13.6.30(patch_hash=3rhcw5fq526l2nmk4chumb7zni):
     dependencies:
       lib0: 0.2.117
 

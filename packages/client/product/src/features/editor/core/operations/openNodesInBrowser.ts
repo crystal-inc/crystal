@@ -10,6 +10,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '../stores/scene';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { svgExportSceneContext } from './svgExportSceneContext';
+import { nodeImageKeys } from '@repo/engine/nodes';
 import { createHtmlExportResources } from '@/features/html-export/createHtmlExportResources';
 import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
 
@@ -36,11 +37,26 @@ export async function openNodesInBrowser(
       input.nodeIds.length === 1
         ? (graph.getNode(input.nodeIds[0]!)?.name ?? 'export')
         : 'selection';
+    // The serializer reads images synchronously; bring every image this page
+    // draws into memory first, since some live outside the document.
+    const images = new Map<string, Uint8Array>();
+    if (doc) {
+      const keys = new Set<string>();
+      for (const node of graph.getAllNodes().values())
+        for (const key of nodeImageKeys(node)) keys.add(key);
+      await Promise.all(
+        [...keys].map(async (key) => {
+          const bytes = await doc.loadImage(key);
+          if (bytes) images.set(key, bytes);
+        }),
+      );
+    }
     const result = serializeNodesToHtml(graph, input.nodeIds, {
       title: name,
       layout: 'responsive',
       resources: createHtmlExportResources(doc, {
         maxResourceBytes: input.maxBytes,
+        images,
       }),
       scene: svgExportSceneContext(doc, graph),
       maxBytes: input.maxBytes,

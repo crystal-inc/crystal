@@ -1,6 +1,7 @@
 import {
   createHostedCatalogEvents,
   type HostedCatalogEventListener,
+  type HostedCatalogSubscribeOptions,
   type OpenHostedCatalogEvents,
 } from '@repo/workspace/catalog';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
@@ -31,6 +32,7 @@ export function subscribeSharedHostedCatalogEvents(
   input: Input,
   listener: HostedCatalogEventListener,
   open: Open,
+  options?: HostedCatalogSubscribeOptions,
 ): () => void {
   input.signal?.throwIfAborted();
   const identity = input.session.getSnapshot();
@@ -121,7 +123,7 @@ export function subscribeSharedHostedCatalogEvents(
   try {
     unsubscribe = owned.source.subscribe((event) => {
       if (active && !input.signal?.aborted) listener(event);
-    });
+    }, options);
     // A synchronous connection notification may already have ended this owner.
     if (!active) unsubscribe();
     if (input.signal?.aborted) release();

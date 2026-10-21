@@ -7,11 +7,12 @@ import {
 } from '@repo/api-contracts';
 import { z } from 'zod';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
+import { MAX_DOCUMENT_BYTES_CEILING } from './documentByteCeiling';
 import { parseRetryAfter } from './retryAfter';
 
 const MAX_PAGE_ITEMS = 64;
 const MAX_PAGE_INLINE_BYTES = 4 * 1024 * 1024;
-const MAX_UPDATE_BYTES = 128 * 1024 * 1024;
+const MAX_UPDATE_BYTES = MAX_DOCUMENT_BYTES_CEILING;
 
 /** Server body code for a stored row or snapshot that failed its integrity check. */
 export const DOCUMENT_UPDATE_INTEGRITY = 'DOCUMENT_UPDATE_INTEGRITY';

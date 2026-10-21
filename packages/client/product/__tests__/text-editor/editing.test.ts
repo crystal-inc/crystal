@@ -441,4 +441,56 @@ describe('editing-mode undo integration', () => {
     expect(page.sceneGraph.getNode(textNodeId)).toBeDefined();
     expect(useEditingStore.getState().nodeId).toBe(textNodeId);
   });
+
+  it('enter / exit editing ride undo and redo without writing into the Y.Doc', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as never);
+
+    const { fragment } = makeNonEmptyFragment();
+    const textNodeId = `text-${crypto.randomUUID()}`;
+    page.sceneGraph.addNode({
+      id: textNodeId,
+      type: 'text',
+      name: 'Text',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        text: {
+          autoResize: 'auto-both',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+          leadingTrim: 'none',
+          hangingPunctuation: false,
+          hangingList: false,
+          doc: fragment,
+        },
+      },
+    });
+    const updates: Uint8Array[] = [];
+    doc.ydoc.on('update', (update: Uint8Array) => updates.push(update));
+    const depth = doc.undo.undoStackLength;
+
+    useEditingStore.getState().enterEditing(textNodeId);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    useEditingStore.getState().exitEditing();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(doc.undo.undoStackLength).toBe(depth + 2);
+    expect(doc.undo.peekUndoLabel()).toBe('Exit editing');
+
+    doc.undo.undo();
+    expect(useEditingStore.getState().nodeId).toBe(textNodeId);
+    doc.undo.undo();
+    expect(useEditingStore.getState().nodeId).toBeNull();
+    doc.undo.redo();
+    expect(useEditingStore.getState().nodeId).toBe(textNodeId);
+    doc.undo.redo();
+    expect(useEditingStore.getState().nodeId).toBeNull();
+
+    expect(updates).toEqual([]);
+    expect(doc.ydoc.share.has('editingSessions')).toBe(false);
+  });
 });

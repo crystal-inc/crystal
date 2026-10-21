@@ -1,6 +1,6 @@
 use super::paint_bounds::{PaintBoundsWalk, ProjectedNode};
 use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
-use super::{RenderState, RetainedTile};
+use super::RenderState;
 use crate::render::instances::resolved_painted_outset_per_side;
 use crate::render::text::text_paint_extent;
 use crate::scene::shape::Kind;
@@ -99,7 +99,7 @@ fn invalidate_projected_textures(state: &mut RenderState, regions: &[Bounds]) {
             // pool (no `update_subtree_tiles` re-dirty) still re-bakes here. `tile`
             // is BAKE-space (keyed off `bake_factors`) — convert to canonical space
             // before dirtying (see `mark_bake_tile_dirty`).
-            mark_bake_tile_dirty(&mut state.grid, tile, bf);
+            mark_bake_tile_dirty(&mut state.rebake_tiles, tile, bf);
         } else {
             drop_tile(state, tile);
         }
@@ -121,32 +121,37 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         crate::diagnostics::functions::Function::TileRetile,
     );
 
-    // RETAIN the OUTGOING band as a previous generation so the settle re-bake never
-    // blanks (coverage-aware retain — Chromium `cc`'s model, one generation deep).
-    // Snapshot each on-screen cached tile BEFORE the bump: Skia copy-on-write keeps
-    // the pre-overwrite pixels on a distinct texture at ZERO FBO allocs (the live
-    // surface is still overwritten in place by the new-factor bake, fast). Bounded to
-    // ONE generation — clear the prior one first. `blit_visible` draws these UNDER the
-    // fresh tiles; the per-frame coverage-drain drops each once covered.
-    state.retained_prev.clear();
+    // RETAIN the OUTGOING band as the newest previous generation so the settle
+    // re-bake never blanks (coverage-aware retain — Chromium `cc`'s model). Snapshot
+    // each on-screen cached tile BEFORE the bump: Skia copy-on-write keeps the
+    // pre-overwrite pixels on a distinct texture at ZERO FBO allocs (the live surface
+    // is still overwritten in place by the new-factor bake, fast). Older generations
+    // stay: a settle can follow the previous one before it finished re-baking, and
+    // those generations are still what covers the rest of the screen.
+    // `blit_visible` draws them UNDER the fresh tiles; the per-frame coverage-drain
+    // drops each tile once something newer covers it.
     let vp = state.content_viewport(); // already the NEW live scale (the settle just fired)
-    let outgoing: Vec<(Tile, f32)> = state
+    let outgoing_factor = state.bake_scale * state.viewport.dpr;
+    let outgoing: Vec<Tile> = state
         .bake_factors
         .iter()
-        .filter(|(&tile, &bf)| tile_on_screen(tile, bf, &vp))
-        .map(|(&tile, &bf)| (tile, bf))
+        .filter(|(&tile, &bf)| {
+            (bf - outgoing_factor).abs() <= 1e-3 && tile_on_screen(tile, bf, &vp)
+        })
+        .map(|(&tile, _)| tile)
         .collect();
-    for (tile, factor) in outgoing {
-        if let Some(surface) = state.textures.get_mut(tile) {
-            state.retained_prev.insert(
-                tile,
-                RetainedTile {
-                    image: surface.image_snapshot(),
-                    factor,
-                },
-            );
-        }
-    }
+    let snapshots: Vec<(Tile, skia_safe::Image)> = outgoing
+        .into_iter()
+        .filter_map(|tile| {
+            state
+                .textures
+                .get_mut(tile)
+                .map(|surface| (tile, surface.image_snapshot()))
+        })
+        .collect();
+    state
+        .retained_prev
+        .push_generation(outgoing_factor, snapshots);
 
     // B3: clamp to the giant-tile floor so an extreme zoom-out bakes bounded-coverage
     // tiles (the blit stretches them down) instead of scene-spanning monsters.

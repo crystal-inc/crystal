@@ -3,6 +3,12 @@ import type { ResourceCatalogEvent } from '@repo/api-contracts';
 export type HostedCatalogEventListener = (
   event: ResourceCatalogEvent | null,
 ) => void;
+export interface HostedCatalogSubscribeOptions {
+  /** A position the subscriber already reflects (a bootstrap's `eventSeq`):
+   *  the feed resumes after it rather than replaying older events. It only
+   *  ever moves the shared cursor forward. */
+  readonly sinceSeq?: number;
+}
 export type OpenHostedCatalogEvents = (
   sinceSeq: number,
   signal: AbortSignal,
@@ -100,9 +106,14 @@ export function createHostedCatalogEvents(input: {
   input.signal?.addEventListener('abort', destroy, { once: true });
   if (input.signal?.aborted) destroy();
   return {
-    subscribe(listener: HostedCatalogEventListener): () => void {
+    subscribe(
+      listener: HostedCatalogEventListener,
+      options?: HostedCatalogSubscribeOptions,
+    ): () => void {
       input.assertActive();
       if (disposed) throw new Error('The hosted catalog feed was released.');
+      if (options?.sinceSeq !== undefined && options.sinceSeq > sinceSeq)
+        sinceSeq = options.sinceSeq;
       // Each subscription owns its listener even when callbacks are identical.
       const owned: HostedCatalogEventListener = (event) => listener(event);
       listeners.add(owned);

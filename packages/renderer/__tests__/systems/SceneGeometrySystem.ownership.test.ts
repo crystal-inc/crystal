@@ -1,7 +1,13 @@
 import { flattenTextDoc } from '../../src/render-core/readback/flattenTextDoc';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { LocalScene, SceneGraph, componentLayerId } from '@repo/engine/scene';
+import { nodeMapTextBody } from '@repo/engine/scene';
+import {
+  LocalScene,
+  SceneGraph,
+  componentLayerId,
+  type SceneChangeSource,
+} from '@repo/engine/scene';
 import {
   DEFAULT_FLEX_LAYOUT,
   DEFAULT_FLEX_ITEM_LAYOUT,
@@ -117,12 +123,10 @@ function fixture(
         components?.(activeGraph) ?? createTestComponentIndex(activeGraph),
       getEditingState: () => ({ nodeId: null }),
       canProjectDerivedGeometry: () => !suspended,
-      getGeometryPublicationPermit: (source: {
-        local: boolean;
-        origin: unknown;
-      }) => {
+      getGeometryPublicationPermit: (source: SceneChangeSource) => {
         const captured = authority;
-        return source.local && source.origin === origin
+        // The graph's own writes (its constructor origin) are authored.
+        return source.kind === 'local-authored'
           ? () => allowed && !suspended && captured === authority
           : null;
       },
@@ -145,9 +149,10 @@ function fixture(
       size = next;
       clearTextIntrinsicMetricsCache(provider);
     },
+    // Like the DirtyTracker, every node the graph changed is dirty too.
     frame: (ids = ['text']) =>
       system.update({
-        nodes: new Set(ids),
+        nodes: new Set([...ids, ...graph.getRecentNodeChanges().keys()]),
         nodeTouches: new Map(),
         editing: false,
       } as never),
@@ -582,10 +587,9 @@ it.each(['content', 'font-mark'] as const)(
     const f = fixture();
     const remote = new Y.Doc();
     Y.applyUpdate(remote, Y.encodeStateAsUpdate(f.doc), {});
-    const remoteFragment = remote
-      .getMap<Y.Map<unknown>>('nodes')
-      .get('text')!
-      .get('text:doc') as Y.XmlFragment;
+    const remoteFragment = nodeMapTextBody(
+      remote.getMap<Y.Map<unknown>>('nodes').get('text'),
+    )!;
     const remoteText = (remoteFragment.get(0) as Y.XmlElement).get(
       0,
     ) as Y.XmlText;
@@ -1155,11 +1159,11 @@ describe('final fix wave contributors', () => {
       });
       receive(f, (graph, doc) => {
         if (kind === 'weight')
-          graph.updateCollectionItem('frame', 'strokes', 0, {
+          graph.updateCollectionItem('frame', 'strokes', firstStrokeId(graph), {
             weight: uniformValue(4),
           });
         else if (kind === 'remove')
-          graph.removeCollectionItem('frame', 'strokes', 0);
+          graph.removeCollectionItem('frame', 'strokes', firstStrokeId(graph));
         else if (kind === 'presence') {
           doc.getMap<Y.Map<unknown>>('nodes').get('frame')!.delete('strokes');
           graph.insertCollectionItem('frame', 'strokes', stroke);
@@ -1293,11 +1297,11 @@ describe('final fix wave contributors', () => {
       });
       f.mutate(true, () => {
         if (kind === 'weight')
-          f.graph.updateCollectionItem('frame', 'strokes', 0, {
+          f.graph.updateCollectionItem('frame', 'strokes', firstStrokeId(f.graph), {
             weight: uniformValue(4),
           });
         else if (kind === 'remove')
-          f.graph.removeCollectionItem('frame', 'strokes', 0);
+          f.graph.removeCollectionItem('frame', 'strokes', firstStrokeId(f.graph));
         else f.graph.insertCollectionItem('frame', 'strokes', stroke);
       });
       f.updates.length = 0;
@@ -1335,7 +1339,7 @@ describe('final fix wave contributors', () => {
         graph.updateCollectionItem(
           'frame',
           'strokes',
-          0,
+          firstStrokeId(graph),
           included
             ? { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } }
             : { weight: uniformValue(20) },
@@ -1803,3 +1807,44 @@ describe('residual F5 first baseline provenance', () => {
     },
   );
 });
+
+describe('derived-background LocalScene echoes', () => {
+  it('recognises only its own in-frame background write as already refed', () => {
+    const f = fixture();
+    f.mutate(false, () =>
+      f.graph.updateComponent('text', 'text', { maxLines: 3 }),
+    );
+    f.metrics({ width: 153, height: 48 });
+    const seen: { owner: unknown; refed: boolean }[] = [];
+    const stop = f.localScene.subscribe((change) =>
+      seen.push({
+        owner: change.owner,
+        refed: f.system.refeedsLocalSceneChange(change),
+      }),
+    );
+    const dirty = {
+      nodes: new Set(['text']),
+      nodeTouches: new Map(),
+      editing: false,
+    };
+    f.system.update(dirty as never);
+    // The private resize reached this frame's consumers with its exact touch…
+    expect(dirty.nodeTouches.get('text')).toEqual(new Set(['transform']));
+    // …so forwarding its LocalScene change into the next frame is an echo.
+    expect(seen.filter((entry) => entry.refed)).toHaveLength(1);
+    // Another owner's edit is a real invalidation, inside or outside a frame.
+    f.localScene.forOwner('preview').overrideNode('text', {
+      appearance: { opacity: 0.5 },
+    });
+    expect(seen.at(-1)).toEqual({ owner: 'preview', refed: false });
+    stop();
+    f.system.destroy();
+  });
+});
+
+/** Collection items are addressed by id: the frame's first stroke's. */
+function firstStrokeId(graph: {
+  getNode(id: string): { components: { strokes?: { strokes: readonly { referenceId?: string }[] } } } | undefined;
+}): string {
+  return graph.getNode('frame')!.components.strokes!.strokes[0]!.referenceId!;
+}

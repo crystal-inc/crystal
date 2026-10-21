@@ -63,9 +63,7 @@ export async function applyMarkAtScope(
   const activeContext =
     context?.nodeId === scope.nodeId &&
     !context.view.isDestroyed &&
-    (!scene ||
-      scene.graph.getNode(scope.nodeId)?.components.text?.doc ===
-        context.fragment)
+    (!scene || scene.graph.textBodyFragment(scope.nodeId) === context.fragment)
       ? context
       : null;
   activeContext?.view.focus();
@@ -279,8 +277,7 @@ function paragraphRangeForCursor(
   scene?: WorkspaceSceneContext,
 ): { from: number; to: number } | null {
   try {
-    const node = (scene?.graph ?? requireGraph()).getNode(nodeId);
-    const fragment = node?.components.text?.doc;
+    const fragment = (scene?.graph ?? requireGraph()).textBodyFragment(nodeId);
     if (!fragment) return null;
     return findParagraphRangeAt(fragment, pos);
   } catch {

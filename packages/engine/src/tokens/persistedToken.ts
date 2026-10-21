@@ -1,8 +1,8 @@
 import * as Y from 'yjs';
 
 import { parseTokenId } from './identity';
-import { isWellFormedUtf16 } from './validation';
-import { TOKEN_DESCRIPTION, TOKEN_PATH, TOKEN_TYPE, TOKEN_VALUE } from './keys';
+import { assertValidIdentityString, isWellFormedUtf16 } from './validation';
+import { TOKEN_DESCRIPTION, TOKEN_PATH, TOKEN_SET_ID, TOKEN_TYPE, TOKEN_VALUE } from './keys';
 import type {
   TokenValue,
   ShadowPart,
@@ -116,6 +116,39 @@ export function decodePersistedTokenRecord(
     ...token,
     ...(description === undefined ? {} : { description }),
   };
+}
+
+export interface FlatPersistedTokenDecodeOptions {
+  readonly tokenId: string;
+  readonly budget?: PersistedTokenDecodeBudget;
+}
+
+/**
+ * Decode a FLAT token record (`TOKENS_ROOT`): the nested record's fields plus
+ * its set membership as the `setId` property. Validation is the nested
+ * decoder's, so both layouts accept exactly the same token bodies.
+ */
+export function decodeFlatPersistedTokenRecord(
+  record: PersistedTokenRecordReader,
+  options: FlatPersistedTokenDecodeOptions,
+): Token {
+  const setId = record.get(TOKEN_SET_ID);
+  try {
+    assertValidIdentityString(setId, 'token.setId');
+  } catch {
+    fail('invalid set id');
+  }
+  const body: PersistedTokenRecordReader = {
+    *keys() {
+      for (const key of record.keys()) if (key !== TOKEN_SET_ID) yield key;
+    },
+    get: (key) => (key === TOKEN_SET_ID ? undefined : record.get(key)),
+  };
+  return decodePersistedTokenRecord(body, {
+    setId,
+    tokenId: options.tokenId,
+    ...(options.budget === undefined ? {} : { budget: options.budget }),
+  });
 }
 
 /**

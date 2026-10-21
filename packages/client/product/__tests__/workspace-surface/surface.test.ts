@@ -38,7 +38,7 @@ describe('createWorkspaceSurface', () => {
 
     expect(doc.undo.undoStackLength).toBe(1);
     expect(doc.undo.peekUndoLabel()).toBe('Plugin batch');
-    expect(doc.undo.manager.undoStack.at(-1)?.meta.get('origin')).toMatchObject(
+    expect(doc.undo.undoEntries().at(-1)?.meta.get('origin')).toMatchObject(
       {
         kind: 'local',
         ownerId: 'workspace-surface',
@@ -152,7 +152,7 @@ it('actual passed canonical actions commit scene and token work under one frozen
     expect(doc.tokenStore.getSet('bound-set')).toBeDefined();
     expect(doc.undo.undoStackLength).toBe(1);
     expect(doc.undo.peekUndoLabel()).toBe('Actual plugin batch');
-    expect(doc.undo.manager.undoStack.at(-1)?.meta.get('origin')).toMatchObject(
+    expect(doc.undo.undoEntries().at(-1)?.meta.get('origin')).toMatchObject(
       {
         kind: 'local',
         ownerId: 'workspace-surface',
@@ -397,7 +397,7 @@ it('direct surface actions keep standalone origin and cannot implicitly borrow a
     expect(
       (await surface.actions.insertNode({ parentId: null, node })).ok,
     ).toBe(true);
-    expect(doc.undo.manager.undoStack.at(-1)?.meta.get('origin')).toMatchObject(
+    expect(doc.undo.undoEntries().at(-1)?.meta.get('origin')).toMatchObject(
       { ownerId: 'client-product', label: 'Insert node' },
     );
     doc.undo.undo();

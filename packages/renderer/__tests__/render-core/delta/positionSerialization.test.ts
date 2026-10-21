@@ -432,9 +432,10 @@ describe('POSITION batch layout work', () => {
         OPS.REMOVE,
         OPS.POSITION,
       ]);
+      // The wire has one zero (`setWireF32`): -0 is written as +0.
       const expected = new DataView(new ArrayBuffer(8));
-      expected.setFloat32(0, x, true);
-      expected.setFloat32(4, -x, true);
+      expected.setFloat32(0, x + 0, true);
+      expected.setFloat32(4, -x + 0, true);
       const view = new DataView(buffer);
       for (
         let cursor = HEADER_SIZE;

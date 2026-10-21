@@ -19,6 +19,7 @@ import {
   HostedWorkspacePreviewRepository,
   type WorkspaceCatalog,
   type HostedCatalogEventListener,
+  type HostedCatalogSubscribeOptions,
   type OpenHostedCatalogEvents,
 } from '@repo/workspace/catalog';
 import {
@@ -47,11 +48,13 @@ const openActorCatalogEvents = (
 export function subscribeHostedCatalogEvents(
   input: Parameters<typeof createHostedCatalogScope>[0],
   listener: HostedCatalogEventListener,
+  options?: HostedCatalogSubscribeOptions,
 ): () => void {
   return subscribeSharedHostedCatalogEvents(
     input,
     listener,
     openActorCatalogEvents,
+    options,
   );
 }
 
@@ -280,10 +283,11 @@ export async function openHostedWorkspaceCatalog(
         api,
         previews,
         signal: scope.signal,
-        subscribeEvents: (listener) =>
+        subscribeEvents: (listener, options) =>
           subscribeHostedCatalogEvents(
             { ...input, signal: scope.signal },
             listener,
+            options,
           ),
         session: {
           getSnapshot: () => {

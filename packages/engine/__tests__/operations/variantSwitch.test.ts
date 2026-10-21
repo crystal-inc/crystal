@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   componentLayerId,
+  normalizeInstancePropertyOverrides,
   type ComponentIndexReader,
   type ComponentLayerPath,
   type InstancePropertyOverride,
@@ -376,11 +377,14 @@ describe('variant switch planning', () => {
       height: 120,
       rotation: 15,
     });
-    expect(overridesOf(result.plan)).toEqual([
-      instance.components.instanceOverrides.properties[0],
-      instance.components.instanceOverrides.properties[1],
-      instance.components.instanceOverrides.properties[2],
-    ]);
+    // Stored overrides read back in canonical address order.
+    expect(overridesOf(result.plan)).toEqual(
+      normalizeInstancePropertyOverrides([
+        instance.components.instanceOverrides.properties[0]!,
+        instance.components.instanceOverrides.properties[1]!,
+        instance.components.instanceOverrides.properties[2]!,
+      ]),
+    );
   });
 
   it.each([

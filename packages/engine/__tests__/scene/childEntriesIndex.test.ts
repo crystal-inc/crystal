@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
+import { LocalScene } from '../../src/scene/LocalScene';
+
+afterEach(() => vi.restoreAllMocks());
+
+function parentWithChildren(count: number) {
+  const graph = createStandaloneSceneGraph();
+  const parent = createTestNode('frame');
+  graph.addNode(parent);
+  const childIds: string[] = [];
+  graph.batchUpdate(() => {
+    for (let index = 0; index < count; index += 1) {
+      const child = createTestNode('rect');
+      graph.addNode(child, parent.id);
+      childIds.push(child.id);
+    }
+  });
+  return { graph, parentId: parent.id, childIds };
+}
+
+describe('sorted child entries', () => {
+  it('answers a repeated read from the sorted index without reading Y.Maps', () => {
+    const { graph, parentId, childIds } = parentWithChildren(50);
+    const first = graph.getChildEntries(parentId);
+    const reads = vi.spyOn(Y.Map.prototype, 'get');
+
+    const second = graph.getChildEntries(parentId);
+
+    // The bulk serializer reads every parent's entries several times per
+    // frame; per-child `sys:index` reads made that O(children) Yjs work each.
+    expect(reads).not.toHaveBeenCalled();
+    expect(second).toBe(first);
+    expect(second.map(({ id }) => id)).toEqual(childIds);
+    expect(graph.getChildIds(parentId)).toEqual(childIds);
+  });
+
+  it('carries the index each child is sorted by, and follows a reorder', () => {
+    const { graph, parentId, childIds } = parentWithChildren(3);
+    const before = graph.getChildEntries(parentId);
+    const reversed = [...childIds].reverse();
+
+    graph.reorderChildren(parentId, reversed);
+
+    const after = graph.getChildEntries(parentId);
+    expect(after).not.toBe(before);
+    expect(after.map(({ id }) => id)).toEqual(reversed);
+    expect(graph.getChildIds(parentId)).toEqual(reversed);
+    const indices = after.map(({ index }) => index);
+    expect([...indices].sort()).toEqual(indices);
+  });
+});
+
+describe('effective child entries without an overlay', () => {
+  it('equal the committed children with their nodes, in index order', () => {
+    const { graph, parentId, childIds } = parentWithChildren(5);
+    const scene = new LocalScene(graph);
+
+    const entries = scene.getEffectiveChildEntries(parentId);
+
+    expect(entries).toEqual(
+      graph.getChildEntries(parentId).map(({ id, index }) => ({
+        id,
+        index,
+        node: graph.getNode(id),
+      })),
+    );
+    expect(entries.map(({ id }) => id)).toEqual(childIds);
+  });
+
+  it('still applies an owner once one exists', () => {
+    const { graph, parentId, childIds } = parentWithChildren(3);
+    const scene = new LocalScene(graph);
+    scene.forOwner('preview').setHidden(childIds[1]!, true);
+
+    expect(scene.getEffectiveChildEntries(parentId).map(({ id }) => id)).toEqual(
+      [childIds[0], childIds[2]],
+    );
+  });
+});

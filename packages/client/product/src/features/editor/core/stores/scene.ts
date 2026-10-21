@@ -61,10 +61,11 @@ export interface SceneState {
   removeComponentPropertyValue: (id: string, defId: string) => void;
 
   // --- Collection writes (fills/strokes/effects) ---
+  /** Collection items are addressed by `referenceId`, never by position. */
   updateCollectionItem: <K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
     partial: Partial<CollectionItem<K>>,
   ) => void;
   insertCollectionItem: <K extends CollectionKey>(
@@ -76,7 +77,7 @@ export interface SceneState {
   removeCollectionItem: <K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
   ) => void;
 }
 
@@ -122,14 +123,14 @@ export const createSceneStore = () =>
       get().graph?.removeComponentPropertyValue(id, defId);
     },
 
-    updateCollectionItem: (nodeId, collection, index, partial) => {
-      get().graph?.updateCollectionItem(nodeId, collection, index, partial);
+    updateCollectionItem: (nodeId, collection, itemId, partial) => {
+      get().graph?.updateCollectionItem(nodeId, collection, itemId, partial);
     },
     insertCollectionItem: (nodeId, collection, item, index) => {
       get().graph?.insertCollectionItem(nodeId, collection, item, index);
     },
-    removeCollectionItem: (nodeId, collection, index) => {
-      get().graph?.removeCollectionItem(nodeId, collection, index);
+    removeCollectionItem: (nodeId, collection, itemId) => {
+      get().graph?.removeCollectionItem(nodeId, collection, itemId);
     },
   }));
 

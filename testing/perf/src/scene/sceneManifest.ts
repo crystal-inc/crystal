@@ -27,34 +27,42 @@ export interface SceneManifestEntry {
 export const SCENE_MANIFEST: Readonly<Record<string, SceneManifestEntry>> = {
   'mixed-1506': {
     nodeCount: 1506,
-    sha256: '7d68998d16ded22d2ea1744a5482a3f4d2ac8d7880d4da4032290191dd16ba62',
+    sha256:
+      '2f199e9d7cb813e41118c7418c5560066630b7b72bebd2319fa86c7d29cdb6cc',
   },
   'mixed-4506': {
     nodeCount: 4506,
-    sha256: 'ce1c6ba2963fffff24cd0187ec4185e66e7efb8d93498ed0ca29c2a412c54670',
+    sha256:
+      '8536432b5857d39ddf372507af6c4e331a77b4a7ec5f72b5fc81b8e8ca120153',
   },
   'mixed-15006': {
     nodeCount: 15006,
-    sha256: '42bcf906814457380d9a060eca437e87d9537ddd0a1c7d3576689b72c823ae08',
+    sha256:
+      '3340fdca195c66faed04b0de7ee52419f2d83fe3e8e35d235ade2f5a2808886c',
   },
   'selection-mixed-10000': {
     nodeCount: 10000,
-    sha256: '469a8e047ffca8fece99243c62468f6d5aca1528e11bcc161f9f5966c1f31fc3',
+    sha256:
+      'e0b3110fd161084d9fc79e10a85a8a7e129a6ae6eb42a8a5eefb124ebbd3fc93',
   },
   'selection-mixed-1000': {
     nodeCount: 1000,
-    sha256: 'b21433b723774d38a6abde2d141ae945a5296878f179f84c75614124d074b0e3',
+    sha256:
+      '53268091e546581ee13dafcf5caf22fe99244cf4453f4d3573ec4ccb1b09f49b',
   },
   'selection-plain-1000': {
     nodeCount: 1000,
-    sha256: 'a123993a80fd438b1abf969783e9fe359e3b27cd4c18e4c5d002ad550dfc8cd5',
+    sha256:
+      '309e1970b182b52ce13ba5385504784d4bcce97157633e8b3d6df281e9cb46eb',
   },
   'selection-auto-layout-1000': {
     nodeCount: 1000,
-    sha256: '5c8026b0df616542a99f13163852331a78ab0ffc0d80c6056dc266cf46fef059',
+    sha256:
+      'daf87bab4f3a89740e10c7bc472eeb427419f28b6bb10400a284e08675f8230a',
   },
   'selection-instances-1000': {
     nodeCount: 1000,
-    sha256: '306ea9403a0347ad12d9f0189e974464477ff6f866745712c11c939c704dc2d1',
+    sha256:
+      'f3b3652b2f90b1eecb8dd3fa7a5be671f83eeea4a0c5ff94d1d71740ca60ed14',
   },
 };

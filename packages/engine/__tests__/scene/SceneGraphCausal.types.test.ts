@@ -2,7 +2,10 @@ import { expectTypeOf } from 'vitest';
 import type {
   SceneGraph,
   SceneGraphCausalSubscription,
-  SceneGraphTransactionSource,
+  SceneChangeSource,
+  SceneChangeSourceClassifier,
+  SceneGraphCausalBatchInfo,
+  SceneChangeFact,
   CausalAllListener,
 } from '../../src/scene';
 
@@ -13,7 +16,20 @@ expectTypeOf<SceneGraphCausalSubscription['subscribeAll']>()
 expectTypeOf<SceneGraphCausalSubscription['subscribeAll']>()
   .parameter(1)
   .toEqualTypeOf<{ readonly causal: true }>();
-expectTypeOf<SceneGraphTransactionSource>().toEqualTypeOf<{
-  readonly local: boolean;
-  readonly origin: unknown;
+// Subscribers see a classified source, never a raw transaction origin.
+expectTypeOf<SceneGraphCausalBatchInfo['source']>().toEqualTypeOf<SceneChangeSource>();
+expectTypeOf<SceneChangeSource>().toEqualTypeOf<{
+  readonly kind:
+    | 'local-authored'
+    | 'local-undo'
+    | 'local-derived'
+    | 'remote'
+    | 'agent'
+    | 'bootstrap';
 }>();
+expectTypeOf<SceneGraphCausalBatchInfo['facts']>().toEqualTypeOf<
+  readonly SceneChangeFact[]
+>();
+expectTypeOf<SceneGraph['setChangeSourceClassifier']>()
+  .parameter(0)
+  .toEqualTypeOf<SceneChangeSourceClassifier | null>();

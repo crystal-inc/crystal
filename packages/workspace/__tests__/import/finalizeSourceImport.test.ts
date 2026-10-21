@@ -52,8 +52,26 @@ describe('finalizeSourceImport', () => {
 
     expect(doc.getImage(HASH)).toEqual(BYTES);
     expect(page.sceneGraph.getNode('img-1')).toBeDefined();
+    // The node names its staged asset; its bytes are not carried twice.
+    expect(page.sceneGraph.getNode('img-1')!.components.image!.src).toBe(HASH);
     expect(result.rootIdsByPage.get(page.id)).toEqual(['img-1']);
     expect(result.warnings).toEqual([]);
+  });
+
+  it('stores an image node as a reference to its staged asset, never its inline bytes', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'finalize-image-ref',
+    });
+    const page = doc.getPages()[0]!;
+
+    await finalizeSourceImport(doc, validIR(), { label: 'Import' });
+
+    // The registry is the image's only store: the node addresses it by hash,
+    // so the base64 payload never enters the CRDT a second time.
+    expect(page.sceneGraph.getNode('img-1')!.components.image).toEqual({
+      src: HASH,
+      fit: 'fill',
+    });
   });
 
   it('inserts the whole forest as ONE undo step (single undo reverts every node)', async () => {

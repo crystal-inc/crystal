@@ -3,7 +3,11 @@
  * render-core's SkParagraph implementation; tests install deterministic
  * fixtures. Without a provider, the geometry stage skips the node.
  */
-import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
+import {
+  textBodyRevision,
+  type TextComponent,
+  type TransformComponent,
+} from '@repo/engine/nodes';
 import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
 import { logicalToPhysical } from '../../shapes/text/logicalToPhysical';
 import type { WritingMode } from '../../shapes/text/types';
@@ -81,9 +85,12 @@ type CacheEntry = {
    * The component value the outcome was reached from. `SceneGraph` rebuilds a
    * node's `text` slot whenever anything inside its document changes and
    * shares the unchanged slot by reference otherwise, so meeting the SAME
-   * value again proves the document is the one already encoded.
+   * value again — at the same body revision — proves the document is the
+   * one already encoded.
    */
   readonly text: TextComponent;
+  /** `textBodyRevision` of the body the outcome was reached from. */
+  readonly bodyRevision: number;
   readonly emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined;
   /** The last revision a provider was asked about; `-1` before any. */
   readonly revision: number;
@@ -101,7 +108,8 @@ type CacheEntry = {
 /** One synchronous pass may ask first for sizing and then for the same baseline. */
 interface PassCacheEntry {
   readonly provider: TextLayoutMetricsProvider;
-  readonly doc: TextComponent['doc'];
+  /** Keyed by node id: `(nodeId, bodyRevision)` names the exact body state. */
+  readonly bodyRevision: number;
   readonly autoResize: TextComponent['autoResize'];
   readonly verticalAlign: TextComponent['verticalAlign'];
   readonly textTruncation: TextComponent['textTruncation'];
@@ -183,13 +191,14 @@ function samePassInput(
   entry: PassCacheEntry,
   provider: TextLayoutMetricsProvider,
   text: TextComponent,
+  bodyRevision: number,
   constraintWidth: number,
   constraintHeight: number,
   emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined,
 ): boolean {
   return (
     entry.provider === provider &&
-    entry.doc === text.doc &&
+    entry.bodyRevision === bodyRevision &&
     entry.autoResize === text.autoResize &&
     entry.verticalAlign === text.verticalAlign &&
     entry.textTruncation === text.textTruncation &&
@@ -361,6 +370,7 @@ export function measureTextIntrinsic(
   if (admission && !passCachesByAdmission.has(admission)) {
     passCachesByAdmission.set(admission, passCache!);
   }
+  const bodyRevision = textBodyRevision(text.doc);
   const samePass = passCache?.get(nodeId);
   if (
     samePass &&
@@ -368,6 +378,7 @@ export function measureTextIntrinsic(
       samePass,
       provider,
       text,
+      bodyRevision,
       constraintWidth,
       constraintHeight,
       emptyParagraphStyle,
@@ -378,7 +389,7 @@ export function measureTextIntrinsic(
   const rememberForPass = (metrics: TextLayoutMetrics): TextLayoutMetrics => {
     passCache?.set(nodeId, {
       provider,
-      doc: text.doc,
+      bodyRevision,
       autoResize: text.autoResize,
       verticalAlign: text.verticalAlign,
       textTruncation: text.textTruncation,
@@ -401,6 +412,7 @@ export function measureTextIntrinsic(
   const unchangedDocument =
     previous !== undefined &&
     previous.text === text &&
+    previous.bodyRevision === bodyRevision &&
     sameEmptyParagraphStyle(previous.emptyParagraphStyle, emptyParagraphStyle);
   if (unchangedDocument && previous.kind === 'refused') {
     // Too large for any single request, and still the same document: report
@@ -474,6 +486,7 @@ export function measureTextIntrinsic(
       cache.set(nodeId, {
         kind: 'refused',
         text,
+        bodyRevision,
         emptyParagraphStyle,
         revision: previous?.revision ?? -1,
         encodedBytes: chargedBytes,
@@ -504,6 +517,7 @@ export function measureTextIntrinsic(
   cache.set(nodeId, {
     kind: 'measured',
     text,
+    bodyRevision,
     emptyParagraphStyle,
     document: request.document,
     constraintWidth,

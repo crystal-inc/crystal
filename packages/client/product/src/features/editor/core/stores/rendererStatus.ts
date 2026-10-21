@@ -20,13 +20,31 @@ export type RendererStatus =
 
 interface RendererStatusState {
   status: RendererStatus;
+  /**
+   * Whether this canvas has painted the document since its renderer mounted:
+   * the renderer reported the first frame whose tile schedule drained after
+   * the page's scene was bound (`RenderCoreCanvasEngine.subscribeFirstFrame`).
+   * `ready` alone says only that the engine initialized — nothing is drawn yet.
+   * Reset whenever the status returns to `pending` (a remount).
+   */
+  firstFramePainted: boolean;
   setRendererStatus(status: RendererStatus): void;
+  markFirstFramePainted(): void;
 }
 
 export const createRendererStatusStore = () =>
   create<RendererStatusState>((set) => ({
     status: { kind: 'pending' },
-    setRendererStatus: (status) => set((s) => ({ ...s, status })),
+    firstFramePainted: false,
+    setRendererStatus: (status) =>
+      set((s) => ({
+        ...s,
+        status,
+        firstFramePainted:
+          status.kind === 'pending' ? false : s.firstFramePainted,
+      })),
+    markFirstFramePainted: () =>
+      set((s) => (s.firstFramePainted ? s : { ...s, firstFramePainted: true })),
   }));
 
 export const useRendererStatusStore = createRendererStatusStore();

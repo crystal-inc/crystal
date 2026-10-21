@@ -187,13 +187,18 @@ export type WakeSource =
    * and splitting them needs a change in that file.
    */
   | 'resource-push'
+  /**
+   * The scene delta streaming a large scene in after its first frame: the
+   * roots the canvas did not show yet, a bounded batch per frame, until the
+   * render-core mirror holds the whole page.
+   */
+  | 'scene-stream'
   /** `setDebugTiles` / `setPhantomCheck` — a dev-tools toggle repaint. */
   | 'debug-toggle'
   /**
-   * The product's `LocalScene` overlay subscription. Requests a whole-scene
-   * resync today even though the change it reacts to already carries
-   * `affectedIds` and `DirtyTracker` already has `markNode` — the narrow path
-   * exists and is unused. Measured here, deliberately NOT fixed here.
+   * The product's `LocalScene` overlay subscription. Invalidates the change's
+   * `affectedIds`; only a change that names none (an owner rebind) requests a
+   * whole-scene resync.
    */
   | 'local-scene'
   /**
@@ -220,6 +225,7 @@ export const WAKE_SOURCES: readonly WakeSource[] = Object.freeze([
   'surface-resize',
   'context-restore',
   'resource-push',
+  'scene-stream',
   'debug-toggle',
   'local-scene',
   'fonts',

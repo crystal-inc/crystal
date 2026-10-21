@@ -33,7 +33,7 @@ describe('resolveInstanceCollectionItems', () => {
     const instance = { ...base, components };
     graph.addNode(instance);
 
-    expect(resolveInstanceCollectionItems(graph, instance, 'fills')).toEqual([
+    expect(resolveInstanceCollectionItems(graph, instance, 'fills')).toMatchObject([
       inheritedFill,
     ]);
   });
@@ -83,13 +83,13 @@ describe('resolveInstanceCollectionItems', () => {
         inheritedFills,
       ),
     ).toBe(true);
-    expect(graph.getNode(instance.id)?.components.fills?.fills).toEqual(
+    expect(graph.getNode(instance.id)?.components.fills?.fills).toMatchObject(
       inheritedFills,
     );
     expect(
       materializeInstanceCollectionOverride(graph, instance.id, 'fills', []),
     ).toBe(false);
-    expect(graph.getNode(instance.id)?.components.fills?.fills).toEqual(
+    expect(graph.getNode(instance.id)?.components.fills?.fills).toMatchObject(
       inheritedFills,
     );
   });

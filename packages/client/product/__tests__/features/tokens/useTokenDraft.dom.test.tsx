@@ -445,12 +445,14 @@ describe('useTokenDraft', () => {
       });
     });
     const { result } = renderHook(() => useTokenActions(), { wrapper });
-    const set = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get(SET_ID)!;
-    const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
+    // A remote peer replaces the token: flat records keyed by id, membership
+    // carried as `setId`.
+    const tokens = doc.ydoc.getMap<Y.Map<unknown>>('tokens');
     const replacementId = createTokenId();
     doc.ydoc.transact(() => {
       tokens.delete(originalId);
       const replacement = new Y.Map<unknown>();
+      replacement.set('setId', SET_ID);
       replacement.set('path', 'brand');
       replacement.set('type', 'number');
       replacement.set('value', { type: 'number', source: '7' });

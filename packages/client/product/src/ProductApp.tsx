@@ -116,10 +116,12 @@ import {
 } from '@/features/editor/core/browser/browserContent';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
+import { useStaleDocumentCacheCollection } from '@/features/workspace-catalog/documentCaches/useStaleDocumentCacheCollection';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
+import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
 import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
 import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
 
@@ -153,11 +155,14 @@ function EditorOrigin({
   workspaceId,
   linkId,
   session,
+  pending,
   children,
 }: {
   workspaceId: string;
   linkId?: string;
   session: BrowserAuthSession;
+  /** Shown for the commit before the origin is captured. */
+  pending: ReactNode;
   children(
     origin: ReturnType<typeof createResourceOriginTransport> &
       Pick<
@@ -196,7 +201,7 @@ function EditorOrigin({
       captured.releaseOrigin();
     };
   });
-  return origin ? children(origin) : null;
+  return origin ? children(origin) : pending;
 }
 
 function AppRoutes({
@@ -260,6 +265,12 @@ function AppRoutes({
           workspaceId={route.workspaceId}
           linkId={route.linkId}
           session={auth.session}
+          pending={
+            <EditorLoadingSurface
+              workspaceId={route.workspaceId}
+              onBack={backToDashboard}
+            />
+          }
         >
           {(origin) => (
             <WorkspaceRealtimeProvider
@@ -319,7 +330,12 @@ function AppRoutes({
                   action={{ label: 'Retry connection', onClick: retry }}
                 />
               )}
-              fallback={<EditorLoadingScreen onBack={backToDashboard} />}
+              fallback={
+                <EditorLoadingSurface
+                  workspaceId={route.workspaceId}
+                  onBack={backToDashboard}
+                />
+              }
             >
               <EditorScreen
                 workspaceId={route.workspaceId}
@@ -390,6 +406,15 @@ function ProductEditorLifetime({
 }) {
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   const session = useSession();
+  useStaleDocumentCacheCollection(
+    session.status === 'authenticated'
+      ? {
+          endpoint: new URL(env.VITE_API_URL).href,
+          accountId: session.principal.userId,
+          sessionId: session.principal.sessionId,
+        }
+      : null,
+  );
   if (session.status !== 'authenticated') return null;
   return (
     <WorkspaceRealtimeScope
@@ -629,15 +654,17 @@ function ProductRuntime({ composition }: ProductAppProps) {
               <E2EAuthBridge />
             </Suspense>
           ) : null}
+          {/* One route-independent profiler shell. It sits outside the product
+              boundary so opening the profiler never records the tool itself,
+              and inside the auth services: its scene launcher opens the
+              signed-in account's Performance workspaces. */}
+          {import.meta.env.DEV ? (
+            <AgentSessionProvider service={composition.services.agent}>
+              <EditorDevtools />
+            </AgentSessionProvider>
+          ) : null}
         </AuthServicesProvider>
       </ApiProvider>
-      {/* One route-independent profiler shell. It sits outside the product
-          boundary so opening the profiler never records the tool itself. */}
-      {import.meta.env.DEV ? (
-        <AgentSessionProvider service={composition.services.agent}>
-          <EditorDevtools />
-        </AgentSessionProvider>
-      ) : null}
     </RouterProvider>
   );
 }

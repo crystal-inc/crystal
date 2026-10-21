@@ -24,11 +24,13 @@ export function orderedEffectiveChildEntries(
 ): ReturnType<LocalScene['getEffectiveChildEntries']> {
   const entries = localScene.getEffectiveChildEntries(parentId);
   if (parentId === null) return entries;
+  const ids = entries.map((entry) => entry.id);
+  const order = autoLayoutPaintOrder(localScene.getEffectiveNode(parentId), ids);
+  // Structural order already IS paint order for every parent that does not
+  // restack its children; only a restacking parent needs the re-lookup.
+  if (order === ids) return entries;
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  return autoLayoutPaintOrder(
-    localScene.getEffectiveNode(parentId),
-    entries.map((entry) => entry.id),
-  ).flatMap((id) => {
+  return order.flatMap((id) => {
     const entry = byId.get(id);
     return entry ? [entry] : [];
   });
@@ -60,14 +62,23 @@ export function orderedEffectiveChildEntries(
  */
 export function mergedEntries(localScene: LocalScene): readonly MergedEntry[] {
   const ordered: MergedEntry[] = [];
-
-  const visit = (parentId: string | null): void => {
-    for (const entry of orderedEffectiveChildEntries(localScene, parentId)) {
-      ordered.push({ node: entry.node, parentId });
-      visit(entry.id);
-    }
-  };
-
-  visit(null);
+  for (const root of orderedEffectiveChildEntries(localScene, null))
+    appendMergedSubtree(localScene, root, null, ordered);
   return ordered;
+}
+
+/**
+ * Append one effective subtree — `entry` under `parentId`, then its
+ * descendants — to `out`, in the same DFS order {@link mergedEntries} uses.
+ * `mergedEntries` is exactly this over every effective root in order.
+ */
+export function appendMergedSubtree(
+  localScene: LocalScene,
+  entry: { readonly id: string; readonly node: BaseNode },
+  parentId: string | null,
+  out: MergedEntry[],
+): void {
+  out.push({ node: entry.node, parentId });
+  for (const child of orderedEffectiveChildEntries(localScene, entry.id))
+    appendMergedSubtree(localScene, child, entry.id, out);
 }

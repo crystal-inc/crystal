@@ -1,10 +1,7 @@
 // ZOOM_LADDER semantics: see `zoom_step` below (the function that consumes it).
 use crate::delta::generated_layout_v2::ZOOM_LADDER;
 use crate::render::Viewport;
-use crate::tiles::grid::{
-    tile_baked_world_rect, world_to_tiles, Tile, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
-    TILE_SIZE,
-};
+use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 
 /// Relative-scale dead-band for "the baked tiles are stale enough to re-tile". The
 /// stale-scale blit STRETCHES tiles baked at `bake_scale` to the live scale; once
@@ -193,11 +190,12 @@ pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> s
 /// between `bake_factor` and `CANONICAL_INDEX_FACTOR`; under-covering would
 /// reproduce the same bug in a subtler form. Over-covering by a tile is
 /// harmless (an extra re-bake, never a missed one).
-pub(super) fn mark_bake_tile_dirty(grid: &mut TileGrid, tile: Tile, bake_factor: f32) {
-    let world = tile_baked_world_rect(tile, bake_factor);
-    for ctile in world_to_tiles(&world, CANONICAL_INDEX_FACTOR, 1.0).tiles() {
-        grid.mark_tile_dirty(ctile);
-    }
+pub(super) fn mark_bake_tile_dirty(
+    rebake: &mut std::collections::HashMap<Tile, f32>,
+    tile: Tile,
+    bake_factor: f32,
+) {
+    rebake.insert(tile, bake_factor);
 }
 
 
@@ -309,15 +307,122 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
 }
 
 /// Count of VISIBLE bake tiles the user currently sees as blank — a visible tile
-/// with no cached texture. A stale-factor tile still blits (stretched) so it is NOT
-/// blank; only a tile absent from the cache shows the page background. Pure over the
-/// range + a cache predicate so it can run EVERY frame — including carried `Partial`
-/// settle frames, where the schedule-rebuild scan is skipped and the metric would
-/// otherwise read 0 while the periphery is actually blank.
-pub(super) fn count_blank_visible(visible: &TileRange, is_cached: impl Fn(Tile) -> bool) -> u32 {
-    visible.tiles().filter(|&t| !is_cached(t)).count() as u32
+/// whose screen region is not (fully) covered by ANY source the compose blit
+/// draws: a texture at any bake factor (a stale-factor tile still blits
+/// stretched) or a retained previous-generation snapshot. Coverage is sampled at
+/// the tile's centre and four inset points, in WORLD space, so a tile is blank
+/// as soon as any of them shows the page background. A sample outside `screen`
+/// (the world rect the surface shows) is not looked at: nothing draws there, and
+/// nobody sees it.
+///
+/// Asking "is THIS key cached" instead would count every tile of a freshly
+/// bumped bake scale as blank while the previous scale's tiles still fill the
+/// screen — the metric would report holes the user does not see, and could not
+/// tell them from the ones the user does.
+pub(super) fn count_blank_visible(
+    visible: &TileRange,
+    bake_factor: f32,
+    screen: &crate::tiles::grid::Bounds,
+    covered: impl Fn(f32, f32) -> bool,
+) -> u32 {
+    if bake_factor <= 0.0 {
+        return 0;
+    }
+    let side = TILE_SIZE / bake_factor;
+    const SAMPLES: [(f32, f32); 5] = [
+        (0.5, 0.5),
+        (0.125, 0.125),
+        (0.875, 0.125),
+        (0.125, 0.875),
+        (0.875, 0.875),
+    ];
+    visible
+        .tiles()
+        .filter(|&(col, row)| {
+            let (x, y) = (col as f32 * side, row as f32 * side);
+            SAMPLES.iter().any(|&(fx, fy)| {
+                let (px, py) = (x + fx * side, y + fy * side);
+                let shown = px >= screen.x
+                    && px < screen.x + screen.w
+                    && py >= screen.y
+                    && py < screen.y + screen.h;
+                shown && !covered(px, py)
+            })
+        })
+        .count() as u32
 }
 
+/// The WORLD rect the surface shows under `vp` — the inverse of the blit's
+/// `device = (world + pan) × factor` projection.
+/// Where the CANONICAL tiles the grid dirtied land in BAKE space.
+///
+/// `scheduled` is every bake tile of `window` (the visible ∪ interest range —
+/// the only tiles a frame bakes) that overlaps a dirty canonical tile.
+/// `stale_cached` is every cached tile OUTSIDE that window whose region — at the
+/// factor it was baked at — overlaps one: its pixels are stale and it will not
+/// be re-baked until it scrolls back in, so it is dropped.
+///
+/// The map is clipped to `window` before it is enumerated, never after. One
+/// canonical tile covers `(bake factor)²` bake tiles, so at 8000% a bulk delta
+/// dirtying a 100k-node scene names tens of millions of bake tiles — almost all
+/// off screen — and building that set first exhausted the wasm heap.
+pub(super) fn bake_tiles_for_canonical_dirty(
+    canonical: &[Tile],
+    bake_scale: f32,
+    dpr: f32,
+    window: &TileRange,
+    cached: impl Iterator<Item = (Tile, f32)>,
+) -> (Vec<Tile>, Vec<Tile>) {
+    use crate::tiles::grid::{tile_baked_world_rect, world_to_tiles, CANONICAL_INDEX_FACTOR};
+    let mut scheduled = std::collections::HashSet::new();
+    for &ctile in canonical {
+        let world = tile_baked_world_rect(ctile, CANONICAL_INDEX_FACTOR);
+        scheduled.extend(world_to_tiles(&world, bake_scale, dpr).intersection(window).tiles());
+    }
+    let dirty: std::collections::HashSet<Tile> = canonical.iter().copied().collect();
+    let stale_cached = cached
+        .filter(|&(tile, factor)| !window.contains(tile) && factor > 0.0)
+        .filter(|&(tile, factor)| {
+            let covered = world_to_tiles(&tile_baked_world_rect(tile, factor), CANONICAL_INDEX_FACTOR, 1.0);
+            let span = (covered.max_col - covered.min_col + 1) as i64
+                * (covered.max_row - covered.min_row + 1) as i64;
+            if span <= dirty.len() as i64 {
+                covered.tiles().any(|c| dirty.contains(&c))
+            } else {
+                dirty.iter().any(|&c| covered.contains(c))
+            }
+        })
+        .map(|(tile, _)| tile)
+        .collect();
+    (scheduled.into_iter().collect(), stale_cached)
+}
+
+pub(super) fn screen_world_rect(vp: &Viewport) -> crate::tiles::grid::Bounds {
+    let factor = vp.factor();
+    if factor <= 0.0 {
+        return crate::tiles::grid::Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        };
+    }
+    crate::tiles::grid::Bounds {
+        x: -vp.tx,
+        y: -vp.ty,
+        w: vp.surface_w / factor,
+        h: vp.surface_h / factor,
+    }
+}
+
+/// The tile a world point falls in at `bake_factor` — the key a texture baked at
+/// that factor would be stored under.
+pub(super) fn tile_at_world(x: f32, y: f32, bake_factor: f32) -> Tile {
+    (
+        (x * bake_factor / TILE_SIZE).floor() as i32,
+        (y * bake_factor / TILE_SIZE).floor() as i32,
+    )
+}
 
 #[cfg(test)]
 mod culling_tests {
@@ -333,6 +438,40 @@ mod culling_tests {
         bake_space_viewport, clamped_bake_scale, retile_needed, visible_interest_rects,
         viewport_center_tile, Viewport,
     };
+
+    /// A dirty scene at 8000% schedules only the window it is seen through.
+    /// Mapping every dirty canonical tile into bake space first named 6400 bake
+    /// tiles per canonical tile — a 100k-node bulk delta asked the wasm heap for
+    /// 1.2 GB and aborted.
+    #[test]
+    fn canonical_dirty_maps_only_into_the_baked_window() {
+        let window = crate::tiles::grid::TileRange { min_col: 10, min_row: 10, max_col: 13, max_row: 12 };
+        let canonical: Vec<crate::tiles::grid::Tile> = (0..40).flat_map(|c| (0..40).map(move |r| (c, r))).collect();
+        let (scheduled, stale) =
+            super::bake_tiles_for_canonical_dirty(&canonical, 80.0, 1.0, &window, std::iter::empty());
+        assert_eq!(scheduled.len(), 12, "every window tile, and nothing outside it");
+        assert!(scheduled.iter().all(|&t| window.contains(t)));
+        assert!(stale.is_empty());
+    }
+
+    /// A cached tile outside the window is dropped exactly when the region it
+    /// was baked over — at its own factor — was dirtied.
+    #[test]
+    fn stale_cached_tiles_are_judged_by_their_own_bake_factor() {
+        let window = crate::tiles::grid::TileRange { min_col: 0, min_row: 0, max_col: 1, max_row: 1 };
+        // Canonical tile (5, 5) is world [2560, 3072)².
+        let canonical = [(5, 5)];
+        let cached = [
+            ((5, 5), 1.0),   // the same world region at factor 1: stale
+            ((10, 10), 2.0), // world [2560, 2816)² at factor 2: stale
+            ((5, 5), 2.0),   // world [1280, 1536)² at factor 2: untouched
+            ((1, 1), 1.0),   // inside the window: re-baked in place, not dropped
+        ];
+        let (_scheduled, mut stale) =
+            super::bake_tiles_for_canonical_dirty(&canonical, 1.0, 1.0, &window, cached.into_iter());
+        stale.sort();
+        assert_eq!(stale, vec![(5, 5), (10, 10)]);
+    }
     use crate::tiles::grid::{
         tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, CANONICAL_INDEX_FACTOR, TILE_SIZE,
     };
@@ -536,22 +675,79 @@ mod culling_tests {
         );
     }
 
-    /// The blank-visible metric counts VISIBLE tiles with no cached texture, and it
-    /// must be computable from just the range + a cache predicate (so the frame loop
-    /// can run it EVERY frame, including carried `Partial` settle frames).
+    /// The blank-visible metric counts VISIBLE tiles whose region no drawn
+    /// source covers — computable from just the range + a world coverage
+    /// predicate (so the frame loop can run it EVERY frame, including carried
+    /// `Partial` settle frames).
     #[test]
-    fn count_blank_visible_counts_uncached_visible_tiles() {
-        // A 3×2 visible range = 6 tiles.
-        let visible = crate::tiles::grid::TileRange { min_col: 0, min_row: 0, max_col: 2, max_row: 1 };
-        // Cache 4 of the 6 → 2 blank.
+    fn count_blank_visible_counts_uncovered_visible_tiles() {
+        // A 3×2 visible range = 6 tiles at factor 1 (512 world units each).
+        let visible = crate::tiles::grid::TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 2,
+            max_row: 1,
+        };
+        // Cover 4 of the 6 at the same factor → 2 blank.
         let cached: std::collections::HashSet<(i32, i32)> =
             [(0, 0), (1, 0), (2, 0), (0, 1)].into_iter().collect();
-        assert_eq!(super::count_blank_visible(&visible, |t| cached.contains(&t)), 2);
-        // All cached → 0 blank.
-        let all: std::collections::HashSet<(i32, i32)> = visible.tiles().collect();
-        assert_eq!(super::count_blank_visible(&visible, |t| all.contains(&t)), 0);
-        // None cached → all 6 blank.
-        assert_eq!(super::count_blank_visible(&visible, |_| false), 6);
+        let at = |x: f32, y: f32| super::tile_at_world(x, y, 1.0);
+        let screen = crate::tiles::grid::Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 1536.0,
+            h: 1024.0,
+        };
+        assert_eq!(
+
+            super::count_blank_visible(&visible, 1.0, &screen, |x, y| cached.contains(&at(x, y))),
+            2
+        );
+        assert_eq!(
+            super::count_blank_visible(&visible, 1.0, &screen, |_, _| true),
+            0
+        );
+        assert_eq!(
+            super::count_blank_visible(&visible, 1.0, &screen, |_, _| false),
+            6
+        );
+        // A tile the screen shows none of is never blank.
+        let half = crate::tiles::grid::Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 1536.0,
+            h: 400.0,
+        };
+        assert_eq!(
+            super::count_blank_visible(&visible, 1.0, &half, |_, _| false),
+            3
+        );
+    }
+
+    /// A tile of a newly bumped bake scale is NOT blank while a texture of the
+    /// previous scale still covers its region — and IS blank once part of its
+    /// region is covered by nothing.
+    #[test]
+    fn a_previous_scale_texture_covers_the_new_scale_tile() {
+        // New factor 2 → tiles are 256 world units; the old factor-1 tile (0,0)
+        // covers world [0, 512)², i.e. new tiles (0..=1, 0..=1).
+        let visible = crate::tiles::grid::TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 2,
+            max_row: 1,
+        };
+        let old_cover = |x: f32, y: f32| super::tile_at_world(x, y, 1.0) == (0, 0);
+        let screen = crate::tiles::grid::Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 768.0,
+            h: 512.0,
+        };
+        assert_eq!(
+            super::count_blank_visible(&visible, 2.0, &screen, old_cover),
+            2
+        );
     }
 
     // ── P0 #15: `visible_interest_rects` never panics on an extreme viewport ──
@@ -623,7 +819,6 @@ mod culling_tests {
         }
     }
 }
-
 
 #[cfg(test)]
 mod interaction_tests {

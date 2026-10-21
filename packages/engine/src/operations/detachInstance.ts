@@ -5,7 +5,7 @@ import {
 import { cloneNode } from '../nodes/clone';
 import { hasComponent } from '../nodes/guards';
 import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
-import { materializeTextOverrideOnYFragment } from '../nodes/text/plainText';
+import { editDetachedTextBody } from '../nodes/text/textBody';
 import type {
   BaseNode,
   ComponentPropertyDef,
@@ -98,7 +98,10 @@ function materializeComponentPropertyRefs(
   if (refs.characters !== undefined && clone.components.text !== undefined) {
     const characters = resolveTextOverride(outerInstance, clone, definitions);
     if (characters !== null) {
-      materializeTextOverrideOnYFragment(clone.components.text.doc, characters);
+      // The clone is a detached value until it is added to the graph.
+      editDetachedTextBody(clone.components.text.doc, (body) =>
+        body.materializeTextOverride(characters),
+      );
     }
   }
 

@@ -27,7 +27,7 @@ const fill = (r: number) => ({
 });
 
 function recolor(graph: SceneGraph, id: string, r: number): void {
-  graph.updateCollectionItem(id, 'fills', 0, fill(r).fills[0]!);
+  graph.updateCollectionItem(id, 'fills', graph.ensureCollectionItemId(id, 'fills', 0)!, fill(r).fills[0]!);
 }
 
 /** Root frame with A, B (B carries a behavior wrapper) and text T. */

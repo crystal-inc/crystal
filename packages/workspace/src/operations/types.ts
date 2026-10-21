@@ -124,24 +124,33 @@ export interface UpdateNodeInput {
   patch: Partial<Pick<BaseNode, 'name'>>;
 }
 
+/**
+ * Collection items (fills / strokes / effects) are addressed by their stable
+ * `referenceId`, never by position — a position names a different item once a
+ * concurrent edit inserts or removes a sibling. An inserted item without an id
+ * (or with one a sibling already uses) is minted one.
+ */
 export interface InsertCollectionItemInput {
   nodeId: NodeId;
   collection: CollectionKey;
   item: Record<string, unknown>;
+  /** Sort-order position to insert at; appended when omitted. */
   index?: number;
 }
 
 export interface UpdateCollectionItemInput {
   nodeId: NodeId;
   collection: CollectionKey;
-  index: number;
+  /** The item's `referenceId`. */
+  itemId: string;
   patch: Record<string, unknown>;
 }
 
 export interface RemoveCollectionItemInput {
   nodeId: NodeId;
   collection: CollectionKey;
-  index: number;
+  /** The item's `referenceId`. */
+  itemId: string;
 }
 
 export type ReplaceCollectionItemsInput = {

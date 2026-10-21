@@ -532,13 +532,16 @@ describe('applyEditIntents', () => {
     const fixture = await workspaceFixture(
       'edit-intents-legacy-collection-item',
     );
+    // A legacy row: stored before item ids were mandatory, so no engine write
+    // path can produce it — drop the id straight from the CRDT.
     await fixture.doc.atomic('Drop legacy item identity', () => {
-      fixture.graph.clearCollectionItemField(
-        fixture.childId,
-        'fills',
-        0,
-        'referenceId',
-      );
+      const { yNodes } = fixture.graph as unknown as {
+        yNodes: Y.Map<Y.Map<unknown>>;
+      };
+      const rows = yNodes.get(fixture.childId)!.get('fills') as Y.Array<
+        Y.Map<unknown>
+      >;
+      for (const row of rows) row.delete('referenceId');
     });
 
     const result = await fixture.runner.run('Dim source fill', (mutation) =>

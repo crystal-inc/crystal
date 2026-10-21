@@ -93,5 +93,6 @@ export {
 export {
   createHostedCatalogEvents,
   type HostedCatalogEventListener,
+  type HostedCatalogSubscribeOptions,
   type OpenHostedCatalogEvents,
 } from './hosted/createHostedCatalogEvents';

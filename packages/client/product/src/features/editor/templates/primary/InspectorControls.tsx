@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import { ChevronRight, Grid3X3, SlidersHorizontal } from '@repo/ui-kit/icons';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -134,32 +134,14 @@ export function EditorZoomControl() {
 
   return (
     <>
-      <button
-        ref={setZoomTrigger}
-        type='button'
-        aria-label={`${zoomOpen ? 'Close' : 'Open'} view options, ${zoomPercent}`}
-        aria-expanded={zoomOpen}
-        aria-controls='zoom-panel'
+      <ZoomCapsule
+        triggerRef={setZoomTrigger}
+        open={zoomOpen}
+        label={`${zoomOpen ? 'Close' : 'Open'} view options, ${zoomPercent}`}
         onClick={() => setZoomOpen((open) => !open)}
-        style={{ height: CONTROL_HEIGHT }}
-        className={cn(
-          CONTROL_TILE_CLASS,
-          'gap-2 px-2.5',
-          zoomOpen ? CONTROL_TILE_ACTIVE_CLASS : CONTROL_TILE_RESTING_CLASS,
-        )}
       >
-        <span
-          className={cn(
-            'min-w-8 text-section-label font-medium tabular-nums',
-            zoomOpen
-              ? 'text-app-inverted-foreground'
-              : 'text-foreground-subtle',
-          )}
-        >
-          {zoomPercent}
-        </span>
-        <SlidersHorizontal aria-hidden='true' size={14} strokeWidth={1.75} />
-      </button>
+        {zoomPercent}
+      </ZoomCapsule>
 
       {zoomOpen && zoomTrigger ? (
         <Popover
@@ -173,5 +155,51 @@ export function EditorZoomControl() {
         </Popover>
       ) : null}
     </>
+  );
+}
+
+/**
+ * The zoom capsule itself: the current zoom, then the view-options glyph. The
+ * value is a slot so the loading surface can stand a placeholder in it before
+ * the document's viewport is known.
+ */
+export function ZoomCapsule({
+  open = false,
+  label,
+  triggerRef,
+  onClick,
+  children,
+}: {
+  open?: boolean;
+  label?: string;
+  triggerRef?: Ref<HTMLButtonElement>;
+  onClick?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      ref={triggerRef}
+      type='button'
+      aria-label={label}
+      aria-expanded={open}
+      aria-controls='zoom-panel'
+      onClick={onClick}
+      style={{ height: CONTROL_HEIGHT }}
+      className={cn(
+        CONTROL_TILE_CLASS,
+        'gap-2 px-2.5',
+        open ? CONTROL_TILE_ACTIVE_CLASS : CONTROL_TILE_RESTING_CLASS,
+      )}
+    >
+      <span
+        className={cn(
+          'min-w-8 text-section-label font-medium tabular-nums',
+          open ? 'text-app-inverted-foreground' : 'text-foreground-subtle',
+        )}
+      >
+        {children}
+      </span>
+      <SlidersHorizontal aria-hidden='true' size={14} strokeWidth={1.75} />
+    </button>
   );
 }

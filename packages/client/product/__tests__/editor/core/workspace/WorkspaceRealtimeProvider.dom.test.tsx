@@ -527,6 +527,65 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     session.invalidate();
   });
 
+  it('reports a document the server refused to connect instead of opening forever', async () => {
+    const session = await authenticatedSession();
+    let status = {
+      status: 'unsynced' as const,
+      error:
+        'This local document cannot be connected: its snapshot is invalid or contains server-owned history.',
+    };
+    const statusListeners = new Set<() => void>();
+    const retryWorkspace = vi.fn(async () => undefined);
+    const blockedSync: DocumentSyncRuntime = {
+      ...connectedSync(),
+      // The seed was refused: the connection gate never opens.
+      ensureConnected: () => () => undefined,
+      getStatus: () => status,
+      subscribeStatus: (listener) => {
+        statusListeners.add(listener);
+        return () => statusListeners.delete(listener);
+      },
+      retryWorkspace,
+    };
+    render(
+      <DocumentSyncProvider
+        session={session}
+        createDocumentSync={() => blockedSync}
+      >
+        <WorkspaceRealtimeProvider
+          documentId='refused-document'
+          endpoint='wss://crystal.test/realtime/workspace'
+          webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+          openDocument={async (input) => {
+            const doc = await WorkspaceTesting.open(input);
+            docs.push(doc);
+            return doc;
+          }}
+          createClient={() => ({
+            start: () => new Promise<void>(() => undefined),
+            dispose: vi.fn(async () => undefined),
+            retryConnection: vi.fn(async () => undefined),
+          })}
+          fallback={<p role='status'>Opening file…</p>}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>
+      </DocumentSyncProvider>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe(status.error);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Retry connection' }),
+    );
+    expect(retryWorkspace).toHaveBeenCalledWith('refused-document');
+    act(() => {
+      status = { ...status, status: 'retrying' as never };
+      for (const listener of statusListeners) listener();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Opening file…');
+    session.invalidate();
+  });
+
   it('asks for an update when the sync protocol is retired before authority arrives', async () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('failed', 'protocol-retired');
@@ -1164,4 +1223,102 @@ it('reports a rejected initial sync instead of waiting forever, and exposes retr
   expect(await screen.findByText('Opening file…')).toBeTruthy();
   view.unmount();
   expect(listeners.size).toBe(0);
+});
+
+it('does not call an editable file view-only while it re-checks access', async () => {
+  const doc = await createDoc('access-recheck');
+  const session = await authenticatedSession();
+  const edit = {
+    authorizationVersion: 'edit',
+    capabilities: { canView: true, canEdit: true },
+  };
+  let recheck: ((access: typeof edit) => void) | null = null;
+  let refresh!: () => void;
+  render(
+    <DocumentSyncProvider
+      session={session}
+      createDocumentSync={() => connectedSync()}
+    >
+      <WorkspaceRealtimeProvider
+        documentId={doc.id}
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={async () => doc}
+        readAccess={() =>
+          recheck === null && !refresh
+            ? Promise.resolve(edit)
+            : new Promise((resolve) => {
+                recheck = resolve;
+              })
+        }
+        subscribeAccessChanges={(callback) => {
+          refresh = callback;
+          return () => {};
+        }}
+        createClient={(input) => ({
+          start: async () =>
+            input.head.publishApplied({
+              generation: 1,
+              serverSequence: 0,
+              stateHash: `sha256:${'a'.repeat(64)}`,
+            }),
+          dispose: async () => {},
+          retryConnection: async () => {},
+        })}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>
+    </DocumentSyncProvider>,
+  );
+  await screen.findByTestId('doc');
+  await waitFor(() =>
+    expect(getWorkspaceEditAuthority(doc)!.getSnapshot().status).toBe('edit'),
+  );
+
+  act(() => refresh());
+  // Editing pauses while access is re-read — but nothing says "View only".
+  expect(getWorkspaceEditAuthority(doc)!.getSnapshot().status).toBe('view');
+  expect(screen.queryByText(/View only/)).toBeNull();
+
+  await act(async () => recheck!(edit));
+  expect(getWorkspaceEditAuthority(doc)!.getSnapshot().status).toBe('edit');
+  expect(screen.queryByText(/View only/)).toBeNull();
+  session.invalidate();
+});
+
+it('says view-only once the server answers that the file is view-only', async () => {
+  const doc = await createDoc('access-view-only');
+  const session = await authenticatedSession();
+  render(
+    <DocumentSyncProvider
+      session={session}
+      createDocumentSync={() => connectedSync()}
+    >
+      <WorkspaceRealtimeProvider
+        documentId={doc.id}
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={async () => doc}
+        readAccess={async () => ({
+          authorizationVersion: 'view',
+          capabilities: { canView: true, canEdit: false },
+        })}
+        createClient={(input) => ({
+          start: async () =>
+            input.head.publishApplied({
+              generation: 1,
+              serverSequence: 0,
+              stateHash: `sha256:${'a'.repeat(64)}`,
+            }),
+          dispose: async () => {},
+          retryConnection: async () => {},
+        })}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>
+    </DocumentSyncProvider>,
+  );
+  await screen.findByTestId('doc');
+  expect(await screen.findByText(/View only/)).toBeTruthy();
+  session.invalidate();
 });

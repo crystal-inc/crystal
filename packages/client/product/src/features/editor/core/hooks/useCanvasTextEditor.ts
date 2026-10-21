@@ -70,7 +70,7 @@ export function useCanvasTextEditingActions() {
           );
       };
       return {
-        undoManager: doc?.undo.manager ?? null,
+        undoManager: doc?.undo ?? null,
         onUndo: () =>
           runHistory(() => doc?.undo.undoAsync() ?? Promise.resolve()),
         onRedo: () =>

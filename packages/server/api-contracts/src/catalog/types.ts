@@ -110,6 +110,13 @@ export const hostedCatalogBootstrapV2Schema = z
     capabilities: z
       .object({ catalog: z.literal(2), teamsEnabled: z.boolean() })
       .strict(),
+    /**
+     * The catalog event feed's position when this bootstrap was read. A
+     * client that reads the catalog after it follows `events` from here, so
+     * it sees every later change without replaying the tenant's history.
+     * Absent from a server that predates it.
+     */
+    eventSeq: resourceTimestampSchema.optional(),
   })
   .strict();
 export type HostedCatalogBootstrapV2 = z.infer<
