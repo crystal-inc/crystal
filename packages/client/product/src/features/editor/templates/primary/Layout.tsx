@@ -496,7 +496,7 @@ function PrimaryEditorBody({
                             <div
                               role='separator'
                               aria-orientation='vertical'
-                              className={`mr-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
+                              className={`editor-tab-overflow-separator mr-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
                             />
                             <TopBarShare />
                             <TopBarPlay />

@@ -40,6 +40,17 @@
   display: none;
 }
 
+/* Keep the separator's width reserved: revealing it must not create overflow
+   itself or change the threshold as the titlebar grows and shrinks. */
+.editor-tab-overflow-separator {
+  visibility: hidden;
+}
+
+[data-editor-canvas-titlebar]:has(.editor-tab-viewport[data-tabs-overflowing])
+  .editor-tab-overflow-separator {
+  visibility: visible;
+}
+
 .editor-tab-label[data-overflowing] {
   mask-image: linear-gradient(
     to right,

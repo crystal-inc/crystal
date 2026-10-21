@@ -74,6 +74,10 @@ export function connectPageTabWorkSurfaceGeometry(
   const strip = candidate.closest<HTMLElement>('[role="tablist"]');
   const resolveProjectedCutout = (frameRect: DOMRect) => {
     const viewport = strip?.getBoundingClientRect();
+    const overflowWidth = strip
+      ? Math.max(0, strip.scrollWidth - strip.clientWidth)
+      : 0;
+    strip?.toggleAttribute('data-tabs-overflowing', overflowWidth > 0);
     const fadeLeft =
       strip && viewport
         ? Math.min(
@@ -87,10 +91,7 @@ export function connectPageTabWorkSurfaceGeometry(
         ? Math.min(
             TAB_STRIP_EDGE_FADE,
             viewport.width / 2,
-            Math.max(
-              0,
-              strip.scrollWidth - strip.clientWidth - strip.scrollLeft,
-            ),
+            Math.max(0, overflowWidth - strip.scrollLeft),
           )
         : 0;
     // One measurement owns both the DOM mask and the separately drawn shadow.
@@ -238,6 +239,7 @@ export function connectPageTabWorkSurfaceGeometry(
     mutationObserver?.disconnect();
     strip?.style.removeProperty('--tab-strip-fade-left');
     strip?.style.removeProperty('--tab-strip-fade-right');
+    strip?.removeAttribute('data-tabs-overflowing');
     strip?.removeEventListener('scroll', scheduleSettledFull);
     document.fonts?.removeEventListener('loadingdone', scheduleSettledFull);
     window.removeEventListener('resize', scheduleSettledFull);
