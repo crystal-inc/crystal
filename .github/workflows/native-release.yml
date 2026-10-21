@@ -20,8 +20,11 @@ concurrency:
   group: native-request-nightly-${{ github.ref }}
   cancel-in-progress: true
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   request:
+    if: false
     name: Request build in crystal-releases
     runs-on: ubuntu-24.04
     timeout-minutes: 5

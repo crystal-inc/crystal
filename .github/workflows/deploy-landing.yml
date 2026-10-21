@@ -23,8 +23,11 @@ on:
 permissions:
   contents: read
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   validate:
+    if: false
     name: Validate landing
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -73,7 +76,7 @@ jobs:
 
   deploy:
     name: Deploy landing to production
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: false && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
