@@ -43,6 +43,7 @@ import {
 } from '@repo/document-ops';
 import type { CompactDocument, CompactLedgerEvent } from '@repo/engine/compact';
 import { holdWorkspaceDatabase } from './databaseLock';
+import { WORKSPACE_STORE_DB_SUFFIXES } from './types';
 
 const STATE = 'state';
 const LOG = 'log';
@@ -78,11 +79,11 @@ export const COMPACT_LOG_ENTRIES = 500;
 export const COMPACT_IDLE_MS = 5_000;
 
 export function compactWorkspaceDbName(workspaceDbName: string): string {
-  return `${workspaceDbName}:compact`;
+  return workspaceDbName + WORKSPACE_STORE_DB_SUFFIXES.compact;
 }
 
 export function compactResourcesDbName(workspaceDbName: string): string {
-  return `${workspaceDbName}:compact-resources`;
+  return workspaceDbName + WORKSPACE_STORE_DB_SUFFIXES.compactResources;
 }
 
 interface StoredCommitted {

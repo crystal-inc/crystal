@@ -182,7 +182,7 @@ function reanchorLegacyRanges(
       key.startsWith(INSTANCE_OVERRIDES_RANGE_ANCHOR_PREFIX),
   );
   if (keys.length === 0) return;
-  const doc = new Y.Doc({ gc: false });
+  const doc = new Y.Doc({ gc: false, guid: 'compact-text-body-reanchor' });
   Y.applyUpdate(doc, update);
   const fragment = doc.getXmlFragment(TEXT_BODY_FRAGMENT);
   for (const key of keys) {

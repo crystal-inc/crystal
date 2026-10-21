@@ -122,7 +122,11 @@ export class CompactTextBodies {
   private body(nodeId: string): Body {
     const known = this.bodies.get(nodeId);
     if (known) return known;
-    const doc = new Y.Doc({ gc: false });
+    // A named guid: without one Yjs mints a uuidv4, ~30 crypto.getRandomValues
+    // calls per document — measured at 1.2 s of a 100k-node file's open, which
+    // builds every text body for the font scan. The guid only names a
+    // subdocument; a body document is never one.
+    const doc = new Y.Doc({ gc: false, guid: `compact-text-body-${nodeId}` });
     doc.clientID = this.host.clientID;
     const fragment = doc.getXmlFragment(TEXT_BODY_FRAGMENT);
     const body: Body = { doc, fragment, effect: null };
