@@ -88,6 +88,15 @@ const ROOTS = [
   'candidateCommits',
   'designAgentCommits',
 ];
+// A text node's body is a Y.Doc of its own (root fragment `text-doc`), carried
+// in the node map under `text:body` as the ordered log of that body's Yjs
+// updates (`@repo/engine/scene` TEXT_BODY / TEXT_BODY_FRAGMENT). The engine
+// cannot be imported here: this workspace type-checks under NodeNext, which
+// the engine's sources do not satisfy. A pre-carrier node nests its body
+// under `text:doc`.
+const TEXT_BODY = 'text:body';
+const TEXT_BODY_FRAGMENT = 'text-doc';
+const LEGACY_TEXT_DOC = 'text:doc';
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_ROWS = 16;
 const GEOMETRY_KEYS = new Set([
@@ -271,11 +280,33 @@ function plainText(type: Y.XmlFragment | Y.XmlElement | Y.XmlText): string {
         )
         .join('');
 }
+type TextBodyCarrier = Y.Array<Uint8Array>;
+/** A body rebuilt from its carrier's entries, as every peer rebuilds it. */
+interface TextBody {
+  readonly doc: Y.Doc;
+  readonly fragment: Y.XmlFragment;
+}
+function bodyOf(carrier: TextBodyCarrier): TextBody {
+  const entries = carrier.toArray();
+  requireProof(
+    entries.every((entry) => entry instanceof Uint8Array),
+    'text body carrier holds a non-update entry',
+  );
+  const doc = new Y.Doc({ gc: false });
+  if (entries.length > 0) Y.applyUpdate(doc, Y.mergeUpdates(entries));
+  return { doc, fragment: doc.getXmlFragment(TEXT_BODY_FRAGMENT) };
+}
+/**
+ * The unique text node whose body reads `options.text`. Every body built
+ * while searching is destroyed except the selected one, which the caller owns.
+ */
 function target(doc: Y.Doc, options: CanonicalFontActionOptions) {
   const found: {
     pageId: string;
     nodeId: string;
     node: Y.Map<unknown>;
+    carrier: TextBodyCarrier;
+    body: TextBody;
     fragment: Y.XmlFragment;
   }[] = [];
   for (const [pageId, page] of doc.getMap<Y.Map<unknown>>('pages')) {
@@ -285,14 +316,34 @@ function target(doc: Y.Doc, options: CanonicalFontActionOptions) {
     for (const [nodeId, node] of nodes) {
       if (options.nodeId !== undefined && options.nodeId !== nodeId) continue;
       requireProof(node instanceof Y.Map, 'node is not a canonical map');
-      const fragment = node.get('text:doc');
-      if (
-        fragment instanceof Y.XmlFragment &&
-        plainText(fragment) === options.text
-      )
-        found.push({ pageId, nodeId, node, fragment });
+      const carrier = node.get(TEXT_BODY);
+      if (!(carrier instanceof Y.Array)) {
+        // A legacy nested body is converted by its first edit, which is a
+        // storage migration rather than the font action this proves.
+        const legacy = node.get(LEGACY_TEXT_DOC);
+        requireProof(
+          !(
+            legacy instanceof Y.XmlFragment &&
+            plainText(legacy) === options.text
+          ),
+          'baseline text target body is not a text:body carrier',
+        );
+        continue;
+      }
+      const body = bodyOf(carrier as TextBodyCarrier);
+      if (plainText(body.fragment) === options.text)
+        found.push({
+          pageId,
+          nodeId,
+          node,
+          carrier: carrier as TextBodyCarrier,
+          body,
+          fragment: body.fragment,
+        });
+      else body.doc.destroy();
     }
   }
+  if (found.length !== 1) for (const { body } of found) body.doc.destroy();
   requireProof(found.length === 1, 'requires exactly one baseline text target');
   return found[0]!;
 }
@@ -310,13 +361,34 @@ function geometry(node: Y.Map<unknown>) {
   );
   return { width, height };
 }
-function withinFragment(type: ChangedYType, fragment: Y.XmlFragment): boolean {
-  let current: ChangedYType | null = type;
-  while (current) {
-    if (Object.is(current, fragment)) return true;
-    current = current.parent;
+/** The body updates a row appended to a carrier, when that is all it wrote. */
+function appendedBodyEntries(
+  decoded: ReturnType<typeof Y.decodeUpdate>,
+): Uint8Array[] | null {
+  if (decoded.structs.length === 0) return null;
+  const entries: Uint8Array[] = [];
+  for (const struct of decoded.structs) {
+    if (
+      !(struct instanceof Y.Item) ||
+      !(struct.content instanceof Y.ContentBinary)
+    )
+      return null;
+    entries.push(struct.content.content);
   }
-  return false;
+  return entries;
+}
+/** Does a body update only format existing text, written by `clientId`? */
+function formatOnlyBodyEntry(entry: Uint8Array, clientId: number): boolean {
+  const { structs } = Y.decodeUpdate(entry);
+  return (
+    structs.length > 0 &&
+    structs.every(
+      (struct) =>
+        struct.id.client === clientId &&
+        struct instanceof Y.Item &&
+        struct.content instanceof Y.ContentFormat,
+    )
+  );
 }
 function publicChanges(
   before: unknown,
@@ -396,14 +468,17 @@ export function classifyCanonicalFontAction(
   const afterBytes = snapshot(after, 'after');
   const replay = hydrated(beforeBytes);
   let final: Y.Doc | undefined;
+  const bodies: Y.Doc[] = [];
   try {
     final = hydrated(afterBytes);
     const selected = target(replay, options);
+    bodies.push(selected.body.doc);
     const finalTarget = target(final, {
       ...options,
       pageId: selected.pageId,
       nodeId: selected.nodeId,
     });
+    bodies.push(finalTarget.body.doc);
     const beforeXml = xmlValue(selected.fragment);
     const expectedXml = fontOnly(
       beforeXml,
@@ -431,7 +506,7 @@ export function classifyCanonicalFontAction(
       selected.pageId,
       'nodes',
       selected.nodeId,
-      'text:doc',
+      TEXT_BODY,
     ];
     const nodePath = textPath.slice(0, -1);
     const records: CanonicalFontActionEvidence['rows'][number][] = [];
@@ -502,26 +577,27 @@ export function classifyCanonicalFontAction(
         'row has no integrated transaction write footprint',
       );
       const paths = publicChanges(prior, replay.toJSON());
-      const formatOnly =
-        decoded.structs.length > 0 &&
-        decoded.structs.every(
-          (struct) =>
-            struct instanceof Y.Item &&
-            struct.content instanceof Y.ContentFormat,
-        );
-      if (formatOnly) {
+      const bodyEntries = appendedBodyEntries(decoded);
+      if (bodyEntries !== null) {
         requireProof(
           semanticClient === undefined,
           'more than one semantic font publication',
         );
         requireProof(
-          changes.every(({ type }) => withinFragment(type, selected.fragment)),
-          'semantic writes outside target fragment',
+          changes.every(({ type }) => Object.is(type, selected.carrier)),
+          'semantic writes outside target text body',
         );
         requireProof(
           paths.length === 1 && isDeepStrictEqual(paths[0], textPath),
-          'semantic public changes outside target fragment',
+          'semantic public changes outside target text body',
         );
+        requireProof(
+          bodyEntries.every((entry) => formatOnlyBodyEntry(entry, clientId)),
+          'semantic body update is not format-only by the row writer',
+        );
+        // Follow the carrier as every peer does: integrate what was appended.
+        for (const entry of bodyEntries)
+          Y.applyUpdate(selected.body.doc, entry);
         requireProof(
           isDeepStrictEqual(xmlValue(selected.fragment), expectedXml),
           'semantic change is not font-only at the expected value',
@@ -533,7 +609,7 @@ export function classifyCanonicalFontAction(
           updateHash: row.updateHash,
           clientId,
           kind: 'semantic',
-          changedKeys: ['text:doc'],
+          changedKeys: [TEXT_BODY],
         });
       } else {
         requireProof(
@@ -606,6 +682,10 @@ export function classifyCanonicalFontAction(
       'final semantic font-only state',
     );
     requireProof(
+      isDeepStrictEqual(xmlValue(finalTarget.fragment), expectedXml),
+      'verified after snapshot body is not the replayed font-only state',
+    );
+    requireProof(
       isDeepStrictEqual(replay.toJSON(), final.toJSON()),
       'replay public state disagrees with verified after snapshot',
     );
@@ -629,6 +709,7 @@ export function classifyCanonicalFontAction(
       rows: records,
     };
   } finally {
+    for (const body of bodies) body.destroy();
     replay.destroy();
     final?.destroy();
   }
