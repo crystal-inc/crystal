@@ -29,6 +29,8 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/tokens      — TokenStore + Token type registry + Property contracts +
                             types + resolver + binding + import/export
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
+@repo/engine/history     — store-agnostic history steps (property / lifecycle / text) + the
+                            HistoryTarget port, and the Yjs recorder / target implementing them
 @repo/engine/testing     — factories for standalone scene graph / token store (tests only)
 ```
 
@@ -41,6 +43,7 @@ src/
 ├── crdt/                  — Yjs plumbing shared by scene + tokens (internal)
 │   ├── transact.ts        — transact() helper + LocalOrigin types
 │   ├── FractionalIndex.ts — jittered-fractional-indexing wrapper
+│   ├── yjsHistory.ts      — Yjs transaction → history steps; inverting them on a Y.Doc
 │   └── observerDispatch.ts — safeCall/safeEmit helpers for observer fan-out
 ├── nodes/                 — BaseNode + components + factory + per-type behavior
 │   ├── types.ts               — NodeType union, component interfaces, BaseNode
@@ -1418,6 +1421,28 @@ All writes route through `transact(ydoc, origin, fn)` from `crdt/transact.ts`. `
 - **`{ kind: 'ephemeral', host }`** — NOT tracked by undo. Used for live-preview gesture writes that get rolled back and committed as a single labeled transaction on release.
 
 Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers event paths relative to the outermost observed ancestor, which poisons SceneGraph's path semantics. Shallow `observe` on the parent map + per-entity observers is the correct split.
+
+## History steps (`@repo/engine/history`)
+
+The store-agnostic record of a committed change, consumed by
+`@repo/workspace`'s `HistoryManager`. An entity is a path (`['pages', pageId,
+'nodes', nodeId]`, a collection row `[..., 'fills', '#' + referenceId]`, a text
+body `[..., 'text:doc']`) holding a flat property map. A transaction reports
+ordered steps: `property` (`key`, `before` → `after`, either may be `ABSENT`),
+`lifecycle` (an entity's incarnation appeared, disappeared or was replaced;
+the incarnation is an opaque `EntityInstance`) and `text` (an opaque per-body
+`TextChange`). `HistoryTarget` is the port that inverts them: read / write a
+property, compare / remove / restore an incarnation, revert a text change.
+
+`crdt/yjsHistory.ts` implements both sides for the current Yjs storage:
+`attachYjsHistoryRecorder` reads each accepted transaction in its
+`afterTransaction` handler (before deleted content is collected) — every
+`Y.Map` is an entity, a nested type is a child entity, an XML/text type is a
+body — and `YjsHistoryTarget` restores an incarnation by a Yjs redo of exactly
+the original items (so it is the same entity, and text changes recorded before
+its removal still apply) and reverts a text change by a Yjs undo scoped to its
+body. The compact property store implements the same port natively, with
+tombstones.
 
 ## House rules
 

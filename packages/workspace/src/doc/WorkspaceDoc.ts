@@ -26,6 +26,12 @@ import {
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
 import { Undo, type HistoryReceipt } from '../undo/Undo';
+import { HistoryManager } from '../history/HistoryManager';
+import {
+  attachYjsHistoryRecorder,
+  mergeYjsTextChanges,
+  YjsHistoryTarget,
+} from '@repo/engine/history';
 import { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
@@ -63,7 +69,16 @@ import { attachAtomic } from '../atomic/attachAtomic';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
 import { assertCurrentWorkspaceSchemaVersion } from './workspaceSchema';
 import {
+  ACTIVE_MODES,
+  COLLECTIONS,
   META,
+  MODES,
+  PAGE_GROUPS,
+  PAGES,
+  PLUGIN_DATA,
+  SETS,
+  SET_STATUSES,
+  TOKENS,
   META_STORE_VERSION,
   META_WORKSPACE_ID,
   META_WORKSPACE_NAME,
@@ -335,6 +350,7 @@ export class WorkspaceDoc {
   >(null);
   private stripCacheCleanup: Array<() => void> = [];
   private undoDiagnosticsCleanup: (() => void) | null = null;
+  private historyRecorderCleanup: (() => void) | null = null;
   private roots: WorkspaceRoots | null = null;
   private get yMeta(): Y.Map<unknown> {
     return this.requireRoots().meta;
@@ -447,7 +463,9 @@ export class WorkspaceDoc {
           origin === ySyncPluginKey ||
           this.authoredGeometryOrigins.has(origin as LocalOrigin)
         ? 'local-authored'
-        : this._undo !== null && origin === this._undo.manager
+        : this._undo !== null &&
+            (origin === this._undo.manager ||
+              origin === this._undo.history.origin)
           ? 'local-undo'
           : declared === 'bootstrap'
             ? 'bootstrap'
@@ -477,7 +495,9 @@ export class WorkspaceDoc {
     const origin = provenance.origin;
     if (
       origin !== this &&
-      (this._undo === null || origin !== this._undo.manager) &&
+      (this._undo === null ||
+        (origin !== this._undo.manager &&
+          origin !== this._undo.history.origin)) &&
       origin !== ySyncPluginKey &&
       !this.authoredGeometryOrigins.has(origin as LocalOrigin)
     )
@@ -1571,6 +1591,10 @@ export class WorkspaceDoc {
       await attempt(this.undoDiagnosticsCleanup);
       this.undoDiagnosticsCleanup = null;
     }
+    if (this.historyRecorderCleanup) {
+      await attempt(this.historyRecorderCleanup);
+      this.historyRecorderCleanup = null;
+    }
     await attempt(() => this._undo?.destroy());
     this._undo = null;
     await attempt(() => this._tokenStore?.destroy());
@@ -1701,7 +1725,37 @@ export class WorkspaceDoc {
       this.yMeta,
       this.yPluginData,
     ];
-    this._undo = new Undo(scope, this);
+    // The same document, as the store-agnostic history sees it: every root
+    // the UndoManager scopes, by name.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same Yjs scope variance as above.
+    const historyRoots = new Map<string, Y.AbstractType<any>>([
+      [PAGES, this.yPages],
+      [PAGE_GROUPS, this.yPageGroups],
+      [SETS, this.ySets],
+      [TOKENS, this.yTokens],
+      [MODES, this.yTokenThemes],
+      [COLLECTIONS, this.yTokenThemeGroups],
+      [ACTIVE_MODES, this.yActiveTokenThemes],
+      [SET_STATUSES, this.ySetStatuses],
+      [META, this.yMeta],
+      [PLUGIN_DATA, this.yPluginData],
+    ]);
+    const undo = new Undo(scope, this, {
+      manager: new HistoryManager({ mergeText: mergeYjsTextChanges }),
+      target: new YjsHistoryTarget(this.ydoc, historyRoots),
+    });
+    this._undo = undo;
+    // Registered after the UndoManager, so each transaction reaches history
+    // after the manager has decided what to do with it (shadow mode).
+    this.historyRecorderCleanup = attachYjsHistoryRecorder(this.ydoc, {
+      roots: historyRoots,
+      accepts: (transaction) => undo.acceptsHistoryTransaction(transaction),
+      onBatch: (batch) => undo.recordHistoryBatch(batch),
+      // While Y.UndoManager performs undo it keeps deleted items alive; when
+      // the history manager does, the recorder must.
+      retainDeletions: () => undo.historyDriver === 'history',
+      onError: (error) => undo.noteHistoryCaptureFailure(error),
+    });
     // Hand the UndoManager to the pages manager so runtime page-adds (the
     // reconcile path) can `addToScope` their yNodes mid-transaction.
     this._pages.attachUndo(this._undo);
