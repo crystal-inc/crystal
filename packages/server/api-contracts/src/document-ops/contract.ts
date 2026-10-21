@@ -11,8 +11,8 @@
  * property value is checked by the same bounded JSON walk (`checkJsonValue`),
  * so the two boundaries agree on what fits.
  *
- * NOT YET MOUNTED: no realtime subprotocol carries these frames today; the
- * protocol lands as a new subprotocol version (stage S4).
+ * Carried by realtime protocol v4 (`../workspace-realtime/compact.ts`), mounted
+ * on the server behind `DOCUMENT_COMPACT_RUNTIME`.
  *
  * ## Property keys
  *
