@@ -3,7 +3,7 @@ import { palettePreview } from '../editor-tabs/palettePreview';
 import { useOpenEditorPages } from './useOpenEditorPages';
 import { useState, useSyncExternalStore } from 'react';
 import type { WorkspaceSummary } from '@repo/workspace';
-import { useTabWorkspaceOptions } from '@/features/workspace-catalog/queries/useTabWorkspaceOptions';
+import { useTabWorkspaceOptions } from '@/features/workspace-catalog';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
 import { useEditorTabs } from './useEditorTabs';
 import { getClientHost } from '@/platform';

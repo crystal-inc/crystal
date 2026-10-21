@@ -1,5 +1,7 @@
-import { RequireWorkspaceCatalog } from '@/features/workspace-catalog';
-import { useWorkspaceSummary } from '@/features/workspace-catalog/queries/useWorkspaceSummary';
+import {
+  RequireWorkspaceCatalog,
+  useWorkspaceSummary,
+} from '@/features/workspace-catalog';
 import type { ReactNode } from 'react';
 import { Folder, X } from '@repo/ui-kit/icons';
 import { PAGE_STRIP_FOCUS_RING_CLASS_NAME } from './styles';
