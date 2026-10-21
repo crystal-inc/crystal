@@ -39,10 +39,10 @@ describe('Undo', () => {
     await doc.undo.redoAsync();
     expect(doc.undo.activeHistoryAction).toBeNull();
 
-    // Yjs currently emits two synchronous transactions while moving one item
-    // to the redo stack. Every transaction inside the call carries the exact
-    // action; no value leaks before or after it.
-    expect(observed).toEqual(['undo', 'undo', 'redo']);
+    // One transaction per history action (the removed node has no plugin
+    // data, so its removal hook writes nothing). Every transaction inside the
+    // call carries the exact action; no value leaks before or after it.
+    expect(observed).toEqual(['undo', 'redo']);
     await doc.destroy();
   });
 

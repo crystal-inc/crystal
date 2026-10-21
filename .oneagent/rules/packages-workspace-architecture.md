@@ -59,6 +59,7 @@ src/
 │                               with an injected font resolver; shared by product import and agent URL attachments
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
+├── history/HistoryManager.ts — store-agnostic history (shadow of Y.UndoManager for now)
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
 ```
 
@@ -210,6 +211,47 @@ Wraps `Y.UndoManager` with a stack cap (`UNDO_STACK_LIMIT = 100`) and a labeled-
 Per-user state like selection and editing caret is NOT in the Y.Doc. The web app attaches a sidecar in `useUndoSelectionSidecar` that snapshots `selectedIds` + `editingPathId` + caret into `stackItem.meta` on every add and restores on every pop — a workaround for `yjs#611` where meta isn't auto-carried when an item moves between stacks.
 
 Bootstrap writes (first-page seed) use a dedicated `{ kind: 'bootstrap' }` origin that the UndoManager is configured to ignore, so the initial page can't be reverted by the user's first Cmd+Z.
+
+### HistoryManager (shadow mode)
+
+`history/HistoryManager.ts` is the history the compact document model will use, already
+recording next to `Y.UndoManager` (`doc.undo.history`). It knows nothing about Yjs: an
+entry is `{ label, origin, meta, steps, effects }`, where `steps` are the store's own
+record of what changed (`@repo/engine/history`: `property` before/after, entity
+`lifecycle` incarnations, opaque per-body `text` changes) and `effects` are local
+history effects and receipt amendments. Grouping, the 100-entry cap, atomic redo
+detachment and the 500 ms coalescing window match `Undo` exactly.
+
+Undo inverts an entry's steps newest first, each only while the store still holds what
+that step left ("theirs wins"); an entry that changes nothing is dropped and the next one
+undone. A deleted entity comes back as the SAME incarnation (a Yjs redo of its original
+items today, a cleared tombstone in the compact store), so text edits recorded before the
+delete still apply. The writes undo makes are recorded like any others and become the
+redo entry.
+
+Production runs it in shadow: every transaction `Y.UndoManager` tracks
+(`Undo.acceptsHistoryTransaction` — the same origin predicate) reaches the manager via
+`attachYjsHistoryRecorder`, its entries are linked to the manager's stack items, and each
+Yjs undo/redo is mirrored. `history.diagnostics` counts grouping mismatches, unlinked
+entries, capture failures (swallowed in shadow) and `ruleDifferences` — undo steps Yjs
+decided differently from the manager's rule. `Undo.__driveWithHistoryManagerForTesting()`
+lets the manager perform undo instead; production does not switch yet.
+
+Intended differences from `Y.UndoManager` (pinned by `__tests__/history/history-semantics.test.ts`,
+everything else by the differential property test in `__tests__/history/invariants/`):
+the manager judges the store's state where Yjs judges item history — a peer storing the
+value we wrote does not make our undo dead; a peer value restored by our own undo is not
+overwritten by a deeper undo; a re-created and undone id does not block restoring the
+original. It also avoids two Yjs defects: undoing a delete after a peer wrote into the
+deleted node restores the node without the keys the peer touched, and undoing (or rolling
+back) an edit-then-delete entry anchors the restored value to the removed incarnation, so
+every replica loses it after the next sync.
+
+Not yet covered in drive mode: atomic rollback is a plain undo to the action's baseline, so
+`AtomicContext`'s preservation of remote content written into scaffolds the failed action
+created (`remoteDependencies` / `deleteFilter`) is not reproduced — the shadow reports
+those rollbacks as rule differences. Phase 2 replaces rollback with discarding the action's
+pending writes.
 
 ### `atomicWithStackItemMeta(doc, label, patchMeta, fn)`
 

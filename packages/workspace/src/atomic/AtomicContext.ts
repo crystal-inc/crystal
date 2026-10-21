@@ -194,7 +194,10 @@ export class AtomicContext {
       );
       this.observeMetadata();
       this.doc.undo.stopCapturing();
-      this.redoScope = this.doc.undo.beginAtomicRedoScope();
+      this.redoScope = this.doc.undo.beginAtomicRedoScope(
+        this.label,
+        this.localOrigin,
+      );
       this.doc.undo.addTrackedOrigin(this.localOrigin);
       trackedOriginAdded = true;
       this.baselineUndoStackLen = this.doc.undo.undoStackLength;
