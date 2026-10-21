@@ -67,8 +67,7 @@ export function captureEditedTextCreationProperties(
     const ownsEditor =
       context &&
       nodeIds.includes(context.nodeId) &&
-      scene.graph.getNode(context.nodeId)?.components.text?.doc ===
-        context.fragment;
+      scene.graph.textBodyFragment(context.nodeId) === context.fragment;
     return captureTextCreationProperties({
       nodes: creationPropertyNodes(nodeIds.map(nodeSceneTarget), capture),
       isTokenResolvable: capture.isTokenResolvable,

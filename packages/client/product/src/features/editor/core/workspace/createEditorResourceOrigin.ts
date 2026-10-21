@@ -9,6 +9,8 @@ import {
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import { env } from '@/env';
+import { workspaceDbName } from '@repo/workspace';
+import { recordDocumentCacheOwner } from '@/features/workspace-catalog/documentCaches/documentCacheRegistry';
 /** Capture one exact account/session/link origin before its canonical resource is acquired. */
 export function createEditorResourceOrigin(
   session: BrowserAuthSession,
@@ -29,12 +31,18 @@ export function createEditorResourceOrigin(
     );
   const resource = { kind: 'workspace' as const, id: workspaceId };
   const captured = links.capture(resource);
+  const cacheKey = hostedWorkspaceCacheKey(captured);
+  recordDocumentCacheOwner(
+    workspaceDbName(workspaceId, cacheKey),
+    workspaceId,
+    captured,
+  );
   const api = createHostedCatalogApi(scope, captured);
   const transport = createResourceOriginTransport(scope, captured);
   return {
     ...transport,
     fetchDocument: transport.fetch,
-    cacheKey: hostedWorkspaceCacheKey(captured),
+    cacheKey,
     readAccess: async () => {
       try {
         return (await api.sharing.inspect({ resource })).access;

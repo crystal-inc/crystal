@@ -1,5 +1,6 @@
 import { measureDevWork } from '@repo/shared';
 import type * as Y from 'yjs';
+import { activeTransaction, registerEngineTransaction } from './yjsTransactions';
 
 /** Neutral refusal marker; hosts supply the permission decision. */
 export class LocalMutationDeniedError extends Error {}
@@ -19,7 +20,7 @@ export function installLocalMutationGuard(
 }
 export function assertLocalMutationAllowed(ydoc: Y.Doc): void {
   // Only actual remote Yjs execution is exempt; an origin supplied by a caller is not proof.
-  if (ydoc._transaction?.local === false || rollingBack.has(ydoc)) return;
+  if (activeTransaction(ydoc)?.local === false || rollingBack.has(ydoc)) return;
   localMutationGuards.get(ydoc)?.assert();
 }
 /** @internal Synchronous compensation exclusively for AtomicContext.rollback. */
@@ -54,12 +55,15 @@ export function transact(ydoc: Y.Doc, origin: unknown, fn: () => void): void {
   assertLocalMutationAllowed(ydoc);
   // Nested writes share the outer transaction. Timing every per-node call
   // would make profiling itself scale with selection size.
-  if (ydoc._transaction !== null) {
+  if (activeTransaction(ydoc) !== null) {
     ydoc.transact(fn, origin);
     return;
   }
   measureDevWork('yjs.transaction', () => {
-    ydoc.transact(() => measureDevWork('yjs.write-body', fn), origin);
+    ydoc.transact((transaction) => {
+      registerEngineTransaction(transaction);
+      measureDevWork('yjs.write-body', fn);
+    }, origin);
   });
 }
 

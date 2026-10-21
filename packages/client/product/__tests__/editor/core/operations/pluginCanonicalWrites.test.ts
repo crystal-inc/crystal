@@ -39,6 +39,9 @@ describe('canonical plugin write operations', () => {
     const result = await replaceCollectionItems({ nodeId: 'node', collection: 'fills', items: fills })
 
     expect(result.ok).toBe(true)
-    expect(graph.getNode('node')!.components.fills!.fills).toEqual(fills)
+    const stored = graph.getNode('node')!.components.fills!.fills
+    // The written items, each given its own identity by the graph.
+    expect(stored).toMatchObject(fills)
+    expect(stored[0]!.referenceId).toEqual(expect.any(String))
   })
 })

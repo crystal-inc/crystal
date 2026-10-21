@@ -106,6 +106,36 @@ export class SpatialIndex {
     return this.items.has(id);
   }
 
+  /**
+   * {@link bulkLoad}, where an entry's `null` box keeps the box already stored
+   * for that id, exactly. A caller that knows which entries changed rebuilds a
+   * bulk-loaded tree without re-deriving every unchanged box. An id with a
+   * `null` box that isn't tracked is left out.
+   */
+  bulkLoadKeeping(entries: Iterable<readonly [string, Bounds | null]>): void {
+    const kept = this.items;
+    this.tree.clear();
+    this.items = new Map();
+    const items: SpatialItem[] = [];
+    for (const [id, bounds] of entries) {
+      const previous = bounds === null ? kept.get(id) : undefined;
+      if (bounds === null && previous === undefined) continue;
+      const item =
+        previous === undefined
+          ? toItem(id, bounds!)
+          : {
+              minX: previous.minX,
+              minY: previous.minY,
+              maxX: previous.maxX,
+              maxY: previous.maxY,
+              id,
+            };
+      this.items.set(id, item);
+      items.push(item);
+    }
+    this.tree.load(items);
+  }
+
   clear(): void {
     this.tree.clear();
     this.items.clear();

@@ -2650,10 +2650,13 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       {},
       { graph, componentIndex, getViewport: () => viewport },
     );
-    const reads = vi.spyOn(context.localScene, 'getEffectiveNodes');
+    // Scene-wide reads happen while preparing; an empty overlay over the
+    // graph reads the committed map itself rather than copying it.
+    const reads = vi.spyOn(graph, 'getAllNodes');
     const producer = new ChromeProducer(context);
     producer.build(emptyDirty());
-    expect(reads).toHaveBeenCalledTimes(1);
+    const prepared = reads.mock.calls.length;
+    expect(prepared).toBeGreaterThan(0);
     viewport = { x: -500, y: 200, scale: 1 };
     producer.build({ ...emptyDirty(), isEmpty: false, viewport: true });
     viewport = { ...viewport, scale: 0.4 };
@@ -2663,7 +2666,7 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       viewport: true,
     });
     producer.hitTestLabel(0, 0);
-    expect(reads).toHaveBeenCalledTimes(1);
+    expect(reads).toHaveBeenCalledTimes(prepared);
     const fresh = new ChromeProducer(context);
     expect(zoomed.labels).toEqual(fresh.build().labels);
     fresh.dispose();

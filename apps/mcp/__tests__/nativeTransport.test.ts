@@ -474,6 +474,38 @@ syncBuiltinESMExports();
     stdioClient = undefined;
     await assert.rejects(fetch(origin + '/health'));
     await rm(join(home, 'app-data/catalog.json'));
+    const opensBeforeDiscovery = await readFile(
+      join(home, 'application-open-args'),
+      'utf8',
+    ).catch(() => '');
+    const discoveryTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [
+        '--import',
+        openApplicationShim,
+        executable,
+        '--stdio',
+        '--connection',
+        join(home, 'app-data/connection.json'),
+      ],
+      env: { HOME: home, PATH: process.env.PATH ?? '' },
+      stderr: 'pipe',
+    });
+    stdioClient = new Client({
+      name: 'closed-editor-discovery-check',
+      version: '1',
+    });
+    await stdioClient.connect(discoveryTransport);
+    assert.deepEqual((await stdioClient.listTools()).tools, []);
+    assert.equal(
+      await readFile(join(home, 'application-open-args'), 'utf8').catch(
+        () => '',
+      ),
+      opensBeforeDiscovery,
+      'listing tools with no editor and no catalog must not open Crystal',
+    );
+    await stdioClient.close();
+    stdioClient = undefined;
     await writeFile(join(home, 'application-running'), 'running');
     const runningAppTransport = new StdioClientTransport({
       command: process.execPath,

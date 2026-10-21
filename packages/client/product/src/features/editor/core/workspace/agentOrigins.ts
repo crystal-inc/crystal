@@ -16,7 +16,7 @@ export interface AgentOrigin extends LocalOrigin {
 const byDoc = new WeakMap<WorkspaceDoc, Map<string, AgentOrigin>>();
 
 /**
- * ONE origin object per (document, run): Y.UndoManager tracks origins by reference, and one
+ * ONE origin object per (document, run): history tracks origins by reference, and one
  * object per run is what keeps a run's entries identifiable on the stack by `runId`.
  *
  * `label` is the one deliberate mutation: it is set to the step's label here, right before the

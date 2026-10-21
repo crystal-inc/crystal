@@ -1,4 +1,4 @@
-import { canonicalTransformWriteFact } from '../../src/systems/sceneGeometry/causalGeometry';
+import { canonicalTransformWriteFacts } from '../../src/systems/sceneGeometry/causalGeometry';
 import type {
   PresenceProvider,
   AuthoredScenePreview,
@@ -97,6 +97,39 @@ function setup() {
 }
 
 describe('LayoutLiveEditSession', () => {
+  it('materializes nothing when a commit names no surviving node', () => {
+    // Deleting a page root leaves no ancestor to reflow. Unsettled geometry
+    // elsewhere on the page (this hugging frame) is not the commit's to write.
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 999, height: 999, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+        },
+      },
+    });
+    graph.addNode(frame);
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
+      }),
+      frame.id,
+    );
+    const version = graph.getVersion();
+    const roots = vi.spyOn(graph, 'getRootIds');
+
+    const result = materializeSceneGeometry(graph, []);
+
+    expect(result).toMatchObject({ passes: 0, diagnostics: [] });
+    expect(result.patches.size).toBe(0);
+    expect(roots).not.toHaveBeenCalled();
+    expect(graph.getVersion()).toBe(version);
+    expect(graph.getNode(frame.id)?.components.transform.width).toBe(999);
+  });
+
   it('reflows a reactivated hidden Fill child without mutating its authored sizing', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -814,8 +847,8 @@ it('classifies only actual canonical transform differences at the shared geometr
   const before = createNode('rect', {
     transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
   });
-  expect(canonicalTransformWriteFact(before, undefined)).toBeNull();
-  expect(canonicalTransformWriteFact(before, before)).toBeNull();
+  expect(canonicalTransformWriteFacts(before, undefined)).toEqual([]);
+  expect(canonicalTransformWriteFacts(before, before)).toEqual([]);
   const after = {
     ...before,
     components: {
@@ -823,15 +856,17 @@ it('classifies only actual canonical transform differences at the shared geometr
       transform: { ...before.components.transform, width: 120, rotation: 45 },
     },
   };
-  expect(canonicalTransformWriteFact(before, after)).toEqual({
-    kind: 'map',
+  const field = (name: string) => ({
+    kind: 'field',
     nodeId: before.id,
-    path: [],
-    keys: [
-      { key: 'transform:width', action: 'update' },
-      { key: 'transform:basis', action: 'update' },
-    ],
+    component: 'transform',
+    field: name,
+    replaced: true,
   });
+  expect(canonicalTransformWriteFacts(before, after)).toEqual([
+    field('width'),
+    field('basis'),
+  ]);
   const signedZero = {
     ...before,
     components: {
@@ -839,10 +874,7 @@ it('classifies only actual canonical transform differences at the shared geometr
       transform: { ...before.components.transform, x: -0 },
     },
   };
-  expect(canonicalTransformWriteFact(before, signedZero)).toEqual({
-    kind: 'map',
-    nodeId: before.id,
-    path: [],
-    keys: [{ key: 'transform:x', action: 'update' }],
-  });
+  expect(canonicalTransformWriteFacts(before, signedZero)).toEqual([
+    field('x'),
+  ]);
 });

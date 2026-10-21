@@ -42,6 +42,19 @@ function keyedRowsForWrite<T extends object>(
   return [...byId.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
+/**
+ * A fresh row id needs to be unique among concurrent authors, so that two
+ * peers adding the same row content at once keep both rows after the merge.
+ * It is minted from a random 32-bit value — not from the store's client id,
+ * because row identity must not depend on the CRDT backend — and keeps the
+ * `new:<uint32>:<hash>` shape ids minted from the client id already have.
+ */
+function randomUint32(): number {
+  const crypto = (globalThis as { crypto?: { getRandomValues?: (array: Uint32Array) => Uint32Array } }).crypto;
+  if (crypto?.getRandomValues) return crypto.getRandomValues(new Uint32Array(1))[0]!;
+  return Math.floor(Math.random() * 0x100000000);
+}
+
 function stableRowHash(value: unknown): string {
   const text = JSON.stringify(value);
   let hash = 2166136261;
@@ -102,7 +115,7 @@ export function writeKeyedRows<T extends object>(
       entry.previous = positional.item;
       return;
     }
-    const base = `new:${yNode.doc?.clientID ?? 0}:${stableRowHash(entry.item)}`;
+    const base = `new:${randomUint32()}:${stableRowHash(entry.item)}`;
     let id = base;
     let suffix = 1;
     while (current.some((candidate) => candidate.id === id) || assigned.some((candidate) => candidate !== entry && candidate.id === id)) {

@@ -29,6 +29,7 @@ import {
   EDITOR_BACK_BUTTON_LEADING_OFFSET,
   EditorBackButton,
 } from '@/features/editor/ui/status/EditorBackButton';
+import { WorkspaceNamePlaceholder } from './shell/WorkspaceNamePlaceholder';
 
 /**
  * The name shares the page tabs' quiet metrics but one step up in weight —
@@ -83,7 +84,14 @@ export function TopBarWorkspace({
       }}
     >
       <EditorBackButton onClick={() => navigate({ screen: 'dashboard' })} />
-      <WorkspaceName />
+      {/* The back button was already here on the loading surface; only what
+          follows it enters with the rest of the chrome. */}
+      <div
+        className='flex h-full min-w-0 items-center gap-1'
+        data-editor-chrome-enter='top'
+      >
+        <WorkspaceName />
+      </div>
     </div>
   );
 }
@@ -91,29 +99,32 @@ export function TopBarWorkspace({
 /**
  * The catalog names the workspace, lists its siblings and performs the rename,
  * and the editor deliberately opens without one (private browsing, storage
- * exhausted). Until it is ready there is nothing true to write here — a wrong
- * name flashing right before the real one is worse than a beat of quiet bar —
- * and if it never becomes ready there is nothing to offer, so both states
- * render nothing rather than a dead control.
+ * exhausted). Until it has answered there is nothing true to write here — a
+ * wrong name ("Untitled") flashing right before the real one is worse than a
+ * placeholder — so the bar holds the same placeholder the loading surface
+ * showed. If the catalog never becomes ready there is nothing to offer, and
+ * the bar renders nothing rather than a dead control.
  */
 function WorkspaceName() {
   const availability = useWorkspaceNameAvailability();
   const doc = useOptionalWorkspaceDoc();
   // No open document — a bar rendered outside the booted editor tree — means
   // there is no workspace to name; degrade to quiet bar, don't throw.
-  if (availability !== 'ready' || !doc) return null;
+  if (!doc || availability === 'unavailable') return null;
+  if (availability === 'loading') return <WorkspaceNamePlaceholder />;
   return <WorkspaceCrumbs doc={doc} />;
 }
 
 function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const { navigate } = useNavigation();
   const docId = doc.id;
-  const { name, rename, project } = useWorkspaceName(docId);
+  const { name, rename, project, pending } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
   const openBeside = useOpenWorkspaceBeside();
   const [renaming, setRenaming] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
+  if (pending) return <WorkspaceNamePlaceholder />;
   return (
     <div className='flex min-w-0 items-center'>
       {renaming ? (

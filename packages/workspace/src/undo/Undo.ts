@@ -1,57 +1,44 @@
 import { LocalMutationDeniedError } from '@repo/engine/scene';
 /**
- * Thin wrapper over `Y.UndoManager`. Responsibilities:
+ * The document's undo history, as the editor sees it: labelled entries, the
+ * 100-entry cap, the 500 ms coalescing window, `stopCapturing()` boundaries,
+ * atomic redo scopes and rollback, local history effects, receipts and late
+ * amendments, and `stack-item-added` / `stack-item-popped` events.
  *
- * 1. Scope assembly — takes the top-level Y.Maps that should participate in
- *    undo (nodes per page, sets, modes, collections, activeModes,
- *    setStatuses, meta).
- * 2. Origin tracking — only tracks transactions whose origin is registered
- *    via `trackedOrigins` (§4.6). `WorkspaceDoc` passes itself in at
- *    construction; labeled transactions temporarily register a transient
- *    `LocalOrigin` object (see `WorkspaceDoc.atomic`).
- * 3. Metadata labels — the `stack-item-added` handler reads `origin.label`
- *    off `LocalOrigin`-shaped origins and writes it to `stackItem.meta` so
- *    the UI can surface per-step labels.
- * 4. Stack trim — `undoStack` is capped at `UNDO_STACK_LIMIT = 100`.
- *    (Yjs clears `redoStack` automatically on the next tracked write.)
- * 5. Explicit boundary — `stopCapturing()` exposed for gesture-end / blur
- *    wiring (§7.3 coalesce boundary mapping).
+ * The work is the store-agnostic {@link HistoryManager}'s: every tracked
+ * transaction reaches it through the store's recorder (`WorkspaceDoc` wires
+ * `attachYjsHistoryRecorder` to {@link classifyHistoryTransaction} and
+ * {@link recordHistoryBatch}), and it inverts recorded steps through a
+ * `HistoryTarget`. `Y.UndoManager` is not involved.
+ *
+ * Tracking. A transaction is tracked (undoable) when its origin — or the
+ * origin's constructor — is registered with {@link addTrackedOrigin}. The
+ * document registers itself; atomic actions register their `LocalOrigin`
+ * while open; the product registers the ProseMirror binding key and agent
+ * origins.
  */
 
-import * as Y from 'yjs';
-import type { LocalOrigin } from '@repo/engine/scene';
+import type { HistoryBatch, HistoryTarget } from '@repo/engine/history';
+import {
+  CAPTURE_TIMEOUT,
+  HISTORY_LIMIT,
+  HistoryManager,
+  type HistoryEntry,
+  type HistoryEvent,
+  type HistoryScope,
+} from '../history/HistoryManager';
 
-export const UNDO_STACK_LIMIT = 100;
-/**
- * Yjs UndoManager merge window. Consecutive tracked Yjs transactions within this
- * window collapse into a single undo stack item — the original Yjs purpose: group a
- * burst of rapid keystrokes into one "burst" undo entry. The in-canvas text editor's
- * `ySyncPlugin` writes one tracked transaction PER keystroke (not wrapped in a
- * `doc.atomic`), so this window is what makes Cmd+Z revert a typing burst rather than
- * a single character.
- *
- * Direct-manipulation gestures (drag/resize/rotate) do NOT rely on this window and
- * are NOT merged by it: each commits through `doc.atomic`, and `AtomicContext`
- * brackets every action with `stopCapturing()` (at open + commit) to force an
- * undo-stack boundary — so two fast consecutive gestures land as TWO separate undo
- * entries. Asserted by `atomicAction.edge.test.ts` (Category G: "two consecutive
- * atomic Moves produce two separate undo entries").
- */
+export const UNDO_STACK_LIMIT = HISTORY_LIMIT;
 /**
  * The COALESCE window: tracked writes landing within this of each other fold
  * into ONE undo entry — UNLESS `stopCapturing()` closes the group first. Since
- * `atomic` always stopCaptures (isolate) and every live-edit session — property /
- * color scrubs, path editing, shape creation, and the canvas transform gestures
- * — now previews on an ephemeral overlay and commits a single `atomic` on
- * release (the batch-on-release `LiveEditSession` primitive; no reliance on time),
- * the ONLY writer that RELIES on this window is per-keystroke text typing (the
- * `ySyncPlugin` tracked origin — see `currentDoc.ts`): it merges a keystroke
- * burst into one undo. So this is effectively the text lane's group delay
- * (cf. ProseMirror `newGroupDelay`), NOT a hidden global others lean on. Yjs
- * offers no per-write timeout; 0 would make every change its own step (text →
- * char-by-char undo), so it stays 500.
+ * `atomic` always stopCaptures (isolate) and every live-edit session commits a
+ * single `atomic` on release, the only writer that RELIES on this window is
+ * per-keystroke text typing (the `ySyncPlugin` tracked origin — see the
+ * product's `currentDoc.ts`): it merges a keystroke burst into one undo
+ * (cf. ProseMirror `newGroupDelay`).
  */
-const CAPTURE_TIMEOUT = 500;
+export const UNDO_CAPTURE_TIMEOUT = CAPTURE_TIMEOUT;
 
 export interface UndoStackItem {
   meta: Map<string, unknown>;
@@ -78,27 +65,52 @@ export interface HistoryAmendment {
 
 export type UndoEventHandler = (event: UndoEvent) => void;
 
-interface ManagerInternals {
-  currStackItem: UndoStackItem | null;
+/** What a per-surface plugin needs to stamp and read entry meta. */
+export interface UndoEventSource {
+  on(event: UndoEventType, handler: UndoEventHandler): () => void;
 }
 
-type NativeUndoStackItem = Y.UndoManager['redoStack'][number];
-
-interface HistoryReceiptState {
-  currentItem: NativeUndoStackItem;
-  readonly amendments: HistoryAmendment[];
-}
-
-/** @internal Redo history detached for one atomic action. */
-export interface AtomicRedoScope {
-  readonly stackItems: NativeUndoStackItem[];
+/** @internal History detached for one atomic action until its outcome. */
+export interface AtomicHistoryScope {
   settled: boolean;
+  /** The same scope in the history manager. */
+  readonly history: HistoryScope;
+}
+
+/** The store-side half of history: how to invert recorded steps. */
+export interface UndoHistoryBinding {
+  readonly manager: HistoryManager;
+  readonly target: HistoryTarget;
+}
+
+/**
+ * A reversible change to state that lives OUTSIDE the document (per-view UI
+ * state such as the text-editing target) but must still ride history: undo
+ * reverts it, redo re-applies it, together with whatever document writes the
+ * same entry carries. Recorded through `Undo.recordLocalEffect`.
+ */
+export interface LocalHistoryEffect {
+  readonly apply: () => void;
+  readonly revert: () => void;
 }
 
 export type UndoHistoryAction = 'undo' | 'redo' | 'rollback';
 
+/**
+ * How history treats one store transaction: `tracked` (an undoable write),
+ * `history` (written by undo / redo / rollback), `foreign` (another writer,
+ * observed while an atomic action is open), or `null` (not history's).
+ */
+export type HistoryTransactionKind = 'tracked' | 'history' | 'foreign' | null;
+
+/** What history reads off one store transaction. */
+export interface HistoryTransactionProvenance {
+  readonly origin: unknown;
+  readonly local: boolean;
+}
+
 export interface AtomicHistoryLifecycleEvent {
-  readonly scope: AtomicRedoScope;
+  readonly scope: AtomicHistoryScope;
   readonly outcome: 'committed' | 'rolled-back';
 }
 
@@ -109,187 +121,141 @@ type AtomicHistoryLifecycleHandler = (
 type HistoryActionScheduler = (action: () => void) => Promise<void>;
 
 export class Undo {
-  /**
-   * Direct handle to the wrapped Y.UndoManager. Exposed so per-surface
-   * plugins (e.g. the product's `yUndoBridge` ProseMirror plugin) can attach
-   * their own `stack-item-added` / `stack-item-popped` listeners to stamp
-   * surface-specific meta (PM relative cursor positions) onto the shared
-   * stack items — without having to route through the more opinionated
-   * `on(event, handler)` wrapper that's optimised for app-level
-   * subscribers.
-   *
-   * Callers must NOT call `.destroy()` on this instance — the lifecycle is
-   * owned by `WorkspaceDoc`. The PM `yUndoPlugin`'s built-in destroy logic
-   * is the reason the product runs a forked-down `yUndoBridge` instead of
-   * the upstream plugin.
-   */
-  readonly manager: Y.UndoManager;
-  private readonly receiptStates = new WeakMap<
-    HistoryReceipt,
-    HistoryReceiptState
-  >();
-  private readonly sidecars = new WeakMap<
-    NativeUndoStackItem,
-    HistoryReceiptState
-  >();
-  private readonly receiptsByItem = new WeakMap<
-    NativeUndoStackItem,
-    HistoryReceipt
-  >();
-  private pendingHistoryError: unknown;
-  private hasPendingHistoryError = false;
+  /** The history that performs undo / redo / rollback. */
+  readonly history: HistoryManager;
+  /** Where history inverts its steps. */
+  readonly target: HistoryTarget;
+  private readonly trackedOrigins = new Set<unknown>();
+  private readonly receipts = new WeakMap<object, HistoryReceipt>();
   private currentHistoryAction: UndoHistoryAction | null = null;
-  private currentAtomicScope: AtomicRedoScope | null = null;
+  private currentAtomicScope: AtomicHistoryScope | null = null;
   private readonly atomicLifecycleHandlers =
     new Set<AtomicHistoryLifecycleHandler>();
   private scheduleHistoryAction: HistoryActionScheduler = (action) => {
     action();
     return Promise.resolve();
   };
+  private captureFailureReported = false;
+  private readonly subscriptions = new Map<
+    UndoEventType,
+    Map<UndoEventHandler, Set<() => void>>
+  >();
 
-  constructor(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- required by Y.UndoManager's scope API.
-    scope: Y.AbstractType<any> | Y.AbstractType<any>[],
-    trackedOrigin: object,
-  ) {
-    this.manager = new Y.UndoManager(scope, {
-      trackedOrigins: new Set([trackedOrigin]),
-      captureTimeout: CAPTURE_TIMEOUT,
-    });
-
-    this.manager.on(
-      'stack-item-added',
-      (event: { stackItem: UndoStackItem; origin: unknown }) => {
-        // During undo/redo, Yjs creates a fresh stack item on the opposite
-        // stack with origin=UndoManager itself. Carry the label from the
-        // currently-being-popped item (`manager.currStackItem`) so redoing
-        // later still surfaces the original label in the UI.
-        const popped = (this.manager as unknown as ManagerInternals)
-          .currStackItem as NativeUndoStackItem | null;
-        const inferred = popped?.meta.get('label');
-        const fromPopped = typeof inferred === 'string' ? inferred : undefined;
-        const label = extractLabel(event.origin) ?? fromPopped;
-        if (label) event.stackItem.meta.set('label', label);
-
-        // Preserve exact receipt ownership as Yjs replaces the popped item
-        // with its undo/redo counterpart on the opposite stack.
-        const historyOrigin = popped?.meta.get('origin');
-        if (historyOrigin !== undefined) {
-          event.stackItem.meta.set('origin', historyOrigin);
-        } else if (extractLabel(event.origin) !== undefined) {
-          // Yjs keeps no origin on a stack item. A labelled origin is one a
-          // caller can address its entries by (`peekUndoOrigin`).
-          event.stackItem.meta.set('origin', event.origin);
-        }
-        const sidecar = popped ? this.sidecars.get(popped) : undefined;
-        if (popped && sidecar) {
-          const nextItem = event.stackItem as NativeUndoStackItem;
-          sidecar.currentItem = nextItem;
-          this.sidecars.set(nextItem, sidecar);
-          const receipt = this.receiptsByItem.get(popped);
-          if (receipt) this.receiptsByItem.set(nextItem, receipt);
-        }
-
-        // Open atomic actions still need every new entry and the full prior
-        // stack for rollback. Enforce the cap only once their outcome settles.
-        this.trimUndoStack();
-      },
-    );
-    this.manager.on('stack-item-popped', (event: UndoEvent) => {
-      const sidecar = this.sidecars.get(event.stackItem as NativeUndoStackItem);
-      if (!sidecar) return;
-      const amendments =
-        event.type === 'undo'
-          ? [...sidecar.amendments].reverse()
-          : sidecar.amendments;
-      for (const amendment of amendments) {
-        try {
-          if (event.type === 'undo') amendment.revert();
-          else amendment.apply();
-        } catch (error) {
-          if (!this.hasPendingHistoryError) {
-            this.pendingHistoryError = error;
-            this.hasPendingHistoryError = true;
-          }
-        }
-      }
+  constructor(trackedOrigin: object, binding: UndoHistoryBinding) {
+    this.trackedOrigins.add(trackedOrigin);
+    this.history = binding.manager;
+    this.target = binding.target;
+    // First listener: every subscriber sees an entry's label and labelled
+    // origin in its meta, as on the stack items of earlier versions.
+    this.history.on('added', ({ entry }) => {
+      if (entry.label !== undefined) entry.meta.set('label', entry.label);
+      if (entry.origin !== undefined) entry.meta.set('origin', entry.origin);
     });
   }
 
   /**
-   * Mint a receipt for the stack item produced by one exact atomic origin.
-   * Origin identity, rather than stack position, makes delayed attachment safe
-   * even when another local action has since landed above it.
+   * Mint a receipt for the entry produced by one exact atomic origin. Origin
+   * identity, rather than stack position, makes delayed attachment safe even
+   * when another local action has since landed above it. The receipt follows
+   * the action across undo / redo (its entries keep the origin).
    */
   createHistoryReceipt(
     origin: object,
     runUntracked: (effect: () => void) => void,
   ): HistoryReceipt {
-    const matches = this.manager.undoStack.filter(
-      (candidate) => candidate.meta.get('origin') === origin,
-    );
+    const matches = this.history
+      .undoEntries()
+      .filter((entry) => entry.origin === origin);
     if (matches.length !== 1) {
       throw new Error(
         `Expected exactly one undo item for the supplied action origin, found ${matches.length}`,
       );
     }
-    const item = matches[0]!;
-    const existing = this.receiptsByItem.get(item);
+    const existing = this.receipts.get(origin);
     if (existing) return existing;
     const receipt: HistoryReceipt = Object.freeze({
-      amend: (amendment: HistoryAmendment) =>
-        this.amendHistory(receipt, {
+      amend: (amendment: HistoryAmendment) => {
+        const effect = {
           apply: () => runUntracked(amendment.apply),
           revert: () => runUntracked(amendment.revert),
-        }),
+        };
+        if (!this.history.amend(origin, effect))
+          throw new Error('History receipt does not refer to an applied undo item');
+        effect.apply();
+      },
     });
-    const state: HistoryReceiptState = {
-      currentItem: item,
-      amendments: [],
-    };
-    this.receiptStates.set(receipt, state);
-    this.sidecars.set(item, state);
-    this.receiptsByItem.set(item, receipt);
+    this.receipts.set(origin, receipt);
     return receipt;
   }
 
-  /** Apply and attach a reversible late effect to an exact history receipt. */
-  private amendHistory(
-    receipt: HistoryReceipt,
-    amendment: HistoryAmendment,
-  ): void {
-    const state = this.receiptStates.get(receipt);
-    if (!state)
-      throw new Error('History receipt is not owned by this document');
-    if (!this.manager.undoStack.includes(state.currentItem)) {
-      throw new Error('History receipt does not refer to an applied undo item');
-    }
-    state.amendments.push(amendment);
-    amendment.apply();
-  }
-
-  /** Register a transient origin with the UndoManager so a transaction using
-   *  that origin is tracked as an undoable local edit. Used by
-   *  `WorkspaceDoc.atomic` to pass a `LocalOrigin` through
-   *  Y.Doc.transact while still being tracked. */
+  /** Register an origin whose transactions are tracked (undoable) writes. */
   addTrackedOrigin(origin: unknown): void {
-    this.manager.trackedOrigins.add(origin);
+    this.trackedOrigins.add(origin);
   }
 
   /** Unregister a previously-added origin. */
   removeTrackedOrigin(origin: unknown): void {
-    this.manager.trackedOrigins.delete(origin);
+    this.trackedOrigins.delete(origin);
   }
 
   /** Explicit coalesce boundary (§7.3). Called at gesture-end hooks. */
   stopCapturing(): void {
-    this.manager.stopCapturing();
+    this.history.stopCapturing();
   }
 
-  /** Add a scope member after construction (e.g. new page added). */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- required by Y.UndoManager's scope API.
-  addToScope(scope: Y.AbstractType<any>): void {
-    this.manager.addToScope(scope);
+  /** Is `origin` the origin of writes this history makes itself? */
+  isHistoryOrigin(origin: unknown): boolean {
+    return origin === this.history.origin;
+  }
+
+  /**
+   * How history treats `transaction` (see {@link HistoryTransactionKind}).
+   * Store-agnostic: a Yjs transaction and a compact change's provenance both
+   * carry exactly the origin and locality it reads.
+   */
+  classifyHistoryTransaction(transaction: HistoryTransactionProvenance): HistoryTransactionKind {
+    const origin = transaction.origin;
+    if (origin === this.history.origin) return 'history';
+    if (
+      this.trackedOrigins.has(origin) ||
+      (!!origin &&
+        this.trackedOrigins.has((origin as { constructor: unknown }).constructor))
+    )
+      return 'tracked';
+    if (!transaction.local && this.history.activeScope !== null) return 'foreign';
+    return null;
+  }
+
+  /** Record one classified transaction's steps. */
+  recordHistoryBatch(batch: HistoryBatch, kind: HistoryTransactionKind): void {
+    if (kind === 'history') {
+      this.history.recordHistory(batch);
+      return;
+    }
+    if (kind === 'foreign') {
+      this.history.recordForeign(batch);
+      return;
+    }
+    if (kind !== 'tracked') return;
+    // A transaction that changed nothing history scopes leaves no entry.
+    if (batch.steps.length === 0) {
+      batch.retention?.release();
+      return;
+    }
+    this.history.recordTracked(batch);
+  }
+
+  /**
+   * The store could not report a transaction. History no longer describes
+   * the document, so undoing through it could write the wrong thing: drop it
+   * (the change itself stands) and report once.
+   */
+  noteHistoryCaptureFailure(error: unknown): void {
+    if (!this.captureFailureReported) {
+      this.captureFailureReported = true;
+      console.error('[workspace] history failed to record a change; history cleared', error);
+    }
+    this.history.clear();
   }
 
   /** @internal Bind user history commands to the document action queue. */
@@ -319,54 +285,55 @@ export class Undo {
     return this.scheduleHistoryAction(() => this.runHistoryAction('redo'));
   }
 
-  /** @internal Rollback already owns the action queue and must never re-enqueue. */
-  undoImmediately(): void {
-    this.runHistoryAction('rollback');
-  }
-
   /**
-   * Exact synchronous history discriminator. Yjs emits `afterTransaction`
-   * inside `UndoManager.undo()` / `redo()`, so observers can classify the
-   * transaction without inspecting labels or retaining timing state.
+   * Exact synchronous history discriminator: set while undo, redo or a
+   * rollback is writing, so observers can classify the transaction without
+   * inspecting labels or retaining timing state.
    */
   get activeHistoryAction(): UndoHistoryAction | null {
     return this.currentHistoryAction;
   }
 
-  private runHistoryAction(action: UndoHistoryAction): void {
-    this.currentHistoryAction = action;
-    this.pendingHistoryError = undefined;
-    this.hasPendingHistoryError = false;
-    try {
-      if (action === 'undo' || action === 'rollback') this.manager.undo();
-      else this.manager.redo();
+  /**
+   * Record a change to state outside the document so history restores it.
+   * The effect has ALREADY been applied by the caller; history only replays
+   * `revert` on undo and `apply` on redo. No document write happens.
+   *
+   * It lands where a tracked write made at this moment would: inside an
+   * atomic action, on that action's entry (minting the entry when the action
+   * has not written yet, so a later write in the action joins it); outside
+   * one, on the entry still inside the capture window, or a fresh entry.
+   * `origin` is reported on `stack-item-added` like a transaction origin.
+   */
+  recordLocalEffect(effect: LocalHistoryEffect, origin: unknown): void {
+    this.history.recordLocalEffect(effect, origin);
+  }
 
-      // Sidecar effects run from Yjs' synchronous `stack-item-popped` event.
-      // Surface the first failure only after Yjs has cleared `currStackItem`.
-      if (this.hasPendingHistoryError) throw this.pendingHistoryError;
+  private runHistoryAction(action: 'undo' | 'redo'): void {
+    this.currentHistoryAction = action;
+    try {
+      if (action === 'redo') this.history.redo(this.target);
+      else this.history.undo(this.target);
     } finally {
       this.currentHistoryAction = null;
-      this.pendingHistoryError = undefined;
-      this.hasPendingHistoryError = false;
     }
   }
 
   /**
-   * Detach pre-existing redo entries before an atomic action. Yjs normally
-   * clears redo on the first tracked write; detaching preserves unrelated
-   * history until the action outcome is known.
+   * Detach pre-existing redo entries before an atomic action; the outcome
+   * decides whether they come back (rollback) or go (commit).
    */
-  beginAtomicRedoScope(): AtomicRedoScope {
-    const scope = {
-      stackItems: this.manager.redoStack.splice(0),
+  beginAtomicScope(label?: string, origin?: unknown): AtomicHistoryScope {
+    const scope: AtomicHistoryScope = {
       settled: false,
+      history: this.history.beginScope(label, origin),
     };
     this.currentAtomicScope = scope;
     return scope;
   }
 
   /** Exact top-level atomic scope while its commit/rollback outcome is pending. */
-  get activeAtomicHistoryScope(): AtomicRedoScope | null {
+  get activeAtomicHistoryScope(): AtomicHistoryScope | null {
     return this.currentAtomicScope;
   }
 
@@ -379,30 +346,36 @@ export class Undo {
   }
 
   /** @internal A successful new action invalidates the detached redo branch. */
-  commitAtomicRedoScope(scope: AtomicRedoScope): void {
-    this.assertOpenRedoScope(scope);
-    this.clearRedo();
-    this.manager.redoStack.push(...scope.stackItems);
-    this.clearRedo();
+  commitAtomicScope(scope: AtomicHistoryScope): void {
+    this.assertOpenScope(scope);
     scope.settled = true;
+    this.history.commitScope(scope.history);
     this.finishAtomicScope(scope, 'committed');
   }
 
-  /** @internal A failed action discards only its inverse items and restores prior redo. */
-  rollbackAtomicRedoScope(scope: AtomicRedoScope): void {
-    this.assertOpenRedoScope(scope);
-    this.clearRedo();
-    this.manager.redoStack.push(...scope.stackItems);
+  /**
+   * @internal A failed action: history inverts everything the action wrote
+   * and restores the prior redo branch (see `HistoryManager.rollbackScope`).
+   * Without `invert` only the history bookkeeping is unwound (an action that
+   * failed to open never wrote).
+   */
+  rollbackAtomicScope(scope: AtomicHistoryScope, invert = true): void {
+    this.assertOpenScope(scope);
     scope.settled = true;
-    this.finishAtomicScope(scope, 'rolled-back');
+    this.currentHistoryAction = 'rollback';
+    try {
+      this.history.rollbackScope(scope.history, invert ? this.target : null);
+    } finally {
+      this.currentHistoryAction = null;
+      this.finishAtomicScope(scope, 'rolled-back');
+    }
   }
 
   private finishAtomicScope(
-    scope: AtomicRedoScope,
+    scope: AtomicHistoryScope,
     outcome: AtomicHistoryLifecycleEvent['outcome'],
   ): void {
     if (this.currentAtomicScope === scope) this.currentAtomicScope = null;
-    this.trimUndoStack();
     const event = Object.freeze({ scope, outcome });
     for (const handler of this.atomicLifecycleHandlers) {
       try {
@@ -414,65 +387,58 @@ export class Undo {
     }
   }
 
-  private trimUndoStack(): void {
-    if (this.currentAtomicScope !== null) return;
-    const stack = this.manager.undoStack;
-    if (stack.length > UNDO_STACK_LIMIT) {
-      stack.splice(0, stack.length - UNDO_STACK_LIMIT);
-    }
-  }
-
-  private assertOpenRedoScope(scope: AtomicRedoScope): void {
-    if (scope.settled) throw new Error('Atomic redo scope is already settled');
+  private assertOpenScope(scope: AtomicHistoryScope): void {
+    if (scope.settled) throw new Error('Atomic history scope is already settled');
   }
 
   /** Drop all redo entries without touching undo history. */
   clearRedo(): void {
-    // Yjs UndoManager.clear(clearUndoStack=true, clearRedoStack=true).
-    // We want to clear ONLY redo — explicitly pass false for undo.
-    this.manager.clear(false, true);
+    this.history.clearRedo();
   }
 
   /** Drop all undo and redo entries. */
   clear(): void {
-    this.manager.clear(true, true);
+    this.history.clear();
   }
 
   canUndo(): boolean {
-    return this.manager.undoStack.length > 0;
+    return this.history.undoDepth > 0;
   }
 
   canRedo(): boolean {
-    return this.manager.redoStack.length > 0;
+    return this.history.redoDepth > 0;
   }
 
-  /** Current undo stack depth. Used as a baseline by atomic rollback. */
+  /** Current undo stack depth. */
   get undoStackLength(): number {
-    return this.manager.undoStack.length;
+    return this.history.undoDepth;
+  }
+
+  /** Undo entries, oldest first (inspection). */
+  undoEntries(): readonly UndoStackItem[] {
+    return this.history.undoEntries();
+  }
+
+  /** Redo entries, oldest first (inspection). */
+  redoEntries(): readonly UndoStackItem[] {
+    return this.history.redoEntries();
   }
 
   /** Label of the item currently at the top of the undo stack, or
    *  `undefined` if none was attached. Useful for surfacing "Undo X" in UI. */
   peekUndoLabel(): string | undefined {
-    const top = this.manager.undoStack[this.manager.undoStack.length - 1] as
-      | UndoStackItem
-      | undefined;
-    return top?.meta.get('label') as string | undefined;
+    return this.history.peekUndo()?.label;
   }
 
   /** Origin the top undo entry was written under, when it was a labelled one. */
   peekUndoOrigin(): unknown {
-    const stack = this.manager.undoStack;
-    return stack[stack.length - 1]?.meta.get('origin');
+    return this.history.peekUndo()?.origin;
   }
 
   /** How many undo entries were written under an origin `matches` accepts. */
   countUndoEntries(matches: (origin: unknown) => boolean): number {
-    let count = 0;
-    for (const item of this.manager.undoStack) {
-      if (matches(item.meta.get('origin'))) count += 1;
-    }
-    return count;
+    return this.history.undoEntries().filter((entry) => matches(entry.origin))
+      .length;
   }
 
   /**
@@ -493,15 +459,12 @@ export class Undo {
 
   /** Label of the item currently at the top of the redo stack. */
   peekRedoLabel(): string | undefined {
-    const top = this.manager.redoStack[this.manager.redoStack.length - 1] as
-      | UndoStackItem
-      | undefined;
-    return top?.meta.get('label') as string | undefined;
+    return this.history.peekRedo()?.label;
   }
 
   /** The entry at the top of the undo stack, to address that exact entry later. */
   peekUndoEntry(): UndoStackItem | undefined {
-    return this.manager.undoStack[this.manager.undoStack.length - 1];
+    return this.history.peekUndo();
   }
 
   /**
@@ -509,35 +472,44 @@ export class Undo {
    * False when the entry has left the undo stack (undone or trimmed).
    */
   relabel(entry: UndoStackItem, label: string): boolean {
-    if (!this.manager.undoStack.includes(entry as NativeUndoStackItem))
-      return false;
+    if (!this.history.relabel(entry as HistoryEntry, label)) return false;
     entry.meta.set('label', label);
     return true;
   }
 
   /**
-   * Subscribe to stack-item lifecycle events. Consumers use this to attach
-   * sidecar metadata (e.g. selection snapshots) onto stack items so they can
-   * be restored on undo/redo. Returns an unsubscribe function.
+   * Subscribe to entry lifecycle events. Consumers use this to attach sidecar
+   * metadata (selection snapshots, the text caret) onto entries so it can be
+   * restored on undo/redo. `stack-item-added` fires for a new entry and for
+   * the counterpart an undo / redo pushes onto the other stack; `popped` for
+   * the entry an undo, redo or rollback consumed. Returns an unsubscribe.
    */
   on(event: UndoEventType, handler: UndoEventHandler): () => void {
-    this.manager.on(event, handler as unknown as (e: unknown) => void);
-    return () => this.off(event, handler);
+    const off = this.history.on(
+      event === 'stack-item-added' ? 'added' : 'popped',
+      (e: HistoryEvent) =>
+        handler({ stackItem: e.entry, origin: e.origin, type: e.type }),
+    );
+    let byHandler = this.subscriptions.get(event);
+    if (!byHandler) this.subscriptions.set(event, (byHandler = new Map()));
+    const offs = byHandler.get(handler) ?? new Set<() => void>();
+    byHandler.set(handler, offs);
+    const unsubscribe = () => {
+      off();
+      offs.delete(unsubscribe);
+    };
+    offs.add(unsubscribe);
+    return unsubscribe;
   }
 
   off(event: UndoEventType, handler: UndoEventHandler): void {
-    this.manager.off(event, handler as unknown as (e: unknown) => void);
+    for (const off of [...(this.subscriptions.get(event)?.get(handler) ?? [])])
+      off();
   }
 
   destroy(): void {
     this.atomicLifecycleHandlers.clear();
     this.currentAtomicScope = null;
-    this.manager.destroy();
+    this.history.destroy();
   }
-}
-
-function extractLabel(origin: unknown): string | undefined {
-  if (!origin || typeof origin !== 'object') return undefined;
-  const label = (origin as LocalOrigin).label;
-  return typeof label === 'string' && label.length > 0 ? label : undefined;
 }

@@ -422,7 +422,12 @@ describe('SelectionRotationSession', () => {
     const first = session.beginRotation(boxesFor(graph, ['a', 'b']), 0)!;
 
     graph.updateNode('a', { name: 'Renamed without geometry' });
-    graph.updateCollectionItem('b', 'fills', 0, { opacity: 0.37 });
+    graph.updateCollectionItem(
+      'b',
+      'fills',
+      graph.getNode('b')!.components.fills!.fills[0]!.referenceId!,
+      { opacity: 0.37 },
+    );
     const second = session.beginRotation(boxesFor(graph, ['a', 'b']), 0)!;
 
     expect(second).toEqual(first);

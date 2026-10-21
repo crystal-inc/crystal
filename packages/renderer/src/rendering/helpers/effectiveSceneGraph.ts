@@ -10,6 +10,7 @@ import {
   resolveInstanceTreeResult,
   type ComponentIndexReader,
   type InstanceTreeWorkBudget,
+  LocalScene,
   type LocalSceneView,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -77,6 +78,13 @@ export function effectiveSceneGraph(
         .map(({ id, index }) => ({ id, index })),
     getRootIds: () => getChildIds(null),
     getAllNodes: () => {
+      // An empty overlay over this very graph projects every node to itself:
+      // the committed map IS the answer, without copying a large page.
+      if (
+        transformPatches.size === 0 &&
+        LocalScene.readNativeEmptyBase(localScene, graph)
+      )
+        return graph.getAllNodes();
       const nodes = new Map<string, BaseNode>();
       for (const node of localScene.getEffectiveNodes()) {
         const projected = project(node);

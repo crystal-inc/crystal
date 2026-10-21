@@ -15,6 +15,7 @@ import {
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
 import {
   eligibleForLabel,
+  structurallyEligibleForLabel,
   CONTAINER_NAME_PLACEMENT,
   type PreparedContainerLabel,
 } from '../../rendering/helpers/containerLabelLayout';
@@ -117,17 +118,22 @@ export class ContainerLabelPreparation {
       topology.tokenVersion !== tokenVersion ||
       (!this.sources.notifyingComponents && topology.hasInstances)
     ) {
+      const effective = effectiveSceneGraph(committed, ctx.localScene);
       const graph = effectiveInstanceRootGraph({
         pageId: page,
-        graph: effectiveSceneGraph(committed, ctx.localScene),
+        graph: effective,
         components,
       });
       const candidates: Candidate[] = [],
         forest = new Map<string, Dependency>();
       let hasInstances = false;
-      for (const [id, node] of graph.getAllNodes()) {
-        hasInstances ||= hasComponent(node, 'instance');
-        if (!eligibleForLabel(node, graph)) continue;
+      for (const [id, concrete] of effective.getAllNodes()) {
+        hasInstances ||= hasComponent(concrete, 'instance');
+        // Resolving an instance root keeps its type and parent: only a node
+        // its type admits is worth resolving (most instances sit in a frame).
+        if (!structurallyEligibleForLabel(concrete, effective)) continue;
+        const node = graph.getNode(id);
+        if (node === undefined || !eligibleForLabel(node, graph)) continue;
         const ordinal = candidates.length;
         candidates.push({ id, node, ordinal });
         // Keep collapsed/nonfinite candidates: a future pose may give them an edge.

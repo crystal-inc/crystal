@@ -43,9 +43,10 @@ export class DeltaWireRegistry {
   private nextInternId = 1;
 
   /**
-   * `src → assetId` intern map for image sections (monotonic from 1). The
-   * actual bytes transfer is task C.5 — only the id crosses the wire here.
-   * NOT reset by a bulk: asset identity outlives the node id space.
+   * `src → assetId` intern map for image sections. With an engine asset
+   * registry the id is the registry's, shared by every page's serializer;
+   * standalone it is monotonic from 1. NOT reset by a bulk: asset identity
+   * outlives the node id space.
    */
   private readonly assetIds = this.cacheScope.map<string, number>();
   private nextAssetId = 1;
@@ -201,7 +202,7 @@ export class DeltaWireRegistry {
     this.writingAssetSources?.add(src);
     const existing = this.assetIds.get(src);
     if (existing !== undefined) return existing;
-    const id = this.nextAssetId++;
+    const id = this.assets?.assetIdFor(src) ?? this.nextAssetId++;
     this.assetIds.set(src, id);
     void this.assets?.ensureLoaded(src);
     return id;
@@ -278,13 +279,26 @@ export class DeltaWireRegistry {
     this.cacheScope.dispose();
   }
 
-  /** Recursively retire a removed subtree's intern entries + order mirror. */
+  /**
+   * Recursively retire a removed subtree's intern entries + order mirror —
+   * exactly the nodes the reader's REMOVE cascades over.
+   *
+   * The reader removes the children it holds WHEN the REMOVE arrives, and an
+   * UPSERT earlier in the same batch may already have moved one of them to
+   * another parent. `childOrder` is the order as of the last reconcile, so it
+   * still lists that child; `parentOf` is updated as each record is emitted.
+   * A listed child whose recorded parent is no longer this node has left the
+   * subtree on the reader and survives the REMOVE, so it keeps its id.
+   */
   retireSubtree(nodeId: string): void {
     this.nodeAssetSources.delete(nodeId);
     this.projectedTransforms.delete(nodeId);
     const children = this.childOrder.get(nodeId);
     if (children !== undefined) {
-      for (const childId of [...children]) this.retireSubtree(childId);
+      for (const childId of [...children]) {
+        if (this.parentOf.get(childId) !== nodeId) continue;
+        this.retireSubtree(childId);
+      }
     }
     this.childOrder.delete(nodeId);
     if (this.interned.delete(nodeId)) {

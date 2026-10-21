@@ -120,7 +120,7 @@ export function equalPaint(a: Paint, b: Paint): boolean {
 
 /**
  * Structural equality on Fill values. `referenceId` is intentionally ignored
- * — it's an external-handle, not part of the rendered identity of the fill.
+ * — it is the item's identity, not part of what the fill looks like.
  * Two fills with different `referenceId` but otherwise identical fields are
  * considered the same fill for purposes like "select all with same fill".
  */
@@ -149,8 +149,8 @@ export function equalStroke(a: Stroke, b: Stroke): boolean {
   return equalPaint(a.paint, b.paint);
 }
 
-/** Structural equality on an effect's rendered fields. `referenceId` is an
- * external handle, so it does not participate in visible identity. */
+/** Structural equality on an effect's rendered fields. `referenceId` is the
+ * item's identity, so it does not participate in visible equality. */
 export function equalEffect(a: Effect, b: Effect): boolean {
   if (a.type !== b.type) return false;
   if (a.visible !== b.visible) return false;

@@ -3,15 +3,16 @@
  * its `meta` root and the helpers that BIND / INSPECT those roots.
  *
  * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages,
- * tokenSets, themes, themeGroups, activeThemes, tokenSetStatuses,
- * editingSessions, images, fonts, fontBodies, pluginData, candidateCommits,
- * designAgentCommits). This module
+ * tokenSets, tokens, themes, themeGroups, activeThemes, tokenSetStatuses, images,
+ * fonts, fontBodies, pluginData, candidateCommits, designAgentCommits), plus
+ * legacy roots older documents may still carry. This module
  * is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
  * hydrated document's roots for schema compatibility (`inspectHydratedRootTypes`).
  */
 
 import * as Y from 'yjs';
+import { TOKENS_ROOT } from '@repo/engine/tokens';
 import { WorkspaceSchemaVersionError } from './workspaceSchema';
 import type { WorkspaceStoredFontResource } from './WorkspaceDoc';
 
@@ -19,10 +20,23 @@ export const META = 'meta';
 export const PAGES = 'pages';
 export const PAGE_GROUPS = 'pageGroups';
 export const SETS = 'tokenSets';
+/**
+ * Flat token records (TokenId → record carrying its `setId`). Owned by the
+ * engine's TokenStore; registered here so it hydrates, passes raw-update
+ * protection and sits in Undo scope like every other token root.
+ */
+export const TOKENS = TOKENS_ROOT;
 export const MODES = 'themes';
 export const COLLECTIONS = 'themeGroups';
 export const ACTIVE_MODES = 'activeThemes';
 export const SET_STATUSES = 'tokenSetStatuses';
+/**
+ * LEGACY. Per-client text-editing slots that older documents stored in the
+ * document. The editing target is now per-view local state (see
+ * `LocalEditingSession`); the root is never bound or written, but a document
+ * that carries it must still hydrate and pass raw-update protection, so the
+ * name stays in `KNOWN_ROOTS`.
+ */
 export const EDITING_SESSIONS = 'editingSessions';
 export const IMAGES = 'images';
 export const FONTS = 'fonts';
@@ -53,6 +67,7 @@ export const KNOWN_ROOTS = new Set([
   PAGES,
   PAGE_GROUPS,
   SETS,
+  TOKENS,
   MODES,
   COLLECTIONS,
   ACTIVE_MODES,
@@ -71,11 +86,11 @@ export interface WorkspaceRoots {
   readonly pages: Y.Map<Y.Map<unknown>>;
   readonly pageGroups: Y.Map<Y.Map<unknown>>;
   readonly sets: Y.Map<Y.Map<unknown>>;
+  readonly tokens: Y.Map<Y.Map<unknown>>;
   readonly modes: Y.Map<Y.Map<unknown>>;
   readonly collections: Y.Map<Y.Map<unknown>>;
   readonly activeModes: Y.Map<string>;
   readonly setStatuses: Y.Map<string>;
-  readonly editingSessions: Y.Map<string | null>;
   readonly images: Y.Map<Uint8Array>;
   readonly fonts: Y.Map<WorkspaceStoredFontResource>;
   readonly fontBodies: Y.Map<Uint8Array>;
@@ -117,11 +132,11 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     pages: bindRootMap<Y.Map<unknown>>(doc, PAGES),
     pageGroups: bindRootMap<Y.Map<unknown>>(doc, PAGE_GROUPS),
     sets: bindRootMap<Y.Map<unknown>>(doc, SETS),
+    tokens: bindRootMap<Y.Map<unknown>>(doc, TOKENS),
     modes: bindRootMap<Y.Map<unknown>>(doc, MODES),
     collections: bindRootMap<Y.Map<unknown>>(doc, COLLECTIONS),
     activeModes: bindRootMap<string>(doc, ACTIVE_MODES),
     setStatuses: bindRootMap<string>(doc, SET_STATUSES),
-    editingSessions: bindRootMap<string | null>(doc, EDITING_SESSIONS),
     images: bindRootMap<Uint8Array>(doc, IMAGES),
     fonts: bindRootMap<WorkspaceStoredFontResource>(doc, FONTS),
     fontBodies: bindRootMap<Uint8Array>(doc, FONT_BODIES),

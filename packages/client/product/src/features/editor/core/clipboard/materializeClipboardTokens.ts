@@ -3,12 +3,14 @@ import {
   cloneNode,
   materializePropertyValueOnNode,
   createStandaloneTextFragment,
+  editDetachedTextBody,
   textFragmentToPmJson,
   type BaseNode,
   type TextDocJson,
 } from '@repo/engine/nodes';
 import {
   collectionItemIndexByIdentity,
+  nodeTextBody,
   type CollectionItem,
   type CollectionKey,
 } from '@repo/engine/scene';
@@ -265,12 +267,28 @@ function detachedValueWriter(node: BaseNode): ValueSourceWritePort {
         [key]: { ...node.components[key], ...patch },
       });
     },
-    findCollectionItemIndex: (_id, collection, key) =>
-      items(collection).findIndex((item) => item.referenceId === key),
-    getCollectionItem: (_id, collection, index) => items(collection)[index],
-    updateCollectionItem: (_id, collection, index, patch) => {
+    getCollectionItem: (_id, collection, itemId) =>
+      items(collection).find((item) => item.referenceId === itemId),
+    ensureCollectionItemId: (_id, collection, index, preferredId) => {
       const current = items(collection)[index];
-      if (current) Object.assign(current, patch);
+      if (!current) return undefined;
+      // A legacy item without an id: this snapshot is private, so it simply
+      // adopts the key the write addresses it by.
+      if (current.referenceId === undefined && preferredId !== undefined)
+        Object.assign(current, { referenceId: preferredId });
+      return current.referenceId;
+    },
+    updateCollectionItem: (_id, collection, itemId, patch) => {
+      const current = items(collection).find(
+        (item) => item.referenceId === itemId,
+      );
+      if (current) Object.assign(current, patch, { referenceId: itemId });
+    },
+    editTextBody: (id, edit) => {
+      const body = id === node.id ? nodeTextBody(node) : undefined;
+      if (body === undefined) return false;
+      editDetachedTextBody(body, edit);
+      return true;
     },
   };
 }

@@ -1,7 +1,7 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { findDocumentFont } from '@/features/editor/core/fonts/bootstrapWebFonts';
-import { fontTupleKey, scanDocFonts } from '@repo/engine/nodes';
+import { fontTupleKey, nodeImageKeys, scanDocFonts } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
   editorPreviewFontSource,
@@ -13,7 +13,10 @@ import type {
   PreviewResources,
 } from './types';
 
-type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'getImage'>;
+type PreviewResourceDocument = Pick<
+  WorkspaceDoc,
+  'getFonts' | 'loadImage'
+>;
 
 /**
  * Read the cloned document's first-page resources.
@@ -32,39 +35,29 @@ export async function collectPreviewResources(
   fonts: PreviewFontSource = editorPreviewFontSource,
 ): Promise<PreviewResources> {
   return {
-    images: collectImages(document, page),
+    images: await collectImages(document, page),
     fonts: await collectFonts(document, page, fonts),
   };
 }
 
-function collectImages(
+async function collectImages(
   document: PreviewResourceDocument,
   page: Pick<WorkspacePage, 'sceneGraph'>,
-): readonly PreviewImageResource[] {
+): Promise<readonly PreviewImageResource[]> {
   const sources = new Set<string>();
   for (const node of page.sceneGraph.getAllNodes().values()) {
     if (node.components.image?.src) sources.add(node.components.image.src);
-    collectPaintImages(node.components.fills?.fills, sources);
-    collectPaintImages(node.components.strokes?.strokes, sources);
+    for (const key of nodeImageKeys(node)) sources.add(key);
   }
 
-  return [...sources].map((src) => {
-    const bytes = document.getImage(src) ?? inlineImageBytes(src);
-    if (!bytes) throw new Error(`Workspace preview missing image "${src}".`);
-    return { src, bytes };
-  });
-}
-
-function collectPaintImages(
-  paints:
-    | readonly { paint: { type: string; imageHash?: string } }[]
-    | undefined,
-  sources: Set<string>,
-): void {
-  for (const item of paints ?? []) {
-    if (item.paint.type === 'image' && item.paint.imageHash)
-      sources.add(item.paint.imageHash);
-  }
+  // An image may live outside the document and have to be fetched.
+  return Promise.all(
+    [...sources].map(async (src) => {
+      const bytes = inlineImageBytes(src) ?? (await document.loadImage(src));
+      if (!bytes) throw new Error(`Workspace preview missing image "${src}".`);
+      return { src, bytes };
+    }),
+  );
 }
 
 async function collectFonts(

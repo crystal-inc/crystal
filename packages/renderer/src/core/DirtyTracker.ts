@@ -53,6 +53,9 @@ export class DirtyTracker {
    * nodes are absent (= full update). Drained into `DirtyFlags.nodeTouches`.
    */
   private _nodeTouches = new Map<string, Set<keyof NodeComponents>>();
+  /** Ids marked by an overlay change, and ids marked for any other reason. */
+  private readonly _overlayNodes = new Set<string>();
+  private readonly _sourceNodes = new Set<string>();
   private _transformPositionOnly = new Map<string, boolean>();
   private _fullUpdateNodes = new Set<string>();
   private _viewport = false;
@@ -161,6 +164,7 @@ export class DirtyTracker {
         const changes = independent ?? journal;
         for (const [id, row] of changes) {
           this._nodes.add(id);
+          this._sourceNodes.add(id);
           if (row.touched === undefined) {
             this.markNode(id);
             continue;
@@ -263,8 +267,14 @@ export class DirtyTracker {
       // Cursor/range changes are presentation. Only an editing-node transition
       // invalidates scene nodes; unchanged text must retain its layout snapshot.
       if (editingNodeChanged) {
-        if (editing.nodeId) this._nodes.add(editing.nodeId);
-        if (this.lastEditingNodeId) this._nodes.add(this.lastEditingNodeId);
+        if (editing.nodeId) {
+          this._nodes.add(editing.nodeId);
+          this._sourceNodes.add(editing.nodeId);
+        }
+        if (this.lastEditingNodeId) {
+          this._nodes.add(this.lastEditingNodeId);
+          this._sourceNodes.add(this.lastEditingNodeId);
+        }
       }
       this.lastEditingNodeId = editing.nodeId;
       this.lastEditingCursorPos = editing.cursorPos;
@@ -338,7 +348,13 @@ export class DirtyTracker {
       : exclusive
         ? this._transformPositionOnly
         : new Map(this._transformPositionOnly);
+    const overlayOnlyNodes = fullSync
+      ? undefined
+      : [...this._overlayNodes].filter((id) => !this._sourceNodes.has(id));
     const flags: DirtyFlags = {
+      ...(overlayOnlyNodes?.length
+        ? { overlayOnlyNodes: new Set(overlayOnlyNodes) }
+        : {}),
       isEmpty:
         nodes.size === 0 &&
         !this._viewport &&
@@ -374,6 +390,8 @@ export class DirtyTracker {
       this._transformPositionOnly.clear();
     }
     this._fullUpdateNodes.clear();
+    this._overlayNodes.clear();
+    this._sourceNodes.clear();
     this._viewport = false;
     this._selection = false;
     this._background = false;
@@ -408,7 +426,35 @@ export class DirtyTracker {
     );
   }
 
+  markNodeComponents(
+    id: string,
+    components: readonly (keyof NodeComponents)[],
+  ): void {
+    this._nodes.add(id);
+    this._sourceNodes.add(id);
+    if (this._fullUpdateNodes.has(id)) return;
+    let touched = this._nodeTouches.get(id);
+    if (!touched) {
+      touched = new Set<keyof NodeComponents>();
+      this._nodeTouches.set(id, touched);
+    }
+    for (const key of components) touched.add(key);
+    if (components.includes('transform'))
+      this._transformPositionOnly.set(id, false);
+  }
+
   markNode(id: string): void {
+    this.markFullUpdate(id);
+    this._sourceNodes.add(id);
+  }
+
+  /** A full update whose only cause is a LocalScene overlay change. */
+  markOverlayNode(id: string): void {
+    this.markFullUpdate(id);
+    this._overlayNodes.add(id);
+  }
+
+  private markFullUpdate(id: string): void {
     this._nodes.add(id);
     this._fullUpdateNodes.add(id);
     this._nodeTouches.delete(id);

@@ -3,11 +3,11 @@
  *   - WorkspacePage per page (each wraps a SceneGraph)
  *   - TokenStore (sets/modes/collections/activeModes/setStatuses)
  *   - ValueSourceIndex + ComponentRegistry (cross-page via per-page hooks)
- *   - Undo (Y.UndoManager with all relevant maps in scope)
+ *   - Undo (the HistoryManager over every document root)
  *   - Persistence (optional y-indexeddb binding)
  *
  * The `WorkspaceDoc` instance itself is passed as the default transaction
- * origin, so the UndoManager tracks all local writes. Writes that should
+ * origin, so history tracks all local writes. Writes that should
  * appear as a single named item in the undo stack go through
  * `atomic(label, fn)` which carries a structured `LocalOrigin`.
  */
@@ -25,48 +25,136 @@ import {
   type WorkspacePersistenceFactory,
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
-import { Undo, type HistoryReceipt } from '../undo/Undo';
+import {
+  Undo,
+  type HistoryReceipt,
+  type HistoryTransactionKind,
+  type UndoHistoryBinding,
+} from '../undo/Undo';
+import { HistoryManager } from '../history/HistoryManager';
+import { RoutedHistoryTarget } from '../history/RoutedHistoryTarget';
+import {
+  CompactDocumentState,
+  decodeSnapshot,
+  encodeSnapshot,
+  replayBatch,
+  type ClientBatch,
+  type JsonValue,
+} from '@repo/document-ops';
+import {
+  attachCompactHistoryRecorder,
+  COMPACT_META_ENTITY,
+  CompactDocument,
+  CompactHistoryTarget,
+  CompactTokenMirror,
+  type DocumentChange,
+} from '@repo/engine/compact';
+import {
+  CompactLoopbackServer,
+  type CompactTransport,
+  type CompactTransportLink,
+} from '../compact/CompactLoopback';
+import {
+  CompactWorkspacePages,
+  compactPageGroupStorage,
+} from '../compact/CompactWorkspacePages';
+import {
+  decodeCompactWorkspaceCapture,
+  encodeCompactWorkspaceCapture,
+  isCompactWorkspaceCapture,
+} from '../compact/compactWorkspaceSnapshot';
+import {
+  CompactPersistence,
+  compactResourcesDbName,
+  compactWorkspaceDbName,
+  type CompactStoredCursor,
+} from '../persistence/CompactPersistence';
+import {
+  defaultWorkspaceBackend,
+  type WorkspaceBackend,
+} from './workspaceBackend';
+import {
+  attachYjsHistoryRecorder,
+  mergeYjsTextChanges,
+  YjsHistoryTarget,
+} from '@repo/engine/history';
 import { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
 } from './WorkspacePage';
-import { WorkspacePages } from './WorkspacePages';
-import { WorkspacePageGroups } from './WorkspacePageGroups';
+import { WorkspacePages, type WorkspacePageRegistry } from './WorkspacePages';
+import {
+  WorkspacePageGroups,
+  yjsPageGroupStorage,
+} from './WorkspacePageGroups';
 import {
   PluginDataStore,
   assertPluginDataRoot,
 } from '../plugin-data/PluginDataStore';
-import { createCacheScope, createRefCountedPool, sha256 } from '@repo/shared';
 import {
+  createCacheScope,
+  createRefCountedPool,
+  decodeStoredImageRef,
+  isStoredImageKey,
+  sha256,
+} from '@repo/shared';
+import {
+  resolveWorkspaceImageStore,
+  type WorkspaceImageStore,
+} from './workspaceImageStore';
+import {
+  assertLocalMutationAllowed,
   indexAfter,
   indexBetween,
+  installLocalMutationGuard,
+  SYS_NAME,
+  SYS_VERSION,
   transact,
   type ComponentIndexReader,
   type LocalOrigin,
-  type SceneGraphTransactionSource,
+  type SceneChangeSource,
+  type SceneChangeSourceKind,
+  type SceneTransactionProvenance,
+  textBodyStoreFor,
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
+import { assertCurrentWorkspaceSchemaVersion } from './workspaceSchema';
 import {
-  assertCurrentWorkspaceSchemaVersion,
-  WorkspaceSchemaVersionError,
-} from './workspaceSchema';
-import {
+  ACTIVE_MODES,
+  COLLECTIONS,
+  CANDIDATE_COMMITS,
+  DESIGN_AGENT_COMMITS,
+  FONT_BODIES,
+  FONTS,
+  IMAGES,
   META,
-  META_STORE_VERSION,
+  MODES,
+  PAGE_GROUPS,
+  PAGES,
   PLUGIN_DATA,
+  SETS,
+  SET_STATUSES,
+  TOKENS,
+  META_BASE_FONT_SIZE,
+  META_CREATED_AT,
+  META_STORE_VERSION,
+  META_UPDATED_AT,
+  META_WORKSPACE_ID,
+  META_WORKSPACE_NAME,
   bindWorkspaceRoots,
   inspectHydratedRootTypes,
-  isMapCompatibleHydratedRoot,
   type WorkspaceRoots,
 } from './workspaceRoots';
 import { seedFreshWorkspace } from './seedWorkspace';
-import {
-  deleteLocalEditingSlot,
-  readLocalEditingNodeId,
-  writeLocalEditingNodeId,
-} from './editingSessions';
+import { cloneYValue } from './pageClone';
+import { compactFromWorkspaceDoc } from '../compact/compactFromWorkspace';
+import { CURRENT_WORKSPACE_SCHEMA_VERSION } from './workspaceSchema';
+import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
+import { initializeFreshPluginDataRoot } from '../plugin-data/PluginDataStore';
+import { assertHydratedWorkspaceSchema } from './hydratedWorkspaceSchema';
+import { LocalEditingSession } from './editingSessions';
 import {
   buildPageStripEntries,
   flattenPageStrip,
@@ -108,9 +196,63 @@ export interface WorkspaceDocOptions {
    * says whether a server holds this document. Absent means seed.
    */
   readonly onFreshDocument?: () => Promise<WorkspaceFreshDocumentDecision>;
+  /**
+   * The store backing the document (see `workspaceBackend.ts`). Omitted: the
+   * process default (`configureWorkspaceBackend`), `'yjs'` unless configured.
+   */
+  readonly backend?: WorkspaceBackend;
+  /** Compact backend only. */
+  readonly compact?: CompactWorkspaceOptions;
 }
 
+/** How a compact-backed document is opened and connected. */
+export interface CompactWorkspaceOptions {
+  /**
+   * What sequences the document's batches (`CompactOutbox` / acknowledge /
+   * reject / applyRemote). Omitted: a private trusting `CompactLoopbackServer`
+   * that sequences every batch locally — the local mode while no server
+   * speaks the batch protocol. Documents linked to one validating loopback
+   * see each other's batches.
+   */
+  readonly transport?: CompactTransport;
+  /**
+   * A CDS2 snapshot to open (committed state). With persistence it is used
+   * only when the durable copy is empty (or `replaceStored` empties it), and
+   * is then stored as the copy's committed state.
+   */
+  readonly snapshot?: Uint8Array;
+  /** The resource roots as one Yjs update, opened with `snapshot`. */
+  readonly resources?: Uint8Array;
+  /**
+   * Persistence only: discard the durable copy (committed state, log, pending
+   * batches, resume cursor) and open from `snapshot` — a server snapshot that
+   * supersedes it (a refused cursor, a new generation).
+   */
+  readonly replaceStored?: boolean;
+  /**
+   * Batches to hold as pending over `snapshot` (this client's unanswered
+   * edits carried across a snapshot reload of the same generation). Used
+   * only when the document is opened from `snapshot`.
+   */
+  readonly pending?: readonly ClientBatch[];
+  /**
+   * Build every page's graph while opening (default). `false`: only the page
+   * the editor opens first (`firstPageId`, else the first page in strip
+   * order); the rest are built on first access or by `loadRemainingPages()`.
+   */
+  readonly eagerPages?: boolean;
+  readonly firstPageId?: string | null;
+}
 export type WorkspaceFreshDocumentDecision = 'seed' | 'await-authority';
+
+/** @internal Builds a document's `Undo` (test seam; see `__openFromUpdateForTesting`). */
+export type WorkspaceUndoFactory = (
+  trackedOrigin: object,
+  binding: UndoHistoryBinding,
+  ydoc: Y.Doc,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs type variance.
+  roots: ReadonlyMap<string, Y.AbstractType<any>>,
+) => Undo;
 
 /** The server answered for a document awaiting authority but supplied no state. */
 export class WorkspaceAuthoritativeStateEmptyError extends Error {
@@ -171,12 +313,22 @@ export interface WorkspaceBinaryResourceBundle {
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
 export interface WorkspaceRuntimeAttachmentState {
   pageObserverAttached: boolean;
-  editingObserverAttached: boolean;
   undoInitialized: boolean;
   tokenStoreInitialized: boolean;
 }
 
+let nextInstanceId = 0;
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
+/** Seeding writes of a compact document: never tracked by history. */
+const COMPACT_BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
+
+/** What a compact document is rebuilt from (a stored copy, a capture). */
+interface CompactSource {
+  readonly snapshot: Uint8Array | null;
+  readonly revision?: string | null;
+  readonly log?: readonly { readonly seq: number; readonly batch: import('@repo/document-ops').ClientBatch }[];
+  readonly pending?: readonly import('@repo/document-ops').ClientBatch[];
+}
 
 function copyFontResource(
   resource: WorkspaceFontResource,
@@ -277,7 +429,7 @@ export class WorkspaceDoc {
    *  untracked counterpart of `ephemeralLive` (which is sync-only). All
    *  Yjs writes inside `fn` (including SceneGraph mutations that would
    *  normally route through the tracked WorkspaceDoc origin) are made
-   *  untracked for the duration of the call, so `Y.UndoManager` records no
+   *  untracked for the duration of the call, so history records no
    *  stack item. Installed by `attachAtomic(this)`; the placeholder surfaces
    *  a diagnosable error if invoked before installation.
    *
@@ -300,7 +452,8 @@ export class WorkspaceDoc {
   }
 
   private _undo: Undo | null = null;
-  /** Y.UndoManager wrapper. Available after the constructor returns; during
+  private undoFactory: WorkspaceUndoFactory | null = null;
+  /** Undo history. Available after the constructor returns; during
    *  bootstrap (before the manager is built), reads throw. */
   get undo(): Undo {
     if (!this._undo) {
@@ -317,8 +470,18 @@ export class WorkspaceDoc {
    * and a CRUD call throws through the accessor's `requireRoots`, exactly as
    * the in-doc version did.
    */
-  private readonly _pages: WorkspacePages;
-  private readonly _pageGroups: WorkspacePageGroups;
+  private _pages: WorkspacePageRegistry;
+  private _pageGroups: WorkspacePageGroups;
+  /** The store backing this document. */
+  readonly backend: WorkspaceBackend;
+  /** Compact backend: the document, its token mirror and transport link. */
+  private compactDoc: CompactDocument | null = null;
+  private tokenMirror: CompactTokenMirror | null = null;
+  private compactLink: CompactTransportLink | null = null;
+  private compactPersistence: CompactPersistence | null = null;
+  private compactStoredCursor: CompactStoredCursor | null = null;
+  private readonly compactOptions: CompactWorkspaceOptions;
+  private compactCleanups: Array<() => void> = [];
   private readonly cacheScope = createCacheScope();
   private readonly stripEntriesCache = this.cacheScope.slot<
     readonly PageStripEntry[] | null
@@ -328,6 +491,7 @@ export class WorkspaceDoc {
   >(null);
   private stripCacheCleanup: Array<() => void> = [];
   private undoDiagnosticsCleanup: (() => void) | null = null;
+  private historyRecorderCleanup: (() => void) | null = null;
   private roots: WorkspaceRoots | null = null;
   private get yMeta(): Y.Map<unknown> {
     return this.requireRoots().meta;
@@ -340,6 +504,9 @@ export class WorkspaceDoc {
   }
   private get ySets(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().sets;
+  }
+  private get yTokens(): Y.Map<Y.Map<unknown>> {
+    return this.requireRoots().tokens;
   }
   private get yTokenThemes(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().modes;
@@ -354,25 +521,11 @@ export class WorkspaceDoc {
     return this.requireRoots().setStatuses;
   }
   /**
-   * Per-client text-editing sessions. Each Y.Doc client (one per user in a
-   * future multiplayer world) writes its current editing target into its own
-   * slot keyed by `ydoc.clientID`. Tracked by the local UndoManager so that
-   * entering/exiting text editing produces a stack item — the editing-store
-   * sidecar then restores the node + selection on undo.
-   *
-   * Storing this in the Y.Doc (rather than session-only Zustand) keeps the
-   * undo entries coherent across the whole document and primes the future
-   * multiplayer awareness lane: remote clients can read this map to render
-   * "user X is editing node N" indicators without a separate channel.
-   *
-   * `trackedOrigins` keeps cross-client undo isolated: only writes from this
-   * `WorkspaceDoc` instance go on our local undo stack.
+   * This view's text-editing target. Per-view UI state, deliberately NOT in
+   * the Y.Doc: entering / exiting editing still gets an undo entry, carried
+   * as a local history effect on that entry (see `Undo.recordLocalEffect`).
    */
-  private get yEditingSessions(): Y.Map<string | null> {
-    return this.requireRoots().editingSessions;
-  }
-  private editingSessionsObserver: (() => void) | null = null;
-  private readonly editingSessionsListeners = new Set<() => void>();
+  private readonly editingSession = new LocalEditingSession();
   /**
    * Document image registry: content-hash → raw image bytes. Populated by the
    * plugin facade's `createImage` and by importers, and read by the
@@ -419,15 +572,69 @@ export class WorkspaceDoc {
     };
   }
 
-  /** Classify synchronously; retain only document lifetime after the scope closes. */
+  /**
+   * The provenance behind every change source this document classified.
+   * Weak: a source lives only as long as a subscriber retains it.
+   */
+  private readonly classifiedProvenance = new WeakMap<
+    SceneChangeSource,
+    SceneTransactionProvenance
+  >();
+
+  /**
+   * Classify one transaction into the engine's change-source vocabulary. This
+   * document owns its origins, so it is the one place they are interpreted:
+   * installed on every page's SceneGraph, and published to causal subscribers
+   * in place of the raw origin. `local-authored` is granted only by identity
+   * (this document, the ProseMirror binding, a registered open action scope);
+   * `bootstrap` / `agent` are read off the origin's declared kind and are
+   * descriptive only — they grant nothing.
+   */
+  readonly classifyChangeSource = (
+    transaction: SceneTransactionProvenance,
+  ): SceneChangeSource => {
+    const { local, origin } = transaction;
+    const declared =
+      typeof origin === 'object' && origin !== null
+        ? (origin as Partial<LocalOrigin>).kind
+        : undefined;
+    const kind: SceneChangeSourceKind = !local
+      ? 'remote'
+      : origin === this ||
+          origin === ySyncPluginKey ||
+          this.authoredGeometryOrigins.has(origin as LocalOrigin)
+        ? 'local-authored'
+        : this._undo !== null && this._undo.isHistoryOrigin(origin)
+          ? 'local-undo'
+          : declared === 'bootstrap'
+            ? 'bootstrap'
+            : declared === 'agent'
+              ? 'agent'
+              : 'local-derived';
+    const source: SceneChangeSource = { kind };
+    this.classifiedProvenance.set(source, {
+      local,
+      origin,
+    });
+    return source;
+  };
+
+  /**
+   * Capture exact local authorship of a change this document classified;
+   * retain only document lifetime after the scope closes. The check is made
+   * against the transaction's actual origin at capture time, not against the
+   * reported kind, so a source from another document — or one whose action
+   * scope has since closed — grants nothing.
+   */
   captureAuthoredGeometrySource(
-    source: SceneGraphTransactionSource,
+    source: SceneChangeSource,
   ): (() => boolean) | null {
-    if (this.destroyed || !source.local) return null;
-    const origin = source.origin;
+    const provenance = this.classifiedProvenance.get(source);
+    if (this.destroyed || !provenance?.local) return null;
+    const origin = provenance.origin;
     if (
       origin !== this &&
-      (this._undo === null || origin !== this._undo.manager) &&
+      (this._undo === null || !this._undo.isHistoryOrigin(origin)) &&
       origin !== ySyncPluginKey &&
       !this.authoredGeometryOrigins.has(origin as LocalOrigin)
     )
@@ -444,15 +651,136 @@ export class WorkspaceDoc {
   private revisionObserverAttached = false;
   private readonly afterRevisionTransaction = (transaction: Y.Transaction) => {
     if (transaction.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
+    const compact = this.compactDoc;
+    if (compact) {
+      // An empty resource transaction (a compact undo opens one) changed nothing.
+      if (transaction.changed.size === 0) return;
+      // Nested in a compact transaction: one notification for both, when the
+      // compact change publishes (or, if it wrote nothing, right after).
+      if (compact.inTransaction) {
+        if (this.resourceRevisionDeferred) return;
+        this.resourceRevisionDeferred = true;
+        queueMicrotask(() => {
+          if (!this.resourceRevisionDeferred) return;
+          this.resourceRevisionDeferred = false;
+          this.notifyRevision();
+        });
+        return;
+      }
+    }
+    this.notifyRevision();
+  };
+  private resourceRevisionDeferred = false;
+  private readonly afterRevisionChange = (change: DocumentChange) => {
+    if (change.provenance.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
+    this.resourceRevisionDeferred = false;
+    this.notifyRevision();
+  };
+  private detachCompactRevision: (() => void) | null = null;
+  private notifyRevision(): void {
     const revision = this.getRevision();
     for (const listener of [...this.revisionListeners]) listener(revision);
-  };
+  }
   private preparedCandidateResources: PreparedCandidateResourceBundleV1 | null =
     null;
 
   /** Stable identity of the open workspace. */
   get id(): string {
     return this.workspaceId;
+  }
+
+  /**
+   * Identity of THIS in-memory instance, distinct from every other instance
+   * in the process — including a later acquisition of the same workspace.
+   * Use it to key per-instance UI (a remount on document switch) instead of
+   * reaching for the underlying store's client id.
+   */
+  readonly instanceId = `workspace-instance-${(nextInstanceId += 1)}`;
+
+  /**
+   * The workspace's stored identity metadata, as the document itself records
+   * it. Missing fields read as `''` / `'Untitled'`.
+   */
+  getWorkspaceMeta(): { workspaceId: string; workspaceName: string } {
+    const meta = this.roots?.meta ?? this.ydoc.share.get(META);
+    const compact = this.compactDoc;
+    const read = (key: string) =>
+      compact
+        ? (compact.get('meta', COMPACT_META_ENTITY, key) as unknown)
+        : meta instanceof Y.Map
+          ? (meta.get(key) as unknown)
+          : undefined;
+    const workspaceId = read(META_WORKSPACE_ID);
+    const workspaceName = read(META_WORKSPACE_NAME);
+    return {
+      workspaceId: typeof workspaceId === 'string' ? workspaceId : '',
+      workspaceName:
+        typeof workspaceName === 'string' ? workspaceName : 'Untitled',
+    };
+  }
+
+  /**
+   * Install the host's permission decision for local mutations of THIS
+   * document: every guarded write (scene, tokens, plugin data, atomic
+   * actions, undo/redo) calls `assert` first and is refused when it throws.
+   * Remote updates and atomic rollback are exempt. Replaces any previous
+   * guard; the returned function removes this one if it is still installed.
+   */
+  installLocalMutationGuard(assert: () => void): () => void {
+    // Compact: the document's own writes consult the resource Y.Doc's guard
+    // (installed in `attachCompactDocument`); the token mirror is a second
+    // Y.Doc the TokenStore writes through.
+    const mirror = this.tokenMirror;
+    const removeMirror = mirror
+      ? installLocalMutationGuard(mirror.ydoc, assert)
+      : null;
+    const remove = installLocalMutationGuard(this.ydoc, assert);
+    return () => {
+      remove();
+      removeMirror?.();
+    };
+  }
+
+  /**
+   * The compact document behind a compact-backed workspace (`null` for Yjs):
+   * the transport seam (`acknowledge` / `reject` / `applyRemote` /
+   * `resendPending`) and diagnostics.
+   */
+  get compactDocument(): CompactDocument | null {
+    return this.compactDoc;
+  }
+
+  /**
+   * @internal Hold this document's outbound batches for one atomic action:
+   * everything it writes reaches the transport as one batch on release.
+   * A no-op for the Yjs store, whose updates the realtime client sends itself.
+   */
+  holdOutboundForAtomic(): () => void {
+    return this.compactDoc?.holdOutbound() ?? (() => undefined);
+  }
+
+  /**
+   * Compact backend with lazy pages: build the graphs of pages not built yet,
+   * one per host yield. Resolves at once for eager or Yjs documents.
+   */
+  loadRemainingPages(): Promise<void> {
+    if (!(this._pages instanceof CompactWorkspacePages)) return Promise.resolve();
+    return this._pages.loadRemainingPages(
+      () => new Promise((resolve) => setTimeout(resolve, 0)),
+    );
+  }
+
+  /**
+   * Notified once when this document's underlying store is destroyed — the
+   * last step of `destroy()`. Returns an unsubscribe.
+   */
+  subscribeDestroyed(listener: () => void): () => void {
+    const onDestroy = () => {
+      this.ydoc.off('destroy', onDestroy);
+      listener();
+    };
+    this.ydoc.on('destroy', onDestroy);
+    return () => this.ydoc.off('destroy', onDestroy);
   }
 
   /**
@@ -479,9 +807,14 @@ export class WorkspaceDoc {
       async () => {
         const doc = new WorkspaceDoc(opts, true);
         try {
-          await doc.attachPersistence(
-            workspaceDbName(opts.workspaceId, opts.cacheKey),
-          );
+          if (doc.backend === 'compact')
+            await doc.openCompactStorage(
+              workspaceDbName(opts.workspaceId, opts.cacheKey),
+            );
+          else
+            await doc.attachPersistence(
+              workspaceDbName(opts.workspaceId, opts.cacheKey),
+            );
           await doc.initializeAfterHydration();
           return doc;
         } catch (error) {
@@ -507,6 +840,10 @@ export class WorkspaceDoc {
   ): Promise<WorkspaceDoc> {
     const doc = new WorkspaceDoc(opts, false);
     try {
+      if (doc.backend === 'compact') {
+        if (opts.compact?.resources) Y.applyUpdate(doc.ydoc, opts.compact.resources.slice());
+        doc.attachCompactDocument(opts.compact?.snapshot ?? null, null);
+      }
       await doc.initializeAfterHydration();
       return doc;
     } catch (error) {
@@ -524,9 +861,61 @@ export class WorkspaceDoc {
   static async createEphemeralFromSnapshot(
     snapshot: WorkspaceDocumentSnapshot,
   ): Promise<WorkspaceDoc> {
-    const doc = new WorkspaceDoc({ workspaceId: snapshot.workspaceId }, false);
+    if (isCompactWorkspaceCapture(snapshot.update)) {
+      const capture = decodeCompactWorkspaceCapture(snapshot.update);
+      const doc = new WorkspaceDoc(
+        { workspaceId: snapshot.workspaceId, backend: 'compact' },
+        false,
+      );
+      try {
+        Y.applyUpdate(doc.ydoc, capture.resources.slice());
+        const compact = doc.attachCompactDocument(
+          capture.committed.byteLength > 0 ? capture.committed.slice() : null,
+          null,
+        );
+        compact.restorePending(capture.pending, { send: true });
+        await doc.initializeAfterHydration();
+        return doc;
+      } catch (error) {
+        await doc.teardown(error);
+        throw error;
+      }
+    }
+    const doc = new WorkspaceDoc(
+      { workspaceId: snapshot.workspaceId, backend: 'yjs' },
+      false,
+    );
     try {
       Y.applyUpdate(doc.ydoc, snapshot.update.slice());
+      await doc.initializeAfterHydration();
+      return doc;
+    } catch (error) {
+      await doc.teardown(error);
+      throw error;
+    }
+  }
+
+  /**
+   * Convert an open Yjs-backed document into an isolated, unpersisted
+   * compact-backed one (`compactFromWorkspaceDoc`, the protocol migration
+   * step): the scene, pages, groups and tokens become compact entities; the
+   * resource roots (images, fonts, plugin data, ledgers) are copied into the
+   * new document's resource Y.Doc. The source is left untouched.
+   */
+  static async createCompactFromWorkspace(
+    source: WorkspaceDoc,
+    options: Omit<CompactWorkspaceOptions, 'snapshot'> = {},
+  ): Promise<WorkspaceDoc> {
+    if (source.backend !== 'yjs')
+      throw new Error('createCompactFromWorkspace: the source must be Yjs-backed');
+    const { state } = compactFromWorkspaceDoc(source);
+    const doc = new WorkspaceDoc(
+      { workspaceId: source.id, backend: 'compact', compact: options },
+      false,
+    );
+    try {
+      copyResourceRoots(source.ydoc, doc.ydoc);
+      doc.attachCompactDocument(encodeSnapshot(state), null);
       await doc.initializeAfterHydration();
       return doc;
     } catch (error) {
@@ -552,6 +941,10 @@ export class WorkspaceDoc {
   ): Promise<WorkspaceDoc> {
     const doc = new WorkspaceDoc(opts);
     try {
+      if (doc.backend === 'compact') {
+        if (opts.compact?.resources) Y.applyUpdate(doc.ydoc, opts.compact.resources.slice());
+        doc.attachCompactDocument(opts.compact?.snapshot ?? null, null);
+      }
       await doc.initializeAfterHydration();
       return doc;
     } catch (error) {
@@ -560,12 +953,19 @@ export class WorkspaceDoc {
     }
   }
 
-  /** @internal Test seam that mirrors a persistence update arriving after construction. */
+  /**
+   * @internal Test seam that mirrors a persistence update arriving after
+   * construction. `undoFactory` replaces the document's `Undo` (the
+   * differential history test's `Y.UndoManager` oracle); production never
+   * passes one.
+   */
   static async __openFromUpdateForTesting(
     opts: WorkspaceDocOptions,
     update: Uint8Array,
+    undoFactory: WorkspaceUndoFactory | null = null,
   ): Promise<WorkspaceDoc> {
     const doc = new WorkspaceDoc(opts);
+    doc.undoFactory = undoFactory;
     try {
       await Promise.resolve();
       Y.applyUpdate(doc.ydoc, update);
@@ -665,8 +1065,13 @@ export class WorkspaceDoc {
    * `pooled` records whether this instance is owned by the shared document
    * pool, which decides how `destroy()` releases it.
    */
+  /** Holds SHA-256-keyed image bytes outside the document, when the host installed one. */
+  private readonly imageStore: WorkspaceImageStore | null;
+
   private constructor(opts: WorkspaceDocOptions, pooled = false) {
     this.pooled = pooled;
+    this.backend = opts.backend ?? defaultWorkspaceBackend();
+    this.compactOptions = opts.compact ?? {};
     this.ydoc = new Y.Doc();
     if (opts.clientId !== undefined) {
       // `clientID` is a mutable instance property Yjs assigns randomly in
@@ -677,6 +1082,7 @@ export class WorkspaceDoc {
       this.ydoc.clientID = opts.clientId;
     }
     this.workspaceId = opts.workspaceId;
+    this.imageStore = resolveWorkspaceImageStore(opts.workspaceId);
     this.cacheKey = opts.cacheKey;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
     this.onFreshDocument = opts.onFreshDocument;
@@ -692,9 +1098,12 @@ export class WorkspaceDoc {
     // manager a late-bound accessor rather than the Y.Map itself.
     this._pages = new WorkspacePages(this, () => this.yPages);
     this._pageGroups = new WorkspacePageGroups(
-      this,
-      () => this.yPageGroups,
-      () => this.yPages,
+      yjsPageGroupStorage(
+        this.ydoc,
+        this,
+        () => this.yPageGroups,
+        () => this.yPages,
+      ),
     );
 
     // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
@@ -755,7 +1164,7 @@ export class WorkspaceDoc {
   /**
    * Run a write that should NOT appear in the undo stack. Used by live-preview
    * gesture ticks (drag/resize) to mutate the scene graph every frame without
-   * polluting history — the `drag` origin is never added to UndoManager's
+   * polluting history — the `drag` origin is never added to Undo's
    * tracked set, so the manager skips these transactions.
    *
    * On `pointerup`, the gesture pairs one `ephemeralLive(revert)` with
@@ -767,7 +1176,21 @@ export class WorkspaceDoc {
    * origin, so the `drag` tag propagates without the engine needing to know.
    */
   ephemeralLive(fn: () => void): void {
-    transact(this.ydoc, DRAG_ORIGIN, fn);
+    // Compact: one untracked batch, still sent (a gesture preview and derived
+    // geometry are document state every peer must converge on). Resource
+    // writes made inside take the same origin (`resourceWriteOrigin`).
+    if (this.compactDoc) this.compactDoc.transact(DRAG_ORIGIN, fn);
+    else transact(this.ydoc, DRAG_ORIGIN, fn);
+  }
+
+  /**
+   * Origin of a resource Y.Doc write: inside an open compact transaction its
+   * origin (as Yjs flattens a nested transaction into the outer one), else
+   * this document (tracked).
+   */
+  private resourceWriteOrigin(): unknown {
+    const compact = this.compactDoc;
+    return compact?.inTransaction ? compact.transactionOrigin : this;
   }
 
   /**
@@ -786,7 +1209,12 @@ export class WorkspaceDoc {
    * a document revision must not be pinned to the image registry's key format.
    */
   getRevision(): string {
-    return `yjs-state:${sha256(Y.encodeSnapshot(Y.snapshot(this.ydoc)))}`;
+    const resources = sha256(Y.encodeSnapshot(Y.snapshot(this.ydoc)));
+    // Compact: the effective state's chain (committed batches, then pending)
+    // with the resource Y.Doc's identity — both flat in document size.
+    if (this.compactDoc)
+      return `compact-state:${sha256(`${this.compactDoc.revision}\u0000${resources}`)}`;
+    return `yjs-state:${resources}`;
   }
 
   /**
@@ -798,6 +1226,28 @@ export class WorkspaceDoc {
    * {@link subscribeRevision} instead.
    */
   captureSnapshot(): WorkspaceDocumentSnapshot {
+    const compact = this.compactDoc;
+    if (compact) {
+      // The EFFECTIVE state, settled: the pending batches folded into a copy
+      // of the committed state, so the same state captures to the same bytes
+      // whether or not the server has answered yet.
+      compact.loadAllPages();
+      const effective = decodeSnapshot(
+        encodeSnapshot(compact.committed, { clocks: true }),
+      );
+      let seq = effective.headSeq;
+      for (const batch of compact.pendingBatches)
+        replayBatch(effective, batch, (seq += 1));
+      return {
+        workspaceId: this.workspaceId,
+        update: encodeCompactWorkspaceCapture({
+          committed: encodeSnapshot(effective),
+          pending: [],
+          resources: Y.encodeStateAsUpdate(this.ydoc),
+        }),
+        revision: this.getRevision(),
+      };
+    }
     return {
       workspaceId: this.workspaceId,
       update: Y.encodeStateAsUpdate(this.ydoc).slice(),
@@ -820,6 +1270,9 @@ export class WorkspaceDoc {
     this.revisionListeners.add(subscription);
     if (!this.revisionObserverAttached) {
       this.ydoc.on('afterTransaction', this.afterRevisionTransaction);
+      this.detachCompactRevision = this.compactDoc?.subscribeAfter(
+        this.afterRevisionChange,
+      ) ?? null;
       this.revisionObserverAttached = true;
     }
     let subscribed = true;
@@ -829,6 +1282,8 @@ export class WorkspaceDoc {
       this.revisionListeners.delete(subscription);
       if (this.revisionListeners.size === 0 && this.revisionObserverAttached) {
         this.ydoc.off('afterTransaction', this.afterRevisionTransaction);
+        this.detachCompactRevision?.();
+        this.detachCompactRevision = null;
         this.revisionObserverAttached = false;
       }
     };
@@ -958,6 +1413,10 @@ export class WorkspaceDoc {
 
   getPageStripEntries(): readonly PageStripEntry[] {
     if (this.stripEntriesCache.current) return this.stripEntriesCache.current;
+    // Before hydration the Yjs registry throws through its roots; the compact
+    // one must not answer an empty strip either.
+    if (this.compactDoc && !this.runtimeInitialized)
+      throw new Error('WorkspaceDoc pages are unavailable before schema initialization');
     this.stripEntriesCache.current = buildPageStripEntries(
       this.registryPages(),
       this.getPageGroups(),
@@ -1020,57 +1479,48 @@ export class WorkspaceDoc {
     };
   }
 
-  // --- Editing sessions (per-client text-editing marker) ---
+  // --- Editing session (this view's text-editing target) ---
 
   /**
-   * Write the local client's editing-session target. Must be called inside
-   * `doc.atomic(label, fn)` — the atomic's stack item is what carries the
-   * undoable "enter editing" / "exit editing" semantics. The Y.Map slot is
-   * keyed by the local `ydoc.clientID` so concurrent clients don't clobber
-   * each other.
-   *
-   * Wraps the Y.Map write in `transact(..., this, ...)` so the WorkspaceDoc
-   * instance is the Yjs transaction origin — that's what makes the write
-   * appear on the UndoManager's tracked origin set (matching how the
-   * SceneGraph routes all of its mutations).
-   *
-   * Passing `null` clears the slot rather than deleting the key; this keeps
-   * the undo inverse symmetric (a future write can replace it cleanly).
+   * Set this view's editing target with history: called inside
+   * `doc.atomic(label, fn)`, the action's undo entry carries the change, so
+   * undo / redo restore it ("Enter editing" / "Exit editing"). Nothing is
+   * written into the document; the change rides the entry as a local effect
+   * that undo reverts only while the target is still the one it set.
    */
   setLocalEditingNodeId(nodeId: string | null): void {
-    writeLocalEditingNodeId(this.ydoc, this.yEditingSessions, this, nodeId);
-  }
-
-  /**
-   * Untracked variant of `setLocalEditingNodeId`. Writes through the same
-   * ephemeral origin as drag-tick presence — Yjs `UndoManager` skips it, so
-   * no stack item is produced. Use for system-driven exits where the source
-   * action already has its own undo entry (the selection-pruning path on
-   * node removal) or where undoing wouldn't make sense (page switch).
-   */
-  setLocalEditingNodeIdSilently(nodeId: string | null): void {
-    writeLocalEditingNodeId(
-      this.ydoc,
-      this.yEditingSessions,
-      DRAG_ORIGIN,
-      nodeId,
+    const before = this.editingSession.get();
+    this.editingSession.set(nodeId);
+    this.undo.recordLocalEffect(
+      {
+        apply: () => this.editingSession.replace(before, nodeId),
+        revert: () => this.editingSession.replace(nodeId, before),
+      },
+      this,
     );
   }
 
-  /** Read the local client's current editing-session target. */
+  /**
+   * Untracked variant of `setLocalEditingNodeId`: no history entry. Use for
+   * system-driven exits where the source action already has its own undo
+   * entry (the selection-pruning path on node removal) or where undoing
+   * wouldn't make sense (page switch).
+   */
+  setLocalEditingNodeIdSilently(nodeId: string | null): void {
+    this.editingSession.set(nodeId);
+  }
+
+  /** Read this view's current editing target. */
   getLocalEditingNodeId(): string | null {
-    return readLocalEditingNodeId(this.ydoc, this.yEditingSessions);
+    return this.editingSession.get();
   }
 
   /**
-   * Subscribe to any change in the editing-sessions map. Used by the
-   * product editing store to bridge Y.Doc state into Zustand on undo/redo,
-   * and (future) by multiplayer awareness UI to render remote-user editing
-   * indicators.
+   * Subscribe to changes of this view's editing target, including the ones
+   * undo / redo make. Used by the product editing store to mirror it.
    */
   subscribeEditingSessions(cb: () => void): () => void {
-    this.editingSessionsListeners.add(cb);
-    return () => this.editingSessionsListeners.delete(cb);
+    return this.editingSession.subscribe(cb);
   }
 
   // --- Image registry (content-hash → bytes) ---
@@ -1078,7 +1528,7 @@ export class WorkspaceDoc {
   /**
    * @internal Stage binary cache entries for the atomic mechanism.
    *
-   * Font/image maps are outside `UndoManager`, so the normal scene rollback cannot restore them.
+   * Font/image maps are outside history, so the normal scene rollback cannot restore them.
    * This storage-owned operation snapshots every touched key before the first write and registers
    * compensation on the already-active atomic. Newly introduced ids are deleted and overwritten
    * entries are restored with defensive byte copies and complete font tuple metadata.
@@ -1090,10 +1540,12 @@ export class WorkspaceDoc {
     resources: WorkspaceBinaryResourceBundle,
   ): void {
     const stagedFonts = resources.fonts.map(copyFontResource);
-    const stagedImages = resources.images.map(({ id, bytes }) => ({
-      id,
-      bytes: bytes.slice(),
-    }));
+    // Bytes held outside the document need no compensation: they are
+    // content-addressed, so an image a rolled-back action introduced is an
+    // orphan under its own digest, never a wrong answer for another key.
+    const stagedImages = resources.images
+      .filter(({ id, bytes }) => !this.putStoredImage(id, bytes))
+      .map(({ id, bytes }) => ({ id, bytes: bytes.slice() }));
 
     const priorFonts = new Map<string, WorkspaceFontResource | null>();
     const priorImages = new Map<string, Uint8Array | null>();
@@ -1105,7 +1557,8 @@ export class WorkspaceDoc {
     }
     for (const image of stagedImages) {
       if (!priorImages.has(image.id)) {
-        priorImages.set(image.id, this.getImage(image.id));
+        // The raw entry: a moved image's marker must come back as the marker.
+        priorImages.set(image.id, this.yImages.get(image.id)?.slice() ?? null);
       }
     }
 
@@ -1279,15 +1732,23 @@ export class WorkspaceDoc {
    * regardless of which producer registered them. Idempotent: re-adding the same
    * hash overwrites with identical bytes.
    *
-   * The registry root is deliberately OUTSIDE the UndoManager scope: bytes are
+   * The registry root is deliberately OUTSIDE history: bytes are
    * content-addressed, so undoing the fill that referenced them leaves a
    * harmless dedup-forever orphan rather than dropping bytes another node may
    * still reference. Pinned by `__tests__/import/finalizeSourceImport.test.ts`.
    */
   addImage(hash: string, bytes: Uint8Array): void {
+    if (this.putStoredImage(hash, bytes)) return;
     transact(this.ydoc, this, () => {
       this.yImages.set(hash, bytes.slice());
     });
+  }
+
+  /** Hands SHA-256-keyed bytes to the image store; `false` when they stay in the document. */
+  private putStoredImage(key: string, bytes: Uint8Array): boolean {
+    if (this.imageStore === null || !isStoredImageKey(key)) return false;
+    this.imageStore.put(key, bytes.slice());
+    return true;
   }
 
   /**
@@ -1297,7 +1758,40 @@ export class WorkspaceDoc {
    * place, behind the CRDT's back.
    */
   getImage(hash: string): Uint8Array | null {
-    return this.yImages.get(hash)?.slice() ?? null;
+    const held = this.yImages.get(hash);
+    if (held === undefined) return this.imageStore?.peek(hash)?.slice() ?? null;
+    // An entry whose bytes moved to the image store holds a marker naming them.
+    const moved = decodeStoredImageRef(held);
+    if (moved === null) return held.slice();
+    return this.imageStore?.peek(moved)?.slice() ?? null;
+  }
+
+  /**
+   * Whether the document already references bytes under `hash`, held or moved
+   * to the image store. Producers dedup on this rather than on `getImage`,
+   * which answers only bytes in memory.
+   */
+  hasImage(hash: string): boolean {
+    return this.yImages.has(hash) || this.imageStore?.peek(hash) != null;
+  }
+
+  /** The store key an entry's bytes live under, when they are not in the document. */
+  private storedKeyFor(hash: string): string | null {
+    const held = this.yImages.get(hash);
+    if (held !== undefined) return decodeStoredImageRef(held);
+    return isStoredImageKey(hash) ? hash : null;
+  }
+
+  /**
+   * Image bytes wherever they are: the document, or the image store, which may
+   * have to fetch them. `null` when neither has them.
+   */
+  async loadImage(hash: string): Promise<Uint8Array | null> {
+    const held = this.getImage(hash);
+    const stored = this.storedKeyFor(hash);
+    if (held !== null || this.imageStore === null || stored === null)
+      return held;
+    return (await this.imageStore.load(stored))?.slice() ?? null;
   }
 
   // --- Font registry (resource id → bytes) ---
@@ -1374,7 +1868,7 @@ export class WorkspaceDoc {
     if (!this.awaitingAuthority) return Promise.resolve();
     this.freshCompletion ??= (async () => {
       try {
-        const kind = inspectHydratedRootTypes(this.ydoc);
+        const kind = this.hydrationKind();
         if (source === 'authoritative' && kind === 'fresh')
           throw new WorkspaceAuthoritativeStateEmptyError(this.workspaceId);
         await this.initializeHydrated(source === 'seed' ? 'fresh' : kind);
@@ -1406,6 +1900,8 @@ export class WorkspaceDoc {
     this.authoredGeometryOrigins.clear();
     if (this.revisionObserverAttached) {
       this.ydoc.off('afterTransaction', this.afterRevisionTransaction);
+      this.detachCompactRevision?.();
+      this.detachCompactRevision = null;
       this.revisionObserverAttached = false;
     }
     this.revisionListeners.clear();
@@ -1420,27 +1916,6 @@ export class WorkspaceDoc {
         cleanupErrors.push(error);
       }
     };
-    // Best-effort: clear our local editing-session slot before tearing down
-    // so the persisted Y.Doc doesn't accumulate one stale `clientID → null`
-    // key per browser session over the workspace's lifetime. Untracked
-    // origin — this is house-keeping, not user-undoable. Crashes / kill -9
-    // will still leak a slot; that's the residual case for a
-    // backend-side cleanup pass (sweep keys whose clientID isn't in the
-    // current awareness presence set).
-    //
-    // TODO(backend-presence-sweep): once the multiplayer backend lands,
-    // run a periodic / on-connect sweep here that deletes slots from
-    // clients not in `awareness.getStates()`. That covers crash-leaks
-    // and stale entries from peers who dropped without clean disconnect.
-    await attempt(() => {
-      if (this.runtimeInitialized) {
-        // Terminal presence cleanup owns this one deletion; it must not restore
-        // edit authority on the retired document for any retained caller.
-        this.ydoc.transact(() => {
-          deleteLocalEditingSlot(this.ydoc, this.yEditingSessions);
-        }, DRAG_ORIGIN);
-      }
-    });
     // Pages manager owns the pageObserver + per-page meta observers + the
     // pages map; it unobserves them (pageObserver first, then per-page) and
     // destroys each page, collecting failures through the same `attempt`.
@@ -1449,25 +1924,36 @@ export class WorkspaceDoc {
     this.cacheScope.dispose();
     await this._pageGroups.teardown(attempt);
     await this._pages.teardown(attempt);
-    if (this.editingSessionsObserver) {
-      await attempt(() =>
-        this.yEditingSessions.unobserve(this.editingSessionsObserver!),
-      );
-    }
-    this.editingSessionsObserver = null;
+    this.editingSession.dispose();
     if (this.undoDiagnosticsCleanup) {
       await attempt(this.undoDiagnosticsCleanup);
       this.undoDiagnosticsCleanup = null;
     }
+    if (this.historyRecorderCleanup) {
+      await attempt(this.historyRecorderCleanup);
+      this.historyRecorderCleanup = null;
+    }
     await attempt(() => this._undo?.destroy());
     this._undo = null;
-    await attempt(() => this._tokenStore?.destroy());
+    if (this.tokenMirror) {
+      const mirror = this.tokenMirror;
+      this.tokenMirror = null;
+      await attempt(() => mirror.destroy());
+    } else await attempt(() => this._tokenStore?.destroy());
     this._tokenStore = null;
     this._tokenThemeStore = null;
     this._pluginData = null;
     this.preparedCandidateResources = null;
+    for (const cleanup of this.compactCleanups.reverse()) await attempt(cleanup);
+    this.compactCleanups = [];
+    await attempt(() => this.compactPersistence?.destroy());
+    this.compactPersistence = null;
+    await attempt(() => this.compactLink?.close());
+    this.compactLink = null;
+    await attempt(() => this.compactDoc?.destroy());
     await attempt(() => this.persistence?.destroy());
     this.persistence = undefined;
+    await attempt(() => textBodyStoreFor(this.ydoc).dispose());
     await attempt(() => this.ydoc.destroy());
     if (cleanupErrors.length === 0) return;
     if (primaryError !== undefined) {
@@ -1519,7 +2005,7 @@ export class WorkspaceDoc {
    */
   private async initializeAfterHydration(): Promise<void> {
     if (this.destroyed) return;
-    const hydrationKind = inspectHydratedRootTypes(this.ydoc);
+    const hydrationKind = this.hydrationKind();
     if (
       hydrationKind === 'fresh' &&
       (await this.onFreshDocument?.()) === 'await-authority'
@@ -1530,32 +2016,26 @@ export class WorkspaceDoc {
     await this.initializeHydrated(hydrationKind);
   }
 
+  /** `'fresh'` when the store holds nothing yet, else `'persisted'`. */
+  private hydrationKind(): 'fresh' | 'persisted' {
+    const compact = this.compactDoc;
+    if (compact) {
+      // The resource Y.Doc must hold only known roots either way.
+      inspectHydratedRootTypes(this.ydoc);
+      return compact.exists('meta', COMPACT_META_ENTITY) ? 'persisted' : 'fresh';
+    }
+    return inspectHydratedRootTypes(this.ydoc);
+  }
+
   private async initializeHydrated(
     hydrationKind: 'fresh' | 'persisted',
   ): Promise<void> {
     if (this.destroyed) return;
-    if (hydrationKind === 'persisted') {
-      const rawMeta = this.ydoc.share.get(META);
-      if (!rawMeta)
-        throw new WorkspaceSchemaVersionError(`missing root ${META}`);
-      if (!isMapCompatibleHydratedRoot(rawMeta))
-        throw new WorkspaceSchemaVersionError(`invalid root type ${META}`);
-      const hydratedMeta =
-        rawMeta instanceof Y.Map ? rawMeta : this.ydoc.getMap<unknown>(META);
-      assertCurrentWorkspaceSchemaVersion(hydratedMeta.get(META_STORE_VERSION));
-      const rawPluginData = this.ydoc.share.get(PLUGIN_DATA);
-      if (!rawPluginData)
-        throw new WorkspaceSchemaVersionError(`missing root ${PLUGIN_DATA}`);
-      if (!isMapCompatibleHydratedRoot(rawPluginData))
-        throw new WorkspaceSchemaVersionError(
-          `invalid root type ${PLUGIN_DATA}`,
-        );
-      const hydratedPluginData =
-        rawPluginData instanceof Y.Map
-          ? rawPluginData
-          : this.ydoc.getMap<unknown>(PLUGIN_DATA);
-      assertPluginDataRoot(hydratedPluginData);
+    if (this.compactDoc) {
+      await this.initializeCompactHydrated(hydrationKind);
+      return;
     }
+    if (hydrationKind === 'persisted') assertHydratedWorkspaceSchema(this.ydoc);
     this.bindCanonicalRoots();
     if (hydrationKind === 'fresh') this.bootstrapFreshWorkspace();
     assertCurrentWorkspaceSchemaVersion(this.yMeta.get(META_STORE_VERSION));
@@ -1568,13 +2048,13 @@ export class WorkspaceDoc {
   private initializeRuntime(): void {
     if (this.runtimeInitialized || this.destroyed) return;
 
-    this._pluginData = new PluginDataStore(this.yPluginData, this.ydoc, this);
+    // Plugin data is document content: its writes take the engine's guarded
+    // transact under this document's tracked origin, like scene writes.
+    this._pluginData = new PluginDataStore(this.yPluginData, (fn) =>
+      transact(this.ydoc, this, fn),
+    );
 
     // Bootstrap every existing page + attach the registry-level page observer.
-    // Undo scope is DUAL-PATH: on this init path the pages manager's undo is
-    // still unattached, so its `addToScope` guard is a NO-OP — initial pages
-    // are instead scoped via the `scope` array passed to `new Undo(...)` below.
-    // Runtime page-adds (reconcile path) use `addToScope` after `attachUndo`.
     this._pages.bootstrapInitial();
     this._pageGroups.bootstrapInitial();
     this.stripCacheCleanup = [
@@ -1588,31 +2068,51 @@ export class WorkspaceDoc {
       }),
     ];
 
-    this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
-    this.yEditingSessions.observe(this.editingSessionsObserver);
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs's UndoManager scope API requires AbstractType<any> event variance.
-    const scope: Y.AbstractType<any>[] = [
-      // The page registry itself — pages and groups added, removed, renamed,
-      // reordered or restyled — is document state like any other, so it
-      // undoes like any other. Its nested `nodes` maps are covered by this
-      // too; listing them below as well is harmless.
-      this.yPages,
-      this.yPageGroups,
-      ...this._pages.yNodesList(),
-      this.ySets,
-      this.yTokenThemes,
-      this.yTokenThemeGroups,
-      this.yActiveTokenThemes,
-      this.ySetStatuses,
-      this.yMeta,
-      this.yEditingSessions,
-      this.yPluginData,
-    ];
-    this._undo = new Undo(scope, this);
-    // Hand the UndoManager to the pages manager so runtime page-adds (the
-    // reconcile path) can `addToScope` their yNodes mid-transaction.
-    this._pages.attachUndo(this._undo);
+    // The document as history sees it: every root an undo can change, by
+    // name. Nested maps (a page's `nodes`) are entities below their root.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs type variance.
+    const historyRoots = new Map<string, Y.AbstractType<any>>([
+      [PAGES, this.yPages],
+      [PAGE_GROUPS, this.yPageGroups],
+      [SETS, this.ySets],
+      [TOKENS, this.yTokens],
+      [MODES, this.yTokenThemes],
+      [COLLECTIONS, this.yTokenThemeGroups],
+      [ACTIVE_MODES, this.yActiveTokenThemes],
+      [SET_STATUSES, this.ySetStatuses],
+      [META, this.yMeta],
+      [PLUGIN_DATA, this.yPluginData],
+    ]);
+    const binding = {
+      manager: new HistoryManager({ mergeText: mergeYjsTextChanges }),
+      target: new YjsHistoryTarget(this.ydoc, historyRoots),
+    };
+    const undo = this.undoFactory
+      ? this.undoFactory(this, binding, this.ydoc, historyRoots)
+      : new Undo(this, binding);
+    this._undo = undo;
+    // The kind is decided once per transaction and handed to the batch.
+    const kinds = new WeakMap<Y.Transaction, HistoryTransactionKind>();
+    const kindOf = (transaction: Y.Transaction) => {
+      let kind = kinds.get(transaction);
+      if (kind === undefined) {
+        kind = undo.classifyHistoryTransaction(transaction);
+        kinds.set(transaction, kind);
+      }
+      return kind;
+    };
+    this.historyRecorderCleanup = attachYjsHistoryRecorder(this.ydoc, {
+      roots: historyRoots,
+      accepts: (transaction) => kindOf(transaction) !== null,
+      onBatch: (batch, transaction) =>
+        undo.recordHistoryBatch(batch, kindOf(transaction)),
+      // What undo may bring back stays collectable only once history lets go.
+      retainDeletions: (transaction) => {
+        const kind = kindOf(transaction);
+        return kind === 'tracked' || kind === 'history';
+      },
+      onError: (error) => undo.noteHistoryCaptureFailure(error),
+    });
 
     attachAtomic(this);
     this._tokenStore = new TokenStore(
@@ -1623,7 +2123,247 @@ export class WorkspaceDoc {
       this.yActiveTokenThemes,
       this.ySetStatuses,
       this,
+      { tokensRoot: this.yTokens },
     );
+    this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
+    this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
+      reconcileAllPropertySourceDiagnostics(this);
+    });
+    this.runtimeInitialized = true;
+  }
+
+  // --- Compact backend -------------------------------------------------
+
+  /**
+   * Open the compact store's durable copy: the committed snapshot, its log
+   * and the unanswered batches (`CompactPersistence`), plus the resource
+   * Y.Doc through the ordinary y-indexeddb provider.
+   */
+  private async openCompactStorage(dbName: string): Promise<void> {
+    if (this.destroyed) return;
+    const options = this.compactOptions;
+    const { persistence, stored } = await CompactPersistence.open(
+      compactWorkspaceDbName(dbName),
+      { replace: options.replaceStored === true && !!options.snapshot },
+    );
+    this.compactPersistence = persistence;
+    this.compactStoredCursor = stored.cursor;
+    if (this.destroyed) return;
+    await this.attachPersistence(compactResourcesDbName(dbName));
+    if (this.destroyed) return;
+    // An empty copy opens from the given snapshot, which then becomes the
+    // copy's committed state (its log continues from it).
+    const fromSnapshot =
+      !!options.snapshot && stored.snapshot === null && stored.log.length === 0;
+    if (fromSnapshot && options.resources && options.resources.byteLength > 0)
+      Y.applyUpdate(this.ydoc, options.resources.slice(), COMPACT_BOOTSTRAP_ORIGIN);
+    const compact = this.attachCompactDocument(
+      fromSnapshot
+        ? { snapshot: options.snapshot!, pending: options.pending ?? stored.pending }
+        : stored,
+    );
+    if (fromSnapshot)
+      persistence.seedCommitted(
+        options.snapshot!,
+        compact.committed.headSeq,
+        compact.committedRevision,
+      );
+    persistence.attach(compact);
+    if (fromSnapshot && compact.pendingBatches.length > 0)
+      persistence.recordPending(compact.pendingBatches);
+  }
+
+  /**
+   * Compact backend with persistence: the resume cursor the durable copy held
+   * when the document was opened (`null` for none, or a Yjs document).
+   */
+  get compactStoredCursorAtOpen(): CompactStoredCursor | null {
+    return this.compactStoredCursor;
+  }
+
+  /**
+   * Compact backend with persistence: record the server head the document now
+   * holds, beside it, so the next open resumes by cursor. A no-op otherwise.
+   */
+  persistCompactCursor(cursor: CompactStoredCursor | null): void {
+    this.compactPersistence?.writeCursor(cursor);
+  }
+
+  /** Read the resume cursor of a stored compact copy without opening it. */
+  static readStoredCompactCursor(
+    workspaceId: string,
+    cacheKey?: string,
+  ): Promise<CompactStoredCursor | null> {
+    return CompactPersistence.readCursor(
+      compactWorkspaceDbName(workspaceDbName(workspaceId, cacheKey)),
+    );
+  }
+
+  /**
+   * Build the compact document (from `source`, or empty), restore what a
+   * durable copy kept, connect it to its server and install the compact
+   * page and page-group managers. Before any page graph exists.
+   */
+  private attachCompactDocument(
+    source: CompactSource | Uint8Array | null,
+    revision?: string | null,
+  ): CompactDocument {
+    const input: CompactSource =
+      source instanceof Uint8Array || source === null
+        ? { snapshot: source, revision }
+        : source;
+    let link: CompactTransportLink | null = null;
+    const options = {
+      outbox: { send: (batch: Parameters<CompactTransportLink['send']>[0]) => link?.send(batch) },
+      clientID: this.ydoc.clientID,
+      revisionSeed: input.revision ?? undefined,
+    };
+    const snapshot = input.snapshot ?? this.compactOptions.snapshot ?? null;
+    const compact = snapshot
+      ? CompactDocument.fromSnapshot(snapshot, options)
+      : new CompactDocument(new CompactDocumentState(), options);
+    compact.replayCommitted(input.log ?? []);
+    compact.restorePending(input.pending ?? []);
+    const transport =
+      this.compactOptions.transport ??
+      new CompactLoopbackServer({ headSeq: compact.committed.headSeq });
+    link = transport.link();
+    link.attach(compact);
+    this.compactLink = link;
+    this.compactDoc = compact;
+    // Local writes consult the host's edit authority, installed on the
+    // resource Y.Doc (whose rollback exemption covers atomic compensation).
+    compact.setLocalWriteGuard(() => assertLocalMutationAllowed(this.ydoc));
+    compact.resendPending();
+    this._pages = new CompactWorkspacePages(this, compact, {
+      eager: this.compactOptions.eagerPages ?? true,
+      firstPageId: this.compactOptions.firstPageId ?? null,
+    });
+    this._pageGroups = new WorkspacePageGroups(
+      compactPageGroupStorage(compact, this),
+    );
+    return compact;
+  }
+
+  private async initializeCompactHydrated(
+    hydrationKind: 'fresh' | 'persisted',
+  ): Promise<void> {
+    const compact = this.compactDoc!;
+    this.bindCanonicalRoots();
+    if (hydrationKind === 'fresh') this.seedCompactWorkspace(compact);
+    if (this.yPluginData.size === 0)
+      transact(this.ydoc, COMPACT_BOOTSTRAP_ORIGIN, () =>
+        initializeFreshPluginDataRoot(this.yPluginData),
+      );
+    assertCurrentWorkspaceSchemaVersion(
+      compact.get('meta', COMPACT_META_ENTITY, META_STORE_VERSION),
+    );
+    assertPluginDataRoot(this.yPluginData);
+    if (this.destroyed) return;
+    this.initializeCompactRuntime(compact);
+    this.hydration.resolve();
+  }
+
+  /** Meta + a default page, the compact twin of `seedFreshWorkspace`. */
+  private seedCompactWorkspace(compact: CompactDocument): void {
+    if (compact.exists('meta', COMPACT_META_ENTITY)) return;
+    const pageId = `page-${crypto.randomUUID()}`;
+    const now = Date.now();
+    compact.transact(COMPACT_BOOTSTRAP_ORIGIN, () => {
+      compact.create('meta', COMPACT_META_ENTITY, {
+        [META_WORKSPACE_ID]: this.workspaceId,
+        [META_WORKSPACE_NAME]: this.workspaceName,
+        [META_CREATED_AT]: now,
+        [META_UPDATED_AT]: now,
+        [META_STORE_VERSION]: CURRENT_WORKSPACE_SCHEMA_VERSION,
+        [META_BASE_FONT_SIZE]: 16,
+      });
+      compact.create('page', pageId, {
+        [SYS_NAME]: 'Page 1',
+        [SYS_VERSION]: 1,
+        [PAGE_EMPTY_CANVAS_INTRO_PENDING]: true,
+        'sys:placement': { parentId: null, index: indexAfter(null) } as JsonValue,
+      });
+    });
+  }
+
+  private initializeCompactRuntime(compact: CompactDocument): void {
+    if (this.runtimeInitialized || this.destroyed) return;
+    // Plugin data stays in the resource Y.Doc; a write nested in a compact
+    // transaction takes that transaction's origin.
+    this._pluginData = new PluginDataStore(this.yPluginData, (fn) =>
+      transact(this.ydoc, this.resourceWriteOrigin(), fn),
+    );
+    this._pages.bootstrapInitial();
+    this._pageGroups.bootstrapInitial();
+    this.stripCacheCleanup = [
+      this._pages.subscribePageList(() => {
+        this.stripEntriesCache.current = null;
+        this.orderedPagesCache.current = null;
+      }),
+      this._pageGroups.subscribeGroupList(() => {
+        this.stripEntriesCache.current = null;
+        this.orderedPagesCache.current = null;
+      }),
+    ];
+
+    // One history over both stores: compact entities (`[kind, id, …]`) and
+    // the resource Y.Doc's plugin data (`['pluginData', …]`).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs type variance.
+    const resourceRoots = new Map<string, Y.AbstractType<any>>([
+      [PLUGIN_DATA, this.yPluginData],
+    ]);
+    const target = new RoutedHistoryTarget([
+      {
+        owns: (segment) => segment !== PLUGIN_DATA,
+        target: new CompactHistoryTarget(compact),
+      },
+      {
+        owns: (segment) => segment === PLUGIN_DATA,
+        target: new YjsHistoryTarget(this.ydoc, resourceRoots),
+      },
+    ]);
+    const binding = {
+      manager: new HistoryManager({ mergeText: mergeYjsTextChanges }),
+      target,
+    };
+    const undo = this.undoFactory
+      ? this.undoFactory(this, binding, this.ydoc, resourceRoots)
+      : new Undo(this, binding);
+    this._undo = undo;
+    const kinds = new WeakMap<object, HistoryTransactionKind>();
+    const kindOf = (transaction: { readonly origin: unknown; readonly local: boolean }) => {
+      let kind = kinds.get(transaction);
+      if (kind === undefined) {
+        kind = undo.classifyHistoryTransaction(transaction);
+        kinds.set(transaction, kind);
+      }
+      return kind;
+    };
+    const detachCompact = attachCompactHistoryRecorder(compact, {
+      accepts: (change) => kindOf(change.provenance) !== null,
+      onBatch: (batch, change) =>
+        undo.recordHistoryBatch(batch, kindOf(change.provenance)),
+    });
+    const detachResources = attachYjsHistoryRecorder(this.ydoc, {
+      roots: resourceRoots,
+      accepts: (transaction) => kindOf(transaction) !== null,
+      onBatch: (batch, transaction) =>
+        undo.recordHistoryBatch(batch, kindOf(transaction)),
+      retainDeletions: (transaction) => {
+        const kind = kindOf(transaction);
+        return kind === 'tracked' || kind === 'history';
+      },
+      onError: (error) => undo.noteHistoryCaptureFailure(error),
+    });
+    this.historyRecorderCleanup = () => {
+      detachCompact();
+      detachResources();
+    };
+
+    attachAtomic(this);
+    this.tokenMirror = new CompactTokenMirror(compact, { origin: this });
+    this._tokenStore = this.tokenMirror.tokenStore;
     this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
       reconcileAllPropertySourceDiagnostics(this);
@@ -1648,15 +2388,32 @@ export class WorkspaceDoc {
   private runtimeAttachmentState(): WorkspaceRuntimeAttachmentState {
     return {
       pageObserverAttached: this._pages.isPageObserverAttached(),
-      editingObserverAttached: this.editingSessionsObserver !== null,
       undoInitialized: this._undo !== null,
       tokenStoreInitialized: this._tokenStore !== null,
     };
   }
+}
 
-  private notifyEditingSessionsListeners(): void {
-    for (const cb of [...this.editingSessionsListeners]) cb();
-  }
+/** The roots a compact-backed document keeps in its resource Y.Doc. */
+const RESOURCE_ROOTS = [
+  IMAGES,
+  FONTS,
+  FONT_BODIES,
+  PLUGIN_DATA,
+  CANDIDATE_COMMITS,
+  DESIGN_AGENT_COMMITS,
+] as const;
+
+/** Deep-copy the resource roots of one Y.Doc into another (bootstrap origin). */
+function copyResourceRoots(source: Y.Doc, target: Y.Doc): void {
+  target.transact(() => {
+    for (const name of RESOURCE_ROOTS) {
+      const from = source.share.get(name);
+      if (!(from instanceof Y.Map) || from.size === 0) continue;
+      const to = target.getMap<unknown>(name);
+      from.forEach((value, key) => to.set(key, cloneYValue(value)));
+    }
+  }, COMPACT_BOOTSTRAP_ORIGIN);
 }
 
 function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {

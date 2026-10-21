@@ -1,7 +1,21 @@
+diff --git a/dist/src/utils/StructStore.d.ts b/dist/src/utils/StructStore.d.ts
+index 174cf9a82eedba586a797a7c9a4cd78f053767d4..cce1e1b64869d89fe9bdc446ac507b3960b412f8 100644
+--- a/dist/src/utils/StructStore.d.ts
++++ b/dist/src/utils/StructStore.d.ts
+@@ -26,7 +26,7 @@ export function findIndexCleanStart(transaction: Transaction, structs: Array<Ite
+ export function getItemCleanStart(transaction: Transaction, id: ID): Item;
+ export function getItemCleanEnd(transaction: Transaction, store: StructStore, id: ID): Item;
+ export function replaceStruct(store: StructStore, struct: GC | Item, newStruct: GC | Item): void;
+-export function iterateStructs(transaction: Transaction, structs: Array<Item | GC>, clockStart: number, len: number, f: (arg0: GC | Item) => void): void;
++export function iterateStructs(transaction: Transaction, structs: Array<Item | GC>, clockStart: number, len: number, f: (arg0: GC | Item) => void, cursor?: { index: number }): void;
+ import { GC } from "../structs/GC.js";
+ import { Item } from "../structs/Item.js";
+ import { ID } from "./ID.js";
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
+index d50f7262ce53030e935954a20ee7104fba9c8ea0..1d786e39039ffceb44b5398a831b48cb1a1d9a2f 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
-@@ -124,8 +124,9 @@
+@@ -124,8 +124,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
      if (structs != null) {
        const lastStruct = structs[structs.length - 1];
        const clockState = lastStruct.id.clock + lastStruct.length;
@@ -12,7 +26,7 @@ diff --git a/dist/yjs.cjs b/dist/yjs.cjs
        }
      }
    });
-@@ -138,11 +139,36 @@
+@@ -138,11 +139,36 @@ const iterateDeletedStructs = (transaction, ds, f) =>
   * @private
   * @function
   */
@@ -52,10 +66,45 @@ diff --git a/dist/yjs.cjs b/dist/yjs.cjs
      const mid = dis[midindex];
      const midclock = mid.clock;
      if (midclock <= clock) {
-@@ -2958,6 +2984,62 @@
+@@ -1420,6 +1446,15 @@ const readClientsStructRefs = (decoder, doc) => {
+    * @type {Map<number, { i: number, refs: Array<Item | GC> }>}
+    */
+   const clientRefs = map__namespace.create();
++  // A document repeats the same few dozen map keys on every node; keep one
++  // string per distinct key for the whole update instead of one per item.
++  const keyStrings = new Map();
++  const internKey = key => {
++    const known = keyStrings.get(key);
++    if (known !== undefined) return known
++    keyStrings.set(key, key);
++    return key
++  };
+   const numOfStateUpdates = decoding__namespace.readVarUint(decoder.restDecoder);
+   for (let i = 0; i < numOfStateUpdates; i++) {
+     const numberOfStructs = decoding__namespace.readVarUint(decoder.restDecoder);
+@@ -1465,7 +1500,7 @@ const readClientsStructRefs = (decoder, doc) => {
+             null, // right
+             (info & binary__namespace.BIT7) === binary__namespace.BIT7 ? decoder.readRightID() : null, // right origin
+             cantCopyParentInfo ? (decoder.readParentInfo() ? doc.get(decoder.readString()) : decoder.readLeftID()) : null, // parent
+-            cantCopyParentInfo && (info & binary__namespace.BIT6) === binary__namespace.BIT6 ? decoder.readString() : null, // parentSub
++            cantCopyParentInfo && (info & binary__namespace.BIT6) === binary__namespace.BIT6 ? internKey(decoder.readString()) : null, // parentSub
+             readItemContent(decoder, info) // item content
+           );
+           /* A non-optimized implementation of the above algorithm:
+@@ -1489,7 +1524,7 @@ const readClientsStructRefs = (decoder, doc) => {
+             null, // right
+             rightOrigin, // right origin
+             cantCopyParentInfo && !hasParentYKey ? decoder.readLeftID() : (parentYKey !== null ? doc.get(parentYKey) : null), // parent
+-            cantCopyParentInfo && (info & binary.BIT6) === binary.BIT6 ? decoder.readString() : null, // parentSub
++            cantCopyParentInfo && (info & binary.BIT6) === binary.BIT6 ? internKey(decoder.readString()) : null, // parentSub
+             readItemContent(decoder, info) // item content
+           )
+           */
+@@ -2957,6 +2992,62 @@ const find = (store, id) => {
+  */
  const getItem = /** @type {function(StructStore,ID):Item} */ (find);
  
- /**
++/**
 + * Search from the previous range's call-local lower bound. Revalidate its live
 + * struct after callback splits/merges; a stale or reversed bound uses the full
 + * lookup. Exponential bracketing limits work to the gap between sorted ranges.
@@ -111,11 +160,10 @@ diff --git a/dist/yjs.cjs b/dist/yjs.cjs
 +  return index
 +};
 +
-+/**
+ /**
   * @param {Transaction} transaction
   * @param {Array<Item|GC>} structs
-  * @param {number} clock
-@@ -3037,12 +3119,12 @@
+@@ -3037,12 +3128,12 @@ const replaceStruct = (store, struct, newStruct) => {
   *
   * @function
   */
@@ -130,7 +178,7 @@ diff --git a/dist/yjs.cjs b/dist/yjs.cjs
    let struct;
    do {
      struct = structs[index++];
-@@ -3051,6 +3133,7 @@
+@@ -3051,6 +3142,7 @@ const iterateStructs = (transaction, structs, clockStart, len, f) => {
      }
      f(struct);
    } while (index < structs.length && structs[index].id.clock < clockEnd)
@@ -138,10 +186,11 @@ diff --git a/dist/yjs.cjs b/dist/yjs.cjs
  };
  
  /**
-@@ -3214,6 +3297,42 @@
+@@ -3213,6 +3305,42 @@ const tryToMergeWithLefts = (structs, pos) => {
+   return merged
  };
  
- /**
++/**
 + * Search a sorted struct store from a call-local deletion cursor. Exponential
 + * bracketing limits lookup work to the gap between descending deletion ranges.
 + * A stale cursor left of the target falls back to the ordinary exact lookup.
@@ -177,11 +226,10 @@ diff --git a/dist/yjs.cjs b/dist/yjs.cjs
 +  throw error.unexpectedCase()
 +};
 +
-+/**
+ /**
   * @param {DeleteSet} ds
   * @param {StructStore} store
-  * @param {function(Item):boolean} gcFilter
-@@ -3221,11 +3340,12 @@
+@@ -3221,11 +3349,12 @@ const tryToMergeWithLefts = (structs, pos) => {
  const tryGcDeleteSet = (ds, store, gcFilter) => {
    for (const [client, deleteItems] of ds.clients.entries()) {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
@@ -195,7 +243,7 @@ diff --git a/dist/yjs.cjs b/dist/yjs.cjs
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -3250,17 +3370,20 @@
+@@ -3250,17 +3379,20 @@ const tryMergeDeleteSet = (ds, store) => {
    // merge from right to left for better efficiency and so we don't miss any merge targets
    ds.clients.forEach((deleteItems, client) => {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
@@ -218,16 +266,31 @@ diff --git a/dist/yjs.cjs b/dist/yjs.cjs
      }
    });
  };
-@@ -10431,4 +10554,4 @@
+@@ -9279,9 +9411,11 @@ class ContentAny {
+  */
+ const readContentAny = decoder => {
+   const len = decoder.readLen();
+-  const cs = [];
++  // Sized up front: growing an empty array by push reserves ~17 slots, and a
++  // map entry holds one value — most of an item's memory went to empty slots.
++  const cs = new Array(len);
+   for (let i = 0; i < len; i++) {
+-    cs.push(decoder.readAny());
++    cs[i] = decoder.readAny();
+   }
+   return new ContentAny(cs)
+ };
+@@ -10431,4 +10565,4 @@ exports.tryGc = tryGc;
  exports.typeListToArraySnapshot = typeListToArraySnapshot;
  exports.typeMapGetAllSnapshot = typeMapGetAllSnapshot;
  exports.typeMapGetSnapshot = typeMapGetSnapshot;
 -//# sourceMappingURL=yjs.cjs.map
 +// The upstream source map does not describe this patched bundle.
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
+index 192cbd07886886b31a9ff797d806cddcf01b578a..685db5df525f599eb3ccf913217586c9b4227814 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
-@@ -87,8 +87,9 @@
+@@ -87,8 +87,9 @@ const iterateDeletedStructs = (transaction, ds, f) =>
      if (structs != null) {
        const lastStruct = structs[structs.length - 1];
        const clockState = lastStruct.id.clock + lastStruct.length;
@@ -238,7 +301,7 @@ diff --git a/dist/yjs.mjs b/dist/yjs.mjs
        }
      }
    });
-@@ -101,9 +102,34 @@
+@@ -101,9 +102,34 @@ const iterateDeletedStructs = (transaction, ds, f) =>
   * @private
   * @function
   */
@@ -275,10 +338,45 @@ diff --git a/dist/yjs.mjs b/dist/yjs.mjs
    while (left <= right) {
      const midindex = math.floor((left + right) / 2);
      const mid = dis[midindex];
-@@ -2921,6 +2947,62 @@
+@@ -1383,6 +1409,15 @@ const readClientsStructRefs = (decoder, doc) => {
+    * @type {Map<number, { i: number, refs: Array<Item | GC> }>}
+    */
+   const clientRefs = map.create();
++  // A document repeats the same few dozen map keys on every node; keep one
++  // string per distinct key for the whole update instead of one per item.
++  const keyStrings = new Map();
++  const internKey = key => {
++    const known = keyStrings.get(key);
++    if (known !== undefined) return known
++    keyStrings.set(key, key);
++    return key
++  };
+   const numOfStateUpdates = decoding.readVarUint(decoder.restDecoder);
+   for (let i = 0; i < numOfStateUpdates; i++) {
+     const numberOfStructs = decoding.readVarUint(decoder.restDecoder);
+@@ -1428,7 +1463,7 @@ const readClientsStructRefs = (decoder, doc) => {
+             null, // right
+             (info & binary.BIT7) === binary.BIT7 ? decoder.readRightID() : null, // right origin
+             cantCopyParentInfo ? (decoder.readParentInfo() ? doc.get(decoder.readString()) : decoder.readLeftID()) : null, // parent
+-            cantCopyParentInfo && (info & binary.BIT6) === binary.BIT6 ? decoder.readString() : null, // parentSub
++            cantCopyParentInfo && (info & binary.BIT6) === binary.BIT6 ? internKey(decoder.readString()) : null, // parentSub
+             readItemContent(decoder, info) // item content
+           );
+           /* A non-optimized implementation of the above algorithm:
+@@ -1452,7 +1487,7 @@ const readClientsStructRefs = (decoder, doc) => {
+             null, // right
+             rightOrigin, // right origin
+             cantCopyParentInfo && !hasParentYKey ? decoder.readLeftID() : (parentYKey !== null ? doc.get(parentYKey) : null), // parent
+-            cantCopyParentInfo && (info & binary.BIT6) === binary.BIT6 ? decoder.readString() : null, // parentSub
++            cantCopyParentInfo && (info & binary.BIT6) === binary.BIT6 ? internKey(decoder.readString()) : null, // parentSub
+             readItemContent(decoder, info) // item content
+           )
+           */
+@@ -2920,6 +2955,62 @@ const find = (store, id) => {
+  */
  const getItem = /** @type {function(StructStore,ID):Item} */ (find);
  
- /**
++/**
 + * Search from the previous range's call-local lower bound. Revalidate its live
 + * struct after callback splits/merges; a stale or reversed bound uses the full
 + * lookup. Exponential bracketing limits work to the gap between sorted ranges.
@@ -334,11 +432,10 @@ diff --git a/dist/yjs.mjs b/dist/yjs.mjs
 +  return index
 +};
 +
-+/**
+ /**
   * @param {Transaction} transaction
   * @param {Array<Item|GC>} structs
-  * @param {number} clock
-@@ -3000,12 +3082,12 @@
+@@ -3000,12 +3091,12 @@ const replaceStruct = (store, struct, newStruct) => {
   *
   * @function
   */
@@ -353,7 +450,7 @@ diff --git a/dist/yjs.mjs b/dist/yjs.mjs
    let struct;
    do {
      struct = structs[index++];
-@@ -3014,6 +3096,7 @@
+@@ -3014,6 +3105,7 @@ const iterateStructs = (transaction, structs, clockStart, len, f) => {
      }
      f(struct);
    } while (index < structs.length && structs[index].id.clock < clockEnd)
@@ -361,10 +458,11 @@ diff --git a/dist/yjs.mjs b/dist/yjs.mjs
  };
  
  /**
-@@ -3177,6 +3260,42 @@
+@@ -3176,6 +3268,42 @@ const tryToMergeWithLefts = (structs, pos) => {
+   return merged
  };
  
- /**
++/**
 + * Search a sorted struct store from a call-local deletion cursor. Exponential
 + * bracketing limits lookup work to the gap between descending deletion ranges.
 + * A stale cursor left of the target falls back to the ordinary exact lookup.
@@ -400,11 +498,10 @@ diff --git a/dist/yjs.mjs b/dist/yjs.mjs
 +  throw error.unexpectedCase()
 +};
 +
-+/**
+ /**
   * @param {DeleteSet} ds
   * @param {StructStore} store
-  * @param {function(Item):boolean} gcFilter
-@@ -3184,11 +3303,12 @@
+@@ -3184,11 +3312,12 @@ const tryToMergeWithLefts = (structs, pos) => {
  const tryGcDeleteSet = (ds, store, gcFilter) => {
    for (const [client, deleteItems] of ds.clients.entries()) {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
@@ -418,7 +515,7 @@ diff --git a/dist/yjs.mjs b/dist/yjs.mjs
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -3213,17 +3333,20 @@
+@@ -3213,17 +3342,20 @@ const tryMergeDeleteSet = (ds, store) => {
    // merge from right to left for better efficiency and so we don't miss any merge targets
    ds.clients.forEach((deleteItems, client) => {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client));
@@ -441,28 +538,31 @@ diff --git a/dist/yjs.mjs b/dist/yjs.mjs
      }
    });
  };
-@@ -10292,4 +10415,4 @@
+@@ -9242,9 +9374,11 @@ class ContentAny {
+  */
+ const readContentAny = decoder => {
+   const len = decoder.readLen();
+-  const cs = [];
++  // Sized up front: growing an empty array by push reserves ~17 slots, and a
++  // map entry holds one value — most of an item's memory went to empty slots.
++  const cs = new Array(len);
+   for (let i = 0; i < len; i++) {
+-    cs.push(decoder.readAny());
++    cs[i] = decoder.readAny();
+   }
+   return new ContentAny(cs)
+ };
+@@ -10292,4 +10426,4 @@ if (glo[importIdentifier] === true) {
  glo[importIdentifier] = true;
  
  export { AbsolutePosition, AbstractConnector, AbstractStruct, AbstractType, YArray as Array, ContentAny, ContentBinary, ContentDeleted, ContentDoc, ContentEmbed, ContentFormat, ContentJSON, ContentString, ContentType, Doc, GC, ID, Item, YMap as Map, PermanentUserData, RelativePosition, Skip, Snapshot, YText as Text, Transaction, UndoManager, UpdateDecoderV1, UpdateDecoderV2, UpdateEncoderV1, UpdateEncoderV2, YXmlElement as XmlElement, YXmlFragment as XmlFragment, YXmlHook as XmlHook, YXmlText as XmlText, YArrayEvent, YEvent, YMapEvent, YTextEvent, YXmlEvent, applyUpdate, applyUpdateV2, cleanupYTextFormatting, compareIDs, compareRelativePositions, convertUpdateFormatV1ToV2, convertUpdateFormatV2ToV1, createAbsolutePositionFromRelativePosition, createDeleteSet, createDeleteSetFromStructStore, createDocFromSnapshot, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, createSnapshot, decodeRelativePosition, decodeSnapshot, decodeSnapshotV2, decodeStateVector, decodeUpdate, decodeUpdateV2, diffUpdate, diffUpdateV2, emptySnapshot, encodeRelativePosition, encodeSnapshot, encodeSnapshotV2, encodeStateAsUpdate, encodeStateAsUpdateV2, encodeStateVector, encodeStateVectorFromUpdate, encodeStateVectorFromUpdateV2, equalDeleteSets, equalSnapshots, findIndexSS, findRootTypeKey, getItem, getItemCleanEnd, getItemCleanStart, getState, getTypeChildren, isDeleted, isParentOf, iterateDeletedStructs, logType, logUpdate, logUpdateV2, mergeDeleteSets, mergeUpdates, mergeUpdatesV2, obfuscateUpdate, obfuscateUpdateV2, parseUpdateMeta, parseUpdateMetaV2, readUpdate, readUpdateV2, relativePositionToJSON, snapshot, snapshotContainsUpdate, transact, tryGc, typeListToArraySnapshot, typeMapGetAllSnapshot, typeMapGetSnapshot };
 -//# sourceMappingURL=yjs.mjs.map
 +// The upstream source map does not describe this patched bundle.
-diff --git a/dist/src/utils/StructStore.d.ts b/dist/src/utils/StructStore.d.ts
---- a/dist/src/utils/StructStore.d.ts
-+++ b/dist/src/utils/StructStore.d.ts
-@@ -26,7 +26,7 @@
- export function getItemCleanStart(transaction: Transaction, id: ID): Item;
- export function getItemCleanEnd(transaction: Transaction, store: StructStore, id: ID): Item;
- export function replaceStruct(store: StructStore, struct: GC | Item, newStruct: GC | Item): void;
--export function iterateStructs(transaction: Transaction, structs: Array<Item | GC>, clockStart: number, len: number, f: (arg0: GC | Item) => void): void;
-+export function iterateStructs(transaction: Transaction, structs: Array<Item | GC>, clockStart: number, len: number, f: (arg0: GC | Item) => void, cursor?: { index: number }): void;
- import { GC } from "../structs/GC.js";
- import { Item } from "../structs/Item.js";
- import { ID } from "./ID.js";
 diff --git a/src/utils/DeleteSet.js b/src/utils/DeleteSet.js
+index adc18268447282290d7a3032ead69938f583180b..ded0a50ca772ef9f53bb5951a7021706a4690388 100644
 --- a/src/utils/DeleteSet.js
 +++ b/src/utils/DeleteSet.js
-@@ -61,8 +61,9 @@
+@@ -61,8 +61,9 @@ export const iterateDeletedStructs = (transaction, ds, f) =>
      if (structs != null) {
        const lastStruct = structs[structs.length - 1]
        const clockState = lastStruct.id.clock + lastStruct.length
@@ -473,7 +573,7 @@ diff --git a/src/utils/DeleteSet.js b/src/utils/DeleteSet.js
        }
      }
    })
-@@ -75,9 +76,34 @@
+@@ -75,9 +76,34 @@ export const iterateDeletedStructs = (transaction, ds, f) =>
   * @private
   * @function
   */
@@ -511,12 +611,14 @@ diff --git a/src/utils/DeleteSet.js b/src/utils/DeleteSet.js
      const midindex = math.floor((left + right) / 2)
      const mid = dis[midindex]
 diff --git a/src/utils/StructStore.js b/src/utils/StructStore.js
+index 692743d7b456228ca0542f25d5922633da903cee..1e3d019fddb7e19830ddfd1666c5882685ae7689 100644
 --- a/src/utils/StructStore.js
 +++ b/src/utils/StructStore.js
-@@ -165,6 +165,62 @@
+@@ -164,6 +164,62 @@ export const find = (store, id) => {
+  */
  export const getItem = /** @type {function(StructStore,ID):Item} */ (find)
  
- /**
++/**
 + * Search from the previous range's call-local lower bound. Revalidate its live
 + * struct after callback splits/merges; a stale or reversed bound uses the full
 + * lookup. Exponential bracketing limits work to the gap between sorted ranges.
@@ -572,22 +674,18 @@ diff --git a/src/utils/StructStore.js b/src/utils/StructStore.js
 +  return index
 +}
 +
-+/**
+ /**
   * @param {Transaction} transaction
   * @param {Array<Item|GC>} structs
-  * @param {number} clock
-@@ -241,15 +297,16 @@
+@@ -241,15 +297,16 @@ export const replaceStruct = (store, struct, newStruct) => {
   * @param {number} clockStart Inclusive start
   * @param {number} len
   * @param {function(GC|Item):void} f
-- *
-- * @function
-- */
--export const iterateStructs = (transaction, structs, clockStart, len, f) => {
 + * @param {{index: number}} [cursor] Invocation-local range bound; omitted by single-range callers.
-+ *
-+ * @function
-+ */
+  *
+  * @function
+  */
+-export const iterateStructs = (transaction, structs, clockStart, len, f) => {
 +export const iterateStructs = (transaction, structs, clockStart, len, f, cursor) => {
    if (len === 0) {
      return
@@ -598,17 +696,17 @@ diff --git a/src/utils/StructStore.js b/src/utils/StructStore.js
    let struct
    do {
      struct = structs[index++]
-@@ -258,4 +315,5 @@
+@@ -258,4 +315,5 @@ export const iterateStructs = (transaction, structs, clockStart, len, f) => {
      }
      f(struct)
    } while (index < structs.length && structs[index].id.clock < clockEnd)
--}
 +  if (cursor != null) cursor.index = index - 1
-+}
+ }
 diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
+index 44771b05e22d191d9eb708cf7163092486781d33..d9c7d6336eaff598d2ec8b808e92954daa3d8adb 100644
 --- a/src/utils/Transaction.js
 +++ b/src/utils/Transaction.js
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,7 @@ import {
  
  import * as map from 'lib0/map'
  import * as math from 'lib0/math'
@@ -616,10 +714,11 @@ diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
  import * as set from 'lib0/set'
  import * as logging from 'lib0/logging'
  import { callAll } from 'lib0/function'
-@@ -192,6 +193,42 @@
+@@ -191,6 +192,42 @@ const tryToMergeWithLefts = (structs, pos) => {
+   return merged
  }
  
- /**
++/**
 + * Search a sorted struct store from a call-local deletion cursor. Exponential
 + * bracketing limits lookup work to the gap between descending deletion ranges.
 + * A stale cursor left of the target falls back to the ordinary exact lookup.
@@ -655,11 +754,10 @@ diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
 +  throw error.unexpectedCase()
 +}
 +
-+/**
+ /**
   * @param {DeleteSet} ds
   * @param {StructStore} store
-  * @param {function(Item):boolean} gcFilter
-@@ -199,11 +236,12 @@
+@@ -199,11 +236,12 @@ const tryToMergeWithLefts = (structs, pos) => {
  const tryGcDeleteSet = (ds, store, gcFilter) => {
    for (const [client, deleteItems] of ds.clients.entries()) {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client))
@@ -673,7 +771,7 @@ diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
          si < structs.length && struct.id.clock < endDeleteItemClock;
          struct = structs[++si]
        ) {
-@@ -228,17 +266,20 @@
+@@ -228,17 +266,20 @@ const tryMergeDeleteSet = (ds, store) => {
    // merge from right to left for better efficiency and so we don't miss any merge targets
    ds.clients.forEach((deleteItems, client) => {
      const structs = /** @type {Array<GC|Item>} */ (store.clients.get(client))

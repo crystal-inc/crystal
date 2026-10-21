@@ -246,11 +246,10 @@ describe('editor eyedropper', () => {
             },
           });
           const graph = doc.getPages()[0]!.sceneGraph;
-          graph.updateCollectionItem('b', 'fills', 0, {
-            referenceId: 'bound-fill',
-          });
+          const fillId =
+            graph.getNode('b')!.components.fills!.fills[0]!.referenceId!;
           graph.updateComponent('b', 'valueSources', {
-            sources: { 'fill:bound-fill:paint': { source: '{color.blue}' } },
+            sources: { [`fill:${fillId}:paint`]: { source: '{color.blue}' } },
           });
         },
       },

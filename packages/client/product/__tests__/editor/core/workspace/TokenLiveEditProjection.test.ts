@@ -162,7 +162,8 @@ describe('TokenLiveEditSession', () => {
           width,
         })),
       ).toEqual([
-        { roots: ['tokenSets'], tokenValue: numberValue('180'), width: 4 },
+        // A token is a flat record: its value write lands in the `tokens` root.
+        { roots: ['tokens'], tokenValue: numberValue('180'), width: 4 },
         { roots: ['pages'], tokenValue: numberValue('180'), width: 180 },
       ]);
       const actionOrigin = doc.undo.peekUndoOrigin();

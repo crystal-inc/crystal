@@ -3440,7 +3440,7 @@ it.each(
       expect(binding(sidePage, sideId)).toBeUndefined();
       expect(sideDoc.undo.peekUndoLabel()).toBe('Unbind token');
       expect(
-        sideDoc.undo.manager.undoStack.at(-1)?.meta.get(SELECTION_KEY),
+        sideDoc.undo.undoEntries().at(-1)?.meta.get(SELECTION_KEY),
       ).toMatchObject({
         targets: [{ kind: 'node', nodeId: sideId }],
       });

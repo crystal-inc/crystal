@@ -1,8 +1,5 @@
 import { generateId as defaultGenerateId } from '@repo/shared';
-import {
-  installLocalMutationGuard,
-  LocalMutationDeniedError,
-} from '@repo/engine/scene';
+import { LocalMutationDeniedError } from '@repo/engine/scene';
 import type {
   Workspace,
   WorkspaceCatalog,
@@ -11,7 +8,9 @@ import type {
   UserId,
   WorkspaceLocation,
 } from '@repo/workspace';
+import { workspaceDbName } from '@repo/workspace';
 import type { CreateImportedWorkspaceResult } from '@repo/workspace/operations';
+import { recordDocumentCacheOwner } from '../documentCaches/documentCacheRegistry';
 import {
   createHostedCatalogApi,
   type HostedCatalogRuntime,
@@ -139,6 +138,11 @@ export async function materializeImportedWorkspace(
         location: metadata.location as WorkspaceLocation,
       };
       cacheKey = hostedWorkspaceCacheKey(child);
+      recordDocumentCacheOwner(
+        workspaceDbName(child.resource.id, cacheKey),
+        child.resource.id,
+        child,
+      );
       const assertCurrentEdit = async () => {
         options.assertCurrent?.();
         const access = await childApi.catalog.workspaces.get(
@@ -155,7 +159,7 @@ export async function materializeImportedWorkspace(
       prepare = async (doc) => {
         await assertCurrentEdit();
         let retired = false;
-        installLocalMutationGuard(doc.ydoc, () => {
+        doc.installLocalMutationGuard(() => {
           runtime.scope.assertActive();
           if (retired) throw new LocalMutationDeniedError('Import ended.');
         });

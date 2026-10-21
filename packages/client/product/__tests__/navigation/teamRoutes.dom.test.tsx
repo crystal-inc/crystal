@@ -15,7 +15,10 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
-import { useWorkspaceSummary } from '@/features/workspace-catalog';
+import {
+  RequireWorkspaceCatalog,
+  useWorkspaceSummary,
+} from '@/features/workspace-catalog';
 import { signedInProductAuth } from '../features/auth/_testProductRuntime';
 import { createFakeWorkspaceCatalog } from '../features/workspace-catalog/_fakeCatalog';
 import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
@@ -108,7 +111,16 @@ function mutableAuth(
     },
   };
 }
+// The real editor reads the catalog only under its own gate (it opens without
+// one); the stand-in does the same, so it never races the catalog opening.
 function Editor({ workspaceId }: { workspaceId: string }) {
+  return (
+    <RequireWorkspaceCatalog>
+      <EditorContent workspaceId={workspaceId} />
+    </RequireWorkspaceCatalog>
+  );
+}
+function EditorContent({ workspaceId }: { workspaceId: string }) {
   const { route } = useNavigation();
   const summary = useWorkspaceSummary(workspaceId);
   return (

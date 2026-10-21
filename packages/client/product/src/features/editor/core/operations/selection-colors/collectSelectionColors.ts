@@ -23,7 +23,7 @@ import {
   parseBindingTargetKey,
   type BindingTarget,
 } from '@repo/engine/tokens';
-import { cssToRgba, isRGBA, type Paint } from '@repo/paint';
+import { cssToRgba, equalPaint, isRGBA, type Paint } from '@repo/paint';
 import { canonicalJsonStringify, generateId } from '@repo/shared';
 
 export interface SelectionColorScope {
@@ -164,22 +164,74 @@ function paintValue(paint: Exclude<Paint, { type: 'image' }>) {
       };
 }
 
+type ColorPaint = Exclude<Paint, { type: 'image' }>;
+type StopSources = readonly (ValueSource | null)[] | null;
+type ColorGroup = SelectionColor & {
+  occurrences: SelectionColorOccurrence[];
+  readonly source: ValueSource | null;
+  readonly stopSources: StopSources;
+};
+
+/** A source's canonical form, once per source object. */
+function sourceIdentity(
+  cache: WeakMap<ValueSource, string>,
+  source: ValueSource,
+): string {
+  let identity = cache.get(source);
+  if (identity === undefined) {
+    identity = canonicalJsonStringify(source);
+    cache.set(source, identity);
+  }
+  return identity;
+}
+
+/**
+ * A cheap partition of color identity: equal identities always share it, so
+ * only rows inside one bucket are compared field by field. The full canonical
+ * key is built once per distinct color, never per occurrence — a large
+ * selection repeats a handful of colors across every layer it holds.
+ */
+function colorBucket(
+  kind: SelectionColor['kind'],
+  paint: ColorPaint,
+  opacity: number,
+  source: ValueSource | null,
+): string {
+  const { r, g, b, a } =
+    paint.type === 'solid'
+      ? paint.color
+      : (paint.stops[0]?.color ?? { r: 0, g: 0, b: 0, a: 0 });
+  return `${kind}|${paint.type}|${r}|${g}|${b}|${a}|${opacity}|${source?.source ?? ''}`;
+}
+
 /** Paint identity includes alpha/opacity and the source that drives the color. */
 export function collectSelectionColors(
   input: SelectionColorScope,
 ): readonly SelectionColor[] {
-  const groups = new Map<
-    string,
-    SelectionColor & { occurrences: SelectionColorOccurrence[] }
-  >();
+  const groups: ColorGroup[] = [];
+  const buckets = new Map<string, ColorGroup[]>();
+  const sourceIdentities = new WeakMap<ValueSource, string>();
+  const sameSource = (a: ValueSource | null, b: ValueSource | null) =>
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      sourceIdentity(sourceIdentities, a) ===
+        sourceIdentity(sourceIdentities, b));
+  const sameStopSources = (a: StopSources, b: StopSources) =>
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.length === b.length &&
+      a.every((source, index) => sameSource(source, b[index]!)));
   const add = (
     paint: Paint,
     opacity: number,
-    source: ValueSource | undefined,
+    found: ValueSource | undefined,
     occurrence: SelectionColorOccurrence,
-    stopSources: readonly (ValueSource | null)[] | null = null,
+    stopSources: StopSources = null,
   ) => {
     if (paint.type === 'image') return;
+    const source = found ?? null;
     const boundPath = source ? asPureReference(source.source) : null;
     const kind =
       boundPath === null
@@ -187,24 +239,39 @@ export function collectSelectionColors(
         : source?.subField === undefined
           ? 'token'
           : 'style';
-    const key = canonicalJsonStringify([
-      kind,
-      source ?? null,
-      stopSources,
-      paintValue(paint),
-      opacity,
-    ]);
-    const group = groups.get(key);
-    if (group) group.occurrences.push(occurrence);
-    else
-      groups.set(key, {
-        key,
+    const bucketKey = colorBucket(kind, paint, opacity, source);
+    let bucket = buckets.get(bucketKey);
+    if (!bucket) buckets.set(bucketKey, (bucket = []));
+    const group = bucket.find(
+      (candidate) =>
+        candidate.kind === kind &&
+        candidate.opacity === opacity &&
+        equalPaint(candidate.paint, paint) &&
+        sameSource(candidate.source, source) &&
+        sameStopSources(candidate.stopSources, stopSources),
+    );
+    if (group) {
+      group.occurrences.push(occurrence);
+      return;
+    }
+    const created: ColorGroup = {
+      key: canonicalJsonStringify([
         kind,
-        boundPath,
-        paint,
+        source,
+        stopSources,
+        paintValue(paint),
         opacity,
-        occurrences: [occurrence],
-      });
+      ]),
+      kind,
+      boundPath,
+      paint,
+      opacity,
+      occurrences: [occurrence],
+      source,
+      stopSources,
+    };
+    bucket.push(created);
+    groups.push(created);
   };
   for (const resolved of resolveScope(input)) {
     const { target, node } = resolved;
@@ -346,8 +413,8 @@ export function collectSelectionColors(
       );
     });
   }
-  return [...groups.values()].sort((a, b) => {
-    const order = { token: 0, style: 1, paint: 2 };
-    return order[a.kind] - order[b.kind];
-  });
+  const order = { token: 0, style: 1, paint: 2 };
+  return groups
+    .sort((a, b) => order[a.kind] - order[b.kind])
+    .map(({ source: _source, stopSources: _stopSources, ...color }) => color);
 }

@@ -89,6 +89,7 @@ export {
   resolvePinnedTextColorRange,
   readTextRangeColor,
   readTextRangeOpacity,
+  textColorRangeId,
   textColorRangeIdentity,
 } from './text/textColorRange';
 export type { TextColorRange } from './text/textColorRange';
@@ -104,7 +105,7 @@ export {
   toggleStrike,
   setTextAlign,
 } from './text/commands';
-export type { ParagraphAlign } from './text/commands';
+export type { ParagraphAlign, TextBodyCommandTarget } from './text/commands';
 export {
   findActiveMark,
   findParagraphRangeAt,
@@ -113,6 +114,12 @@ export {
   applyListKindToYFragment,
   type ListKind,
 } from './text/markOps';
+export {
+  editDetachedTextBody,
+  textBodyRevision,
+  type TextBodyEditor,
+  type TextBodyHandle,
+} from './text/textBody';
 export {
   setPlainTextOnYFragment,
   readPlainText,
@@ -124,6 +131,7 @@ export {
   scanDocFontUsages,
   scanTextNodeFonts,
   scanTextNodeFontUsages,
+  scanNodesFontUsages,
   type UsedFont,
   type UsedFontUsage,
 } from './text/scanDocFonts';
@@ -157,3 +165,4 @@ export {
   DEFAULT_FONT_STYLE,
   DEFAULT_ITALIC,
 } from './text/fontDefaults';
+export { nodeImageKeys } from './imageKeys';

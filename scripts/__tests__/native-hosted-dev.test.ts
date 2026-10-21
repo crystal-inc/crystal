@@ -36,7 +36,7 @@ for (const localAi of [undefined, 'true', 'false']) {
         join(root, 'apps/native/src-tauri/tauri.conf.json'),
         '{"identifier":"com.crystal.launcher-test"}',
       );
-      for (const name of ['native-dev.ts']) {
+      for (const name of ['native-dev.ts', 'bench-workspaces.ts']) {
         assert.ok(existsSync(new URL(name, source)));
         await copyFile(new URL(name, source), join(root, 'scripts', name));
       }

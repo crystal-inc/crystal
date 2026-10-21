@@ -3,7 +3,6 @@ import type {
   ApplyListKindInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import { applyListKindToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
@@ -17,11 +16,9 @@ export function _applyListKind(
     const graph = context?.graph ?? requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
     for (const id of input.nodeIds) {
-      const node = graph.getNode(id);
-      if (!node?.components.text) continue;
-      applyListKindToYFragment(node.components.text.doc, input.kind, {
-        range: input.range,
-      });
+      graph.editTextBody(id, (body) =>
+        body.applyListKind(input.kind, { range: input.range }),
+      );
     }
     return { ok: true };
   } catch (e) {

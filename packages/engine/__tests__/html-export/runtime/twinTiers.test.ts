@@ -227,7 +227,7 @@ describe('twin patch tiers', () => {
   it('tier 1: a fill change mutates only that node body and runs no layout pass', () => {
     const { graph, root, a } = fixture();
     const { preview, twin, behavior, host } = boot(graph, root);
-    graph.updateCollectionItem(a.id, 'fills', 0, {
+    graph.updateCollectionItem(a.id, 'fills', graph.ensureCollectionItemId(a.id, 'fills', 0)!, {
       visible: true,
       opacity: 1,
       paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
@@ -252,11 +252,11 @@ describe('twin patch tiers', () => {
 
   const edits: Record<string, (graph: SceneGraph, id: string) => void> = {
     'stroke weight': (graph, id) =>
-      graph.updateCollectionItem(id, 'strokes', 0, {
+      graph.updateCollectionItem(id, 'strokes', graph.ensureCollectionItemId(id, 'strokes', 0)!, {
         weight: uniformValue(3),
       }),
     'drop shadow radius': (graph, id) =>
-      graph.updateCollectionItem(id, 'effects', 0, { radius: 12 }),
+      graph.updateCollectionItem(id, 'effects', graph.ensureCollectionItemId(id, 'effects', 0)!, { radius: 12 }),
     'corner radius': (graph, id) =>
       graph.updateComponent(id, 'cornerRadius', {
         cornerRadius: uniformValue(20),
@@ -437,7 +437,7 @@ describe('paint-only patches against the solved geometry', () => {
     // Solved against the 500 px viewport (minus 10 px padding each side),
     // not the exported 120.
     expect(keyed(f.id)!.style.width).toBe('480px');
-    graph.updateCollectionItem(f.id, 'fills', 0, {
+    graph.updateCollectionItem(f.id, 'fills', graph.ensureCollectionItemId(f.id, 'fills', 0)!, {
       visible: true,
       opacity: 1,
       paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
@@ -466,7 +466,7 @@ describe('paint-only patches against the solved geometry', () => {
     graph.insertCollectionItem(root.id, 'strokes', STROKE);
     const { preview, twin } = boot(graph, root);
     const replacePaint = vi.spyOn(preview, 'replacePaint');
-    graph.updateCollectionItem(root.id, 'strokes', 0, {
+    graph.updateCollectionItem(root.id, 'strokes', graph.ensureCollectionItemId(root.id, 'strokes', 0)!, {
       weight: uniformValue(6),
     });
     const layouts = preview.stats.layouts;

@@ -160,6 +160,11 @@ export interface ClipboardTransferPort {
 export interface ClipboardHandlerOptions {
   clipboardTransfer?: ClipboardTransferPort;
   stageImagePaint?: (file: File) => Promise<ImagePaint>;
+  /**
+   * Keep a pasted or dropped image's bytes with the document and answer the
+   * key a new image node points at. Without it the node carries a data URL.
+   */
+  stageImage?: (file: File) => Promise<string>;
 }
 
 export class ClipboardHandler extends BaseInputHandler {
@@ -420,8 +425,11 @@ export class ClipboardHandler extends BaseInputHandler {
         return tree;
       }
       case 'image-file': {
+        const stageImage = this.options.stageImage;
         const [src, { width, height }] = await Promise.all([
-          readFileAsDataURL(payload.file),
+          stageImage
+            ? stageImage(payload.file)
+            : readFileAsDataURL(payload.file),
           getImageDimensions(payload.file),
         ]);
         const viewport = state.getViewport();

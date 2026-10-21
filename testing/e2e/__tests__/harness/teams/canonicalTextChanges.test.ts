@@ -23,6 +23,50 @@ const options = {
   expectedGeometry: { width: 153, height: 48 },
 };
 
+/** The body's own first update: one paragraph of 16px text, written by `clientID`. */
+function seedBody(clientID: number): Uint8Array {
+  const body = new Y.Doc();
+  body.clientID = clientID;
+  const paragraph = new Y.XmlElement('paragraph');
+  const text = new Y.XmlText();
+  body.transact(() => {
+    body.getXmlFragment('text-doc').insert(0, [paragraph]);
+    paragraph.insert(0, [text]);
+    text.insert(0, 'MMWW', {
+      fontSize: { value: 16, tokenRef: null },
+      color: { value: '#000000', tokenRef: null },
+    });
+  });
+  const update = Y.encodeStateAsUpdate(body);
+  body.destroy();
+  return update;
+}
+
+const TEXT_BODY = 'text:body';
+const INTEGRATED = Symbol('integrated');
+
+/**
+ * The live body text of `node`, kept as the engine's body store keeps it
+ * (`@repo/engine` scene/textBodyStore.ts, which this NodeNext workspace cannot
+ * import): rebuilt from the carrier, writing as the workspace document's
+ * client, and every local body change appended to the carrier inside the
+ * workspace transaction that is open.
+ */
+function bodyText(doc: Y.Doc, node: Y.Map<unknown>): Y.XmlText {
+  const carrier = node.get(TEXT_BODY) as Y.Array<Uint8Array>;
+  const body = new Y.Doc({ gc: false });
+  // Integrate this peer's own logged writes under a client that never writes.
+  body.clientID = 0;
+  Y.applyUpdate(body, Y.mergeUpdates(carrier.toArray()), INTEGRATED);
+  body.clientID = doc.clientID;
+  body.on('update', (update: Uint8Array, origin: unknown) => {
+    if (origin !== INTEGRATED) doc.transact(() => carrier.push([update]));
+  });
+  const fragment = body.getXmlFragment('text-doc');
+  return (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+}
+
+/** A body edit is appended to the carrier inside the open workspace transaction. */
 function seeded() {
   const doc = new Y.Doc();
   doc.clientID = 1000;
@@ -30,9 +74,7 @@ function seeded() {
   const page = new Y.Map<unknown>();
   const nodes = new Y.Map<Y.Map<unknown>>();
   const node = new Y.Map<unknown>();
-  const fragment = new Y.XmlFragment();
-  const paragraph = new Y.XmlElement('paragraph');
-  const text = new Y.XmlText();
+  const carrier = new Y.Array<Uint8Array>();
   doc.transact(() => {
     pages.set(pageId, page);
     page.set('nodes', nodes);
@@ -44,15 +86,10 @@ function seeded() {
     node.set('transform:height', 19);
     node.set('transform:basis', { a: 1, b: 0, c: 0, d: 1 });
     node.set('appearance:opacity', 1);
-    node.set('text:doc', fragment);
-    fragment.insert(0, [paragraph]);
-    paragraph.insert(0, [text]);
-    text.insert(0, 'MMWW', {
-      fontSize: { value: 16, tokenRef: null },
-      color: { value: '#000000', tokenRef: null },
-    });
+    node.set(TEXT_BODY, carrier);
+    carrier.push([seedBody(doc.clientID)]);
   });
-  return { doc, node, text };
+  return { doc, node, text: bodyText(doc, node) };
 }
 
 function packet(doc: Y.Doc, action: () => void): Uint8Array {
@@ -494,9 +531,7 @@ test('accepts only changed author geometry for font growth and Undo with two par
       Y.Map<unknown>
     >
   ).get(nodeId)!;
-  const text = (
-    (node.get('text:doc') as Y.XmlFragment).get(0) as Y.XmlElement
-  ).get(0) as Y.XmlText;
+  const text = bodyText(doc, node);
   const undoManager = new Y.UndoManager(text);
   const peer = new Y.Doc();
   peer.clientID = 20;
@@ -648,4 +683,85 @@ test('keeps actual participant and bounded diagnostic validation', () => {
   rejected(({ after }) => {
     after.diagnostics!.rows.push(after.diagnostics!.rows[0]!);
   }, /exactly cover/);
+});
+
+test('rejects a body update appended by one writer but authored by another', () => {
+  const data = fixture((seed) => {
+    const carrier = seed.node.get(TEXT_BODY) as Y.Array<Uint8Array>;
+    const foreign = new Y.Doc();
+    foreign.clientID = 77;
+    Y.applyUpdate(foreign, Y.mergeUpdates(carrier.toArray()));
+    const known = Y.encodeStateVector(foreign);
+    const text = (
+      foreign.getXmlFragment('text-doc').get(0) as Y.XmlElement
+    ).get(0) as Y.XmlText;
+    text.format(0, 4, { fontSize: { value: 40, tokenRef: null } });
+    const entry = Y.encodeStateAsUpdate(foreign, known);
+    foreign.destroy();
+    return [
+      packet(seed.doc, () => carrier.push([entry])),
+      packet(seed.doc, () => {
+        seed.node.set('transform:width', 153);
+        seed.node.set('transform:height', 48);
+      }),
+    ];
+  });
+  assert.throws(
+    () => classifyCanonicalFontAction(data.before, data.after, options),
+    /not format-only by the row writer/,
+  );
+});
+
+test('refuses a legacy nested text:doc target, whose first edit is a storage conversion', () => {
+  const doc = new Y.Doc();
+  doc.clientID = 1000;
+  const node = new Y.Map<unknown>();
+  const text = new Y.XmlText();
+  doc.transact(() => {
+    const page = new Y.Map<unknown>();
+    const nodes = new Y.Map<Y.Map<unknown>>();
+    doc.getMap<Y.Map<unknown>>('pages').set(pageId, page);
+    page.set('nodes', nodes);
+    nodes.set(nodeId, node);
+    node.set('sys:type', 'text');
+    const fragment = new Y.XmlFragment();
+    node.set('text:doc', fragment);
+    const paragraph = new Y.XmlElement('paragraph');
+    fragment.insert(0, [paragraph]);
+    paragraph.insert(0, [text]);
+    text.insert(0, 'MMWW', { fontSize: { value: 16, tokenRef: null } });
+  });
+  const baseline = Y.encodeStateAsUpdate(doc);
+  const before = observation(baseline, [], []);
+  const updates = [
+    packet(doc, () =>
+      text.format(0, 4, { fontSize: { value: 40, tokenRef: null } }),
+    ),
+    packet(doc, () => {
+      node.set('transform:width', 153);
+      node.set('transform:height', 48);
+    }),
+  ];
+  let stateHash = before.stateHash;
+  const rows = updates.map((update, index) => {
+    const updateHash = sha(update);
+    stateHash = nextStateHash(stateHash, updateHash);
+    return {
+      serverSeq: index + 1,
+      updateId: `legacy-${index}`,
+      updateHash,
+      stateHash,
+      update: Buffer.from(update).toString('base64'),
+    };
+  });
+  const after = observation(
+    Y.encodeStateAsUpdate(doc),
+    rows.map(({ update: _update, ...row }) => row),
+    rows,
+  );
+  doc.destroy();
+  assert.throws(
+    () => classifyCanonicalFontAction(before, after, options),
+    /not a text:body carrier/,
+  );
 });

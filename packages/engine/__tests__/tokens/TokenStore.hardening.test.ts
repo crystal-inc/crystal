@@ -5,6 +5,7 @@ import { TokenStore } from '../../src/tokens/TokenStore';
 import { PersistedTokenDecodeError } from '../../src/tokens/persistedToken';
 import {
   SET_TOKENS,
+  TOKENS_ROOT,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
@@ -48,7 +49,10 @@ function freshStore(options?: TokenStoreOptions) {
     Symbol('test'),
     options,
   ]) as TokenStore;
-  return { ydoc, ySets, yTokenThemes, store };
+  // Tokens are flat records in their own root; `ySets[setId].tokens` holds
+  // only tokens of documents written before that layout.
+  const yTokens = ydoc.getMap<Y.Map<unknown>>(TOKENS_ROOT);
+  return { ydoc, ySets, yTokens, yTokenThemes, store };
 }
 
 function numberToken(id: string, setId: string, path: string, source = '1') {
@@ -549,7 +553,7 @@ describe('TokenStore canonical preparation', () => {
     ['unknown', ['NOT_A_SCOPE']],
     ['inapplicable', ['ALL_FILLS']],
   ])('drops a smuggled %s scopes field instead of persisting it', (_case, scopes) => {
-    const { ySets, store } = freshStore();
+    const { yTokens, store } = freshStore();
     const listener = vi.fn();
     store.subscribe(listener);
 
@@ -569,9 +573,7 @@ describe('TokenStore canonical preparation', () => {
     const stored = store.getToken('token' as TokenId);
     expect(stored).toBeDefined();
     expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
-    const raw = (ySets.get('set')?.get('tokens') as Y.Map<Y.Map<unknown>>).get(
-      'token',
-    );
+    const raw = yTokens.get('token');
     expect(raw?.has('scopes')).toBe(false);
     expect(listener).toHaveBeenCalledOnce();
   });
@@ -695,13 +697,12 @@ describe('TokenStore canonical preparation', () => {
   });
 
   it('decodes a corrupt duplicate source before persisting a copy', () => {
-    const { ydoc, ySets, store } = freshStore();
+    const { ydoc, yTokens, store } = freshStore();
     store.addSet({
       id: 'set',
       name: 'Set',
       tokens: { source: numberToken('source', 'set', 'source') },
     });
-    const yTokens = ySets.get('set')!.get(SET_TOKENS) as Y.Map<Y.Map<unknown>>;
     expect(() =>
       yTokens.get('source')!.set(TOKEN_VALUE, {
         type: 'number',
@@ -722,7 +723,7 @@ describe('TokenStore canonical preparation', () => {
   });
 
   it('materializes batch duplicates with fresh nested values at every level', () => {
-    const { ySets, store } = freshStore();
+    const { yTokens, store } = freshStore();
     store.addSet({
       id: 'set',
       name: 'Set',
@@ -756,7 +757,6 @@ describe('TokenStore canonical preparation', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    const yTokens = ySets.get('set')!.get(SET_TOKENS) as Y.Map<Y.Map<unknown>>;
     const sourceValue = yTokens.get('source')!.get(TOKEN_VALUE) as Record<string, unknown>;
     const copyValue = yTokens.get(result.duplicates[0]!.tokenId)!.get(TOKEN_VALUE) as Record<
       string,

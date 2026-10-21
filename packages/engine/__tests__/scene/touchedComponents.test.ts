@@ -49,7 +49,8 @@ describe('getRecentNodeChanges', () => {
     graph.getRecentNodeChanges();
 
     // rect ships with default fills; patch the first fill's opacity.
-    graph.updateCollectionItem(node.id, 'fills', 0, { opacity: 0.5 });
+    const fillId = graph.getNode(node.id)!.components.fills!.fills[0]!.referenceId!;
+    graph.updateCollectionItem(node.id, 'fills', fillId, { opacity: 0.5 });
 
     const keys = graph.getRecentNodeChanges().get(node.id)?.touched;
     expect(keys).toBeDefined();
@@ -67,7 +68,8 @@ describe('getRecentNodeChanges', () => {
 
     // Two separate observer batches between drains.
     graph.updateComponent(node.id, 'transform', { x: 10 });
-    graph.updateCollectionItem(node.id, 'fills', 0, { opacity: 0.25 });
+    const fillId = graph.getNode(node.id)!.components.fills!.fills[0]!.referenceId!;
+    graph.updateCollectionItem(node.id, 'fills', fillId, { opacity: 0.25 });
 
     const keys = graph.getRecentNodeChanges().get(node.id)?.touched;
     expect(keys).toBeDefined();

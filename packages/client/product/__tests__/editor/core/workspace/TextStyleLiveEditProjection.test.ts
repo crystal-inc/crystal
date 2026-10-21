@@ -7,7 +7,11 @@ import {
   textFragmentToPmJson,
   type TextDocJson,
 } from '@repo/engine/nodes';
-import { LocalScene } from '@repo/engine/scene';
+import {
+  LocalScene,
+  isTextBodyCarrier,
+  textBodyStoreFor,
+} from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   observeWorkspaceActions,
@@ -216,9 +220,14 @@ describe('TextStyleLiveEditSession', () => {
               transaction.changedParentTypes.has(root) ? [name] : [],
             )
             .sort(),
+          // The body document's update log rides the workspace transaction.
           changedCanonicalFragment: [
             ...transaction.changedParentTypes.keys(),
-          ].some((type) => Object.is(type, fragment)),
+          ].some(
+            (type) =>
+              isTextBodyCarrier(type) &&
+              Object.is(textBodyStoreFor(doc.ydoc).fragment(type), fragment),
+          ),
           origin: transaction.origin,
           actionOrigin: doc.undo.peekUndoOrigin(),
           actionEventId: activeAction,

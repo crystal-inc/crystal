@@ -83,17 +83,22 @@ function assertScopeMap(storedScope: unknown, scope: Scope, targetId: string): v
   });
 }
 
+/**
+ * Runs one plugin-data write as a document mutation. The owning document
+ * supplies it, so writes take the same guarded, tracked path as every other
+ * local edit (a read-only document refuses them).
+ */
+export type PluginDataWrite = (fn: () => void) => void;
+
 export class PluginDataStore {
   private readonly root: Y.Map<unknown>;
-  private readonly ydoc: Y.Doc;
-  private readonly origin: object;
+  private readonly transact: PluginDataWrite;
   private readonly targets: Y.Map<Y.Map<unknown>>;
 
-  constructor(root: Y.Map<unknown>, ydoc: Y.Doc, origin: object) {
+  constructor(root: Y.Map<unknown>, transact: PluginDataWrite) {
     assertPluginDataRoot(root);
     this.root = root;
-    this.ydoc = ydoc;
-    this.origin = origin;
+    this.transact = transact;
     this.targets = root.get(TARGETS) as Y.Map<Y.Map<unknown>>;
   }
 
@@ -118,7 +123,13 @@ export class PluginDataStore {
   }
 
   removeTarget(targetId: string): void {
-    this.ydoc.transact(() => this.targets.delete(targetId), this.origin);
+    // Called for every removed node, from the scene graph's removal hook —
+    // that is, while Yjs is still publishing the removing transaction. A
+    // transaction opened there is queued and published recursively, so one
+    // empty write per node overflowed the stack on a ~3k-node delete. Most
+    // nodes carry no plugin data: write only when there is something to drop.
+    if (!this.targets.has(targetId)) return;
+    this.transact(() => this.targets.delete(targetId));
   }
 
   subscribe(listener: () => void): () => void {
@@ -140,7 +151,7 @@ export class PluginDataStore {
   private write(targetId: string, scope: Scope, identity: string, key: string, value: string): PluginDataWriteResult {
     if (value === '') return this.delete(targetId, scope, identity, key);
     let effect: PluginDataWriteResult = { ok: true, effect: 'unchanged' };
-    this.ydoc.transact(() => {
+    this.transact(() => {
       let target = this.targets.get(targetId);
       if (!target) {
         target = new Y.Map<unknown>();
@@ -162,7 +173,7 @@ export class PluginDataStore {
       if (entries.get(key) === value) return;
       entries.set(key, value);
       effect = { ok: true, effect: 'set' };
-    }, this.origin);
+    });
     return effect;
   }
 
@@ -172,12 +183,12 @@ export class PluginDataStore {
     if (!(identities instanceof Y.Map)) return { ok: true, effect: 'unchanged' };
     const entries = identities.get(identity);
     if (!(entries instanceof Y.Map) || !entries.has(key)) return { ok: true, effect: 'unchanged' };
-    this.ydoc.transact(() => {
+    this.transact(() => {
       entries.delete(key);
       if (entries.size === 0) identities.delete(identity);
       if (identities.size === 0) target!.delete(scope);
       if (target!.size === 0) this.targets.delete(targetId);
-    }, this.origin);
+    });
     return { ok: true, effect: 'delete' };
   }
 }

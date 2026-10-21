@@ -1,0 +1,707 @@
+/**
+ * Document history that does not depend on how the document is stored. It
+ * performs undo, redo and atomic rollback for `Undo` (see `../undo/Undo.ts`).
+ *
+ * An entry is one user action: its label and origin, free-form `meta` for
+ * view sidecars (selection, caret), the store's own record of what changed
+ * (ordered {@link HistoryStep}s — properties, entity lifecycle, text-body
+ * changes), and reversible effects outside the document (local history
+ * effects, late amendments).
+ *
+ * Undo inverts an entry's steps newest first, each only where the store still
+ * holds what that step left behind; everything another writer has since
+ * changed is left alone ("theirs wins", as merge3 and the server's agent undo
+ * do). The writes undo makes are recorded by the store like any other and
+ * become the redo entry, so redo is the same operation in the other direction.
+ * An entry whose steps no longer change anything is dropped and the next one
+ * undone instead, so a single undo always does something when it can.
+ *
+ * Grouping: consecutive tracked writes within {@link CAPTURE_TIMEOUT} of each
+ * other share an entry unless {@link stopCapturing} closed it; an atomic
+ * action detaches the redo branch until its outcome is known; the undo stack
+ * keeps {@link HISTORY_LIMIT} entries.
+ *
+ * Rollback of a failed atomic action inverts the steps of the entries it
+ * wrote, as undo does, with one more rule: an entity the action created is
+ * not removed while another writer's content written during the action
+ * survives inside it — the remote node on a page the action added, the text a
+ * peer typed into a body it created. What the action itself wrote in there
+ * still goes. Foreign writes are observed only while an action is open
+ * ({@link recordForeign}); they also re-base the action's steps, so a key a
+ * peer wrote during the action is rolled back to the peer's value, never past
+ * it.
+ *
+ * Retention: a batch may carry store resources kept alive for a later undo
+ * (removed content). They follow the action — an undone entry hands them to
+ * its redo counterpart — and are released when it leaves history: trimmed
+ * from the bottom of the stack or cleared. An entry discarded from the top
+ * (redo invalidated, rolled back, found dead) hands them to the newest
+ * remaining undo entry instead, because an OLDER entry may still name an
+ * incarnation the store reaches through them; that entry outlives every
+ * older one.
+ */
+
+import {
+  ABSENT,
+  UNRESOLVED,
+  entityPathKey,
+  historyValuesEqual,
+  type HistoryBatch,
+  type EntityInstance,
+  type HistoryEntityPath,
+  type HistoryRetention,
+  type HistoryStep,
+  type HistoryTarget,
+  type InstanceRestore,
+  type TextChange,
+  type TextChangeMerger,
+} from '@repo/engine/history';
+
+export const HISTORY_LIMIT = 100;
+export const CAPTURE_TIMEOUT = 500;
+
+/** A reversible change to state outside the document, carried by an entry. */
+export interface HistoryEffect {
+  readonly apply: () => void;
+  readonly revert: () => void;
+}
+
+export interface HistoryEntry {
+  readonly id: number;
+  label: string | undefined;
+  /** The labelled origin the entry was written under, when there was one. */
+  origin: unknown;
+  readonly meta: Map<string, unknown>;
+  readonly steps: readonly HistoryStep[];
+  /** Shared with the entry's undo/redo counterparts, as the effects follow
+   * the action rather than one direction of it. */
+  readonly effects: HistoryEffect[];
+}
+
+interface MutableEntry extends HistoryEntry {
+  readonly steps: HistoryStep[];
+  effects: HistoryEffect[];
+  /** Step identity → index in `steps`, for merging coalesced writes. */
+  readonly index: Map<string, number>;
+  /** Holds only effects: popping it always counts as a change. */
+  localOnly: boolean;
+  /** Store resources this entry's lineage keeps alive. */
+  retained: HistoryRetention[];
+}
+
+type ForeignRecord =
+  | {
+      readonly kind: 'property';
+      readonly entity: HistoryEntityPath;
+      readonly key: string;
+      after: unknown;
+    }
+  | {
+      readonly kind: 'lifecycle';
+      readonly entity: HistoryEntityPath;
+      after: EntityInstance | null;
+    }
+  | {
+      readonly kind: 'text';
+      readonly entity: HistoryEntityPath;
+      readonly change: TextChange;
+    };
+
+/** Writes by other writers seen while one atomic action was open. */
+interface ForeignWrites {
+  /** Step identity → its folded record (last write wins). */
+  readonly records: Map<string, ForeignRecord>;
+  /** Entity path prefix → records at or below it. */
+  readonly byPrefix: Map<string, ForeignRecord[]>;
+}
+
+export interface HistoryScope {
+  readonly label: string | undefined;
+  readonly origin: unknown;
+  readonly baselineUndoLength: number;
+  readonly detachedRedo: MutableEntry[];
+  settled: boolean;
+  readonly foreign: ForeignWrites;
+}
+
+export type HistoryEvent = {
+  readonly entry: HistoryEntry;
+  readonly origin: unknown;
+  readonly type: 'undo' | 'redo';
+};
+
+type HistoryListener = (event: HistoryEvent) => void;
+
+export interface HistoryManagerOptions {
+  readonly mergeText: TextChangeMerger;
+  readonly now?: () => number;
+  readonly captureTimeout?: number;
+  readonly limit?: number;
+}
+
+/** How one inversion treats what it finds (undo / redo vs rollback). */
+interface InvertRules {
+  /** Keep an entity the steps created when foreign content lives in it. */
+  readonly keeps?: (entity: HistoryEntityPath) => boolean;
+}
+
+let nextEntryId = 0;
+
+function labelOf(origin: unknown): string | undefined {
+  if (!origin || typeof origin !== 'object') return undefined;
+  const label = (origin as { label?: unknown }).label;
+  return typeof label === 'string' && label.length > 0 ? label : undefined;
+}
+
+function stepKey(step: HistoryStep): string {
+  const entity = entityPathKey(step.entity);
+  return step.kind === 'property'
+    ? `p\u0002${entity}\u0002${step.key}`
+    : `${step.kind === 'lifecycle' ? 'l' : 't'}\u0002${entity}`;
+}
+
+function releaseAll(retained: readonly HistoryRetention[]): void {
+  for (const retention of retained) retention.release();
+}
+
+export class HistoryManager {
+  /** Origin of every store transaction this manager writes. */
+  readonly origin: object = Object.freeze({ kind: 'history' });
+  private undoStack: MutableEntry[] = [];
+  private redoStack: MutableEntry[] = [];
+  private lastChange = 0;
+  private scope: HistoryScope | null = null;
+  /** Collects the store's record of the writes an undo/redo is making. */
+  private counterpart: MutableEntry | null = null;
+  private readonly listeners = {
+    added: new Set<HistoryListener>(),
+    popped: new Set<HistoryListener>(),
+  };
+  private readonly mergeText: TextChangeMerger;
+  private readonly now: () => number;
+  private readonly captureTimeout: number;
+  private readonly limit: number;
+
+  constructor(options: HistoryManagerOptions) {
+    this.mergeText = options.mergeText;
+    this.now = options.now ?? (() => Date.now());
+    this.captureTimeout = options.captureTimeout ?? CAPTURE_TIMEOUT;
+    this.limit = options.limit ?? HISTORY_LIMIT;
+  }
+
+  // --- recording ---------------------------------------------------------
+
+  /**
+   * Record one tracked (undoable) store transaction. Returns whether it
+   * opened a new entry (`true`) or joined the open one.
+   */
+  recordTracked(batch: HistoryBatch): boolean {
+    this.clearRedo();
+    const now = this.now();
+    const top = this.undoStack[this.undoStack.length - 1];
+    let added = false;
+    if (top && this.lastChange > 0 && now - this.lastChange < this.captureTimeout) {
+      this.appendSteps(top, batch.steps);
+      if (batch.retention) top.retained.push(batch.retention);
+      top.localOnly = false;
+    } else {
+      const entry = this.createEntry(batch.origin);
+      this.appendSteps(entry, batch.steps);
+      if (batch.retention) entry.retained.push(batch.retention);
+      this.undoStack.push(entry);
+      added = true;
+      this.emit('added', { entry, origin: batch.origin, type: 'undo' });
+    }
+    this.lastChange = now;
+    this.trim();
+    return added;
+  }
+
+  /** Record a transaction this manager wrote (an undo/redo or a rollback). */
+  recordHistory(batch: HistoryBatch): void {
+    const counterpart = this.counterpart;
+    if (!counterpart) {
+      // A rollback's own writes are never undone again.
+      batch.retention?.release();
+      return;
+    }
+    this.appendSteps(counterpart, batch.steps);
+    if (batch.retention) counterpart.retained.push(batch.retention);
+  }
+
+  /**
+   * Record another writer's transaction (a peer, the server). Only consulted
+   * while an atomic action is open: it re-bases the action's steps on what
+   * the writer stored, and remembers what it wrote so a rollback keeps it.
+   */
+  recordForeign(batch: HistoryBatch): void {
+    batch.retention?.release();
+    const scope = this.scope;
+    if (!scope) return;
+    const { records, byPrefix } = scope.foreign;
+    for (const step of batch.steps) {
+      const key = stepKey(step);
+      if (step.kind === 'property') {
+        for (let index = scope.baselineUndoLength; index < this.undoStack.length; index += 1) {
+          const entry = this.undoStack[index]!;
+          const at = entry.index.get(key);
+          if (at === undefined) continue;
+          const local = entry.steps[at]!;
+          if (local.kind === 'property')
+            entry.steps[at] = { ...local, before: step.after };
+        }
+      }
+      const known = records.get(key);
+      if (known) {
+        if (known.kind === 'property' && step.kind === 'property')
+          known.after = step.after;
+        else if (known.kind === 'lifecycle' && step.kind === 'lifecycle')
+          known.after = step.after;
+        else if (step.kind === 'text')
+          this.indexForeign(byPrefix, {
+            kind: 'text',
+            entity: step.entity,
+            change: step.change,
+          });
+        continue;
+      }
+      const record: ForeignRecord =
+        step.kind === 'property'
+          ? { kind: 'property', entity: step.entity, key: step.key, after: step.after }
+          : step.kind === 'lifecycle'
+            ? { kind: 'lifecycle', entity: step.entity, after: step.after }
+            : { kind: 'text', entity: step.entity, change: step.change };
+      records.set(key, record);
+      this.indexForeign(byPrefix, record);
+    }
+  }
+
+  private indexForeign(
+    byPrefix: Map<string, ForeignRecord[]>,
+    record: ForeignRecord,
+  ): void {
+    for (let length = 1; length <= record.entity.length; length += 1) {
+      const prefix = entityPathKey(record.entity.slice(0, length));
+      let list = byPrefix.get(prefix);
+      if (!list) byPrefix.set(prefix, (list = []));
+      list.push(record);
+    }
+  }
+
+  /** Close the open entry: the next tracked write starts a new one. */
+  stopCapturing(): void {
+    this.lastChange = 0;
+  }
+
+  /**
+   * Attach an already-applied change outside the document to history. Joins
+   * the entry a tracked write made now would join; otherwise opens an entry
+   * of its own (which a following write in the capture window then joins).
+   */
+  recordLocalEffect(effect: HistoryEffect, origin: unknown): boolean {
+    const now = this.now();
+    const scope = this.scope;
+    const top = this.undoStack[this.undoStack.length - 1];
+    const joinsTop = scope
+      ? this.undoStack.length > scope.baselineUndoLength
+      : this.lastChange > 0 && now - this.lastChange < this.captureTimeout;
+    if (top && joinsTop) {
+      top.effects.push(effect);
+      return false;
+    }
+    if (!scope) this.clearRedo();
+    const entry = this.createEntry(origin);
+    entry.localOnly = true;
+    entry.effects.push(effect);
+    this.undoStack.push(entry);
+    this.lastChange = now;
+    this.emit('added', { entry, origin, type: 'undo' });
+    this.trim();
+    return true;
+  }
+
+  /** Attach a late, already-applied amendment to the entry `origin` wrote. */
+  amend(origin: unknown, amendment: HistoryEffect): boolean {
+    const matches = this.undoStack.filter((entry) => entry.origin === origin);
+    if (matches.length !== 1) return false;
+    matches[0]!.effects.push(amendment);
+    return true;
+  }
+
+  // --- atomic actions ----------------------------------------------------
+
+  /** Detach redo for one atomic action until it commits or rolls back. */
+  beginScope(label: string | undefined, origin: unknown): HistoryScope {
+    const scope: HistoryScope = {
+      label,
+      origin,
+      baselineUndoLength: this.undoStack.length,
+      detachedRedo: this.redoStack.splice(0),
+      settled: false,
+      foreign: { records: new Map(), byPrefix: new Map() },
+    };
+    this.scope = scope;
+    return scope;
+  }
+
+  /** A committed action invalidates the detached redo branch. */
+  commitScope(scope: HistoryScope): void {
+    this.settle(scope);
+    // Anything that left redo while the action ran is gone for good.
+    this.discard(this.redoStack.splice(0));
+    this.discard(scope.detachedRedo);
+    this.trim();
+  }
+
+  /**
+   * Roll a failed action back: invert the steps of every entry it wrote
+   * (newest first, theirs wins, foreign content kept — see the module
+   * comment), revert their effects, drop the entries and restore the
+   * detached redo branch. `popped` is emitted for each dropped entry, as for
+   * an undo. Throws the first effect failure after everything has run.
+   */
+  rollbackScope(scope: HistoryScope, target: HistoryTarget | null): void {
+    this.settle(scope);
+    const entries = this.undoStack.splice(scope.baselineUndoLength);
+    let firstFailure: { error: unknown } | null = null;
+    try {
+      if (target && entries.length > 0) {
+        const steps = entries.flatMap((entry) => entry.steps);
+        this.invertSteps(steps, target, {
+          keeps: (entity) => this.foreignContentLives(scope, entity, target),
+        });
+      }
+    } finally {
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const entry = entries[index]!;
+        const effectFailure = this.runEffects(entry.effects, 'undo');
+        firstFailure ??= effectFailure;
+        this.emit('popped', { entry, origin: this, type: 'undo' });
+      }
+      this.discard(this.redoStack.splice(0));
+      this.redoStack = [...scope.detachedRedo];
+      this.discard(entries);
+      this.lastChange = 0;
+      this.trim();
+    }
+    if (firstFailure) throw firstFailure.error;
+  }
+
+  get activeScope(): HistoryScope | null {
+    return this.scope;
+  }
+
+  private settle(scope: HistoryScope): void {
+    if (scope.settled) throw new Error('History scope is already settled');
+    scope.settled = true;
+    if (this.scope === scope) this.scope = null;
+  }
+
+  /** Does content another writer wrote during the action live at or below
+   * `entity`? */
+  private foreignContentLives(
+    scope: HistoryScope,
+    entity: HistoryEntityPath,
+    target: HistoryTarget,
+  ): boolean {
+    const records = scope.foreign.byPrefix.get(entityPathKey(entity));
+    if (!records) return false;
+    for (const record of records) {
+      if (record.kind === 'property') {
+        if (record.after === ABSENT) continue;
+        const current = target.readProperty(record.entity, record.key);
+        if (current !== UNRESOLVED && historyValuesEqual(current, record.after))
+          return true;
+      } else if (record.kind === 'lifecycle') {
+        if (record.after === null) continue;
+        const current = target.currentInstance(record.entity);
+        if (
+          current !== UNRESOLVED &&
+          current !== null &&
+          target.sameInstance(current, record.after)
+        )
+          return true;
+      } else if (target.textChangeIsLive(record.entity, record.change)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // --- undo / redo -------------------------------------------------------
+
+  /** Undo the newest entry that still changes something. */
+  undo(target: HistoryTarget): HistoryEntry | null {
+    return this.pop('undo', target);
+  }
+
+  redo(target: HistoryTarget): HistoryEntry | null {
+    return this.pop('redo', target);
+  }
+
+  private pop(kind: 'undo' | 'redo', target: HistoryTarget): HistoryEntry | null {
+    const from = kind === 'undo' ? this.undoStack : this.redoStack;
+    const to = kind === 'undo' ? this.redoStack : this.undoStack;
+    const dead: MutableEntry[] = [];
+    try {
+      while (from.length > 0) {
+        const entry = from.pop()!;
+        const counterpart = this.createEntry(entry.origin);
+        counterpart.label = entry.label;
+        counterpart.origin = entry.origin;
+        counterpart.effects = entry.effects;
+        this.counterpart = counterpart;
+        let performed: boolean;
+        try {
+          performed = this.invertSteps(entry.steps, target, {});
+        } catch (error) {
+          // The entry is consumed either way; what it wrote stays recorded.
+          counterpart.retained.unshift(...entry.retained);
+          dead.push(counterpart);
+          throw error;
+        } finally {
+          this.counterpart = null;
+        }
+        if (!entry.localOnly && !performed) {
+          dead.push(entry, counterpart);
+          continue;
+        }
+        counterpart.localOnly = entry.localOnly;
+        counterpart.retained.unshift(...entry.retained);
+        to.push(counterpart);
+        if (kind === 'undo') this.lastChange = 0;
+        this.emit('added', {
+          entry: counterpart,
+          origin: this,
+          type: kind === 'undo' ? 'redo' : 'undo',
+        });
+        this.trim();
+        const failure = this.runEffects(entry.effects, kind);
+        this.emit('popped', { entry, origin: this, type: kind });
+        if (failure) throw failure.error;
+        return entry;
+      }
+      return null;
+    } finally {
+      this.discard(dead);
+    }
+  }
+
+  /**
+   * Invert `steps`, newest first, each only where the store still holds what
+   * that step left. Restores are batched — a whole deleted subtree comes back
+   * in one store operation — and flushed before any step that reads below a
+   * pending restore, and before any check of foreign content.
+   */
+  private invertSteps(
+    steps: readonly HistoryStep[],
+    target: HistoryTarget,
+    rules: InvertRules,
+  ): boolean {
+    let performed = false;
+    target.transact(this.origin, () => {
+      const pending: InstanceRestore[] = [];
+      const pendingKeys = new Set<string>();
+      const flush = () => {
+        if (pending.length === 0) return;
+        if (target.restoreInstances(pending)) performed = true;
+        pending.length = 0;
+        pendingKeys.clear();
+      };
+      // An entity is below a pending restore when one of its own path
+      // prefixes is pending: O(depth), not O(pending).
+      const underPending = (entity: HistoryEntityPath) => {
+        if (pendingKeys.size === 0) return false;
+        for (let length = 1; length <= entity.length; length += 1)
+          if (pendingKeys.has(entityPathKey(entity.slice(0, length)))) return true;
+        return false;
+      };
+      for (let index = steps.length - 1; index >= 0; index -= 1) {
+        const step = steps[index]!;
+        if (underPending(step.entity)) flush();
+        if (step.kind === 'property') {
+          const current = target.readProperty(step.entity, step.key);
+          if (current === UNRESOLVED || !historyValuesEqual(current, step.after))
+            continue;
+          target.writeProperty(step.entity, step.key, step.before);
+          performed = true;
+        } else if (step.kind === 'lifecycle') {
+          if (step.before === null && step.after === null) continue;
+          const current = target.currentInstance(step.entity);
+          if (current === UNRESOLVED) continue;
+          const holds =
+            step.after === null
+              ? current === null
+              : current !== null && target.sameInstance(current, step.after);
+          if (!holds) continue;
+          if (step.after !== null) {
+            if (rules.keeps) {
+              flush();
+              if (rules.keeps(step.entity)) continue;
+            }
+            target.removeInstance(step.entity);
+            performed = true;
+          }
+          if (step.before !== null) {
+            pending.push({ entity: step.entity, instance: step.before });
+            pendingKeys.add(entityPathKey(step.entity));
+          }
+        } else {
+          flush();
+          if (target.revertText(step.entity, step.change)) performed = true;
+        }
+      }
+      flush();
+    });
+    return performed;
+  }
+
+  private runEffects(
+    effects: readonly HistoryEffect[],
+    kind: 'undo' | 'redo',
+  ): { error: unknown } | null {
+    let failure: { error: unknown } | null = null;
+    const ordered = kind === 'undo' ? [...effects].reverse() : effects;
+    for (const effect of ordered) {
+      try {
+        if (kind === 'undo') effect.revert();
+        else effect.apply();
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    return failure;
+  }
+
+  // --- stacks ------------------------------------------------------------
+
+  clearRedo(): void {
+    if (this.redoStack.length === 0) return;
+    this.discard(this.redoStack.splice(0));
+  }
+
+  clear(): void {
+    const entries = [...this.undoStack, ...this.redoStack];
+    this.undoStack = [];
+    this.redoStack = [];
+    for (const entry of entries) releaseAll(entry.retained.splice(0));
+    if (this.scope) {
+      for (const entry of this.scope.detachedRedo) releaseAll(entry.retained.splice(0));
+      this.scope.detachedRedo.length = 0;
+    }
+  }
+
+  /** Release everything history holds; the manager is unusable afterwards. */
+  destroy(): void {
+    this.clear();
+    this.listeners.added.clear();
+    this.listeners.popped.clear();
+  }
+
+  get undoDepth(): number {
+    return this.undoStack.length;
+  }
+
+  get redoDepth(): number {
+    return this.redoStack.length;
+  }
+
+  peekUndo(): HistoryEntry | undefined {
+    return this.undoStack[this.undoStack.length - 1];
+  }
+
+  peekRedo(): HistoryEntry | undefined {
+    return this.redoStack[this.redoStack.length - 1];
+  }
+
+  /** Entries newest last, for inspection. */
+  undoEntries(): readonly HistoryEntry[] {
+    return this.undoStack;
+  }
+
+  redoEntries(): readonly HistoryEntry[] {
+    return this.redoStack;
+  }
+
+  /** How many store retentions the stacks hold (for tests and diagnostics). */
+  get retainedCount(): number {
+    let count = 0;
+    for (const entry of [...this.undoStack, ...this.redoStack])
+      count += entry.retained.length;
+    for (const entry of this.scope?.detachedRedo ?? []) count += entry.retained.length;
+    return count;
+  }
+
+  relabel(entry: HistoryEntry, label: string): boolean {
+    if (!this.undoStack.includes(entry as MutableEntry)) return false;
+    (entry as MutableEntry).label = label;
+    return true;
+  }
+
+  on(event: 'added' | 'popped', listener: HistoryListener): () => void {
+    this.listeners[event].add(listener);
+    return () => this.listeners[event].delete(listener);
+  }
+
+  private emit(event: 'added' | 'popped', payload: HistoryEvent): void {
+    for (const listener of [...this.listeners[event]]) listener(payload);
+  }
+
+  /** Entries leaving history from the top: their retentions move to the
+   * newest undo entry (see the module comment), or go when there is none. */
+  private discard(entries: readonly MutableEntry[]): void {
+    const retained = entries.flatMap((entry) => entry.retained.splice(0));
+    if (retained.length === 0) return;
+    const carrier = this.undoStack[this.undoStack.length - 1];
+    if (carrier) carrier.retained.push(...retained);
+    else releaseAll(retained);
+  }
+
+  /** Entries leaving from the bottom are older than everything left. */
+  private trim(): void {
+    if (this.scope !== null) return;
+    if (this.undoStack.length <= this.limit) return;
+    const removed = this.undoStack.splice(0, this.undoStack.length - this.limit);
+    for (const entry of removed) releaseAll(entry.retained.splice(0));
+  }
+
+  private createEntry(origin: unknown): MutableEntry {
+    const scope = this.scope;
+    const ownLabel = labelOf(origin);
+    return {
+      id: (nextEntryId += 1),
+      label: ownLabel ?? scope?.label,
+      origin: ownLabel !== undefined ? origin : scope?.origin,
+      meta: new Map(),
+      steps: [],
+      effects: [],
+      index: new Map(),
+      localOnly: false,
+      retained: [],
+    };
+  }
+
+  /** Append steps, folding a repeated property / entity / body into its
+   * first occurrence (first `before`, last `after`). */
+  private appendSteps(entry: MutableEntry, steps: readonly HistoryStep[]): void {
+    for (const step of steps) {
+      const key = stepKey(step);
+      const at = entry.index.get(key);
+      if (at === undefined) {
+        entry.index.set(key, entry.steps.length);
+        entry.steps.push(step);
+        continue;
+      }
+      const existing = entry.steps[at]!;
+      if (existing.kind === 'property' && step.kind === 'property')
+        entry.steps[at] = { ...existing, after: step.after };
+      else if (existing.kind === 'lifecycle' && step.kind === 'lifecycle')
+        entry.steps[at] = { ...existing, after: step.after };
+      else if (existing.kind === 'text' && step.kind === 'text')
+        entry.steps[at] = {
+          ...existing,
+          change: this.mergeText(existing.change, step.change),
+        };
+    }
+  }
+}
