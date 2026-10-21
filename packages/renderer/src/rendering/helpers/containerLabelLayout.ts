@@ -104,9 +104,25 @@ export function truncateToWidth(
  * (`parenting.constrainsChildren`).
  */
 export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
+  return (
+    structurallyEligibleForLabel(node, graph) &&
+    node.components.appearance.visible !== false
+  );
+}
+
+/**
+ * The part of {@link eligibleForLabel} a node's TYPE and its parent's type
+ * decide — everything but visibility. Resolving a component instance's root
+ * keeps its type and its parent, so this answers the same for a concrete node
+ * and for its resolved instance root: a caller can ask it first and resolve
+ * only the nodes it admits.
+ */
+export function structurallyEligibleForLabel(
+  node: BaseNode,
+  graph: GraphShim,
+): boolean {
   if (!getParentingConfig(node).acceptsChildren) return false;
   if (!getDisplayConfig(node).showsContainerLabel) return false;
-  if (node.components.appearance.visible === false) return false;
 
   const parent = graph.getParent(node.id);
   if (parent && getDisplayConfig(parent).hidesChildContainerLabels)

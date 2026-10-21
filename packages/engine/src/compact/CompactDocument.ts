@@ -610,6 +610,10 @@ export class CompactDocument {
   }
 
   private invalidatePages(id: string): void {
+    // Nothing memoized yet (a bulk index of a decoded page): nothing to drop,
+    // and walking each node's indexed descendants would make indexing a page
+    // quadratic in its depth for no effect.
+    if (this.pageMemo.size === 0) return;
     this.pageMemo.delete(id);
     for (const descendant of this.rawDescendantIds(id)) this.pageMemo.delete(descendant);
   }

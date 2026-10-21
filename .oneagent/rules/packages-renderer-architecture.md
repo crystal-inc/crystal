@@ -89,6 +89,8 @@ The serializer emits:
 
 A bulk delta resets the interned ID space and establishes a complete parent-before-child snapshot. Incremental deltas consume the graph's dirty-node and `nodeTouches` accumulators, so unchanged nodes are not re-encoded. Active overlays are diffed independently from the committed graph, keeping drag and preview frames proportional to the overlay rather than the full scene.
 
+A large page streams in (`delta/sceneStream.ts`). Over a committed scene of more than `SCENE_STREAM_NODES_PER_FRAME` nodes, the bulk carries only the page roots whose subtrees reach the canvas (from the spatial index, widened by half a view) and every root holding a component set; the remaining roots follow as ordinary incremental arrivals, about that many nodes per frame, nearest the current view first, and only on frames after render-core finished painting what it holds. A change inside a root still owed is dropped and arrives with the root; a node that moved into one, or a preview overlay, completes the stream at once. Anything that reads the mirror beyond the view — an export, `settleToFull` — completes it first. Once the queue is empty the mirror is exactly what one whole bulk gives, which `sceneStream.invariants.test.ts` pins, edits included.
+
 Wire constants live in `render-core/generated/deltaLayoutV2.ts` and must remain aligned with the Rust reader. Apply failures follow the recovery policy in `deltaApplyRecovery.ts`: recoverable mirror drift requests a fresh bulk; wire-version or magic mismatches stop further pushes and notify the host that a consistent bundle is required.
 
 ## Editor chrome

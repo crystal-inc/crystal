@@ -44,7 +44,7 @@ import {
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { scanDocFontUsages } from '@repo/engine/nodes';
+import { pageFontUsages } from '../fonts/pageFontUsages';
 import { seedManyNodes } from './devSeed';
 import { seedTokenLibrary } from './devTokenLibrary';
 import { installDevDebug } from './devDebug';
@@ -252,8 +252,9 @@ async function bootstrapWorkspace(
     // One scan of the page's text serves both: reading every text document is
     // the expensive part of this step on a large page (~0.2-0.5 s on
     // modern-100k), and the observer's probe and the warm-up ask it the same
-    // question of the same, unchanged scene.
-    const fontUsages = scanDocFontUsages(firstPage.sceneGraph);
+    // question of the same, unchanged scene. A reopen of an unchanged document
+    // reads no text at all: `pageFontUsages` keeps the answer per revision.
+    const fontUsages = pageFontUsages(doc, firstPage);
     const docObserverHandle = createDocObserverHandle(
       firstPage.sceneGraph,
       undefined,

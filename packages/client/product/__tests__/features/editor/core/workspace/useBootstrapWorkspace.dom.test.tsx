@@ -54,6 +54,9 @@ class FakeDoc {
   subscribeRevision(_cb: () => void): () => void {
     return () => {};
   }
+  getRevision(): string {
+    return `${this.id}/revision`;
+  }
   captureSnapshot() {
     return {
       workspaceId: this.id,

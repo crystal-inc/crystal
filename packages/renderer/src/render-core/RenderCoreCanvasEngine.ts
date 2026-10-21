@@ -402,6 +402,8 @@ export class RenderCoreCanvasEngine {
     requestRender: () => this.frameDriver.signalStateChange('resource-push'),
     markNodesDirty: (nodeIds, source) =>
       this.markNodesDirty(nodeIds, source ?? 'fonts'),
+    requestSceneStreamFrame: () =>
+      this.frameDriver.signalStateChange('scene-stream'),
     resetPushMemory: () => this.viewportPublisher.reset(),
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
@@ -982,7 +984,13 @@ export class RenderCoreCanvasEngine {
     // FINAL status so a still-unresolved failure retries naturally next frame
     // instead of silently reverting to (possibly stale) incremental pushes.
     const t0 = mark();
-    this.graphBinding.pushDelta(changedNodeIds, dirty);
+    // While render-core is still painting what it holds (the last render was
+    // partial), a page streaming in waits: the visible canvas finishes first.
+    this.graphBinding.pushDelta(
+      changedNodeIds,
+      dirty,
+      !this.pixelFrameInProgress,
+    );
     const t1 = mark();
 
     // ── Viewport ─────────────────────────────────────────────────────────────
@@ -1149,9 +1157,12 @@ export class RenderCoreCanvasEngine {
 
     let now = performance.now();
     for (let i = 0; i < maxFrames; i++) {
+      // A settled frame shows the whole page: finish a page still streaming in.
+      this.graphBinding.completeSceneStream();
       const { code } = this.pushAndRender(now);
       now += RENDER_BUDGET_MS;
-      if (code === RENDER_FULL) return true;
+      if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())
+        return true;
       // A negative (uninit) code can never become Full by re-driving — bail.
       if (code < 0) return false;
     }

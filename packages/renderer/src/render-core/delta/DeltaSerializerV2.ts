@@ -9,7 +9,18 @@ import {
 import type { BaseNode } from '@repo/engine/nodes';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import { OPS, HEADER_FLAGS } from '../generated/deltaLayoutV2';
-import { mergedEntries } from '../preview/mergeLocalScene';
+import {
+  appendMergedSubtree,
+  mergedEntries,
+  orderedEffectiveChildEntries,
+  type MergedEntry,
+} from '../preview/mergeLocalScene';
+import {
+  DeferredSceneRoots,
+  SCENE_STREAM_NODES_PER_FRAME,
+  createRootResolver,
+  type SceneStreamFocus,
+} from './sceneStream';
 import {
   DeltaWireRegistry,
   appendTo,
@@ -232,6 +243,12 @@ export class DeltaSerializerV2 {
    */
   private overlayWasActive = false;
 
+  /** Where the canvas looks, for streaming a large page in (see `sceneStream.ts`). */
+  private sceneStreamFocus: SceneStreamFocus | null = null;
+  private sceneStreamNodesPerFrame = SCENE_STREAM_NODES_PER_FRAME;
+  /** Page roots the last bulk left for later frames; empty once the mirror is complete. */
+  private readonly deferredRoots = new DeferredSceneRoots();
+
   /** Unsubscribe handle for the LocalScene subscription (see `dispose`). */
   private readonly unsubscribeOverlay: () => void;
   private readonly unsubscribeComponents: () => void;
@@ -265,6 +282,7 @@ export class DeltaSerializerV2 {
       this.overlayPrevCarriable = false;
       this.needsBulkReseed = false;
       this.overlayWasActive = false;
+      this.deferredRoots.clear();
     });
     // Exact changed ids carry the overlay snapshot forward (only they are
     // re-keyed) and drive component-source invalidation; they include nodes
@@ -372,6 +390,25 @@ export class DeltaSerializerV2 {
    */
   internedId(nodeId: string): number | undefined {
     return this.registry.internedId(nodeId);
+  }
+
+  /**
+   * Stream a large page in: a bulk emits the page roots near the view (from
+   * `focus`) and leaves the rest to the following incremental frames,
+   * `nodesPerFrame` nodes at a time. `null` (the default) emits every bulk
+   * whole.
+   */
+  setSceneStreamFocus(
+    focus: SceneStreamFocus | null,
+    nodesPerFrame = SCENE_STREAM_NODES_PER_FRAME,
+  ): void {
+    this.sceneStreamFocus = focus;
+    this.sceneStreamNodesPerFrame = nodesPerFrame;
+  }
+
+  /** Whether page roots are still owed to the mirror (the loop must keep running). */
+  hasDeferredScene(): boolean {
+    return !this.disposed && this.deferredRoots.size > 0;
   }
 
   /**
@@ -522,7 +559,18 @@ export class DeltaSerializerV2 {
     // `mergedEntries` (parents-before-children, effective sibling order) is
     // emitted as-is — that order DEFINES the mirror's bulk z-order.
     const records: RecordV2[] = [];
-    for (const { node, parentId } of mergedEntries(this.localScene)) {
+    const roots = orderedEffectiveChildEntries(this.localScene, null);
+    const emitted = this.planStreamedBulk(roots);
+    this.deferredRoots.reset(
+      emitted === null
+        ? []
+        : roots.filter(({ id }) => !emitted.has(id)).map(({ id }) => id),
+    );
+    const entries: MergedEntry[] = [];
+    for (const root of roots)
+      if (emitted === null || emitted.has(root.id))
+        appendMergedSubtree(this.localScene, root, null, entries);
+    for (const { node, parentId } of entries) {
       this.emitForeignDependency(node, records);
       records.push({ op: OPS.UPSERT, node, parentId });
       this.registry.intern(node.id);
@@ -552,6 +600,129 @@ export class DeltaSerializerV2 {
       byteLength: buffer.byteLength,
     }));
     return buffer;
+  }
+
+  /**
+   * The page roots a bulk emits now, or `null` for all of them (see
+   * `sceneStream.ts`): the roots whose subtrees meet the view, and every root
+   * holding a component set. Only a committed scene is streamed — with a
+   * preview overlay present the bulk stays whole — and only a page larger
+   * than one streamed frame.
+   */
+  private planStreamedBulk(
+    roots: readonly { readonly id: string }[],
+  ): ReadonlySet<string> | null {
+    const focus = this.sceneStreamFocus;
+    if (focus === null || !this.localScene.isEmpty()) return null;
+    const nodes = this.graph.getAllNodes();
+    if (nodes.size <= this.sceneStreamNodesPerFrame) return null;
+    const near = focus();
+    if (near === null) return null;
+    const rootOf = createRootResolver(this.graph);
+    const emitted = new Set<string>();
+    for (const id of near) {
+      const root = rootOf(id);
+      if (root !== undefined) emitted.add(root);
+    }
+    for (const node of nodes.values()) {
+      if (node.components.componentSet === undefined) continue;
+      const root = rootOf(node.id);
+      if (root !== undefined) emitted.add(root);
+    }
+    return emitted.size >= roots.length ? null : emitted;
+  }
+
+  /**
+   * Scope a committed incremental to the part of the page the mirror holds,
+   * and pick the deferred roots this frame streams in. A change inside a
+   * deferred root is dropped — the root arrives later as it then stands —
+   * unless the node is already in the mirror (it moved into a deferred root)
+   * or is a component set (instances may draw from it): then the stream
+   * finishes, or that root comes now.
+   */
+  private scopeToStreamedScene(
+    changedIds: ReadonlySet<string>,
+    streamRoots: boolean | 'all',
+  ): {
+    readonly changed: ReadonlySet<string>;
+    readonly roots: readonly string[];
+  } {
+    if (this.deferredRoots.size === 0) return { changed: changedIds, roots: [] };
+    const rootOf = createRootResolver(this.graph);
+    const changed = new Set<string>();
+    const required = new Set<string>();
+    let all = streamRoots === 'all';
+    for (const id of changedIds) {
+      const node = this.graph.getNode(id);
+      const root = node === undefined ? undefined : rootOf(id);
+      if (root === undefined || !this.deferredRoots.has(root)) {
+        changed.add(id);
+        continue;
+      }
+      if (this.registry.isInterned(id)) {
+        all = true;
+        changed.add(id);
+        continue;
+      }
+      if (node!.components.componentSet !== undefined) required.add(root);
+    }
+    const nearView = (): Iterable<string> => {
+      const near = this.sceneStreamFocus?.() ?? null;
+      if (near === null) return [];
+      const roots = new Set<string>();
+      for (const id of near) {
+        const root = rootOf(id);
+        if (root !== undefined && this.deferredRoots.has(root)) roots.add(root);
+      }
+      return roots;
+    };
+    const roots = this.deferredRoots.take(
+      this.graph,
+      required,
+      all || !streamRoots ? [] : nearView(),
+      all,
+      streamRoots ? this.sceneStreamNodesPerFrame : 0,
+    );
+    devTrace('delta-serializer.scene-stream', () => ({
+      serializerId: this.debugId,
+      roots: roots.length,
+      remaining: this.deferredRoots.size,
+      all,
+    }));
+    return { changed, roots };
+  }
+
+  /**
+   * Emit one streamed page root and its subtree, exactly as a bulk visits it:
+   * parents first, children in paint order, each appended to its parent's
+   * mirrored child list. The root's place in the root list is reconciled by
+   * the caller.
+   */
+  private emitStreamedRoot(rootId: string, records: RecordV2[]): void {
+    const visit = (node: BaseNode, parentId: string | null): void => {
+      // Already in the mirror under another parent: it moved in here, which
+      // made it a change of this very frame, and the ordinary path re-places
+      // it together with the subtree it carries.
+      if (this.registry.parentOf.has(node.id)) return;
+      this.emitForeignDependency(node, records);
+      records.push({ op: OPS.UPSERT, node, parentId });
+      this.registry.intern(node.id);
+      this.registry.parentOf.set(node.id, parentId);
+      if (parentId !== null)
+        appendTo(this.registry.childOrder, parentId, node.id);
+      if (node.components.componentPropertyDefs !== undefined) {
+        this.componentDefOwnerIds.add(node.id);
+      }
+      for (const childId of autoLayoutPaintOrder(
+        node,
+        this.graph.getChildIds(node.id),
+      )) {
+        const child = this.graph.getNode(childId);
+        if (child) visit(child, node.id);
+      }
+    };
+    const root = this.graph.getNode(rootId);
+    if (root !== undefined && root.parentId === null) visit(root, null);
   }
 
   /** Install every page-qualified source needed to encode one instance. */
@@ -877,6 +1048,14 @@ export class DeltaSerializerV2 {
   serializeIncremental(
     changedIds?: ReadonlySet<string>,
     positionWitness?: CommittedPositionChanges,
+    /**
+     * Whether this frame may stream deferred page roots in (default). The
+     * engine passes `false` while render-core is still painting what it
+     * already holds, so the visible canvas finishes before more arrives, and
+     * `'all'` where the mirror must hold the whole page now (an export, a
+     * settled capture). Roots a change requires are emitted regardless.
+     */
+    streamRoots: boolean | 'all' = true,
   ): ArrayBuffer {
     // Choose reseeding before opening an incremental collector: a nested
     // bulk would publish its deferred tail, then have it overwritten by the
@@ -884,7 +1063,10 @@ export class DeltaSerializerV2 {
     if (
       this.needsBulkReseed ||
       (this.invalidatedDependencies.size > 0 &&
-        (overlayActive(this.localScene) || this.overlayWasActive))
+        (overlayActive(this.localScene) || this.overlayWasActive)) ||
+      // A preview overlay over a page still streaming in: the overlay diff
+      // works against a complete mirror, so complete it with a whole bulk.
+      (this.deferredRoots.size > 0 && overlayActive(this.localScene))
     ) {
       return this.serializeBulk();
     }
@@ -901,7 +1083,7 @@ export class DeltaSerializerV2 {
     this.collectingDeferred = collected;
     try {
       this.positionWitness = positionWitness;
-      const buffer = this.serializeIncrementalAttempt(changed);
+      const buffer = this.serializeIncrementalAttempt(changed, streamRoots);
       // Progress is the ledger's: a fresh batch admits any request within the
       // per-request limit, an oversized one is never deferred, and an
       // occurrence already measured is recognised without being charged
@@ -923,7 +1105,8 @@ export class DeltaSerializerV2 {
   }
 
   private serializeIncrementalAttempt(
-    changedIds?: ReadonlySet<string>,
+    changedIds: ReadonlySet<string> | undefined,
+    streamRoots: boolean | 'all',
   ): ArrayBuffer {
     if (overlayActive(this.localScene) || this.overlayWasActive) {
       const graphChanged = this.withInvalidatedLocalConsumers(
@@ -984,14 +1167,23 @@ export class DeltaSerializerV2 {
       sourceConsumers.size === 0
         ? graphChanged
         : new Set([...graphChanged, ...sourceConsumers]);
-    const committedChanged = this.withOuterAutoLayoutDependents(
-      this.withDependentInstances(allChanged),
+    const streamed = this.scopeToStreamedScene(
+      this.withOuterAutoLayoutDependents(
+        this.withDependentInstances(allChanged),
+      ),
+      streamRoots,
     );
+    const committedChanged = streamed.changed;
     const buffer = this.serializeCommittedIncremental(
       committedChanged,
       dependencyRecords,
+      streamed.roots,
     );
-    if (committedChanged.size > 0 || dependencyRecords.length > 0) {
+    if (
+      committedChanged.size > 0 ||
+      dependencyRecords.length > 0 ||
+      streamed.roots.length > 0
+    ) {
       devTrace('delta-serializer.committed-incremental', () => ({
         serializerId: this.debugId,
         changedIds: [...committedChanged],
@@ -1217,12 +1409,23 @@ export class DeltaSerializerV2 {
   private serializeCommittedIncremental(
     changedIds: ReadonlySet<string>,
     dependencyRecords: RecordV2[] = [],
+    streamedRoots: readonly string[] = [],
   ): ArrayBuffer {
     const records: RecordV2[] = dependencyRecords;
     const affectedParents = new Set<string | null>();
     /** Ids newly arrived under each parent, in UPSERT emission order — the
      *  order the mirror's upsert APPENDS them to the parent's child list. */
     const arrivals = new Map<string | null, string[]>();
+
+    // Streamed roots first: a changed node inside one is then already in the
+    // mirror and re-encodes as an ordinary update below.
+    for (const rootId of streamedRoots) {
+      const before = records.length;
+      this.emitStreamedRoot(rootId, records);
+      if (records.length === before) continue;
+      appendTo(arrivals, null, rootId);
+      affectedParents.add(null);
+    }
 
     for (const nodeId of changedIds) {
       const node = this.graph.getNode(nodeId);
