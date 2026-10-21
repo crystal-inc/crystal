@@ -18,7 +18,7 @@ describe('resolvePageTabWorkSurfaceExtension', () => {
       frameHeight: 600,
       left: 220,
       width: 120,
-      height: 36,
+      height: 38,
       shoulderRadius: 12,
       topRadius: 12,
     });

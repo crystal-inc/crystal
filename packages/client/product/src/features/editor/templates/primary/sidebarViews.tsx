@@ -51,10 +51,8 @@ export const PANEL_NAV_VIEWS = viewsInOrder(PANEL_NAV_VIEW_ORDER);
  *  from `SIDEBAR_VIEWS` — these arrays only decide presence and order, so the
  *  surfaces can't drift apart.
  *
- *  Plugins opens its existing installation and sandbox controls from one chip. */
-const TOP_BAR_VIEW_ORDER = [
-  'plugins',
-] as const satisfies readonly SidebarView[];
+ *  No resource chips are currently shown in the top bar. */
+const TOP_BAR_VIEW_ORDER = [] as const satisfies readonly SidebarView[];
 
 export const TOP_BAR_VIEWS = viewsInOrder(TOP_BAR_VIEW_ORDER);
 

@@ -375,28 +375,29 @@ describe('primary editor AppShell composition', () => {
     expect(column?.classList.contains('[&>*]:pointer-events-auto')).toBe(true);
   });
 
-  it('clears the page strip from the workspace name past the tab shoulder', () => {
+  it('fills the titlebar between the workspace divider and trailing controls with the page strip', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    const play = screen.getByRole('button', { name: 'Play preview' });
-    const trailing = play.parentElement;
-    // The sync status sits between the page strip and the trailing column.
-    const syncStatus = trailing?.previousElementSibling;
+    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
+    const syncStatus = within(titlebar).getByRole('status').parentElement;
+    const trailing = syncStatus?.nextElementSibling;
     const pagesRail = syncStatus?.previousElementSibling;
     const pagesViewport = pagesRail?.firstElementChild;
+    const workspaceDivider = pagesRail?.previousElementSibling;
 
-    expect(syncStatus?.querySelector('[role="status"]')).toBeTruthy();
-
+    expect(workspaceDivider?.getAttribute('role')).toBe('separator');
+    expect(workspaceDivider?.getAttribute('aria-orientation')).toBe('vertical');
+    expect(workspaceDivider?.classList.contains('ml-3')).toBe(true);
     expect(pagesRail?.classList.contains('absolute')).toBe(false);
-    // 24px: the active first tab flares a 12px shoulder into this gap, so
-    // half of it is eaten by the flare. At the old 6px the shoulder touched
-    // the name's zone and the white run of bar around "‹ name" read as a
-    // raised tab of its own, demoting the real active tab — a cutout to the
-    // DARKER canvas — to looking inactive beside it.
-    expect(pagesRail?.classList.contains('ml-6')).toBe(true);
-    expect(pagesRail?.classList.contains('ml-1.5')).toBe(false);
     expect(pagesRail?.classList.contains('min-w-0')).toBe(true);
-    expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
+    expect(pagesRail?.classList.contains('grow')).toBe(true);
+    expect(pagesViewport?.classList.contains('flex-1')).toBe(true);
+    expect(pagesViewport?.classList.contains('min-w-0')).toBe(true);
+    expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(false);
+    expect(
+      trailing?.contains(screen.getByRole('button', { name: 'Play preview' })),
+    ).toBe(true);
+    expect(trailing?.classList.contains('shrink-0')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
     expect(trailing?.classList.contains('mx-3')).toBe(true);
     expect(trailing?.classList.contains('pt-[6px]')).toBe(false);

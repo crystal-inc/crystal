@@ -7,6 +7,7 @@ import {
   type RefCallback,
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createToolsContent } from '@/features/editor/core/editor-space/toolsContent';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
 import {
@@ -97,7 +98,8 @@ describe('usePublishCanvasViewportRect', () => {
         <Fixture />
       </EditorSpaceProvider>,
     );
-    act(() => captured.space?.openTools());
+    act(() => captured.space?.open(createToolsContent()));
+    expect(captured.space?.sidePaneShown).toBe(true);
 
     // 640 × 480 work area, 6px margins: the panes share 640 - 18 = 622px and
     // Main takes its default two thirds of that, inset 6px on every side.

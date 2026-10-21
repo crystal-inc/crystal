@@ -2,8 +2,8 @@
 mod types;
 use tauri::ipc::Channel;
 pub use types::{
-    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, DocumentRect, PickedElement,
-    PickerAction,
+    BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect,
+    BrowserState, DocumentRect, PickedElement, PickerAction,
 };
 
 #[cfg(target_os = "macos")]
@@ -78,19 +78,23 @@ pub async fn browser_update_view(
     id: String,
     rect: BrowserRect,
     visible: bool,
+    occlusions: Option<Vec<BrowserOcclusion>>,
 ) -> Result<(), String> {
     trusted_caller(&webview)?;
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
-        return on_main(webview.app_handle(), move || {
-            macos::update_view(&id, rect, visible)
+        return on_main(webview.app_handle(), move || match occlusions {
+            Some(overlays) if !overlays.is_empty() => {
+                macos::update_view_with_occlusions(&id, rect, visible, &overlays)
+            }
+            _ => macos::update_view(&id, rect, visible),
         })
         .await;
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (id, rect, visible);
+        let _ = (id, rect, visible, occlusions);
         Err("Embedded browsing is available on macOS".into())
     }
 }
@@ -168,7 +172,10 @@ pub async fn browser_set_picker_busy(
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
-        return on_main(webview.app_handle(), move || macos::set_picker_busy(&id, busy)).await;
+        return on_main(webview.app_handle(), move || {
+            macos::set_picker_busy(&id, busy)
+        })
+        .await;
     }
     #[cfg(not(target_os = "macos"))]
     {

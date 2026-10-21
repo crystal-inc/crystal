@@ -14,12 +14,7 @@ export function TopBarPlay() {
       aria-label='Play preview'
       className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
     >
-      <Play
-        aria-hidden='true'
-        size={14}
-        strokeWidth={1.75}
-        fill='currentColor'
-      />
+      <Play aria-hidden='true' size={16} strokeWidth={1.75} />
     </button>
   );
 }

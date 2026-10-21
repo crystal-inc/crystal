@@ -1,6 +1,6 @@
 import { PageAgentWorkIndicator } from '@/features/agent/ui/PageAgentWorkIndicator';
 import { useSyncExternalStore } from 'react';
-import { Frame, File, Globe, Loader2, PlusSquare } from '@repo/ui-kit/icons';
+import { Pen, File, Globe, Loader2, PlusSquare } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { EditorPaneContent } from '@/features/editor/core/workspace/EditorSpaceContext';
 
@@ -13,7 +13,7 @@ export interface SideViewPresentation {
   readonly title: string;
   readonly loading: boolean;
   /** The view's resource kind, as an icon; a spinner while it loads. */
-  readonly Icon: typeof Frame;
+  readonly Icon: typeof Pen;
   /**
    * What a compact label shows. An empty view to choose from is just its
    * icon; a canvas is a PAGE, named like the page tabs beside it, without
@@ -54,7 +54,7 @@ export function useSideViewPresentation(
         : tab.adapter.descriptor.resource.kind === 'browser'
           ? Globe
           : tab.adapter.canvasSession
-            ? Frame
+            ? Pen
             : File,
   };
 }
@@ -71,6 +71,7 @@ export function SideViewIcon({
     <Icon
       aria-hidden='true'
       size={13}
+      strokeWidth={1.75}
       className={cn('shrink-0', loading && 'animate-spin', className)}
     />
   );
