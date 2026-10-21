@@ -1,7 +1,7 @@
 import { projectTabStrip } from '@/features/editor/core/editor-tabs/tabStripProjection';
 import { useState } from 'react';
 import './page-tabs/pageTabs.css';
-import { Plus, Globe, File } from '@repo/ui-kit/icons';
+import { Plus, Globe, Pen } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useEditorTabs } from '@/features/editor/core/hooks/useEditorTabs';
@@ -66,9 +66,9 @@ export function TopBarPages() {
         <SideViewCount count={count} />
       ) : count === 1 ? (
         sideKind === 'browser' ? (
-          <Globe size={14} />
+          <Globe size={14} strokeWidth={1.75} />
         ) : (
-          <File size={14} />
+          <Pen size={14} strokeWidth={1.75} />
         )
       ) : null;
     return (

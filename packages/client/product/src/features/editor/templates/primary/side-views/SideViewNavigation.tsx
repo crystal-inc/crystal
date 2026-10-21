@@ -1,5 +1,5 @@
 import { useState, type ComponentPropsWithoutRef } from 'react';
-import { Frame, Globe, Layers, Plus, X } from '@repo/ui-kit/icons';
+import { Pen, Globe, Layers, Plus, X } from '@repo/ui-kit/icons';
 import {
   FloatingFocusManager,
   FloatingPortal,
@@ -78,7 +78,7 @@ export function SideViewNavigation() {
     ? {
         title: mainTab.title,
         loading: false,
-        Icon: mainTab.resource.kind === 'browser' ? Globe : Frame,
+        Icon: mainTab.resource.kind === 'browser' ? Globe : Pen,
         compact: 'both',
       }
     : null;

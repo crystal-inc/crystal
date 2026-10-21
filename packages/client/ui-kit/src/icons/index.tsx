@@ -83,7 +83,7 @@ import {
   SelectWindow as IconoirSelectWindow,
   SelectPoint3d as IconoirSelectPoint3d,
   Settings as IconoirSettings,
-  ShareAndroidSolid as IconoirShare,
+  ShareAndroid as IconoirShare,
   ShieldXmark as IconoirShieldXmark,
   Shop as IconoirShop,
   SidebarCollapse as IconoirSidebarCollapse,
