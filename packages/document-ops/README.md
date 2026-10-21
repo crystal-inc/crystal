@@ -63,10 +63,30 @@ replayBatch(state, batch, seq);      // an ALREADY-accepted batch, no validation
 
 ## Encoding
 
-- `encodeSnapshot` / `decodeSnapshot` — `"CDS1"`, a JSON header with interned
-  keys, then the text-body bytes raw. A snapshot is the live view: clocks and
-  ABSENT cells are dropped, every cell decodes at `(seq, -1)`. `settle(seq)`
-  re-bases a state in place to exactly that.
+- `encodeSnapshot` / `decodeSnapshot` — `"CDS2"` (`src/snapshot/v2.ts`), a binary
+  snapshot: values hash-consed into a per-chunk value table (equal values decode
+  to one shared, readonly object), rows written against key-sequence TEMPLATES
+  whose most used values are implied, varints and front-coded UTF-8 string
+  blocks throughout, text bodies raw. Same state, same bytes.
+- **Settled by default**: ABSENT cells and clocks are dropped and every cell
+  decodes at `(seq, -1)` — the live view, as before. `settle(seq)` re-bases a
+  state in place to exactly that. `encodeSnapshot(state, { clocks: true })`
+  keeps every clock, ABSENT cell and uncreated record: it decodes to identical
+  `canonicalCells`, so last-writer-wins resumes exactly.
+- Template defaults are an ENCODING of a present cell, not omission from the
+  model: absent and default stay distinguishable, and no engine default is
+  assumed (this package cannot know them).
+- **Per-page chunks.** Nodes are grouped by the page their placement chain
+  reaches; pages, Token Sets, tokens, themes, meta and unpaged nodes form the
+  base chunk. `openSnapshot(bytes)` decodes the base and returns a reader whose
+  `loadPage(pageId)` decodes one page's nodes and text bodies on demand. A
+  partially loaded state is a partial view: load every page an op touches
+  before applying it.
+- `CDS1` (JSON header) snapshots still decode; `encodeSnapshotV1` exists for
+  compatibility tests and measurement only. `compactSnapshotVersion(bytes)`
+  tells them apart.
+- Cells are immutable: a write replaces the cell, because decoded cells and
+  values are shared.
 - `encodeBatch` / `decodeBatch` — UTF-8 JSON. Decoding yields `unknown`; the
   transport validates structure with the `@repo/api-contracts` schemas.
 
