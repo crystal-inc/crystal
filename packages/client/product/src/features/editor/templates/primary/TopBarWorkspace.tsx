@@ -77,7 +77,7 @@ export function TopBarWorkspace({
 
   return (
     <div
-      className='pointer-events-auto flex h-full min-w-0 items-center gap-1'
+      className='pointer-events-auto flex h-full min-w-0 shrink-0 items-center gap-1'
       style={{
         marginLeft: panelCloseVisible ? 0 : EDITOR_BACK_BUTTON_LEADING_OFFSET,
       }}
