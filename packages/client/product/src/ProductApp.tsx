@@ -22,7 +22,6 @@ import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
-import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -239,7 +238,11 @@ function AppRoutes({
             />
           }
           failed={() => (
-            <p role='alert'>Invitation could not load. Reload to try again.</p>
+            <EditorFailureScreen
+              title='Invitation could not load'
+              message='Reload to try again.'
+              onBack={backToDashboard}
+            />
           )}
         >
           <InvitationLanding key={route.token} token={route.token} />
@@ -462,6 +465,8 @@ function ProductEditorLifetime({
 }
 
 function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
+  const { navigate } = useNavigation();
+  const backToDashboard = () => navigate({ screen: 'dashboard' });
   // Catalog and preview storage are dashboard PRECONDITIONS — every screen
   // below reads them through hooks that require them, so they are stated here
   // rather than in front of the router. An unavailable IndexedDB — private
@@ -473,18 +478,40 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   return (
     <RequireWorkspaceCatalog
       pending={
-        <InlineNotice appearance='plain' severity='info'>
-          Loading workspace catalog…
-        </InlineNotice>
+        <EditorLoadingScreen
+          message='Loading workspace catalog…'
+          onBack={backToDashboard}
+        />
       }
       failed={(error) => (
-        <InlineNotice appearance='surface' severity='error'>
-          {describeLocalStorageFailure(error) ??
-            'Could not load your workspace catalog. Please try again.'}
-        </InlineNotice>
+        <EditorFailureScreen
+          title='Workspace catalog could not load'
+          message={
+            describeLocalStorageFailure(error) ??
+            'Could not load your workspace catalog. Please try again.'
+          }
+          onBack={backToDashboard}
+        />
       )}
     >
-      <RequireWorkspacePreviewRuntime>
+      <RequireWorkspacePreviewRuntime
+        pending={
+          <EditorLoadingScreen
+            message='Loading workspace previews…'
+            onBack={backToDashboard}
+          />
+        }
+        failed={(error) => (
+          <EditorFailureScreen
+            title='Workspace previews could not load'
+            message={
+              describeLocalStorageFailure(error) ??
+              'Could not load workspace previews. Please try again.'
+            }
+            onBack={backToDashboard}
+          />
+        )}
+      >
         <ReactProfilerBoundary id='dashboard'>
           <WorkspaceAppShell
             route={route}

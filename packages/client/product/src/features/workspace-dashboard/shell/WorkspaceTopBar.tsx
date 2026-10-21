@@ -1,3 +1,8 @@
+import { useNavigation } from '@/navigation/RouterProvider';
+import {
+  DashboardBackButton,
+  DASHBOARD_BACK_BUTTON_LEADING_OFFSET,
+} from '@/shared/app-shell/controls/DashboardBackButton';
 import { NotificationCenter } from '@/features/notifications/ui/NotificationCenter';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { useState } from 'react';
@@ -29,11 +34,22 @@ import { NewWorkspaceButton } from './NewWorkspaceButton';
  * Identity lives in the sidebar's account row, not here.
  */
 export function WorkspaceTopBar({ route }: { route: DashboardRoute }) {
+  const { navigate } = useNavigation();
   return (
     <AppShell.TopBar
       aria-label='Workspace titlebar'
       height={DASHBOARD_BAR_HEIGHT}
     >
+      {route.screen !== 'dashboard' ? (
+        <div
+          className='pointer-events-auto absolute flex h-full items-center'
+          style={{ left: DASHBOARD_BACK_BUTTON_LEADING_OFFSET }}
+        >
+          <DashboardBackButton
+            onClick={() => navigate({ screen: 'dashboard' })}
+          />
+        </div>
+      ) : null}
       <div
         className='pointer-events-auto flex h-full min-w-0 flex-1 items-center gap-1.5'
         style={{
