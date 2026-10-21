@@ -86,12 +86,12 @@ const DECODER = new TextDecoder('utf-8', { fatal: true });
 
 export class ByteReader {
   at: number;
-  constructor(
-    readonly bytes: Uint8Array,
-    start = 0,
-    readonly end = bytes.byteLength,
-  ) {
+  readonly bytes: Uint8Array;
+  readonly end: number;
+  constructor(bytes: Uint8Array, start = 0, end = bytes.byteLength) {
+    this.bytes = bytes;
     this.at = start;
+    this.end = end;
   }
 
   fail(what: string): never {

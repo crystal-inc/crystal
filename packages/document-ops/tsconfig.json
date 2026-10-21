@@ -5,7 +5,8 @@
     "rootDir": ".",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "strictNullChecks": true
+    "strictNullChecks": true,
+    "erasableSyntaxOnly": true
   },
   "include": ["src", "__tests__"],
   "exclude": ["node_modules", "dist"]
