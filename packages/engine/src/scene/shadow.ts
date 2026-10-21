@@ -65,6 +65,7 @@ import {
   CORNER_SMOOTHING,
   EFFECTS,
   EXPORT_SETTINGS_PRESENT,
+  BEHAVIOR_PRESENT,
   EXPORT_SETTING_ROW_PREFIX,
   EXPORT_SETTING_ORDER_PREFIX,
   FILLS,
@@ -113,6 +114,7 @@ import {
 import { readInstanceOverrideProperties } from './instanceOverrideRecords';
 import { hydratedValueSourceKey } from './valueSourceRangeKeys';
 import { IS_DEV } from '../utils/env';
+import { readBehaviorRows } from './behaviorRows';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { decodeCanonicalTransformBasis } from './transformBasisSchema';
@@ -371,6 +373,13 @@ const COMPONENT_READERS: ComponentReaders = {
           ) as ExportSettingsComponent['settings'],
         }
       : ABSENT,
+  // Rows are untrusted: every malformed one is dropped by the reader, and a
+  // marker with no surviving row is no component at all (an empty list is
+  // never a present component).
+  behavior: (yNode) => {
+    const entries = yNode.has(BEHAVIOR_PRESENT) ? readBehaviorRows(yNode) : [];
+    return entries.length > 0 ? { entries } : ABSENT;
+  },
   componentSet: (yNode) =>
     yNode.has(COMPONENT_SET_DEFAULT_VARIANT_ID)
       ? {

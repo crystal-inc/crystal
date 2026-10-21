@@ -374,6 +374,7 @@
 
   /* Danger / error (toasts, destructive affordances) */
   --danger: #ef4444;
+  --success: #15803d;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #d97706;
 
@@ -397,15 +398,15 @@
     inset 0 0 16px var(--app-work-surface-shadow-ambient);
   --app-toolbar-active-bg: #f1f1f1;
   --page-group-bg: var(--panel-input-bg);
-  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
-  --page-tab-active-bg: var(--panel-bg);
-  --page-tab-active-edge: var(--panel-border);
-  --page-tab-selected-bg: color-mix(in srgb, var(--foreground) 7%, transparent);
-  --page-tab-selected-edge: color-mix(
+  --workspace-tab-group-bg: var(--app-surface-bg);
+  --page-tab-hover-bg: color-mix(
     in srgb,
-    var(--foreground) 18%,
-    transparent
+    var(--foreground) 4%,
+    var(--app-surface-bg)
   );
+  --page-tab-active-bg: var(--app-split-tray-bg);
+  --page-tab-active-edge: var(--panel-border);
+  --page-tab-resource-icon: #848488;
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   /* Stored page-group palette for document/menu choices. The page strip stays
@@ -596,6 +597,7 @@
 
   /* Danger / error (toasts, destructive affordances) */
   --danger: #f87171;
+  --success: #4ade80;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #fbbf24;
 
@@ -615,15 +617,15 @@
     inset 0 0 16px var(--app-work-surface-shadow-ambient);
   --app-toolbar-active-bg: rgba(255, 255, 255, 0.08);
   --page-group-bg: var(--panel-input-bg);
-  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
-  --page-tab-active-bg: var(--panel-bg);
-  --page-tab-active-edge: var(--panel-border);
-  --page-tab-selected-bg: color-mix(in srgb, var(--foreground) 7%, transparent);
-  --page-tab-selected-edge: color-mix(
+  --workspace-tab-group-bg: var(--app-surface-bg);
+  --page-tab-hover-bg: color-mix(
     in srgb,
-    var(--foreground) 18%,
-    transparent
+    var(--foreground) 4%,
+    var(--app-surface-bg)
   );
+  --page-tab-active-bg: var(--app-split-tray-bg);
+  --page-tab-active-edge: var(--panel-border);
+  --page-tab-resource-icon: #797979;
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   --page-group-gray: #a1a1a6;

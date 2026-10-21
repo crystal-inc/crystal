@@ -1,3 +1,4 @@
+import type { AgentSessionEvent } from '@repo/api-contracts';
 import {
   createAgentTimelineStream,
   EMPTY_AGENT_TIMELINE_SNAPSHOT,
@@ -14,6 +15,7 @@ export interface AgentTimelineRegistry {
     listener: (observation: AgentStreamObservation) => void,
   ): () => void;
   subscribe(sessionId: string, listener: () => void): () => void;
+  subscribeEvents(sessionId: string, listener: (event: AgentSessionEvent) => void): () => void;
   getSnapshot(sessionId: string): AgentTimelineSnapshot;
   notePending(sessionId: string, turn: AgentPendingTurn): void;
   reset(sessionId: string): void;
@@ -25,6 +27,7 @@ export interface AgentTimelineRegistry {
 interface Entry {
   stream: AgentTimelineStream;
   readonly listeners: Set<() => void>;
+  readonly eventListeners: Set<(event: AgentSessionEvent) => void>;
   readonly observations: Set<{
     listener: (observation: AgentStreamObservation) => void;
     release(): void;
@@ -65,6 +68,10 @@ export function createAgentTimelineRegistry(input: {
       if (entry.stream !== stream) return;
       for (const listener of [...entry.listeners]) listener();
     });
+    stream.subscribeEvents((event) => {
+      if (entry.stream !== stream) return;
+      for (const listener of [...entry.eventListeners]) listener(event);
+    });
   };
   const graceMs = input.graceMs ?? DEFAULT_GRACE_MS;
 
@@ -74,6 +81,7 @@ export function createAgentTimelineRegistry(input: {
       const created: Entry = {
         stream: createStream(sessionId),
         listeners: new Set(),
+        eventListeners: new Set(),
         observations: new Set(),
         release: null,
       };
@@ -89,9 +97,9 @@ export function createAgentTimelineRegistry(input: {
   };
 
   const releaseLater = (sessionId: string, entry: Entry): void => {
-    if (entry.listeners.size > 0 || entry.release !== null) return;
+    if (entry.listeners.size > 0 || entry.eventListeners.size > 0 || entry.release !== null) return;
     entry.release = setTimeout(() => {
-      if (entries.get(sessionId) !== entry || entry.listeners.size > 0) return;
+      if (entries.get(sessionId) !== entry || entry.listeners.size > 0 || entry.eventListeners.size > 0) return;
       entry.stream.dispose();
       entries.delete(sessionId);
     }, graceMs);
@@ -142,6 +150,14 @@ export function createAgentTimelineRegistry(input: {
         releaseLater(sessionId, entry);
       };
     },
+    subscribeEvents(sessionId, listener) {
+      const entry = acquire(sessionId);
+      entry.eventListeners.add(listener);
+      return () => {
+        entry.eventListeners.delete(listener);
+        releaseLater(sessionId, entry);
+      };
+    },
     getSnapshot: (sessionId) =>
       entries.get(sessionId)?.stream.getSnapshot() ??
       EMPTY_AGENT_TIMELINE_SNAPSHOT,
@@ -154,6 +170,8 @@ export function createAgentTimelineRegistry(input: {
       for (const entry of entries.values()) {
         if (entry.release !== null) clearTimeout(entry.release);
         entry.stream.dispose();
+        entry.listeners.clear();
+        entry.eventListeners.clear();
       }
       entries.clear();
       generations.clear();

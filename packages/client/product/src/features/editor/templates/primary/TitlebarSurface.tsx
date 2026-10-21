@@ -46,13 +46,7 @@ export function titlebarSurfaceLayers(
 ): CSSProperties {
   const style: CSSProperties = topExtension
     ? (() => {
-        const {
-          left,
-          width,
-          height,
-          shoulderRadius,
-          topRadius,
-        } = topExtension;
+        const { left, width, height, shoulderRadius, topRadius } = topExtension;
         const titlebarLeft = frameLeftOffset + left;
         const titlebarRight = titlebarLeft + width;
         const openingLeft = titlebarLeft - shoulderRadius;
@@ -79,8 +73,39 @@ export function titlebarSurfaceLayers(
             }
           : null;
 
+        // Close the opening outside the scrolling strip. The full tab shape
+        // still moves underneath these opaque columns instead of disconnecting.
+        const viewport = topExtension.viewport;
+        const clippedColumns = viewport
+          ? [
+              {
+                image:
+                  'linear-gradient(to right, var(--app-surface-bg) ' +
+                  (frameLeftOffset + viewport.left) +
+                  'px, transparent ' +
+                  (frameLeftOffset + viewport.left + (viewport.fadeLeft ?? 0)) +
+                  'px)',
+                position: '0 0',
+                size: '100% 100%',
+              },
+              {
+                image:
+                  'linear-gradient(to right, transparent ' +
+                  (frameLeftOffset +
+                    viewport.right -
+                    (viewport.fadeRight ?? 0)) +
+                  'px, var(--app-surface-bg) ' +
+                  (frameLeftOffset + viewport.right) +
+                  'px)',
+                position: '0 0',
+                size: '100% 100%',
+              },
+            ]
+          : [];
+
         return {
           backgroundImage: [
+            ...clippedColumns.map((column) => column.image),
             topCorner('left'),
             topCorner('right'),
             shoulderNotch('left'),
@@ -93,6 +118,7 @@ export function titlebarSurfaceLayers(
             ...(fill ? [fill.image] : []),
           ].join(', '),
           backgroundPosition: [
+            ...clippedColumns.map((column) => column.position),
             `${titlebarLeft}px ${tabTop}px`,
             `${titlebarRight - topRadius}px ${tabTop}px`,
             `${openingLeft}px ${shoulderTop}px`,
@@ -109,6 +135,7 @@ export function titlebarSurfaceLayers(
           // than measuring the bar to subtract from — and keeps every value
           // here a plain length.
           backgroundSize: [
+            ...clippedColumns.map((column) => column.size),
             `${topRadius}px ${topRadius}px`,
             `${topRadius}px ${topRadius}px`,
             `${shoulderRadius}px ${shoulderRadius}px`,

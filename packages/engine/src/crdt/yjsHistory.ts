@@ -1,5 +1,11 @@
 import * as Y from 'yjs';
 import {
+  displacedWriteOf,
+  noteDisplacedWrite,
+  noteRestoredWrite,
+} from './restoredPropertyLineage';
+import { TRANSFORM_SCALAR_KEYS } from '../scene/keys';
+import {
   ABSENT,
   UNRESOLVED,
   type EntityInstance,
@@ -364,6 +370,8 @@ export function captureYjsTransaction(
         const after = latest && !latest.deleted ? latest : null;
         const before = itemBefore(latest, transaction);
         if (before === after) continue;
+        if (before && after && TRANSFORM_SCALAR_KEYS.has(key))
+          noteDisplacedWrite(transaction.doc, after, before);
         pushValueSteps(steps, location.path, key, before, after, removal);
       }
     } else if (isTextBodyCarrier(type)) {
@@ -735,8 +743,19 @@ export class YjsHistoryTarget implements HistoryTarget {
   ): void {
     const map = this.resolve(entity);
     if (!(map instanceof Y.Map)) return;
-    if (value === ABSENT) map.delete(key);
-    else map.set(key, value);
+    if (value === ABSENT) {
+      map.delete(key);
+      return;
+    }
+    // Undoing a write puts back the value that write displaced: link the
+    // restoring write to the displaced one (see restoredPropertyLineage).
+    const original = TRANSFORM_SCALAR_KEYS.has(key)
+      ? displacedWriteOf(this.ydoc, map._map.get(key))
+      : undefined;
+    map.set(key, value);
+    const restoring = map._map.get(key);
+    if (original && restoring)
+      noteRestoredWrite(this.ydoc, restoring, original);
   }
 
   currentInstance(entity: HistoryEntityPath): EntityInstance | null | Unresolved {

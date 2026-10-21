@@ -1,4 +1,5 @@
 import {
+  collectNavigateClosure,
   serializeNodesToHtml,
   HtmlExportLimitError,
   type HtmlExportWarning,
@@ -59,12 +60,16 @@ export async function openNodesInBrowser(
       }),
       scene: svgExportSceneContext(doc, graph),
       maxBytes: input.maxBytes,
+      behavior: {
+        host: 'standalone',
+        additionalRoots: collectNavigateClosure(graph, input.nodeIds),
+      },
     });
     if (!result.ok) {
       const message =
         ('detail' in result.error ? result.error.detail : undefined) ??
         'Could not open frame in browser';
-      notify(message, { error: true });
+      notify(message, { severity: 'error' });
       return {
         ok: false,
         error: {
@@ -95,7 +100,7 @@ export async function openNodesInBrowser(
       error instanceof Error
         ? error.message
         : 'Could not open frame in browser';
-    notify(message, { error: true });
+    notify(message, { severity: 'error' });
     return {
       ok: false,
       error: {

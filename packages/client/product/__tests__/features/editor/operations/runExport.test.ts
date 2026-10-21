@@ -162,7 +162,7 @@ describe('runExport', () => {
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
       expect.stringMatching(/SVG export failed/i),
-      { error: true },
+      { severity: 'error' },
     );
   });
 
@@ -237,7 +237,7 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('export-failed');
     expect(notify).toHaveBeenCalledWith(
       expect.stringMatching(/export failed/i),
-      { error: true },
+      { severity: 'error' },
     );
   });
 
@@ -258,7 +258,7 @@ describe('runExport', () => {
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
       expect.stringMatching(/export failed/i),
-      { error: true },
+      { severity: 'error' },
     );
   });
 
@@ -460,7 +460,7 @@ describe('runExport', () => {
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
       expect.stringMatching(/PDF export failed/i),
-      { error: true },
+      { severity: 'error' },
     );
   });
 
@@ -489,7 +489,7 @@ describe('runExport', () => {
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
       expect.stringMatching(/export failed/i),
-      { error: true },
+      { severity: 'error' },
     );
   });
 

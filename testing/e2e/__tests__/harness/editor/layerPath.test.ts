@@ -131,6 +131,34 @@ test('a delayed scroll-returned window is freshly retried instead of cached', as
   );
 });
 
+test('observes the final virtual row when scroll metrics settle before mounted content', async () => {
+  const v = viewport(roots(37), { height: 579, overscan: 0 });
+  let delayed = true;
+  const result = await resolvePath(
+    {
+      readWindow: v.adapter.readWindow,
+      async scrollTo(offset) {
+        await v.adapter.scrollTo(offset);
+        const window = v.capture();
+        if (
+          delayed &&
+          window.scrollTop === window.scrollHeight - window.clientHeight
+        ) {
+          delayed = false;
+          return {
+            ...window,
+            nextScrollTop: null,
+            rows: window.rows.slice(0, -1),
+          };
+        }
+        return window;
+      },
+    },
+    ['Root 37'],
+  );
+  assert.equal(result.row.position, 37);
+});
+
 test('a changed ancestor in a scroll-returned window is rejected before returning a child', async () => {
   const v = viewport([
     row('Parent', 1, true),

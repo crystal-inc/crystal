@@ -1,16 +1,26 @@
+import { canonicalTransformWriteFacts } from '../../src/systems/sceneGeometry/causalGeometry';
 import type {
   PresenceProvider,
   AuthoredScenePreview,
 } from '../../src/core/PresenceProvider';
 import { describe, expect, it, vi } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, createInstanceNode } from '@repo/engine/nodes';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
   type FlexLayout,
 } from '@repo/engine/layout';
-import { LocalScene, type ComponentIndexReader } from '@repo/engine/scene';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  LocalScene,
+  componentLayerId,
+  type ComponentIndexReader,
+} from '@repo/engine/scene';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
+import { testCanvasStateProvider } from '../interactions/_testCanvasStateProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import {
   LayoutLiveEditSession,
@@ -623,4 +633,248 @@ it('publishes one complete authored layout frame without private owner fields an
   await edit.commit('Gap');
   expect(events).toEqual(['layout-preview', 'end']);
   expect(frames.at(-1)).toBeNull();
+});
+
+function instanceSiblingLayout() {
+  const graph = createStandaloneSceneGraph();
+  const add = (
+    id: string,
+    node: ReturnType<typeof createNode>,
+    parent: string | null = null,
+  ) => {
+    node.id = id;
+    graph.addNode(node, parent);
+  };
+  const item: typeof DEFAULT_FLEX_ITEM_LAYOUT = {
+    ...DEFAULT_FLEX_ITEM_LAYOUT,
+    sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  };
+  const hug: FlexLayout = {
+    ...DEFAULT_FLEX_LAYOUT,
+    sizing: { horizontal: 'hug', vertical: 'hug' },
+    padding: { top: 10, right: 10, bottom: 10, left: 10 },
+    distribution: { mode: 'packed', gap: 10 },
+  };
+  add(
+    'outer',
+    createNode('frame', {
+      transform: { x: 0, y: 0, width: 390, height: 150, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...hug,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    }),
+  );
+  add(
+    'set',
+    createNode('frame', {
+      transform: { x: 10, y: 10, width: 160, height: 100, rotation: 0 },
+      componentSet: { defaultVariantId: 'main', variantAxes: [] },
+      layoutChild: item,
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...hug,
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          distribution: { mode: 'packed', gap: 0 },
+        },
+      },
+    }),
+    'outer',
+  );
+  add(
+    'main',
+    createNode('frame', {
+      transform: { x: 0, y: 0, width: 160, height: 100, rotation: 0 },
+      componentVariant: { coordinates: {} },
+      layoutChild: {
+        ...item,
+        sizing: { horizontal: 'hug', vertical: 'fixed' },
+      },
+      children: { clipContent: false, flexLayout: hug },
+    }),
+    'set',
+  );
+  add(
+    'label',
+    createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 40, rotation: 0 },
+      layoutChild: item,
+      componentLayer: { id: componentLayerId('label-layer') },
+    }),
+    'main',
+  );
+  add(
+    'nested',
+    createNode('frame', {
+      transform: { x: 70, y: 10, width: 80, height: 80, rotation: 0 },
+      layoutChild: item,
+      componentLayer: { id: componentLayerId('nested-layer') },
+    }),
+    'main',
+  );
+  const instance = createInstanceNode({
+    componentSetId: 'set',
+    variantId: 'main',
+    transform: { x: 180, y: 10, width: 170, height: 120, rotation: 0 },
+  });
+  instance.components.layoutChild = item;
+  add('instance', instance, 'outer');
+  const localScene = new LocalScene(graph);
+  const components = createTestComponentIndex(graph, 'page');
+  const state = testCanvasStateProvider(
+    graph,
+    {
+      getGraph: () => graph,
+      getComponentIndex: () => components,
+      commit: (async (_label, action) => {
+        await action(graph, createTestSceneGraphsByPage(graph, 'page'));
+      }) satisfies CanvasStateProvider['commit'],
+      subscribe: () => () => {},
+    },
+    'page',
+  );
+  const padding = (nodeId: string, side: 'left' | 'right', value: number) =>
+    createSetPropertyIntent(
+      { kind: 'node', nodeId },
+      {
+        kind: 'component-field',
+        component: 'children',
+        path: ['flexLayout', 'padding', side],
+      },
+      value,
+    );
+  const fill = createSetPropertyIntent(
+    { kind: 'node', nodeId: 'set' },
+    {
+      kind: 'component-field',
+      component: 'layoutChild',
+      path: ['sizing', 'horizontal'],
+    },
+    'fill',
+  );
+  const edit = new LayoutLiveEditSession({ state, localScene });
+  edit.begin();
+  return { graph, localScene, edit, fill, padding };
+}
+
+it('reserves resolved instance dimensions in one layout preview and canonical Fill commit without reading private owners', async () => {
+  const f = instanceSiblingLayout();
+  const privateOwner = f.localScene.forOwner('unrelated-private-owner');
+  privateOwner.overrideNode('label', { transform: { width: 999 } });
+  try {
+    f.edit.preview([f.fill]);
+    expect(
+      f.localScene.getEffectiveNode('set')!.components.transform.width,
+    ).toBe(200);
+    expect(f.graph.getNode('set')!.components.transform.width).toBe(160);
+    await f.edit.commit('Fill beside instance');
+    expect(f.graph.getNode('set')!.components.transform.width).toBe(200);
+    expect(f.graph.getNode('label')!.components.transform.width).toBe(50);
+  } finally {
+    f.edit.cancel();
+    privateOwner.clear();
+    f.graph.destroy();
+  }
+});
+
+it('resolves planned source-layout edits before reserving their instance sibling in the same commit', async () => {
+  const f = instanceSiblingLayout();
+  try {
+    f.edit.preview([f.fill, f.padding('main', 'right', 30)]);
+    expect(
+      f.localScene.getEffectiveNode('set')!.components.transform.width,
+    ).toBe(180);
+    await f.edit.commit('Fill and source padding');
+    expect(f.graph.getNode('main')!.components.transform.width).toBe(180);
+    expect(f.graph.getNode('set')!.components.transform.width).toBe(180);
+  } finally {
+    f.edit.cancel();
+    f.graph.destroy();
+  }
+});
+
+it('resolves planned instance overrides before reserving a Fill sibling', async () => {
+  const f = instanceSiblingLayout();
+  try {
+    f.edit.preview([f.fill, f.padding('instance', 'left', 30)]);
+    expect(
+      f.localScene.getEffectiveNode('set')!.components.transform.width,
+    ).toBe(180);
+    await f.edit.commit('Fill and instance padding');
+    expect(f.graph.getNode('set')!.components.transform.width).toBe(180);
+    expect(
+      f.graph.getNode('main')!.components.children!.flexLayout!.padding.left,
+    ).toBe(10);
+    expect(
+      f.graph.getNode('instance')!.components.instanceOverrides!.properties,
+    ).toHaveLength(1);
+  } finally {
+    f.edit.cancel();
+    f.graph.destroy();
+  }
+});
+
+it('rejects a cyclic instance projection without committing a fallback box', async () => {
+  const f = instanceSiblingLayout();
+  const cycle = createInstanceNode({
+    componentSetId: 'set',
+    variantId: 'main',
+    transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+  });
+  cycle.components.componentLayer = { id: componentLayerId('cycle-layer') };
+  f.graph.addNode(cycle, 'main');
+  try {
+    expect(() => f.edit.preview([f.fill])).toThrow(
+      'Instance geometry projection did not converge',
+    );
+    f.edit.cancel();
+    expect(f.graph.getNode('set')!.components.transform.width).toBe(160);
+    expect(
+      f.graph.getNode('set')!.components.layoutChild!.sizing.horizontal,
+    ).toBe('fixed');
+    expect(f.localScene.isEmpty()).toBe(true);
+  } finally {
+    f.edit.cancel();
+    f.graph.destroy();
+  }
+});
+
+it('classifies only actual canonical transform differences at the shared geometry-input seam', () => {
+  const before = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+  });
+  expect(canonicalTransformWriteFacts(before, undefined)).toEqual([]);
+  expect(canonicalTransformWriteFacts(before, before)).toEqual([]);
+  const after = {
+    ...before,
+    components: {
+      ...before.components,
+      transform: { ...before.components.transform, width: 120, rotation: 45 },
+    },
+  };
+  const field = (name: string) => ({
+    kind: 'field',
+    nodeId: before.id,
+    component: 'transform',
+    field: name,
+    replaced: true,
+  });
+  expect(canonicalTransformWriteFacts(before, after)).toEqual([
+    field('width'),
+    field('basis'),
+  ]);
+  const signedZero = {
+    ...before,
+    components: {
+      ...before.components,
+      transform: { ...before.components.transform, x: -0 },
+    },
+  };
+  expect(canonicalTransformWriteFacts(before, signedZero)).toEqual([
+    field('x'),
+  ]);
 });

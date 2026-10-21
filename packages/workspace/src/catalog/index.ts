@@ -89,3 +89,10 @@ export {
   createHostedWorkspaceCatalog,
   type HostedCatalogSession,
 } from './hosted/createHostedWorkspaceCatalog';
+
+export {
+  createHostedCatalogEvents,
+  type HostedCatalogEventListener,
+  type HostedCatalogSubscribeOptions,
+  type OpenHostedCatalogEvents,
+} from './hosted/createHostedCatalogEvents';

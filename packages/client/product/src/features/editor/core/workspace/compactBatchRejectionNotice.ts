@@ -22,5 +22,5 @@ export function compactRejectionMessage(rejected: CompactBatchRejection): string
 
 /** The default `onBatchRejected` of a compact realtime client: one error toast per refusal. */
 export function notifyCompactBatchRejected(rejected: CompactBatchRejection): void {
-  notify(compactRejectionMessage(rejected), { error: true });
+  notify(compactRejectionMessage(rejected), { severity: 'error' });
 }

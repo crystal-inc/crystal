@@ -1,23 +1,4 @@
-/* The activity rail follows the old chat's rhythm while each row is driven by server events. */
-.agent-chat-rail > :not(:last-child) {
-  position: relative;
-}
-
-.agent-chat-rail > :not(:last-child, .agent-chat-completion)::before {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-  left: 7.5px;
-  top: 13px;
-  bottom: -13px;
-  width: 1px;
-  background: var(--border);
-}
-
-.agent-chat-rail > :has(+ .agent-chat-completion)::before {
-  bottom: -2px;
-}
-
+/* Dots and connectors belong only to the expanded work log. */
 .agent-chat-activity-items > :not(:last-child) {
   position: relative;
 }
@@ -28,7 +9,46 @@
   pointer-events: none;
   left: 7.5px;
   top: 13px;
-  bottom: -13px;
+  bottom: -5px;
   width: 1px;
   background: var(--border);
+}
+
+.agent-chat-current-label {
+  color: var(--app-label-muted);
+}
+
+@supports (background-clip: text) {
+  .agent-chat-current-label {
+    background-image: linear-gradient(
+      105deg,
+      var(--app-label-muted) 0%,
+      var(--app-label-muted) 38%,
+      color-mix(in srgb, var(--app-label-muted) 55%, var(--foreground)) 50%,
+      var(--app-label-muted) 62%,
+      var(--app-label-muted) 100%
+    );
+    background-size: 250% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    animation: agent-chat-current-shine 2.6s linear infinite;
+  }
+}
+
+@keyframes agent-chat-current-shine {
+  from {
+    background-position: 180% 0;
+  }
+  to {
+    background-position: -80% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-chat-current-label {
+    animation: none;
+    background-image: none;
+    color: var(--app-label-muted);
+  }
 }

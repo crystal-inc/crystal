@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import type { ParseResult } from '@repo/ui-kit/hooks';
 import { cn } from '@repo/ui-kit/utils/cn';
 
@@ -37,6 +38,8 @@ const defaultParse = (input: string): ParseResult<string> => ({
   value: input.trim(),
 });
 
+type RenameError = { kind: 'validation' | 'save'; message: string };
+
 /**
  * Inline rename input for a folder row. It waits for persistence before the
  * parent closes editing and retains a failed draft so the user can retry.
@@ -56,7 +59,7 @@ export function FolderRenameInput({
   placeholder,
 }: FolderRenameInputProps) {
   const [draft, setDraft] = useState(currentPath);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<RenameError | null>(null);
   const [saving, setSaving] = useState(false);
   const pendingSave = useRef<Promise<boolean> | null>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
@@ -76,10 +79,11 @@ export function FolderRenameInput({
     }
     const parsed = parse(draft);
     if (!parsed.ok) {
-      setError(parsed.error);
+      setError({ kind: 'validation', message: parsed.error });
       fieldRef.current?.focus();
       return false;
     }
+    setError(null);
     setSaving(true);
     const pending = onCommit(parsed.value)
       .catch(() => false)
@@ -87,7 +91,7 @@ export function FolderRenameInput({
         setSaving(false);
         if (!succeeded) {
           failedDraftRef.current = draft;
-          setError(failureMessage);
+          setError({ kind: 'save', message: failureMessage });
           fieldRef.current?.focus();
         }
         return succeeded;
@@ -166,9 +170,14 @@ export function FolderRenameInput({
         />
       </label>
       {error && (
-        <span id={errorId} className='px-1 text-caption text-danger'>
-          {error}
-        </span>
+        <InlineNotice
+          appearance='plain'
+          severity='error'
+          live={error.kind === 'validation' ? 'off' : 'assertive'}
+          id={errorId}
+        >
+          {error.message}
+        </InlineNotice>
       )}
     </div>
   );

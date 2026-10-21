@@ -79,25 +79,16 @@ import {
   openRestartPage,
   showMainLayers,
   showSideLayers,
+  sideViewMenu,
+  manageDocumentPages,
+  selectSideView,
+  closeActiveSideView,
   openWorkspaceMenu,
   persistedProduct,
   renderWorkspacePair,
   setupProductCanvasHarness,
 } from './_productCanvasHarness';
 setupProductCanvasHarness();
-
-/** Close the selected resource through the production titlebar's accessible controls. */
-function activeSideCloseButton() {
-  const strip = within(screen.getByRole('tablist', { name: 'Side views' }));
-  const selected = strip
-    .getAllByRole('tab')
-    .find((tab) => tab.getAttribute('aria-selected') === 'true');
-  if (!selected)
-    throw new Error('The active side view must have a selected titlebar tab');
-  return strip.getByRole('button', {
-    name: `Close ${selected.textContent} view`,
-  });
-}
 
 it.each([false, true])(
   'keeps the replacement canvas editable when the previous editor releases its resources (StrictMode: %s)',
@@ -113,6 +104,14 @@ it.each([false, true])(
     const content = <ReplacingEditor previous={previous} current={current} />;
     render(strict ? <StrictMode>{content}</StrictMode> : content);
     await screen.findByText('Ready previous-main');
+    // Child canvas effects run before Main's parent registration effect.
+    // Ready CSS must permit backend preparation without requiring publication yet.
+    expect(document.querySelector('canvas')).not.toBeNull();
+    await waitFor(() => {
+      const current = mainCanvasSession.read()?.session;
+      expect(current?.document).toBe(previous);
+      expect(current?.getEngine()).toBeTruthy();
+    });
     await user.click(
       screen.getByRole('button', { name: 'Open replacement workspace' }),
     );
@@ -294,9 +293,12 @@ it('keeps pending image and keyboard edits on their original page after public p
   try {
     await user.keyboard('{Control>}{Alt>}k{/Alt}{/Control}');
     await user.click(
-      within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-        name: 'Second page',
-      }),
+      within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+        'tab',
+        {
+          name: 'Second page',
+        },
+      ),
     );
     expect(
       screen
@@ -414,10 +416,9 @@ it('opens another Page beside main, creates independently with one toolbar, and 
   if (!originalMainCanvas) throw new Error('Main canvas must mount');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -466,7 +467,7 @@ it('opens another Page beside main, creates independently with one toolbar, and 
   );
   await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
   expect(main.sceneGraph.getRootIds()).toHaveLength(1);
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
@@ -496,10 +497,9 @@ it('edits side text through its own overlay and exits it when the other canvas r
   await screen.findByText('Ready split-text');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -557,15 +557,13 @@ it('edits side text through its own overlay and exits it when the other canvas r
     ),
   ).toBe(true);
   // The split belongs to the page it was made on: leaving that page leaves the
-  // side canvas behind, and its own split tab brings it back, edit and all.
-  const pagesStrip = screen.getByRole('tablist', { name: 'Pages' });
+  // side canvas behind, and its page tab brings it back, edit and all.
+  const pagesStrip = screen.getByRole('tablist', { name: 'Open views' });
   await user.click(within(pagesStrip).getByRole('tab', { name: 'Other' }));
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
-  await user.click(
-    within(pagesStrip).getByRole('tab', { name: 'Split: Page 1' }),
-  );
+  await user.click(within(pagesStrip).getByRole('tab', { name: 'Page 1' }));
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
@@ -582,16 +580,18 @@ it('restores one focused Side text editor when shared history reopens editing on
   // Main shows Reference first: the split then belongs to Reference, and the
   // same Page is on screen in both canvases.
   await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name: 'Reference',
-    }),
+    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+      'tab',
+      {
+        name: 'Reference',
+      },
+    ),
   );
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -708,10 +708,9 @@ it('preserves a side image paste target through other-canvas focus and retains c
     await deferredImageClipboard(user);
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -760,7 +759,7 @@ it('preserves a side image paste target through other-canvas focus and retains c
   if (!image || image.type !== 'image')
     throw new Error('Side image paint must exist');
   expect(doc.getImage(image.imageHash)).toEqual(new Uint8Array(bytes));
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
   expect(doc.getImage(image.imageHash)).toEqual(new Uint8Array(bytes));
 });
@@ -783,10 +782,9 @@ it('places a resource chosen once in the shared toolbar on the clicked side Page
   await screen.findByText('Ready split-picker');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -809,7 +807,7 @@ it('places a resource chosen once in the shared toolbar on the clicked side Page
   });
   await waitFor(() => expect(side.sceneGraph.getRootIds()).toHaveLength(1));
   expect(main.sceneGraph.getRootIds()).toHaveLength(0);
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   expect(doc.getPage(side.id)?.sceneGraph.getRootIds()).toHaveLength(1);
 });
 
@@ -825,10 +823,9 @@ it('routes keyboard zoom to the clicked canvas camera while keeping Main unchang
   const mainCanvas = document.querySelector('canvas')!;
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -882,10 +879,9 @@ it('accepts public file drops into either unfocused canvas and focuses their rec
   await screen.findByText('Ready split-unfocused-drop');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -951,10 +947,9 @@ it('updates both same-Page renderer mirrors for edits from either canvas and sha
   await screen.findByText('Ready same-page-mirrors');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: page.name },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: page.name }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -1031,7 +1026,7 @@ it('updates both same-Page renderer mirrors for edits from either canvas and sha
   // The split belongs to its page: Main leaving it takes the side canvas off
   // screen, and returning restores both mirrors of the same Page.
   await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
+    (await manageDocumentPages(user)).getByRole('button', {
       name: 'Other',
     }),
   );
@@ -1039,9 +1034,12 @@ it('updates both same-Page renderer mirrors for edits from either canvas and sha
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
   await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name: page.name,
-    }),
+    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+      'tab',
+      {
+        name: page.name,
+      },
+    ),
   );
   // Coming back mounts the side view again, on a renderer host of its own.
   await waitFor(() =>
@@ -1153,10 +1151,9 @@ it('delivers text edits from both same-Page overlays to both renderer mirrors', 
   await screen.findByText('Ready same-page-text');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: page.name },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: page.name }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -1239,7 +1236,7 @@ it('delivers text edits from both same-Page overlays to both renderer mirrors', 
     await user.keyboard('{Escape}');
     await awaitWorkspaceActionsIdle(doc);
   }
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
@@ -1277,10 +1274,9 @@ it('keeps the settled peer asleep through same-Page zoom and pan on either camer
   await screen.findByText('Ready same-page-camera');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: doc.getPages()[0]!.name },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: doc.getPages()[0]!.name }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -1355,10 +1351,9 @@ it('delivers shared image resources to both hosts and completes another paste af
   const first = await deferredImageClipboard(user);
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: page.name },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: page.name }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -1396,7 +1391,7 @@ it('delivers shared image resources to both hosts and completes another paste af
   await user.paste(second.clipboard);
   await second.inFlight;
   try {
-    await user.click(activeSideCloseButton());
+    await closeActiveSideView(user);
     await waitFor(() => expect(nativeWork[1]!.closed).toBe(true));
     retiredWork = {
       renders: nativeWork[1]!.renders,
@@ -1501,7 +1496,7 @@ it('opens another project through the workspace menu and routes creation, Delete
   expect(pair.opened).toEqual([main.id, side.id]);
   expect(pair.connections).toEqual([main.id, side.id]);
   expect(pair.navigation).not.toHaveBeenCalled();
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   await waitFor(() => expect(pair.retired).toEqual([side.id]));
   expect(nativeWork[0]!.closed).toBe(false);
   await user.click(screen.getByRole('button', { name: 'Shapes' }));
@@ -1649,14 +1644,14 @@ it('leaves Main alive during a failed Side acquisition and deduplicates opening 
   expect(document.querySelector('canvas')).toBe(canvas);
   expect(nativeWork[0]!.closed).toBe(false);
   expect(pair.navigation).not.toHaveBeenCalled();
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   await openWorkspaceMenu(user, 'Main document');
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
   expect(pair.opened).toEqual([main.id, side.id]);
   expect(pair.connections).toEqual([main.id]);
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   expect(pair.retired).toEqual([]);
   expect(nativeWork[0]!.closed).toBe(false);
 });
@@ -1758,9 +1753,10 @@ it.each(['close', 'retry'] as const)(
     await openWorkspaceMenu(user);
     await screen.findByText('Opening side workspace…');
     await openWorkspaceMenu(user);
-    const strip = () =>
-      within(screen.getByRole('tablist', { name: 'Side views' }));
-    const tabs = strip().getAllByRole('tab', { name: 'Side document' });
+    const strip = () => sideViewMenu(user);
+    const tabs = (await strip()).getAllByRole('button', {
+      name: 'Side document',
+    });
     expect(tabs).toHaveLength(2);
     expect(pair.opened).toEqual([main.id, side.id]);
     act(() => rejectOpen(new Error('Temporary document open failure')));
@@ -1771,19 +1767,21 @@ it.each(['close', 'retry'] as const)(
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-    expect(strip().getAllByRole('tab', { name: 'Side document' })).toEqual(
-      tabs,
-    );
+    expect(
+      (await strip()).getAllByRole('button', {
+        name: 'Side document',
+      }),
+    ).toEqual(tabs);
     expect(pair.opened).toEqual([main.id, side.id, side.id]);
     expect(pair.connections).toEqual([main.id, side.id]);
     if (oldSibling === 'close') {
       await user.click(
-        strip().getAllByRole('button', {
-          name: 'Close Side document view',
+        (await strip()).getAllByRole('button', {
+          name: 'Close Side document',
         })[0]!,
       );
     } else {
-      await user.click(tabs[0]!);
+      await selectSideView(user, tabs[0]!.textContent!, 0);
       await screen.findByText('Temporary document open failure');
       await user.click(
         screen.getByRole('button', { name: 'Retry connection' }),
@@ -1793,12 +1791,14 @@ it.each(['close', 'retry'] as const)(
       );
       expect(pair.opened).toEqual([main.id, side.id, side.id]);
       await user.click(
-        strip().getAllByRole('button', {
-          name: 'Close Side document view',
+        (await strip()).getAllByRole('button', {
+          name: 'Close Side document',
         })[1]!,
       );
     }
-    expect(strip().getAllByRole('tab')).toHaveLength(1);
+    expect(
+      (await strip()).getAllByRole('button', { name: /^Close / }),
+    ).toHaveLength(1);
     expect(pair.retired).toEqual([]);
     expect(destroy).not.toHaveBeenCalled();
     expect(nativeWork[0]!.closed).toBe(false);
@@ -1811,7 +1811,7 @@ it.each(['close', 'retry'] as const)(
       mainCanvas,
     );
     await user.click(
-      strip().getByRole('button', { name: 'Close Side document view' }),
+      (await strip()).getByRole('button', { name: 'Close Side document' }),
     );
     await waitFor(() => expect(pair.retired).toEqual([side.id]));
     expect(destroy).toHaveBeenCalledOnce();
@@ -1898,9 +1898,10 @@ it.each(['close', 'retry'] as const)(
     await openWorkspaceMenu(user);
     await screen.findByText('Opening side workspace…');
     await openWorkspaceMenu(user);
-    const strip = () =>
-      within(screen.getByRole('tablist', { name: 'Side views' }));
-    const tabs = strip().getAllByRole('tab', { name: 'Side document' });
+    const strip = () => sideViewMenu(user);
+    const tabs = (await strip()).getAllByRole('button', {
+      name: 'Side document',
+    });
     expect(tabs).toHaveLength(2);
     expect(pair.opened).toEqual([main.id, side.id]);
     act(() => rejectAuthority());
@@ -1915,21 +1916,23 @@ it.each(['close', 'retry'] as const)(
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
-    expect(strip().getAllByRole('tab', { name: 'Side document' })).toEqual(
-      tabs,
-    );
+    expect(
+      (await strip()).getAllByRole('button', {
+        name: 'Side document',
+      }),
+    ).toEqual(tabs);
     expect(pair.opened).toEqual([main.id, side.id]);
     expect(starts).toEqual([main.id, side.id]);
     expect(retries).toEqual([side.id, side.id]);
     const page = side.getPages()[0]!;
     if (oldSibling === 'close') {
       await user.click(
-        strip().getAllByRole('button', {
-          name: 'Close Side document view',
+        (await strip()).getAllByRole('button', {
+          name: 'Close Side document',
         })[0]!,
       );
     } else {
-      await user.click(tabs[0]!);
+      await selectSideView(user, tabs[0]!.textContent!, 0);
       // The canonical resource recovered both borrowers; the retained sibling
       // observes that shared authority rather than repeating a stale failure.
       await screen.findByRole('treeitem', { name: 'Recovered shape' });
@@ -1939,12 +1942,14 @@ it.each(['close', 'retry'] as const)(
       expect(pair.opened).toEqual([main.id, side.id]);
       expect(retries).toEqual([side.id, side.id]);
       await user.click(
-        strip().getAllByRole('button', {
-          name: 'Close Side document view',
+        (await strip()).getAllByRole('button', {
+          name: 'Close Side document',
         })[1]!,
       );
     }
-    expect(strip().getAllByRole('tab')).toHaveLength(1);
+    expect(
+      (await strip()).getAllByRole('button', { name: /^Close / }),
+    ).toHaveLength(1);
     expect(retired).toEqual([]);
     expect(destroy).not.toHaveBeenCalled();
     expect(nativeWork[0]!.closed).toBe(false);
@@ -1957,7 +1962,7 @@ it.each(['close', 'retry'] as const)(
       mainCanvas,
     );
     await user.click(
-      strip().getByRole('button', { name: 'Close Side document view' }),
+      (await strip()).getByRole('button', { name: 'Close Side document' }),
     );
     await waitFor(() => expect(retired).toEqual([side.id]));
     expect(destroy).toHaveBeenCalledOnce();
@@ -2068,7 +2073,7 @@ it('drains a Side document that resolves after close without mounting a canvas o
   await screen.findByText('Ready late-main');
   await openWorkspaceMenu(user);
   await screen.findByText('Opening side workspace…');
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   resolveSide(side);
   await waitFor(() => expect(pair.retired).toEqual([side.id]));
   expect(pair.connections).toEqual([main.id]);
@@ -2247,7 +2252,7 @@ it('persists the Side workspace independently while keeping Main canonical data 
       side.getPages()[0]!.sceneGraph.getRootIds().length,
     ]).toEqual([1, 1]),
   );
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   await sideReleased;
   expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1);
   const reopened = await WorkspaceDoc.open({ workspaceId: side.id });
@@ -2476,10 +2481,9 @@ it('keeps shared Properties field edits on the clicked Page and returns to Main 
   await screen.findByText('Ready shared-properties-pages');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -2523,7 +2527,7 @@ it('keeps shared Properties field edits on the clicked Page and returns to Main 
     side.sceneGraph.getNode('side-shape')?.components.transform.width,
   ).toBe(240);
   await user.click(sideCanvas);
-  await user.click(activeSideCloseButton());
+  await closeActiveSideView(user);
   await waitFor(() =>
     expect(screen.getByRole('textbox', { name: 'Width' })).toHaveProperty(
       'value',
@@ -2593,7 +2597,7 @@ it.each([false, true])(
       await user.pointer({
         keys: '[MouseRight]',
         target: within(
-          screen.getByRole('tablist', { name: 'Pages' }),
+          screen.getByRole('tablist', { name: 'Open views' }),
         ).getByRole('tab', { name: 'Reference' }),
       });
       await user.click(
@@ -2808,10 +2812,9 @@ it('reveals Side layers while Main is empty and selects the Side row for subsequ
   await screen.findByText('Ready empty-main-layers');
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -2934,7 +2937,7 @@ it.each([false, true])(
         screen.getByRole('button', { name: 'Create component' }),
       );
       await user.click(
-        within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
+        within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
           'tab',
           {
             name: 'Destination',
@@ -3053,7 +3056,7 @@ it.each(
       await user.pointer({
         keys: '[MouseRight]',
         target: within(
-          screen.getByRole('tablist', { name: 'Pages' }),
+          screen.getByRole('tablist', { name: 'Open views' }),
         ).getByRole('tab', { name: 'Reference' }),
       });
       await user.click(
@@ -3207,7 +3210,7 @@ it.each([false, true])(
       await user.pointer({
         keys: '[MouseRight]',
         target: within(
-          screen.getByRole('tablist', { name: 'Pages' }),
+          screen.getByRole('tablist', { name: 'Open views' }),
         ).getByRole('tab', { name: 'Reference' }),
       });
       await user.click(
@@ -3345,7 +3348,7 @@ it.each(
       await user.pointer({
         keys: '[MouseRight]',
         target: within(
-          screen.getByRole('tablist', { name: 'Pages' }),
+          screen.getByRole('tablist', { name: 'Open views' }),
         ).getByRole('tab', { name: 'Reference' }),
       });
       await user.click(
@@ -3486,27 +3489,28 @@ it('retains several Side Page views through Main Page navigation, hide, reopen a
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
   }
-  const strip = screen.getByRole('tablist', { name: 'Side views' });
-  expect(within(strip).getAllByRole('tab')).toHaveLength(3);
-  await user.click(within(strip).getByRole('tab', { name: 'Detail' }));
+  const strip = await sideViewMenu(user);
+  expect(strip.getAllByRole('button', { name: /^Close / })).toHaveLength(3);
+  await selectSideView(user, 'Detail');
   // Main navigation leaves the split with the page it belongs to, and coming
   // back finds every view it held.
   const pageTab = (name: string) =>
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name,
-    });
+    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+      'tab',
+      {
+        name,
+      },
+    );
   await user.click(pageTab('Reference'));
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
-  await user.click(pageTab(`Split: ${first.name}`));
+  await user.click(pageTab(first.name));
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
   expect(
-    within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
-      'tab',
-    ),
+    (await sideViewMenu(user)).getAllByRole('button', { name: /^Close / }),
   ).toHaveLength(3);
   await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
   await waitFor(() =>
@@ -3516,24 +3520,22 @@ it('retains several Side Page views through Main Page navigation, hide, reopen a
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
-  const restored = screen.getByRole('tablist', { name: 'Side views' });
+  const restored = await sideViewMenu(user);
   expect(
-    within(restored)
-      .getByRole('tab', { name: 'Detail' })
-      .getAttribute('aria-selected'),
-  ).toBe('true');
-  await user.click(
-    within(restored).getByRole('button', { name: 'Close Detail view' }),
-  );
-  expect(within(restored).getAllByRole('tab')).toHaveLength(2);
-  for (const close of within(restored).getAllByRole('button', {
-    name: 'Close Reference view',
+    restored
+      .getByRole('button', { name: 'Detail' })
+      .getAttribute('aria-current'),
+  ).toBe('page');
+  await user.click(restored.getByRole('button', { name: 'Close Detail' }));
+  expect(restored.getAllByRole('button', { name: /^Close / })).toHaveLength(2);
+  for (const close of restored.getAllByRole('button', {
+    name: 'Close Reference',
   }))
     await user.click(close);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
-  expect(screen.queryByRole('tablist', { name: 'Side views' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Side views' })).toBeNull();
   expect(doc.getPages().map((page) => page.id)).toEqual([
     first.id,
     reference.id,
@@ -3629,10 +3631,9 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
   await screen.findByText(`Ready ${main.id}`);
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name: 'Reference' },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -3706,9 +3707,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
       screen.getByRole('textbox', { name: 'Width' }),
       '234{Enter}',
     );
-    await user.click(
-      screen.getByRole('button', { name: 'Close Reference view' }),
-    );
+    await closeActiveSideView(user);
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(1),
     );
@@ -3781,10 +3780,10 @@ it('restores independent camera and validated selection for two retained views o
       .getByRole('treeitem', { name: 'Reference shape' })
       .getAttribute('aria-selected'),
   ).toBe('false');
-  const tabs = within(
-    screen.getByRole('tablist', { name: 'Side views' }),
-  ).getAllByRole('tab', { name: 'Reference' });
-  await user.click(tabs[0]!);
+  const tabs = (await sideViewMenu(user)).getAllByRole('button', {
+    name: 'Reference',
+  });
+  await selectSideView(user, tabs[0]!.textContent!, 0);
   await waitFor(() =>
     expect(nativeViewportCalls[3]?.at(-1)).toEqual(firstCamera),
   );
@@ -3793,12 +3792,12 @@ it('restores independent camera and validated selection for two retained views o
       .getByRole('treeitem', { name: 'Reference shape' })
       .getAttribute('aria-selected'),
   ).toBe('true');
-  await user.click(tabs[1]!);
+  await selectSideView(user, tabs[1]!.textContent!, 1);
   // Actual canonical mutation while the first view has no mounted subscriptions.
   await runWorkspaceAction(doc, 'Delete retained selection', () =>
     page.sceneGraph.removeNode(node.id),
   );
-  await user.click(tabs[0]!);
+  await selectSideView(user, tabs[0]!.textContent!, 0);
   await waitFor(() =>
     expect(nativeViewportCalls[5]?.at(-1)).toEqual(firstCamera),
   );
@@ -3863,9 +3862,13 @@ it.each([false, true])(
         restore();
       });
     } else {
-      await user.click(screen.getByRole('button', { name: 'All pages' }));
+      const pages = await manageDocumentPages(user);
+      await user.pointer({
+        keys: '[MouseRight]',
+        target: pages.getByRole('button', { name: 'Reference' }),
+      });
       await user.click(
-        await screen.findByRole('button', { name: 'Delete Reference' }),
+        await screen.findByRole('menuitem', { name: 'Delete page' }),
       );
       await user.keyboard('{Escape}');
       await screen.findByRole('alert');
@@ -3896,12 +3899,7 @@ it.each([false, true])(
         ).toBe(1),
       );
       // Runtime detach uses the existing Main focus fallback. Refocus the tab without reselecting a shape.
-      await user.click(
-        within(screen.getByRole('tablist', { name: 'Side views' })).getByRole(
-          'tab',
-          { name: 'Reference' },
-        ),
-      );
+      await selectSideView(user, 'Reference');
     }
     // Batched replacement retains the valid selected ID without another row click.
     await waitFor(() =>
@@ -4033,9 +4031,7 @@ it('drains pending Properties edits before releasing the last local pooled Side 
       screen.getByRole('textbox', { name: 'Width' }),
       '432{Enter}',
     );
-    await user.click(
-      screen.getByRole('button', { name: 'Close Side document view' }),
-    );
+    await closeActiveSideView(user);
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(1),
     );
@@ -4183,10 +4179,11 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   expect(nativeWork).toHaveLength(2);
   expect(nativeViewportCalls[1]!.at(-1)).toEqual(camera);
   expect(
-    within(screen.getByRole('tablist', { name: 'Side views' }))
-      .getByRole('tab', { name: 'Reference' })
-      .getAttribute('aria-selected'),
-  ).toBe('true');
+    (await sideViewMenu(user))
+      .getByRole('button', { name: 'Reference' })
+      .getAttribute('aria-current'),
+  ).toBe('page');
+  await selectSideView(user, 'Reference');
   const width = screen.getByRole('textbox', { name: 'Width' });
   await user.clear(width);
   await user.type(width, '321{Enter}');
@@ -4657,8 +4654,9 @@ it.each(['maximized', 'hidden', 'closed'] as const)(
         ? 'Maximize side view'
         : organization === 'hidden'
           ? 'Hide side panel'
-          : 'Close Reference view';
-    await user.click(screen.getByRole('button', { name: action }));
+          : null;
+    if (action) await user.click(screen.getByRole('button', { name: action }));
+    else await closeActiveSideView(user);
     const [current] = await reopenProductDocuments(first, [doc]);
     render(<StrictMode>{persistedProduct([current!])}</StrictMode>);
     await screen.findByText(`Ready ${doc.id}`);
@@ -4678,9 +4676,9 @@ it.each(['maximized', 'hidden', 'closed'] as const)(
       await screen.findByRole('button', { name: 'Show side panel' });
       expect(document.querySelectorAll('canvas')).toHaveLength(1);
       await user.click(screen.getByRole('button', { name: 'Show side panel' }));
-      await screen.findByRole('tablist', { name: 'Side views' });
+      await screen.findByRole('button', { name: 'Side views' });
     } else {
-      expect(screen.queryByRole('tablist', { name: 'Side views' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Side views' })).toBeNull();
       expect(
         screen.queryByRole('button', { name: 'Show side panel' }),
       ).toBeNull();
@@ -4718,18 +4716,18 @@ it('restores ordered cards with their active view and separate same-Page cameras
   nativeViewportCalls.length = 0;
   render(persistedProduct([current!]));
   await screen.findByText(`Ready ${doc.id}`);
-  const tabs = within(
-    await screen.findByRole('tablist', { name: 'Side views' }),
-  ).getAllByRole('tab');
+  const tabs = (await sideViewMenu(user)).getAllByRole('button', {
+    name: 'Reference',
+  });
   expect(tabs).toHaveLength(2);
-  expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual([
-    'false',
-    'true',
+  expect(tabs.map((tab) => tab.getAttribute('aria-current'))).toEqual([
+    null,
+    'page',
   ]);
   await waitFor(() =>
     expect(nativeViewportCalls[1]!.at(-1)!.slice(0, 3)).toEqual(secondCamera),
   );
-  await user.click(tabs[0]!);
+  await selectSideView(user, tabs[0]!.textContent!, 0);
   await waitFor(() =>
     expect(nativeViewportCalls[2]!.at(-1)!.slice(0, 3)).toEqual(firstCamera),
   );
@@ -4777,7 +4775,7 @@ it.each([
       // Main goes to Reference first, so the split — which belongs to the
       // page it is made on — is Reference's, with that Page in both canvases.
       await user.click(
-        within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
+        within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
           'tab',
           {
             name: 'Reference',
@@ -4808,12 +4806,12 @@ it.each([
       ).toBeNull();
       await user.click(returnLink);
       await screen.findByText(`Ready ${doc.id}`);
-      await screen.findByRole('tablist', { name: 'Side views' });
+      await screen.findByRole('button', { name: 'Side views' });
       // Main is back on Reference with its split on screen, so the split's
-      // own tab is the selected one.
+      // page tab is selected.
       expect(
-        within(screen.getByRole('tablist', { name: 'Pages' }))
-          .getByRole('tab', { name: 'Split: Reference' })
+        within(screen.getByRole('tablist', { name: 'Open views' }))
+          .getByRole('tab', { name: 'Reference' })
           .getAttribute('aria-selected'),
       ).toBe('true');
       await waitFor(() =>
@@ -4829,7 +4827,7 @@ it.each([
         // Leaving the split's page takes both mirrors of the shape off screen;
         // coming back observes the current Page in both, not a stale one.
         const pageTab = (name: string) =>
-          within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
+          within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
             'tab',
             { name },
           );
@@ -4844,7 +4842,7 @@ it.each([
             name: 'Current Reference shape',
           }),
         );
-        await user.click(pageTab('Split: Reference'));
+        await user.click(pageTab('Reference'));
         await waitFor(() => {
           const mirrors = document.querySelectorAll(
             `[data-node-id="${node.id}"]`,
@@ -4857,7 +4855,7 @@ it.each([
         });
       }
       const sideHost = nativeWork.at(-1)!;
-      await user.click(activeSideCloseButton());
+      await closeActiveSideView(user);
       await waitFor(() => {
         expect(document.querySelectorAll('canvas')).toHaveLength(1);
         expect(sideHost.closed).toBe(true);
@@ -4899,10 +4897,9 @@ it('keeps a deleted restored Page unavailable instead of resurrecting its conten
   await screen.findByText('This workspace has no available Page.');
   expect(document.querySelectorAll('canvas')).toHaveLength(1);
   expect(
-    within(screen.getByRole('tablist', { name: 'Side views' })).getByRole(
-      'tab',
-      { name: 'Deleted reference' },
-    ),
+    (await sideViewMenu(user)).getByRole('button', {
+      name: 'Deleted reference',
+    }),
   ).toBeTruthy();
   expect(current!.getPage(pageId)).toBeUndefined();
 });
@@ -4950,34 +4947,36 @@ it.each([
     });
     const user = userEvent.setup();
     render(
-      <WorkspaceRealtimeScope
-        configuration={{
-          endpoint: 'wss://crystal.test/realtime/workspace',
-          webSocketProtocols: ['crystal-workspace-v2'],
-          openDocument: async () => side,
-          createClient: ({ head }) => ({
-            start: async () => {
-              head.setConnectivity(connectivity);
-            },
-            dispose: async () => {},
-            retryConnection: async () => {},
-          }),
-        }}
-      >
-        <EditorSpaceProvider
-          persistence={{
-            ownerId: 'restored-reader',
-            content: {
-              canvas: (tab) =>
-                restoreWorkspaceCanvasContent(tab, (request) => (
-                  <WorkspaceCanvas request={request} />
-                )),
-            },
+      <RouterProvider>
+        <WorkspaceRealtimeScope
+          configuration={{
+            endpoint: 'wss://crystal.test/realtime/workspace',
+            webSocketProtocols: ['crystal-workspace-v2'],
+            openDocument: async () => side,
+            createClient: ({ head }) => ({
+              start: async () => {
+                head.setConnectivity(connectivity);
+              },
+              dispose: async () => {},
+              retryConnection: async () => {},
+            }),
           }}
         >
-          <DocumentEditor doc={main} />
-        </EditorSpaceProvider>
-      </WorkspaceRealtimeScope>,
+          <EditorSpaceProvider
+            persistence={{
+              ownerId: 'restored-reader',
+              content: {
+                canvas: (tab) =>
+                  restoreWorkspaceCanvasContent(tab, (request) => (
+                    <WorkspaceCanvas request={request} />
+                  )),
+              },
+            }}
+          >
+            <DocumentEditor doc={main} />
+          </EditorSpaceProvider>
+        </WorkspaceRealtimeScope>
+      </RouterProvider>,
     );
     await screen.findByText(`Ready ${main.id}`);
     await screen.findByText(message);
@@ -5063,12 +5062,7 @@ it.each(['workspace', 'page'] as const)(
       expect(document.querySelectorAll('canvas')).toHaveLength(2),
     );
     // Focus through the card without hit-testing a rectangle at the canvas origin.
-    await user.click(
-      within(screen.getByRole('tablist', { name: 'Side views' })).getByRole(
-        'tab',
-        { name: 'Reference' },
-      ),
-    );
+    await selectSideView(user, 'Reference');
     expect(screen.queryByRole('textbox', { name: 'Width' })).toBeNull();
     await user.keyboard('{Delete}');
     expect(current!.getPage(page.id)!.sceneGraph.getNode(node.id)).toBeTruthy();

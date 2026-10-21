@@ -29,5 +29,5 @@ export async function detachInstanceFromSelection(): Promise<void> {
   });
   // A keystroke has no other channel: nothing on screen moved, so a silent
   // failure is indistinguishable from a shortcut that never fired.
-  if (!result.ok) notify(DETACH_FAILED_MESSAGE, { error: true });
+  if (!result.ok) notify(DETACH_FAILED_MESSAGE, { severity: 'error' });
 }

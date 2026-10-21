@@ -38,21 +38,21 @@ export function AiNotices({
       {notices.map((notice) => {
         const handler = notice.action ? handlers[notice.action] : undefined;
         return (
-          <div key={notice.id} id={aiNoticeDomId(scope, notice.id)}>
-            <InlineNotice
-              severity={notice.severity}
-              action={
-                notice.action && handler
-                  ? {
-                      label: AI_NOTICE_ACTION_LABELS[notice.action],
-                      onClick: handler,
-                    }
-                  : undefined
-              }
-            >
-              {notice.message}
-            </InlineNotice>
-          </div>
+          <InlineNotice appearance='surface'
+            key={notice.id}
+            id={aiNoticeDomId(scope, notice.id)}
+            severity={notice.severity}
+            action={
+              notice.action && handler
+                ? {
+                    label: AI_NOTICE_ACTION_LABELS[notice.action],
+                    onClick: handler,
+                  }
+                : undefined
+            }
+          >
+            {notice.message}
+          </InlineNotice>
         );
       })}
     </div>

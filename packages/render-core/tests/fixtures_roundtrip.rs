@@ -319,6 +319,20 @@ fn chrome_roundtrip() {
         })
     );
 
+    // Focus mode's clear region rides between the marquee and the hover
+    // contour; the contour below decoding in place proves it was sized right.
+    let dim = chrome
+        .focus_dim
+        .as_ref()
+        .expect("focus dim crosses the wire");
+    assert_eq!(
+        (dim.rect.x, dim.rect.y, dim.rect.w, dim.rect.h),
+        (15.0, 25.0, 640.0, 480.0)
+    );
+    assert!((dim.rect.rotation - 0.25).abs() < 1e-6);
+    assert!((dim.alpha - 0.55).abs() < 1e-6);
+    assert!(chrome.marquee.is_some()); // the group after it still decodes in place
+
     // The hover outline is a variable-length CONTOUR, and this pins the whole
     // of it cross-language: the ring boundary (two sub-paths), the per-vertex
     // handle flags, and the handle ENDPOINTS as absolute world points rather

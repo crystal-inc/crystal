@@ -482,6 +482,11 @@ export class DeltaSerializerV2 {
     return this.registry.assetIdFor(src);
   }
 
+  /** Last wire-only layout box; undefined means the effective authored box was emitted. */
+  projectedTransform(nodeId: string) {
+    return this.registry.projectedTransform(nodeId);
+  }
+
   /** The encode context threaded into the two-pass buffer writer. */
   private encodeCtx(): EncodeContext {
     return {

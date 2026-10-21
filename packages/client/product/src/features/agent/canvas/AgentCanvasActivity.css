@@ -1,0 +1,162 @@
+.agent-canvas-region {
+  --agent-canvas-ink: color-mix(in srgb, var(--primary) 72%, var(--ai));
+  position: absolute;
+  pointer-events: none;
+  animation: agent-canvas-enter 220ms ease-out both;
+}
+
+.agent-canvas-contour {
+  overflow: visible;
+}
+
+.agent-canvas-wash {
+  fill: var(--agent-canvas-ink);
+  fill-opacity: 0.025;
+}
+
+.agent-canvas-rim {
+  fill: none;
+  stroke: var(--agent-canvas-ink);
+  stroke-width: 1;
+  stroke-opacity: 0.32;
+}
+
+.agent-canvas-trace {
+  fill: none;
+  stroke: var(--agent-canvas-ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 16 84;
+  filter: drop-shadow(
+    0 0 3px color-mix(in srgb, var(--primary) 30%, transparent)
+  );
+  animation: agent-canvas-trace 2.8s linear infinite;
+}
+
+.agent-canvas-sweep {
+  transform-box: fill-box;
+  animation: agent-canvas-sweep 2.8s ease-in-out infinite;
+}
+
+.agent-canvas-caption {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 32px);
+  padding: 5px 8px;
+  border: 0.5px solid
+    color-mix(in srgb, var(--agent-canvas-ink) 24%, var(--panel-border));
+  border-radius: 7px;
+  background: var(--app-surface-bg);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--app-label-muted);
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  line-height: 14px;
+}
+
+.agent-canvas-caption-agent {
+  color: var(--agent-canvas-ink);
+  font-weight: 500;
+}
+
+.agent-canvas-signal {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--agent-canvas-ink);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--agent-canvas-ink) 10%, transparent);
+  animation: agent-canvas-breathe 1.8s ease-in-out infinite;
+}
+
+.agent-canvas-region[data-operation='read'] .agent-canvas-trace {
+  stroke-dasharray: 4 96;
+  stroke-opacity: 0.6;
+}
+.agent-canvas-region[data-operation='read'] .agent-canvas-wash {
+  fill-opacity: 0.012;
+}
+.agent-canvas-region[data-operation='create'] .agent-canvas-rim {
+  stroke-dasharray: 3 4;
+}
+.agent-canvas-region[data-operation='remove'],
+.agent-canvas-region[data-phase='error'] {
+  --agent-canvas-ink: var(--warning);
+}
+
+.agent-canvas-region[data-phase='settled'],
+.agent-canvas-region[data-phase='error'] {
+  animation: agent-canvas-settle var(--agent-canvas-settle) ease-out both;
+}
+.agent-canvas-region[data-phase='settled'] .agent-canvas-rim {
+  stroke-dasharray: none;
+  stroke-opacity: 0.65;
+}
+.agent-canvas-region[data-phase='settled'] .agent-canvas-trace,
+.agent-canvas-region[data-phase='settled'] .agent-canvas-sweep,
+.agent-canvas-region[data-phase='error'] .agent-canvas-trace,
+.agent-canvas-region[data-phase='error'] .agent-canvas-sweep {
+  display: none;
+}
+.agent-canvas-region[data-phase='error'] .agent-canvas-signal {
+  animation: none;
+}
+.agent-canvas-region[data-operation='create'][data-phase='settled']
+  .agent-canvas-sweep {
+  display: block;
+  animation: agent-canvas-sweep var(--agent-canvas-settle) ease-out both;
+}
+
+@keyframes agent-canvas-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes agent-canvas-trace {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+@keyframes agent-canvas-sweep {
+  0%,
+  12% {
+    transform: translateX(-100%);
+  }
+  85%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes agent-canvas-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes agent-canvas-settle {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-canvas-region,
+  .agent-canvas-trace,
+  .agent-canvas-sweep,
+  .agent-canvas-signal {
+    animation: none !important;
+  }
+  .agent-canvas-trace,
+  .agent-canvas-sweep {
+    display: none;
+  }
+}

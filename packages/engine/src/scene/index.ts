@@ -9,6 +9,9 @@ export type {
 export type { RecentNodeChange } from './RecentChanges';
 export {
   SceneGraph,
+  readNativeTransformWriteToken,
+  matchesNativeTransformWriteToken,
+  type NativeTransformWriteToken,
   type NodeListener,
   type ChildrenListener,
   type StructureListener,
@@ -132,7 +135,11 @@ export {
   type NodeHitContour,
 } from './shapeHit';
 export { getVisibleContentBounds } from './contentBounds';
-export { findClickTarget } from './findClickTarget';
+export {
+  findClickTarget,
+  resolveClickTarget,
+  type ClickTarget,
+} from './findClickTarget';
 export {
   findFrameAtPoint,
   findDropTargetContainer,

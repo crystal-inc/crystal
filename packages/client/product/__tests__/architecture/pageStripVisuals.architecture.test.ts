@@ -47,16 +47,18 @@ function tokenValue(block: Block, property: string): string {
     .trim();
 }
 
-const neutralMix = (percentage: number) =>
-  `color-mix(in srgb, var(--foreground) ${percentage}%, transparent)`;
+const neutralMix = (percentage: number, background = 'transparent') =>
+  `color-mix(in srgb, var(--foreground) ${percentage}%, ${background})`;
 
 describe('page-strip visual tokens', () => {
-  it('reuses the SegmentedControl track and active-segment surfaces in both themes', () => {
+  it('reuses panel group edges and the opaque work-surface tab fill in both themes', () => {
     for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
       expect(tokenValue(tokenTheme, '--page-group-bg')).toBe(
         'var(--panel-input-bg)',
       );
-      expect(tokenValue(tokenTheme, '--page-tab-active-bg')).toBe('var(--panel-bg)');
+      expect(tokenValue(tokenTheme, '--page-tab-active-bg')).toBe(
+        'var(--app-split-tray-bg)',
+      );
       expect(tokenValue(tokenTheme, '--page-tab-active-edge')).toBe(
         'var(--panel-border)',
       );
@@ -65,20 +67,18 @@ describe('page-strip visual tokens', () => {
 
   it('keeps every interaction token neutral in both themes', () => {
     for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
-      expect(tokenValue(tokenTheme, '--page-tab-hover-bg')).toBe(neutralMix(4));
-      expect(tokenValue(tokenTheme, '--page-tab-selected-bg')).toBe(neutralMix(7));
-      expect(tokenValue(tokenTheme, '--page-tab-selected-edge')).toBe(
-        neutralMix(18),
+      expect(tokenValue(tokenTheme, '--page-tab-hover-bg')).toBe(
+        neutralMix(4, 'var(--app-surface-bg)'),
       );
-      expect(tokenValue(tokenTheme, '--page-strip-feedback')).toBe(neutralMix(55));
+      expect(tokenValue(tokenTheme, '--page-strip-feedback')).toBe(
+        neutralMix(55),
+      );
 
       for (const token of [
         '--page-group-bg',
         '--page-tab-hover-bg',
         '--page-tab-active-bg',
         '--page-tab-active-edge',
-        '--page-tab-selected-bg',
-        '--page-tab-selected-edge',
         '--page-strip-feedback',
       ]) {
         expect(tokenValue(tokenTheme, token)).not.toContain('--primary');

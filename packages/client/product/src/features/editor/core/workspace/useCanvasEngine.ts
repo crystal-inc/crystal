@@ -34,8 +34,13 @@ import {
 } from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { runWhenCanvasStylesReady } from '../engine/canvasStyles';
 import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
-import { publishCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import {
+  getCurrentLocalScene,
+  publishCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
 import {
   publishOwnedCanvasEngine,
   getCurrentCanvasEngine,
@@ -156,6 +161,7 @@ export function useCanvasEngine(
     };
 
     let cancelled = false;
+    let releaseStyleReadiness: (() => void) | null = null;
 
     // Reset any prior fatal state (StrictMode remount / navigation) before we
     // attempt to bring the backend up.
@@ -193,7 +199,7 @@ export function useCanvasEngine(
     // Accessibility is a product service beside the renderer. It observes the
     // same production provider and survives renderer failures until the canvas
     // root itself unmounts.
-    const detachAccessibility = attachCanvasAccessibility(container, provider);
+    let detachAccessibility = (): void => {};
 
     const publishGeometry = createCanvasGeometryPublisher(state, !main);
     const publishOrigin = (): void => {
@@ -205,12 +211,10 @@ export function useCanvasEngine(
         height: rect.height,
       });
     };
-    publishOrigin();
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry || !canPublish()) return;
       publishOrigin();
     });
-    resizeObserver.observe(container);
 
     // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
@@ -728,6 +732,8 @@ export function useCanvasEngine(
     const dispose = (): void => {
       if (cancelled) return;
       cancelled = true;
+      releaseStyleReadiness?.();
+      releaseStyleReadiness = null;
       detachAccessibility();
       resizeObserver.disconnect();
       teardownCurrentEngine();
@@ -736,11 +742,26 @@ export function useCanvasEngine(
     const releaseRendererOwner = session?.ownRenderer(dispose);
     signal.addEventListener('abort', dispose, { once: true });
 
-    if (renderer.kind === 'native') {
-      mountNative();
-    } else {
-      mountRenderCore();
-    }
+    // Backend sizing and synchronous engine initialization both consume styles.
+    // A loaded native/WASM host alone does not establish that CSS is applied.
+    if (!cancelled && !signal.aborted)
+      releaseStyleReadiness = runWhenCanvasStylesReady(
+        container.ownerDocument,
+        signal,
+        () => {
+          if (cancelled || signal.aborted) return;
+          detachAccessibility = attachCanvasAccessibility(container, provider, {
+            getLocalScene: () => getCurrentLocalScene(presence),
+            subscribeLocalScene: (listener) =>
+              subscribeCurrentLocalScene(listener, presence),
+          });
+          publishOrigin();
+          resizeObserver.observe(container);
+          if (renderer.kind === 'native') mountNative();
+          else mountRenderCore();
+        },
+        (error) => fatal('Required canvas styles are unavailable', error),
+      );
 
     return () => {
       signal.removeEventListener('abort', dispose);

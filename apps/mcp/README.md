@@ -5,18 +5,33 @@ same bundled Node executable. Clients launch `mcp.mjs --stdio --connection
 <connection.json>` as a local subprocess. Only MCP messages are written to
 stdout. No separate Node installation is required.
 
-The desktop or a stdio helper owns the loopback relay at
-`http://127.0.0.1:7318/mcp`. Other clients reuse the authenticated relay. A process
-closes only the relay it started. The main canvas must be open for reads/writes.
+The desktop or a stdio helper owns a loopback relay, starting at
+`http://127.0.0.1:23589/mcp`. An occupied port is reused only after authenticating
+this installation and checking its backend and allowed editor origins. Otherwise
+the helper tries successive ports. The selected address is saved in
+`connection.json` for stdio clients and returned to the desktop. Both start from
+the saved address on restart, even if the initial port is now free. Stdio clients
+refresh discovery and authenticate the relay before reconnecting.
+Selection and publication share a lock for the installation, including when
+separate clients start simultaneously. A running desktop helper can resolve its
+connection again if a borrowed relay exits; the editor retries at the new address.
+A process closes only the relay it started. The main canvas must be open for
+reads/writes.
 
-On startup, Crystal configures the `crystal` server for installed local clients:
+On startup, production Crystal configures `crystal`; each development app uses
+the port shown in its app name, such as `crystal-dev-3011` or `crystal-dev-4211`, regardless of
+whether its backend is local or hosted. Registrations never replace another
+installation's connection. Installed local clients are:
 
 - Codex: `$CODEX_HOME/config.toml` or `~/.codex/config.toml`.
 - Claude Code: `~/.claude.json`, respecting `CLAUDE_CONFIG_DIR`.
 - Cursor: `~/.cursor/mcp.json`.
 
 Each entry contains the bundled Node command and the stdio arguments. The
-relay bearer credential stays in the app's private `mcp/client-token` file;
+installation key stays in the app's private `mcp/client-token` file and is never
+sent as a bearer. Clients verify a fresh challenge and derive a bearer scoped to
+one relay lifetime. The guarded transport covers normal requests, background
+SSE reconnects and session termination, and refuses redirects.
 `connection.json` records the backend, relay, allowed editor origins and exact
 installed application path. Other servers and settings are retained. A conflicting `crystal` entry
 or an invalid configuration is left unchanged and reported in the app console.
@@ -32,7 +47,8 @@ connects, it opens the recorded Crystal installation and waits for a workspace.
 Writes are sent once; transport failures never cause a replay. Closing stdin or
 terminating the client closes its stdio session and any relay it owns.
 
-The web host automatically connects to the local relay. Native development
+The web host connects to its configured relay origin; automatic discovery of
+fallback ports in a browser is not yet supported. Native development
 authorizes the same dev stack's web origin; a hosted release can set
 `VITE_MCP_WEB_ORIGIN` to its deployed editor origin when packaging the app.
 
@@ -49,10 +65,11 @@ endpoint is deployed by this setup.
 ```sh
 pnpm --filter @crystal/mcp build
 pnpm --filter @crystal/mcp check-types
-pnpm --filter @crystal/mcp verify:io
+pnpm --filter @crystal/mcp test
 ```
 
-The input/output check launches the distributed executable, exercises HTTP and
+Vitest tests in `__tests__` cover relay selection and authentication. The native
+transport test launches the distributed executable, exercises HTTP and
 the MCP SDK, and uses temporary client profiles, a simulated editor launcher,
 and a test host authority. It
 does not open a UI or access real user documents or configuration.
@@ -60,7 +77,6 @@ does not open a UI or access real user documents or configuration.
 `pnpm native:dev` and the native release lifecycle build and package MCP
 automatically, hosted development included. The standalone developer entry point keeps
 the existing `CRYSTAL_MCP_*` environment settings.
-
 
 ## Working indicators
 

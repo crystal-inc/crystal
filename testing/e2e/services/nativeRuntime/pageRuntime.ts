@@ -1,4 +1,8 @@
-import { CANVAS_POINTER_RECEIPT_BODY, parseCanvasPointerReceiptResult, type CanvasPointerReceiptResult } from './canvasPointerReceipt.ts';
+import {
+  CANVAS_POINTER_RECEIPT_BODY,
+  parseCanvasPointerReceiptResult,
+  type CanvasPointerReceiptResult,
+} from './canvasPointerReceipt.ts';
 import {
   SCENE_NODE_SIZE_BODY,
   parseSceneNodeSizeResult,
@@ -436,7 +440,8 @@ export function parseNativePageRuntimeResult(
   operation: NativePageRuntimeOperation,
   value: unknown,
 ): NativePageRuntimeResult {
-  if (operation === 'canvas-pointer-receipt') return parseCanvasPointerReceiptResult(value);
+  if (operation === 'canvas-pointer-receipt')
+    return parseCanvasPointerReceiptResult(value);
   if (operation === 'scene-node-local-size')
     return parseSceneNodeSizeResult(value);
   if (operation === 'layer-window') return parseLayerWindowResult(value);

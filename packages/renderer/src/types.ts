@@ -119,6 +119,11 @@ export interface CanvasStateProvider {
     canvasColor: string;
   };
   getEditingPathId(): string | null;
+  /**
+   * Focus mode's frame; the renderer dims everything else and keeps only its
+   * container label. Optional: absent = no focus.
+   */
+  getFocusFrameId?(): string | null;
   // Page reads
   getPages(): readonly { id: string; name: string }[];
   getActivePageId(): string;
@@ -345,4 +350,10 @@ export interface DirtyFlags {
   readonly editing: boolean;
   readonly tokens: boolean;
   readonly presence: boolean;
+  /**
+   * The focused frame id changed (entered, switched or exited Focus mode).
+   * Chrome-only: marks no scene nodes. Optional so existing literals compile;
+   * `DirtyTracker.flush()` always sets it — read `dirty.focus === true`.
+   */
+  readonly focus?: boolean;
 }

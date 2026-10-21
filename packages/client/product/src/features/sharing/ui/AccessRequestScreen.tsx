@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { StatusScreenFrame } from '@/shared/app-shell/layouts/StatusScreenFrame';
 import type { AccessLevel, ContentResourceRef } from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
@@ -18,7 +19,7 @@ export function AccessRequestScreen({
   onBack?(): void;
 }) {
   const context = useOptionalWorkspaceCatalog();
-  return (
+  const content = (
     <section
       aria-label='Resource access'
       className='flex min-h-[320px] flex-col items-center justify-center gap-4 px-6 py-10'
@@ -42,11 +43,17 @@ export function AccessRequestScreen({
           Access requests are unavailable until the account connection is ready.
         </p>
       )}
-      <div className='flex gap-2'>
-        {onRetry ? <Button onClick={onRetry}>Try opening again</Button> : null}
-        {onBack ? <Button onClick={onBack}>Back to home</Button> : null}
-      </div>
+      {onRetry ? <Button onClick={onRetry}>Try opening again</Button> : null}
     </section>
+  );
+  return onBack ? (
+    <StatusScreenFrame onBack={onBack}>
+      <div className='flex min-h-dvh flex-col justify-center py-12'>
+        {content}
+      </div>
+    </StatusScreenFrame>
+  ) : (
+    content
   );
 }
 function RequestAccess({ resource }: { resource: ContentResourceRef }) {

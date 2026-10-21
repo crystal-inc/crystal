@@ -1318,13 +1318,17 @@ describe('InteractionLayer', () => {
     expect(ctx.clearSelectionCalls()).toBe(1);
   });
 
-  it('consumes Escape while active finalization is pending and ignores late pointerup', async () => {
+  it('scopes pending Escape to its pointer stream and ignores late pointerup', async () => {
     const pending = deferred<void>();
-    const handler = new EscapeHandler({
+    const nextPending = deferred<void>();
+    const reenteredPending = deferred<void>();
+    const resolution: EscapeResolution = {
       handled: true,
       releasePointer: true,
       task: pending.promise,
-    });
+    };
+    const handler = new EscapeHandler(resolution);
+    const downs = vi.spyOn(handler, 'onPointerDown');
     const ctx = context({ selectedIds: ['shape-1'] });
     const layer = createLayer();
     layer.register(handler);
@@ -1340,11 +1344,40 @@ describe('InteractionLayer', () => {
     expect(handler.ups).toEqual([]);
     expect(ctx.selectedIds()).toEqual(['shape-1']);
 
+    // The next accepted pointer stream owns its own Escape even while the
+    // previous stream's terminal action is still settling.
+    resolution.task = nextPending.promise;
+    layer.route(pointer('pointerdown', 2, 1), ctx.canvas);
+    const onEscape = handler.onEscape.bind(handler);
+    vi.spyOn(handler, 'onEscape').mockImplementationOnce((escape) => {
+      const result = onEscape(escape);
+      layer.route(pointer('pointerdown', 2, 1), ctx.canvas);
+      return result;
+    });
+    ctx.pressEscape();
+    expect(handler.escapedPointerEvents).toHaveLength(2);
+    expect(downs).toHaveBeenCalledTimes(3);
+    // The synchronous callback has already accepted a newer stream; neither
+    // the old release nor its pending task may take that stream's ownership.
+    resolution.task = reenteredPending.promise;
+    ctx.pressEscape();
+    layer.route(pointer('pointerup', 2, 0), ctx.canvas);
+    expect(handler.escapedPointerEvents).toHaveLength(3);
+    expect(handler.ups).toEqual([]);
+
     pending.resolve();
-    await pending.promise;
+    nextPending.resolve();
+    await Promise.all([pending.promise, nextPending.promise]);
     await Promise.resolve();
     ctx.pressEscape();
+    expect(handler.escapedPointerEvents).toHaveLength(3);
+    expect(ctx.selectedIds()).toEqual(['shape-1']);
 
+    // An older completion cannot unlock the newer stream's finalization.
+    reenteredPending.resolve();
+    await reenteredPending.promise;
+    await Promise.resolve();
+    ctx.pressEscape();
     expect(ctx.selectedIds()).toEqual([]);
   });
 

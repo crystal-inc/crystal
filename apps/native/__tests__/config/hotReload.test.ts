@@ -24,6 +24,9 @@ describe('development hot reload of shared workspace modules', () => {
         cacheDir: resolve(fixture, 'vite-cache'),
         server: {
           port: 0,
+          // Vite treats zero as its default port; an isolated fixture can move
+          // to a free port when a developer's app is already listening there.
+          strictPort: false,
           open: false,
           fs: { allow: [fixture] },
         },

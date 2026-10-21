@@ -14,7 +14,7 @@ export async function subscribeAppUpdateNotice(): Promise<() => void> {
         .catch((error: unknown) => {
           console.warn('[crystal-native] restart unavailable', error);
           notify('Couldn’t restart. Close and reopen the app to update.', {
-            error: true,
+            severity: 'error',
           });
         })
         .finally(() => {
@@ -31,7 +31,7 @@ export async function subscribeAppUpdateNotice(): Promise<() => void> {
       durationMs: 0,
       placement: 'bottom-right',
       dismissible: true,
-      button: { text: 'Restart now', action: restart },
+      button: { text: 'Restart now', variant: 'primary', action: restart },
     });
   };
   const unlisten = await listen<string>(

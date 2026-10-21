@@ -12,11 +12,10 @@ import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
 import { save } from '../../../_setup/clientHost';
 import { TopBarModeSwitch } from '@/features/editor/templates/primary/TopBarModeSwitch';
-import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
 import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
-import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
+import { renderTopBar } from './_topBarPagesHarness';
 
 const primaryNav = vi.hoisted(() => ({
   view: 'file',
@@ -119,23 +118,26 @@ describe('primary editor top-bar chrome', () => {
 
     expect(play.classList.contains('size-[30px]')).toBe(true);
     expect(play.classList.contains('rounded-[9px]')).toBe(true);
-    expect(icon?.getAttribute('width')).toBe('14');
-    expect(icon?.getAttribute('height')).toBe('14');
-    expect(icon?.getAttribute('fill')).toBe('currentColor');
+    expect(icon?.getAttribute('width')).toBe('16');
+    expect(icon?.getAttribute('height')).toBe('16');
+    expect(icon?.getAttribute('fill')).toBe('none');
+    expect(icon?.getAttribute('stroke-width')).toBe('1.75');
   });
 
   it('renders active and editing pages as the same quiet layered segment', async () => {
-    const { user } = await renderWithDoc(
-      <PageTabWorkSurfaceBridge canvasColor='#fafafa'>
-        <TopBarPages />
-      </PageTabWorkSurfaceBridge>,
-    );
+    const { user } = await renderTopBar();
 
     await user.click(screen.getByRole('tab', { name: 'Page 1' }));
 
     const activePage = screen.getByRole('tab', { selected: true });
 
-    expect(activePage.classList.contains('h-[30px]')).toBe(true);
+    expect(
+      activePage.parentElement?.parentElement?.classList.contains('h-[32px]'),
+    ).toBe(true);
+    expect(activePage.classList.contains('h-full')).toBe(true);
+    expect(activePage.nextElementSibling?.classList.contains('px-2.5')).toBe(
+      true,
+    );
     expect(activePage.classList.contains('rounded-[12px]')).toBe(true);
     expect(activePage.classList.contains('text-label')).toBe(true);
     expect(activePage.classList.contains('text-title')).toBe(false);
@@ -157,14 +159,13 @@ describe('primary editor top-bar chrome', () => {
       ),
     ).toBe(true);
 
-    activePage.getBoundingClientRect = () =>
-      DOMRect.fromRect({ width: 93, height: 28 });
     await user.dblClick(activePage);
 
     const pageName = screen.getByRole('textbox', { name: 'Page name' });
     const editingSurface = pageName.parentElement;
 
-    expect(editingSurface?.classList.contains('h-[30px]')).toBe(true);
+    expect(editingSurface?.classList.contains('h-full')).toBe(true);
+    expect(pageName.classList.contains('px-2.5')).toBe(true);
     expect(pageName.classList.contains('rounded-[12px]')).toBe(true);
     expect(pageName.classList.contains('text-label')).toBe(true);
     expect(pageName.classList.contains('text-title')).toBe(false);
@@ -181,35 +182,44 @@ describe('primary editor top-bar chrome', () => {
     ).toBe(true);
   });
 
-  it('keeps the rendered tab width fixed only while its name is being edited', async () => {
-    const { user } = await renderWithDoc(
-      <PageTabWorkSurfaceBridge canvasColor='#fafafa'>
-        <TopBarPages />
-      </PageTabWorkSurfaceBridge>,
-    );
+  it('keeps the tab bounded from 86 to 118 pixels throughout inline rename', async () => {
+    const { user, doc } = await renderTopBar();
     const pageTab = screen.getByRole('tab', { name: 'Page 1' });
-    const tabSlot = pageTab.parentElement?.parentElement as HTMLElement;
-    pageTab.getBoundingClientRect = () =>
-      DOMRect.fromRect({ width: 93, height: 28 });
+    const tabSlot = pageTab.parentElement?.parentElement;
+    if (!(tabSlot instanceof HTMLElement))
+      throw new Error('Tab slot is missing');
+    const expectBoundedTab = () => {
+      expect(tabSlot.classList.contains('w-[118px]')).toBe(true);
+      expect(tabSlot.classList.contains('min-w-[86px]')).toBe(true);
+      expect(tabSlot.classList.contains('max-w-[118px]')).toBe(true);
+      expect(tabSlot.classList.contains('flex-[1_1_118px]')).toBe(true);
+      expect(tabSlot.style.width).toBe('');
+      expect(tabSlot.style.flexBasis).toBe('');
+    };
+    expectBoundedTab();
 
     await user.dblClick(pageTab);
 
     const pageName = screen.getByRole('textbox', { name: 'Page name' });
-    expect(tabSlot.style.width).toBe('93px');
-    expect(tabSlot.style.flexBasis).toBe('93px');
+    expectBoundedTab();
     expect(pageName.classList.contains('min-w-0')).toBe(true);
-
-    await user.clear(pageName);
-    await user.type(
-      pageName,
-      'A page name long enough to overflow the original tab width',
+    expect(pageName.parentElement?.classList.contains('overflow-hidden')).toBe(
+      true,
     );
-    expect(tabSlot.style.width).toBe('93px');
+    expect(screen.queryByRole('button', { name: 'Close Page 1' })).toBeNull();
+
+    const longName =
+      'A page name long enough to overflow the original tab width';
+    await user.clear(pageName);
+    await user.type(pageName, longName);
+    expectBoundedTab();
 
     await user.keyboard('{Enter}');
 
-    expect(tabSlot.style.width).toBe('');
-    expect(tabSlot.style.flexBasis).toBe('');
+    await waitFor(() => expect(doc.getPages()[0]?.name).toBe(longName));
+    expect(screen.getByRole('tab', { name: longName })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Page name' })).toBeNull();
+    expectBoundedTab();
   });
 
   it('offers Design and Code as a control-tile select', async () => {
@@ -353,23 +363,18 @@ describe('primary editor top-bar chrome', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('opens the accessible Plugins view and returns to the default File view from the same resource chip', async () => {
-    const user = userEvent.setup();
+  it('keeps the top bar resource cluster empty for both File and Plugins views', () => {
     primaryNav.view = 'file';
-    const { rerender } = render(<TopBarResources />);
-    const plugins = screen.getByRole('button', { name: 'Plugins' });
-    expect(plugins.getAttribute('aria-pressed')).toBe('false');
-    await user.click(plugins);
-    expect(primaryNav.setView).toHaveBeenLastCalledWith('plugins');
+    const { container, rerender } = render(<TopBarResources />);
+    expect(container.childElementCount).toBe(0);
+    expect(screen.queryByRole('button', { name: 'Plugins' })).toBeNull();
+
     primaryNav.view = 'plugins';
     rerender(<TopBarResources />);
-    expect(
-      screen
-        .getByRole('button', { name: 'Plugins' })
-        .getAttribute('aria-pressed'),
-    ).toBe('true');
-    await user.click(screen.getByRole('button', { name: 'Plugins' }));
-    expect(primaryNav.setView).toHaveBeenLastCalledWith('file');
+
+    expect(container.childElementCount).toBe(0);
+    expect(screen.queryByRole('button', { name: 'Plugins' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Assets' })).toBeNull();
+    expect(primaryNav.setView).not.toHaveBeenCalled();
   });
 });

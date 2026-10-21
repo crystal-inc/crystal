@@ -18,10 +18,11 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { TopBarSideTabs } from '@/features/editor/templates/primary/TopBarSideTabs';
+import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
 import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
@@ -60,7 +61,6 @@ function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
       'div',
       { className: 'flex items-center' },
       createElement(TopBarPages),
-      createElement(TopBarSideTabs),
       createElement(TopBarTools),
     ),
   };
@@ -80,7 +80,11 @@ function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
     value: doc,
     children: createElement(WorkspaceSurfaceProvider, surfaceProps),
   };
-  return createElement(WorkspaceDocProvider, documentProps);
+  return createElement(
+    RouterProvider,
+    null,
+    createElement(WorkspaceDocProvider, documentProps),
+  );
 }
 
 function CanvasWorkArea() {
@@ -88,7 +92,10 @@ function CanvasWorkArea() {
   return createElement(
     'div',
     { ref, style: { position: 'absolute', inset: 0 } },
-    createElement(EditorCanvases, { main: createElement(Editor.Canvas) }),
+    createElement(EditorCanvases, {
+      main: createElement(Editor.Canvas),
+      paneNavigation: createElement(SideViewNavigation),
+    }),
   );
 }
 

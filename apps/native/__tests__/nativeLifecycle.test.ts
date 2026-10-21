@@ -48,7 +48,7 @@ describe('native lifecycle', () => {
     );
   });
 
-  it('registers the hosted server callback on a separate dev app with local AI bundled', async () => {
+  it('registers the hosted server callback on a separate dev app with local AI and MCP bundled', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
     const refreshed: string[] = [];
@@ -93,6 +93,12 @@ describe('native lifecycle', () => {
       plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth'] } } },
     });
     expect(overlay.bundle.resources).toBeUndefined();
+    expect(
+      steps.some(
+        (step) =>
+          step.args.includes('@crystal/mcp') && step.args.includes('build'),
+      ),
+    ).toBe(true);
     expect(
       steps.some((step) =>
         step.args.some((arg) => arg.endsWith('/local-ai/bin/node')),

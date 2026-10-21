@@ -15,7 +15,7 @@ afterEach(cleanup);
 
 function renderStatus(
   connectivity: WorkspaceConnectivityV1,
-  failure?: 'document-integrity' | 'protocol-retired',
+  failure?: 'document-integrity' | 'protocol-retired' | 'update-rejected',
 ) {
   const head = createWorkspaceHeadController('document-1');
   const retry = vi.fn();
@@ -75,6 +75,15 @@ describe('TopBarSyncStatus', () => {
       "This document can't sync right now because its saved data failed a safety check. Your local changes are kept.",
     );
     expect(screen.getByRole('button', { name: 'Retry sync' })).toBeTruthy();
+  });
+
+  it('says refused changes were not saved, never that access was removed, and offers a retry', async () => {
+    const { retry } = renderStatus('failed', 'update-rejected');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('Changes not saved');
+    expect(status.textContent).not.toContain('Access removed');
+    await userEvent.click(screen.getByRole('button', { name: 'Retry sync' }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it('asks for an update, without a retry, when the sync protocol is retired', () => {

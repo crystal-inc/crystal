@@ -1,6 +1,6 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState } from 'react';
 import type { Profile, ProfileUpdate } from '@repo/api-contracts';
-import { Button } from '@repo/ui-kit/buttons/Button';
 import { useProfile } from './queries/useProfile';
 import { ProfileForm } from './ProfileForm';
 import { useSession } from '@/features/auth/core/hooks/useSession';
@@ -21,19 +21,15 @@ export function ProfileScreen() {
   return (
     <>
       {isLoading ? (
-        <p role='status' className='text-label text-foreground-muted'>
-          Loading profile…
-        </p>
+        <InlineNotice appearance='plain' severity='info'>Loading profile…</InlineNotice>
       ) : null}
       {error ? (
-        <div className='flex items-center gap-3'>
-          <p role='alert' className='text-label text-foreground-muted'>
-            Couldn&apos;t load your profile.
-          </p>
-          <Button type='button' onClick={() => void refetch()}>
-            Try again
-          </Button>
-        </div>
+        <InlineNotice appearance='surface'
+          severity='error'
+          action={{ label: 'Try again', onClick: () => void refetch() }}
+        >
+          Couldn&apos;t load your profile.
+        </InlineNotice>
       ) : null}
       {profile ? (
         <ProfileForm
@@ -58,17 +54,10 @@ export function ProfileScreen() {
           cancel={avatar.cancel}
         />
       ) : avatar.state.error ? (
-        <p role='alert' className='text-label text-foreground-muted'>
-          {avatar.state.error}
-        </p>
+        <InlineNotice appearance='surface' severity='error'>{avatar.state.error}</InlineNotice>
       ) : null}
       {saved ? (
-        <p
-          role='status'
-          className='text-right text-label text-foreground-muted'
-        >
-          Changes saved.
-        </p>
+        <InlineNotice appearance='plain' severity='info' className='text-right'>Changes saved.</InlineNotice>
       ) : null}
     </>
   );

@@ -500,4 +500,14 @@ describe('merge3 cyclic moves', () => {
     expect(conflicts).toEqual([]);
     expect(documentEquals(applyPatchToModel(d, patch), ours)).toBe(true);
   });
+
+  it('treats edits to different behavior entries of one node as one attribute conflict (v1)', () => {
+    const e = (id: string, title: string) => ({ id, kind: 'hover', title, enabled: true });
+    const b = setAttr(base(), 'a', { behavior: [e('a', 'A'), e('b', 'B')] });
+    const ours = setAttr(b, 'a', { behavior: [e('a', 'A2'), e('b', 'B')] });
+    const theirs = setAttr(b, 'a', { behavior: [e('a', 'A'), e('b', 'B2')] });
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'attr', id: 'a', attr: 'behavior', resolvedWith: 'theirs' }]);
+    expect(documentEquals(applyPatchToModel(theirs, patch), theirs)).toBe(true);
+  });
 });

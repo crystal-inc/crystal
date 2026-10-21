@@ -210,7 +210,9 @@ async function findPropertyControls(
 }
 
 interface NativeSelectControl {
-  selectByAttribute: OmitThisParameter<WebdriverIO.Element['selectByAttribute']>;
+  selectByAttribute: OmitThisParameter<
+    WebdriverIO.Element['selectByAttribute']
+  >;
   getValue: OmitThisParameter<WebdriverIO.Element['getValue']>;
 }
 interface NativeSelectDriver {
@@ -732,12 +734,8 @@ export async function createPropertyControl(
         try {
           await browser.waitUntil(
             async () =>
-              (await readValue(
-                target,
-                automationProfile,
-                name,
-                scope,
-              )) !== initialValue,
+              (await readValue(target, automationProfile, name, scope)) !==
+              initialValue,
             { timeout: 500, interval: 50 },
           );
           return true;

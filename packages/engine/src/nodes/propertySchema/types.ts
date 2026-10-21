@@ -21,6 +21,7 @@ export type EditCapability =
   | 'component-swap'
   | 'lock'
   | 'export'
+  | 'behavior'
   | 'theme'
   | 'vector-geometry'
   | 'structure';

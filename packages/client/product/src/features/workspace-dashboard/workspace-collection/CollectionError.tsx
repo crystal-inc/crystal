@@ -1,4 +1,4 @@
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 
 interface CollectionErrorProps {
   title: string;
@@ -7,12 +7,11 @@ interface CollectionErrorProps {
 
 export function CollectionError({ title, onRetry }: CollectionErrorProps) {
   return (
-    <div
-      role='alert'
-      className='flex flex-col items-start gap-3 rounded-[12px] bg-app-surface p-4 text-title text-foreground'
+    <InlineNotice appearance='surface'
+      severity='error'
+      action={{ label: 'Try again', onClick: onRetry }}
     >
-      <p>{`Couldn't load ${title}.`}</p>
-      <Button onClick={onRetry}>Try again</Button>
-    </div>
+      {`Couldn't load ${title}.`}
+    </InlineNotice>
   );
 }
