@@ -89,5 +89,4 @@
     var(--foreground) 12%,
     var(--page-tab-close-surface)
   );
-  color: var(--foreground);
 }

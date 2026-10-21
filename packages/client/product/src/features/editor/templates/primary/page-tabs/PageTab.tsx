@@ -161,7 +161,7 @@ export function PageTab({
         // Display, rather than opacity, lets the label reclaim this space.
         // Focusing the tab reveals the control before keyboard navigation
         // reaches it, while pointer events keep it separate from activation.
-        'page-tab-close pointer-events-auto z-30 hidden rounded-md text-foreground-secondary transition-[color,background-color]',
+        'page-tab-close pointer-events-auto z-30 hidden rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
         split
           ? 'group-hover/page:flex group-focus-within/page:flex'
           : 'group-hover:flex group-focus-within:flex',
