@@ -627,7 +627,9 @@ describe('WorkspaceDoc', () => {
       expect(copyNodeId).not.toBe(text.id);
       expect(copied).toBeInstanceOf(Y.XmlFragment);
       expect(copied).not.toBe(original);
-      expect(copied.doc).toBe(doc.ydoc);
+      // Each text node's body is a document of its own.
+      expect(copied.doc).not.toBe(original.doc);
+      expect(copied.doc).not.toBe(doc.ydoc);
       expect(textFragmentToPmJson(copied)).toEqual(expected);
 
       const reopened = await WorkspaceTesting.openFromUpdate(
@@ -639,7 +641,7 @@ describe('WorkspaceDoc', () => {
           .getPage(copyId)!
           .sceneGraph.getNode(copyNodeId)!.components.text!.doc;
         expect(restored).toBeInstanceOf(Y.XmlFragment);
-        expect(restored.doc).toBe(reopened.ydoc);
+        expect(restored.doc).not.toBe(reopened.ydoc);
         expect(textFragmentToPmJson(restored)).toEqual(expected);
         await reopened.atomic('Edit reopened copy', () =>
           setPlainTextOnYFragment(restored, 'Independent copy'),

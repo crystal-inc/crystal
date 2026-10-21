@@ -1,5 +1,6 @@
 /**
- * Document history that does not depend on how the document is stored.
+ * Document history that does not depend on how the document is stored. It
+ * performs undo, redo and atomic rollback for `Undo` (see `../undo/Undo.ts`).
  *
  * An entry is one user action: its label and origin, free-form `meta` for
  * view sidecars (selection, caret), the store's own record of what changed
@@ -15,31 +16,44 @@
  * An entry whose steps no longer change anything is dropped and the next one
  * undone instead, so a single undo always does something when it can.
  *
- * Grouping matches the shipped behaviour: consecutive tracked writes within
- * {@link CAPTURE_TIMEOUT} of each other share an entry unless
- * {@link stopCapturing} closed it; an atomic action detaches the redo branch
- * until its outcome is known; the undo stack keeps {@link HISTORY_LIMIT}
- * entries.
+ * Grouping: consecutive tracked writes within {@link CAPTURE_TIMEOUT} of each
+ * other share an entry unless {@link stopCapturing} closed it; an atomic
+ * action detaches the redo branch until its outcome is known; the undo stack
+ * keeps {@link HISTORY_LIMIT} entries.
  *
- * Two modes:
- * - `shadow` — records next to `Y.UndoManager`, which still performs undo.
- *   Entries are linked to the manager's stack items and the stacks are kept
- *   in step with the manager's, so every action is recorded both ways and
- *   grouping disagreements are counted in {@link diagnostics}.
- * - `drive` — this manager performs undo and redo through a
- *   {@link HistoryTarget}. Not enabled in production yet.
+ * Rollback of a failed atomic action inverts the steps of the entries it
+ * wrote, as undo does, with one more rule: an entity the action created is
+ * not removed while another writer's content written during the action
+ * survives inside it — the remote node on a page the action added, the text a
+ * peer typed into a body it created. What the action itself wrote in there
+ * still goes. Foreign writes are observed only while an action is open
+ * ({@link recordForeign}); they also re-base the action's steps, so a key a
+ * peer wrote during the action is rolled back to the peer's value, never past
+ * it.
+ *
+ * Retention: a batch may carry store resources kept alive for a later undo
+ * (removed content). They follow the action — an undone entry hands them to
+ * its redo counterpart — and are released when it leaves history: trimmed
+ * from the bottom of the stack or cleared. An entry discarded from the top
+ * (redo invalidated, rolled back, found dead) hands them to the newest
+ * remaining undo entry instead, because an OLDER entry may still name an
+ * incarnation the store reaches through them; that entry outlives every
+ * older one.
  */
 
 import {
+  ABSENT,
   UNRESOLVED,
   entityPathKey,
   historyValuesEqual,
   type HistoryBatch,
   type EntityInstance,
   type HistoryEntityPath,
+  type HistoryRetention,
   type HistoryStep,
   type HistoryTarget,
   type InstanceRestore,
+  type TextChange,
   type TextChangeMerger,
 } from '@repo/engine/history';
 
@@ -69,10 +83,36 @@ interface MutableEntry extends HistoryEntry {
   effects: HistoryEffect[];
   /** Step identity → index in `steps`, for merging coalesced writes. */
   readonly index: Map<string, number>;
-  /** The `Y.UndoManager` stack item this entry shadows (shadow mode). */
-  link: object | null;
   /** Holds only effects: popping it always counts as a change. */
   localOnly: boolean;
+  /** Store resources this entry's lineage keeps alive. */
+  retained: HistoryRetention[];
+}
+
+type ForeignRecord =
+  | {
+      readonly kind: 'property';
+      readonly entity: HistoryEntityPath;
+      readonly key: string;
+      after: unknown;
+    }
+  | {
+      readonly kind: 'lifecycle';
+      readonly entity: HistoryEntityPath;
+      after: EntityInstance | null;
+    }
+  | {
+      readonly kind: 'text';
+      readonly entity: HistoryEntityPath;
+      readonly change: TextChange;
+    };
+
+/** Writes by other writers seen while one atomic action was open. */
+interface ForeignWrites {
+  /** Step identity → its folded record (last write wins). */
+  readonly records: Map<string, ForeignRecord>;
+  /** Entity path prefix → records at or below it. */
+  readonly byPrefix: Map<string, ForeignRecord[]>;
 }
 
 export interface HistoryScope {
@@ -81,6 +121,7 @@ export interface HistoryScope {
   readonly baselineUndoLength: number;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
+  readonly foreign: ForeignWrites;
 }
 
 export type HistoryEvent = {
@@ -91,48 +132,17 @@ export type HistoryEvent = {
 
 type HistoryListener = (event: HistoryEvent) => void;
 
-export interface HistoryDiagnostics {
-  /** Times this manager grouped a write differently from `Y.UndoManager`. */
-  groupingMismatches: number;
-  /** Shadow entries that had no counterpart in `Y.UndoManager`'s stacks. */
-  unlinkedEntries: number;
-  /**
-   * Undo / redo actions where `Y.UndoManager` decided a step differently
-   * from this manager's rule (see {@link HistoryManager.predict}). Expected
-   * and intended: the manager judges the store's STATE ("it still holds
-   * what this step left"), Yjs judges item HISTORY. They differ when another
-   * writer stored the same value; when an earlier undo had restored another
-   * writer's value (Yjs then treats it as its own and overwrites it); and
-   * when an entity id was re-created and that re-creation undone (Yjs then
-   * refuses to restore the original entity).
-   */
-  ruleDifferences: number;
-  /** Transactions the store failed to report (shadow mode swallows them). */
-  captureFailures: number;
-}
-
-/** What this manager would do with one step, judged before it acts. */
-export type StepPrediction =
-  | {
-      readonly kind: 'property';
-      readonly entity: HistoryEntityPath;
-      readonly key: string;
-      readonly current: unknown;
-      readonly writes: boolean;
-      readonly before: unknown;
-    }
-  | {
-      readonly kind: 'lifecycle';
-      readonly entity: HistoryEntityPath;
-      readonly writes: boolean;
-      readonly before: EntityInstance | null;
-    };
-
 export interface HistoryManagerOptions {
   readonly mergeText: TextChangeMerger;
   readonly now?: () => number;
   readonly captureTimeout?: number;
   readonly limit?: number;
+}
+
+/** How one inversion treats what it finds (undo / redo vs rollback). */
+interface InvertRules {
+  /** Keep an entity the steps created when foreign content lives in it. */
+  readonly keeps?: (entity: HistoryEntityPath) => boolean;
 }
 
 let nextEntryId = 0;
@@ -150,15 +160,13 @@ function stepKey(step: HistoryStep): string {
     : `${step.kind === 'lifecycle' ? 'l' : 't'}\u0002${entity}`;
 }
 
+function releaseAll(retained: readonly HistoryRetention[]): void {
+  for (const retention of retained) retention.release();
+}
+
 export class HistoryManager {
   /** Origin of every store transaction this manager writes. */
   readonly origin: object = Object.freeze({ kind: 'history' });
-  readonly diagnostics: HistoryDiagnostics = {
-    groupingMismatches: 0,
-    unlinkedEntries: 0,
-    ruleDifferences: 0,
-    captureFailures: 0,
-  };
   private undoStack: MutableEntry[] = [];
   private redoStack: MutableEntry[] = [];
   private lastChange = 0;
@@ -187,18 +195,19 @@ export class HistoryManager {
    * Record one tracked (undoable) store transaction. Returns whether it
    * opened a new entry (`true`) or joined the open one.
    */
-  recordTracked(batch: HistoryBatch, link: object | null = null): boolean {
+  recordTracked(batch: HistoryBatch): boolean {
     this.clearRedo();
     const now = this.now();
     const top = this.undoStack[this.undoStack.length - 1];
     let added = false;
     if (top && this.lastChange > 0 && now - this.lastChange < this.captureTimeout) {
       this.appendSteps(top, batch.steps);
+      if (batch.retention) top.retained.push(batch.retention);
       top.localOnly = false;
     } else {
       const entry = this.createEntry(batch.origin);
       this.appendSteps(entry, batch.steps);
-      entry.link = link;
+      if (batch.retention) entry.retained.push(batch.retention);
       this.undoStack.push(entry);
       added = true;
       this.emit('added', { entry, origin: batch.origin, type: 'undo' });
@@ -208,9 +217,75 @@ export class HistoryManager {
     return added;
   }
 
-  /** Record a transaction made by an undo/redo in progress (its counterpart). */
+  /** Record a transaction this manager wrote (an undo/redo or a rollback). */
   recordHistory(batch: HistoryBatch): void {
-    if (this.counterpart) this.appendSteps(this.counterpart, batch.steps);
+    const counterpart = this.counterpart;
+    if (!counterpart) {
+      // A rollback's own writes are never undone again.
+      batch.retention?.release();
+      return;
+    }
+    this.appendSteps(counterpart, batch.steps);
+    if (batch.retention) counterpart.retained.push(batch.retention);
+  }
+
+  /**
+   * Record another writer's transaction (a peer, the server). Only consulted
+   * while an atomic action is open: it re-bases the action's steps on what
+   * the writer stored, and remembers what it wrote so a rollback keeps it.
+   */
+  recordForeign(batch: HistoryBatch): void {
+    batch.retention?.release();
+    const scope = this.scope;
+    if (!scope) return;
+    const { records, byPrefix } = scope.foreign;
+    for (const step of batch.steps) {
+      const key = stepKey(step);
+      if (step.kind === 'property') {
+        for (let index = scope.baselineUndoLength; index < this.undoStack.length; index += 1) {
+          const entry = this.undoStack[index]!;
+          const at = entry.index.get(key);
+          if (at === undefined) continue;
+          const local = entry.steps[at]!;
+          if (local.kind === 'property')
+            entry.steps[at] = { ...local, before: step.after };
+        }
+      }
+      const known = records.get(key);
+      if (known) {
+        if (known.kind === 'property' && step.kind === 'property')
+          known.after = step.after;
+        else if (known.kind === 'lifecycle' && step.kind === 'lifecycle')
+          known.after = step.after;
+        else if (step.kind === 'text')
+          this.indexForeign(byPrefix, {
+            kind: 'text',
+            entity: step.entity,
+            change: step.change,
+          });
+        continue;
+      }
+      const record: ForeignRecord =
+        step.kind === 'property'
+          ? { kind: 'property', entity: step.entity, key: step.key, after: step.after }
+          : step.kind === 'lifecycle'
+            ? { kind: 'lifecycle', entity: step.entity, after: step.after }
+            : { kind: 'text', entity: step.entity, change: step.change };
+      records.set(key, record);
+      this.indexForeign(byPrefix, record);
+    }
+  }
+
+  private indexForeign(
+    byPrefix: Map<string, ForeignRecord[]>,
+    record: ForeignRecord,
+  ): void {
+    for (let length = 1; length <= record.entity.length; length += 1) {
+      const prefix = entityPathKey(record.entity.slice(0, length));
+      let list = byPrefix.get(prefix);
+      if (!list) byPrefix.set(prefix, (list = []));
+      list.push(record);
+    }
   }
 
   /** Close the open entry: the next tracked write starts a new one. */
@@ -223,11 +298,7 @@ export class HistoryManager {
    * the entry a tracked write made now would join; otherwise opens an entry
    * of its own (which a following write in the capture window then joins).
    */
-  recordLocalEffect(
-    effect: HistoryEffect,
-    origin: unknown,
-    link: object | null = null,
-  ): boolean {
+  recordLocalEffect(effect: HistoryEffect, origin: unknown): boolean {
     const now = this.now();
     const scope = this.scope;
     const top = this.undoStack[this.undoStack.length - 1];
@@ -242,10 +313,10 @@ export class HistoryManager {
     const entry = this.createEntry(origin);
     entry.localOnly = true;
     entry.effects.push(effect);
-    entry.link = link;
     this.undoStack.push(entry);
     this.lastChange = now;
     this.emit('added', { entry, origin, type: 'undo' });
+    this.trim();
     return true;
   }
 
@@ -267,6 +338,7 @@ export class HistoryManager {
       baselineUndoLength: this.undoStack.length,
       detachedRedo: this.redoStack.splice(0),
       settled: false,
+      foreign: { records: new Map(), byPrefix: new Map() },
     };
     this.scope = scope;
     return scope;
@@ -275,13 +347,44 @@ export class HistoryManager {
   /** A committed action invalidates the detached redo branch. */
   commitScope(scope: HistoryScope): void {
     this.settle(scope);
-    this.redoStack = [];
+    // Anything that left redo while the action ran is gone for good.
+    this.discard(this.redoStack.splice(0));
+    this.discard(scope.detachedRedo);
+    this.trim();
   }
 
-  /** A rolled-back action restores the detached redo branch. */
-  rollbackScope(scope: HistoryScope): void {
+  /**
+   * Roll a failed action back: invert the steps of every entry it wrote
+   * (newest first, theirs wins, foreign content kept — see the module
+   * comment), revert their effects, drop the entries and restore the
+   * detached redo branch. `popped` is emitted for each dropped entry, as for
+   * an undo. Throws the first effect failure after everything has run.
+   */
+  rollbackScope(scope: HistoryScope, target: HistoryTarget | null): void {
     this.settle(scope);
-    this.redoStack = [...scope.detachedRedo];
+    const entries = this.undoStack.splice(scope.baselineUndoLength);
+    let firstFailure: { error: unknown } | null = null;
+    try {
+      if (target && entries.length > 0) {
+        const steps = entries.flatMap((entry) => entry.steps);
+        this.invertSteps(steps, target, {
+          keeps: (entity) => this.foreignContentLives(scope, entity, target),
+        });
+      }
+    } finally {
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const entry = entries[index]!;
+        const effectFailure = this.runEffects(entry.effects, 'undo');
+        firstFailure ??= effectFailure;
+        this.emit('popped', { entry, origin: this, type: 'undo' });
+      }
+      this.discard(this.redoStack.splice(0));
+      this.redoStack = [...scope.detachedRedo];
+      this.discard(entries);
+      this.lastChange = 0;
+      this.trim();
+    }
+    if (firstFailure) throw firstFailure.error;
   }
 
   get activeScope(): HistoryScope | null {
@@ -292,10 +395,40 @@ export class HistoryManager {
     if (scope.settled) throw new Error('History scope is already settled');
     scope.settled = true;
     if (this.scope === scope) this.scope = null;
-    this.trim();
   }
 
-  // --- undo / redo (drive mode) ------------------------------------------
+  /** Does content another writer wrote during the action live at or below
+   * `entity`? */
+  private foreignContentLives(
+    scope: HistoryScope,
+    entity: HistoryEntityPath,
+    target: HistoryTarget,
+  ): boolean {
+    const records = scope.foreign.byPrefix.get(entityPathKey(entity));
+    if (!records) return false;
+    for (const record of records) {
+      if (record.kind === 'property') {
+        if (record.after === ABSENT) continue;
+        const current = target.readProperty(record.entity, record.key);
+        if (current !== UNRESOLVED && historyValuesEqual(current, record.after))
+          return true;
+      } else if (record.kind === 'lifecycle') {
+        if (record.after === null) continue;
+        const current = target.currentInstance(record.entity);
+        if (
+          current !== UNRESOLVED &&
+          current !== null &&
+          target.sameInstance(current, record.after)
+        )
+          return true;
+      } else if (target.textChangeIsLive(record.entity, record.change)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // --- undo / redo -------------------------------------------------------
 
   /** Undo the newest entry that still changes something. */
   undo(target: HistoryTarget): HistoryEntry | null {
@@ -309,44 +442,62 @@ export class HistoryManager {
   private pop(kind: 'undo' | 'redo', target: HistoryTarget): HistoryEntry | null {
     const from = kind === 'undo' ? this.undoStack : this.redoStack;
     const to = kind === 'undo' ? this.redoStack : this.undoStack;
-    while (from.length > 0) {
-      const entry = from.pop()!;
-      const counterpart = this.createEntry(entry.origin);
-      counterpart.label = entry.label;
-      counterpart.origin = entry.origin;
-      counterpart.effects = entry.effects;
-      this.counterpart = counterpart;
-      let performed: boolean;
-      try {
-        performed = this.invert(entry, target);
-      } finally {
-        this.counterpart = null;
+    const dead: MutableEntry[] = [];
+    try {
+      while (from.length > 0) {
+        const entry = from.pop()!;
+        const counterpart = this.createEntry(entry.origin);
+        counterpart.label = entry.label;
+        counterpart.origin = entry.origin;
+        counterpart.effects = entry.effects;
+        this.counterpart = counterpart;
+        let performed: boolean;
+        try {
+          performed = this.invertSteps(entry.steps, target, {});
+        } catch (error) {
+          // The entry is consumed either way; what it wrote stays recorded.
+          counterpart.retained.unshift(...entry.retained);
+          dead.push(counterpart);
+          throw error;
+        } finally {
+          this.counterpart = null;
+        }
+        if (!entry.localOnly && !performed) {
+          dead.push(entry, counterpart);
+          continue;
+        }
+        counterpart.localOnly = entry.localOnly;
+        counterpart.retained.unshift(...entry.retained);
+        to.push(counterpart);
+        if (kind === 'undo') this.lastChange = 0;
+        this.emit('added', {
+          entry: counterpart,
+          origin: this,
+          type: kind === 'undo' ? 'redo' : 'undo',
+        });
+        this.trim();
+        const failure = this.runEffects(entry.effects, kind);
+        this.emit('popped', { entry, origin: this, type: kind });
+        if (failure) throw failure.error;
+        return entry;
       }
-      if (!entry.localOnly && !performed) continue;
-      counterpart.localOnly = entry.localOnly;
-      to.push(counterpart);
-      if (kind === 'undo') this.lastChange = 0;
-      this.emit('added', {
-        entry: counterpart,
-        origin: this,
-        type: kind === 'undo' ? 'redo' : 'undo',
-      });
-      this.trim();
-      const failure = this.runEffects(entry.effects, kind);
-      this.emit('popped', { entry, origin: this, type: kind });
-      if (failure) throw failure.error;
-      return entry;
+      return null;
+    } finally {
+      this.discard(dead);
     }
-    return null;
   }
 
   /**
-   * Invert `entry`'s steps, newest first, each only where the store still
-   * holds what that step left. Restores are batched — a whole deleted
-   * subtree comes back in one store operation — and flushed before any step
-   * that reads below a pending restore.
+   * Invert `steps`, newest first, each only where the store still holds what
+   * that step left. Restores are batched — a whole deleted subtree comes back
+   * in one store operation — and flushed before any step that reads below a
+   * pending restore, and before any check of foreign content.
    */
-  private invert(entry: MutableEntry, target: HistoryTarget): boolean {
+  private invertSteps(
+    steps: readonly HistoryStep[],
+    target: HistoryTarget,
+    rules: InvertRules,
+  ): boolean {
     let performed = false;
     target.transact(this.origin, () => {
       const pending: InstanceRestore[] = [];
@@ -365,8 +516,8 @@ export class HistoryManager {
           if (pendingKeys.has(entityPathKey(entity.slice(0, length)))) return true;
         return false;
       };
-      for (let index = entry.steps.length - 1; index >= 0; index -= 1) {
-        const step = entry.steps[index]!;
+      for (let index = steps.length - 1; index >= 0; index -= 1) {
+        const step = steps[index]!;
         if (underPending(step.entity)) flush();
         if (step.kind === 'property') {
           const current = target.readProperty(step.entity, step.key);
@@ -384,6 +535,10 @@ export class HistoryManager {
               : current !== null && target.sameInstance(current, step.after);
           if (!holds) continue;
           if (step.after !== null) {
+            if (rules.keeps) {
+              flush();
+              if (rules.keeps(step.entity)) continue;
+            }
             target.removeInstance(step.entity);
             performed = true;
           }
@@ -418,172 +573,29 @@ export class HistoryManager {
     return failure;
   }
 
-  // --- shadow mode -------------------------------------------------------
-
-  /** Shadow: start collecting the writes `Y.UndoManager` is about to make. */
-  beginMirror(): void {
-    this.counterpart = this.createEntry(undefined);
-  }
-
-  /**
-   * Shadow: `Y.UndoManager` has finished one undo/redo. `popped` is its stack
-   * item that was undone (or `null` when it found nothing live), `added` the
-   * counterpart it pushed. The stacks are re-aligned with the manager's.
-   */
-  endMirror(
-    kind: 'undo' | 'redo',
-    popped: object | null,
-    added: object | null,
-    undoItems: readonly object[],
-    redoItems: readonly object[],
-  ): void {
-    const counterpart = this.counterpart;
-    this.counterpart = null;
-    // As in drive mode: the next write after an undo opens its own entry.
-    if (kind === 'undo' && popped !== null) this.lastChange = 0;
-    const source =
-      popped === null
-        ? undefined
-        : [...this.undoStack, ...this.redoStack].find(
-            (entry) => entry.link === popped,
-          );
-    if (counterpart && source && added) {
-      counterpart.label = source.label;
-      counterpart.origin = source.origin;
-      counterpart.effects = source.effects;
-      counterpart.localOnly = source.localOnly;
-      counterpart.link = added;
-    }
-    this.syncWith(undoItems, redoItems, counterpart);
-  }
-
-  /** Shadow: the manager tagged its item with a label later. */
-  relabelLinked(link: object, label: string): void {
-    for (const entry of this.undoStack)
-      if (entry.link === link) entry.label = label;
-  }
-
-  /** Shadow: keep exactly the entries linked to the manager's stacks. */
-  syncWith(
-    undoItems: readonly object[],
-    redoItems: readonly object[],
-    extra: MutableEntry | null = null,
-  ): void {
-    const byLink = new Map<object, MutableEntry>();
-    for (const entry of [...this.undoStack, ...this.redoStack])
-      if (entry.link) byLink.set(entry.link, entry);
-    if (extra?.link) byLink.set(extra.link, extra);
-    const pick = (items: readonly object[]) => {
-      const entries: MutableEntry[] = [];
-      for (const item of items) {
-        const entry = byLink.get(item);
-        if (entry) entries.push(entry);
-        else this.diagnostics.unlinkedEntries += 1;
-      }
-      return entries;
-    };
-    this.undoStack = pick(undoItems);
-    this.redoStack = pick(redoItems);
-  }
-
-  /**
-   * Shadow: how this manager would treat `entry`'s steps against the store
-   * as it is now. Only steps on entities that exist now are judged; the rest
-   * depend on restores the entry itself makes.
-   */
-  predict(entry: HistoryEntry, target: HistoryTarget): StepPrediction[] {
-    const predictions: StepPrediction[] = [];
-    for (const step of entry.steps) {
-      if (step.kind === 'property') {
-        const current = target.readProperty(step.entity, step.key);
-        if (current === UNRESOLVED) continue;
-        predictions.push({
-          kind: 'property',
-          entity: step.entity,
-          key: step.key,
-          current,
-          writes: historyValuesEqual(current, step.after),
-          before: step.before,
-        });
-      } else if (step.kind === 'lifecycle') {
-        if (step.before === null && step.after === null) continue;
-        const current = target.currentInstance(step.entity);
-        if (current === UNRESOLVED) continue;
-        const holds =
-          step.after === null
-            ? current === null
-            : current !== null && target.sameInstance(current, step.after);
-        predictions.push({
-          kind: 'lifecycle',
-          entity: step.entity,
-          writes: holds,
-          before: step.before,
-        });
-      }
-    }
-    return predictions;
-  }
-
-  /**
-   * Shadow: after `Y.UndoManager` acted, did it treat every predicted step
-   * as this manager would have? `undone` is whether it undid the predicted
-   * entry (rather than skipping it as dead).
-   */
-  checkPrediction(
-    predictions: readonly StepPrediction[],
-    undone: boolean,
-    target: HistoryTarget,
-  ): void {
-    if (!undone) {
-      if (predictions.some((prediction) => prediction.writes))
-        this.diagnostics.ruleDifferences += 1;
-      return;
-    }
-    for (const prediction of predictions) {
-      if (!this.agrees(prediction, target)) {
-        this.diagnostics.ruleDifferences += 1;
-        return;
-      }
-    }
-  }
-
-  private agrees(prediction: StepPrediction, target: HistoryTarget): boolean {
-    if (prediction.kind === 'property') {
-      const now = target.readProperty(prediction.entity, prediction.key);
-      // Gone with an entity the same entry removed: nothing to compare.
-      if (now === UNRESOLVED) return true;
-      return historyValuesEqual(
-        now,
-        prediction.writes ? prediction.before : prediction.current,
-      );
-    }
-    if (!prediction.writes) return true;
-    const now = target.currentInstance(prediction.entity);
-    if (now === UNRESOLVED) return true;
-    return prediction.before === null
-      ? now === null
-      : now !== null && target.sameInstance(now, prediction.before);
-  }
-
-  /** Shadow: the `Y.UndoManager` stack item `entry` mirrors. */
-  linkOf(entry: HistoryEntry): object | null {
-    return (entry as MutableEntry).link;
-  }
-
-  /** Shadow: count a write grouped differently from the manager. */
-  noteGroupingMismatch(): void {
-    this.diagnostics.groupingMismatches += 1;
-  }
-
   // --- stacks ------------------------------------------------------------
 
   clearRedo(): void {
-    this.redoStack = [];
+    if (this.redoStack.length === 0) return;
+    this.discard(this.redoStack.splice(0));
   }
 
   clear(): void {
+    const entries = [...this.undoStack, ...this.redoStack];
     this.undoStack = [];
     this.redoStack = [];
+    for (const entry of entries) releaseAll(entry.retained.splice(0));
+    if (this.scope) {
+      for (const entry of this.scope.detachedRedo) releaseAll(entry.retained.splice(0));
+      this.scope.detachedRedo.length = 0;
+    }
+  }
+
+  /** Release everything history holds; the manager is unusable afterwards. */
+  destroy(): void {
+    this.clear();
+    this.listeners.added.clear();
+    this.listeners.popped.clear();
   }
 
   get undoDepth(): number {
@@ -611,6 +623,15 @@ export class HistoryManager {
     return this.redoStack;
   }
 
+  /** How many store retentions the stacks hold (for tests and diagnostics). */
+  get retainedCount(): number {
+    let count = 0;
+    for (const entry of [...this.undoStack, ...this.redoStack])
+      count += entry.retained.length;
+    for (const entry of this.scope?.detachedRedo ?? []) count += entry.retained.length;
+    return count;
+  }
+
   relabel(entry: HistoryEntry, label: string): boolean {
     if (!this.undoStack.includes(entry as MutableEntry)) return false;
     (entry as MutableEntry).label = label;
@@ -626,10 +647,22 @@ export class HistoryManager {
     for (const listener of [...this.listeners[event]]) listener(payload);
   }
 
+  /** Entries leaving history from the top: their retentions move to the
+   * newest undo entry (see the module comment), or go when there is none. */
+  private discard(entries: readonly MutableEntry[]): void {
+    const retained = entries.flatMap((entry) => entry.retained.splice(0));
+    if (retained.length === 0) return;
+    const carrier = this.undoStack[this.undoStack.length - 1];
+    if (carrier) carrier.retained.push(...retained);
+    else releaseAll(retained);
+  }
+
+  /** Entries leaving from the bottom are older than everything left. */
   private trim(): void {
     if (this.scope !== null) return;
-    if (this.undoStack.length > this.limit)
-      this.undoStack.splice(0, this.undoStack.length - this.limit);
+    if (this.undoStack.length <= this.limit) return;
+    const removed = this.undoStack.splice(0, this.undoStack.length - this.limit);
+    for (const entry of removed) releaseAll(entry.retained.splice(0));
   }
 
   private createEntry(origin: unknown): MutableEntry {
@@ -643,8 +676,8 @@ export class HistoryManager {
       steps: [],
       effects: [],
       index: new Map(),
-      link: null,
       localOnly: false,
+      retained: [],
     };
   }
 

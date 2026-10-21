@@ -1,5 +1,5 @@
-import * as Y from 'yjs';
-import { TEXT_DOC } from './keys';
+import type * as Y from 'yjs';
+import { nodeMapTextBody } from './textBodyStore';
 import type { BaseNode } from '../nodes/types';
 import {
   editDetachedTextBody,
@@ -56,12 +56,12 @@ export function nodeTextBody(
   return node?.components.text?.doc;
 }
 
-/** The body stored on a node's Y.Map — the canonical graph's lookup. Reads
- * the CRDT directly, so it is current mid-transaction as well. */
+/** The body stored for a node — the canonical graph's lookup: the node's own
+ * body document (`textBodyStore.ts`), or a legacy body nested in its Y.Map.
+ * Reads the CRDT directly, so it is current mid-transaction as well. */
 export function storedTextBody(
   yNodes: Y.Map<Y.Map<unknown>>,
   nodeId: string,
 ): Y.XmlFragment | undefined {
-  const body = yNodes.get(nodeId)?.get(TEXT_DOC);
-  return body instanceof Y.XmlFragment ? body : undefined;
+  return nodeMapTextBody(yNodes.get(nodeId));
 }

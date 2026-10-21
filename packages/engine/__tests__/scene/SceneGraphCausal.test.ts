@@ -111,7 +111,7 @@ describe('SceneGraph causal batches', () => {
     const graph = new SceneGraph(doc, nodes, {});
     const node = createTestNode('text');
     graph.addNode(node);
-    const fragment = nodes.get(node.id)!.get('text:doc') as Y.XmlFragment;
+    const fragment = graph.textBodyFragment(node.id)!;
     const paragraph = fragment.get(0) as Y.XmlElement;
     const text = new Y.XmlText();
     paragraph.insert(0, [text]);

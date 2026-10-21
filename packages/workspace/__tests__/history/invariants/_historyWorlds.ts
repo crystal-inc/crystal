@@ -13,7 +13,7 @@
  * "this item was restored as that one" links (`Item.redone`) in memory only,
  * so a clone made from encoded bytes cannot undo a text edit made before a
  * restore. Running the history manager on its own document is also exactly
- * the trajectory phase 2 will run — its redo entries are its own.
+ * the trajectory production runs — its redo entries are its own.
  */
 import * as Y from 'yjs';
 import { setIdGenerator } from '@repo/shared';
@@ -22,6 +22,8 @@ import { parseTokenId } from '@repo/engine/tokens';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '../../../src/doc/WorkspaceDoc';
 import { WorkspaceTesting } from '../../../src/testing';
+import { YjsOracleUndo } from './_yjsUndoOracle';
+import { differs, predict } from './_historyPrediction';
 
 export const LOCAL_IDS = ['n0', 'n1', 'n2', 'n3', 'n4', 'n5'] as const;
 export const REMOTE_IDS = ['r0', 'r1'] as const;
@@ -100,7 +102,11 @@ export async function createWorlds(): Promise<{ yjs: World; history: World }> {
     WorkspaceTesting.openFromUpdate({ workspaceId: 'history', clientId }, update);
   const yjs: World = {
     name: 'yjs',
-    local: await open(1),
+    local: await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'history', clientId: 1 },
+      update,
+      YjsOracleUndo.factory,
+    ),
     remote: await open(2),
     yjsDefect: { current: null },
   };
@@ -111,8 +117,14 @@ export async function createWorlds(): Promise<{ yjs: World; history: World }> {
     yjsDefect: { current: null },
   };
   watchYjsDefects(yjs);
-  history.local.undo.__driveWithHistoryManagerForTesting();
   return { yjs, history };
+}
+
+/** The `Y.UndoManager` oracle of the `yjs` world. */
+export function oracleOf(world: World): YjsOracleUndo {
+  if (!(world.local.undo instanceof YjsOracleUndo))
+    throw new Error(`${world.name} world has no Y.UndoManager oracle`);
+  return world.local.undo;
 }
 
 /** Items `transaction` created, without splitting any. */
@@ -144,7 +156,7 @@ function createdItems(transaction: Y.Transaction): Y.Item[] {
 function watchYjsDefects(world: World): void {
   const tainted = new Set<Y.Item>();
   world.local.ydoc.on('afterTransaction', (transaction: Y.Transaction) => {
-    const fromUndo = transaction.origin === world.local.undo.manager;
+    const fromUndo = transaction.origin === oracleOf(world).manager;
     if (transaction.local && !fromUndo) return;
     for (const item of createdItems(transaction)) {
       const parent = (item.parent as Y.AbstractType<unknown>)._item;
@@ -507,3 +519,37 @@ export function historyState(doc: WorkspaceDoc): unknown {
     redoLabel: doc.undo.peekRedoLabel(),
   };
 }
+
+/**
+ * Run one action in both worlds. For an undo / redo, judge first what the
+ * history manager will do with its top entry, then whether the oracle did
+ * the same (`ruleDifference`: a documented, intended difference).
+ */
+export async function runInBoth(
+  yjs: World,
+  history: World,
+  action: Action,
+  seed: number,
+): Promise<{ ruleDifference: boolean }> {
+  const kind = action.kind;
+  const entry =
+    kind === 'undo'
+      ? history.local.undo.history.peekUndo()
+      : kind === 'redo'
+        ? history.local.undo.history.peekRedo()
+        : undefined;
+  const predictions = entry ? predict(entry.steps, history.local.undo.target) : [];
+  await deterministic(seed, () => runAction(yjs, action));
+  let ruleDifference = false;
+  if (entry) {
+    const oracle = oracleOf(yjs);
+    const undone =
+      oracle.lastAction !== null &&
+      oracle.lastAction.top !== null &&
+      oracle.lastAction.popped === oracle.lastAction.top;
+    ruleDifference = differs(predictions, undone, oracle.target);
+  }
+  await deterministic(seed, () => runAction(history, action));
+  return { ruleDifference };
+}
+

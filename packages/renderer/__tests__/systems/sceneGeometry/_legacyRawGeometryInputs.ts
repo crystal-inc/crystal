@@ -105,6 +105,8 @@ function hasQuantities(key: string): boolean {
     [
       'text:content',
       'text:doc',
+      // The body document's carrier, set or removed as a whole.
+      'text:body',
       'text:autoResize',
       'text:verticalAlign',
       'text:textTruncation',
@@ -151,7 +153,7 @@ export function semanticLabelOf(key: string): string {
   if (key === 'sys:parentId') return 'placement.parent';
   if (key === 'sys:index') return 'placement.order';
   if (key === 'stroke' || key === 'strokes') return 'strokes';
-  if (key === 'text:doc') return 'text.body';
+  if (key === 'text:doc' || key === 'text:body') return 'text.body';
   if (key === 'text:content') return 'text.content';
   if (key.startsWith('text:mark:'))
     return `text.format.${key.slice('text:mark:'.length)}`;
@@ -214,7 +216,7 @@ export function legacyGeometryEffects(
         // collections are their own fact kinds in the semantic vocabulary.
         if (
           !key.startsWith('sys:') &&
-          !['ext', 'text:doc', 'fills', 'strokes', 'effects'].includes(key)
+          !['ext', 'text:doc', 'text:body', 'fills', 'strokes', 'effects'].includes(key)
         )
           (replaced[fact.nodeId] ??= []).push(key.replace(':', '.'));
   }

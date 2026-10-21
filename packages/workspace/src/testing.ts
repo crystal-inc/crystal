@@ -12,7 +12,11 @@
 
 import * as Y from 'yjs';
 import { SceneGraph } from '@repo/engine/scene';
-import { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
+import {
+  WorkspaceDoc,
+  type WorkspaceDocOptions,
+  type WorkspaceUndoFactory,
+} from './doc/WorkspaceDoc';
 import type { WorkspacePersistenceFactory } from './persistence/types';
 
 /**
@@ -37,8 +41,12 @@ export const WorkspaceTesting = {
   },
 
   /** Apply a persistence-shaped Yjs update after construction, then run the real schema gate. */
-  openFromUpdate(opts: WorkspaceDocOptions, update: Uint8Array): Promise<WorkspaceDoc> {
-    return WorkspaceDoc.__openFromUpdateForTesting(opts, update);
+  openFromUpdate(
+    opts: WorkspaceDocOptions,
+    update: Uint8Array,
+    undoFactory?: WorkspaceUndoFactory,
+  ): Promise<WorkspaceDoc> {
+    return WorkspaceDoc.__openFromUpdateForTesting(opts, update, undoFactory ?? null);
   },
 
   /** Inspect attachment state around a deliberately failing hydration gate. */

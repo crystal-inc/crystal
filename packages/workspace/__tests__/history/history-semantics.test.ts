@@ -5,8 +5,8 @@
  * everywhere else; these are the exceptions, each pinned in both worlds.
  *
  * Rule differences (the manager judges the store's STATE — "the store still
- * holds what this step left" — where Yjs judges item HISTORY), reported by
- * the shadow as `diagnostics.ruleDifferences`:
+ * holds what this step left" — where Yjs judges item HISTORY), recognised by
+ * `runInBoth` predicting the manager's decision before the oracle acts:
  *  1. a peer wrote the same value we wrote;
  *  2. an undo had restored a peer's value, and a deeper undo meets it;
  *  3. an entity id was re-created and that re-creation undone.
@@ -25,11 +25,10 @@ vi.hoisted(() => {
 });
 
 import {
-  createWorlds,
   destroyWorlds,
-  deterministic,
   documentState,
-  runAction,
+  runInBoth,
+  createWorlds,
   type Action,
   type World,
 } from './invariants/_historyWorlds';
@@ -37,13 +36,19 @@ import {
 async function play(steps: readonly Action[]) {
   const worlds = await createWorlds();
   let now = 3_000_000;
+  let ruleDifferences = 0;
   for (const [index, step] of steps.entries()) {
     now += 10;
     vi.setSystemTime(now);
-    await deterministic(index + 1, () => runAction(worlds.yjs, step));
-    await deterministic(index + 1, () => runAction(worlds.history, step));
+    const { ruleDifference } = await runInBoth(
+      worlds.yjs,
+      worlds.history,
+      step,
+      index + 1,
+    );
+    if (ruleDifference) ruleDifferences += 1;
   }
-  return worlds;
+  return { ...worlds, ruleDifferences };
 }
 
 function transform(world: World, id: string) {
@@ -62,7 +67,7 @@ const peerMove = (target: 'n0' | 'n2', x: number): Action => ({
 
 describe('HistoryManager: intended differences from Y.UndoManager', () => {
   it('1. a peer storing the value we wrote does not make our undo dead', async () => {
-    const { yjs, history } = await play([
+    const { yjs, history, ruleDifferences } = await play([
       move('n0', 5),
       { kind: 'push' },
       peerMove('n0', 5),
@@ -75,14 +80,14 @@ describe('HistoryManager: intended differences from Y.UndoManager', () => {
       expect(transform(yjs, 'n0')?.x).toBe(5);
       // History: the value is still the one we wrote, so it reverts.
       expect(transform(history, 'n0')?.x).toBe(10);
-      expect(yjs.local.undo.history.diagnostics.ruleDifferences).toBe(1);
+      expect(ruleDifferences).toBe(1);
     } finally {
       await destroyWorlds(yjs, history);
     }
   });
 
   it('2. a peer value restored by our own undo is not overwritten by a deeper undo', async () => {
-    const { yjs, history } = await play([
+    const { yjs, history, ruleDifferences } = await play([
       move('n0', 1),
       { kind: 'push' },
       peerMove('n0', 7),
@@ -98,14 +103,14 @@ describe('HistoryManager: intended differences from Y.UndoManager', () => {
       // History: 7 is not what our first move left, so it stays (theirs
       // wins); the entry is dead and nothing older is left to undo.
       expect(transform(history, 'n0')?.x).toBe(7);
-      expect(yjs.local.undo.history.diagnostics.ruleDifferences).toBe(1);
+      expect(ruleDifferences).toBe(1);
     } finally {
       await destroyWorlds(yjs, history);
     }
   });
 
   it('3. an id re-created and undone does not block restoring the original', async () => {
-    const { yjs, history } = await play([
+    const { yjs, history, ruleDifferences } = await play([
       { kind: 'local', edit: { kind: 'remove', target: 'n2' } },
       // A tracked write outside an action: its own entry.
       { kind: 'raw', edit: { kind: 'addText', id: 'n2', text: 'again' } },
@@ -120,7 +125,7 @@ describe('HistoryManager: intended differences from Y.UndoManager', () => {
       expect(
         history.local.getPages()[0]!.sceneGraph.readTextBody('n2'),
       ).toMatchObject({ content: [{ content: [{ text: 'hello' }] }] });
-      expect(yjs.local.undo.history.diagnostics.ruleDifferences).toBe(1);
+      expect(ruleDifferences).toBe(1);
     } finally {
       await destroyWorlds(yjs, history);
     }

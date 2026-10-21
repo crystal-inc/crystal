@@ -94,7 +94,7 @@ export class WorkspacePage {
     return this.yPage.get(PAGE_EMPTY_CANVAS_INTRO_PENDING) === true;
   }
 
-  /** Backing Y.Map of nodes — used by WorkspaceDoc to add to UndoManager scope. */
+  /** Backing Y.Map of nodes — the page's nodes, below the `pages` history root. */
   get yNodes(): Y.Map<Y.Map<unknown>> {
     return this.yNodesMap;
   }

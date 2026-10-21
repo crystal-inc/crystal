@@ -74,8 +74,8 @@ export function setCurrentDoc(
     // Make ProseMirror text edits land on `doc.undo`. y-prosemirror's
     // `ySyncPlugin` writes through `Y.transact(..., ySyncPluginKey)` —
     // without this addition, the WorkspaceDoc-as-tracked-origin set would
-    // miss every typing/marking transaction. Y.UndoManager's
-    // `captureTimeout` (500ms) then naturally coalesces a burst of
+    // miss every typing/marking transaction. History's
+    // capture window (500ms) then naturally coalesces a burst of
     // keystrokes into one stack item.
     detachPmOriginTracking = acquireTextHistoryOrigin(doc);
   }

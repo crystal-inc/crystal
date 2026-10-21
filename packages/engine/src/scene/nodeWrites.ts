@@ -42,6 +42,12 @@ import {
 import { deepClone } from '../utils/clone';
 import { reanchorTextColorSources } from './textColorSourceHydration';
 import {
+  createTextBodyCarrier,
+  nodeMapTextBody,
+  nodeTextBodyCarrier,
+  textBodyStoreFor,
+} from './textBodyStore';
+import {
   deleteInstanceOverrideProperties,
   writeInitialInstanceOverrideProperties,
   writeInstanceOverrideProperties,
@@ -118,6 +124,7 @@ import {
   SYS_TYPE,
   SYS_VERSION,
   TEXT_AUTO_RESIZE,
+  TEXT_BODY,
   TEXT_DOC,
   TEXT_HANGING_LIST,
   TEXT_HANGING_PUNCTUATION,
@@ -277,10 +284,10 @@ export function populateNestedYTypes(
   if (node.components.text) writeText(yNode, node.components.text);
   if (node.components.valueSources) {
     const text = node.components.text;
-    const live = yNode.get(TEXT_DOC);
+    const live = nodeMapTextBody(yNode);
     writeValueSources(
       yNode,
-      text && live instanceof Y.XmlFragment
+      text && live
         ? {
             sources: reanchorTextColorSources(
               text.doc,
@@ -662,6 +669,7 @@ export function clearComponent(
       yNode.delete(TEXT_HANGING_PUNCTUATION);
       yNode.delete(TEXT_HANGING_LIST);
       yNode.delete(TEXT_DOC);
+      yNode.delete(TEXT_BODY);
       return;
     case 'image':
       yNode.delete(IMAGE_SRC);
@@ -759,14 +767,14 @@ function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
   yNode.set(TEXT_HANGING_PUNCTUATION, t.hangingPunctuation);
   yNode.set(TEXT_HANGING_LIST, t.hangingList);
 
-  // The incoming `t.doc` is a Y.XmlFragment in a temp Y.Doc (factory created it
-  // there). To attach it to *this* node's Y.Doc, round-trip via PM JSON: read
-  // JSON from the temp fragment → create a fresh Y.XmlFragment under yNode →
-  // hydrate it. After this, the new fragment is the canonical doc; the temp
-  // Y.Doc can be garbage-collected by the caller.
-  const fragment = new Y.XmlFragment();
-  yNode.set(TEXT_DOC, fragment);
-  hydrateTextFragment(fragment, textFragmentToPmJson(t.doc));
+  // The incoming `t.doc` is a fragment in some other document (a temp doc
+  // the factory made, a clone, another node's body). The node gets a body
+  // document of its own holding the same content (`textBodyStore.ts`).
+  yNode.delete(TEXT_DOC);
+  yNode.set(
+    TEXT_BODY,
+    createTextBodyCarrier(textFragmentToPmJson(t.doc), yNode.doc?.clientID),
+  );
 }
 
 function writeTextPartial(
@@ -790,15 +798,23 @@ function writeTextPartial(
   // paste-as-text), perform the same detached-fragment replacement:
   if (p.doc !== undefined) {
     const json = textFragmentToPmJson(p.doc);
-    const existing = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
-    if (existing) {
-      // Replace content in place — observers on `existing` keep firing.
-      while (existing.length > 0) existing.delete(0, 1);
-      hydrateTextFragment(existing, json);
+    const carrier = nodeTextBodyCarrier(yNode);
+    if (carrier && yNode.doc) {
+      // Replace content in place — observers on the body keep firing.
+      const store = textBodyStoreFor(yNode.doc);
+      if (store.fragment(carrier) !== p.doc)
+        store.edit(
+          carrier,
+          (existing) => {
+            while (existing.length > 0) existing.delete(0, 1);
+            hydrateTextFragment(existing, json);
+          },
+          null,
+        );
     } else {
-      const fragment = new Y.XmlFragment();
-      yNode.set(TEXT_DOC, fragment);
-      hydrateTextFragment(fragment, json);
+      // A legacy nested body is replaced by a body document (first write).
+      yNode.delete(TEXT_DOC);
+      yNode.set(TEXT_BODY, createTextBodyCarrier(json, yNode.doc?.clientID));
     }
   }
 }

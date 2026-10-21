@@ -5,6 +5,7 @@ import {
   type EntityInstance,
   type HistoryBatch,
   type HistoryEntityPath,
+  type HistoryRetention,
   type HistoryStep,
   type HistoryTarget,
   type HistoryValue,
@@ -12,6 +13,13 @@ import {
   type TextChange,
   type Unresolved,
 } from '../history/types';
+import {
+  isTextBodyCarrier,
+  mergeTextBodyChanges,
+  textBodyChangeOfUpdate,
+  textBodyStoreFor,
+  type TextBodyCarrier,
+} from '../scene/textBodyStore';
 
 /**
  * The Yjs side of document history: turns a committed Yjs transaction into
@@ -245,6 +253,23 @@ export function mergeYjsTextChanges(
   } as unknown as TextChange;
 }
 
+/** The body change of the entries a transaction appended to a carrier. */
+function carrierChangeIn(
+  carrier: TextBodyCarrier,
+  transaction: Y.Transaction,
+): TextChange | null {
+  const changes = [];
+  for (let item = carrier._start; item !== null; item = item.right) {
+    if (item.deleted || !createdIn(item, transaction)) continue;
+    for (const entry of item.content.getContent())
+      if (entry instanceof Uint8Array) changes.push(textBodyChangeOfUpdate(entry));
+  }
+  if (changes.length === 0) return null;
+  return (changes.length === 1
+    ? changes[0]
+    : mergeTextBodyChanges(changes)) as unknown as TextChange;
+}
+
 function pushValueSteps(
   steps: HistoryStep[],
   entity: HistoryEntityPath,
@@ -341,6 +366,11 @@ export function captureYjsTransaction(
         if (before === after) continue;
         pushValueSteps(steps, location.path, key, before, after, removal);
       }
+    } else if (isTextBodyCarrier(type)) {
+      // A body document's update log: what was appended is one body change,
+      // in the body's own clock space (`scene/textBodyStore.ts`).
+      const change = carrierChangeIn(type, transaction);
+      if (change) steps.push({ kind: 'text', entity: location.path, change });
     } else if (type instanceof Y.Array && keys.has(null)) {
       pushListSteps(steps, type, location.path, transaction, removal);
     }
@@ -354,19 +384,218 @@ export function captureYjsTransaction(
   return steps;
 }
 
-function keepItem(item: Y.Item | null): void {
-  while (item !== null && !item.keep) {
-    item.keep = true;
-    const parent = item.parent;
-    item = parent instanceof Y.AbstractType ? parent._item : null;
+/**
+ * Visit, without splitting anything, every struct that overlaps `ds`. Reads
+ * the store as it is now: a struct merged since `ds` was recorded may extend
+ * past its ranges (callers that must not over-reach check containment).
+ */
+function forEachStructIn(
+  store: Y.Doc['store'],
+  ds: DeleteSet,
+  visit: (struct: Y.Item | Y.GC, start: number, end: number) => boolean | void,
+): boolean {
+  for (const [client, ranges] of ds.clients as Map<number, DeleteRange[]>) {
+    const structs = store.clients.get(client) as Array<Y.Item | Y.GC> | undefined;
+    if (!structs || structs.length === 0) continue;
+    const last = structs[structs.length - 1]!;
+    const limit = last.id.clock + last.length;
+    for (const range of ranges) {
+      if (range.clock >= limit) continue;
+      const end = range.clock + range.len;
+      let index = Y.findIndexSS(structs as never, range.clock);
+      for (; index < structs.length; index += 1) {
+        const struct = structs[index]!;
+        if (struct.id.clock >= end) break;
+        if (visit(struct, range.clock, end) === true) return true;
+      }
+    }
   }
+  return false;
 }
 
-function isUnder(
-  item: Y.Item,
-  roots: readonly AnyType[],
-): boolean {
-  return roots.some((root) => Y.isParentOf(root as never, item));
+/**
+ * Keeps the content a recorded transaction deleted from garbage collection,
+ * for as long as history holds that transaction's batch, so a later undo can
+ * still bring it back (a removed incarnation, deleted text).
+ *
+ * Every deleted item belongs to exactly one transaction, so the items a
+ * retention marks are its own and released with it. Yjs also collects a
+ * kept item together with a deleted ancestor (a gc'd type takes its children
+ * with it), so the live ancestors of what was deleted are kept too — counted,
+ * because several retentions may lean on the same ancestor, and one of them
+ * may later be deleted by a transaction whose retention is released first.
+ * Released content is collected at once (outside any transaction), which is
+ * what bounds memory: unmarking alone would leave it in the store until the
+ * document is reloaded.
+ */
+class YjsDeletionRetainer {
+  private readonly ancestorRefs = new WeakMap<Y.Item, number>();
+  private readonly ydoc: Y.Doc;
+  private readonly roots: ReadonlySet<AnyType>;
+  private pendingCollection: DeleteSet[] = [];
+  private collectionScheduled = false;
+  private destroyed = false;
+
+  constructor(ydoc: Y.Doc, roots: readonly AnyType[]) {
+    this.ydoc = ydoc;
+    this.roots = new Set(roots);
+  }
+
+  retain(transaction: Y.Transaction): HistoryRetention | undefined {
+    if (transaction.deleteSet.clients.size === 0) return undefined;
+    const under = new Map<AnyType, boolean>();
+    const isUnderRoots = (type: AnyType): boolean => {
+      const known = under.get(type);
+      if (known !== undefined) return known;
+      const parentItem = type._item;
+      const answer =
+        parentItem === null
+          ? this.roots.has(type)
+          : parentItem.parent instanceof Y.AbstractType &&
+            isUnderRoots(parentItem.parent as AnyType);
+      under.set(type, answer);
+      return answer;
+    };
+    const inBody = new Map<AnyType, boolean>();
+    const isInBody = (type: AnyType): boolean => {
+      const known = inBody.get(type);
+      if (known !== undefined) return known;
+      const parentItem = type._item;
+      const answer =
+        isBodyType(type) ||
+        (parentItem !== null &&
+          parentItem.parent instanceof Y.AbstractType &&
+          isInBody(parentItem.parent as AnyType));
+      inBody.set(type, answer);
+      return answer;
+    };
+    const own: Array<{ client: number; clock: number; len: number }> = [];
+    const ancestors = new Set<Y.Item>();
+    Y.iterateDeletedStructs(transaction, transaction.deleteSet, (struct) => {
+      if (!(struct instanceof Y.Item)) return;
+      if (!(struct.parent instanceof Y.AbstractType)) return;
+      const parent = struct.parent as AnyType;
+      if (!isUnderRoots(parent)) return;
+      // What an undo can bring back: a removed entity, anything removed with
+      // its container, and deleted text. A value overwritten in a live map
+      // is restored from the recorded step, never from its item.
+      const parentItem = parent._item;
+      if (
+        !(struct.content instanceof Y.ContentType) &&
+        !(parentItem !== null && Y.isDeleted(transaction.deleteSet, parentItem.id)) &&
+        !isInBody(parent)
+      )
+        return;
+      struct.keep = true;
+      const previous = own[own.length - 1];
+      if (
+        previous &&
+        previous.client === struct.id.client &&
+        previous.clock + previous.len === struct.id.clock
+      )
+        previous.len += struct.length;
+      else own.push({ client: struct.id.client, clock: struct.id.clock, len: struct.length });
+      // Live ancestors: an ancestor deleted here is itself one of ours.
+      let ancestor: Y.Item | null = parentItem;
+      while (
+        ancestor !== null &&
+        !ancestors.has(ancestor) &&
+        !(ancestor.deleted && Y.isDeleted(transaction.deleteSet, ancestor.id))
+      ) {
+        ancestors.add(ancestor);
+        ancestor =
+          ancestor.parent instanceof Y.AbstractType ? ancestor.parent._item : null;
+      }
+    });
+    if (own.length === 0) return undefined;
+    for (const ancestor of ancestors) {
+      this.ancestorRefs.set(ancestor, (this.ancestorRefs.get(ancestor) ?? 0) + 1);
+      ancestor.keep = true;
+    }
+    const deletions = Y.createDeleteSet();
+    for (const { client, clock, len } of own) {
+      let list = deletions.clients.get(client) as DeleteRange[] | undefined;
+      if (!list) deletions.clients.set(client, (list = []) as never);
+      list.push({ clock, len });
+    }
+    for (const list of deletions.clients.values() as Iterable<DeleteRange[]>)
+      list.sort((a, b) => a.clock - b.clock);
+    let released = false;
+    return {
+      release: () => {
+        if (released) return;
+        released = true;
+        this.release(deletions, ancestors);
+      },
+    };
+  }
+
+  private release(deletions: DeleteSet, ancestors: ReadonlySet<Y.Item>): void {
+    if (this.destroyed) return;
+    forEachStructIn(this.ydoc.store, deletions, (struct, start, end) => {
+      // A struct merged with a neighbour another retention still owns stays.
+      if (
+        struct instanceof Y.Item &&
+        struct.id.clock >= start &&
+        struct.id.clock + struct.length <= end &&
+        !((this.ancestorRefs.get(struct) ?? 0) > 0)
+      )
+        struct.keep = false;
+    });
+    for (const ancestor of ancestors) {
+      const count = (this.ancestorRefs.get(ancestor) ?? 1) - 1;
+      if (count > 0) {
+        this.ancestorRefs.set(ancestor, count);
+        continue;
+      }
+      this.ancestorRefs.delete(ancestor);
+      // Deleted since: it is some other retention's own item (or nobody's).
+      if (!ancestor.deleted) ancestor.keep = false;
+    }
+    if (!this.ydoc.gc) return;
+    this.pendingCollection.push(deletions);
+    this.scheduleCollection();
+  }
+
+  /** Collect released content, never while a transaction is running. */
+  private scheduleCollection(): void {
+    if (this.collectionScheduled) return;
+    const run = () => {
+      this.collectionScheduled = false;
+      if (this.destroyed) return;
+      const pending = this.pendingCollection;
+      this.pendingCollection = [];
+      // Collect, without Yjs's merge pass: merging splices the store array
+      // once per merged run, which is quadratic over a large subtree (45 s
+      // for 10k nodes, measured). Unmerged collected structs cost a few
+      // bytes each; the content they held is what is released.
+      const store = this.ydoc.store;
+      const filter = this.ydoc.gcFilter;
+      for (const deletions of pending)
+        forEachStructIn(store, deletions, (struct, start, end) => {
+          if (
+            struct instanceof Y.Item &&
+            struct.deleted &&
+            !struct.keep &&
+            struct.id.clock >= start &&
+            struct.id.clock + struct.length <= end &&
+            filter(struct)
+          )
+            struct.gc(store, false);
+        });
+    };
+    if ((this.ydoc as unknown as { _transaction: unknown })._transaction === null) {
+      run();
+      return;
+    }
+    this.collectionScheduled = true;
+    this.ydoc.once('afterAllTransactions', run);
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.pendingCollection = [];
+  }
 }
 
 export interface YjsHistoryRecorderOptions {
@@ -375,15 +604,14 @@ export interface YjsHistoryRecorderOptions {
   readonly accepts: (transaction: Y.Transaction) => boolean;
   readonly onBatch: (batch: HistoryBatch, transaction: Y.Transaction) => void;
   /**
-   * Keep deleted items from garbage collection so a recorded removal can
-   * still be restored. Off when a `Y.UndoManager` over the same roots already
-   * keeps them.
+   * Keep what `transaction` deleted from garbage collection so a recorded
+   * removal can still be restored; the batch then carries the
+   * {@link HistoryRetention} to release once history no longer needs it.
    */
-  readonly retainDeletions?: () => boolean;
+  readonly retainDeletions?: (transaction: Y.Transaction) => boolean;
   /**
    * A failure while capturing. Without a handler it propagates into the
-   * writer's transaction; a recorder running in the shadow of another
-   * history must never fail a user's write.
+   * writer's transaction.
    */
   readonly onError?: (error: unknown) => void;
 }
@@ -396,17 +624,19 @@ export function attachYjsHistoryRecorder(
 ): () => void {
   const rootNames = new Map<AnyType, string>();
   for (const [name, type] of options.roots) rootNames.set(type, name);
-  const rootList = [...options.roots.values()];
+  const retainer = new YjsDeletionRetainer(ydoc, [...options.roots.values()]);
   const record = (transaction: Y.Transaction) => {
     if (!options.accepts(transaction)) return;
     const steps = captureYjsTransaction(transaction, rootNames);
-    if (options.retainDeletions?.()) {
-      Y.iterateDeletedStructs(transaction, transaction.deleteSet, (struct) => {
-        if (struct instanceof Y.Item && isUnder(struct, rootList))
-          keepItem(struct);
-      });
-    }
-    options.onBatch({ origin: transaction.origin, steps }, transaction);
+    const retention = options.retainDeletions?.(transaction)
+      ? retainer.retain(transaction)
+      : undefined;
+    options.onBatch(
+      retention
+        ? { origin: transaction.origin, steps, retention }
+        : { origin: transaction.origin, steps },
+      transaction,
+    );
   };
   const handler = (transaction: Y.Transaction) => {
     if (!options.onError) {
@@ -420,7 +650,10 @@ export function attachYjsHistoryRecorder(
     }
   };
   ydoc.on('afterTransaction', handler);
-  return () => ydoc.off('afterTransaction', handler);
+  return () => {
+    ydoc.off('afterTransaction', handler);
+    retainer.destroy();
+  };
 }
 
 /** Deletions minus insertions of one removal, computed once per removal. */
@@ -601,8 +834,28 @@ export class YjsHistoryTarget implements HistoryTarget {
   revertText(entity: HistoryEntityPath, change: TextChange): boolean {
     const body = this.resolve(entity);
     if (body === null) return false;
+    if (isTextBodyCarrier(body))
+      return textBodyStoreFor(this.ydoc).revert(body, change as YjsTextChange);
     const { insertions, deletions } = change as YjsTextChange;
     return this.undoWith([body], deletions, insertions, false);
+  }
+
+  textChangeIsLive(entity: HistoryEntityPath, change: TextChange): boolean {
+    const body = this.resolve(entity);
+    if (body === null) return false;
+    if (isTextBodyCarrier(body))
+      return textBodyStoreFor(this.ydoc).changeIsLive(
+        body,
+        change as YjsTextChange,
+      );
+    return forEachStructIn(
+      this.ydoc.store,
+      (change as YjsTextChange).insertions,
+      (struct) =>
+        struct instanceof Y.Item &&
+        !struct.deleted &&
+        Y.isParentOf(body as never, struct),
+    );
   }
 
   /** One Yjs undo of a hand-built stack item, inside the open transaction. */

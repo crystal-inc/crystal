@@ -1,6 +1,7 @@
 import { flattenTextDoc } from '../../src/render-core/readback/flattenTextDoc';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { nodeMapTextBody } from '@repo/engine/scene';
 import {
   LocalScene,
   SceneGraph,
@@ -586,10 +587,9 @@ it.each(['content', 'font-mark'] as const)(
     const f = fixture();
     const remote = new Y.Doc();
     Y.applyUpdate(remote, Y.encodeStateAsUpdate(f.doc), {});
-    const remoteFragment = remote
-      .getMap<Y.Map<unknown>>('nodes')
-      .get('text')!
-      .get('text:doc') as Y.XmlFragment;
+    const remoteFragment = nodeMapTextBody(
+      remote.getMap<Y.Map<unknown>>('nodes').get('text'),
+    )!;
     const remoteText = (remoteFragment.get(0) as Y.XmlElement).get(
       0,
     ) as Y.XmlText;

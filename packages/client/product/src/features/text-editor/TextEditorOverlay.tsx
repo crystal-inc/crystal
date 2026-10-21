@@ -9,7 +9,10 @@ import {
   getWorkspaceEditAuthority,
   isWorkspaceEditable,
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
-import type { SceneGraph } from '@repo/engine/scene';
+import {
+  LocalMutationDeniedError,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { useMountEffect } from '@repo/shared/react';
 import { getWorldTransform } from '@repo/engine/geometry';
 import {
@@ -124,6 +127,15 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
     // Bind to the live body through the graph's text-body capability — the
     // one accessor that knows where a body is stored.
     const graph = actions.getGraph();
+    // A legacy body nested in the node moves into its own body document
+    // before the editor binds to it, so typing never lands in a body that a
+    // first write elsewhere is about to replace. A read-only view keeps the
+    // legacy body as it is.
+    try {
+      graph?.ensureTextBodyDocument(nodeId);
+    } catch (error) {
+      if (!(error instanceof LocalMutationDeniedError)) throw error;
+    }
     const fragment = graph?.textBodyFragment(nodeId);
     if (!graph || !fragment) return;
     const editTextBody = (edit: Parameters<typeof graph.editTextBody>[1]) =>

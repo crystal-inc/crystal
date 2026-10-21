@@ -5,10 +5,10 @@
  * collections, text bodies, pages, Token Sets and Tokens, rolled-back
  * actions, editing-session effects, interleaved remote edits with explicit
  * sync windows, undo and redo — run in two lockstep worlds (see
- * `_historyWorlds.ts`). In one `Y.UndoManager` performs undo while the
- * manager shadows it; in the other the manager performs it. After every
- * action both documents, their history depths and labels must agree, and
- * the shadow must have grouped every write exactly as the UndoManager did.
+ * `_historyWorlds.ts`). In one `Y.UndoManager` performs undo (the oracle of
+ * the behaviour production had before the history manager took over); in
+ * the other the manager performs it, as in production. After every action
+ * both documents, their history depths and labels must agree.
  *
  * Vanilla `fc.assert(fc.asyncProperty(...))`, as elsewhere in this package
  * (`@fast-check/vitest` pins an incompatible vitest).
@@ -26,56 +26,42 @@ import fc from 'fast-check';
 import { action } from './_historyArbitraries';
 import {
   createWorlds,
+  runInBoth,
   destroyWorlds,
   deterministic,
   documentState,
   historyState,
   runAction,
   type Action,
-  type World,
 } from './_historyWorlds';
-
-/** The shadow manager in the Yjs world must mirror the UndoManager exactly. */
-function expectShadowAligned(world: World): void {
-  const undo = world.local.undo;
-  expect(undo.history.diagnostics.groupingMismatches).toBe(0);
-  expect(undo.history.diagnostics.unlinkedEntries).toBe(0);
-  expect(undo.history.undoDepth).toBe(undo.manager.undoStack.length);
-  expect(undo.history.redoDepth).toBe(undo.manager.redoStack.length);
-}
 
 const outcomes = { compared: 0, intendedDifference: 0 };
 
 /**
  * Run one sequence in both worlds, comparing after every action. A sequence
- * reaching a documented, intended rule difference (the shadow's
- * `ruleDifferences`; see `history-semantics.test.ts`) stops being compared
+ * reaching a documented, intended rule difference (see
+ * `history-semantics.test.ts`) stops being compared
  * from that action on: the two histories have deliberately parted.
  */
 async function runScenario(actions: readonly Action[]): Promise<void> {
   const { yjs, history } = await createWorlds();
   try {
     let now = 1_000_000;
-    for (const [index, step] of actions.entries()) {
-      now += step.kind === 'wait' ? step.ms : 10;
+    for (const [index, action] of actions.entries()) {
+      now += action.kind === 'wait' ? action.ms : 10;
       vi.setSystemTime(now);
-      await deterministic(index + 1, () => runAction(yjs, step));
-      if (
-        yjs.local.undo.history.diagnostics.ruleDifferences > 0 ||
-        yjs.yjsDefect.current !== null
-      ) {
+      const { ruleDifference } = await runInBoth(yjs, history, action, index + 1);
+      if (ruleDifference || yjs.yjsDefect.current !== null) {
         outcomes.intendedDifference += 1;
         return;
       }
-      await deterministic(index + 1, () => runAction(history, step));
-      const context = `after action ${index}: ${JSON.stringify(step)}`;
+      const context = `after action ${index}: ${JSON.stringify(action)}`;
       expect(documentState(history.local), context).toEqual(
         documentState(yjs.local),
       );
       expect(historyState(history.local), context).toEqual(
         historyState(yjs.local),
       );
-      expectShadowAligned(yjs);
     }
     outcomes.compared += 1;
   } finally {

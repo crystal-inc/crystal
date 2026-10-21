@@ -191,6 +191,20 @@ describe('semantic change facts revise exactly the geometry inputs the raw Yjs e
         visible: true,
       }),
     );
+    // The frozen raw reading knows a body nested in the node map, so these
+    // steps edit a legacy body (one a document from before body documents
+    // carries). A body document's edits report the same facts as the nested
+    // body's (`@repo/engine` textBodyStore.test.ts).
+    h.step('legacy body', () =>
+      doc.transact(() => {
+      const node = yNodes.get('t')!;
+      const legacy = new Y.XmlFragment();
+      node.set('text:doc', legacy);
+      legacy.insert(0, [new Y.XmlElement('paragraph')]);
+      (legacy.get(0) as Y.XmlElement).insert(0, [new Y.XmlText('')]);
+      node.delete('text:body');
+      }),
+    );
     const body = yNodes.get('t')!.get('text:doc') as Y.XmlFragment;
     const paragraph = body.get(0) as Y.XmlElement;
     const run = paragraph.get(0) as Y.XmlText;

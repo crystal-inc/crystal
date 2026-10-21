@@ -82,11 +82,23 @@ export interface TextStep {
 
 export type HistoryStep = PropertyStep | LifecycleStep | TextStep;
 
+/**
+ * What one recorded batch keeps alive in its store so a later undo can bring
+ * it back: removed incarnations and deleted text, which the store would
+ * otherwise collect. History owns it for as long as the action is reachable
+ * from either stack, then releases it exactly once.
+ */
+export interface HistoryRetention {
+  release(): void;
+}
+
 /** One committed store transaction, as history sees it. */
 export interface HistoryBatch {
   /** The transaction's origin, exactly as the writer supplied it. */
   readonly origin: unknown;
   readonly steps: readonly HistoryStep[];
+  /** Present when the store retained removed content for this batch. */
+  readonly retention?: HistoryRetention;
 }
 
 /** A restore request: bring `instance` back as `entity`. */
@@ -124,6 +136,8 @@ export interface HistoryTarget {
   restoreInstances(restores: readonly InstanceRestore[]): boolean;
   /** Revert one text change on its body; true when anything changed. */
   revertText(entity: HistoryEntityPath, change: TextChange): boolean;
+  /** Does any content `change` inserted into its body still exist? */
+  textChangeIsLive(entity: HistoryEntityPath, change: TextChange): boolean;
 }
 
 /** Combines two text changes of one body into one (`first` then `second`). */

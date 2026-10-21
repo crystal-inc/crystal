@@ -56,6 +56,7 @@ import {
   rebuildNodePlacement,
 } from './shadow';
 import { SceneTransaction } from './SceneTransaction';
+import type { TextBodyEventEffect } from './textBodyEvents';
 import { placementOfNode, type NodePlacement } from './nodePlacement';
 import { affectsHierarchy, projectParentLinks } from './hierarchyProjection';
 import {
@@ -85,11 +86,25 @@ import { RecentChanges, type RecentNodeChange } from './RecentChanges';
 import { SubscriptionHub } from './SubscriptionHub';
 import { storedTextBody, textBodyAccess } from './textBodyAccess';
 import {
+  convertLegacyTextBody,
+  nodeTextBodyCarrier,
+  isTextBodyCarrier,
+  textBodyStoreFor,
+  TEXT_BODY_MIGRATION_ORIGIN,
+  type TextBodyCarrier,
+} from './textBodyStore';
+import {
+  editDetachedTextBody,
+  type TextBodyHandle,
+} from '../nodes/text/textBody';
+import {
   COMPONENT_PROPERTIES,
   SYS_ID,
   INSTANCE_COMPONENT_SET_ID,
   SYS_NAME,
   SYS_TYPE,
+  TEXT_BODY,
+  TEXT_DOC,
 } from './keys';
 import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
@@ -318,10 +333,67 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   private readonly textBodies = textBodyAccess((id) =>
     storedTextBody(this.yNodes, id),
   );
-  readonly editTextBody = this.textBodies.editTextBody;
   readonly readTextBody = this.textBodies.readTextBody;
   readonly getTextBodyRevision = this.textBodies.getTextBodyRevision;
   readonly textBodyFragment = this.textBodies.textBodyFragment;
+
+  /**
+   * Edit a node's body in place. A body document is edited in one body
+   * transaction whose update joins the open workspace transaction (see
+   * `textBodyStore.ts`); a legacy nested body is first converted into one,
+   * inside the same transaction.
+   */
+  readonly editTextBody = (
+    nodeId: string,
+    edit: (body: TextBodyHandle) => void,
+  ): boolean => {
+    const yNode = this.yNodes.get(nodeId);
+    if (!yNode) return false;
+    if (!nodeTextBodyCarrier(yNode) && !(yNode.get(TEXT_DOC) instanceof Y.XmlFragment))
+      return false;
+    let edited = false;
+    // Joins the caller's transaction; outside one it is written as every
+    // other write through this graph is.
+    transact(this.ydoc, this.origin, () => {
+      const carrier =
+        nodeTextBodyCarrier(yNode) ?? this.convertTextBody(nodeId, yNode);
+      if (!carrier) return;
+      textBodyStoreFor(this.ydoc).edit(
+        carrier,
+        (fragment) => editDetachedTextBody(fragment, edit),
+        this.origin,
+      );
+      edited = true;
+    });
+    return edited;
+  };
+
+  /**
+   * Give a legacy node its own body document now, before an editor binds to
+   * the body (`textBodyFragment`). The conversion is a storage migration, not
+   * an edit: it is written with an untracked origin, so it never becomes an
+   * undo entry of its own. True when the node has a body document afterwards.
+   */
+  ensureTextBodyDocument(nodeId: string): boolean {
+    const yNode = this.yNodes.get(nodeId);
+    if (!yNode) return false;
+    if (nodeTextBodyCarrier(yNode)) return true;
+    if (!(yNode.get(TEXT_DOC) instanceof Y.XmlFragment)) return false;
+    let converted = false;
+    transact(this.ydoc, TEXT_BODY_MIGRATION_ORIGIN, () => {
+      converted = this.convertTextBody(nodeId, yNode) !== null;
+    });
+    return converted;
+  }
+
+  private convertTextBody(
+    nodeId: string,
+    yNode: Y.Map<unknown>,
+  ): TextBodyCarrier | null {
+    const carrier = convertLegacyTextBody(yNode, nodeId);
+    if (carrier) this.noteComponentWrite(nodeId, 'text');
+    return carrier;
+  }
 
   // --- Reads ---
   //
@@ -1347,6 +1419,35 @@ export class SceneGraph implements SceneGraphCausalSubscription {
 
   // --- Observer pipeline (§4.5) ---
 
+  /** Drain what each body document published in this batch did, so its
+   * change fact describes the edit (and nothing is reported twice). */
+  private takeTextBodyEffects(
+    events: readonly Y.YEvent<Y.AbstractType<unknown>>[],
+  ): ReadonlyMap<string, TextBodyEventEffect | null> {
+    const effects = new Map<string, TextBodyEventEffect | null>();
+    for (const event of events) {
+      if (
+        event.path.length === 1 &&
+        event instanceof Y.YMapEvent &&
+        event.keysChanged.has(TEXT_BODY)
+      )
+        textBodyStoreFor(this.ydoc).followCarrier(
+          event.target as Y.Map<unknown>,
+        );
+      if (event.path.length < 2 || event.path[1] !== TEXT_BODY) continue;
+      const nodeId = String(event.path[0]);
+      if (effects.has(nodeId)) continue;
+      const carrier = event.target;
+      effects.set(
+        nodeId,
+        isTextBodyCarrier(carrier)
+          ? textBodyStoreFor(this.ydoc).takeEffect(carrier)
+          : null,
+      );
+    }
+    return effects;
+  }
+
   private handleObserver(
     events: Y.YEvent<Y.AbstractType<unknown>>[],
     transaction: Y.Transaction,
@@ -1361,13 +1462,18 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       this.pending.dispose();
       this.pending = null;
     }
+    const bodyEffects = this.takeTextBodyEffects(events);
     const causal = this.subscriptions.hasCausalListeners()
       ? {
           source: this.classifySource({
             local: transaction.local,
             origin: transaction.origin,
           }),
-          facts: copyChangeFacts(events, this.yNodes),
+          facts: copyChangeFacts(
+            events,
+            this.yNodes,
+            (nodeId) => bodyEffects.get(nodeId) ?? null,
+          ),
         }
       : undefined;
     const batch = measureDevWork(

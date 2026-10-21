@@ -95,6 +95,7 @@ import {
   TRANSFORM_X,
   TRANSFORM_Y,
   TEXT_AUTO_RESIZE,
+  TEXT_BODY,
   TEXT_DOC,
   TEXT_HANGING_LIST,
   TEXT_HANGING_PUNCTUATION,
@@ -104,6 +105,7 @@ import {
   TEXT_VERTICAL_ALIGN,
 } from './keys';
 import { readHierarchyParent } from './hierarchyPlacement';
+import { isTextBodyCarrier, textBodyStoreFor } from './textBodyStore';
 import { readInstanceOverrideProperties } from './instanceOverrideRecords';
 import { hydratedValueSourceKey } from './valueSourceRangeKeys';
 import { IS_DEV } from '../utils/env';
@@ -303,7 +305,8 @@ const COMPONENT_READERS: ComponentReaders = {
   fills: (yNode) => readFills(yNode) ?? ABSENT,
   strokes: (yNode) => readStrokes(yNode) ?? ABSENT,
   effects: (yNode) => readEffects(yNode) ?? ABSENT,
-  text: (yNode) => (yNode.has(TEXT_DOC) ? readText(yNode) : ABSENT),
+  text: (yNode) =>
+    yNode.has(TEXT_BODY) || yNode.has(TEXT_DOC) ? readText(yNode) : ABSENT,
   points: (yNode) =>
     yNode.has(POINTS)
       ? { points: yNode.get(POINTS) as [number, number][] }
@@ -578,6 +581,32 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
     (yNode.get(TEXT_HANGING_PUNCTUATION) as boolean | undefined) ?? false;
   const hangingList =
     (yNode.get(TEXT_HANGING_LIST) as boolean | undefined) ?? false;
+  const carrier = yNode.get(TEXT_BODY);
+  if (isTextBodyCarrier(carrier) && carrier.doc) {
+    // The body document is built the first time anybody reads `doc`.
+    const store = textBodyStoreFor(carrier.doc);
+    const component = {
+      autoResize,
+      verticalAlign,
+      textTruncation,
+      maxLines,
+      leadingTrim,
+      hangingPunctuation,
+      hangingList,
+    } as TextComponent;
+    let fragment: Y.XmlFragment | undefined;
+    Object.defineProperty(component, 'doc', {
+      enumerable: true,
+      configurable: true,
+      get: () => (fragment ??= store.fragment(carrier)),
+      // A node VALUE is the caller's to reshape (`{ ...text, doc }` and
+      // direct assignment both keep working); the store is untouched.
+      set: (value: Y.XmlFragment) => {
+        fragment = value;
+      },
+    });
+    return component;
+  }
   const doc = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
   if (!doc) {
     // Defensive — should never happen if writeText ran. If a stale node lacks

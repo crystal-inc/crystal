@@ -31,6 +31,22 @@ export {
   textBodyAccess,
   type SceneTextBodyAccess,
 } from './textBodyAccess';
+export {
+  TEXT_BODY_FRAGMENT,
+  TEXT_BODY_MIGRATION_ORIGIN,
+  TextBodyStore,
+  convertLegacyTextBody,
+  copyTextBodyCarrier,
+  createTextBodyCarrier,
+  isTextBodyCarrier,
+  isTextBodyEntry,
+  nodeMapTextBody,
+  nodeTextBodyCarrier,
+  textBodyChangeOfUpdate,
+  textBodyStoreFor,
+  type TextBodyCarrier,
+  type TextBodyChange,
+} from './textBodyStore';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export {
   componentIndexChangeInstances,

@@ -132,6 +132,7 @@ export {
   type UndoEvent,
   type UndoEventHandler,
   type UndoEventType,
+  type UndoEventSource,
   type UndoStackItem,
   type HistoryAmendment,
   type HistoryReceipt,

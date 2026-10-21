@@ -202,7 +202,7 @@ describe('author-aware realtime apply', () => {
 
     const docB = await openDoc();
     const b = await connect(docB, 'user-2');
-    const stackBefore = docB.undo.manager.undoStack.length;
+    const stackBefore = docB.undo.undoEntries().length;
     b.socket.message(
       inlineHead(
         docB,
@@ -212,7 +212,7 @@ describe('author-aware realtime apply', () => {
     );
     expect(b.head.store.getSnapshot().serverSequence).toBe(6);
     expect(docB.getPages()[0]!.sceneGraph.getNode('agent-rect')).toBeDefined();
-    expect(docB.undo.manager.undoStack.length).toBe(stackBefore);
+    expect(docB.undo.undoEntries().length).toBe(stackBefore);
     await b.client.dispose();
   });
 
@@ -253,7 +253,7 @@ describe('author-aware realtime apply', () => {
       ['applied', true, 3, 6, frame.stateHash],
     ]);
     expect(head.store.getSnapshot().serverSequence).toBe(6);
-    expect(doc.undo.manager.undoStack).toHaveLength(1);
+    expect(doc.undo.undoEntries()).toHaveLength(1);
     off();
     offError();
     errors.mockRestore();
@@ -347,7 +347,7 @@ describe('author-aware realtime apply', () => {
     socket.message(frame);
     socket.message(frame);
     expect(head.store.getSnapshot().serverSequence).toBe(6);
-    expect(doc.undo.manager.undoStack).toHaveLength(1);
+    expect(doc.undo.undoEntries()).toHaveLength(1);
     expect(doc.undo.peekUndoLabel()).toBe('Agent');
     doc.undo.undo();
     expect(doc.getPages()[0]!.sceneGraph.getNode('hero')).toBeUndefined();
@@ -367,7 +367,7 @@ describe('author-aware realtime apply', () => {
       );
       previous = nextStateHash(previous, bytes);
     }
-    expect(doc.undo.manager.undoStack).toHaveLength(100);
+    expect(doc.undo.undoEntries()).toHaveLength(100);
     expect(doc.undo.peekUndoLabel()).toBe('Agent');
     await doc.undo.undoAsync();
     expect(
@@ -479,7 +479,7 @@ describe('author-aware realtime apply', () => {
     const theirs = await peerRectUpdate(doc, 'theirs');
     const mineHash = nextStateHash(digest('a'), mine);
     const theirsHash = nextStateHash(mineHash, theirs);
-    const stackBefore = doc.undo.manager.undoStack.length;
+    const stackBefore = doc.undo.undoEntries().length;
     const reconnect = client.retryConnection();
     socket.open();
     socket.message({
@@ -513,7 +513,7 @@ describe('author-aware realtime apply', () => {
     await reconnect;
     expect(head.store.getSnapshot().serverSequence).toBe(7);
     expect(doc.getPages()[0]!.sceneGraph.getNode('theirs')).toBeDefined();
-    expect(doc.undo.manager.undoStack.length).toBe(stackBefore + 1);
+    expect(doc.undo.undoEntries().length).toBe(stackBefore + 1);
     expect(doc.undo.peekUndoLabel()).toBe('Agent');
     expect(socket.updateFrames()).toEqual([]);
     doc.undo.undo();

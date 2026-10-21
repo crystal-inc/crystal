@@ -2,7 +2,7 @@
  * CRDT manager for page-group records and page membership.
  *
  * Membership lives on pages through SYS_PARENT_ID. Group records deliberately
- * stay outside the UndoManager scope, matching the existing pages registry.
+ * stay outside history, matching the existing pages registry.
  */
 
 import * as Y from 'yjs';

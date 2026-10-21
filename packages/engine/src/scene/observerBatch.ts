@@ -18,6 +18,7 @@ import {
   SYS_PARENT_ID,
   SYS_PLACEMENT,
   SYS_TYPE,
+  TEXT_BODY,
   TEXT_DOC,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -25,6 +26,7 @@ import {
 } from './keys';
 import { readHierarchyParent } from './hierarchyPlacement';
 import { isSoleUnpublishedTransaction } from '../crdt/yjsTransactions';
+import type { TextBodyEventEffect } from './textBodyEvents';
 
 const COLLECTIONS: ReadonlyMap<string, SceneCollectionKey> = new Map([
   [FILLS, 'fills'],
@@ -49,7 +51,7 @@ function propertyFact(
 ): SceneChangeFact {
   const collection = COLLECTIONS.get(key);
   if (collection) return { kind: 'collection', nodeId, collection, replaced };
-  if (key === TEXT_DOC)
+  if (key === TEXT_DOC || key === TEXT_BODY)
     return { kind: 'textBody', nodeId, replaced, content: false, formats: [] };
   const component = componentPrefixOf(key);
   if (component === null)
@@ -77,8 +79,12 @@ function propertyFact(
 export function copyChangeFacts(
   events: readonly Y.YEvent<Y.AbstractType<unknown>>[],
   yNodes: Y.Map<Y.Map<unknown>>,
+  /** What a node's body document did since its last publication (`null`:
+   * unknown, reported as a content change). */
+  textBodyEffect: (nodeId: string) => TextBodyEventEffect | null = () => null,
 ): readonly SceneChangeFact[] {
   const facts: SceneChangeFact[] = [];
+  const reportedBodies = new Set<string>();
   for (const event of events) {
     if (event.target === yNodes) {
       for (const [nodeId, change] of event.changes.keys)
@@ -117,6 +123,20 @@ export function copyChangeFacts(
         }
         facts.push(propertyFact(nodeId, key, true));
       }
+    } else if (owner === TEXT_BODY) {
+      // The carrier only logs a body document's updates; the body's own
+      // events say what the edit did, as a nested body's events would.
+      if (reportedBodies.has(nodeId)) continue;
+      reportedBodies.add(nodeId);
+      const effect = textBodyEffect(nodeId);
+      facts.push({
+        kind: 'textBody',
+        nodeId,
+        replaced: false,
+        content: effect === null || effect.content,
+        formats: effect === null ? [] : [...effect.formats],
+      });
+      continue;
     } else if (keys.length) {
       const fact = propertyFact(nodeId, owner, false);
       facts.push(

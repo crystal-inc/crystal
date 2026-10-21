@@ -7,6 +7,8 @@ import {
 } from 'y-prosemirror';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { rebuildShadow } from '../../src/scene/shadow';
+import { textBodyStoreFor } from '../../src/scene/textBodyStore';
+import { TEXT_BODY } from '../../src/scene/keys';
 import { SceneSchemaError } from '../../src/scene/errors';
 
 import type { BaseNode } from '@repo/engine/nodes';
@@ -855,8 +857,13 @@ describe('SceneGraph MVP', () => {
       expect(text!.leadingTrim).toBe('none');
       expect(text!.hangingPunctuation).toBe(false);
       expect(text!.hangingList).toBe(false);
-      // Confirm fragment is backed by the workspace Y.Doc, not a detached one.
-      expect(text!.doc.doc).toBe(ydoc);
+      // The body lives in its own document, carried by the workspace Y.Doc.
+      expect(text!.doc.doc).not.toBe(ydoc);
+      expect(text!.doc.doc).toBe(
+        textBodyStoreFor(ydoc).bodyDoc(
+          ydoc.getMap<Y.Map<unknown>>('nodes').get('t')!.get(TEXT_BODY) as never,
+        ),
+      );
     });
 
     it('writeText persists every container-level field round-trip', () => {

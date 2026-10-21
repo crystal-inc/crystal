@@ -2,7 +2,7 @@ import type { SceneTarget } from '@repo/engine/scene';
 import type { SceneSelectionSnapshot } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Shape and meta keys for the selection sidecar that rides on Y.UndoManager
+ * Shape and meta keys for the selection sidecar that rides on history
  * stack items. Owned by `useUndoSelectionSidecar` (the global capture +
  * restore loop) but shared with surfaces that need to hijack a specific
  * stack item's snapshot — e.g. the "exit editing + delete empty text"

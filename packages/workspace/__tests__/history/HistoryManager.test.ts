@@ -128,22 +128,36 @@ class MemoryStore implements HistoryTarget {
   revertText(): boolean {
     return false;
   }
+
+  textChangeIsLive(): boolean {
+    return false;
+  }
 }
 
 /** An untracked writer: another user. */
 const remote = { kind: 'remote' };
 
-function setup(now = { value: 1000 }) {
+function setup(now = { value: 1000 }, limit?: number) {
   const manager = new HistoryManager({
     mergeText: (first: TextChange) => first,
     now: () => now.value,
+    limit,
   });
+  /** Every retention handed out, and whether it was released. */
+  const retentions: Array<{ released: number }> = [];
+  const retention = () => {
+    const state = { released: 0 };
+    retentions.push(state);
+    return { release: () => (state.released += 1) };
+  };
   const store = new MemoryStore((origin, steps) => {
-    if (steps.length === 0 || origin === remote) return;
-    if (origin === manager.origin) manager.recordHistory({ origin, steps });
-    else manager.recordTracked({ origin, steps });
+    if (steps.length === 0) return;
+    if (origin === remote) manager.recordForeign({ origin, steps });
+    else if (origin === manager.origin)
+      manager.recordHistory({ origin, steps, retention: retention() });
+    else manager.recordTracked({ origin, steps, retention: retention() });
   });
-  return { manager, store, now };
+  return { manager, store, now, retentions };
 }
 
 const user = { kind: 'local' };
@@ -206,8 +220,9 @@ describe('HistoryManager (store-agnostic)', () => {
 
     const scope = manager.beginScope('Failing', { label: 'Failing' });
     store.write(user, () => store.set(node, 'y', 1));
-    manager.undo(store); // rollback to the baseline
-    manager.rollbackScope(scope);
+    manager.rollbackScope(scope, store);
+    expect(store.get(node, 'y')).toBe(ABSENT);
+    expect(manager.undoDepth).toBe(1);
     expect(manager.redoDepth).toBe(1);
     manager.redo(store);
     expect(store.get(node, 'x')).toBe(2);
@@ -254,5 +269,72 @@ describe('HistoryManager (store-agnostic)', () => {
     manager.undo(store);
     expect(calls).toBe(1);
     expect(children.every((path) => store.get(path, 'x') === 1)).toBe(true);
+  });
+
+  it('rolls back an action without removing what it created while another writer wrote into it', () => {
+    const { manager, store } = setup();
+    const page = ['pages', 'p'];
+    const own = ['pages', 'p', 'own'];
+    const theirs = ['pages', 'p', 'theirs'];
+    const scope = manager.beginScope('Add page', { label: 'Add page' });
+    store.write(user, () => store.create(page, { name: 'Local' }));
+    store.write(user, () => store.create(own, { x: 1 }));
+    store.write(user, () => store.set(page, 'name', 'Renamed'));
+    store.transact(remote, () => store.create(theirs, { x: 2 }));
+    manager.rollbackScope(scope, store);
+    // The peer's node keeps the page; the action's own writes are gone.
+    expect(store.get(theirs, 'x')).toBe(2);
+    expect(store.get(own, 'x')).toBe(UNRESOLVED);
+    expect(store.get(page, 'name')).toBe('Local');
+    expect(manager.undoDepth).toBe(0);
+  });
+
+  it('removes what a rolled-back action created when the peer content is gone again', () => {
+    const { manager, store } = setup();
+    const page = ['pages', 'p'];
+    const scope = manager.beginScope('Add page', { label: 'Add page' });
+    store.write(user, () => store.create(page, { name: 'Local' }));
+    store.transact(remote, () => store.set(page, 'remote', 1));
+    store.transact(remote, () => store.set(page, 'remote', ABSENT));
+    manager.rollbackScope(scope, store);
+    expect(store.get(page, 'name')).toBe(UNRESOLVED);
+  });
+
+  it('rolls a key a peer wrote during the action back to the peer value, never past it', () => {
+    const { manager, store, now } = setup();
+    store.write(user, () => store.create(node, { name: 'Saved' }));
+    manager.stopCapturing();
+    now.value += 10;
+    const scope = manager.beginScope('Rename', { label: 'Rename' });
+    store.write(user, () => store.set(node, 'name', 'First'));
+    store.transact(remote, () => store.set(node, 'name', 'Remote'));
+    store.write(user, () => store.set(node, 'name', 'Second'));
+    manager.rollbackScope(scope, store);
+    expect(store.get(node, 'name')).toBe('Remote');
+  });
+
+  it('releases retentions when entries are trimmed or cleared, and hands top-discarded ones down', () => {
+    const now = { value: 1000 };
+    const { manager, store, retentions } = setup(now, 3);
+    store.write(user, () => store.create(node, { x: 0 }));
+    for (let index = 1; index <= 4; index += 1) {
+      manager.stopCapturing();
+      store.write(user, () => store.set(node, 'x', index));
+    }
+    // Five entries, three kept: the two oldest retentions are released.
+    expect(manager.undoDepth).toBe(3);
+    expect(retentions.map((r) => r.released)).toEqual([1, 1, 0, 0, 0]);
+    // An undone entry hands its retention to its redo counterpart.
+    manager.undo(store);
+    expect(manager.retainedCount).toBe(4);
+    // A new write invalidates redo: those retentions move to the newest undo
+    // entry (an older entry may still reach content through them).
+    manager.stopCapturing();
+    store.write(user, () => store.set(node, 'y', 1));
+    expect(retentions.every((r) => r.released <= 1)).toBe(true);
+    expect(manager.retainedCount).toBe(retentions.filter((r) => r.released === 0).length);
+    manager.clear();
+    expect(retentions.every((r) => r.released === 1)).toBe(true);
+    expect(manager.retainedCount).toBe(0);
   });
 });
