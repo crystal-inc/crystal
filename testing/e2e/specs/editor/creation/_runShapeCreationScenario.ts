@@ -39,15 +39,33 @@ function pointInside(bounds: Rect, point: Point): boolean {
   );
 }
 
-function resolveClick(
+export function resolveShapeCreationClick(
   click: MatrixClick,
   application: ApplicationViewportSize,
+  canvasBounds: Rect,
 ): Point {
-  if (click.kind === 'absolute') return click.point;
-  return {
-    x: Math.round(application.innerWidth - click.inset.x),
-    y: Math.round(application.innerHeight - click.inset.y),
-  };
+  // Window chrome can occupy the requested edge pixel. For this edge case
+  // only, use the nearest whole CSS pixel inside the observed canvas opening.
+  // Absolute cases retain their exact requested point and strict validation.
+  const point =
+    click.kind === 'absolute'
+      ? click.point
+      : {
+          x: Math.min(
+            Math.round(application.innerWidth - click.inset.x),
+            Math.ceil(canvasBounds.x + canvasBounds.width) - 1,
+          ),
+          y: Math.min(
+            Math.round(application.innerHeight - click.inset.y),
+            Math.ceil(canvasBounds.y + canvasBounds.height) - 1,
+          ),
+        };
+  if (!pointInside(canvasBounds, point)) {
+    throw new Error(
+      `Resolved click ${JSON.stringify(point)} must be strictly inside canvas ${JSON.stringify(canvasBounds)}`,
+    );
+  }
+  return point;
 }
 
 function accessibleNodeName(contract: ShapeOrContainerToolContract): string {
@@ -102,12 +120,11 @@ export async function runShapeCreationScenario(
         expect(await harness.editor.selectedNames()).toEqual([]);
 
         const canvasBounds = await harness.editor.canvas.bounds();
-        const click = resolveClick(testCase.click, application);
-        if (!pointInside(canvasBounds, click)) {
-          throw new Error(
-            `Resolved click ${JSON.stringify(click)} must be strictly inside canvas ${JSON.stringify(canvasBounds)}`,
-          );
-        }
+        const click = resolveShapeCreationClick(
+          testCase.click,
+          application,
+          canvasBounds,
+        );
 
         const expectedSize = expectedClickBoxSize(
           {

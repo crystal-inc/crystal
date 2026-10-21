@@ -65,6 +65,7 @@ describe('editor agent — durable turn Undo', () => {
     await harness.editor.selectLayerPath([SCRIPTED_FRAME, SCRIPTED_CHILD]);
     await harness.editor.waitForSelectedNames([SCRIPTED_CHILD]);
     await named('Undo turn', TURN_TIMEOUT_MS);
+    await named('Response complete', TURN_TIMEOUT_MS);
     const completedRunTime = (await (await chatElement('[role="timer"]')).getText()).replace(/\s+/g, ' ').trim();
     if (!/^Worked for (?:\d+s|\d+m \d+s)$/.test(completedRunTime)) throw new Error(`Expected a completed run timer, got: ${completedRunTime}`);
     const activities = await findAllElements<WebdriverIO.Element>(browser, 'section[aria-label="AI conversation"] details[aria-label="Activity"]');
@@ -79,6 +80,7 @@ describe('editor agent — durable turn Undo', () => {
     await named('New task');
     await harness.input.clickControl(await named('Add a card'));
     await named('Undo turn', TURN_TIMEOUT_MS);
+    await named('Response complete', TURN_TIMEOUT_MS);
     const replayedRunTime = (await (await chatElement('[role="timer"]')).getText()).replace(/\s+/g, ' ').trim();
     if (replayedRunTime !== completedRunTime) throw new Error(`Run timer changed after reload: ${completedRunTime} → ${replayedRunTime}`);
     await harness.editor.selectLayerPath([SCRIPTED_FRAME, SCRIPTED_CHILD]);

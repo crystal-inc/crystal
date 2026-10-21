@@ -27,7 +27,7 @@ import {
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
 import { createControlActivation } from "../../../../harness/core/input/controlActivation.ts";
 import { KEYBOARD_FOCUS_TARGET_QUESTION } from "../../../../harness/core/input/controlKeyboardFocus.ts";
-import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from "./_fakeInput.ts";
+import { isPointerAimQuestion, unobstructedAim } from "./_fakeInput.ts";
 
 test("embedded control activation uses the transformed DOM rect for its ordinary native click", async () => {
   const layoutRect = { x: 10, y: 20, width: 80, height: 40 } as const;
@@ -93,7 +93,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
     elementId: "embedded-toolbar-control",
     async waitForStable() {},
     async execute(_script: unknown, question?: unknown) {
-      if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
+      if (isPointerAimQuestion(question)) return unobstructedAim(visualRect);
       domRectCalls.push("embedded-toolbar-control");
       return JSON.stringify(visualRect);
     },
@@ -106,7 +106,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
 
   assert.deepEqual(rectCalls, []);
   assert.deepEqual(scrollCalls, ["nearest"]);
-  assert.deepEqual(domRectCalls, ["embedded-toolbar-control"]);
+  assert.deepEqual(domRectCalls, []);
   assert.deepEqual(nativeRequests, [
     encodeNativePointerProgram(clickGesture(viewportPoint(64, 52))),
   ]);
@@ -169,7 +169,10 @@ test("a right-clicked control is scrolled into reach and pressed at its own poin
   _setGlobal("browser", fakeWebInputBrowser(performed, scrollCalls), false);
 
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).rightClickControl(
-    fakeWebControl({ x: 40, y: 300, width: 80, height: 24 }, UNOBSTRUCTED_AIM),
+    fakeWebControl(
+      { x: 40, y: 300, width: 80, height: 24 },
+      unobstructedAim({ x: 40, y: 300, width: 80, height: 24 }),
+    ),
   );
 
   assert.deepEqual(scrollCalls, ["nearest"]);
@@ -212,49 +215,55 @@ test("a right-click at a point the control does not own is refused, naming what 
   assert.deepEqual(performed, []);
 });
 
-for (const trapped of [false, true]) {
-  test(`a fully covered editable field ${trapped ? "reports a keyboard focus trap" : "takes focus through native Option-Tab programs"}`, async () => {
-    let activeIndex = 0;
-    const performed: unknown[] = [];
-    const driver = {
-      async crystalActivateMainWindow() {},
-      async execute(_script: unknown, ...args: unknown[]) {
-        if (typeof args[0] !== "object") return;
-        return {
-          focused: activeIndex === 2,
-          count: 4,
-          targetIndex: 2,
-          activeIndex,
-        };
-      },
-      async waitUntil(
-        condition: () => Promise<boolean>,
-        options: { timeoutMsg: string },
-      ) {
-        for (let step = 0; step < 3; step++) if (await condition()) return true;
-        throw new Error(options.timeoutMsg);
-      },
-    };
-    _setGlobal("browser", driver, false);
-    const field = {
-      elementId: "covered-field",
-      async waitForStable() {},
-      async execute(_script: unknown, question?: unknown) {
-        if (question === KEYBOARD_FOCUS_TARGET_QUESTION) return true;
-        if (isPointerAimQuestion(question))
-          return JSON.stringify({
-            point: { x: 1098, y: 400 },
-            rect: { x: 1066, y: 391, width: 64, height: 18 },
-            viewport: { width: 1200, height: 800 },
-            hit: "<span>",
-          });
-        return JSON.stringify({ x: 1066, y: 391, width: 64, height: 18 });
-      },
-    };
-    const activation = createControlActivation(
-      MACOS_TARGET,
-      MACOS_EMBEDDED_PROFILE,
-      {
+for (const [target, profile, nextKey] of [
+  [MACOS_TARGET, MACOS_EMBEDDED_PROFILE, "Alt"],
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE, "Tab"],
+] as const) {
+  for (const [trapped, startIndex] of [
+    [false, 0],
+    [false, 3],
+    [true, 0],
+  ] as const) {
+    test(`${profile.id} fully covered editable field ${trapped ? "reports a keyboard focus trap" : "takes exact focus through native keys"}, start=${startIndex}`, async () => {
+      let activeIndex: number = startIndex;
+      const performed: unknown[] = [];
+      const driver = {
+        async crystalActivateMainWindow() {},
+        async execute(_script: unknown, ...args: unknown[]) {
+          if (typeof args[0] !== "object") return;
+          return {
+            focused: activeIndex === 2,
+            count: 4,
+            targetIndex: 2,
+            activeIndex,
+          };
+        },
+        async waitUntil(
+          condition: () => Promise<boolean>,
+          options: { timeoutMsg: string },
+        ) {
+          for (let step = 0; step < 3; step++)
+            if (await condition()) return true;
+          throw new Error(options.timeoutMsg);
+        },
+      };
+      _setGlobal("browser", driver, false);
+      const field = {
+        elementId: "covered-field",
+        async waitForStable() {},
+        async execute(_script: unknown, question?: unknown) {
+          if (question === KEYBOARD_FOCUS_TARGET_QUESTION) return true;
+          if (isPointerAimQuestion(question))
+            return JSON.stringify({
+              point: { x: 1098, y: 400 },
+              rect: { x: 1066, y: 391, width: 64, height: 18 },
+              viewport: { width: 1200, height: 800 },
+              hit: "<span>",
+            });
+          return JSON.stringify({ x: 1066, y: 391, width: 64, height: 18 });
+        },
+      };
+      const activation = createControlActivation(target, profile, {
         driver: browser,
         async executeProgram(program) {
           performed.push(program);
@@ -265,9 +274,18 @@ for (const trapped of [false, true]) {
               (a) =>
                 a.type === "keyDown" &&
                 a.kind === "physicalKey" &&
-                a.key === "Alt",
+                a.key === nextKey,
             ),
           );
+          if (profile === WEB_CHROMIUM_PROFILE)
+            assert.ok(
+              !actions.some(
+                (a) =>
+                  a.type === "keyDown" &&
+                  a.kind === "physicalKey" &&
+                  a.key === "Alt",
+              ),
+            );
           const backward = actions.some(
             (a) =>
               a.type === "keyDown" &&
@@ -277,36 +295,35 @@ for (const trapped of [false, true]) {
           if (!trapped)
             activeIndex = (activeIndex + (backward ? -1 : 1) + 4) % 4;
         },
-      },
-    );
-    const action = activation
-      .prepare(field, { mustBeAimed: "takes-focus" })
-      .then((a) => a.activate());
-    if (trapped) {
-      await assert.rejects(action, /Keyboard navigation did not focus/);
-      assert.equal(performed.length, 5);
-    } else {
-      await action;
-      assert.equal(activeIndex, 2);
-      assert.equal(performed.length, 2);
-    }
-  });
+      });
+      const action = activation
+        .prepare(field, { mustBeAimed: "takes-focus" })
+        .then((a) => a.activate());
+      if (trapped) {
+        await assert.rejects(action, /Keyboard navigation did not focus/);
+        assert.equal(performed.length, 5);
+      } else {
+        await action;
+        assert.equal(activeIndex, 2);
+        assert.equal(performed.length, startIndex === 3 ? 1 : 2);
+      }
+    });
+  }
 }
 
 test("a native point click activates its window before waiting for layout and uses the final position", async () => {
   let active = false;
   let moving = true;
+  let rectReads = 0;
   const requests: NativePointerProgramRequest[] = [];
   const control = {
     localName: "button",
     contains: (hit: unknown) => hit === control,
     getAttribute: () => "Shapes menu",
-    getBoundingClientRect: () => ({
-      x: moving ? 10 : 100,
-      y: 20,
-      width: 80,
-      height: 40,
-    }),
+    getBoundingClientRect: () => {
+      rectReads++;
+      return { x: moving ? 10 : 100, y: 20, width: 80, height: 40 };
+    },
   };
   _setGlobal(
     "browser",
@@ -368,7 +385,137 @@ test("a native point click activates its window before waiting for layout and us
     },
   };
   await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickControl(element);
+  assert.equal(
+    rectReads,
+    1,
+    "the hit-tested rect supplies the actual point without a second geometry read",
+  );
   assert.deepEqual(requests, [
     encodeNativePointerProgram(clickGesture(viewportPoint(140, 40))),
   ]);
 });
+
+for (const [target, profile, coveredCenter] of [
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE, false],
+  [MACOS_TARGET, MACOS_EMBEDDED_PROFILE, false],
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE, true],
+] as const) {
+  test(`${profile.id} hit-tests the exact integer input point from fractional DOM bounds${coveredCenter ? " and rejects its covered center" : ""}`, async () => {
+    const bounds = { x: 10.25, y: 20.75, width: 80.5, height: 39.5 };
+    const hitPoints: { x: number; y: number }[] = [];
+    const programs: unknown[] = [];
+    let rectReads = 0;
+    const control = {
+      localName: "button",
+      contains: (hit: unknown) => hit === control,
+      getAttribute: () => "Fractional control",
+      getBoundingClientRect: () => {
+        rectReads++;
+        return bounds;
+      },
+    };
+    const cover = { localName: "span", getAttribute: () => null };
+    _setGlobal(
+      "browser",
+      {
+        async execute() {},
+        async crystalActivateMainWindow() {},
+      },
+      false,
+    );
+    const element = {
+      elementId: "fractional-control",
+      async waitForStable() {},
+      async execute(script: unknown, question?: unknown, relative?: unknown) {
+        return runInNewContext(
+          `(${String(script)})(control, question, relative)`,
+          {
+            control,
+            question,
+            relative,
+            window: { innerWidth: 1200, innerHeight: 800 },
+            document: {
+              elementFromPoint(x: number, y: number) {
+                hitPoints.push({ x, y });
+                return coveredCenter && x === 51 && y === 41 ? cover : control;
+              },
+            },
+          },
+        );
+      },
+    };
+    const activation = await createControlActivation(target, profile, {
+      driver: browser,
+      async executeProgram(program) {
+        programs.push(program);
+      },
+    }).prepare(element);
+    await activation.activate();
+    const expectedPoints = coveredCenter
+      ? [
+          { x: 51, y: 41 },
+          { x: 30, y: 41 },
+        ]
+      : [{ x: 51, y: 41 }];
+    assert.deepEqual(hitPoints, expectedPoints);
+    assert.equal(rectReads, expectedPoints.length);
+    const point = expectedPoints.at(-1)!;
+    assert.deepEqual(programs, [clickGesture(viewportPoint(point.x, point.y))]);
+  });
+}
+
+for (const [target, profile] of [
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+  [MACOS_TARGET, MACOS_EMBEDDED_PROFILE],
+] as const) {
+  for (const activationOptions of [
+    { mustBeAimed: "menu-item" },
+    { mustBeAimed: "requires-pointer-event" },
+    { mustBeAimed: "takes-focus", button: "secondary" },
+    { mustBeAimed: "takes-focus", whileHolding: ["Shift"] },
+  ] as const) {
+    test(`${profile.id} preserves strict covered pointer rejection for ${JSON.stringify(activationOptions)}`, async () => {
+      const performed: unknown[] = [];
+      _setGlobal(
+        "browser",
+        {
+          async crystalActivateMainWindow() {},
+          async execute() {},
+          async waitUntil(
+            condition: () => Promise<boolean>,
+            options: { timeoutMsg: string },
+          ) {
+            for (let n = 0; n < 2; n++) if (await condition()) return true;
+            throw new Error(options.timeoutMsg);
+          },
+        },
+        false,
+      );
+      const field = {
+        elementId: "covered-input",
+        async waitForStable() {},
+        async execute(_script: unknown, question?: unknown) {
+          if (question === KEYBOARD_FOCUS_TARGET_QUESTION)
+            throw new Error("This activation must not attempt keyboard focus");
+          return JSON.stringify({
+            point: { x: 50, y: 40 },
+            rect: { x: 10, y: 20, width: 80, height: 40 },
+            viewport: { width: 1200, height: 800 },
+            hit: "<span>",
+          });
+        },
+      };
+      const activation = createControlActivation(target, profile, {
+        driver: browser,
+        async executeProgram(p) {
+          performed.push(p);
+        },
+      });
+      await assert.rejects(
+        activation.prepare(field, activationOptions).then((a) => a.activate()),
+        /span.*painted over/,
+      );
+      assert.deepEqual(performed, []);
+    });
+  }
+}

@@ -173,11 +173,18 @@ describe("scenario reset lifecycle", () => {
         );
       },
     };
-    const resetControl = { elementId: "reset-control" };
+    const resetControl = {
+      elementId: "reset-control",
+      matches: () => false,
+      closest: () => null,
+      isEnabled: async () => true,
+    };
     _setGlobal(
       "browser",
       {
         async $$(selector: string) {
+          if (selector === webNameSelector(prepareScenarioLabel("empty")))
+            return [resetControl];
           if (selector === webNameSelector("E2E reset status"))
             return [statusElement];
           if (selector === webNameSelector("E2E viewport precondition"))
@@ -194,6 +201,9 @@ describe("scenario reset lifecycle", () => {
           controlElement: unknown,
           value: unknown,
         ) {
+          if (controlElement === undefined && typeof _script === "function") {
+            return Reflect.apply(_script, undefined, [inputElement]);
+          }
           assert.equal(inputElement, viewportInput);
           assert.equal(controlElement, resetControl);
           if (typeof value !== "string") {
@@ -215,7 +225,6 @@ describe("scenario reset lifecycle", () => {
       WEB_CHROMIUM_PROFILE,
       input,
       "empty",
-      resetControl as unknown as WebdriverIO.Element,
       { viewport },
     );
 
@@ -252,12 +261,19 @@ describe("scenario reset lifecycle", () => {
         );
       },
     };
-    const resetControl = { elementId: "reset-control" };
+    const resetControl = {
+      elementId: "reset-control",
+      matches: () => false,
+      closest: () => null,
+      isEnabled: async () => true,
+    };
     _setGlobal(
       "browser",
       {
         async $$(selector: string) {
           selectors.push(selector);
+          if (selector === webNameSelector(prepareScenarioLabel("empty")))
+            return [resetControl];
           if (selector === webNameSelector("E2E reset status"))
             return [statusElement];
           if (selector === webNameSelector("E2E viewport precondition"))
@@ -270,6 +286,9 @@ describe("scenario reset lifecycle", () => {
           controlElement: unknown,
           value: unknown,
         ) {
+          if (controlElement === undefined && typeof _script === "function") {
+            return Reflect.apply(_script, undefined, [inputElement]);
+          }
           assert.equal(inputElement, viewportInput);
           assert.equal(controlElement, resetControl);
           if (typeof value !== "string") {
@@ -298,7 +317,6 @@ describe("scenario reset lifecycle", () => {
       MACOS_EMBEDDED_PROFILE,
       input,
       "empty",
-      resetControl as unknown as WebdriverIO.Element,
       { viewport },
     );
 
@@ -331,11 +349,18 @@ describe("scenario reset lifecycle", () => {
         });
       },
     };
-    const resetControl = { elementId: "reset-control" };
+    const resetControl = {
+      elementId: "reset-control",
+      matches: () => false,
+      closest: () => null,
+      isEnabled: async () => true,
+    };
     _setGlobal(
       "browser",
       {
         async $$(selector: string) {
+          if (selector === "-ios predicate string:title == 'Prepare E2E scenario: empty'")
+            return [resetControl];
           if (
             selector ===
             "-ios predicate string:title == 'E2E reset status'"
@@ -370,7 +395,6 @@ describe("scenario reset lifecycle", () => {
       MACOS_MAC2_PROFILE,
       input,
       "empty",
-      resetControl as unknown as WebdriverIO.Element,
       { viewport },
     );
 
@@ -451,4 +475,84 @@ describe("scenario reset lifecycle", () => {
     assert.deepEqual(selectors, [webNameSelector("E2E reset status")]);
     assert.deepEqual(attributes, ["value"]);
   });
+});
+
+describe('scenario mutation admission', () => {
+  for (const [target, automationProfile] of [
+    [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+    [MACOS_TARGET, MACOS_MAC2_PROFILE],
+  ] as const) {
+    it(`${automationProfile.id} reacquires the named control until edit authority enables it`, async () => {
+      let generation = 0;
+      let observations = 0;
+      let activations = 0;
+      interface ScenarioControl {
+        elementId: string;
+        enabled: boolean;
+        isEnabled(): Promise<boolean>;
+        matches(): boolean;
+        closest(): null;
+        click(): void;
+      }
+      let current: ScenarioControl | undefined;
+      const scenarioSelector = automationProfile.id === 'macos-mac2'
+        ? "-ios predicate string:title == 'Prepare E2E scenario: empty'"
+        : webNameSelector('Prepare E2E scenario: empty');
+      const statusSelector = automationProfile.id === 'macos-mac2'
+        ? "-ios predicate string:title == 'E2E reset status'"
+        : webNameSelector('E2E reset status');
+      const activate = () => {
+        assert.equal(current?.enabled, true, 'mutation requires edit authority');
+        activations += 1;
+        generation += 1;
+      };
+      _setGlobal('browser', {
+        async $$(selector: string) {
+          if (selector === scenarioSelector) {
+            observations += 1;
+            current = {
+              elementId: `authority-observation-${observations}`,
+              enabled: observations >= 3,
+              async isEnabled() { return this.enabled; },
+              matches() { return !this.enabled; },
+              closest() { return null; },
+              click: activate,
+            };
+            return [current];
+          }
+          if (selector !== statusSelector) return [];
+          return [{
+            async getAttribute() {
+              return JSON.stringify(generation === 0 ? {
+                state: 'idle', generation, bootId: 'boot', engineId: 'engine',
+              } : {
+                state: 'ready', generation, bootId: 'boot', engineId: 'engine',
+                scenarioId: 'empty', viewport: { x: 0, y: 0, scale: 1 },
+                sessionStorage: 'clear', timings: {},
+              });
+            },
+          }];
+        },
+        async execute(script: (element: ScenarioControl) => unknown, element: ScenarioControl) {
+          return script(element);
+        },
+        async crystalActivateAccessibleControl() {
+          activate();
+          return { status: 'success', protocolVersion: 1, command: 'activate_accessible_control' };
+        },
+        async waitUntil(condition: () => Promise<boolean>, options: { timeoutMsg: string }) {
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            if (await condition()) return true;
+          }
+          throw new Error(options.timeoutMsg);
+        },
+      }, false);
+
+      const report = await runCheapScenarioReset(target, automationProfile, noopInput(), 'empty');
+
+      assert.equal(report.generation, 1);
+      assert.equal(activations, 1);
+      assert.equal(observations, 3);
+    });
+  }
 });

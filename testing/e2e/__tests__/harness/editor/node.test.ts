@@ -4,8 +4,15 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import { createEditorNode } from "../../../harness/editor/node.ts";
-import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
-import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+} from "../../../harness/core/runtime/target.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../harness/core/runtime/automationProfile.ts";
 import {
   exercisePointerTarget,
   expectedPointerTargetCalls,
@@ -53,7 +60,7 @@ test("web editor node resolves the canvas scene treeitem by its accessible name"
       async $$(selector: string) {
         assert.equal(
           selector,
-          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"] [role="treeitem"][aria-label="Movable rectangle"]',
         );
         return [nodeElements[generation as 1 | 2]];
       },
@@ -102,7 +109,7 @@ test("editor node rejects an ambiguous name inside Canvas", async () => {
       async $$(selector: string) {
         assert.equal(
           selector,
-          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"] [role="treeitem"][aria-label="Duplicate"]',
         );
         return [duplicate, duplicate];
       },
@@ -145,7 +152,7 @@ test("an editor node re-resolves bounds once for every shared physical action", 
       async $$(selector: string) {
         assert.equal(
           selector,
-          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+          '[data-canvas-view="main-canvas"] [data-canvas-accessibility-root][role="main"][aria-label="Canvas"] [role="treeitem"][aria-label="Movable rectangle"]',
         );
         const resolution = namedResolutions++;
         return [
@@ -177,3 +184,85 @@ test("an editor node re-resolves bounds once for every shared physical action", 
   assert.equal(namedResolutions, POINTER_TARGET_ACTION_COUNT + 1);
   assert.deepEqual(calls, expectedPointerTargetCalls(expectedBounds));
 });
+
+for (const profile of [
+  WEB_CHROMIUM_PROFILE,
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+]) {
+  test(`${profile.id} reads exact local size without changing the physical input coordinate path`, async () => {
+    const calls: string[] = [];
+    let size: { width: number; height: number } | null = null;
+    const element = {
+      elementId: "scene-node",
+      async getAttribute() {
+        return "Text";
+      },
+      async execute() {
+        return JSON.stringify({ x: 500, y: 700, width: 90, height: 100 });
+      },
+    };
+    const root = {
+      elementId: "canvas",
+      async $$(selector: string) {
+        return [element];
+      },
+    };
+    _setGlobal(
+      "browser",
+      {
+        async $$(selector: string) {
+          return selector.includes("treeitem") ? [element] : [root];
+        },
+        async waitUntil(condition: () => Promise<boolean>) {
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            if (await condition()) return true;
+            size = { width: 42.125, height: 19.25 };
+          }
+          throw new Error("fake timeout");
+        },
+        async execute(
+          script: string,
+          operation: string,
+          payload: { nodeName: string },
+        ) {
+          assert.equal(operation, "scene-node-local-size");
+          assert.equal(payload.nodeName, "Text");
+          calls.push("page");
+          return { kind: operation, nodeName: payload.nodeName, size };
+        },
+        async crystalSceneNodeLocalSize(payload: { nodeName: string }) {
+          calls.push("native-page");
+          return {
+            kind: "scene-node-local-size",
+            nodeName: payload.nodeName,
+            size,
+          };
+        },
+        async getElementRect() {
+          return { x: 1500, y: 1700, width: 190, height: 200 };
+        },
+      },
+      false,
+    );
+    const node = await createEditorNode(
+      profile.id === "web-chromium" ? WEB_TARGET : MACOS_TARGET,
+      profile,
+      unusedInput,
+      "Text",
+    );
+    assert.deepEqual(await node.localSize(), { width: 42.125, height: 19.25 });
+    assert.deepEqual(
+      calls,
+      profile.id === "macos-mac2"
+        ? ["native-page", "native-page"]
+        : ["page", "page"],
+    );
+    assert.deepEqual(
+      await node.bounds(),
+      profile.id === "macos-mac2"
+        ? { x: 1500, y: 1700, width: 190, height: 200 }
+        : { x: 500, y: 700, width: 90, height: 100 },
+    );
+  });
+}
