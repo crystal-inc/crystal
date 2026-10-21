@@ -24,8 +24,10 @@ export const TOKEN_THEME_GROUP_ID = 'themeGroupId';
 
 /**
  * Which property names an entity's OWNER, and which kinds may own it. An
- * entity whose owner chain reaches a tombstone is deleted with it, so writes
- * into it are refused (`deleted-parent`) until the owner is restored.
+ * entity whose owner chain reaches a tombstoned page, page group or Token Set
+ * is deleted with it, so writes into it are refused (`deleted-parent`) until
+ * the owner is restored. A node's tombstone does not cascade to the nodes under
+ * it: an orphan stays live as a root of its page (`inheritsDeletion`).
  *
  * `null` among the allowed parents means the property may be null (a root).
  */

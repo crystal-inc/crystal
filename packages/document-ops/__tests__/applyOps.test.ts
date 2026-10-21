@@ -72,29 +72,61 @@ describe('applyOps', () => {
     ).toBe('cycle');
   });
 
-  it('refuses writes into a deleted subtree until its root is restored', () => {
+  it('refuses writes into a deleted page until the page is restored', () => {
     const state = seeded();
-    expect(apply(state, [{ op: 'tombstone', kind: 'node', id: 'f1' }]).status).toBe('accepted');
+    expect(apply(state, [{ op: 'tombstone', kind: 'page', id: 'p1' }]).status).toBe('accepted');
+    expect(state.isDeleted('node', 'f1')).toBe(true);
     expect(state.isDeleted('node', 'r1')).toBe(true);
     expect(rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'transform:x', value: 1 }])).code).toBe('deleted-parent');
-    expect(rejection(apply(state, [{ op: 'set', kind: 'node', id: 'f1', key: 'transform:x', value: 1 }])).code).toBe('deleted-entity');
+    expect(rejection(apply(state, [{ op: 'set', kind: 'page', id: 'p1', key: 'sys:name', value: 'X' }])).code).toBe('deleted-entity');
     expect(
       rejection(
         apply(state, [{ op: 'create', id: 'n2', kind: 'node', props: { 'sys:type': 'rect', 'sys:placement': { parentId: 'r1', index: 'a0' } } }]),
       ).code,
     ).toBe('deleted-parent');
+    // Delete wins: a live node on a deleted page cannot be moved out of it.
+    apply(state, [{ op: 'create', id: 'p2', kind: 'page', props: { 'sys:name': 'Page 2', 'sys:placement': { parentId: null, index: 'b0' } } }]);
     expect(
-      rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'sys:placement', value: { parentId: 'p1', parentKind: 'page', index: 'b0' } }])).code,
+      rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'sys:placement', value: { parentId: 'p2', parentKind: 'page', index: 'b0' } }])).code,
     ).toBe('deleted-parent');
     // Undo of the delete: restore, then edit, in one batch.
     expect(
       apply(state, [
-        { op: 'set', kind: 'node', id: 'f1', key: 'sys:tombstone', absent: true },
+        { op: 'set', kind: 'page', id: 'p1', key: 'sys:tombstone', absent: true },
         { op: 'set', kind: 'node', id: 'r1', key: 'transform:x', value: 5 },
       ]).status,
     ).toBe('accepted');
     expect(state.isDeleted('node', 'r1')).toBe(false);
     expect(state.get('node', 'r1', 'transform:x')).toBe(5);
+  });
+
+  it('keeps an orphan live: a node tombstone does not cascade to the nodes under it', () => {
+    const state = seeded();
+    // Deleting a subtree tombstones it node by node; here a peer's r1 survived its parent's delete.
+    expect(apply(state, [{ op: 'tombstone', kind: 'node', id: 'f1' }]).status).toBe('accepted');
+    expect(state.isDeleted('node', 'f1')).toBe(true);
+    expect(state.isDeleted('node', 'r1')).toBe(false);
+    // The orphan takes writes, text and a move out; nothing is placed under the tombstoned parent.
+    expect(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'transform:x', value: 1 }]).status).toBe('accepted');
+    expect(apply(state, [{ op: 'text', id: 't1', update: encodeBase64(new Uint8Array([0, 0])) }]).status).toBe('accepted');
+    expect(rejection(apply(state, [{ op: 'set', kind: 'node', id: 'f1', key: 'transform:x', value: 1 }])).code).toBe('deleted-entity');
+    expect(
+      rejection(
+        apply(state, [{ op: 'create', id: 'n2', kind: 'node', props: { 'sys:type': 'rect', 'sys:placement': { parentId: 'f1', index: 'a0' } } }]),
+      ).code,
+    ).toBe('deleted-parent');
+    expect(
+      apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'sys:placement', value: { parentId: 'p1', parentKind: 'page', index: 'b0' } }]).status,
+    ).toBe('accepted');
+    expect(state.isDeleted('node', 'r1')).toBe(false);
+    // Under an orphan, nodes may be created too: it is live.
+    expect(
+      apply(state, [{ op: 'create', id: 'n3', kind: 'node', props: { 'sys:type': 'frame', 'sys:placement': { parentId: 't1', index: 'a0' } } }]).status,
+    ).toBe('accepted');
+    // A page delete still reaches through tombstoned nodes to their orphans.
+    apply(state, [{ op: 'tombstone', kind: 'page', id: 'p1' }]);
+    expect(state.isDeleted('node', 't1')).toBe(true);
+    expect(state.isDeleted('node', 'n3')).toBe(true);
   });
 
   it('relocates a deleted entity so a restore can land under a live owner', () => {
