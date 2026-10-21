@@ -251,12 +251,25 @@ export class DeltaWireRegistry {
     this.cacheScope.dispose();
   }
 
-  /** Recursively retire a removed subtree's intern entries + order mirror. */
+  /**
+   * Recursively retire a removed subtree's intern entries + order mirror —
+   * exactly the nodes the reader's REMOVE cascades over.
+   *
+   * The reader removes the children it holds WHEN the REMOVE arrives, and an
+   * UPSERT earlier in the same batch may already have moved one of them to
+   * another parent. `childOrder` is the order as of the last reconcile, so it
+   * still lists that child; `parentOf` is updated as each record is emitted.
+   * A listed child whose recorded parent is no longer this node has left the
+   * subtree on the reader and survives the REMOVE, so it keeps its id.
+   */
   retireSubtree(nodeId: string): void {
     this.nodeAssetSources.delete(nodeId);
     const children = this.childOrder.get(nodeId);
     if (children !== undefined) {
-      for (const childId of [...children]) this.retireSubtree(childId);
+      for (const childId of [...children]) {
+        if (this.parentOf.get(childId) !== nodeId) continue;
+        this.retireSubtree(childId);
+      }
     }
     this.childOrder.delete(nodeId);
     if (this.interned.delete(nodeId)) {

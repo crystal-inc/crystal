@@ -699,11 +699,25 @@ export class DeltaSerializerV2 {
    * the caller.
    */
   private emitStreamedRoot(rootId: string, records: RecordV2[]): void {
+    const visitChildren = (node: BaseNode): void => {
+      for (const childId of autoLayoutPaintOrder(
+        node,
+        this.graph.getChildIds(node.id),
+      )) {
+        const child = this.graph.getNode(childId);
+        if (child) visit(child, node.id);
+      }
+    };
     const visit = (node: BaseNode, parentId: string | null): void => {
       // Already in the mirror under another parent: it moved in here, which
       // made it a change of this very frame, and the ordinary path re-places
-      // it together with the subtree it carries.
-      if (this.registry.parentOf.has(node.id)) return;
+      // it. That path sweeps descendants only for a node new to the mirror,
+      // so what moved under it from another deferred root — never emitted —
+      // is emitted here, under it.
+      if (this.registry.parentOf.has(node.id)) {
+        visitChildren(node);
+        return;
+      }
       this.emitForeignDependency(node, records);
       records.push({ op: OPS.UPSERT, node, parentId });
       this.registry.intern(node.id);
@@ -713,13 +727,7 @@ export class DeltaSerializerV2 {
       if (node.components.componentPropertyDefs !== undefined) {
         this.componentDefOwnerIds.add(node.id);
       }
-      for (const childId of autoLayoutPaintOrder(
-        node,
-        this.graph.getChildIds(node.id),
-      )) {
-        const child = this.graph.getNode(childId);
-        if (child) visit(child, node.id);
-      }
+      visitChildren(node);
     };
     const root = this.graph.getNode(rootId);
     if (root !== undefined && root.parentId === null) visit(root, null);
