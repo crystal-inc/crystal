@@ -18,7 +18,6 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * origins.
  */
 
-import * as Y from 'yjs';
 import type { HistoryBatch, HistoryTarget } from '@repo/engine/history';
 import {
   CAPTURE_TIMEOUT,
@@ -103,6 +102,12 @@ export type UndoHistoryAction = 'undo' | 'redo' | 'rollback';
  * observed while an atomic action is open), or `null` (not history's).
  */
 export type HistoryTransactionKind = 'tracked' | 'history' | 'foreign' | null;
+
+/** What history reads off one store transaction. */
+export interface HistoryTransactionProvenance {
+  readonly origin: unknown;
+  readonly local: boolean;
+}
 
 export interface AtomicHistoryLifecycleEvent {
   readonly scope: AtomicHistoryScope;
@@ -203,8 +208,12 @@ export class Undo {
     return origin === this.history.origin;
   }
 
-  /** How history treats `transaction` (see {@link HistoryTransactionKind}). */
-  classifyHistoryTransaction(transaction: Y.Transaction): HistoryTransactionKind {
+  /**
+   * How history treats `transaction` (see {@link HistoryTransactionKind}).
+   * Store-agnostic: a Yjs transaction and a compact change's provenance both
+   * carry exactly the origin and locality it reads.
+   */
+  classifyHistoryTransaction(transaction: HistoryTransactionProvenance): HistoryTransactionKind {
     const origin = transaction.origin;
     if (origin === this.history.origin) return 'history';
     if (

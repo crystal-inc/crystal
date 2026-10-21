@@ -71,6 +71,7 @@ export type {
 export {
   WorkspaceAuthoritativeStateEmptyError,
   WorkspaceDoc,
+  type CompactWorkspaceOptions,
   type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,
   type WorkspaceFreshDocumentDecision,
@@ -90,6 +91,22 @@ export {
   WorkspaceSchemaVersionError,
 } from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
+export {
+  configureWorkspaceBackend,
+  defaultWorkspaceBackend,
+  type WorkspaceBackend,
+} from './doc/workspaceBackend';
+export {
+  CompactLoopbackServer,
+  type CompactLoopbackServerOptions,
+  type CompactTransport,
+  type CompactTransportLink,
+} from './compact/CompactLoopback';
+export {
+  CompactPersistence,
+  compactResourcesDbName,
+  compactWorkspaceDbName,
+} from './persistence/CompactPersistence';
 export {
   installWorkspaceImageStoreProvider,
   loadWorkspaceImage,

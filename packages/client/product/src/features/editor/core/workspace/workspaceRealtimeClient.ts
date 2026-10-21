@@ -669,6 +669,12 @@ export function createWorkspaceRealtimeClient(
 ): WorkspaceRealtimeClient {
   const documentId = options.document.id;
   const roomId = options.roomId ?? documentId;
+  // This client speaks the Yjs update protocol over `document.ydoc`. On the
+  // compact store that Y.Doc holds only resources, so syncing it would publish
+  // a document without its pages: refuse rather than corrupt the server copy.
+  if (options.document.backend === 'compact') {
+    throw new WorkspaceRealtimeProtocolError('COMPACT_DOCUMENT_NEEDS_BATCH_TRANSPORT');
+  }
   if (options.head.store.getSnapshot().documentId !== documentId) {
     throw new WorkspaceRealtimeProtocolError('HEAD_DOCUMENT_IDENTITY_MISMATCH');
   }

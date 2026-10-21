@@ -8,6 +8,7 @@ import {
 } from './features/workspace-catalog';
 
 import {
+  configureWorkspaceBackend,
   createLocalWorkspaceCatalog,
   type WorkspaceCatalog,
 } from '@repo/workspace';
@@ -26,6 +27,10 @@ import { createLocalDocumentSync } from './features/editor/core/workspace/docume
 export function createLocalProductServices(
   options: { localHost?: () => LocalAiHost | undefined } = {},
 ): ProductServices {
+  // The document store is a process-wide choice made once, here, from the
+  // build configuration; production default stays 'yjs'.
+  const documentStore = env.VITE_DOCUMENT_STORE ?? 'yjs';
+  configureWorkspaceBackend(documentStore);
   const hosted = new WeakMap<WorkspaceCatalog, HostedCatalogRuntime>();
   const createConfiguredWorkspaceCatalog = async (signal?: AbortSignal) => {
     if (env.VITE_HOSTED_WORKSPACE_CATALOG !== 'true')
@@ -82,8 +87,9 @@ export function createLocalProductServices(
     // Every host runs the same authenticated product: the session gates it, and the password
     // endpoints are handed over beside it so both always reach the same server.
     auth: { session: browserAuthSession, api: passwordAuthApi },
+    // Document sync carries Yjs updates; a compact document has none to send.
     createDocumentSync:
-      env.VITE_LOCAL_DOCUMENT_CONNECTION === 'true'
+      env.VITE_LOCAL_DOCUMENT_CONNECTION === 'true' && documentStore === 'yjs'
         ? (session) =>
             createLocalDocumentSync({
               baseUrl: env.VITE_API_URL,
