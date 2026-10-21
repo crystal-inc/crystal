@@ -53,15 +53,6 @@
   );
 }
 
-/* Agent work retains the trailing slot during hover; Command hints replace the
-   whole slot in React. A close affordance must not hide ongoing work. */
-.page-tab-work-indicator:has(.agent-page-loader) {
-  display: flex;
-}
-.page-tab-work-indicator:has(.agent-page-loader) ~ .page-tab-close {
-  display: none;
-}
-
 /* Every trailing state uses the same 20px box and optical anchor. The target
    overlaps the content inset by 5px, centering all glyphs 15px from the tab's
    edge; the cropped 10px X therefore keeps a visible 10px edge inset. */
