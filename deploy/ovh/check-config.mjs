@@ -171,43 +171,21 @@ requireApi(
   /^crystal-auth:\/\/invitations$/,
   'crystal-auth://invitations for the matched macOS release',
 );
-let accountOrigin;
-for (const [name, path] of [
-  ['AUTH_ACCOUNT_ACTION_URL', null],
-  ['AUTH_APP_CONFIRM_URL', '/auth/confirm'],
-  ['AUTH_APP_RESET_URL', '/auth/reset'],
-]) {
-  try {
-    const raw = api.get(name);
-    const url = new URL(raw);
-    if (
-      url.protocol !== 'https:' ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      url.hostname === 'localhost' ||
-      url.hostname.endsWith('.localhost') ||
-      url.hostname === '127.0.0.1' ||
-      url.hostname === '[::1]'
-    )
-      throw new Error();
-    if (
-      path
-        ? url.pathname !== path || raw !== `${url.origin}${path}`
-        : raw !== url.origin
-    )
-      throw new Error();
-    if (name === 'AUTH_ACCOUNT_ACTION_URL') accountOrigin = url.origin;
-    else if (url.origin !== accountOrigin) throw new Error();
-  } catch {
-    failures.push(
-      `${name} must use the same public HTTPS API origin and its canonical path`,
-    );
-  }
+try {
+  const raw = api.get('API_PUBLIC_ORIGIN');
+  const url = new URL(raw);
+  if (
+    url.protocol !== 'https:' ||
+    url.origin !== raw ||
+    url.hostname === 'localhost' ||
+    url.hostname.endsWith('.localhost') ||
+    url.hostname === '127.0.0.1' ||
+    url.hostname === '[::1]'
+  )
+    throw new Error();
+} catch {
+  failures.push('API_PUBLIC_ORIGIN must be the exact public HTTPS API origin');
 }
-if (api.get('CORS_ORIGINS') !== accountOrigin || !accountOrigin)
-  failures.push('CORS_ORIGINS must be the exact public HTTPS API origin');
 const invitationKey = api.get('INVITATION_DELIVERY_KEY');
 if (api.get('TEAMS_CATALOG_V2') === 'true' || invitationKey !== undefined)
   requireApi(

@@ -10,6 +10,22 @@ for (const mode of ['native', 'web'] as const) {
     assert.equal(env.LOCAL_DOCUMENT_PROVISIONING_TENANT_ID, 'tenant-local-1');
     assert.match(env.INVITATION_DELIVERY_KEY ?? '', /^[0-9a-f]{64}$/);
     assert.equal(env.BIND_ADDRESS, '127.0.0.1');
+    assert.equal(
+      env.API_PUBLIC_ORIGIN,
+      mode === 'native' ? devStack(1).nativeOrigin : devStack(1).webOrigin,
+    );
+    assert.deepEqual(
+      Object.keys(env).filter(
+        (key) =>
+          key === 'CORS_ORIGINS' ||
+          [
+            'AUTH_APP_CONFIRM_URL',
+            'AUTH_APP_RESET_URL',
+            'AUTH_ACCOUNT_ACTION_URL',
+          ].includes(key),
+      ),
+      [],
+    );
   });
 }
 

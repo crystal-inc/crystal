@@ -1,3 +1,4 @@
+import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -21,7 +22,6 @@ import {
 const devStack = currentDevStack();
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
 export { nativeDevServer };
-const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 const workspaceRoot = resolve(__dirname, '../..');
 // The harfbuzzjs build `@repo/web-capture` instances fonts with (its Node loaders read the same
 // `harfbuzz-subset.wasm`). harfbuzzjs exports no subpath for the wasm, so the font normalizer
@@ -89,37 +89,7 @@ export default defineConfig({
       ],
     },
     // Keep auth on the app origin, including the callback's relative redirect.
-    proxy: {
-      '/auth': {
-        target: devStack.apiOrigin,
-        configure(proxy) {
-          proxy.on('proxyReq', (proxyRequest, request) => {
-            // Same-origin GET fetches omit Origin. Supply it only with the browser's
-            // same-origin fetch metadata; keep missing/cross-site origins untrusted.
-            if (
-              request.headers.host === nativeDevAuthority &&
-              !request.headers.origin &&
-              request.headers['sec-fetch-site'] === 'same-origin'
-            ) {
-              proxyRequest.setHeader('Origin', `http://${nativeDevAuthority}`);
-            }
-          });
-          proxy.on('proxyRes', (response, request) => {
-            // Older macOS WebKit rejects Secure cookies on HTTP localhost. This
-            // loopback-only dev proxy keeps HttpOnly/SameSite; the API stays Secure.
-            const cookies = response.headers['set-cookie'];
-            if (request.headers.host === nativeDevAuthority && cookies) {
-              response.headers['set-cookie'] = cookies.map((cookie) =>
-                cookie.replace(/;\s*Secure(?=;|$)/gi, ''),
-              );
-            }
-          });
-        },
-      },
-      '/rpc': { target: devStack.apiOrigin },
-      '/mcp': { target: devStack.apiOrigin },
-      '/realtime': { target: devStack.apiOrigin, ws: true },
-    },
+    proxy: devApiProxy(devStack.apiOrigin, devStack.nativeOrigin),
   },
   resolve: {
     dedupe: ['react', 'react-dom'],

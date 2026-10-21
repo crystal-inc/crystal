@@ -170,7 +170,7 @@ async function main(): Promise<void> {
   start('pnpm', ['--filter', 'server', 'dev:canvas-autocomplete'], {
     ...stackEnv,
     PORT: String(stack.apiPort),
-    CORS_ORIGINS: stack.nativeOrigin,
+    API_PUBLIC_ORIGIN: stack.nativeOrigin,
   });
   await waitFor(`${stack.apiOrigin}/health`);
   if (stopping) return;
