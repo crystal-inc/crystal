@@ -493,6 +493,11 @@ function PrimaryEditorBody({
                         <div className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'>
                           <TopBarResources />
                           <div className='flex shrink-0 items-center'>
+                            <div
+                              role='separator'
+                              aria-orientation='vertical'
+                              className={`mr-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
+                            />
                             <TopBarShare />
                             <TopBarPlay />
                           </div>

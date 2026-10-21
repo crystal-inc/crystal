@@ -195,7 +195,7 @@ export function TopBarPages() {
         onClick={() => requestTabPalette()}
         className={`${TOP_BAR_ICON_BUTTON_BASE_CLASS_NAME} ${PAGE_STRIP_FOCUS_RING_CLASS_NAME}`}
       >
-        <Plus size={16} aria-hidden='true' />
+        <Plus size={24} aria-hidden='true' />
       </button>
     </div>
   );
