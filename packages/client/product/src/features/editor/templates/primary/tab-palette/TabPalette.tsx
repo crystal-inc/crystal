@@ -3,6 +3,7 @@ import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
 import { useId, useState, type CSSProperties } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { ChevronLeft, Search } from '@repo/ui-kit/icons';
 import { RequireWorkspaceCatalog } from '@/features/workspace-catalog';
 import {
@@ -52,16 +53,15 @@ function OpenTabPalette({
           height: side.height,
         }
       : null;
-  const backdropStyle: CSSProperties | undefined = bounds
+  const backdropStyle:
+    | (CSSProperties & Record<`--tab-palette-${string}`, string>)
+    | undefined = bounds
     ? {
-        paddingLeft: bounds.x + 12,
-        paddingRight: `max(12px, calc(100vw - ${bounds.x + bounds.width - 12}px))`,
-        paddingTop: bounds.y + 12,
-        paddingBottom: `max(12px, calc(100dvh - ${bounds.y + bounds.height - 12}px))`,
+        '--tab-palette-pane-left': `${bounds.x}px`,
+        '--tab-palette-pane-top': `${bounds.y}px`,
+        '--tab-palette-pane-width': `${bounds.width}px`,
+        '--tab-palette-pane-height': `${bounds.height}px`,
       }
-    : undefined;
-  const maxHeight = bounds
-    ? Math.min(600, Math.max(0, bounds.height - 24))
     : undefined;
   const props = {
     target,
@@ -85,11 +85,7 @@ function OpenTabPalette({
         </p>
       )}
     >
-      <PaletteBody
-        key={workspaceId ?? mode.kind}
-        {...props}
-        maxHeight={maxHeight}
-      />
+      <PaletteBody key={workspaceId ?? mode.kind} {...props} />
     </RequireWorkspaceCatalog>
   );
   return (
@@ -98,14 +94,17 @@ function OpenTabPalette({
       onClose={onClose}
       closeOnOutsideClick
       ariaLabel={target === 'main' ? 'Open a tab' : 'Open a side view'}
-      className='w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-2xl'
-      backdropClassName='bg-background/25'
+      className='w-[min(560px,var(--tab-palette-available-width,calc(100vw-32px)))] overflow-hidden rounded-2xl'
+      backdropClassName={cn(
+        'bg-background/25',
+        bounds && [
+          'pl-[calc(var(--tab-palette-pane-left)+12px)] pr-[max(12px,calc(100vw-var(--tab-palette-pane-left)-var(--tab-palette-pane-width)+12px))]',
+          'pt-[calc(var(--tab-palette-pane-top)+12px)] pb-[max(12px,calc(100dvh-var(--tab-palette-pane-top)-var(--tab-palette-pane-height)+12px))]',
+          '[--tab-palette-available-width:max(0px,calc(var(--tab-palette-pane-width)-24px))]',
+          '[--tab-palette-available-height:max(0px,calc(var(--tab-palette-pane-height)-24px))]',
+        ],
+      )}
       backdropStyle={backdropStyle}
-      style={
-        bounds
-          ? { width: Math.max(0, Math.min(560, bounds.width - 24)) }
-          : undefined
-      }
     >
       {workspaceId && workspaceId !== doc.id ? (
         <WorkspaceCanvasDocument key={workspaceId} workspaceId={workspaceId}>
@@ -117,10 +116,7 @@ function OpenTabPalette({
     </Dialog>
   );
 }
-function PaletteBody({
-  maxHeight,
-  ...props
-}: Parameters<typeof useTabPalette>[0] & { maxHeight?: number }) {
+function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
   const palette = useTabPalette(props);
   const id = useId();
   const input = (
@@ -160,10 +156,7 @@ function PaletteBody({
     />
   );
   return (
-    <div
-      className='flex max-h-[min(600px,calc(100dvh-48px))] flex-col'
-      style={{ maxHeight }}
-    >
+    <div className='flex max-h-[min(600px,var(--tab-palette-available-height,calc(100dvh-48px)))] flex-col'>
       <div className='flex h-14 shrink-0 items-center gap-3 border-b border-[var(--panel-separator)] px-5'>
         {props.mode.kind === 'start' ? (
           <Search

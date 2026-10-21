@@ -86,10 +86,7 @@ export function TopBarPages() {
             }
             active={active}
             workSurfaceCandidate={active}
-            selected={false}
             editing={editing === tab.id}
-            insertBefore={false}
-            insertAfter={false}
             workIndicator={
               <>
                 {icon ? (
@@ -109,7 +106,6 @@ export function TopBarPages() {
               if (!consumedByDrag()) actions.activate(tab);
             }}
             onClose={() => actions.close([tab.id])}
-            onContextMenu={() => undefined}
             onStartRename={() => {
               if (editable) setEditing(tab.id);
             }}

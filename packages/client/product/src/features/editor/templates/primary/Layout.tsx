@@ -81,6 +81,7 @@ import { TopBarWorkspace } from './TopBarWorkspace';
 import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
+import { SideViewNavigation } from './side-views/SideViewNavigation';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import {
   PageTabConnectedWorkSurfaceFrame,
@@ -376,6 +377,7 @@ function PrimaryEditorBody({
               frame's inner box reports the visible hole left by opaque chrome.
               */}
           <EditorCanvases
+            paneNavigation={<SideViewNavigation />}
             main={
               <Editor.Canvas>
                 <AgentCanvasActivity

@@ -21,7 +21,7 @@ import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/Work
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { TopBarSideTabs } from '@/features/editor/templates/primary/TopBarSideTabs';
+import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
 import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
@@ -60,7 +60,6 @@ function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
       'div',
       { className: 'flex items-center' },
       createElement(TopBarPages),
-      createElement(TopBarSideTabs),
       createElement(TopBarTools),
     ),
   };
@@ -88,7 +87,10 @@ function CanvasWorkArea() {
   return createElement(
     'div',
     { ref, style: { position: 'absolute', inset: 0 } },
-    createElement(EditorCanvases, { main: createElement(Editor.Canvas) }),
+    createElement(EditorCanvases, {
+      main: createElement(Editor.Canvas),
+      paneNavigation: createElement(SideViewNavigation),
+    }),
   );
 }
 

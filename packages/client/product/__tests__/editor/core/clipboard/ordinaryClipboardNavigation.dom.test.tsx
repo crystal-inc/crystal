@@ -55,7 +55,7 @@ import { mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import { resolveInstanceTree, componentLayerId } from '@repo/engine/scene';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { TopBarSideTabs } from '@/features/editor/templates/primary/TopBarSideTabs';
+import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
 import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 
 const documents: WorkspaceDoc[] = [];
@@ -233,10 +233,12 @@ function ReadyDocumentEditor({
           {children}
           <PageTabWorkSurfaceBridge canvasColor='#242424'>
             <TopBarPages />
-            <TopBarSideTabs />
             <TopBarTools />
           </PageTabWorkSurfaceBridge>
-          <EditorCanvases main={<Editor.Canvas />} />
+          <EditorCanvases
+            paneNavigation={<SideViewNavigation />}
+            main={<Editor.Canvas />}
+          />
         </Editor.Provider>
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
@@ -1830,7 +1832,8 @@ function renderWorkspacePair(main: WorkspaceDoc, side: WorkspaceDoc) {
       lastOpenedAt: 1,
     }),
   );
-  catalog.getWorkspace = async (id) => entries.find((entry) => entry.id === id) ?? null;
+  catalog.getWorkspace = async (id) =>
+    entries.find((entry) => entry.id === id) ?? null;
   catalog.listWorkspaces = async (query) =>
     query.kind === 'project'
       ? entries.filter(

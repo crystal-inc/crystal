@@ -1,4 +1,3 @@
-import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
 import { useCallback, type ReactNode } from 'react';
 import {
   workSurfacePanes,
@@ -22,7 +21,13 @@ import { EditorSideTools } from './EditorSideTools';
  * container, painted over the full-window canvas layer everywhere but the
  * panes, with each pane's shadow cast onto it.
  */
-export function EditorCanvases({ main }: { main: ReactNode }) {
+export function EditorCanvases({
+  main,
+  paneNavigation,
+}: {
+  main: ReactNode;
+  paneNavigation?: ReactNode;
+}) {
   const editor = useEditorSpace();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
@@ -103,9 +108,9 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
           className='absolute inset-0 overflow-hidden'
           style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
         />
-        {editor?.sidePaneVisible && editor.layout.maximizedPaneId === 'main' ? (
-          <SideViewNavigation />
-        ) : null}
+        {editor?.sidePaneVisible && editor.layout.maximizedPaneId === 'main'
+          ? paneNavigation
+          : null}
       </div>
       {panes.side && editor ? (
         <div
@@ -120,7 +125,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
               <EditorSideTools />
             ) : null}
           </div>
-          <SideViewNavigation />
+          {paneNavigation}
         </div>
       ) : null}
       {/* The tray: the page's own container, painted opaque over the canvases

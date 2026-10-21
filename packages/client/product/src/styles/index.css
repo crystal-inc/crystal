@@ -346,16 +346,6 @@
   --page-tab-active-bg: var(--app-split-tray-bg);
   --page-tab-active-edge: var(--panel-border);
   --page-tab-resource-icon: #848488;
-  --page-tab-selected-bg: color-mix(
-    in srgb,
-    var(--foreground) 7%,
-    var(--app-surface-bg)
-  );
-  --page-tab-selected-edge: color-mix(
-    in srgb,
-    var(--foreground) 18%,
-    transparent
-  );
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   /* Stored page-group palette for document/menu choices. The page strip stays
@@ -575,16 +565,6 @@
   --page-tab-active-bg: var(--app-split-tray-bg);
   --page-tab-active-edge: var(--panel-border);
   --page-tab-resource-icon: #797979;
-  --page-tab-selected-bg: color-mix(
-    in srgb,
-    var(--foreground) 7%,
-    var(--app-surface-bg)
-  );
-  --page-tab-selected-edge: color-mix(
-    in srgb,
-    var(--foreground) 18%,
-    transparent
-  );
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   --page-group-gray: #a1a1a6;
