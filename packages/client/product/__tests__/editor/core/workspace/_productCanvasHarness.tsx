@@ -25,6 +25,7 @@ import { SharedLayers } from '@/features/editor/templates/primary/SharedLayers';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
+import { DocumentPagesDialog } from '@/features/editor/templates/primary/page-tabs/DocumentPagesDialog';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
 import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
@@ -169,6 +170,8 @@ export function setupProductCanvasHarness(
       }),
     );
     editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorSpace}:test-user`);
+    editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorTabs}:test-user`);
+    editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorTabs}:standalone`);
     __resetForMeasurement();
     fixture.useProductionResourceBudget = false;
     nativeViewportCalls.length = 0;
@@ -396,23 +399,25 @@ export function DocumentEditor(props: {
 }) {
   const existing = useWorkspaceRealtimeConfiguration();
   // Isolated Main publication tests keep the provided document in their caller lifetime.
-  return props.canonical === false || existing ? (
-    <ReadyDocumentEditor {...props} />
-  ) : (
-    <WorkspaceRealtimeProvider
-      documentId={props.doc.id}
-      endpoint='wss://crystal.test/realtime/workspace'
-      webSocketProtocols={['crystal-workspace-v2']}
-      openDocument={async () => props.doc}
-      createClient={() => ({
-        start: async () => {},
-        dispose: async () => {},
-        retryConnection: async () => {},
-      })}
-    >
+  const content =
+    props.canonical === false || existing ? (
       <ReadyDocumentEditor {...props} />
-    </WorkspaceRealtimeProvider>
-  );
+    ) : (
+      <WorkspaceRealtimeProvider
+        documentId={props.doc.id}
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2']}
+        openDocument={async () => props.doc}
+        createClient={() => ({
+          start: async () => {},
+          dispose: async () => {},
+          retryConnection: async () => {},
+        })}
+      >
+        <ReadyDocumentEditor {...props} />
+      </WorkspaceRealtimeProvider>
+    );
+  return existing ? content : <RouterProvider>{content}</RouterProvider>;
 }
 function ReadyDocumentEditor({
   doc,
@@ -440,6 +445,7 @@ function ReadyDocumentEditor({
             <TopBarTools />
           </PageTabWorkSurfaceBridge>
           <PrimaryToolbar />
+          <DocumentPagesDialog />
           <EditorCanvases
             paneNavigation={<SideViewNavigation />}
             main={<Editor.Canvas />}
@@ -892,9 +898,8 @@ export async function openRestartPage(
 
 /** Select the focused canvas through the same controls used in the editor. */
 export async function showSideLayers(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Side views' }));
-  const menu = await screen.findByRole('dialog', { name: 'Side views' });
-  await user.click(within(menu).getByRole('button', { current: 'page' }));
+  const menu = await sideViewMenu(user);
+  await user.click(menu.getByRole('button', { current: 'page' }));
   return screen.findByRole('tree', { name: 'Side layers' });
 }
 
@@ -902,4 +907,46 @@ export async function showMainLayers(user: ReturnType<typeof userEvent.setup>) {
   const tabs = screen.getByRole('tablist', { name: 'Open views' });
   await user.click(within(tabs).getByRole('tab', { selected: true }));
   return screen.findByRole('tree', { name: 'Main layers' });
+}
+
+/** Open the production floating list only when it is not already visible. */
+export async function sideViewMenu(user: ReturnType<typeof userEvent.setup>) {
+  if (!screen.queryByRole('dialog', { name: 'Side views' }))
+    await user.click(screen.getByRole('button', { name: 'Side views' }));
+  return within(await screen.findByRole('dialog', { name: 'Side views' }));
+}
+
+export async function selectSideView(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  index = 0,
+) {
+  const menu = await sideViewMenu(user);
+  await user.click(menu.getAllByRole('button', { name })[index]!);
+}
+
+export async function closeActiveSideView(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  const menu = await sideViewMenu(user);
+  const selected = menu.getByRole('button', { current: 'page' });
+  await user.click(
+    within(selected.parentElement!).getByRole('button', {
+      name: `Close ${selected.textContent}`,
+    }),
+  );
+}
+
+export async function manageDocumentPages(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  const tabs = screen.getByRole('tablist', { name: 'Open views' });
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: within(tabs).getByRole('tab', { selected: true }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Manage pages…' }),
+  );
+  return within(await screen.findByRole('dialog', { name: 'Pages' }));
 }

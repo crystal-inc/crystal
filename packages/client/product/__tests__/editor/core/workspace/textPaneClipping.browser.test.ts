@@ -18,6 +18,7 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import { Editor } from '@/features/editor/ui/editor';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
@@ -79,7 +80,11 @@ function DocumentEditor({ doc }: { doc: WorkspaceDoc }) {
     value: doc,
     children: createElement(WorkspaceSurfaceProvider, surfaceProps),
   };
-  return createElement(WorkspaceDocProvider, documentProps);
+  return createElement(
+    RouterProvider,
+    null,
+    createElement(WorkspaceDocProvider, documentProps),
+  );
 }
 
 function CanvasWorkArea() {

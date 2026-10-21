@@ -11,6 +11,10 @@ import { createLocalProductServices } from '@/createLocalProductServices';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import {
+  editorStorage,
+  EDITOR_STORAGE_KEYS,
+} from '@/features/editor/core/storage/editorStorage';
+import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
   fakeTeamId,
@@ -19,7 +23,13 @@ import {
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import axios from 'axios';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   createNode,
@@ -75,6 +85,7 @@ let metricsTransport:
   | undefined;
 
 beforeEach(() => {
+  editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorTabs}:standalone`);
   __resetForMeasurement();
   setInternalClipboard([]);
   closedHosts = 0;
@@ -226,22 +237,24 @@ function ReadyDocumentEditor({
   const boot = useBootstrapWorkspace(doc.id, doc);
   if (boot.state !== 'ready') return <p>Opening {doc.id}</p>;
   return (
-    <WorkspaceDocProvider value={doc}>
-      <WorkspaceSurfaceProvider value={boot.surface}>
-        <Editor.Provider>
-          <p>Ready {doc.id}</p>
-          {children}
-          <PageTabWorkSurfaceBridge canvasColor='#242424'>
-            <TopBarPages />
-            <TopBarTools />
-          </PageTabWorkSurfaceBridge>
-          <EditorCanvases
-            paneNavigation={<SideViewNavigation />}
-            main={<Editor.Canvas />}
-          />
-        </Editor.Provider>
-      </WorkspaceSurfaceProvider>
-    </WorkspaceDocProvider>
+    <RouterProvider>
+      <WorkspaceDocProvider value={doc}>
+        <WorkspaceSurfaceProvider value={boot.surface}>
+          <Editor.Provider>
+            <p>Ready {doc.id}</p>
+            {children}
+            <PageTabWorkSurfaceBridge canvasColor='#242424'>
+              <TopBarPages />
+              <TopBarTools />
+            </PageTabWorkSurfaceBridge>
+            <EditorCanvases
+              paneNavigation={<SideViewNavigation />}
+              main={<Editor.Canvas />}
+            />
+          </Editor.Provider>
+        </WorkspaceSurfaceProvider>
+      </WorkspaceDocProvider>
+    </RouterProvider>
   );
 }
 
@@ -2043,9 +2056,7 @@ it('copies a side workspace instance into the clicked main canvas after its real
       width: 999,
     }),
   );
-  await user.click(
-    screen.getByRole('button', { name: 'Close Side document view' }),
-  );
+  await closeSideView(user);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
@@ -2595,9 +2606,7 @@ it('captures side instance Hug text with its bound source metrics and serializer
       .filter((request) => request.hostIndex === 1)
       .every((request) => request.fontId === sideSourceFaceId),
   ).toBe(true);
-  await user.click(
-    screen.getByRole('button', { name: 'Close Side document view' }),
-  );
+  await closeSideView(user);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );
@@ -2829,3 +2838,9 @@ it('preserves a live runtime-only font used only by an off-Page instance when fo
     expect(page.sceneGraph.getRootIds()).toEqual([instance.id]),
   );
 });
+
+async function closeSideView(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Side views' }));
+  const menu = screen.getByRole('dialog', { name: 'Side views' });
+  await user.click(within(menu).getByRole('button', { name: /^Close / }));
+}

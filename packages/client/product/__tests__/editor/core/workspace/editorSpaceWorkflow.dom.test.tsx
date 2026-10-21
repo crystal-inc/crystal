@@ -28,6 +28,8 @@ import {
   persistedProduct,
   openRestartPage,
   showSideLayers,
+  sideViewMenu,
+  selectSideView,
   setupProductCanvasHarness,
 } from './_productCanvasHarness';
 
@@ -176,33 +178,31 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
   // camera at the checkpoint, after that real host geometry transition.
   sideCamera = nativeViewportCalls[1]!.at(-1)!.slice(0, 3);
   await openRestartPage(user, 'Retained reference');
-  await waitFor(() =>
-    expect(
-      within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
-        'tab',
-      ),
-    ).toHaveLength(2),
-  );
+  expect(
+    (await sideViewMenu(user)).getAllByRole('button', { name: /^Close / }),
+  ).toHaveLength(2);
   await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name: 'Main navigation',
-    }),
+    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+      'tab',
+      {
+        name: 'Main navigation',
+      },
+    ),
   );
   // Splits belong to their Main Page. Navigating away hides the pane, while
-  // returning through its split tab restores the retained cards together.
-  expect(screen.queryByRole('tablist', { name: 'Side views' })).toBeNull();
+  // returning through its page tab restores the retained cards together.
+  expect(screen.queryByRole('button', { name: 'Side views' })).toBeNull();
   await user.click(
-    within(screen.getByRole('tablist', { name: 'Pages' })).getByRole('tab', {
-      name: `Split: ${main.name}`,
-    }),
+    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+      'tab',
+      {
+        name: main.name,
+      },
+    ),
   );
-  await waitFor(() =>
-    expect(
-      within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
-        'tab',
-      ),
-    ).toHaveLength(2),
-  );
+  expect(
+    (await sideViewMenu(user)).getAllByRole('button', { name: /^Close / }),
+  ).toHaveLength(2);
   await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
   await waitFor(() =>
     expect(nativeWork.filter((w) => !w.closed)).toHaveLength(1),
@@ -229,9 +229,9 @@ it('completes A/B shared chrome, text, transfer Undo, rapid resize, tabs/hide an
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
-  const strip = within(screen.getByRole('tablist', { name: 'Side views' }));
-  expect(strip.getAllByRole('tab')).toHaveLength(2);
-  await user.click(strip.getByRole('tab', { name: 'Side document' }));
+  const strip = await sideViewMenu(user);
+  expect(strip.getAllByRole('button', { name: /^Close / })).toHaveLength(2);
+  await selectSideView(user, 'Side document');
   await waitFor(() =>
     expect(nativeViewportCalls.at(-1)!.at(-1)!.slice(0, 3)).toEqual(sideCamera),
   );
@@ -422,13 +422,9 @@ it('shares same-Page history and instance links, then materializes a foreign cop
       name: 'Open Side document beside main',
     }),
   );
-  await waitFor(() =>
-    expect(
-      within(screen.getByRole('tablist', { name: 'Side views' })).getAllByRole(
-        'tab',
-      ),
-    ).toHaveLength(2),
-  );
+  expect(
+    (await sideViewMenu(user)).getAllByRole('button', { name: /^Close / }),
+  ).toHaveLength(2);
   // Tabs publish before an asynchronously opened document attaches its canvas.
   await waitFor(() => {
     expect(samePageCanvas.isConnected).toBe(false);
