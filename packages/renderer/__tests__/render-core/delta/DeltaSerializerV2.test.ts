@@ -3602,3 +3602,115 @@ it('owns resolved instance fonts and installed dependency faces only for its bou
   expect(serializer.usesFont(cyrillic)).toBe(false);
   expect(serializer.fontConsumerNodeIds(cyrillic)).toEqual([]);
 });
+
+describe('DeltaSerializerV2 — one batch, mirror equals a fresh bulk', () => {
+  type Graph = ReturnType<typeof createStandaloneSceneGraph>;
+  const frame = () =>
+    createNode('frame', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
+
+  /** A pool dump with interned numbers rewritten to node ids. */
+  function dumpByNodeId(
+    pool: DecodedPoolV2,
+    serializer: DeltaSerializerV2,
+    graph: Graph,
+  ): unknown {
+    const nodeIdOf = new Map<number, string>();
+    for (const id of graph.getAllNodes().keys()) {
+      const interned = serializer.internedId(id);
+      if (interned !== undefined) nodeIdOf.set(interned, id);
+    }
+    const name = (n: number) =>
+      n === 0 ? 'root' : (nodeIdOf.get(n) ?? `?${n}`);
+    const dump = JSON.parse(dumpPoolJsonV2(pool)) as {
+      roots: number[];
+      shapes: { id: number; parent: number; children: number[] }[];
+    };
+    return {
+      roots: dump.roots.map(name),
+      shapes: dump.shapes
+        .map((shape) => ({
+          ...shape,
+          id: name(shape.id),
+          parent: name(shape.parent),
+          children: shape.children.map(name),
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    };
+  }
+
+  /** Bulk, run `edit`, apply incrementals; return the incremental mirror and
+   *  the mirror a fresh bulk of the edited graph gives, by node id. */
+  function mirrorsAfter(
+    build: (graph: Graph) => void,
+    edit: (graph: Graph) => void,
+    watched?: string,
+  ): { incremental: unknown; bulk: unknown; before?: number; after?: number } {
+    const graph = createStandaloneSceneGraph();
+    build(graph);
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const before = watched && serializer.internedId(watched);
+    edit(graph);
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+    // A second, empty frame must apply too: nothing the mirror holds was
+    // retired on this side.
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+    const after = watched && serializer.internedId(watched);
+    const incremental = dumpByNodeId(pool, serializer, graph);
+    const fresh = new DecodedPoolV2();
+    applyDeltaV2ToPool(fresh, serializer.serializeBulk());
+    const bulk = dumpByNodeId(fresh, serializer, graph);
+    serializer.dispose();
+    return {
+      incremental,
+      bulk,
+      before: before || undefined,
+      after: after || undefined,
+    };
+  }
+
+  it.each([
+    ['to the root', 'root'],
+    ['into another frame', 'other'],
+  ] as const)(
+    'a node moved out of a subtree %s keeps its id when that subtree is removed',
+    (_label, target) => {
+      const old = frame();
+      const other = frame();
+      const inner = frame();
+      const moved = createNode('rect', {
+        transform: { x: 1, y: 2, width: 3, height: 4, rotation: 0 },
+      });
+      const { incremental, bulk, before, after } = mirrorsAfter(
+        (graph) => {
+          graph.addNode(old);
+          graph.addNode(other);
+          graph.addNode(inner, old.id);
+          graph.addNode(moved, inner.id);
+        },
+        (graph) => {
+          graph.moveNode(moved.id, target === 'root' ? null : other.id);
+          graph.removeNode(old.id);
+        },
+        moved.id,
+      );
+      expect(after).toBe(before);
+      expect(incremental).toEqual(bulk);
+    },
+  );
+
+  it('writing 0 over an x of -0 reaches the mirror as a bulk encodes it', () => {
+    const rect = createNode('rect', {
+      transform: { x: -0, y: 5, width: 10, height: 10, rotation: 0 },
+    });
+    const { incremental, bulk } = mirrorsAfter(
+      (graph) => graph.addNode(rect),
+      (graph) => graph.updateComponent(rect.id, 'transform', { x: 0 }),
+    );
+    expect(incremental).toEqual(bulk);
+    expect(incremental).toMatchObject({ shapes: [{ x_bits: 0 }] });
+  });
+});

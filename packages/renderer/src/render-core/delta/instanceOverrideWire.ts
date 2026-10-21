@@ -19,6 +19,7 @@ import {
 } from '../generated/deltaLayoutV2';
 import { flattenTextNode } from '../readback/flattenTextDoc';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
+import { setWireF32 } from './wireF32';
 import type { NodeSections } from './collectNodeSections';
 import { borderContourFor, cornerRadiusToWireTuple } from './geometryWire';
 import { encodeBaseSections, measureBaseSections } from './encodeBaseSections';
@@ -548,7 +549,8 @@ export function encodeInstanceOverrides(
       record.sections.mask,
       true,
     );
-    view.setFloat32(
+    setWireF32(
+      view,
       off + INSTANCE_OVERRIDE_RECORD_OFFSETS.opacity,
       record.opacity,
       true,
@@ -571,29 +573,33 @@ export function encodeInstanceOverrides(
       true,
     );
     for (let index = 0; index < 4; index++) {
-      view.setFloat32(
+      setWireF32(
+        view,
         off + INSTANCE_OVERRIDE_RECORD_OFFSETS.cornerRadius + index * 4,
         record.cornerRadius[index]!,
         true,
       );
     }
-    view.setFloat32(
+    setWireF32(
+      view,
       off + INSTANCE_OVERRIDE_RECORD_OFFSETS.cornerSmoothing,
       record.cornerSmoothing,
       true,
     );
-    view.setFloat32(
+    setWireF32(
+      view,
       off + INSTANCE_OVERRIDE_RECORD_OFFSETS.width,
       record.width,
       true,
     );
-    view.setFloat32(
+    setWireF32(
+      view,
       off + INSTANCE_OVERRIDE_RECORD_OFFSETS.height,
       record.height,
       true,
     );
-    view.setFloat32(off + INSTANCE_OVERRIDE_RECORD_OFFSETS.x, record.x, true);
-    view.setFloat32(off + INSTANCE_OVERRIDE_RECORD_OFFSETS.y, record.y, true);
+    setWireF32(view, off + INSTANCE_OVERRIDE_RECORD_OFFSETS.x, record.x, true);
+    setWireF32(view, off + INSTANCE_OVERRIDE_RECORD_OFFSETS.y, record.y, true);
     off += INSTANCE_OVERRIDE_RECORD_SIZE;
     for (const sourceId of record.scope) {
       view.setUint32(off, sourceId, true);

@@ -237,6 +237,20 @@ function flatToDecodedText(doc: FlatTextDoc): DecodedTextV2 {
 }
 
 /**
+ * The wire has one zero: every f32 is written with `-0` as `+0`, so a field
+ * that changes between the two never leaves the mirror disagreeing with a bulk
+ * (the reader compares with IEEE equality). The expected pool states that rule.
+ */
+function withWireZero<T>(value: T): T {
+  if (typeof value === 'number') return (Object.is(value, -0) ? 0 : value) as T;
+  if (Array.isArray(value)) return value.map(withWireZero) as T;
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, inner]) => [key, withWireZero(inner)]),
+  ) as T;
+}
+
+/**
  * Build the expected v2 pool directly from the graph, using the serializer's
  * intern mapping for ids — independent of the decoder path. Every node type is
  * serialized (text included since phase 5), so the equality with the decoded
@@ -407,7 +421,7 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
       componentPropRefs: null,
       componentProps: null,
     };
-    pool.upsert(shape);
+    pool.upsert(withWireZero(shape));
     for (const childId of graph.getChildIds(id)) visit(childId);
   };
   for (const rootId of graph.getRootIds()) visit(rootId);
