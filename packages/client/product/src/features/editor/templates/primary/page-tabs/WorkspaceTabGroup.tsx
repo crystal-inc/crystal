@@ -20,7 +20,7 @@ export function WorkspaceTabGroup({
     <div
       role='group'
       aria-label={name}
-      className='relative isolate flex h-[30px] min-w-min flex-[0_1_auto] self-end items-center gap-0.5 px-0.5'
+      className='relative isolate flex h-[30px] min-w-min flex-[0_1_auto] self-end items-center gap-1.5 px-0.5'
     >
       <span
         aria-hidden='true'
@@ -41,13 +41,13 @@ export function WorkspaceTabGroup({
       <span
         role='separator'
         aria-orientation='vertical'
-        className='mx-1 h-3.5 w-px shrink-0 bg-[var(--page-tab-active-edge)]'
+        className='h-3.5 w-px shrink-0 bg-[var(--page-tab-active-edge)]'
       />
       {children}
       <span
         role='separator'
         aria-orientation='vertical'
-        className='mx-1 h-3.5 w-px shrink-0 bg-[var(--page-tab-active-edge)]'
+        className='h-3.5 w-px shrink-0 bg-[var(--page-tab-active-edge)]'
       />
       <button
         type='button'
