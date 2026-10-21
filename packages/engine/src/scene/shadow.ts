@@ -105,7 +105,11 @@ import {
   TEXT_VERTICAL_ALIGN,
 } from './keys';
 import { readHierarchyParent } from './hierarchyPlacement';
-import { isTextBodyCarrier, textBodyStoreFor } from './textBodyStore';
+import {
+  isExternalTextBody,
+  isTextBodyCarrier,
+  textBodyStoreFor,
+} from './textBodyStore';
 import { readInstanceOverrideProperties } from './instanceOverrideRecords';
 import { hydratedValueSourceKey } from './valueSourceRangeKeys';
 import { IS_DEV } from '../utils/env';
@@ -582,6 +586,29 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
   const hangingList =
     (yNode.get(TEXT_HANGING_LIST) as boolean | undefined) ?? false;
   const carrier = yNode.get(TEXT_BODY);
+  if (isExternalTextBody(carrier)) {
+    // A body kept outside the node's storage (the compact store): built the
+    // first time anybody reads `doc`, as for a carrier below.
+    const component = {
+      autoResize,
+      verticalAlign,
+      textTruncation,
+      maxLines,
+      leadingTrim,
+      hangingPunctuation,
+      hangingList,
+    } as TextComponent;
+    let fragment: Y.XmlFragment | undefined;
+    Object.defineProperty(component, 'doc', {
+      enumerable: true,
+      configurable: true,
+      get: () => (fragment ??= carrier.fragment()),
+      set: (value: Y.XmlFragment) => {
+        fragment = value;
+      },
+    });
+    return component;
+  }
   if (isTextBodyCarrier(carrier) && carrier.doc) {
     // The body document is built the first time anybody reads `doc`.
     const store = textBodyStoreFor(carrier.doc);

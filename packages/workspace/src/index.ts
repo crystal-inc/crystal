@@ -213,3 +213,10 @@ export {
   planValueSourcePreviews,
   type ValueSourcePreviewOptions,
 } from './operations/values/planValueSourcePreviews';
+export {
+  COMPACT_META_ID,
+  compactFromWorkspaceDoc,
+  CompactConversionError,
+  type CompactConversion,
+  type CompactConversionDiagnostic,
+} from './compact/compactFromWorkspace';

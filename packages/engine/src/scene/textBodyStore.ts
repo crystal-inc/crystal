@@ -160,6 +160,18 @@ function copy(ds: DeleteSet): DeleteSet {
   return out;
 }
 
+/** Replace a body's content with `json` in place (observers keep firing). */
+export function replaceTextBodyContent(fragment: Y.XmlFragment, json: TextDocJson): void {
+  while (fragment.length > 0) fragment.delete(0, 1);
+  hydrateTextFragment(fragment, json);
+}
+
+/** Encode a fresh body holding `json` as its first update (one carrier
+ * entry; under the compact store, the node's first `text` op). */
+export function initialTextBodyUpdate(json: TextDocJson, clientID?: number): Uint8Array {
+  return initialEntry(json, clientID);
+}
+
 /** Encode a fresh body holding `json` as one carrier entry. */
 function initialEntry(json: TextDocJson, clientID?: number): Uint8Array {
   const doc = new Y.Doc({ gc: false, guid: `text-body-seed-${++bodyGuid}` });
@@ -170,7 +182,7 @@ function initialEntry(json: TextDocJson, clientID?: number): Uint8Array {
 
 /** A client id reserved for converting one legacy node: the same node
  * converts to the same bytes on every peer. Never used for an edit. */
-function conversionClientId(nodeId: string): number {
+export function conversionClientId(nodeId: string): number {
   let hash = 2166136261;
   for (let index = 0; index < nodeId.length; index += 1)
     hash = Math.imul(hash ^ nodeId.charCodeAt(index), 16777619);
@@ -196,6 +208,85 @@ export function copyTextBodyCarrier(source: TextBodyCarrier): TextBodyCarrier {
   if (entries.length > 0)
     carrier.push([entries.length === 1 ? entries[0]! : Y.mergeUpdates(entries)]);
   return carrier;
+}
+
+/**
+ * Revert one recorded change on a body document by a Yjs undo scoped to its
+ * fragment; true when anything changed. Shared by the workspace-carrier store
+ * and the compact store's per-node bodies.
+ */
+export function revertTextBodyChange(
+  fragment: Y.XmlFragment,
+  change: TextBodyChange,
+): boolean {
+  const manager = new Y.UndoManager(fragment, {
+    trackedOrigins: new Set(),
+    captureTimeout: 0,
+  });
+  try {
+    manager.undoStack.push({
+      insertions: copy(change.insertions),
+      deletions: copy(change.deletions),
+      meta: new Map(),
+    } as never);
+    return manager.undo() !== null;
+  } finally {
+    manager.undoStack.length = 0;
+    manager.redoStack.length = 0;
+    manager.destroy();
+  }
+}
+
+/** Does any content `change` inserted still exist in `doc`? */
+export function textBodyChangeIsLive(
+  doc: Y.Doc,
+  change: TextBodyChange,
+): boolean {
+  const store = doc.store;
+  let live = false;
+  change.insertions.clients.forEach((ranges, client) => {
+    if (live) return;
+    const structs = store.clients.get(client);
+    if (!structs) return;
+    for (const { clock, len } of ranges as { clock: number; len: number }[]) {
+      for (const struct of structs) {
+        if (struct.id.clock + struct.length <= clock) continue;
+        if (struct.id.clock >= clock + len) break;
+        if (struct instanceof Y.Item && !struct.deleted) {
+          live = true;
+          return;
+        }
+      }
+    }
+  });
+  return live;
+}
+
+const EXTERNAL_TEXT_BODY: unique symbol = Symbol('external-text-body');
+
+/**
+ * A text body held OUTSIDE the node's storage — the compact store keeps each
+ * body as its own document and hands the node reader this handle under
+ * {@link TEXT_BODY} instead of a carrier. `fragment()` is the live body.
+ */
+export interface ExternalTextBody {
+  readonly [EXTERNAL_TEXT_BODY]: true;
+  fragment(): Y.XmlFragment;
+}
+
+
+export function externalTextBody(
+  fragment: () => Y.XmlFragment,
+): ExternalTextBody {
+  return { [EXTERNAL_TEXT_BODY]: true, fragment };
+}
+
+export function isExternalTextBody(value: unknown): value is ExternalTextBody {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as Partial<ExternalTextBody>)[EXTERNAL_TEXT_BODY] === true
+  );
 }
 
 export class TextBodyStore {
@@ -252,45 +343,12 @@ export class TextBodyStore {
   /** Revert one recorded change on its body; true when anything changed.
    * The revert is appended to the carrier like any local body change. */
   revert(carrier: TextBodyCarrier, change: TextBodyChange): boolean {
-    const body = this.body(carrier);
-    const manager = new Y.UndoManager(body.fragment, {
-      trackedOrigins: new Set(),
-      captureTimeout: 0,
-    });
-    try {
-      manager.undoStack.push({
-        insertions: copy(change.insertions),
-        deletions: copy(change.deletions),
-        meta: new Map(),
-      } as never);
-      return manager.undo() !== null;
-    } finally {
-      manager.undoStack.length = 0;
-      manager.redoStack.length = 0;
-      manager.destroy();
-    }
+    return revertTextBodyChange(this.body(carrier).fragment, change);
   }
 
   /** Does any content `change` inserted still exist in its body? */
   changeIsLive(carrier: TextBodyCarrier, change: TextBodyChange): boolean {
-    const store = this.body(carrier).doc.store;
-    let live = false;
-    change.insertions.clients.forEach((ranges, client) => {
-      if (live) return;
-      const structs = store.clients.get(client);
-      if (!structs) return;
-      for (const { clock, len } of ranges as { clock: number; len: number }[]) {
-        for (const struct of structs) {
-          if (struct.id.clock + struct.length <= clock) continue;
-          if (struct.id.clock >= clock + len) break;
-          if (struct instanceof Y.Item && !struct.deleted) {
-            live = true;
-            return;
-          }
-        }
-      }
-    });
-    return live;
+    return textBodyChangeIsLive(this.body(carrier).doc, change);
   }
 
   /**
@@ -480,6 +538,7 @@ export function nodeMapTextBody(
 ): Y.XmlFragment | undefined {
   if (!yNode) return undefined;
   const carrier = yNode.get(TEXT_BODY);
+  if (isExternalTextBody(carrier)) return carrier.fragment();
   if (isTextBodyCarrier(carrier) && carrier.doc)
     return textBodyStoreFor(carrier.doc).fragment(carrier);
   const legacy = yNode.get(TEXT_DOC);

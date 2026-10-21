@@ -35,16 +35,14 @@ import type {
 import type { AddNodeOptions, UpdateComponentOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
 import { normalizeTransformForWrite } from '../nodes/normalizeTransformForWrite';
-import {
-  hydrateTextFragment,
-  textFragmentToPmJson,
-} from '../nodes/text/textDocFragment';
+import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';
 import { reanchorTextColorSources } from './textColorSourceHydration';
 import {
   createTextBodyCarrier,
   nodeMapTextBody,
   nodeTextBodyCarrier,
+  replaceTextBodyContent,
   textBodyStoreFor,
 } from './textBodyStore';
 import {
@@ -803,14 +801,7 @@ function writeTextPartial(
       // Replace content in place — observers on the body keep firing.
       const store = textBodyStoreFor(yNode.doc);
       if (store.fragment(carrier) !== p.doc)
-        store.edit(
-          carrier,
-          (existing) => {
-            while (existing.length > 0) existing.delete(0, 1);
-            hydrateTextFragment(existing, json);
-          },
-          null,
-        );
+        store.edit(carrier, (existing) => replaceTextBodyContent(existing, json), null);
     } else {
       // A legacy nested body is replaced by a body document (first write).
       yNode.delete(TEXT_DOC);

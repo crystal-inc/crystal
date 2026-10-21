@@ -32,10 +32,14 @@ batch   = { opId, baseSeq, ops[] }            — one user action
 - **Hierarchy is one property**, `sys:placement = { parentId, parentKind?, index }`.
   `parentKind` defaults to the kind's first owner kind (`OWNER_RULES`); a root
   node states `parentKind: 'page'`, so one write moves a subtree between pages.
-  Tokens are owned by their Token Set (`setId`), themes by their Theme Group
-  (`themeGroupId`).
+  Tokens are owned by their Token Set (`setId`). A theme's `themeGroupId` is a
+  plain reference, not an owner: the engine keeps themes whose group is the
+  ungrouped sentinel or no record at all, and removing a group keeps its themes.
 - **Delete is a property**, `sys:tombstone = true`. Undo writes it ABSENT. An
-  entity whose owner chain reaches a tombstone is deleted with it.
+  entity whose owner chain reaches a tombstone is deleted with it. A
+  tombstoned entity's owner reference may still be rewritten (it stays
+  deleted), so a restore — a re-created id, an undo — can land under a live
+  owner when its old one is deleted too; restoring needs a live owner chain.
 - **Property keys mirror the engine's storage keys.** The full mapping table
   lives with the wire schemas in `@repo/api-contracts` (`document-ops/contract.ts`).
 

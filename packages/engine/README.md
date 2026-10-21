@@ -24,6 +24,8 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/history     — store-agnostic history steps (property / lifecycle / text) + the
                             HistoryTarget port, and the Yjs recorder / target implementing them
+@repo/engine/compact     — the compact store's client core (S4, not wired yet): CompactDocument
+                            (committed + pending), CompactSceneGraph, native history, token mirror
 @repo/engine/testing     — factories for standalone scene graph / token store (tests only)
 ```
 
@@ -132,6 +134,15 @@ src/
 │   │                            after its anchor (z-order above, next in a flow)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
+├── compact/               — the compact document model's client core (see "Compact store")
+│   ├── CompactDocument.ts      — committed CompactDocumentState + pending overlay, transactions,
+│   │                             outbox, acknowledge / reject / applyRemote, page index, publication
+│   ├── CompactSceneGraph.ts    — the SceneGraph contract for one page over a CompactDocument
+│   ├── CompactTextBodies.ts    — one Y.Doc per text node; its updates are the node's `text` ops
+│   ├── compactHistory.ts       — DocumentChange → HistoryStep[], and the native HistoryTarget
+│   ├── CompactTokenMirror.ts   — the unchanged TokenStore over the compact token entities
+│   ├── nodeCodec.ts            — compact property schema of a node; Y.Map → props (migration codec)
+│   └── nodeViews.ts            — Y.Map-shaped read / recording-write views for the engine's node codec
 ├── serialization/         — portable, content-hashed projections of a scene
 │   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV4 (+ canonicalize + hash)
 │   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
@@ -367,6 +378,83 @@ rebuild or any subscriber, so they are safe to retain. Ordinary callbacks and
 recent-change drain contracts remain unchanged. Renderer consumers retain only
 bounded current parent/inset snapshots to attribute surviving-container
 changes; deleted-node facts do not require retaining Yjs history.
+
+## Compact store (`@repo/engine/compact`)
+
+The client side of the compact document model (`@repo/document-ops`, plan
+stage S4). It is complete and tested but NOT wired into production:
+`WorkspaceDoc` still builds the Yjs `SceneGraph`.
+
+**`CompactDocument`** holds the committed, server-ordered `CompactDocumentState`
+plus a PENDING overlay of this client's unacknowledged batches; every read
+answers the effective state (committed + pending + the open transaction).
+`transact(origin, fn)` groups writes (`create` / `set` / `tombstone` /
+`untombstone` / `text`); each write is applied to the overlay at once, and the
+outermost transaction becomes ONE `ClientBatch` for the `CompactOutbox`. Server
+answers: `acknowledge(opId, seq)` replays the batch into the committed state;
+`reject(opId, rejection)` drops it, re-derives the overlay from the batches that
+remain and publishes what that changed (a body whose pending update was
+refused is rebuilt — its fragment identity changes); `applyRemote(batch)` replays
+another client's batch (its own echo is an acknowledgement), and keys this
+client still has pending stay masked, because its own write will be sequenced
+later and win. Every committed change — local, acknowledged, rejected, remote —
+is published as one `DocumentChange` to scene listeners (graphs, the token
+mirror) and then to after-listeners (history recorders).
+`CompactDocument.fromSnapshot(bytes)` opens a CDS2 snapshot LAZILY: pages are
+decoded by `loadPage` (a page graph loads its own page).
+
+Liveness is the entity's OWN tombstone: a node whose parent is tombstoned stays
+live and reads as a root of its page, exactly as the Yjs graph projects an
+orphan (the server's owner-chain rule refuses writes into it).
+
+**`CompactSceneGraph`** is one page's graph: the `SceneGraphLike` surface plus
+everything `SceneGraph` offers its consumers — subscriptions (node / nodes /
+children / structure / all, causal facts with `SceneChangeSource`), the
+recent-change journal and change readers, lifecycle hooks, version counters,
+read-your-own-writes inside a batch (the graph replays the document's write
+journal: incremental child lists for valid writes, a full projection otherwise)
+and the rooted-forest projection of hierarchy. It owns no codec of its own:
+reads run `rebuildShadow` over a Y.Map-shaped view of the effective properties
+(nested members as plain stand-ins, the body as an `ExternalTextBody`), writes
+run `nodeWrites.ts` / `collectionItems.ts` against a recording view that
+materializes a touched nested member into a scratch Y.Doc and diffs it back,
+and `addNode` builds the node with `buildNodeYMap` and converts it with the
+migration codec (`compactPropsOfYNode`). A page membership is the placement
+chain: one write moves a root and its subtree to another page's graph.
+
+**Text bodies** (`CompactTextBodies`) are one Y.Doc per text node with the same
+semantics as `TextBodyStore`, minus the carrier: the body's updates ARE the
+node's `text` ops; local edits (verbs, the editor binding, history reverts)
+become ops in the open document transaction; remote ops integrate into an open
+body. `text:body = true` marks the component's presence.
+
+**History** (`compactHistory.ts`) reports the same entity shape the Yjs
+recorder does, so `HistoryManager` drives undo with the same granularity:
+`[kind, id]` with its compact properties, a collection row as the child entity
+`[kind, id, '<c>:item:<id>']` whose properties are its fields, and a body as
+`[kind, id, 'text:body']` with text steps. An incarnation is the store's
+incarnation number; removing sets the tombstone, restoring clears it and writes
+back the properties the entity had when it was removed (parents first, placed
+before untombstoning, because the server restores only under a live owner).
+
+**Tokens** (`CompactTokenMirror`) keep the existing `TokenStore` unchanged over a
+private Yjs mirror of the token entities: its local writes become compact ops
+under the TokenStore's origin, and compact changes (remote, rejected, undo) are
+applied back, diffed. Porting the TokenStore onto entity reads is the follow-up.
+
+**Differential coverage** (`@repo/workspace`
+`__tests__/compact/invariants/`): random sequences — structure, components,
+collections, value sources, text bodies, batches, remote edits from a second
+peer with partial and full syncs through an in-memory server, undo / redo
+through `HistoryManager` — run against the Yjs `SceneGraph` and this graph;
+after every action both agree on every read of both peers (reads inside
+batches too), the journal, every subscription and hook, the change facts and
+their source, the version counters and the history depths. Documented
+differences: a text body edited and removed in one entry is restored WITHOUT
+the edit (Yjs restores the removed carrier with it); a receiving peer's body
+facts are compared as "an edit" only, because a Yjs receiver reports an
+unknown edit once a restore re-created the carrier while the compact body
+still knows its content / formats; see the test header.
 
 ## LocalScene (overlay primitive)
 
