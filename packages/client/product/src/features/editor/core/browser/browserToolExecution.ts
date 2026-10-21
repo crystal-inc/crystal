@@ -16,6 +16,8 @@ import {
 interface BrowserEditor {
   getPanes(): readonly EditorPane[];
   getAnchor(): string | null;
+  getMaximizedPaneId?(): string | null;
+  getFocusedViewId?(): string | null;
   open(content: EditorPaneContent): void;
   show(paneId: string): void;
   select(viewId: string): void;
@@ -40,12 +42,27 @@ export function createBrowserToolExecution(deps: {
         ),
       );
   const page = (tab: EditorPaneContent): BrowserPage => {
-    const state = tab.adapter.browser!.getSnapshot();
+    const browser = tab.adapter.browser!;
+    const state = browser.getSnapshot();
+    const viewId = tab.adapter.descriptor.viewId;
+    const pane = deps.editor.getPanes().find((pane) => pane.tabs.includes(tab));
+    const selected = pane?.activeViewId === viewId;
+    const maximizedPaneId = deps.editor.getMaximizedPaneId?.() ?? null;
+    const visible =
+      !!pane &&
+      selected &&
+      !pane.hidden &&
+      (pane.anchor === null || pane.anchor === deps.editor.getAnchor()) &&
+      (maximizedPaneId === null || maximizedPaneId === pane.id);
     return {
       viewId: tab.adapter.descriptor.viewId,
       url: state.url,
       title: state.title,
       loading: state.loading,
+      selected,
+      visible,
+      focused: visible && deps.editor.getFocusedViewId?.() === viewId,
+      ...(browser.codeProject ? { codeProject: browser.codeProject } : {}),
     };
   };
   return async (raw, operationId, signal) => {
@@ -57,7 +74,11 @@ export function createBrowserToolExecution(deps: {
     const guard = () => {
       bounded.throwIfAborted();
       deps.assertAccess();
-      if (!deps.editor.getAnchor()?.startsWith(prefix))
+      const anchor = deps.editor.getAnchor();
+      const ownedBrowserAnchor = tabs().some(
+        (tab) => anchor === `browser:${tab.adapter.descriptor.viewId}`,
+      );
+      if (!anchor?.startsWith(prefix) && !ownedBrowserAnchor)
         throw new Error(
           'workspace-unavailable: open this workspace before using browser',
         );

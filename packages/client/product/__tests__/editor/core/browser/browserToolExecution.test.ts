@@ -11,6 +11,9 @@ import type {
 const image = { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' };
 function fixture() {
   let anchor = 'page:workspace:main';
+  let maximizedPaneId: string | null = null;
+  let focusedViewId: string | null = null;
+  let accessAllowed = true;
   const panes: EditorPane[] = [];
   const screenshots: unknown[] = [];
   const guests: {
@@ -121,12 +124,16 @@ function fixture() {
     editor: {
       getPanes: () => panes,
       getAnchor: () => anchor,
+      getMaximizedPaneId: () => maximizedPaneId,
+      getFocusedViewId: () => focusedViewId,
       open,
       show() {},
       select() {},
     },
     create,
-    assertAccess() {},
+    assertAccess() {
+      if (!accessAllowed) throw new Error('access-denied');
+    },
   });
   return {
     execute,
@@ -136,6 +143,21 @@ function fixture() {
     requests,
     create,
     open,
+    setAnchor: (value: string) => {
+      anchor = value;
+    },
+    maximize: (value: string | null) => {
+      maximizedPaneId = value;
+    },
+    focus: (value: string | null) => {
+      focusedViewId = value;
+    },
+    denyAccess: () => {
+      accessAllowed = false;
+    },
+    allowAccess: () => {
+      accessAllowed = true;
+    },
     changeWorkspace: () => {
       anchor = 'page:other:main';
     },
@@ -156,6 +178,9 @@ it('opens once for a durable invocation and returns existing manually opened tab
       url: 'http://localhost:5173/',
       title: 'My app',
       loading: false,
+      selected: true,
+      visible: true,
+      focused: false,
     },
     image,
   });
@@ -327,4 +352,110 @@ it('passes screenshot options through app and MCP to the same browser session', 
     { connectionId: 'mcp', signal: new AbortController().signal },
   );
   expect(f.screenshots.at(-1)).toEqual({ viewport: 'user', target: 'page' });
+});
+
+it('reports selected, visible and focused tabs from their live pane layout through app and MCP', async () => {
+  const f = fixture();
+  f.open(f.create('http://localhost:5173/', 'own')!);
+  f.focus('own');
+  const list = () => f.execute({ action: 'list' }, 'list');
+  expect(await list()).toMatchObject({
+    result: {
+      views: [{ viewId: 'own', selected: true, visible: true, focused: true }],
+    },
+  });
+  const pane = f.panes[0]!;
+  f.panes[0] = { ...pane, hidden: true };
+  expect(await list()).toMatchObject({
+    result: { views: [{ selected: true, visible: false, focused: false }] },
+  });
+  f.panes[0] = { ...pane, activeViewId: 'another-tab' };
+  expect(await list()).toMatchObject({
+    result: { views: [{ selected: false, visible: false, focused: false }] },
+  });
+  f.panes[0] = { ...pane, anchor: 'page:workspace:another-page' };
+  expect(await list()).toMatchObject({
+    result: { views: [{ visible: false }] },
+  });
+  f.panes[0] = pane;
+  f.maximize('main');
+  const mcp = withBrowserMcpExecution(
+    {
+      async execute() {
+        throw new Error('unexpected');
+      },
+    },
+    f.execute,
+  );
+  const result = await mcp.execute(
+    'browser',
+    { action: 'list' },
+    { connectionId: 'mcp', signal: new AbortController().signal },
+  );
+  expect(result.structuredContent).toMatchObject({
+    views: [{ viewId: 'own', selected: true, visible: false, focused: false }],
+  });
+});
+
+it('allows the current owned main browser while denying foreign, closed and revoked main browsers', async () => {
+  const f = fixture();
+  const content = f.create('http://localhost:5173/', 'own')!;
+  const codeProject = { id: 'project', name: 'My app' };
+  const owned = {
+    ...content,
+    adapter: {
+      ...content.adapter,
+      descriptor: { ...content.adapter.descriptor, paneId: 'main' },
+      browser: { ...content.adapter.browser!, codeProject },
+    },
+  };
+  f.open(owned);
+  f.setAnchor('browser:own');
+  f.panes[0] = { ...f.panes[0]!, id: 'main', anchor: 'browser:own' };
+  f.focus('own');
+  expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
+    result: {
+      views: [
+        {
+          viewId: 'own',
+          selected: true,
+          visible: true,
+          focused: true,
+          codeProject,
+        },
+      ],
+    },
+  });
+  expect(
+    await f.execute({ action: 'screenshot', viewId: 'own' }, 'capture'),
+  ).toMatchObject({ result: { viewId: 'own', visible: true }, image });
+  f.open(f.create('http://localhost:7000/', 'foreign', 'other-workspace')!);
+  f.setAnchor('browser:foreign');
+  await expect(f.execute({ action: 'list' }, 'foreign')).rejects.toThrow(
+    'workspace-unavailable',
+  );
+  f.setAnchor('browser:own');
+  f.denyAccess();
+  await expect(f.execute({ action: 'list' }, 'revoked')).rejects.toThrow(
+    'access-denied',
+  );
+  f.allowAccess();
+  owned.close();
+  await expect(f.execute({ action: 'list' }, 'closed')).rejects.toThrow(
+    'workspace-unavailable',
+  );
+});
+
+it('rechecks workspace ownership when a reload completes after navigation away', async () => {
+  const f = fixture();
+  f.open(f.create('http://localhost:5173/', 'own')!);
+  f.setAnchor('browser:own');
+  const work = f.execute({ action: 'reload', viewId: 'own' }, 'reload');
+  const rejected = expect(work).rejects.toThrow('workspace-unavailable');
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  f.changeWorkspace();
+  f.guests[0]!.finishReload!();
+  await rejected;
 });

@@ -17,7 +17,12 @@ export function useBrowserTool(document: WorkspaceDoc) {
     editor && getClientHost().browser
       ? createBrowserToolExecution({
           workspaceId: document.id,
-          editor,
+          editor: {
+            ...editor,
+            getMaximizedPaneId: () =>
+              editor.layoutOwner.getSnapshot().maximizedPaneId,
+            getFocusedViewId: () => editor.space.getFocusedViewId(),
+          },
           assertAccess: () => assertWorkspaceCanEdit(document),
           create: (url, viewId) =>
             createBrowserContent(

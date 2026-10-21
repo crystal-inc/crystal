@@ -18,6 +18,7 @@ import { startHostSession } from '../application/startHostSession';
 import { getClientHost } from '@/platform';
 import { withProjectMcpExecution } from '../application/projectMcpExecution';
 import { withBrowserMcpExecution } from '../application/browserMcpExecution';
+import { CodeProjectWorkspaceAttachment } from '@/features/editor/core/code-projects/CodeProjectWorkspaceAttachment';
 import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
 import type { BrowserExecute } from '@repo/api-contracts';
 
@@ -32,15 +33,20 @@ function WorkspaceAttachment({ document }: { document: WorkspaceDoc }) {
   const browser = useBrowserTool(document);
   const mcp = getClientHost().mcp;
   const relayOrigin = mcp?.relayOrigin ?? env.VITE_MCP_RELAY_ORIGIN;
-  return relayOrigin ? (
-    <ConnectedWorkspace
-      key={document.id + relayOrigin}
-      document={document}
-      relayOrigin={relayOrigin}
-      resolveRelayOrigin={mcp?.resolveRelayOrigin}
-      browser={browser}
-    />
-  ) : null;
+  return (
+    <>
+      <CodeProjectWorkspaceAttachment document={document} />
+      {relayOrigin ? (
+        <ConnectedWorkspace
+          key={document.id + relayOrigin}
+          document={document}
+          relayOrigin={relayOrigin}
+          resolveRelayOrigin={mcp?.resolveRelayOrigin}
+          browser={browser}
+        />
+      ) : null}
+    </>
+  );
 }
 function ConnectedWorkspace({
   document,

@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { LocalAiAssignmentFenceSchema } from './execution';
-import { CodeProjectCallSchema, CodeProjectWireResultSchema } from './code-project-wire';
+import { CodeProjectWireResultSchema } from './code-project-wire';
+import {
+  CodeProjectLocalInputSchema,
+  type CodeProjectLocalInput,
+} from './code-project';
 import { ManagedProviderSchema } from './providers/identity';
 import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
 import { LocalAiIdSchema } from './id';
@@ -27,11 +31,41 @@ const ProviderControlEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: z.number().int().nonnegative().safe(),
     payload: z.discriminatedUnion('kind', [
-      BrowserCallSchema.extend({ kind: z.literal('browser-request'), requestToken: LocalAiIdSchema, fence: LocalAiAssignmentFenceSchema }),
-      z.object({ kind: z.literal('browser-response'), requestToken: LocalAiIdSchema, result: BrowserExecutionWireSchema.nullable(), error: z.string().max(2000).nullable() }).strict(),
-      CodeProjectCallSchema.extend({ kind: z.literal('code-project') }),
-      z.object({ kind: z.literal('code-project-result'), result: CodeProjectWireResultSchema }).strict(),
-      z.object({ kind: z.literal('code-project-error'), message: z.string().max(2000) }).strict(),
+      BrowserCallSchema.extend({
+        kind: z.literal('browser-request'),
+        requestToken: LocalAiIdSchema,
+        fence: LocalAiAssignmentFenceSchema,
+      }),
+      z
+        .object({
+          kind: z.literal('browser-response'),
+          requestToken: LocalAiIdSchema,
+          result: BrowserExecutionWireSchema.nullable(),
+          error: z.string().max(2000).nullable(),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('code-project'),
+          workspaceId: z.string().min(1).max(512),
+          operationId: LocalAiIdSchema,
+          input: z.custom<CodeProjectLocalInput>(
+            (value) => CodeProjectLocalInputSchema.safeParse(value).success,
+          ),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('code-project-result'),
+          result: CodeProjectWireResultSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('code-project-error'),
+          message: z.string().max(2000),
+        })
+        .strict(),
       LocalProjectRequestSchema.extend({
         kind: z.literal('local-project-create'),
       }),

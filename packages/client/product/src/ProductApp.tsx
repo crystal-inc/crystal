@@ -117,7 +117,6 @@ import {
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { workspaceIdFromPageEditorSpaceAnchor } from '@/features/editor/core/workspace/usePageEditorSpaceAnchor';
-
 import { useStaleDocumentCacheCollection } from '@/features/workspace-catalog/documentCaches/useStaleDocumentCacheCollection';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
@@ -458,12 +457,12 @@ function ProductEditorLifetime({
             (request) => <WorkspaceCanvas request={request} />,
           )
         }
-        createBrowser={(paneId, url, workspaceId) =>
+        createBrowser={(paneId, url, workspaceId, codeProject) =>
           createBrowserContent(
             getClientHost().browser,
             (request) => <BrowserView request={request} />,
             url,
-            { paneId, workspaceId },
+            { paneId, workspaceId, codeProject },
           )
         }
       >

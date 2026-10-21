@@ -48,6 +48,15 @@ export const BrowserPageSchema = z.strictObject({
   url: z.string().nullable(),
   title: z.string(),
   loading: z.boolean(),
+  selected: z.boolean().optional(),
+  visible: z.boolean().optional(),
+  focused: z.boolean().optional(),
+  codeProject: z
+    .strictObject({
+      id: z.string().min(1),
+      name: z.string(),
+    })
+    .optional(),
 });
 export type BrowserPage = z.infer<typeof BrowserPageSchema>;
 export const BrowserResultSchema = z.union([

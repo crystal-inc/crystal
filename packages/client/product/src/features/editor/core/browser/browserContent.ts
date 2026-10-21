@@ -40,6 +40,9 @@ const savedStateSchema = z.object({
   requestedUrl: browserUrl.nullable().optional(),
   preview: z.literal(false).optional(),
   workspaceId: z.string().min(1).optional(),
+  codeProject: z
+    .object({ id: z.string().min(1), name: z.string().min(1) })
+    .optional(),
 });
 
 /** Observable session ownership; React must subscribe to this value instead of reading a mutable getter during render. */
@@ -50,6 +53,7 @@ export interface BrowserRuntimeSnapshot {
 
 export interface BrowserContentRequest {
   readonly workspaceId?: string;
+  readonly codeProject?: { readonly id: string; readonly name: string };
   readonly adapter: EditorContentAdapter;
   readonly descriptor: EditorViewDescriptor;
   readonly signal: AbortSignal;
@@ -75,6 +79,7 @@ export function restoreBrowserContent(
   if (!state.success) return null;
   return ownBrowserContent(saved, host, render, {
     ...state.data,
+    ...(state.data.codeProject ? { url: null, requestedUrl: undefined } : {}),
     workspaceId: state.data.workspaceId ?? workspaceId,
   });
 }
@@ -87,6 +92,7 @@ function ownBrowserContent(
     url: string | null;
     requestedUrl?: string | null;
     workspaceId?: string;
+    codeProject?: { id: string; name: string };
   },
   initialHtml?: BrowserHtmlDocument,
 ): EditorPaneContent {
@@ -160,6 +166,7 @@ function ownBrowserContent(
     commands: {},
     browser: {
       workspaceId: state.workspaceId,
+      codeProject: state.codeProject,
       getSnapshot,
       getSession: () => runtime.session,
       subscribe,
@@ -168,8 +175,10 @@ function ownBrowserContent(
     captureViewState: () => {
       const snapshot = getSnapshot();
       return {
-        url: snapshot.url,
-        requestedUrl: snapshot.errorUrl ?? requestedUrl,
+        url: state.codeProject ? null : snapshot.url,
+        ...(state.codeProject
+          ? { codeProject: state.codeProject }
+          : { requestedUrl: snapshot.errorUrl ?? requestedUrl }),
         ...(state.workspaceId ? { workspaceId: state.workspaceId } : {}),
         ...(snapshot.previewTitle !== undefined ||
         (initialHtml && snapshot.url === null)
@@ -178,11 +187,15 @@ function ownBrowserContent(
       };
     },
     subscribeViewState: subscribe,
-    getMetadata: getSnapshot,
+    getMetadata: () => ({
+      title: state.codeProject?.name ?? getSnapshot().title,
+      loading: getSnapshot().loading,
+    }),
     subscribeMetadata: subscribe,
   };
   const request: BrowserContentRequest = {
     ...(state.workspaceId ? { workspaceId: state.workspaceId } : {}),
+    ...(state.codeProject ? { codeProject: state.codeProject } : {}),
     adapter,
     descriptor,
     signal: controller.signal,
@@ -243,7 +256,12 @@ export function createBrowserContent(
   host: BrowserHost | undefined,
   render: (request: BrowserContentRequest) => ReactNode,
   initialUrl: string | null = null,
-  options: { viewId?: string; workspaceId?: string; paneId?: string } = {},
+  options: {
+    viewId?: string;
+    workspaceId?: string;
+    paneId?: string;
+    codeProject?: { id: string; name: string };
+  } = {},
 ): EditorPaneContent | null {
   const viewId = options.viewId ?? crypto.randomUUID();
   return restoreBrowserContent(
@@ -253,9 +271,10 @@ export function createBrowserContent(
         paneId: options.paneId ?? 'side',
         resource: { kind: 'browser', key: viewId },
       },
-      title: 'Browser',
+      title: options.codeProject?.name ?? 'Browser',
       viewState: {
-        url: initialUrl,
+        url: options.codeProject ? null : initialUrl,
+        ...(options.codeProject ? { codeProject: options.codeProject } : {}),
         ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
       },
     },

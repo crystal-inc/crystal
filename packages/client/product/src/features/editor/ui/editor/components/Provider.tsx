@@ -30,12 +30,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   return (
     <EditorTabsProvider
       ownerId='standalone'
-      createBrowser={(paneId, url, workspaceId) =>
+      createBrowser={(paneId, url, workspaceId, codeProject) =>
         createBrowserContent(
           getClientHost().browser,
           (request) => <BrowserView request={request} />,
           url,
-          { paneId, workspaceId },
+          { paneId, workspaceId, codeProject },
         )
       }
       createCanvas={(workspaceId, pageId, title) =>

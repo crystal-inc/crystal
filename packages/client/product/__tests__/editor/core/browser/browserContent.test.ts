@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import {
   createBrowserPreviewContent,
+  createBrowserContent,
   restoreBrowserContent,
   type BrowserContentRequest,
 } from '@/features/editor/core/browser/browserContent';
@@ -143,4 +144,54 @@ it('keeps a preview ephemeral during initialization and after native creation fa
     ),
   ).toBeNull();
   content.close();
+});
+
+it('persists the code project identity without keeping a stale preview URL', async () => {
+  const host: BrowserHost = { openExternal: async () => {}, create: vi.fn() };
+  let request!: BrowserContentRequest;
+  const content = createBrowserContent(
+    host,
+    (next) => {
+      request = next;
+      return null;
+    },
+    null,
+    {
+      workspaceId: 'canvas',
+      codeProject: { id: 'project', name: 'Storefront' },
+      paneId: 'main',
+    },
+  )!;
+  await request.navigate('http://localhost:54321');
+  const saved = content.adapter.captureViewState!();
+  expect(saved).toEqual({
+    url: null,
+    workspaceId: 'canvas',
+    codeProject: { id: 'project', name: 'Storefront' },
+  });
+  expect(content.adapter.getMetadata?.().title).toBe('Storefront');
+  expect(host.create).not.toHaveBeenCalled();
+  let restored!: BrowserContentRequest;
+  const next = restoreBrowserContent(
+    {
+      descriptor: content.adapter.descriptor,
+      title: 'Storefront',
+      viewState: {
+        ...saved,
+        url: 'http://localhost:59999',
+        requestedUrl: 'http://localhost:58888',
+      },
+    },
+    host,
+    (value) => {
+      restored = value;
+      return null;
+    },
+  )!;
+  expect(restored.workspaceId).toBe('canvas');
+  expect(restored.codeProject).toEqual({ id: 'project', name: 'Storefront' });
+  expect(restored.getSnapshot().url).toBeNull();
+  expect(next.adapter.browser?.codeProject?.id).toBe('project');
+  content.close();
+  next.close();
 });

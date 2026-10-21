@@ -27,6 +27,7 @@ export interface EditorContentAdapter {
   readonly canvasSession?: () => CanvasSession | undefined;
   readonly browser?: {
     readonly workspaceId?: string;
+    readonly codeProject?: { readonly id: string; readonly name: string };
     getSnapshot(): import('@/platform/BrowserHost').BrowserState;
     getSession(): import('@/platform/BrowserHost').BrowserSession | null;
     subscribe(listener: () => void): () => void;
