@@ -65,7 +65,6 @@ import {
   NavArrowRight as IconoirNavArrowRight,
   NumberedListLeft as IconoirNumberedListLeft,
   OpenNewWindow as IconoirOpenNewWindow,
-  OpenBook as IconoirOpenBook,
   Page as IconoirPage,
   Palette as IconoirPalette,
   Pentagon as IconoirPentagon,
@@ -103,6 +102,7 @@ import {
   Underline as IconoirUnderline,
   Upload as IconoirUpload,
   User as IconoirUser,
+  ViewColumns2 as IconoirViewColumns2,
   ViewColumns3 as IconoirViewColumns3,
   ViewGrid as IconoirViewGrid,
   WarningCircle as IconoirWarningCircle,
@@ -209,7 +209,6 @@ export const ArrowUp = createIcon(IconoirArrowUp, 'ArrowUp');
 export const Attachment = createIcon(IconoirAttachment, 'Attachment');
 export const Blend = createIcon(IconoirIntersect, 'Blend');
 export const Bookshelf = createIcon(IconoirBookStack, 'Bookshelf');
-export const BookOpen = createIcon(IconoirOpenBook, 'BookOpen');
 export const Braces = createIcon(IconoirCodeBrackets, 'Braces');
 export const ChatAdd = createIcon(IconoirPlusCircle, 'ChatAdd');
 export const Check = createIcon(IconoirCheck, 'Check');
@@ -382,6 +381,7 @@ export const Underline = createIcon(IconoirUnderline, 'Underline');
 export const Share = createIcon(IconoirShare, 'Share');
 export const Upload = createIcon(IconoirUpload, 'Upload');
 export const User = createIcon(IconoirUser, 'User');
+export const ViewColumns2 = createIcon(IconoirViewColumns2, 'ViewColumns2');
 export const WrapText = createIcon(IconoirWrapText, 'WrapText');
 export const X = createIcon(IconoirXmark, 'X');
 

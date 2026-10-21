@@ -1,5 +1,5 @@
 import {
-  BookOpen,
+  ViewColumns2,
   Enlarge,
   Reduce,
   PanelRightClose,
@@ -62,7 +62,7 @@ export function TopBarTools({ separated = true }: { separated?: boolean }) {
               onClick={() => editor.hide()}
               className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
             >
-              <BookOpen aria-hidden='true' size={16} strokeWidth={1.75} />
+              <ViewColumns2 aria-hidden='true' size={16} strokeWidth={1.75} />
             </button>
           </>
         ) : (
