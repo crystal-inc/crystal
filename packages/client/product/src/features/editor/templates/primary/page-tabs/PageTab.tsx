@@ -176,7 +176,7 @@ export function PageTab({
   const content = !editing ? (
     <span
       className={cn(
-        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center gap-0.5 pl-4 pr-1.5 text-label font-[420] leading-[1.25]',
+        'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center gap-0.5 px-2.5 [--editor-tab-label-fade-width:12px] text-label font-[420] leading-[1.25]',
         active || selected
           ? 'text-foreground'
           : split
@@ -364,7 +364,7 @@ function PageTabNameInput({
            field being edited has the caret and its own selection saying so,
            and a ring around the tab it lives in reads as a second border. */
         className={cn(
-          'h-full w-full min-w-0 appearance-none border-0 bg-transparent px-4 text-label font-[420] leading-[1.25] outline-none',
+          'h-full w-full min-w-0 appearance-none border-0 bg-transparent px-2.5 text-label font-[420] leading-[1.25] outline-none',
           connected
             ? 'rounded-t-[12px] rounded-b-none'
             : PAGE_TAB_RADIUS_CLASS_NAME,

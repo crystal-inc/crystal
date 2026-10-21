@@ -41,10 +41,14 @@
 }
 
 .editor-tab-label[data-overflowing] {
-  mask-image: linear-gradient(to right, #000 calc(100% - 8px), transparent);
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - var(--editor-tab-label-fade-width, 8px)),
+    transparent
+  );
   -webkit-mask-image: linear-gradient(
     to right,
-    #000 calc(100% - 8px),
+    #000 calc(100% - var(--editor-tab-label-fade-width, 8px)),
     transparent
   );
 }
