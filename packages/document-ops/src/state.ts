@@ -29,11 +29,17 @@ export function compareClocks(a: Clock, b: Clock): number {
   return a.seq !== b.seq ? a.seq - b.seq : a.op - b.op;
 }
 
-/** A property cell. `value === undefined` is an ABSENT write. */
+/**
+ * A property cell. `value === undefined` is an ABSENT write.
+ *
+ * Cells are IMMUTABLE: a write replaces the cell. A decoded snapshot shares one
+ * cell object among every property that holds the same value at the snapshot
+ * clock, and the value itself among every cell that holds it.
+ */
 export interface Cell {
-  value: JsonValue | undefined;
-  seq: number;
-  op: number;
+  readonly value: JsonValue | undefined;
+  readonly seq: number;
+  readonly op: number;
 }
 
 export interface EntityRecord {
@@ -195,13 +201,9 @@ export class CompactDocumentState implements DocumentView {
   mergeSet(record: EntityRecord, key: string, value: JsonValue | undefined, clock: Clock): boolean {
     const cell = record.props.get(key);
     if (cell && compareClocks(clock, cell) <= 0) return false;
-    if (cell) {
-      cell.value = value;
-      cell.seq = clock.seq;
-      cell.op = clock.op;
-    } else {
-      record.props.set(key, { value, seq: clock.seq, op: clock.op });
-    }
+    // A NEW cell, never a mutation: a decoded snapshot shares one cell among
+    // every property holding the same value (`decodeSnapshot`).
+    record.props.set(key, { value, seq: clock.seq, op: clock.op });
     return true;
   }
 
@@ -248,8 +250,7 @@ export class CompactDocumentState implements DocumentView {
             record.props.delete(key);
             continue;
           }
-          cell.seq = seq;
-          cell.op = -1;
+          if (cell.seq !== seq || cell.op !== -1) record.props.set(key, { value: cell.value, seq, op: -1 });
         }
       }
     }
