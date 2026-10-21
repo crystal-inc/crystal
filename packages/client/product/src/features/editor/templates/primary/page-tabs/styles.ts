@@ -3,13 +3,15 @@ export const PAGE_GROUP_GEOMETRY_CLASS_NAME = 'h-[30px] rounded-[12px]';
 export const PAGE_TAB_HEIGHT_CLASS_NAME = 'h-[30px]';
 export const PAGE_TAB_RADIUS_CLASS_NAME = 'rounded-[12px]';
 /**
- * Tabs are at most 118px wide and shrink to 72px before the strip scrolls.
+ * Tabs are at most 118px wide and shrink to 86px before the strip scrolls.
  * The full-width strip sizes its scroll viewport to the tabs, capped by the
  * available space minus the new-tab control. An explicit width preserves the
  * intrinsic size even though tab labels are positioned over their surfaces.
+ * The 86px floor fits a single-digit Page title plus the 20px trailing control,
+ * 22px horizontal padding and 2px gap, with a small font-metric allowance.
  */
 export const PAGE_TAB_WIDTH_CLASS_NAME =
-  'w-[118px] min-w-[72px] max-w-[118px] flex-[1_1_118px]';
+  'w-[118px] min-w-[86px] max-w-[118px] flex-[1_1_118px]';
 
 export const PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME = `${PAGE_TAB_HEIGHT_CLASS_NAME} ${PAGE_TAB_RADIUS_CLASS_NAME}`;
 
