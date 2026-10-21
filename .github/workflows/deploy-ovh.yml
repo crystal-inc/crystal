@@ -49,8 +49,11 @@ concurrency:
 permissions:
   contents: read
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   deploy:
+    if: false
     name: Build and deploy to OVH
     runs-on: ubuntu-24.04
     timeout-minutes: 120

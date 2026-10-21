@@ -47,9 +47,11 @@ permissions:
   actions: read
   id-token: write
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   eval:
-    if: github.event_name == 'workflow_dispatch' || vars.DESIGN_EVAL_NIGHTLY == 'true'
+    if: false && (github.event_name == 'workflow_dispatch' || vars.DESIGN_EVAL_NIGHTLY == 'true')
     name: Run the design eval
     runs-on: ubuntu-24.04
     timeout-minutes: 300
