@@ -49,7 +49,7 @@ export async function signInPage(
   );
   if (result.networkError !== null) {
     throw new Error(
-      `E2E sign-in never reached ${input.apiOrigin}: ${result.networkError}. That is the network or CORS (the page origin must be in the server's CORS_ORIGINS with credentials allowed, and the server must be reachable from the browser), not the password.`,
+      `E2E sign-in never reached ${input.apiOrigin}: ${result.networkError}. That is the network or CORS (the page origin must match the server's API_PUBLIC_ORIGIN with credentials allowed, and the server must be reachable from the browser), not the password.`,
     );
   }
   if (result.signIn !== 200 || result.session !== 200) {

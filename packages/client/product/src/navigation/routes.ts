@@ -31,7 +31,7 @@ export type Route =
   // an address in the URL would land in history, logs and `Referer`. A cold load has none.
   | { screen: 'check-inbox'; email?: string }
   // The mailed links open these two pages with the token in the QUERY; the server builds them
-  // from `AUTH_APP_CONFIRM_URL` / `AUTH_APP_RESET_URL`, which must keep naming these paths.
+  // from `API_PUBLIC_ORIGIN` and these canonical paths.
   // `null` is a truncated or hand-typed link: the screen says so instead of sending a request
   // the server would refuse anyway.
   | { screen: 'confirm'; token: string | null }

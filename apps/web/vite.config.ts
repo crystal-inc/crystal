@@ -1,3 +1,4 @@
+import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -21,7 +22,10 @@ function devClientCatalogEnvPlugin(): Plugin {
     config(config, { command, mode }) {
       if (command !== 'serve' || mode !== 'development') return;
       const loaded = loadEnv(mode, config.envDir || __dirname, 'VITE_');
-      for (const [key, value] of Object.entries(DEV_CLIENT_CATALOG_ENV)) {
+      for (const [key, value] of Object.entries({
+        VITE_API_URL: currentDevStack().webOrigin,
+        ...DEV_CLIENT_CATALOG_ENV,
+      })) {
         if (loaded[key] === undefined) process.env[key] = value;
       }
     },
@@ -30,6 +34,10 @@ function devClientCatalogEnvPlugin(): Plugin {
 
 export default defineConfig({
   server: {
+    proxy: devApiProxy(
+      currentDevStack().apiOrigin,
+      currentDevStack().webOrigin,
+    ),
     host: 'localhost',
     port: currentDevStack().webPort,
     strictPort: true,
