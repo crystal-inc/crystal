@@ -23,7 +23,7 @@ export function resolveE2EApiServer(
     );
   }
   // `localhost`, not 127.0.0.1: matches the web E2E origin (webServer.ts) so the browser,
-  // the built VITE_API_URL, and the server's own CORS_ORIGINS entry all agree on one
+  // the built VITE_API_URL, and the server's API_PUBLIC_ORIGIN setting all agree on one
   // hostname rather than treating 127.0.0.1 and localhost as two different origins.
   return { port, origin: `http://localhost:${port}` };
 }
