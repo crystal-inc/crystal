@@ -1,4 +1,8 @@
 import {
+  BrowserImageSchema,
+  BrowserScreenshotOptionsSchema,
+} from '@repo/api-contracts';
+import {
   normalizeBrowserUrl,
   type BrowserCaptureFailure,
   type BrowserCaptureRequest,
@@ -485,6 +489,8 @@ export function createNativeBrowserHost(
       const actionListeners = new Set<(action: BrowserPickerAction) => void>();
       const surfaceListeners = new Set<() => void>();
       let surfaceVisible = false;
+      const captureLifetime = new AbortController();
+      let captures: Promise<unknown> = Promise.resolve();
       let closed = false;
       let created = false;
       let creationFailed = false;
@@ -586,9 +592,11 @@ export function createNativeBrowserHost(
           command('browser_navigate', () => ({
             url: normalizeBrowserUrl(url),
           })),
-        async screenshot(signal) {
+        async screenshot(options = {}, signal) {
+          const parsed = BrowserScreenshotOptionsSchema.parse(options);
           const bounded = AbortSignal.any([
-            AbortSignal.timeout(10_000),
+            AbortSignal.timeout(20_000),
+            captureLifetime.signal,
             ...(signal ? [signal] : []),
           ]);
           const until = async <T>(work: Promise<T>): Promise<T> => {
@@ -604,60 +612,82 @@ export function createNativeBrowserHost(
                 .finally(() => bounded.removeEventListener('abort', abort));
             });
           };
-          await until(readiness);
-          if (closed) throw new Error('unknown-view: browser tab was closed');
-          await until(
-            new Promise<void>((resolve, reject) => {
-              const check = () => {
-                if (!surfaceVisible && !closed && !bounded.aborted) return;
-                surfaceListeners.delete(check);
-                bounded.removeEventListener('abort', check);
-                if (closed || bounded.aborted)
-                  reject(
-                    new Error(
-                      'screenshot-unavailable: browser viewport is unavailable',
-                    ),
-                  );
-                else resolve();
-              };
-              surfaceListeners.add(check);
-              bounded.addEventListener('abort', check, { once: true });
-              check();
-            }),
-          );
-          await until(pending);
-          const before = state;
-          const value = await until(invoke('browser_screenshot', { id }));
-          if (closed) throw new Error('unknown-view: browser tab was closed');
-          if (
-            before.documentId !== state.documentId ||
-            before.url !== state.url
-          )
-            throw new Error(
-              'page-changed: capture the tab again after navigation',
+          const work = captures.then(async () => {
+            await until(readiness);
+            if (closed) throw new Error('unknown-view: browser tab was closed');
+            await until(
+              new Promise<void>((resolve, reject) => {
+                const check = () => {
+                  if (!surfaceVisible && !closed && !bounded.aborted) return;
+                  surfaceListeners.delete(check);
+                  bounded.removeEventListener('abort', check);
+                  if (closed || bounded.aborted)
+                    reject(
+                      new Error(
+                        'screenshot-unavailable: browser viewport is unavailable',
+                      ),
+                    );
+                  else resolve();
+                };
+                surfaceListeners.add(check);
+                bounded.addEventListener('abort', check, { once: true });
+                check();
+              }),
             );
-          const mediaType =
-            typeof value === 'string' &&
-            value.startsWith('data:image/png;base64,')
-              ? 'image/png'
-              : typeof value === 'string' &&
-                  value.startsWith('data:image/jpeg;base64,')
-                ? 'image/jpeg'
-                : null;
-          if (!mediaType || typeof value !== 'string')
-            throw new Error(
-              'screenshot-failed: browser did not return an image',
-            );
-          const base64 = value.slice(`data:${mediaType};base64,`.length);
-          if (
-            !base64 ||
-            base64.length > 5_592_408 ||
-            !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)
-          )
-            throw new Error(
-              'screenshot-failed: browser returned an invalid or oversized image',
-            );
-          return { mediaType, base64 };
+            await until(pending);
+            const before = state;
+            bounded.throwIfAborted();
+            const captureId = crypto.randomUUID();
+            const operation = invoke('browser_screenshot', {
+              id,
+              captureId,
+              options: parsed,
+            });
+            const cancel = () => {
+              void invoke('browser_cancel_screenshot', { id, captureId }).catch(
+                () => undefined,
+              );
+            };
+            bounded.addEventListener('abort', cancel, { once: true });
+            let value: unknown;
+            try {
+              // Native settles only after restoring the pane, including cancellation.
+              value = await operation;
+            } finally {
+              bounded.removeEventListener('abort', cancel);
+            }
+            if (bounded.aborted)
+              throw new Error('screenshot-cancelled: browser capture ended');
+            if (closed) throw new Error('unknown-view: browser tab was closed');
+            if (
+              before.documentId !== state.documentId ||
+              before.url !== state.url
+            )
+              throw new Error(
+                'page-changed: capture the tab again after navigation',
+              );
+            const mediaType =
+              typeof value === 'string' &&
+              value.startsWith('data:image/png;base64,')
+                ? 'image/png'
+                : typeof value === 'string' &&
+                    value.startsWith('data:image/jpeg;base64,')
+                  ? 'image/jpeg'
+                  : null;
+            if (!mediaType || typeof value !== 'string')
+              throw new Error(
+                'screenshot-failed: browser did not return an image',
+              );
+            const base64 = value.slice(`data:${mediaType};base64,`.length);
+            const image = BrowserImageSchema.safeParse({ mediaType, base64 });
+            if (!image.success)
+              throw new Error(
+                'screenshot-failed: browser returned an invalid or oversized image',
+              );
+            return image.data;
+          });
+          captures = work.catch(() => undefined);
+          return work;
         },
         back: () => command('browser_back'),
         forward: () => command('browser_forward'),
@@ -700,6 +730,9 @@ export function createNativeBrowserHost(
         close() {
           if (closing) return closing;
           closed = true;
+          captureLifetime.abort(
+            new Error('unknown-view: browser tab was closed'),
+          );
           for (const listener of surfaceListeners) listener();
           surfaceListeners.clear();
           listeners.clear();

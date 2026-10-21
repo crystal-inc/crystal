@@ -2,6 +2,32 @@ import { z } from 'zod/v4';
 import type { CanonicalJsonValue } from '@repo/shared';
 
 const viewId = z.string().min(1).max(1024);
+export const BrowserScreenshotOptionsSchema = z.strictObject({
+  viewport: z
+    .union([
+      z.literal('user'),
+      z.strictObject({
+        width: z.number().int().positive().max(16384),
+        height: z.number().int().positive().max(16384),
+      }),
+    ])
+    .optional()
+    .describe(
+      'Screenshot viewport in CSS pixels. Defaults to 1440x900; "user" uses the current pane size.',
+    ),
+  target: z
+    .union([
+      z.enum(['viewport', 'page']),
+      z.strictObject({ selector: z.string().min(1).max(8192) }),
+    ])
+    .optional()
+    .describe(
+      'Screenshot area. Defaults to "viewport"; "page" captures the whole page, or use a CSS selector matching exactly one element.',
+    ),
+});
+export type BrowserScreenshotOptions = z.infer<
+  typeof BrowserScreenshotOptionsSchema
+>;
 export const BrowserInputSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('open'),
@@ -9,7 +35,11 @@ export const BrowserInputSchema = z.discriminatedUnion('action', [
     viewId: viewId.optional(),
   }),
   z.strictObject({ action: z.literal('list') }),
-  z.strictObject({ action: z.literal('screenshot'), viewId }),
+  z.strictObject({
+    action: z.literal('screenshot'),
+    viewId,
+    ...BrowserScreenshotOptionsSchema.shape,
+  }),
   z.strictObject({ action: z.literal('reload'), viewId }),
 ]);
 export type BrowserInput = z.infer<typeof BrowserInputSchema>;
@@ -45,7 +75,7 @@ export type BrowserExecute = (
   signal?: AbortSignal,
 ) => Promise<BrowserExecution>;
 export const BROWSER_DESCRIPTION =
-  "Open a URL in a visible workspace browser tab, list tabs, capture a tab's current viewport, or reload it. Open, screenshot and reload return an image and current page details. Omit viewId when opening a new tab; provide it to reuse a tab. Supports HTTP and HTTPS, including localhost. Does not start a server.";
+  'Open a URL, list browser tabs, take screenshots, or reload. Open, screenshot and reload return an image and page details. Omit viewId only when opening a new tab. Supports HTTP and HTTPS, including localhost. Does not start a server.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
   BrowserInputSchema,
   { target: 'draft-7' },

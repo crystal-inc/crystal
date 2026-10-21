@@ -581,6 +581,7 @@ pub fn run() {
             browser::browser_forward,
             browser::browser_reload,
             browser::browser_screenshot,
+            browser::browser_cancel_screenshot,
             browser::browser_stop,
             browser::browser_focus,
             browser::browser_close,

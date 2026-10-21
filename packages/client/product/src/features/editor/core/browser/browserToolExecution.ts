@@ -180,7 +180,14 @@ export function createBrowserToolExecution(deps: {
       throw new Error(
         'screenshot-unavailable: this browser cannot capture its viewport',
       );
-    const image = await until(session.screenshot(active));
+    const image = await until(
+      session.screenshot(
+        input.action === 'screenshot'
+          ? { viewport: input.viewport, target: input.target }
+          : {},
+        active,
+      ),
+    );
     guard();
     active.throwIfAborted();
     return BrowserExecutionSchema.parse({ result: page(owned), image });

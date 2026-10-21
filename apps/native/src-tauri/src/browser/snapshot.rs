@@ -1,4 +1,4 @@
-//! Visible viewport encoding stays within the tool transport budget.
+//! Live browser screenshot encoding stays within the tool transport budget.
 //! Editable element captures retain their original lossless/alpha-preserving PNG path.
 use base64::Engine;
 use objc2::{rc::Retained, runtime::AnyObject};

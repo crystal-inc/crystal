@@ -1,0 +1,424 @@
+//! One live document, temporarily resized behind a native input/image shield.
+//! Revisit during Chromium migration.
+use super::super::types::{BrowserScreenshotOptions, ScreenshotTarget, ScreenshotViewport};
+use super::*;
+use objc2_app_kit::{NSImage, NSImageScaling, NSImageView, NSResponder};
+use objc2_quartz_core::CATransaction;
+use std::{
+    rc::{Rc, Weak},
+    time::Duration,
+};
+
+type Completion = Box<dyn FnOnce(Result<String, String>) + Send>;
+
+define_class!(
+    #[unsafe(super(NSImageView))]
+    #[name = "CrystalBrowserScreenshotShield"]
+    #[thread_kind = MainThreadOnly]
+    struct Shield;
+    unsafe impl NSObjectProtocol for Shield {}
+    impl Shield {
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, point: CGPoint) -> *mut NSView {
+            let bounds = self.bounds();
+            if point.x >= 0. && point.y >= 0. && point.x < bounds.size.width && point.y < bounds.size.height {
+                self as *const Self as *mut NSView
+            } else { std::ptr::null_mut() }
+        }
+        #[unsafe(method_id(menuForEvent:))]
+        fn menu_for_event(&self, _: &NSEvent) -> Option<Retained<NSMenu>> { None }
+
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool { true }
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _: &NSEvent) {}
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _: &NSEvent) {}
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, _: &NSEvent) {}
+        #[unsafe(method(otherMouseDown:))]
+        fn other_mouse_down(&self, _: &NSEvent) {}
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, _: &NSEvent) {}
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, _: &NSEvent) {}
+        #[unsafe(method(keyUp:))]
+        fn key_up(&self, _: &NSEvent) {}
+        #[unsafe(method(performKeyEquivalent:))]
+        fn key_equivalent(&self, _: &NSEvent) -> bool { true }
+    }
+);
+
+pub(super) struct Capture {
+    pub(super) id: String,
+    view: Retained<BrowserView>,
+    container: Retained<NSView>,
+    delegate: objc2::rc::Weak<BrowserDelegate>,
+    document: u64,
+    viewport: CGSize,
+    options: BrowserScreenshotOptions,
+    shield: Retained<Shield>,
+    responder: Option<Retained<NSResponder>>,
+    scroll: Cell<Option<(f64, f64)>>,
+    resized: Cell<bool>,
+    restoring: Cell<bool>,
+    epoch: Cell<u64>,
+    result: RefCell<Option<Result<String, String>>>,
+    done: RefCell<Option<Completion>>,
+}
+
+pub(super) fn start(
+    guest: &Guest,
+    id: String,
+    options: BrowserScreenshotOptions,
+    done: Completion,
+) -> Result<(), String> {
+    if id.is_empty() || id.len() > 256 {
+        return Err("Invalid screenshot identifier".into());
+    }
+    if guest.delegate.ivars().capture.borrow().is_some() {
+        return Err("screenshot-busy: this tab is already being captured".into());
+    }
+    if guest.container.isHidden() {
+        return Err("screenshot-unavailable: browser viewport is hidden".into());
+    }
+    let viewport = match &options.viewport {
+        Some(ScreenshotViewport::Named(_)) => guest.container.bounds().size,
+        Some(ScreenshotViewport::Size { width, height }) => {
+            CGSize::new(*width as f64, *height as f64)
+        }
+        None => CGSize::new(1440., 900.),
+    };
+    validate_surface(viewport, &guest.view)?;
+    if let Some(ScreenshotTarget::Element { selector }) = &options.target {
+        if selector.is_empty() || selector.len() > 8192 {
+            return Err("Invalid screenshot selector".into());
+        }
+    }
+    let mtm = guest.delegate.mtm();
+    if !guest
+        .view
+        .respondsToSelector(sel!(_doAfterNextPresentationUpdate:))
+        || !guest
+            .view
+            .respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:))
+    {
+        return Err("screenshot-unavailable: WebKit presentation support is unavailable".into());
+    }
+    let shield: Retained<Shield> =
+        unsafe { msg_send![mtm.alloc::<Shield>(), initWithFrame: guest.container.bounds()] };
+    shield.setImageScaling(NSImageScaling::ScaleAxesIndependently);
+    let responder = guest
+        .view
+        .window()
+        .and_then(|window| window.firstResponder());
+    guest.container.addSubview(&shield);
+    if is_focused(&guest.view) {
+        if let Some(window) = guest.view.window() {
+            window.makeFirstResponder(Some(&shield));
+        }
+    }
+    // Fresh paint must remain available when the app window is occluded.
+    unsafe {
+        let _: () = msg_send![&*guest.view, _setWindowOcclusionDetectionEnabled: false];
+    }
+    let capture = Rc::new(Capture {
+        id,
+        view: guest.view.clone(),
+        container: guest.container.clone(),
+        delegate: objc2::rc::Weak::from_retained(&guest.delegate),
+        document: guest.delegate.ivars().document_id.get(),
+        viewport,
+        options,
+        shield,
+        responder,
+        scroll: Cell::new(None),
+        resized: Cell::new(false),
+        restoring: Cell::new(false),
+        epoch: Cell::new(0),
+        result: RefCell::new(None),
+        done: RefCell::new(Some(done)),
+    });
+    *guest.delegate.ivars().capture.borrow_mut() = Some(capture.clone());
+    capture.after(Duration::from_secs(8), |this| {
+        if !this.restoring.get() {
+            this.restore(
+                Err("screenshot-timeout: browser capture ended".into()),
+                false,
+            );
+        }
+    });
+    capture.evaluate(
+        "return JSON.stringify({x:scrollX,y:scrollY});".into(),
+        |this, value| {
+            let Some((x, y)) = value["x"].as_f64().zip(value["y"].as_f64()) else {
+                this.restore(
+                    Err("screenshot-failed: could not read scroll position".into()),
+                    false,
+                );
+                return;
+            };
+            this.scroll.set(Some((x, y)));
+            this.snapshot(None, |this, image| {
+                this.shield.setImage(Some(&image));
+                this.container.displayIfNeeded();
+                CATransaction::flush();
+                this.presentation(|this| {
+                    this.resized.set(true);
+                    this.view.setFrameSize(this.viewport);
+                    this.presentation(|this| this.measure());
+                });
+            });
+        },
+    );
+    Ok(())
+}
+
+impl Capture {
+    pub(super) fn update_shield(&self) {
+        self.shield.setFrame(self.container.bounds());
+    }
+    pub(super) fn focus(&self) {
+        if let Some(window) = self.view.window() {
+            window.makeFirstResponder(Some(&self.shield));
+        }
+    }
+    fn live(&self, epoch: u64) -> bool {
+        self.done.borrow().is_some() && self.epoch.get() == epoch
+    }
+    fn after(
+        self: &Rc<Self>,
+        duration: Duration,
+        callback: impl FnOnce(&Rc<Self>) + Send + 'static,
+    ) {
+        let weak = dispatch2::MainThreadBound::new(Rc::downgrade(self), self.view.mtm());
+        let deadline =
+            dispatch2::DispatchTime::try_from(duration).expect("bounded screenshot deadline");
+        let _ = dispatch2::DispatchQueue::main().after(deadline, move || {
+            let mtm = MainThreadMarker::new().expect("main queue");
+            if let Some(this) = weak.into_inner(mtm).upgrade() {
+                if this.done.borrow().is_some() {
+                    callback(&this);
+                }
+            }
+        });
+    }
+    fn evaluate(
+        self: &Rc<Self>,
+        source: String,
+        callback: impl FnOnce(&Rc<Self>, serde_json::Value) + 'static,
+    ) {
+        let weak: Weak<Self> = Rc::downgrade(self);
+        let epoch = self.epoch.get();
+        let callback = RefCell::new(Some(callback));
+        let block = block2::RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+            let Some(this) = weak.upgrade().filter(|this| this.live(epoch)) else {
+                return;
+            };
+            let parsed = unsafe { value.as_ref() }
+                .filter(|_| error.is_null())
+                .and_then(|value| value.downcast_ref::<NSString>())
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text.to_string()).ok());
+            if let Some(value) = parsed {
+                if let Some(callback) = callback.borrow_mut().take() {
+                    callback(&this, value);
+                }
+            } else if this.restoring.get() {
+                *this.result.borrow_mut() = Some(Err(
+                    "screenshot-failed: could not restore browser scroll".into(),
+                ));
+                this.cleanup();
+            } else {
+                this.restore(
+                    Err("screenshot-failed: could not read browser layout".into()),
+                    false,
+                );
+            }
+        });
+        unsafe {
+            self.view
+                .callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(
+                    &NSString::from_str(&source),
+                    None,
+                    None,
+                    &capture::world(self.view.mtm()),
+                    Some(&block),
+                );
+        }
+    }
+    fn presentation(self: &Rc<Self>, callback: impl FnOnce(&Rc<Self>) + 'static) {
+        let weak = Rc::downgrade(self);
+        let epoch = self.epoch.get();
+        let callback = RefCell::new(Some(callback));
+        let block = block2::RcBlock::new(move || {
+            let Some(this) = weak.upgrade().filter(|this| this.live(epoch)) else {
+                return;
+            };
+            if let Some(callback) = callback.borrow_mut().take() {
+                callback(&this);
+            }
+        });
+        unsafe {
+            let _: () = msg_send![&*self.view, _doAfterNextPresentationUpdate: &*block];
+        }
+        CATransaction::flush();
+    }
+    fn snapshot(
+        self: &Rc<Self>,
+        rect: Option<CGRect>,
+        callback: impl FnOnce(&Rc<Self>, Retained<NSImage>) + 'static,
+    ) {
+        let config = unsafe { WKSnapshotConfiguration::new(self.view.mtm()) };
+        unsafe {
+            config.setAfterScreenUpdates(true);
+            if let Some(rect) = rect {
+                config.setRect(rect);
+            }
+        }
+        let weak = Rc::downgrade(self);
+        let epoch = self.epoch.get();
+        let callback = RefCell::new(Some(callback));
+        let block = block2::RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
+            let Some(this) = weak.upgrade().filter(|this| this.live(epoch)) else {
+                return;
+            };
+            let image = unsafe { Retained::retain(image) }.filter(|_| error.is_null());
+            match image {
+                Some(image) => {
+                    if let Some(callback) = callback.borrow_mut().take() {
+                        callback(&this, image);
+                    }
+                }
+                None => this.restore(
+                    Err("screenshot-failed: WebKit returned no image".into()),
+                    false,
+                ),
+            }
+        });
+        unsafe {
+            self.view
+                .takeSnapshotWithConfiguration_completionHandler(Some(&config), &block);
+        }
+    }
+    fn measure(self: &Rc<Self>) {
+        let target = serde_json::to_string(&self.options.target).expect("screenshot target JSON");
+        self.evaluate(format!(r#"
+const target={target};
+if (target===null || target==='viewport') return JSON.stringify({{x:0,y:0,width:innerWidth,height:innerHeight,viewport:true}});
+scrollTo({{left:0,top:0,behavior:'instant'}});
+let r;
+if (typeof target==='object') {{
+  let matches;
+  try {{ matches=document.querySelectorAll(target.selector); }} catch (_) {{ return JSON.stringify({{error:'screenshot-selector-invalid: invalid CSS selector'}}); }}
+  if(matches.length!==1) return JSON.stringify({{error:'screenshot-selector-count: expected exactly one element, found '+matches.length}});
+  const b=matches[0].getBoundingClientRect();
+  r={{x:b.left+scrollX,y:b.top+scrollY,width:b.width,height:b.height}};
+}} else {{
+  r={{x:0,y:0,width:Math.max(innerWidth,document.documentElement.scrollWidth,document.body?.scrollWidth||0),height:Math.max(innerHeight,document.documentElement.scrollHeight,document.body?.scrollHeight||0)}};
+}}
+const x=Math.max(0,Math.floor(r.x)),y=Math.max(0,Math.floor(r.y));
+return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+r.height)-y}});
+"#), |this, value| {
+            if let Some(error) = value["error"].as_str() { this.restore(Err(error.into()), false); return; }
+            let rect = serde_json::from_value::<super::super::DocumentRect>(value.clone());
+            let Some(rect) = rect.ok().filter(|rect| rect.is_drawable() && rect.x >= 0. && rect.y >= 0.) else { this.restore(Err("screenshot-empty: target has no drawable area".into()), false); return; };
+            let viewport = value["viewport"].as_bool().unwrap_or(false);
+            let size = if viewport { this.viewport } else { CGSize::new(this.viewport.width.max(rect.x + rect.width), this.viewport.height.max(rect.y + rect.height)) };
+            if let Err(error) = validate_surface(size, &this.view) { this.restore(Err(error), false); return; }
+            this.view.setFrameSize(size);
+            this.presentation(move |this| {
+                this.snapshot(Some(CGRect::new(CGPoint::new(rect.x, rect.y), CGSize::new(rect.width, rect.height))), |this, image| {
+                    let result = super::super::snapshot::encode(&image).ok_or_else(|| "screenshot-too-large: image exceeds transport budget".into());
+                    this.restore(result, false);
+                });
+            });
+        });
+    }
+    pub(super) fn cancel(self: &Rc<Self>, reason: &str, document_changed: bool) {
+        self.restore(Err(reason.into()), document_changed);
+    }
+    fn restore(self: &Rc<Self>, result: Result<String, String>, document_changed: bool) {
+        if self.done.borrow().is_none() {
+            return;
+        }
+        if self.restoring.replace(true) {
+            if result.is_err() {
+                *self.result.borrow_mut() = Some(result);
+            }
+            return;
+        }
+        self.epoch.set(self.epoch.get() + 1);
+        *self.result.borrow_mut() = Some(result);
+        if !self.resized.get() {
+            self.cleanup();
+            return;
+        }
+        self.view.setFrame(self.container.bounds());
+        self.after(Duration::from_secs(2), |this| {
+            *this.result.borrow_mut() = Some(Err(
+                "screenshot-restore-timeout: browser presentation did not settle".into(),
+            ));
+            this.cleanup();
+        });
+        let same_document = self.delegate.load().is_some_and(|delegate| {
+            !delegate.ivars().closed.get() && delegate.ivars().document_id.get() == self.document
+        });
+        if !document_changed && same_document {
+            if let Some((x, y)) = self.scroll.get() {
+                self.evaluate(format!("scrollTo({{left:{x},top:{y},behavior:'instant'}});return JSON.stringify(true);"), |this, _| this.presentation(|this| this.cleanup()));
+                return;
+            }
+        }
+        self.presentation(|this| this.cleanup());
+    }
+    pub(super) fn close(&self) {
+        *self.result.borrow_mut() = Some(Err("unknown-view: browser tab was closed".into()));
+        self.cleanup();
+    }
+    fn cleanup(&self) {
+        let Some(done) = self.done.borrow_mut().take() else {
+            return;
+        };
+        self.epoch.set(self.epoch.get() + 1);
+        self.view.setFrame(self.container.bounds());
+        unsafe {
+            let _: () = msg_send![&*self.view, _setWindowOcclusionDetectionEnabled: true];
+        }
+        if let Some(window) = self.view.window() {
+            let focused = window
+                .firstResponder()
+                .is_some_and(|value| std::ptr::eq(&*value, &*self.shield as &NSResponder));
+            if focused && !self.container.isHidden() {
+                window.makeFirstResponder(self.responder.as_deref());
+            }
+        }
+        self.shield.removeFromSuperview();
+        if let Some(delegate) = self.delegate.load() {
+            delegate.ivars().capture.borrow_mut().take();
+        }
+        done(
+            self.result
+                .borrow_mut()
+                .take()
+                .unwrap_or_else(|| Err("screenshot-failed".into())),
+        );
+    }
+}
+fn validate_surface(size: CGSize, view: &WKWebView) -> Result<(), String> {
+    let scale = view
+        .window()
+        .map(|window| window.backingScaleFactor())
+        .unwrap_or(2.);
+    if !size.width.is_finite()
+        || !size.height.is_finite()
+        || size.width <= 0.
+        || size.height <= 0.
+        || size.width > 16384.
+        || size.height > 16384.
+        || size.width * size.height * scale * scale > 64_000_000.
+    {
+        Err("screenshot-too-large: viewport exceeds native surface budget".into())
+    } else {
+        Ok(())
+    }
+}

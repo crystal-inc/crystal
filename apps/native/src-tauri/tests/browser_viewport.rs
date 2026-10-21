@@ -5,8 +5,8 @@
 mod types;
 #[cfg(target_os = "macos")]
 use types::{
-    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserState, DocumentRect, PickedElement,
-    PickerAction,
+    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserScreenshotOptions, BrowserState,
+    DocumentRect, PickedElement, PickerAction,
 };
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/asset_fetch.rs"]
@@ -129,25 +129,40 @@ fn main() {
         .unwrap()
         .subviews()
         .iter()
+        .flat_map(|view| view.subviews().to_vec())
         .filter_map(|view| view.downcast_ref::<WKWebView>().map(|view| view.retain()))
         .find(|view| !std::ptr::eq(&**view, &*main))
         .unwrap();
-    let capture = || {
+    let capture_raw = |options: BrowserScreenshotOptions| {
         let result = Arc::new(Mutex::new(None));
         let output = result.clone();
         native::screenshot(
             "live",
+            "test-shot".into(),
+            options,
             Box::new(move |value| *output.lock().unwrap() = Some(value)),
         )
         .unwrap();
         pump(&|| result.lock().unwrap().is_some());
-        let url = result.lock().unwrap().take().unwrap().unwrap();
+        let value = result.lock().unwrap().take().unwrap();
+        value
+    };
+    let decode = |url: String| {
         let data = NSData::with_bytes(
             &base64::engine::general_purpose::STANDARD
                 .decode(url.split_once(',').unwrap().1)
                 .unwrap(),
         );
         let bitmap = NSBitmapImageRep::imageRepWithData(&data).unwrap();
+        bitmap
+    };
+    let capture = || {
+        let bitmap = decode(capture_raw(BrowserScreenshotOptions::default()).unwrap());
+        assert_eq!(
+            bitmap.size(),
+            CGSize::new(1440., 900.),
+            "default agent viewport is independent of the user pane"
+        );
         let color = bitmap
             .colorAtX_y(bitmap.pixelsWide() / 2, bitmap.pixelsHigh() / 2)
             .unwrap();
@@ -193,7 +208,199 @@ fn main() {
         );
         println!("PASS same live viewport, fresh pixels, hidden={hidden}");
     }
+
+    let evaluate = |source: &str| {
+        let result = Arc::new(Mutex::new(None));
+        let output = result.clone();
+        let callback = block2::RcBlock::new(
+            move |value: *mut objc2::runtime::AnyObject, error: *mut objc2_foundation::NSError| {
+                assert!(error.is_null(), "page inspection failed");
+                let value = unsafe { value.as_ref() }
+                    .unwrap()
+                    .downcast_ref::<NSString>()
+                    .unwrap()
+                    .to_string();
+                *output.lock().unwrap() =
+                    Some(serde_json::from_str::<serde_json::Value>(&value).unwrap());
+            },
+        );
+        unsafe {
+            guest.evaluateJavaScript_completionHandler(
+                &NSString::from_str(&format!("JSON.stringify((()=>{{{source}}})())")),
+                Some(&callback),
+            );
+        }
+        pump(&|| result.lock().unwrap().is_some());
+        let value = result.lock().unwrap().take().unwrap();
+        value
+    };
+    evaluate(
+        r#"document.body.innerHTML='<div id=unique></div><i class=match></i><i class=match></i>';document.head.insertAdjacentHTML('beforeend','<style>html,body{margin:0;height:2400px;background:blue}#unique{position:absolute;top:1000px;left:0;width:100%;height:600px;background:lime}</style>');window.captureState=89;scrollTo({top:860,behavior:"instant"});return true;"#,
+    );
+    let assert_restored = || {
+        assert_eq!(
+            evaluate(
+                "return {width:innerWidth,height:innerHeight,y:scrollY,state:window.captureState}"
+            ),
+            serde_json::json!({"width":800,"height":600,"y":860,"state":89})
+        );
+        assert_eq!(
+            unsafe { guest.superview() }.unwrap().subviews().len(),
+            1,
+            "input/image shield is removed"
+        );
+    };
+    let options = |value| serde_json::from_value::<BrowserScreenshotOptions>(value).unwrap();
+    let page = decode(
+        capture_raw(options(
+            serde_json::json!({"viewport":{"width":390,"height":844},"target":"page"}),
+        ))
+        .unwrap(),
+    );
+    assert_eq!(
+        page.size(),
+        CGSize::new(390., 2400.),
+        "one full page at custom width"
+    );
+    assert_restored();
+    let element = decode(capture_raw(options(serde_json::json!({"viewport":{"width":390,"height":844},"target":{"selector":"#unique"}}))).unwrap());
+    assert_eq!(element.size(), CGSize::new(390., 600.));
+    let color = element
+        .colorAtX_y(element.pixelsWide() / 2, element.pixelsHigh() / 2)
+        .unwrap();
+    assert_eq!(
+        [
+            color.redComponent(),
+            color.greenComponent(),
+            color.blueComponent()
+        ],
+        [0., 1., 0.],
+        "the selected element contains its real pixels"
+    );
+    assert_restored();
+    let user = decode(capture_raw(options(serde_json::json!({"viewport":"user"}))).unwrap());
+    assert_eq!(user.size(), CGSize::new(800., 600.));
+    assert_restored();
+    for (selector, error) in [
+        (".match", "found 2"),
+        (".missing", "found 0"),
+        ("[", "selector-invalid"),
+    ] {
+        assert!(
+            capture_raw(options(serde_json::json!({"target":{"selector":selector}})))
+                .unwrap_err()
+                .contains(error)
+        );
+        assert_restored();
+    }
+    let begin = |id: &str| {
+        let result = Arc::new(Mutex::new(None));
+        let output = result.clone();
+        native::screenshot(
+            "live",
+            id.into(),
+            BrowserScreenshotOptions::default(),
+            Box::new(move |value| *output.lock().unwrap() = Some(value)),
+        )
+        .unwrap();
+        pump(&|| guest.frame().size.width == 1440.);
+        result
+    };
+    let cancelled = begin("cancel-me");
+    native::action("live", "focus").unwrap();
+    assert!(
+        !window
+            .firstResponder()
+            .is_some_and(|responder| std::ptr::eq(
+                &*responder,
+                &*guest as &objc2_app_kit::NSResponder
+            )),
+        "focus during capture stays on the input shield"
+    );
+    native::cancel_screenshot("live", "cancel-me");
+    pump(&|| cancelled.lock().unwrap().is_some());
+    assert!(cancelled
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .unwrap_err()
+        .contains("cancelled"));
+    assert_restored();
+    let resized = begin("resize-me");
+    native::update_view(
+        "live",
+        BrowserRect {
+            x: 0.,
+            y: 0.,
+            width: 900.,
+            height: 700.,
+            bottom_corner_radius: 0.,
+        },
+        true,
+    )
+    .unwrap();
+    pump(&|| resized.lock().unwrap().is_some());
+    assert!(resized.lock().unwrap().take().unwrap().is_err());
+    assert_eq!(
+        evaluate("return [innerWidth,innerHeight,scrollY]"),
+        serde_json::json!([900, 700, 860]),
+        "restore uses latest pane geometry"
+    );
+    native::update_view(
+        "live",
+        BrowserRect {
+            x: 0.,
+            y: 0.,
+            width: 800.,
+            height: 600.,
+            bottom_corner_radius: 0.,
+        },
+        true,
+    )
+    .unwrap();
+    assert_restored();
+    let navigating = begin("navigate-me");
+    native::load_html(
+        "live",
+        BrowserHtmlDocument {
+            html: "<!doctype html><title>Navigated</title><script>window.captureState=99</script>"
+                .into(),
+            title: "Navigated".into(),
+        },
+    )
+    .unwrap();
+    pump(&|| navigating.lock().unwrap().is_some());
+    assert!(navigating
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .unwrap_err()
+        .contains("page-changed"));
+    pump(&|| unsafe {
+        !guest.isLoading()
+            && guest
+                .title()
+                .is_some_and(|title| title.to_string() == "Navigated")
+    });
+    assert_eq!(
+        evaluate("return [innerWidth,innerHeight,scrollY,window.captureState]"),
+        serde_json::json!([800, 600, 0, 99]),
+        "navigation must not receive the previous document scroll"
+    );
+    let closing = begin("close-me");
     native::action("live", "close").unwrap();
+    pump(&|| closing.lock().unwrap().is_some());
+    assert!(closing
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .unwrap_err()
+        .contains("closed"));
+    println!("PASS custom/user viewport, full page, unique selector, scroll restoration, cancellation, pane resize, close");
+
     window.orderOut(None);
 }
 #[cfg(not(target_os = "macos"))]

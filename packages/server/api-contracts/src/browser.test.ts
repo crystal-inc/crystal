@@ -29,3 +29,44 @@ it('keeps open viewId optional and list independent of a view', () => {
     BrowserInputSchema.safeParse({ action: 'list', viewId: 'view-1' }).success,
   ).toBe(false);
 });
+
+it('accepts screenshot viewport and target options without relaxing other actions', () => {
+  for (const viewport of ['user', { width: 390, height: 844 }]) {
+    for (const target of [
+      'viewport',
+      'page',
+      { selector: 'main > section.hero' },
+    ]) {
+      const input = {
+        action: 'screenshot',
+        viewId: 'view-1',
+        viewport,
+        target,
+      };
+      expect(BrowserInputSchema.parse(input)).toEqual(input);
+      expect(
+        BrowserInputSchema.safeParse({ ...input, action: 'reload' }).success,
+      ).toBe(false);
+    }
+  }
+  for (const viewport of [
+    { width: 0, height: 900 },
+    { width: 1440.5, height: 900 },
+    { width: 1440, height: -1 },
+  ]) {
+    expect(
+      BrowserInputSchema.safeParse({
+        action: 'screenshot',
+        viewId: 'view-1',
+        viewport,
+      }).success,
+    ).toBe(false);
+  }
+  expect(
+    BrowserInputSchema.safeParse({
+      action: 'screenshot',
+      viewId: 'view-1',
+      target: { selector: '' },
+    }).success,
+  ).toBe(false);
+});

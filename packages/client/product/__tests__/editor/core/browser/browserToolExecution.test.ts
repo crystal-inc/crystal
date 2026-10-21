@@ -12,6 +12,7 @@ const image = { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' };
 function fixture() {
   let anchor = 'page:workspace:main';
   const panes: EditorPane[] = [];
+  const screenshots: unknown[] = [];
   const guests: {
     state: BrowserState;
     emit(): void;
@@ -81,7 +82,8 @@ function fixture() {
             guest.emit();
           };
         },
-        async screenshot() {
+        async screenshot(options) {
+          screenshots.push(options);
           return image;
         },
         async back() {},
@@ -128,6 +130,7 @@ function fixture() {
   });
   return {
     execute,
+    screenshots,
     panes,
     guests,
     requests,
@@ -291,4 +294,37 @@ it('reports a slow reload as still loading with its current viewport', async () 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('passes screenshot options through app and MCP to the same browser session', async () => {
+  const f = fixture();
+  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open');
+  const options = {
+    viewport: { width: 390, height: 844 },
+    target: { selector: 'main' },
+  };
+  await f.execute(
+    { action: 'screenshot', viewId: 'browser:open', ...options },
+    'shot',
+  );
+  expect(f.screenshots.at(-1)).toEqual(options);
+  const mcp = withBrowserMcpExecution(
+    {
+      async execute() {
+        throw new Error('unexpected canvas request');
+      },
+    },
+    f.execute,
+  );
+  await mcp.execute(
+    'browser',
+    {
+      action: 'screenshot',
+      viewId: 'browser:open',
+      viewport: 'user',
+      target: 'page',
+    },
+    { connectionId: 'mcp', signal: new AbortController().signal },
+  );
+  expect(f.screenshots.at(-1)).toEqual({ viewport: 'user', target: 'page' });
 });
