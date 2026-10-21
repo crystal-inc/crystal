@@ -53,6 +53,22 @@ new poses do not erase admitted queued previews. Document/view disposal,
 disconnection, page changes and loss of edit authority cancel active drafts;
 already queued terminal envelopes keep their exact receipt correlation.
 
+A document is opened in the format the SERVER holds it in
+(`core/workspace/documentFormat.ts` remembers the last answer; the configured
+`VITE_DOCUMENT_STORE` is only the first guess). A v3 socket closed
+`4426 'document format compact'` reopens the document on the compact store; a
+v4 socket closed `4427` reopens it as Yjs. A compact document syncs through
+`compactDocumentSession`: the v4 client is the document's `CompactTransport`,
+a device resumes by the cursor stored beside its copy, and a device without
+one opens the document from the server snapshot (state, resource roots, and
+same-generation pending batches) instead of seeding. A snapshot that
+supersedes an open copy reopens it (`CompactDocumentHandoff`). Batches carry
+their authored gesture and finish it with their op id as the receipt; they
+wait for pending images, retry `rate-limited` refusals in order, and the
+socket is bounded by connect and first-frame timeouts. Resource writes
+(fonts, plugin data, ledgers) stay on the device: v4 carries no resource
+channel yet.
+
 Catalog `changed` events describe metadata and thumbnails; they advance the
 subscription cursor without pausing edit authority. Access changes, removal,
 resync and feed reconnection still refresh authority across workspace ancestors.

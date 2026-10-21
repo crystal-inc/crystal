@@ -38,6 +38,7 @@ import {
   decodeSnapshot,
   encodeSnapshot,
   replayBatch,
+  type ClientBatch,
   type JsonValue,
 } from '@repo/document-ops';
 import {
@@ -66,6 +67,7 @@ import {
   CompactPersistence,
   compactResourcesDbName,
   compactWorkspaceDbName,
+  type CompactStoredCursor,
 } from '../persistence/CompactPersistence';
 import {
   defaultWorkspaceBackend,
@@ -213,10 +215,26 @@ export interface CompactWorkspaceOptions {
    * see each other's batches.
    */
   readonly transport?: CompactTransport;
-  /** A CDS2 snapshot to open (committed state); ignored with persistence. */
+  /**
+   * A CDS2 snapshot to open (committed state). With persistence it is used
+   * only when the durable copy is empty (or `replaceStored` empties it), and
+   * is then stored as the copy's committed state.
+   */
   readonly snapshot?: Uint8Array;
   /** The resource roots as one Yjs update, opened with `snapshot`. */
   readonly resources?: Uint8Array;
+  /**
+   * Persistence only: discard the durable copy (committed state, log, pending
+   * batches, resume cursor) and open from `snapshot` — a server snapshot that
+   * supersedes it (a refused cursor, a new generation).
+   */
+  readonly replaceStored?: boolean;
+  /**
+   * Batches to hold as pending over `snapshot` (this client's unanswered
+   * edits carried across a snapshot reload of the same generation). Used
+   * only when the document is opened from `snapshot`.
+   */
+  readonly pending?: readonly ClientBatch[];
   /**
    * Build every page's graph while opening (default). `false`: only the page
    * the editor opens first (`firstPageId`, else the first page in strip
@@ -461,6 +479,7 @@ export class WorkspaceDoc {
   private tokenMirror: CompactTokenMirror | null = null;
   private compactLink: CompactTransportLink | null = null;
   private compactPersistence: CompactPersistence | null = null;
+  private compactStoredCursor: CompactStoredCursor | null = null;
   private readonly compactOptions: CompactWorkspaceOptions;
   private compactCleanups: Array<() => void> = [];
   private readonly cacheScope = createCacheScope();
@@ -2122,15 +2141,62 @@ export class WorkspaceDoc {
    */
   private async openCompactStorage(dbName: string): Promise<void> {
     if (this.destroyed) return;
+    const options = this.compactOptions;
     const { persistence, stored } = await CompactPersistence.open(
       compactWorkspaceDbName(dbName),
+      { replace: options.replaceStored === true && !!options.snapshot },
     );
     this.compactPersistence = persistence;
+    this.compactStoredCursor = stored.cursor;
     if (this.destroyed) return;
     await this.attachPersistence(compactResourcesDbName(dbName));
     if (this.destroyed) return;
-    const compact = this.attachCompactDocument(stored);
+    // An empty copy opens from the given snapshot, which then becomes the
+    // copy's committed state (its log continues from it).
+    const fromSnapshot =
+      !!options.snapshot && stored.snapshot === null && stored.log.length === 0;
+    if (fromSnapshot && options.resources && options.resources.byteLength > 0)
+      Y.applyUpdate(this.ydoc, options.resources.slice(), COMPACT_BOOTSTRAP_ORIGIN);
+    const compact = this.attachCompactDocument(
+      fromSnapshot
+        ? { snapshot: options.snapshot!, pending: options.pending ?? stored.pending }
+        : stored,
+    );
+    if (fromSnapshot)
+      persistence.seedCommitted(
+        options.snapshot!,
+        compact.committed.headSeq,
+        compact.committedRevision,
+      );
     persistence.attach(compact);
+    if (fromSnapshot && compact.pendingBatches.length > 0)
+      persistence.recordPending(compact.pendingBatches);
+  }
+
+  /**
+   * Compact backend with persistence: the resume cursor the durable copy held
+   * when the document was opened (`null` for none, or a Yjs document).
+   */
+  get compactStoredCursorAtOpen(): CompactStoredCursor | null {
+    return this.compactStoredCursor;
+  }
+
+  /**
+   * Compact backend with persistence: record the server head the document now
+   * holds, beside it, so the next open resumes by cursor. A no-op otherwise.
+   */
+  persistCompactCursor(cursor: CompactStoredCursor | null): void {
+    this.compactPersistence?.writeCursor(cursor);
+  }
+
+  /** Read the resume cursor of a stored compact copy without opening it. */
+  static readStoredCompactCursor(
+    workspaceId: string,
+    cacheKey?: string,
+  ): Promise<CompactStoredCursor | null> {
+    return CompactPersistence.readCursor(
+      compactWorkspaceDbName(workspaceDbName(workspaceId, cacheKey)),
+    );
   }
 
   /**

@@ -210,6 +210,64 @@ describe('WorkspaceDoc on the compact store', () => {
     await reopened.destroy();
   });
 
+  it('opens an empty copy from a server snapshot, keeps it and its cursor across a reload, and replaces it on request', async () => {
+    const source = await WorkspaceTesting.openCompact({ workspaceId: 'server-copy' });
+    const pageId = source.getPages()[0]!.id;
+    await source.atomic('Add', () => source.getPage(pageId)!.sceneGraph.addNode(rect('from-server', 4)));
+    source.addFont({ id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([1, 2, 3]) });
+    await flush();
+    const capture = source.captureSnapshot();
+    const { decodeCompactWorkspaceCapture } = await import('../../src/compact/compactWorkspaceSnapshot');
+    const { committed, resources } = decodeCompactWorkspaceCapture(capture.update);
+    await source.destroy();
+
+    const workspaceId = `compact-from-snapshot-${crypto.randomUUID()}`;
+    expect(await WorkspaceDoc.readStoredCompactCursor(workspaceId)).toBeNull();
+    const offline = new CompactLoopbackServer({ autoFlush: false });
+    const pendingEdit = { opId: 'carried', baseSeq: 0, ops: [{ op: 'set' as const, kind: 'page' as const, id: pageId, key: 'sys:name', value: 'Carried' }] };
+    const opened = await WorkspaceDoc.open({
+      workspaceId,
+      backend: 'compact',
+      onFreshDocument: async () => 'await-authority',
+      compact: { transport: offline, snapshot: committed, resources, pending: [pendingEdit] },
+    });
+    expect(opened.isAwaitingAuthority()).toBe(false);
+    expect(opened.getPage(pageId)!.sceneGraph.getNode('from-server')?.components.transform.x).toBe(4);
+    expect(opened.getPage(pageId)!.name).toBe('Carried');
+    expect(opened.getFont('font-1')?.family).toBe('Inter');
+    opened.persistCompactCursor({ generation: 3, serverSeq: 7, stateHash: `sha256:${'a'.repeat(64)}` });
+    await opened.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(await WorkspaceDoc.readStoredCompactCursor(workspaceId)).toEqual({
+      generation: 3,
+      serverSeq: 7,
+      stateHash: `sha256:${'a'.repeat(64)}`,
+    });
+    const reopened = await WorkspaceDoc.open({ workspaceId, backend: 'compact', compact: { transport: new CompactLoopbackServer({ autoFlush: false }) } });
+    expect(reopened.compactStoredCursorAtOpen).toMatchObject({ generation: 3, serverSeq: 7 });
+    expect(reopened.getPage(pageId)!.sceneGraph.getNode('from-server')).toBeDefined();
+    // The carried edit is still pending (never answered) and still applied.
+    expect(reopened.compactDocument!.pendingBatches.map((batch) => batch.opId)).toEqual(['carried']);
+    await reopened.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const newer = await WorkspaceTesting.openCompact({ workspaceId: 'server-copy-2' });
+    const newerPage = newer.getPages()[0]!.id;
+    await flush();
+    const newerCommitted = decodeCompactWorkspaceCapture(newer.captureSnapshot().update).committed;
+    await newer.destroy();
+    const replaced = await WorkspaceDoc.open({
+      workspaceId,
+      backend: 'compact',
+      compact: { transport: new CompactLoopbackServer({ autoFlush: false }), snapshot: newerCommitted, replaceStored: true },
+    });
+    expect(replaced.getPages().map((page) => page.id)).toEqual([newerPage]);
+    expect(replaced.compactDocument!.pendingBatches).toHaveLength(0);
+    expect(replaced.compactStoredCursorAtOpen).toBeNull();
+    await replaced.destroy();
+  });
+
   it('compacts the log into the snapshot and reopens lazily from it', async () => {
     const workspaceId = `compact-compaction-${crypto.randomUUID()}`;
     const doc = await WorkspaceDoc.open({ workspaceId, backend: 'compact' });

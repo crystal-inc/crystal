@@ -23,6 +23,9 @@
  */
 import {
   COMPACT_MAX_FRAME_CHARACTERS,
+  type CollaborationGestureAssociation,
+  type CollaborationReceipt,
+  type CollaborationState,
   COMPACT_REALTIME_CLOSE_CODE,
   CompactServerFrameSchema,
   CollaborationServerFrameSchema,
@@ -91,6 +94,41 @@ export type CompactSnapshotLoad = Readonly<{
   sameGeneration: boolean;
 }>;
 
+/**
+ * What the client needs of the document's collaboration owner
+ * (`WorkspaceCollaboration`): the v3 presence vocabulary rides v4 unchanged,
+ * and an authored gesture's receipt is correlated by the batch's op id (the
+ * server's update id for a compact row).
+ */
+export interface CompactCollaborationPort {
+  attachTransport(
+    send: (state: CollaborationState | null) => void,
+    finish?: (receipt: CollaborationReceipt) => void,
+  ): () => void;
+  getLocalState(): CollaborationState;
+  receive(frame: CollaborationServerFrame): void;
+  captureQueuedUpdate(updateId: string, origin?: unknown): CollaborationGestureAssociation | null;
+  queuedAssociation(updateId: string): CollaborationGestureAssociation | undefined;
+  acknowledgeQueuedUpdate(
+    receipt: Omit<CollaborationReceipt, 'connectionId' | 'viewId' | 'gestureId'>,
+  ): void;
+  publishApplied(head: { generation: number | null; serverSequence: number | null; stateHash: string | null }): void;
+  connectionLost(): void;
+}
+
+/**
+ * Thrown by {@link CompactRealtimeClientOptions.loadSnapshot} when the host
+ * cannot swap the document in place and reopens it from the load instead: the
+ * client stops without reporting a failure (the reopened document gets a new
+ * client).
+ */
+export class CompactDocumentHandoff extends Error {
+  constructor() {
+    super('COMPACT_DOCUMENT_HANDOFF');
+    this.name = 'CompactDocumentHandoff';
+  }
+}
+
 /** A batch the server refused, as the user should hear of it. */
 export type CompactBatchRejection = Readonly<{
   opId: string;
@@ -135,6 +173,24 @@ export interface CompactRealtimeClientOptions {
   readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
   /** How long a sequence gap may stay open before it is replayed over HTTP. */
   readonly gapReplayDelayMs?: number;
+  /** Socket creation to `open` (no browser bounds it). Default 20 s, as v3. */
+  readonly connectTimeoutMs?: number;
+  /** `open` to the hello's answer (a cold document loads first). Default 120 s, as v3. */
+  readonly firstFrameTimeoutMs?: number;
+  /** First pause after a `rate-limited` refusal; doubles per refusal in a row (max 30 s). */
+  readonly rateLimitRetryMs?: number;
+  /**
+   * Presence, previews and authored-gesture receipts. Omitted: collaboration
+   * frames are only handed to {@link onCollaborationFrame}.
+   */
+  readonly collaboration?: CompactCollaborationPort;
+  /** The transaction origin of a local batch (for gesture association); see `compactDocumentSession`. */
+  readonly batchOrigin?: (opId: string) => unknown;
+  /**
+   * Resolves once every image the document had pending is on the server: a
+   * batch is sent only after it, so it never names bytes the server lacks.
+   */
+  readonly whenImagesPublished?: () => Promise<void>;
 }
 
 export interface CompactRealtimeClient {
@@ -144,6 +200,12 @@ export interface CompactRealtimeClient {
   readonly cursor: CompactResumeCursor | null;
   /** The document currently kept in sync (a snapshot load replaces it). */
   readonly document: CompactRealtimeDocument | null;
+  /**
+   * Keep `document` in sync from now on (a host that opens the document after
+   * the client exists, e.g. through its transport link). Its pending batches
+   * go out after the next hello, or at once while live.
+   */
+  attachDocument(document: CompactRealtimeDocument): void;
   /** Resolves on the first completed hello; rejects on a terminal refusal. */
   start(): Promise<void>;
   retryConnection(): Promise<void>;
@@ -152,6 +214,14 @@ export interface CompactRealtimeClient {
 
 const CLOSE = WORKSPACE_REALTIME_CLOSE_CODE;
 const DEFAULT_GAP_REPLAY_DELAY_MS = 300;
+// The v3 client's bounds: socket creation to `open`, and `open` to the first frame.
+const CONNECT_TIMEOUT_MS = 20_000;
+const FIRST_FRAME_TIMEOUT_MS = 120_000;
+const RATE_LIMIT_RETRY_MS = 1_000;
+const RATE_LIMIT_MAX_RETRY_MS = 30_000;
+/** Collaboration state is coalesced to at most one frame per tick, as in v3. */
+const COLLABORATION_TICK_MS = 33;
+const COLLABORATION_BACKLOG_BYTES = 64 * 1024;
 
 function defaultSetTimer(callback: () => void, delayMs: number): () => void {
   const handle = setTimeout(callback, delayMs);
@@ -194,6 +264,13 @@ class ResyncRequired extends Error {
   }
 }
 
+/** The server asked this client to slow down: reconnect after the backoff, never give up. */
+class RateLimited extends Error {
+  constructor() {
+    super('COMPACT_REALTIME_RATE_LIMITED');
+  }
+}
+
 /** The server refused the connection for good (access, integrity): reconnecting cannot help. */
 class TerminalRefusal extends Error {
   readonly reason: string;
@@ -210,6 +287,10 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   const backoff = options.reconnectBackoff ?? createReconnectBackoff({ setTimer });
   const gapDelay = options.gapReplayDelayMs ?? DEFAULT_GAP_REPLAY_DELAY_MS;
   const createSocket = options.webSocketFactory ?? defaultSocketFactory;
+  const connectTimeout = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
+  const firstFrameTimeout = options.firstFrameTimeoutMs ?? FIRST_FRAME_TIMEOUT_MS;
+  const rateLimitBase = options.rateLimitRetryMs ?? RATE_LIMIT_RETRY_MS;
+  const collaboration = options.collaboration ?? null;
 
   let document = options.document;
   /** The generation the document belongs to; null until a hello or snapshot named it. */
@@ -232,6 +313,15 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   let cancelGap: (() => void) | null = null;
   let replayAbort: AbortController | null = null;
   let handshake: { resolve: () => void; reject: (error: Error) => void; promise: Promise<void> } | null = null;
+  /** Bounds the current socket's connect / first-frame wait. */
+  let cancelHandshakeTimer: (() => void) | null = null;
+  /** Sending is paused after a `rate-limited` refusal until this timer fires. */
+  let cancelRateLimit: (() => void) | null = null;
+  let rateLimitStreak = 0;
+  /** Sends wait for the images they may name (see `whenImagesPublished`). */
+  let sendGate: Promise<void> = Promise.resolve();
+  let latestCollaboration: CollaborationState | null | undefined;
+  let cancelCollaborationTick: (() => void) | null = null;
 
   const newHandshake = () => {
     let resolve!: () => void;
@@ -281,9 +371,44 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     markSeen(batch.seq, stateHash);
   };
 
+  const flushCollaboration = (): boolean => {
+    if (!collaboration || !live || !socket || latestCollaboration === undefined) return false;
+    if ((socket.bufferedAmount ?? 0) > COLLABORATION_BACKLOG_BYTES) return false;
+    const state = latestCollaboration;
+    latestCollaboration = undefined;
+    socket.send(JSON.stringify({ kind: 'collaboration', version: 1, documentId, state }));
+    return true;
+  };
+
+  const scheduleCollaboration = (): void => {
+    if (!collaboration || disposed || cancelCollaborationTick) return;
+    cancelCollaborationTick = setTimer(() => {
+      cancelCollaborationTick = null;
+      flushCollaboration();
+      if (latestCollaboration !== undefined && live) scheduleCollaboration();
+    }, COLLABORATION_TICK_MS);
+  };
+
+  /** The gesture a batch finishes, when the room already holds its preview (as v3 decides). */
+  const gestureOf = (opId: string): CollaborationGestureAssociation | undefined => {
+    const gesture = collaboration?.queuedAssociation(opId);
+    if (!collaboration || !gesture) return undefined;
+    latestCollaboration = collaboration.getLocalState();
+    const advertised = latestCollaboration?.views.some(
+      (view) =>
+        view.viewId === gesture.viewId &&
+        (view.gesture?.id === gesture.gestureId ||
+          view.pendingGestures?.some((entry) => entry.gesture.id === gesture.gestureId)),
+    );
+    return advertised && flushCollaboration() ? gesture : undefined;
+  };
+
   const sendFrame = (batch: ClientBatch): void => {
-    if (!socket || generation === null) return;
-    const frame = JSON.stringify({ kind: 'batch', documentId, generation, batch });
+    if (!socket || generation === null || !live || cancelRateLimit) return;
+    // Answered meanwhile (a resend racing its own acknowledgement): nothing to send.
+    if (document && !document.pendingBatches.some((pending) => pending.opId === batch.opId)) return;
+    const gesture = gestureOf(batch.opId);
+    const frame = JSON.stringify({ kind: 'batch', documentId, generation, batch, ...(gesture ? { gesture } : {}) });
     if (frame.length > COMPACT_MAX_FRAME_CHARACTERS) {
       // The socket would be closed for it, again on every reconnect: it can never land this way.
       enqueue(async () => {
@@ -332,6 +457,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     if (!envelope) throw new WorkspaceRealtimeProtocolError('SNAPSHOT_ENVELOPE_INVALID');
     await idle();
     const previous = document;
+    // A host that reopens the document instead throws `CompactDocumentHandoff`: `fail` stops quietly.
     document = await options.loadSnapshot({
       compact: envelope.compact,
       resources: envelope.resources,
@@ -409,6 +535,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_FENCE_MISMATCH');
     switch (frame.kind) {
       case 'rejected':
+        if (frame.reason === 'rate-limited') throw new RateLimited();
         throw new TerminalRefusal(frame.reason);
       case 'snapshotPointer':
         await loadSnapshotAt(frame);
@@ -433,14 +560,24 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       }
       case 'batchAccepted':
         if (frame.generation !== generation) return;
-        if (isSeen(frame.seq)) return;
-        await idle();
-        document?.acknowledge(frame.opId, frame.seq);
-        markSeen(frame.seq, frame.stateHash);
+        rateLimitStreak = 0;
+        if (!isSeen(frame.seq)) {
+          await idle();
+          document?.acknowledge(frame.opId, frame.seq);
+          markSeen(frame.seq, frame.stateHash);
+        }
+        // The receipt finishes the gesture even when the row's broadcast landed first.
+        collaboration?.acknowledgeQueuedUpdate({
+          updateId: frame.opId,
+          generation: frame.generation,
+          serverSeq: frame.seq,
+          stateHash: frame.stateHash,
+        });
         return;
       case 'batchRejected':
         if (frame.generation !== generation) return;
         if (frame.reason === 'stale-permission') throw new ResyncRequired(false);
+        if (frame.reason === 'rate-limited') return pauseForRateLimit();
         await idle();
         refuse({ opId: frame.opId, reason: frame.reason, rejection: frame.rejection ?? null });
         if (frame.reason === 'forbidden') await accessChanged('viewer');
@@ -465,8 +602,25 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       case 'permissionChanged':
         return accessChanged(frame.access);
       case 'kicked':
+        if (frame.reason === 'rate-limited') throw new RateLimited();
         throw new TerminalRefusal(frame.reason);
     }
+  };
+
+  /**
+   * The server refused a batch for its rate: stop sending, then resend every
+   * pending batch in order — the refused one stays pending (never dropped),
+   * and holding the later ones keeps their order.
+   */
+  const pauseForRateLimit = (): void => {
+    if (cancelRateLimit) return;
+    const delay = Math.min(RATE_LIMIT_MAX_RETRY_MS, rateLimitBase * 2 ** Math.min(rateLimitStreak, 8));
+    rateLimitStreak += 1;
+    devTrace('workspace.compact-realtime-rate-limited', () => ({ documentId, delay }));
+    cancelRateLimit = setTimer(() => {
+      cancelRateLimit = null;
+      if (live && !disposed) document?.resendPending();
+    }, delay);
   };
 
   const accessChanged = async (access: 'owner' | 'editor' | 'commenter' | 'viewer'): Promise<void> => {
@@ -480,6 +634,10 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     backoff.reset();
     options.head.setConnectivity('online');
     publishHead();
+    if (collaboration) {
+      latestCollaboration = collaboration.getLocalState();
+      flushCollaboration();
+    }
     // Through the outbox (`live` is set): a resend after a reconnect lands once, by opId.
     document?.resendPending();
     handshake?.resolve();
@@ -488,13 +646,26 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
 
   // ── socket lifecycle ────────────────────────────────────────────────────────────────────────────
 
-  const dropSocket = (code: number, reason: string): void => {
-    const active = socket;
-    socket = null;
+  /** Everything that lives for one socket; every path that loses a socket passes here. */
+  const socketLost = (): void => {
     live = false;
     replayAbort?.abort();
     cancelGap?.();
     cancelGap = null;
+    cancelHandshakeTimer?.();
+    cancelHandshakeTimer = null;
+    cancelRateLimit?.();
+    cancelRateLimit = null;
+    cancelCollaborationTick?.();
+    cancelCollaborationTick = null;
+    latestCollaboration = undefined;
+    collaboration?.connectionLost();
+  };
+
+  const dropSocket = (code: number, reason: string): void => {
+    const active = socket;
+    socket = null;
+    socketLost();
     active?.close(code, reason);
   };
 
@@ -509,6 +680,18 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
 
   const fail = (error: unknown): void => {
     if (disposed) return;
+    if (error instanceof CompactDocumentHandoff) {
+      // The host reopens the document from the snapshot; this client is done.
+      dropSocket(1000, 'handoff');
+      stop();
+      handshake?.reject(error);
+      return;
+    }
+    if (error instanceof RateLimited) {
+      dropSocket(1000, 'rate limited');
+      scheduleReconnect();
+      return;
+    }
     if (error instanceof ResyncRequired) {
       if (error.withSnapshot) forceSnapshot = true;
       dropSocket(1000, 'resync');
@@ -534,8 +717,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   const onClose = (closed: WorkspaceRealtimeSocket, event: unknown): void => {
     if (disposed || socket !== closed) return;
     socket = null;
-    live = false;
-    replayAbort?.abort();
+    socketLost();
     const code = closeCodeOf(event);
     if (code === COMPACT_REALTIME_CLOSE_CODE.formatMismatch) {
       options.head.setConnectivity('offline');
@@ -583,8 +765,21 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     const next = createSocket(options.endpoint, protocols);
     socket = next;
     socketProtocols = protocols;
+    const armHandshakeTimer = (delayMs: number, reason: string): void => {
+      cancelHandshakeTimer?.();
+      const cancel = setTimer(() => {
+        if (cancelHandshakeTimer !== cancel || socket !== next) return;
+        cancelHandshakeTimer = null;
+        devTrace('workspace.compact-realtime-timeout', () => ({ documentId, reason }));
+        dropSocket(4408, reason);
+        scheduleReconnect();
+      }, delayMs);
+      cancelHandshakeTimer = cancel;
+    };
+    armHandshakeTimer(connectTimeout, 'workspace connect timeout');
     next.addEventListener('open', () => {
       if (socket !== next) return;
+      armHandshakeTimer(firstFrameTimeout, 'workspace handshake timeout');
       next.send(JSON.stringify({ kind: 'hello', documentId, roomId, cursor: cursor() }));
     });
     next.addEventListener('message', (event) => {
@@ -606,11 +801,16 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         }
         // Collaboration frames (cursors, previews) belong to the collaboration layer.
         if (typeof json === 'object' && json !== null && 'kind' in json && json.kind === 'collaboration') {
-          options.onCollaborationFrame?.(CollaborationServerFrameSchema.parse(json));
+          const frame = CollaborationServerFrameSchema.parse(json);
+          collaboration?.receive(frame);
+          options.onCollaborationFrame?.(frame);
           return;
         }
         const parsed = CompactServerFrameSchema.safeParse(json);
         if (!parsed.success) throw new WorkspaceRealtimeProtocolError('UNKNOWN_FRAME');
+        // Any valid document frame proves the server processed the hello.
+        cancelHandshakeTimer?.();
+        cancelHandshakeTimer = null;
         await handleFrame(parsed.data);
       });
     });
@@ -637,12 +837,85 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     return current.promise;
   };
 
-  return {
-    outbox: {
-      send(batch) {
-        if (live) sendFrame(batch);
-        // Otherwise the batch stays in the document's pending list and goes out after the hello.
+  // ── collaboration and stop ──────────────────────────────────────────────────────────────────────
+
+  const detachCollaboration =
+    collaboration?.attachTransport(
+      (state) => {
+        latestCollaboration = state;
+        scheduleCollaboration();
       },
+      (receipt) => {
+        if (!live || !socket) return;
+        flushCollaboration();
+        socket.send(
+          JSON.stringify({
+            kind: 'collaboration',
+            version: 1,
+            event: 'finish',
+            documentId,
+            viewId: receipt.viewId,
+            gestureId: receipt.gestureId,
+            updateId: receipt.updateId,
+            generation: receipt.generation,
+            serverSeq: receipt.serverSeq,
+            stateHash: receipt.stateHash,
+          }),
+        );
+      },
+    ) ?? null;
+  const detachCollaborationHead = collaboration
+    ? options.head.store.subscribe(() => collaboration.publishApplied(options.head.store.getSnapshot()))
+    : null;
+
+  /** Stop for good: no socket, no timer, no collaboration transport. */
+  function stop(): void {
+    disposed = true;
+    cancelReconnect?.();
+    cancelReconnect = null;
+    cancelGap?.();
+    cancelGap = null;
+    cancelHandshakeTimer?.();
+    cancelHandshakeTimer = null;
+    cancelRateLimit?.();
+    cancelRateLimit = null;
+    cancelCollaborationTick?.();
+    cancelCollaborationTick = null;
+    replayAbort?.abort();
+    detachCollaboration?.();
+    detachCollaborationHead?.();
+  }
+
+  const send = (batch: ClientBatch): void => {
+    // Not live: the batch stays in the document's pending list and goes out after the hello.
+    if (!live) return;
+    // Local batches are associated with the authored gesture they finish (v3 does this per update).
+    if (collaboration) {
+      const origin = options.batchOrigin?.(batch.opId);
+      if (origin !== undefined && collaboration.queuedAssociation(batch.opId) === undefined)
+        collaboration.captureQueuedUpdate(batch.opId, origin);
+    }
+    const whenImagesPublished = options.whenImagesPublished;
+    if (!whenImagesPublished) {
+      sendFrame(batch);
+      return;
+    }
+    sendGate = sendGate
+      .then(() => whenImagesPublished())
+      .catch(() => undefined)
+      .then(() => {
+        if (!disposed) sendFrame(batch);
+      });
+  };
+
+  return {
+    outbox: { send },
+    attachDocument(next) {
+      if (disposed) return;
+      // The cursor given at creation describes this document: resume by it.
+      if (document === null && options.cursor != null) forceSnapshot = false;
+      document = next;
+      if (live) next.resendPending();
     },
     get cursor() {
       return cursor();
@@ -657,13 +930,11 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     },
     async dispose() {
       if (disposed) return;
-      disposed = true;
-      cancelReconnect?.();
-      cancelGap?.();
-      replayAbort?.abort();
+      stop();
       const active = socket;
       socket = null;
       live = false;
+      collaboration?.connectionLost();
       active?.close(1000, 'workspace disposed');
       handshake?.reject(new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'));
       options.head.setConnectivity('offline');

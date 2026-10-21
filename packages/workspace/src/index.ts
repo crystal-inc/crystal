@@ -106,6 +106,7 @@ export {
   CompactPersistence,
   compactResourcesDbName,
   compactWorkspaceDbName,
+  type CompactStoredCursor,
 } from './persistence/CompactPersistence';
 export {
   installWorkspaceImageStoreProvider,

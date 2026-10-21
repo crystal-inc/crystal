@@ -179,6 +179,7 @@ async function startConnected(input: {
   reauthorizeWebSocketProtocols?: (
     rejected: readonly [string, ...string[]],
   ) => Promise<readonly [string, ...string[]] | null>;
+  onCompactDocument?: WorkspaceRealtimeClientOptions['onCompactDocument'];
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -207,6 +208,7 @@ async function startConnected(input: {
     fetch: input.fetch,
     setTimer: input.setTimer,
     reauthorizeWebSocketProtocols: input.reauthorizeWebSocketProtocols,
+    onCompactDocument: input.onCompactDocument,
   });
   const started = client.start();
   socket.open();
@@ -4027,6 +4029,23 @@ describe('reconnect cursor (workspace protocol v2)', () => {
     });
     expect(scheduleReconnect).not.toHaveBeenCalled();
     expect(reauthorizeWebSocketProtocols).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('hands a compact document to the host on 4426 "document format compact" instead of retiring', async () => {
+    const doc = await openDoc();
+    const scheduleReconnect = vi.fn(() => () => undefined);
+    const onCompactDocument = vi.fn();
+    const { client, head, socket } = await startConnected({
+      doc,
+      scheduleReconnect,
+      onCompactDocument,
+    });
+    socket.serverClose(4426, 'document format compact');
+    expect(onCompactDocument).toHaveBeenCalledOnce();
+    expect(head.store.getSnapshot().connectivity).toBe('connecting');
+    expect(head.store.getSnapshot().syncFailure).toBeNull();
+    expect(scheduleReconnect).not.toHaveBeenCalled();
     await client.dispose();
   });
 
