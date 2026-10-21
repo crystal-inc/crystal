@@ -79,6 +79,7 @@ function fixture() {
     markDirty() {},
     requestRender() {},
     markNodesDirty() {},
+    requestSceneStreamFrame() {},
     resetPushMemory() {},
     resolveAssetBytes: () => null,
     signalReloadRequired() {

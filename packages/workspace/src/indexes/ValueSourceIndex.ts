@@ -61,8 +61,11 @@ export class ValueSourceIndex {
     this.diagnostics = diagnostics;
   }
 
+  /** Owner key of the reverse lookup. Ids carry no NUL (entity keys rely on
+   * that too), so the separator is collision-free and costs no encoding — a
+   * cold page asks this of every node it holds. */
   private nodeKey(pageId: string, nodeId: string): string {
-    return JSON.stringify([pageId, nodeId]);
+    return `${pageId}\u0000${nodeId}`;
   }
 
   untrackNode(pageId: string, nodeId: string): void {
@@ -238,7 +241,7 @@ export class ValueSourceIndex {
       }
       if (previous) this.untrackConsumer(key);
       this.consumersByKey.set(key, consumer);
-      this.diagnostics?.consumerTracked(consumer.address, consumer.source);
+      this.diagnostics?.consumerTracked(consumer.address, consumer.source, key);
       getOrCreateSet(this.consumerKeysByNode, ownerKey).add(key);
       for (const path of consumer.paths) {
         let consumers = this.consumersByPath.get(path);

@@ -53,34 +53,57 @@ interface NestedMembers {
   readonly plain: string[];
 }
 
+/** `member:` prefixes by the first character code of the member name, so a
+ * plain key (the large majority) is told apart with one lookup instead of a
+ * slice and two set probes. */
+const MEMBER_PREFIXES: ReadonlyMap<number, readonly (readonly [string, string, boolean])[]> = (() => {
+  const byChar = new Map<number, [string, string, boolean][]>();
+  const add = (member: string, collection: boolean) => {
+    const code = member.charCodeAt(0);
+    let list = byChar.get(code);
+    if (!list) byChar.set(code, (list = []));
+    list.push([member, `${member}:`, collection]);
+  };
+  for (const member of COMPACT_COLLECTIONS) add(member, true);
+  for (const member of COMPACT_NESTED_MAPS) add(member, false);
+  return byChar;
+})();
+
+/** A row id or entry key as stored (`encodeURIComponent`), decoded only when it needs to be. */
+const decodeMemberKey = (encoded: string): string =>
+  encoded.indexOf('%') === -1 ? encoded : decodeURIComponent(encoded);
+
 function groupMembers(doc: CompactDocument | PropertyCursor, id: string): NestedMembers {
   const nested: NestedMembers = { present: new Set(), rows: new Map(), entries: new Map(), plain: [] };
-  const each = (fn: (key: string, value: JsonValue) => void) =>
-    doc instanceof PropertyCursor ? doc.forEach(fn) : doc.forEachProp('node', id, fn);
-  each((key, value) => {
-    const colon = key.indexOf(':');
-    const member = colon === -1 ? key : key.slice(0, colon);
-    if (colon !== -1 && isMember(member)) {
-      const rest = key.slice(colon + 1);
-      if (rest === 'present') {
-        nested.present.add(member);
-        return;
-      }
-      if (COMPACT_COLLECTIONS.has(member) && rest.startsWith('item:')) {
-        let rows = nested.rows.get(member);
-        if (!rows) nested.rows.set(member, (rows = []));
-        rows.push([decodeURIComponent(rest.slice(5)), value as Record<string, JsonValue>]);
-        return;
-      }
-      if (COMPACT_NESTED_MAPS.has(member) && rest.startsWith('entry:')) {
-        let entries = nested.entries.get(member);
-        if (!entries) nested.entries.set(member, (entries = []));
-        entries.push([decodeURIComponent(rest.slice(6)), value]);
-        return;
+  const visit = (key: string, value: JsonValue): void => {
+    const candidates = MEMBER_PREFIXES.get(key.charCodeAt(0));
+    if (candidates !== undefined) {
+      for (const [member, prefix, collection] of candidates) {
+        if (!key.startsWith(prefix)) continue;
+        const restAt = prefix.length;
+        if (key.length === restAt + 7 && key.endsWith('present')) {
+          nested.present.add(member);
+          return;
+        }
+        if (collection && key.startsWith('item:', restAt)) {
+          let rows = nested.rows.get(member);
+          if (!rows) nested.rows.set(member, (rows = []));
+          rows.push([decodeMemberKey(key.slice(restAt + 5)), value as Record<string, JsonValue>]);
+          return;
+        }
+        if (!collection && key.startsWith('entry:', restAt)) {
+          let entries = nested.entries.get(member);
+          if (!entries) nested.entries.set(member, (entries = []));
+          entries.push([decodeMemberKey(key.slice(restAt + 6)), value]);
+          return;
+        }
+        break;
       }
     }
     nested.plain.push(key);
-  });
+  };
+  if (doc instanceof PropertyCursor) doc.forEach(visit);
+  else doc.forEachProp('node', id, visit);
   return nested;
 }
 

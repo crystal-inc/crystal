@@ -194,6 +194,26 @@ export class CompactDocumentState implements DocumentView {
     return (this.text.get(id) ?? []).map((update) => update.bytes);
   }
 
+  /**
+   * An independent copy with every cell, clock, ABSENT write, uncreated record
+   * and text update — the same `canonicalCells()` as this state, as an
+   * encode with clocks and a decode would give, without either. Cells, clocks,
+   * values and text updates are immutable and shared; the maps and per-node
+   * update lists that writes change are the copy's own.
+   */
+  clone(): CompactDocumentState {
+    const copy = new CompactDocumentState();
+    copy.headSeq = this.headSeq;
+    for (const kind of ENTITY_KINDS) {
+      const into = copy.entities[kind];
+      for (const [id, record] of this.entities[kind]) {
+        into.set(id, { kind, id, created: record.created, props: new Map(record.props) });
+      }
+    }
+    for (const [id, updates] of this.text) copy.text.set(id, [...updates]);
+    return copy;
+  }
+
   // --- Clocked writes (used by the batch appliers only) ---
 
   /** @internal The record, made uncreated when a later write arrives first. */

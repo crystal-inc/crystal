@@ -106,6 +106,20 @@ describe('applyOps invariants', () => {
     });
   });
 
+  it.prop([arbitraryBatches, arbitraryBatches])(
+    'a clone holds the same cells as an encode with clocks, and moves on its own',
+    (batches, later) => {
+      const { state } = sequence(batches);
+      const clone = state.clone();
+      const before = state.canonicalCells();
+      expect(clone.canonicalCells()).toBe(decodeSnapshot(encodeSnapshot(state, { clocks: true })).canonicalCells());
+      later.forEach((ops, i) => {
+        applyOps(clone, { opId: `later${i}`, baseSeq: clone.headSeq, ops }, clone.headSeq + 1);
+      });
+      expect(state.canonicalCells()).toBe(before);
+    },
+  );
+
   it.prop([arbitraryBatches])('a snapshot round-trips the live view', (batches) => {
     const { state } = sequence(batches);
     const encoded = encodeSnapshot(state);
