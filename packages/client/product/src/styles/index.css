@@ -345,6 +345,7 @@
   );
   --page-tab-active-bg: var(--app-split-tray-bg);
   --page-tab-active-edge: var(--panel-border);
+  --page-tab-resource-icon: #8a8a8e;
   --page-tab-selected-bg: color-mix(
     in srgb,
     var(--foreground) 7%,
@@ -573,6 +574,7 @@
   );
   --page-tab-active-bg: var(--app-split-tray-bg);
   --page-tab-active-edge: var(--panel-border);
+  --page-tab-resource-icon: #737373;
   --page-tab-selected-bg: color-mix(
     in srgb,
     var(--foreground) 7%,

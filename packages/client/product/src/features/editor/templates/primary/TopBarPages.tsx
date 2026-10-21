@@ -93,7 +93,7 @@ export function TopBarPages() {
             workIndicator={
               <>
                 {icon ? (
-                  <span className='tab-resource-icon text-foreground-subtle in-[.page-tab-work-indicator:has(.agent-page-loader)]:hidden'>
+                  <span className='tab-resource-icon text-[var(--page-tab-resource-icon)] in-[.page-tab-work-indicator:has(.agent-page-loader)]:hidden'>
                     {icon}
                   </span>
                 ) : null}
