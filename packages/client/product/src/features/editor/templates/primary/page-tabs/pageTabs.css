@@ -61,3 +61,33 @@
 .page-tab-work-indicator:has(.agent-page-loader) ~ .page-tab-close {
   display: none;
 }
+
+/* Iconoir's X has a large artboard inset. Its cropped 10px drawing stays
+   centered in a 20px target; the target overlaps the tab's end padding by
+   half the difference so the visible glyph keeps the label's 10px inset. */
+.page-tab-close {
+  --page-tab-close-target-size: 20px;
+  --page-tab-close-glyph-size: 10px;
+  --page-tab-close-surface: var(--page-tab-hover-bg);
+  width: var(--page-tab-close-target-size);
+  height: var(--page-tab-close-target-size);
+  margin-inline-end: calc(
+    (var(--page-tab-close-glyph-size) - var(--page-tab-close-target-size)) / 2
+  );
+}
+
+.page-tab-close[data-active='true'] {
+  --page-tab-close-surface: var(
+    --page-tab-connected-bg,
+    var(--page-tab-active-bg)
+  );
+}
+
+.page-tab-close:is(:hover, :focus-visible) {
+  background-color: color-mix(
+    in srgb,
+    var(--foreground) 12%,
+    var(--page-tab-close-surface)
+  );
+  color: var(--foreground);
+}

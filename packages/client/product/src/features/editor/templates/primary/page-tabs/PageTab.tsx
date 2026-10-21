@@ -151,6 +151,7 @@ export function PageTab({
       type='button'
       aria-label={closeLabel ?? `Close ${name}`}
       title={closeLabel ?? `Close ${name}`}
+      data-active={active || selected}
       onClick={(event) => {
         event.stopPropagation();
         onClose();
@@ -160,14 +161,14 @@ export function PageTab({
         // Display, rather than opacity, lets the label reclaim this space.
         // Focusing the tab reveals the control before keyboard navigation
         // reaches it, while pointer events keep it separate from activation.
-        'page-tab-close pointer-events-auto z-30 hidden size-5 rounded-md text-foreground-secondary transition-[color,background-color] hover:bg-[var(--page-tab-active-bg)] hover:text-foreground focus-visible:bg-[var(--page-tab-active-bg)]',
+        'page-tab-close pointer-events-auto z-30 hidden rounded-md text-foreground-secondary transition-[color,background-color]',
         split
           ? 'group-hover/page:flex group-focus-within/page:flex'
           : 'group-hover:flex group-focus-within:flex',
         PAGE_STRIP_FOCUS_RING_CLASS_NAME,
       )}
     >
-      <X aria-hidden='true' size={12} strokeWidth={2} />
+      <X aria-hidden='true' size={10} viewBox='6 6 12 12' strokeWidth={1.5} />
     </button>
   ) : null;
   // Keep the measured activation surface full-width. Its foreground is one
