@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Enlarge,
   Reduce,
   PanelRightClose,
@@ -61,7 +62,7 @@ export function TopBarTools({ separated = true }: { separated?: boolean }) {
               onClick={() => editor.hide()}
               className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
             >
-              <SideViewCount count={viewCount} />
+              <BookOpen aria-hidden='true' size={16} strokeWidth={1.75} />
             </button>
           </>
         ) : (

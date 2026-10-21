@@ -65,6 +65,7 @@ import {
   NavArrowRight as IconoirNavArrowRight,
   NumberedListLeft as IconoirNumberedListLeft,
   OpenNewWindow as IconoirOpenNewWindow,
+  OpenBook as IconoirOpenBook,
   Page as IconoirPage,
   Palette as IconoirPalette,
   Pentagon as IconoirPentagon,
@@ -208,6 +209,7 @@ export const ArrowUp = createIcon(IconoirArrowUp, 'ArrowUp');
 export const Attachment = createIcon(IconoirAttachment, 'Attachment');
 export const Blend = createIcon(IconoirIntersect, 'Blend');
 export const Bookshelf = createIcon(IconoirBookStack, 'Bookshelf');
+export const BookOpen = createIcon(IconoirOpenBook, 'BookOpen');
 export const Braces = createIcon(IconoirCodeBrackets, 'Braces');
 export const ChatAdd = createIcon(IconoirPlusCircle, 'ChatAdd');
 export const Check = createIcon(IconoirCheck, 'Check');
