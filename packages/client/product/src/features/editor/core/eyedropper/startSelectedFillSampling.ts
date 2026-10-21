@@ -207,7 +207,7 @@ export function startSelectedFillSampling(
           error instanceof Error
             ? error.message
             : 'Could not apply sampled color',
-          { error: true },
+          { severity: 'error' },
         ),
     );
   };
@@ -239,7 +239,7 @@ export function startSelectedFillSampling(
             error instanceof Error
               ? error.message
               : 'Could not copy sampled color',
-            { error: true },
+            { severity: 'error' },
           ),
         );
         return;

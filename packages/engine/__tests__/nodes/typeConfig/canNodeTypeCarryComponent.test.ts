@@ -54,3 +54,9 @@ describe('canNodeTypeCarryComponent', () => {
     }
   });
 });
+
+describe('canNodeTypeCarryComponent — behavior', () => {
+  it('lets every node type but slice carry behavior', () => {
+    for (const type of NODE_TYPES) expect(canNodeTypeCarryComponent(type, 'behavior')).toBe(type !== 'slice');
+  });
+});

@@ -293,7 +293,7 @@ export function WorkspaceActions({
     <div
       role='group'
       aria-label='Workspace actions'
-      className='pointer-events-auto flex shrink-0 items-center gap-2'
+      className='pointer-events-auto flex shrink-0 items-center gap-1.5'
     >
       <button
         type='button'

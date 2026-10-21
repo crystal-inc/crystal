@@ -4,6 +4,7 @@ import {
   DEFAULT_FONT_STYLE,
   DEFAULT_FONT_WEIGHT,
   textFragmentToPmJson,
+  textGlyphColor,
 } from '@repo/engine/nodes';
 import type { BaseNode, TextComponent } from '@repo/engine/nodes';
 import { cssToRgba, type RGBA } from '@repo/paint';
@@ -594,10 +595,10 @@ export function flattenTextDoc(
 }
 
 /**
- * Flatten a scene TextNode with its effective node-level paint. The first
- * visible solid Fill overrides every run colour; without one, authored run
- * colours remain intact. Keeping this beside `flattenTextDoc` makes the scene
- * serializer and instance-override serializer share one compatibility rule.
+ * Flatten a scene TextNode with its effective node-level paint. The glyph
+ * colour rule (first visible solid Fill overrides every run colour) is
+ * `textGlyphColor`'s, shared with the HTML and SVG exports; this keeps the
+ * scene serializer and instance-override serializer on that one rule.
  */
 export function flattenTextNode(
   node: BaseNode,
@@ -606,14 +607,9 @@ export function flattenTextNode(
   const text = node.components.text;
   if (text === undefined) return undefined;
 
-  const fill = node.components.fills?.fills.find(
-    (candidate) => candidate.visible && candidate.paint.type === 'solid',
-  );
-  if (fill?.paint.type !== 'solid') return flattenTextDoc(text, internFont);
+  const glyph = textGlyphColor(node);
+  if (glyph === undefined) return flattenTextDoc(text, internFont);
 
-  const color = packRgbaStraight({
-    ...fill.paint.color,
-    a: fill.paint.color.a * fill.opacity,
-  });
+  const color = packRgbaStraight(glyph);
   return flattenTextDoc(text, internFont, undefined, undefined, color);
 }

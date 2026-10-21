@@ -67,7 +67,7 @@ export interface GeometryProjectionOptions {
   /** Last private derived plan, relative to this same canonical read. Resume
    * measurement at its resolved boxes; this grants no publication authority. */
   readonly initialPatches?: SceneGeometryPlan;
-  /** System-only, opt-in causal output evaluation; absent for authored previews. */
+  /** Opt-in causal output evaluation; absent for authored previews. */
   readonly outputTracking?: GeometryOutputTracking;
   readonly invalidatedIds?: readonly string[];
   /** Quantity-level facts; permutations and duplicates are canonicalized. */

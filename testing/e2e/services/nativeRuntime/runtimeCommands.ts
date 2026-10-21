@@ -1,4 +1,7 @@
-import type { CanvasPointerReceiptRequest, CanvasPointerReceiptResult } from './canvasPointerReceipt.ts';
+import type {
+  CanvasPointerReceiptRequest,
+  CanvasPointerReceiptResult,
+} from './canvasPointerReceipt.ts';
 import type {
   SceneNodeSizeRequest,
   SceneNodeSizeResult,
@@ -23,7 +26,9 @@ export interface NativeRendererPixel {
 }
 
 export interface NativeRuntimeCommands {
-  crystalCanvasPointerReceipt(request: CanvasPointerReceiptRequest): Promise<CanvasPointerReceiptResult>;
+  crystalCanvasPointerReceipt(
+    request: CanvasPointerReceiptRequest,
+  ): Promise<CanvasPointerReceiptResult>;
   crystalSceneNodeLocalSize(
     request: SceneNodeSizeRequest,
   ): Promise<SceneNodeSizeResult>;

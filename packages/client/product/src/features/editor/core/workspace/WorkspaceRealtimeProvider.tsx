@@ -20,6 +20,7 @@ import {
   type WorkspaceDocOptions,
 } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   WorkspaceConnectionProvider,
   WorkspaceDocProvider,
@@ -30,6 +31,7 @@ import {
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeClient,
   type WorkspaceRealtimeClientOptions,
+  type WorkspaceAccessRefreshReason,
 } from './workspaceRealtimeClient';
 import {
   createWorkspaceHeadController,
@@ -44,11 +46,13 @@ import {
 import { WorkspacePermissionStatus } from './WorkspacePermissionStatus';
 import { WorkspaceAccessDeniedError } from './hydrateFromAuthority';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
+import { workspaceOpenErrorMessage } from './workspaceOpenErrorMessage';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
 import {
   hydrateFromAuthority,
   WorkspaceProtocolRetiredError,
+  WorkspaceUpdateRejectedError,
 } from './hydrateFromAuthority';
 import {
   openCompactDocumentSession,
@@ -95,7 +99,9 @@ export interface WorkspaceRealtimeProviderProps {
   ) => Omit<WorkspaceRealtimeProviderProps, 'documentId' | 'children'>;
   /** Hosted acquisition must supply the current resource read. Local runtimes omit this callback. */
   readonly readAccess?: () => Promise<WorkspaceAccessReadResult>;
-  readonly subscribeAccessChanges?: (refresh: () => void) => () => void;
+  readonly subscribeAccessChanges?: (
+    refresh: (reason?: 'reconnect') => void,
+  ) => () => void;
   readonly documentId: string;
   readonly roomId?: string;
   readonly endpoint: string;
@@ -182,7 +188,11 @@ function AwaitingAuthorityFallback({
     () => awaiting.head.getSnapshot().connectivity,
   );
   if (syncStatus?.status === 'unsynced' && syncStatus.error) {
-    const error = new Error(syncStatus.error);
+    // Refused changes are an out-of-sync document, never an access answer.
+    const error =
+      syncStatus.failure === 'update-rejected'
+        ? new WorkspaceUpdateRejectedError()
+        : new Error(syncStatus.error);
     const retryWorkspace = sync?.retryWorkspace;
     const retry = retryWorkspace
       ? () => {
@@ -205,12 +215,12 @@ function AwaitingAuthorityFallback({
   if (offline) return offline(awaiting.retry);
   return (
     <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-      <p className='text-title text-foreground-muted' role='status'>
+      <InlineNotice appearance='surface'
+        severity='warning'
+        action={{ label: 'Retry connection', onClick: awaiting.retry }}
+      >
         Can&apos;t reach the server. Still trying to open this file…
-      </p>
-      <button type='button' onClick={awaiting.retry}>
-        Retry connection
-      </button>
+      </InlineNotice>
     </main>
   );
 }
@@ -486,6 +496,7 @@ async function openResource(
   let detachHead: (() => void) | undefined;
   let detachSync = () => {};
   let client: ResourceClient | undefined;
+  let clientStarted = false;
   let clientDisposal: Promise<void> | undefined;
   const stopClient = () =>
     (clientDisposal ??=
@@ -567,18 +578,30 @@ async function openResource(
           },
     });
   };
-  const refreshAccess = async (reason?: 'reconnect') => {
+  const pauseEditing = () =>
+    authority.update({
+      capabilities: { canView: true, canEdit: false },
+      authorizationVersion: authority.getSnapshot().authorizationVersion,
+    });
+  const refreshAccess = async (reason?: WorkspaceAccessRefreshReason) => {
     if (disposed || retired || !readAccess) return;
+    if (
+      legacyRealtime &&
+      typeof reason === 'object' &&
+      (reason.access === 'owner' || reason.access === 'editor')
+    ) {
+      // Cap1's sharing read only selects room authority. The current room grant
+      // is published by the client after its socket and generation fences.
+      // This no-read hint must not supersede an independent resource recheck.
+      return;
+    }
     const epoch = ++refreshEpoch;
     const keepOfflineEdit =
       reason === 'reconnect' &&
       generationReady &&
       authority.getSnapshot().status === 'edit';
     if (!keepOfflineEdit) {
-      authority.update({
-        capabilities: { canView: true, canEdit: false },
-        authorizationVersion: authority.getSnapshot().authorizationVersion,
-      });
+      pauseEditing();
       if (!snapshot.accessPending) publish({ accessPending: true });
     }
     try {
@@ -678,10 +701,14 @@ async function openResource(
       whenImagesPublished: sync?.whenImagesPublished
         ? () => sync.whenImagesPublished!(documentId)
         : undefined,
+      retireCoveredUpdates: sync?.retireCoveredUpdates
+        ? (state) => sync.retireCoveredUpdates!(document, state)
+        : undefined,
     });
     const ownedClient = client;
     const connection = {
       retry: () => {
+        clientStarted = true;
         void ownedClient
           .retryConnection()
           .catch((error: unknown) => onError?.(error));
@@ -729,8 +756,17 @@ async function openResource(
         publishAccess();
       }
     });
-    detachChanges = subscribeAccessChanges?.(() => {
-      void refreshAccess().catch(onError ?? (() => {}));
+    detachChanges = subscribeAccessChanges?.((reason) => {
+      if (disposed || retired) return;
+      if (legacyRealtime && reason !== 'reconnect' && clientStarted) {
+        // A cap1 marker selects room authority; it cannot reauthorize an
+        // invalidated grant. Require a fresh authenticated room admission.
+        ++refreshEpoch;
+        pauseEditing();
+        void ownedClient
+          .retryConnection({ refreshAdmission: true })
+          .catch(onError ?? (() => {}));
+      } else void refreshAccess(reason).catch(onError ?? (() => {}));
     });
     observeAuthority();
     exposeHydrated();
@@ -738,6 +774,7 @@ async function openResource(
     const connect = () => {
       if (disposed || retired || connecting) return;
       connecting = true;
+      clientStarted = true;
       void (session ? session.connect() : ownedClient.start()).catch((error: unknown) => {
         connecting = false;
         if (!disposed) onError?.(error);
@@ -843,9 +880,18 @@ function ResourceView({
         {failed ? (
           failed(error, retry)
         ) : (
-          <main>
-            <p role='alert'>{error.message}</p>
-            {retry ? <button onClick={retry}>Retry connection</button> : null}
+          <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
+            <InlineNotice
+              appearance='surface'
+              severity='error'
+              action={
+                retry
+                  ? { label: 'Retry connection', onClick: retry }
+                  : undefined
+              }
+            >
+              {workspaceOpenErrorMessage(error)}
+            </InlineNotice>
           </main>
         )}
         {status}
@@ -983,9 +1029,16 @@ function WorkspaceRealtimeDocumentProvider({
     return props.failed ? (
       props.failed(failure, retry)
     ) : (
-      <main>
-        <p role='alert'>{failure.message}</p>
-        {retry ? <button onClick={retry}>Retry connection</button> : null}
+      <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
+        <InlineNotice
+          appearance='surface'
+          severity='error'
+          action={
+            retry ? { label: 'Retry connection', onClick: retry } : undefined
+          }
+        >
+          {workspaceOpenErrorMessage(failure)}
+        </InlineNotice>
       </main>
     );
   }

@@ -105,8 +105,16 @@ import {
   SYS_TYPE,
   TEXT_BODY,
   TEXT_DOC,
+  TRANSFORM_X,
+  TRANSFORM_Y,
+  TRANSFORM_WIDTH,
+  TRANSFORM_HEIGHT,
 } from './keys';
 import { compareIndices, indexAfter } from '../crdt/FractionalIndex';
+import {
+  restoredWriteOf,
+  writeCoordinate,
+} from '../crdt/restoredPropertyLineage';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { readInstanceRootNameOverride } from './instanceOverrideRecords';
@@ -153,6 +161,10 @@ export type AllListener = (
 const REMOTE_SOURCE: SceneChangeSource = { kind: 'remote' };
 const OWN_AUTHORED_SOURCE: SceneChangeSource = { kind: 'local-authored' };
 const LOCAL_DERIVED_SOURCE: SceneChangeSource = { kind: 'local-derived' };
+declare const nativeTransformWriteTokenBrand: unique symbol;
+export type NativeTransformWriteToken = string & {
+  readonly [nativeTransformWriteTokenBrand]: true;
+};
 
 // Weak construction provenance only: no node/history data is retained here.
 const nativeSceneReaders = new WeakSet<object>();
@@ -278,6 +290,98 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       this.hasProjectedParentLinks = true;
       this.nodeIndex.indexMove(id, node.parentId, parentId);
       this.shadow.set(id, { ...node, parentId });
+    }
+  }
+
+  /** Opaque live write identity, including writes inside the caller's transaction.
+   * Only the native owner can certify a field; no mutable Yjs object escapes. */
+  static readNativeTransformWriteToken(
+    graph: object,
+    nodeId: string,
+    field: 'x' | 'y' | 'width' | 'height',
+  ): NativeTransformWriteToken | undefined {
+    if (
+      !isNativeSceneReader(graph) ||
+      Object.getPrototypeOf(graph) !== SceneGraph.prototype ||
+      !hasUnchangedNativeMethods(graph, nativeTransformWriteMethods) ||
+      graph.destroyed ||
+      !graph.shadowProjectionComplete
+    )
+      return undefined;
+    const key = transformScalarKey(field);
+    if (key === undefined) return undefined;
+    const item = graph.yNodes.get(nodeId)?._map.get(key);
+    // Immutable coordinates retain neither mutable IDs nor linked Item history.
+    return item && !item.deleted
+      ? (`${item.id.client}:${item.id.clock}` as NativeTransformWriteToken)
+      : undefined;
+  }
+
+  /** Recognize a native Undo restoration of this exact field without retaining
+   * Yjs structures. Independent writes, including same-value ABA, are unrelated. */
+  static matchesNativeTransformWriteToken(
+    graph: object,
+    nodeId: string,
+    field: 'x' | 'y' | 'width' | 'height',
+    token: NativeTransformWriteToken,
+  ): boolean {
+    const currentToken = originalNativeTransformWriteToken(
+      graph,
+      nodeId,
+      field,
+    );
+    if (currentToken === undefined || typeof token !== 'string') return false;
+    if (currentToken === token) return true;
+    if (!isNativeSceneReader(graph)) return false;
+    // A history restoration (undo / redo) re-writes the value it brings back
+    // and records which write that was: follow those links back from the
+    // current write. An independent write of the same value has no link.
+    {
+      const key = transformScalarKey(field);
+      const current =
+        key === undefined ? undefined : graph.yNodes.get(nodeId)?._map.get(key);
+      const visited = new Set<string>();
+      let coordinate =
+        current && !current.deleted
+          ? restoredWriteOf(graph.ydoc, writeCoordinate(current.id))
+          : undefined;
+      while (coordinate !== undefined && !visited.has(coordinate)) {
+        if (coordinate === token) return true;
+        visited.add(coordinate);
+        coordinate = restoredWriteOf(graph.ydoc, coordinate);
+      }
+    }
+    const match = /^(\d{1,16}):(\d{1,16})$/.exec(token);
+    if (!match) return false;
+    const client = Number(match[1]);
+    const clock = Number(match[2]);
+    if (!Number.isSafeInteger(client) || !Number.isSafeInteger(clock))
+      return false;
+    const key = transformScalarKey(field);
+    if (key === undefined) return false;
+    const parent = graph.yNodes.get(nodeId);
+    const current = parent?._map.get(key);
+    if (!parent || !current) return false;
+    let id = Y.createID(client, clock);
+    // Only this field's finite native redo chain is visited. A temporary cycle
+    // guard declines malformed history without imposing a correctness cutoff.
+    const seen = new Set<string>();
+    while (true) {
+      const coordinate = `${id.client}:${id.clock}`;
+      if (seen.has(coordinate)) return false;
+      seen.add(coordinate);
+      if (id.clock >= Y.getState(graph.ydoc.store, id.client)) return false;
+      const item = Y.getItem(graph.ydoc.store, id);
+      if (
+        !(item instanceof Y.Item) ||
+        item.parent !== parent ||
+        item.parentSub !== key
+      )
+        return false;
+      const offset = id.clock - item.id.clock;
+      if (item === current && offset === 0) return !item.deleted;
+      if (!item.redone) return false;
+      id = Y.createID(item.redone.client, item.redone.clock + offset);
     }
   }
 
@@ -1919,7 +2023,7 @@ const nativeSceneReadMethods = {
   getAncestors: SceneGraph.prototype.getAncestors,
 };
 
-function isNativeSceneReader(graph: SceneGraphLike): graph is SceneGraph {
+function isNativeSceneReader(graph: object): graph is SceneGraph {
   // WeakSet.has does not execute Proxy traps. Inspect descriptors only after
   // exact native construction has been established, without invoking getters.
   if (!nativeSceneReaders.has(graph)) return false;
@@ -1933,4 +2037,76 @@ function isNativeSceneReader(graph: SceneGraphLike): graph is SceneGraph {
       return false;
   }
   return true;
+}
+
+function transformScalarKey(
+  field: 'x' | 'y' | 'width' | 'height',
+): string | undefined {
+  return field === 'x'
+    ? TRANSFORM_X
+    : field === 'y'
+      ? TRANSFORM_Y
+      : field === 'width'
+        ? TRANSFORM_WIDTH
+        : field === 'height'
+          ? TRANSFORM_HEIGHT
+          : undefined;
+}
+
+const nativeTransformWriteMethods = {
+  batchUpdate: SceneGraph.prototype.batchUpdate,
+  updateComponent: SceneGraph.prototype.updateComponent,
+};
+
+function hasUnchangedNativeMethods(
+  graph: object,
+  methods: Readonly<Record<string, unknown>>,
+): boolean {
+  for (const [name, method] of Object.entries(methods)) {
+    if (
+      Object.getOwnPropertyDescriptor(graph, name) !== undefined ||
+      Object.getOwnPropertyDescriptor(SceneGraph.prototype, name)?.value !==
+        method
+    )
+      return false;
+  }
+  return true;
+}
+
+const originalNativeTransformWriteToken =
+  SceneGraph.readNativeTransformWriteToken;
+
+/** Closed per-field provenance. Missing/foreign/replaced capabilities decline. */
+export function readNativeTransformWriteToken(
+  graph: object,
+  nodeId: string,
+  field: 'x' | 'y' | 'width' | 'height',
+): NativeTransformWriteToken | undefined {
+  return Object.getOwnPropertyDescriptor(
+    SceneGraph,
+    'readNativeTransformWriteToken',
+  )?.value === originalNativeTransformWriteToken
+    ? originalNativeTransformWriteToken(graph, nodeId, field)
+    : undefined;
+}
+
+const originalNativeTransformWriteMatch =
+  SceneGraph.matchesNativeTransformWriteToken;
+
+/** Native field lineage is a closed capability, just like its live token read. */
+export function matchesNativeTransformWriteToken(
+  graph: object,
+  nodeId: string,
+  field: 'x' | 'y' | 'width' | 'height',
+  token: NativeTransformWriteToken,
+): boolean {
+  return (
+    Object.getOwnPropertyDescriptor(
+      SceneGraph,
+      'matchesNativeTransformWriteToken',
+    )?.value === originalNativeTransformWriteMatch &&
+    Object.getOwnPropertyDescriptor(SceneGraph, 'readNativeTransformWriteToken')
+      ?.value === originalNativeTransformWriteToken &&
+    originalNativeTransformWriteMatch(graph, nodeId, field, token)
+  );
 }

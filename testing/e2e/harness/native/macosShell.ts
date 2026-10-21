@@ -1,16 +1,16 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import { NATIVE_E2E_PROFILE } from "../../config/nativeE2EArtifact.ts";
-import { createControlActivation } from "../core/input/controlActivation.ts";
-import type { InputProgramExecutor } from "../core/input/composer.ts";
-import { createInputProgramTransport } from "../core/input/transport/transport.ts";
-import { createKeyboard, type Keyboard } from "../core/input/keyboard.ts";
+import { NATIVE_E2E_PROFILE } from '../../config/nativeE2EArtifact.ts';
+import { createControlActivation } from '../core/input/controlActivation.ts';
+import type { InputProgramExecutor } from '../core/input/composer.ts';
+import { createInputProgramTransport } from '../core/input/transport/transport.ts';
+import { createKeyboard, type Keyboard } from '../core/input/keyboard.ts';
 import {
   nativeAdapterKey,
   type NativeAdapterCapability,
-} from "../core/runtime/adapters.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
-import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
+} from '../core/runtime/adapters.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 
 /**
  * Typed macOS-native (Appium Mac2 / XCTest) extensions.
@@ -31,7 +31,7 @@ import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
  */
 
 /** Mac2 class-chain locating the application's front window. */
-const FRONT_WINDOW_SELECTOR = "-ios class chain:**/XCUIElementTypeWindow[1]";
+const FRONT_WINDOW_SELECTOR = '-ios class chain:**/XCUIElementTypeWindow[1]';
 
 /** Predicate matching an affirmative system-dialog button. */
 const PERMISSION_ACCEPT_SELECTOR =
@@ -109,72 +109,72 @@ export function createMacOsShell(
 
   return Object.freeze({
     async closeWindow(): Promise<void> {
-      requireMacOsCapability(target, automationProfile, "nativeWindow");
-      await keyboard.press("Meta+W");
+      requireMacOsCapability(target, automationProfile, 'nativeWindow');
+      await keyboard.press('Meta+W');
     },
     async reopenWindow(): Promise<void> {
-      requireMacOsCapability(target, automationProfile, "nativeWindow");
-      await browser.execute("macos: activateApp", {
+      requireMacOsCapability(target, automationProfile, 'nativeWindow');
+      await browser.execute('macos: activateApp', {
         bundleId: NATIVE_E2E_PROFILE.identifier,
       });
     },
     async windowTitle(): Promise<string> {
-      requireMacOsCapability(target, automationProfile, "nativeWindow");
+      requireMacOsCapability(target, automationProfile, 'nativeWindow');
       const win = await browser.$(FRONT_WINDOW_SELECTOR);
-      const title = await win.getAttribute("title");
+      const title = await win.getAttribute('title');
       if (title === null) {
-        throw new Error("Native front window exposes no accessible title");
+        throw new Error('Native front window exposes no accessible title');
       }
       return title;
     },
     async windowSize(): Promise<WindowSize> {
-      requireMacOsCapability(target, automationProfile, "nativeWindow");
+      requireMacOsCapability(target, automationProfile, 'nativeWindow');
       const win = await browser.$(FRONT_WINDOW_SELECTOR);
       const rect = await browser.getElementRect(await win.elementId);
       return Object.freeze({ width: rect.width, height: rect.height });
     },
     async pressMenuShortcut(chord: string): Promise<void> {
-      requireMacOsCapability(target, automationProfile, "nativeMenu");
+      requireMacOsCapability(target, automationProfile, 'nativeMenu');
       await keyboard.press(chord);
     },
     async readClipboard(): Promise<string> {
-      requireMacOsCapability(target, automationProfile, "nativeClipboard");
-      const encoded: unknown = await browser.execute("macos: getClipboard", {
-        contentType: "plaintext",
+      requireMacOsCapability(target, automationProfile, 'nativeClipboard');
+      const encoded: unknown = await browser.execute('macos: getClipboard', {
+        contentType: 'plaintext',
       });
-      if (typeof encoded !== "string")
-        throw new Error("Mac2 clipboard content must be a base64 string");
-      return Buffer.from(encoded, "base64").toString("utf8");
+      if (typeof encoded !== 'string')
+        throw new Error('Mac2 clipboard content must be a base64 string');
+      return Buffer.from(encoded, 'base64').toString('utf8');
     },
     async writeClipboard(text: string): Promise<void> {
-      requireMacOsCapability(target, automationProfile, "nativeClipboard");
-      await browser.execute("macos: setClipboard", {
-        content: Buffer.from(text, "utf8").toString("base64"),
-        contentType: "plaintext",
+      requireMacOsCapability(target, automationProfile, 'nativeClipboard');
+      await browser.execute('macos: setClipboard', {
+        content: Buffer.from(text, 'utf8').toString('base64'),
+        contentType: 'plaintext',
       });
     },
     async chooseFileInOpenDialog(absolutePath: string): Promise<void> {
-      requireMacOsCapability(target, automationProfile, "nativeDialog");
+      requireMacOsCapability(target, automationProfile, 'nativeDialog');
       // Reveal the panel's "Go to folder" sheet, type the absolute path, then
       // confirm the sheet and the open.
-      await keyboard.press("Meta+Shift+G");
+      await keyboard.press('Meta+Shift+G');
       await keyboard.type(absolutePath);
-      await keyboard.press("Enter");
-      await keyboard.press("Enter");
+      await keyboard.press('Enter');
+      await keyboard.press('Enter');
     },
     async openDeepLink(url: string): Promise<void> {
-      requireMacOsCapability(target, automationProfile, "deepLink");
-      await browser.execute("macos: deepLink", {
+      requireMacOsCapability(target, automationProfile, 'deepLink');
+      await browser.execute('macos: deepLink', {
         url,
         bundleId: NATIVE_E2E_PROFILE.identifier,
       });
     },
     async acceptPermissionPrompt(): Promise<void> {
-      requireMacOsCapability(target, automationProfile, "permissionPrompt");
+      requireMacOsCapability(target, automationProfile, 'permissionPrompt');
       await clickElement(PERMISSION_ACCEPT_SELECTOR);
     },
     async dismissPermissionPrompt(): Promise<void> {
-      requireMacOsCapability(target, automationProfile, "permissionPrompt");
+      requireMacOsCapability(target, automationProfile, 'permissionPrompt');
       await clickElement(PERMISSION_DISMISS_SELECTOR);
     },
   });

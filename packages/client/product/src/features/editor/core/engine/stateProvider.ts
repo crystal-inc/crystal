@@ -1,3 +1,4 @@
+import { readCanvasSelectionToken } from './canvasStyles';
 import {
   isWorkspaceEditable,
   getWorkspaceEditAuthority,
@@ -41,6 +42,8 @@ import {
 } from '@/features/editor/core/workspace/workspaceActions';
 import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import { useFocusModeStore } from '@/features/focus-mode/core/stores/focusMode';
+import { useFocusTwinReportStore } from '@/features/focus-mode/core/stores/focusTwinReport';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
 import {
   captureCreationProperties,
@@ -325,10 +328,7 @@ export function createStateProvider(
       const dotColorRaw =
         style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
-      const selectionRaw = style.getPropertyValue('--selection').trim();
-      if (!selectionRaw) {
-        throw new Error('Missing required --selection canvas color token');
-      }
+      const selectionRaw = readCanvasSelectionToken(style);
       const canvasColor = resolveWorkSurfaceColor(canvasBg.color, theme);
       const background = cssToRgb24(canvasColor);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
@@ -628,6 +628,24 @@ export function createStateProvider(
         state.selection.getState().selection,
       ),
 
+    // Focus mode: the focused frame only while it exists in THIS view's graph,
+    // so the dim clears the moment a collaborator deletes the frame, before
+    // the store's own exit runs.
+    getFocusFrameId: () => {
+      const frameId = useFocusModeStore.getState().frameId;
+      if (frameId === null) return null;
+      // No bound graph (startup, teardown, a released view) means nothing to
+      // focus, not an error — read the graph the way `currentPage` does.
+      const graph = binding
+        ? binding.signal.aborted
+          ? undefined
+          : binding.getGraph()
+        : owner && !('state' in owner) && owner.getGraph
+          ? owner.getGraph()
+          : state.scene.getState().graph;
+      return graph?.getNode(frameId) ? frameId : null;
+    },
+
     // Observation — re-run whenever any contributing store mutates.
     //
     // Coverage note (render-on-demand wake sources): this aggregate covers the
@@ -669,6 +687,8 @@ export function createStateProvider(
         state.page.subscribe(notify),
         state.editing.subscribe(notify),
         useCanvasPreferencesStore.subscribe(notify),
+        useFocusModeStore.subscribe(notify),
+        useFocusTwinReportStore.subscribe(notify),
         // A page's own background is document state; a change to it (or an
         // undo of one, or a collaborator's) arrives as a page-list change.
         ...(getDocument() ? [getDocument()!.subscribePages(notify)] : []),

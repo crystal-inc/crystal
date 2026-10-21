@@ -240,3 +240,68 @@ describe('HostedWorkspaceCatalogV2', () => {
     await workspace.destroy();
   });
 });
+
+it('releases a shared feed when its synchronous first event retires the catalog', async () => {
+  const f = fixture();
+  const stop = vi.fn();
+  const workspace = await catalog.createHostedWorkspaceCatalog({
+    ...f,
+    subscribeEvents: (listener) => {
+      listener({ seq: 1, kind: 'resync-required' });
+      return stop;
+    },
+  });
+  const unsubscribe = workspace.subscribe(() => {
+    void workspace.destroy();
+  });
+  // Stream events notify once per burst, after the task that delivered them.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(stop).toHaveBeenCalledOnce();
+  unsubscribe();
+  await workspace.destroy();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it('rolls back a failed shared-feed subscription without retaining its reader', async () => {
+  const f = fixture();
+  f.api.catalog.preferences = {
+    setCurrentTeam: vi.fn(async () => ({ ok: true as const })),
+  };
+  const workspace = await catalog.createHostedWorkspaceCatalog({
+    ...f,
+    subscribeEvents: () => {
+      throw Error('feed failed');
+    },
+  });
+  const listener = vi.fn();
+  try {
+    expect(() => workspace.subscribe(listener)).toThrow('feed failed');
+    await workspace.setCurrentTeam(null);
+    expect(listener).not.toHaveBeenCalled();
+  } finally {
+    await workspace.destroy();
+  }
+});
+
+it('keeps a replacement feed subscribed when teardown synchronously adds a new reader', async () => {
+  const f = fixture();
+  let subscribeAgain = () => {};
+  const subscribeEvents = vi.fn(() => () => subscribeAgain());
+  const workspace = await catalog.createHostedWorkspaceCatalog({
+    ...f,
+    subscribeEvents,
+  });
+  let stopReplacement = () => {};
+  subscribeAgain = () => {
+    subscribeAgain = () => {};
+    stopReplacement = workspace.subscribe(() => {});
+  };
+  const stopFirst = workspace.subscribe(() => {});
+  try {
+    stopFirst();
+    expect(subscribeEvents).toHaveBeenCalledTimes(2);
+  } finally {
+    stopReplacement();
+    await workspace.destroy();
+  }
+});

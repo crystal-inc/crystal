@@ -107,6 +107,101 @@ it('accepts a contiguous receipt replay after an acknowledged prefix', async () 
   expect(events.map(({ sequence }) => sequence)).toEqual([2, 3]);
 });
 
+it.each(['no-terminal-frame', 'cancel-unavailable'] as const)(
+  'releases a pending publication on connection abort when the helper has %s',
+  async (mode) => {
+    let started!: () => void;
+    const executing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let release!: () => void;
+    const host = createNativeLocalAiHost(
+      async (command, args) => {
+        if (command === 'local_ai_execute') {
+          const channel = args?.channel as { onmessage(value: unknown): void };
+          release = () =>
+            channel.onmessage({
+              version: 1,
+              requestId: args?.requestId,
+              sequence: 1,
+              payload: {
+                kind: 'publication',
+                publication: {
+                  fence: assignment.fence,
+                  sequence: 1,
+                  event: { kind: 'completed', outcome: 'uncertain' },
+                },
+              },
+            });
+          started();
+        }
+        if (command === 'local_ai_cancel' && mode === 'cancel-unavailable')
+          throw new Error('helper down');
+        return null;
+      },
+      (onmessage) => ({ onmessage }),
+    );
+    const controller = new AbortController();
+    const reason = new Error('connection retired');
+    const iterator = host
+      .execute(assignment, controller.signal)
+      [Symbol.asyncIterator]();
+    let outcome: 'pending' | 'resolved' | 'rejected' = 'pending';
+    let error: unknown;
+    const next = iterator.next().then(
+      () => {
+        outcome = 'resolved';
+      },
+      (cause: unknown) => {
+        outcome = 'rejected';
+        error = cause;
+      },
+    );
+    await executing;
+    controller.abort(reason);
+    try {
+      await vi.waitFor(() => expect(outcome).toBe('rejected'));
+      expect(error).toBe(reason);
+    } finally {
+      release();
+      await next;
+      await iterator.return?.();
+    }
+  },
+);
+
+it('releases the reader when connection abort occurs while a publication is being consumed', async () => {
+  let release!: () => void;
+  const host = createNativeLocalAiHost(async (command, args) => {
+    if (command === 'local_ai_execute') {
+      const channel = args?.channel as { onmessage(value: unknown): void };
+      const publish = (sequence: number, event: unknown) => channel.onmessage({
+        version: 1, requestId: args?.requestId, sequence,
+        payload: { kind: 'publication', publication: { fence: assignment.fence, sequence, event } },
+      });
+      publish(1, { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'partial' } });
+      release = () => publish(2, { kind: 'completed', outcome: 'uncertain' });
+    }
+    return null;
+  }, (onmessage) => ({ onmessage }));
+  const controller = new AbortController();
+  const iterator = host.execute(assignment, controller.signal)[Symbol.asyncIterator]();
+  expect((await iterator.next()).value?.sequence).toBe(1);
+  const reason = new Error('connection retired during publication');
+  controller.abort(reason);
+  let outcome: 'pending' | 'resolved' | 'rejected' = 'pending';
+  let error: unknown;
+  const next = iterator.next().then(() => { outcome = 'resolved'; }, (cause: unknown) => { outcome = 'rejected'; error = cause; });
+  try {
+    await vi.waitFor(() => expect(outcome).toBe('rejected'));
+    expect(error).toBe(reason);
+  } finally {
+    release();
+    await next;
+    await iterator.return?.();
+  }
+});
+
 it('rejects a gap after the first replayed publication', async () => {
   const invoke = vi.fn(
     async (command: string, args?: Record<string, unknown>) => {

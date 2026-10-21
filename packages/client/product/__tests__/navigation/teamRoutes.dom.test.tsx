@@ -748,7 +748,7 @@ it.each(['home', 'replacement token'] as const)(
     );
     if (destination === 'home') {
       await userEvent.click(
-        screen.getByRole('button', { name: 'Back to home' }),
+        screen.getByRole('button', { name: 'Go to dashboard' }),
       );
       await screen.findByRole('heading', { name: 'Recents' });
     } else {
@@ -1021,7 +1021,9 @@ it('does not navigate from invitation acceptance after leaving during catalog in
     await screen.findByRole('button', { name: 'Accept invitation' }),
   );
   await waitFor(() => expect(invalidate).toHaveBeenCalled());
-  await userEvent.click(screen.getByRole('button', { name: 'Back to home' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Go to dashboard' }),
+  );
   await screen.findByRole('heading', { name: 'Recents' });
   await act(async () => {
     pending.resolve();

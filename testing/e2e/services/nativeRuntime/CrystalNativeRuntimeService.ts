@@ -1,4 +1,8 @@
-import { parseCanvasPointerReceiptRequest, parseCanvasPointerReceiptResult, type CanvasPointerReceiptResult } from './canvasPointerReceipt.ts';
+import {
+  parseCanvasPointerReceiptRequest,
+  parseCanvasPointerReceiptResult,
+  type CanvasPointerReceiptResult,
+} from './canvasPointerReceipt.ts';
 import {
   parseSceneNodeSizeRequest,
   parseSceneNodeSizeResult,
@@ -831,10 +835,19 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
         const result = parseCanvasPointerReceiptResult(
           await invoker.executePage('canvas-pointer-receipt', request),
         );
-        const expected = request.phase === 'begin' ? ['armed', 'skipped']
-          : request.phase === 'wait' ? ['complete'] : ['cancelled'];
-        if (!expected.includes(result.status) || (request.phase !== 'begin' && result.token !== request.token))
-          throw new Error('Native canvas pointer receipt lost operation identity');
+        const expected =
+          request.phase === 'begin'
+            ? ['armed', 'skipped']
+            : request.phase === 'wait'
+              ? ['complete']
+              : ['cancelled'];
+        if (
+          !expected.includes(result.status) ||
+          (request.phase !== 'begin' && result.token !== request.token)
+        )
+          throw new Error(
+            'Native canvas pointer receipt lost operation identity',
+          );
         return result;
       },
     );

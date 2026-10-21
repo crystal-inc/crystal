@@ -535,7 +535,17 @@ describe('SourceablePropertyInput', () => {
       );
     });
     // Inline error surfaced.
-    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      screen
+        .getByRole('textbox', { name: 'Width', description: 'Invalid value' })
+        .getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(
+      document
+        .getElementById(input.getAttribute('aria-describedby')!)
+        ?.getAttribute('aria-live'),
+    ).toBe('off');
     // Materialized value stays last-good while the authored source and its
     // recoverable diagnostic remain queryable.
     const stored = page.sceneGraph.getNode(rect.id);
@@ -571,7 +581,17 @@ describe('SourceablePropertyInput', () => {
         '100',
       );
     });
-    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      screen
+        .getByRole('textbox', { name: 'Width', description: 'Invalid value' })
+        .getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(
+      document
+        .getElementById(input.getAttribute('aria-describedby')!)
+        ?.getAttribute('aria-live'),
+    ).toBe('off');
     expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
       100,
     );

@@ -1,4 +1,5 @@
 import { Button } from '@repo/ui-kit/buttons/Button';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { formatImportSummary } from '../domain/tokenFileFormats';
 import type { TokenImportPreview } from '../operations/importExport';
@@ -40,21 +41,23 @@ export function ImportTokensDialog({
           <b className='font-medium'>{formatImportSummary(preview.counts)}</b>
         </p>
         {preview.notices.length > 0 ? (
-          <ul className='list-disc pl-4 text-caption text-foreground-muted'>
-            {preview.notices.map((notice, index) => (
-              <li key={`${index}:${notice}`}>{notice}</li>
-            ))}
-          </ul>
+          <InlineNotice appearance='surface' severity='warning'>
+            <ul className='list-disc pl-4'>
+              {preview.notices.map((notice, index) => (
+                <li key={`${index}:${notice}`}>{notice}</li>
+              ))}
+            </ul>
+          </InlineNotice>
         ) : null}
         {preview.append.ok ? null : (
-          <p className='whitespace-pre-line text-caption text-danger'>
+          <InlineNotice appearance='surface' severity='error' className='whitespace-pre-line'>
             {`Cannot merge: ${preview.append.error}`}
-          </p>
+          </InlineNotice>
         )}
         {preview.replace.ok ? null : (
-          <p className='whitespace-pre-line text-caption text-danger'>
+          <InlineNotice appearance='surface' severity='error' className='whitespace-pre-line'>
             {`Cannot replace: ${preview.replace.error}`}
-          </p>
+          </InlineNotice>
         )}
         <p className='text-caption text-foreground-muted'>
           Merge adds these tokens to the current ones. Replace removes the

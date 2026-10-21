@@ -13,6 +13,7 @@ import {
   labelQuadContains,
   projectBoxLabelPlacement,
   resolveBoxLabelPlacement,
+  resolveBoxLabelPlacementFromCorners,
   resolveOppositeBoxLabelPlacement,
   type OrientedLabelBox,
 } from '../../../src/rendering/helpers/boxLabelPlacement';
@@ -522,4 +523,12 @@ describe('boxLabelBounds', () => {
     // A tilted label's quad is genuinely tilted — wider than the text itself.
     expect(aabb.width).toBeGreaterThan(40);
   });
+});
+
+
+it.each([0, 45, 90, 180, -60])('placed affine corners share the label rule at %s degrees', (rotation) => {
+  const box = { x: 10, y: 20, width: 120, height: 80, rotation, skew: 30 };
+  const corners = getRotatedCornersWorld(box.x, box.y, box.width, box.height, rotation, box.skew);
+  const request = { side: 'top', align: 'start', gapPx: 8 } as const;
+  expect(resolveBoxLabelPlacementFromCorners(corners, request)).toEqual(resolveBoxLabelPlacement(box, request));
 });

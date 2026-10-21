@@ -28,6 +28,7 @@ import type {
 } from '../nodes/types';
 import type { InstanceOverridesComponent } from '../scene/componentIdentity';
 import type { RadialShapeComponent } from '../nodes/radialShape';
+import type { BehaviorComponent } from '../nodes/behavior';
 import type { TextDocJson } from '../nodes/text/textDocFragment';
 
 export const NATIVE_SCENE_SNAPSHOT_LIMITS = Object.freeze({
@@ -112,6 +113,7 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly image?: NativeSceneReadonly<ImageComponent>;
   readonly path?: NativeSceneReadonly<PathComponent>;
   readonly exportSettings?: NativeSceneReadonly<ExportSettingsComponent>;
+  readonly behavior?: NativeSceneReadonly<BehaviorComponent>;
   readonly componentSet?: NativeSceneReadonly<ComponentSetComponent>;
   readonly componentVariant?: NativeSceneReadonly<ComponentVariantComponent>;
   readonly componentLayer?: NativeSceneReadonly<ComponentLayerComponent>;

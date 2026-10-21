@@ -16,6 +16,7 @@
 export const EDITOR_STORAGE_KEYS = {
   /** Versioned cards, view UI and pane layout, qualified by signed-in owner. */
   editorSpace: 'editorSpace',
+  editorTabs: 'editorTabs',
   canvasAccessibility: 'canvasAccessibility',
   chatRecovery: 'chatRecovery',
   designApprovalMode: 'designApprovalMode',

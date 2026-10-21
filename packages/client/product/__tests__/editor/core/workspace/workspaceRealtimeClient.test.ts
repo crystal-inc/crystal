@@ -11,6 +11,7 @@ import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automati
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
+  inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
   type WorkspaceDoc,
 } from '@repo/workspace';
@@ -25,6 +26,7 @@ import {
   type WorkspaceRealtimeClientOptions,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+import { DocumentUpdateRejectedError } from '@/features/editor/core/workspace/documentSync/documentUpdateRejected';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import {
@@ -43,6 +45,9 @@ vi.mock('@repo/workspace', async (importOriginal) => {
     ...actual,
     inspectRawWorkspaceUpdateProtection: vi.fn(
       actual.inspectRawWorkspaceUpdateProtection,
+    ),
+    inspectLocalWorkspaceTransaction: vi.fn(
+      actual.inspectLocalWorkspaceTransaction,
     ),
   };
 });
@@ -439,6 +444,71 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     socket.message(accepted(doc, { snapshotUpdateDigest: undefined }));
     await expect(started).resolves.toBeUndefined();
     expect(head.store.getSnapshot().serverSequence).toBe(5);
+    await client.dispose();
+  });
+
+  it.each(['protected-root', 'too-large'] as const)(
+    'stops sync as refused local changes, not access or a protocol fault, when the server rejects an update as %s',
+    async (reason) => {
+      const doc = await openDoc();
+      const { client, socket, head } = await startConnected({ doc });
+      doc.ydoc.getMap('meta').set('edit', true);
+      const sent = socket.sent
+        .map((value) => JSON.parse(value))
+        .find((frame) => frame.kind === 'update');
+      socket.message({
+        kind: 'updateRejected',
+        documentId: doc.id,
+        generation: 3,
+        updateId: sent.updateId,
+        reason,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot()).toMatchObject({
+          connectivity: 'failed',
+          syncFailure: 'update-rejected',
+        }),
+      );
+      expect(socket.closeCalls).toEqual([[1000, 'update rejected']]);
+      await client.dispose();
+    },
+  );
+
+  it('keeps a forbidden update an access answer rather than refused changes', async () => {
+    const doc = await openDoc();
+    const { client, socket, head } = await startConnected({ doc });
+    doc.ydoc.getMap('meta').set('edit', true);
+    const sent = socket.sent
+      .map((value) => JSON.parse(value))
+      .find((frame) => frame.kind === 'update');
+    socket.message({
+      kind: 'updateRejected',
+      documentId: doc.id,
+      generation: 3,
+      updateId: sent.updateId,
+      reason: 'forbidden',
+    });
+    await Promise.resolve();
+    expect(head.store.getSnapshot().syncFailure).toBeNull();
+    expect(head.store.getSnapshot().connectivity).not.toBe('failed');
+    await client.dispose();
+  });
+
+  it('stops sync as refused local changes when the staged upload is rejected', async () => {
+    const doc = await openDoc();
+    const enqueueLargeUpdate = vi
+      .fn()
+      .mockRejectedValue(
+        new DocumentUpdateRejectedError('server', 'UPDATE_REJECTED'),
+      );
+    const { client, head } = await startConnected({ doc, enqueueLargeUpdate });
+    doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001));
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'update-rejected',
+      }),
+    );
     await client.dispose();
   });
 
@@ -1641,6 +1711,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
   it('waits for session readiness and resolves fresh protocols on every reconnect', async () => {
     const doc = await openDoc();
     const sockets: FakeSocket[] = [];
+    const onRoomAccess = vi.fn();
+    const refreshAccess = vi.fn(async (): Promise<void> => {});
     let release!: (protocols: readonly [string, string]) => void;
     const protocols = vi.fn(
       () =>
@@ -1657,6 +1729,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
       webSocketProtocols: protocols,
+      onRoomAccess,
+      refreshAccess,
       webSocketFactory: factory,
       head: createWorkspaceHeadController(doc.id),
     });
@@ -1665,7 +1739,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const before = sockets.length;
       expect(protocols).toHaveBeenCalledTimes(before + 1);
       release(['crystal-workspace-v2', proof]);
-      await Promise.resolve();
+      await vi.waitFor(() => expect(factory).toHaveBeenCalledTimes(before + 1));
       expect(factory).toHaveBeenLastCalledWith(
         'wss://crystal.test/realtime/workspace',
         ['crystal-workspace-v2', proof],
@@ -1675,7 +1749,51 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       socket.message(accepted(doc));
       await pending;
     }
-    await client.dispose();
+    const pendingRetries: Promise<void>[] = [];
+    try {
+      onRoomAccess.mockClear();
+      let releaseOldAccess!: () => void;
+      refreshAccess.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseOldAccess = resolve;
+          }),
+      );
+      sockets[1]!.message({
+        kind: 'permissionChanged',
+        documentId: doc.id,
+        generation: 3,
+        access: 'editor',
+      });
+      expect(refreshAccess).toHaveBeenLastCalledWith({
+        kind: 'room-permission',
+        access: 'editor',
+      });
+      expect(releaseOldAccess).toBeTypeOf('function');
+      const superseded = client.retryConnection({ refreshAdmission: true });
+      pendingRetries.push(superseded);
+      release(['crystal-workspace-v2', 'superseded']);
+      await vi.waitFor(() => expect(sockets).toHaveLength(3));
+      const newest = client.retryConnection({ refreshAdmission: true });
+      pendingRetries.push(newest);
+      expect(protocols).toHaveBeenCalledTimes(4);
+      release(['crystal-workspace-v2', 'current']);
+      await vi.waitFor(() => expect(sockets).toHaveLength(4));
+      expect(refreshAccess).toHaveBeenCalledTimes(4);
+      releaseOldAccess();
+      await Promise.resolve();
+      // Neither a suspended permission refresh nor a superseded hello is a grant.
+      sockets[2]!.open();
+      sockets[2]!.message(accepted(doc));
+      expect(onRoomAccess).not.toHaveBeenCalled();
+      sockets[3]!.open();
+      sockets[3]!.message(accepted(doc, { access: 'viewer' }));
+      await Promise.all([superseded, newest]);
+      expect(onRoomAccess).toHaveBeenCalledExactlyOnceWith('viewer');
+    } finally {
+      await client.dispose();
+      await Promise.allSettled(pendingRetries);
+    }
   });
 
   it('does not open a socket if disposed while waiting for session readiness', async () => {
@@ -3005,6 +3123,66 @@ describe('canonical head reconciliation', () => {
       await client.dispose();
     }
   });
+
+  it.each(['access', 'credentials'] as const)(
+    'recovers and sends retained local edits when %s lookup fails during reconnect',
+    async (failure) => {
+      const doc = await openDoc();
+      const reconnect = backoffScheduler();
+      const sockets: FakeSocket[] = [];
+      const head = createWorkspaceHeadController(doc.id);
+      let unavailable = false;
+      const lookup = async () => {
+        if (unavailable) throw new TypeError('Failed to fetch');
+      };
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        head,
+        webSocketProtocols: async () => {
+          if (failure === 'credentials') await lookup();
+          return ['crystal-workspace-v2', 'csrf-proof'];
+        },
+        refreshAccess: failure === 'access' ? lookup : undefined,
+        webSocketFactory: () => {
+          const socket = new FakeSocket();
+          sockets.push(socket);
+          return socket;
+        },
+        scheduleReconnect: reconnect.schedule,
+      });
+      try {
+        const started = client.start();
+        await vi.waitFor(() => expect(sockets).toHaveLength(1));
+        sockets[0]!.open();
+        sockets[0]!.message(accepted(doc));
+        await started;
+        unavailable = true;
+        sockets[0]!.serverClose();
+        doc.ydoc.transact(
+          () => doc.ydoc.getMap('meta').set('kept-through-outage', 1),
+          doc,
+        );
+        reconnect.fire();
+        await vi.waitFor(() => expect(reconnect.pending()).toBe(1));
+        expect(sockets).toHaveLength(1);
+        unavailable = false;
+        reconnect.fire();
+        await vi.waitFor(() => expect(sockets).toHaveLength(2));
+        sockets[1]!.open();
+        sockets[1]!.message(accepted(doc));
+        await vi.waitFor(() =>
+          expect(head.store.getSnapshot().connectivity).toBe('online'),
+        );
+        expect(doc.ydoc.getMap('meta').get('kept-through-outage')).toBe(1);
+        expect(
+          sockets[1]!.sent.map((frame) => JSON.parse(frame).kind),
+        ).toContain('update');
+      } finally {
+        await client.dispose();
+      }
+    },
+  );
 
   it('retryConnection recovers from failed and sends pending local edits', async () => {
     const doc = await openDoc();
@@ -5256,4 +5434,368 @@ it('holds a local update until the images queued before it are published', async
   publish();
   await vi.waitFor(() => expect(updates()).toHaveLength(1));
   await client.dispose();
+});
+
+describe('recovering from an update refused for history the server lacks', () => {
+  const frames = (socket: FakeSocket, kind: string) =>
+    socket.sent
+      .map((frame) => JSON.parse(frame))
+      .filter((frame) => frame.kind === kind);
+  const bytesOf = (frame: { update: string }) =>
+    Uint8Array.from(Buffer.from(frame.update, 'base64'));
+  /** A bootstrap describing exactly what `server` holds. */
+  const fromServer = (doc: WorkspaceDoc, server: Y.Doc) => {
+    const snapshot = Y.encodeStateAsUpdate(server);
+    return accepted(doc, {
+      stateVector: toBase64(Y.encodeStateVector(server)),
+      snapshotUpdateDigest: `sha256:${sha256(snapshot)}`,
+      sync: toBase64(
+        Y.encodeStateAsUpdate(server, Y.encodeStateVector(doc.ydoc)),
+      ),
+    });
+  };
+  const serverCopy = (doc: WorkspaceDoc) => {
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    return server;
+  };
+  function client(
+    doc: WorkspaceDoc,
+    options: Partial<WorkspaceRealtimeClientOptions> = {},
+  ) {
+    const sockets: FakeSocket[] = [];
+    const head = createWorkspaceHeadController(doc.id);
+    let ordinal = 0;
+    const realtime = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'proof'],
+      head,
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      createUpdateId: () => `local-${++ordinal}`,
+      scheduleReconnect: () => () => undefined,
+      ...options,
+    });
+    return { realtime, sockets, head };
+  }
+  const refusedForHistory = () =>
+    new DocumentUpdateRejectedError('server', 'UPDATE_REJECTED');
+
+  it('sends what the live document holds beyond the server instead of waiting on a queue that cannot drain', async () => {
+    const doc = await openDoc();
+    const server = serverCopy(doc);
+    // Written in an earlier session and never delivered.
+    doc.ydoc.getMap('meta').set('prerequisite', 'kept');
+    let refuse!: (error: unknown) => void;
+    const ready = new Promise<void>((_resolve, reject) => {
+      refuse = reject;
+    });
+    const freeze = vi.fn<
+      NonNullable<WorkspaceRealtimeClientOptions['freezeRealtimeUpdate']>
+    >(async () => undefined);
+    const acknowledge = vi.fn(async () => undefined);
+    const { realtime, sockets, head } = client(doc, {
+      waitForPendingUpdates: () => ready,
+      freezeRealtimeUpdate: freeze,
+      acknowledgeRealtimeUpdate: acknowledge,
+    });
+    const started = realtime.start();
+    sockets[0]!.open();
+    sockets[0]!.message(fromServer(doc, server));
+    await started;
+    doc.ydoc.getMap('meta').set('while-stuck', 'also kept');
+    expect(frames(sockets[0]!, 'update')).toEqual([]);
+
+    // The queue's head was refused: it builds on the prerequisite.
+    refuse(refusedForHistory());
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]!.open();
+    expect(frames(sockets[1]!, 'hello')[0]).toMatchObject({ cursor: null });
+    sockets[1]!.message(fromServer(doc, server));
+    await vi.waitFor(() =>
+      expect(frames(sockets[1]!, 'update')).toHaveLength(1),
+    );
+    const catchUp = frames(sockets[1]!, 'update')[0];
+    const frozen = freeze.mock.calls
+      .map(([input]) => input)
+      .find((input) => input.updateId === catchUp.updateId)!;
+    expect(frozen.catchUp?.stateVector).toEqual(Y.encodeStateVector(doc.ydoc));
+    Y.applyUpdate(server, bytesOf(catchUp));
+    expect(server.getMap('meta').toJSON()).toMatchObject({
+      prerequisite: 'kept',
+      'while-stuck': 'also kept',
+    });
+
+    sockets[1]!.message({
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: catchUp.updateId,
+      serverSeq: 6,
+      stateHash: nextStateHash(digest('a'), bytesOf(catchUp)),
+    });
+    await vi.waitFor(() =>
+      expect(acknowledge).toHaveBeenCalledWith(
+        expect.objectContaining({ updateId: catchUp.updateId }),
+        expect.objectContaining({ serverSeq: 6 }),
+      ),
+    );
+    // The edit queued behind it follows in order.
+    await vi.waitFor(() =>
+      expect(frames(sockets[1]!, 'update')).toHaveLength(2),
+    );
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    server.destroy();
+    await realtime.dispose();
+  });
+
+  it('retires the refused queue by proof when the server already holds the whole document', async () => {
+    const doc = await openDoc();
+    const server = serverCopy(doc);
+    let refuse!: (error: unknown) => void;
+    const ready = new Promise<void>((_resolve, reject) => {
+      refuse = reject;
+    });
+    const retireCoveredUpdates = vi.fn<
+      NonNullable<WorkspaceRealtimeClientOptions['retireCoveredUpdates']>
+    >(async () => undefined);
+    const { realtime, sockets } = client(doc, {
+      waitForPendingUpdates: () => ready,
+      retireCoveredUpdates,
+    });
+    const started = realtime.start();
+    sockets[0]!.open();
+    sockets[0]!.message(fromServer(doc, server));
+    await started;
+    refuse(refusedForHistory());
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]!.open();
+    sockets[1]!.message(fromServer(doc, server));
+    await vi.waitFor(() => expect(retireCoveredUpdates).toHaveBeenCalledOnce());
+    expect(retireCoveredUpdates.mock.calls[0]![0]).toMatchObject({
+      stateVector: Y.encodeStateVector(doc.ydoc),
+    });
+    expect(frames(sockets[1]!, 'update')).toEqual([]);
+    server.destroy();
+    await realtime.dispose();
+  });
+
+  it('stops without a catch-up when the refused queue touched a protected root', async () => {
+    const doc = await openDoc();
+    let refuse!: (error: unknown) => void;
+    const ready = new Promise<void>((_resolve, reject) => {
+      refuse = reject;
+    });
+    const { realtime, sockets, head } = client(doc, {
+      waitForPendingUpdates: () => ready,
+    });
+    const started = realtime.start();
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+    refuse(
+      new DocumentUpdateRejectedError(
+        'server',
+        'PROTECTED_WORKSPACE_ROOT_VIOLATION',
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'update-rejected',
+      }),
+    );
+    expect(sockets).toHaveLength(1);
+    expect(frames(sockets[0]!, 'update')).toEqual([]);
+    await realtime.dispose();
+  });
+
+  it('sends a catch-up once for an update the server refuses, and stops when the same update is refused again', async () => {
+    const doc = await openDoc();
+    const server = serverCopy(doc);
+    const { realtime, sockets, head } = client(doc);
+    const started = realtime.start();
+    sockets[0]!.open();
+    sockets[0]!.message(fromServer(doc, server));
+    await started;
+    doc.ydoc.getMap('meta').set('edit', true);
+    const [edit] = frames(sockets[0]!, 'update');
+    sockets[0]!.message({
+      kind: 'updateRejected',
+      documentId,
+      generation: 3,
+      updateId: edit.updateId,
+      reason: 'malformed',
+    });
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]!.open();
+    expect(frames(sockets[1]!, 'hello')[0]).toMatchObject({ cursor: null });
+    sockets[1]!.message(fromServer(doc, server));
+    await vi.waitFor(() =>
+      expect(frames(sockets[1]!, 'update')).toHaveLength(1),
+    );
+    const catchUp = frames(sockets[1]!, 'update')[0];
+    expect(catchUp.updateId).not.toBe(edit.updateId);
+    sockets[1]!.message({
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: catchUp.updateId,
+      serverSeq: 6,
+      stateHash: nextStateHash(digest('a'), bytesOf(catchUp)),
+    });
+    // The refused update is retried after the history it needs.
+    await vi.waitFor(() =>
+      expect(frames(sockets[1]!, 'update')).toHaveLength(2),
+    );
+    expect(frames(sockets[1]!, 'update')[1].updateId).toBe(edit.updateId);
+    sockets[1]!.message({
+      kind: 'updateRejected',
+      documentId,
+      generation: 3,
+      updateId: edit.updateId,
+      reason: 'malformed',
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'update-rejected',
+      }),
+    );
+    expect(sockets).toHaveLength(2);
+    server.destroy();
+    await realtime.dispose();
+  });
+
+  it('stops without looping when the catch-up itself is refused', async () => {
+    const doc = await openDoc();
+    const server = serverCopy(doc);
+    doc.ydoc.getMap('meta').set('prerequisite', 'kept');
+    let refuse!: (error: unknown) => void;
+    const ready = new Promise<void>((_resolve, reject) => {
+      refuse = reject;
+    });
+    const { realtime, sockets, head } = client(doc, {
+      waitForPendingUpdates: () => ready,
+    });
+    const started = realtime.start();
+    sockets[0]!.open();
+    sockets[0]!.message(fromServer(doc, server));
+    await started;
+    refuse(refusedForHistory());
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1]!.open();
+    sockets[1]!.message(fromServer(doc, server));
+    await vi.waitFor(() =>
+      expect(frames(sockets[1]!, 'update')).toHaveLength(1),
+    );
+    sockets[1]!.message({
+      kind: 'updateRejected',
+      documentId,
+      generation: 3,
+      updateId: frames(sockets[1]!, 'update')[0].updateId,
+      reason: 'malformed',
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'update-rejected',
+      }),
+    );
+    expect(sockets).toHaveLength(2);
+    expect(frames(sockets[1]!, 'update')).toHaveLength(1);
+    server.destroy();
+    await realtime.dispose();
+  });
+
+  it('carries an edit made before the first bootstrap in that bootstrap’s catch-up instead of failing', async () => {
+    const doc = await openDoc();
+    const server = serverCopy(doc);
+    const freeze = vi.fn(async () => undefined);
+    const { realtime, sockets, head } = client(doc, {
+      freezeRealtimeUpdate: freeze,
+    });
+    const started = realtime.start();
+    sockets[0]!.open();
+    // No generation is known yet, so nothing durable can carry it.
+    doc.ydoc.getMap('meta').set('before-bootstrap', 'kept');
+    expect(head.store.getSnapshot().connectivity).not.toBe('failed');
+    sockets[0]!.message(fromServer(doc, server));
+    await started;
+    await vi.waitFor(() =>
+      expect(frames(sockets[0]!, 'update')).toHaveLength(1),
+    );
+    Y.applyUpdate(server, bytesOf(frames(sockets[0]!, 'update')[0]));
+    expect(server.getMap('meta').get('before-bootstrap')).toBe('kept');
+    server.destroy();
+    await realtime.dispose();
+  });
+
+  it('carries a write whose freeze failed in the catch-up after a retry', async () => {
+    const doc = await openDoc();
+    const server = serverCopy(doc);
+    const freeze = vi
+      .fn<NonNullable<WorkspaceRealtimeClientOptions['freezeRealtimeUpdate']>>()
+      .mockRejectedValueOnce(new Error('QuotaExceededError'))
+      .mockResolvedValue(undefined);
+    const { realtime, sockets, head } = client(doc, {
+      freezeRealtimeUpdate: freeze,
+    });
+    const started = realtime.start();
+    sockets[0]!.open();
+    sockets[0]!.message(fromServer(doc, server));
+    await started;
+    doc.ydoc.getMap('meta').set('never-durable', 'kept');
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('failed'),
+    );
+    const retried = realtime.retryConnection();
+    sockets[1]!.open();
+    sockets[1]!.message(fromServer(doc, server));
+    await retried;
+    await vi.waitFor(() =>
+      expect(frames(sockets[1]!, 'update')).toHaveLength(1),
+    );
+    Y.applyUpdate(server, bytesOf(frames(sockets[1]!, 'update')[0]));
+    expect(server.getMap('meta').get('never-durable')).toBe('kept');
+    server.destroy();
+    await realtime.dispose();
+  });
+
+  it('carries a write the local check refused in the catch-up after a retry', async () => {
+    const doc = await openDoc();
+    const server = serverCopy(doc);
+    // A transaction this document committed is judged by its own changed
+    // types, not by re-inspecting its bytes.
+    vi.mocked(inspectLocalWorkspaceTransaction).mockReturnValueOnce({
+      ok: false,
+      code: 'INVALID_WORKSPACE_UPDATE',
+      protectedRoots: [],
+    });
+    const { realtime, sockets, head } = client(doc);
+    const started = realtime.start();
+    sockets[0]!.open();
+    sockets[0]!.message(fromServer(doc, server));
+    await started;
+    doc.ydoc.getMap('meta').set('refused-locally', 'kept');
+    expect(head.store.getSnapshot()).toMatchObject({
+      connectivity: 'failed',
+      syncFailure: 'update-rejected',
+    });
+    const retried = realtime.retryConnection();
+    sockets[1]!.open();
+    sockets[1]!.message(fromServer(doc, server));
+    await retried;
+    await vi.waitFor(() =>
+      expect(frames(sockets[1]!, 'update')).toHaveLength(1),
+    );
+    Y.applyUpdate(server, bytesOf(frames(sockets[1]!, 'update')[0]));
+    expect(server.getMap('meta').get('refused-locally')).toBe('kept');
+    server.destroy();
+    await realtime.dispose();
+  });
 });

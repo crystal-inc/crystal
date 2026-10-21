@@ -1,51 +1,92 @@
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+  createTestNode,
+} from '@repo/engine/testing';
+import { nodeSelection } from '../_sceneSelection';
 import { describe, expect, it, vi } from 'vitest';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { KeyboardHandler } from '../../src/shortcuts/KeyboardHandler';
 import { KEYBOARD_SHORTCUTS } from '../../src/shortcuts/shortcuts';
 
+function editableSelection() {
+  const graph = createStandaloneSceneGraph();
+  const node = createTestNode('rect');
+  graph.addNode(node);
+  let editable = true;
+  return {
+    graph,
+    node,
+    setEditable: (value: boolean) => {
+      editable = value;
+    },
+    state: {
+      isEditable: () => editable,
+      getGraph: () => graph,
+      getSelection: () => nodeSelection([node.id]),
+      getActivePageId: () => 'page',
+      getComponentIndex: () => createTestComponentIndex(graph),
+    },
+  };
+}
+
 function componentShortcutHarness() {
   const interactionTasks = new InteractionTaskScope();
+  const selection = editableSelection();
   const createComponentFromSelection = vi.fn();
   let keydown!: (event: KeyboardEvent) => void;
   const context = {
     interactionTasks,
-    keyboard: { onKeydown: (listener: typeof keydown) => {
-      keydown = listener;
-      return () => {};
-    } },
+    keyboard: {
+      onKeydown: (listener: typeof keydown) => {
+        keydown = listener;
+        return () => {};
+      },
+    },
     state: {
       createComponentFromSelection,
       getEditingState: () => ({ nodeId: null }),
-      getGraph: () => null,
+      ...selection.state,
     },
   } as unknown as SharedEngineContext;
   const handler = new KeyboardHandler();
   handler.init(context);
   return {
     interactionTasks,
+    selection,
     createComponentFromSelection,
-    press: () => keydown(new KeyboardEvent('keydown', {
-      key: 'k', code: 'KeyK', metaKey: true, altKey: true, cancelable: true,
-    })),
+    press: () =>
+      keydown(
+        new KeyboardEvent('keydown', {
+          key: 'k',
+          code: 'KeyK',
+          metaKey: true,
+          altKey: true,
+          cancelable: true,
+        }),
+      ),
     destroy: () => handler.destroy(),
   };
 }
 
 function nudgeShortcutHarness() {
   const interactionTasks = new InteractionTaskScope();
+  const selection = editableSelection();
   const nudgeSelection = vi.fn();
   let keydown!: (event: KeyboardEvent) => void;
   const context = {
     interactionTasks,
-    keyboard: { onKeydown: (listener: typeof keydown) => {
-      keydown = listener;
-      return () => {};
-    } },
+    keyboard: {
+      onKeydown: (listener: typeof keydown) => {
+        keydown = listener;
+        return () => {};
+      },
+    },
     state: {
       nudgeSelection,
       getEditingState: () => ({ nodeId: null }),
-      getGraph: () => null,
+      ...selection.state,
     },
   } as unknown as SharedEngineContext;
   const handler = new KeyboardHandler();
@@ -125,6 +166,40 @@ describe('arrow-key nudge shortcut', () => {
 });
 
 describe('canvas keyboard shortcuts', () => {
+  it.each(['locked', 'read-only'] as const)(
+    'rejects a %s selection using inspector permission',
+    async (reason) => {
+      const t = componentShortcutHarness();
+      if (reason === 'locked')
+        t.selection.graph.updateComponent(t.selection.node.id, 'appearance', {
+          locked: true,
+        });
+      else t.selection.setEditable(false);
+      t.press();
+      await t.interactionTasks.awaitCurrentTasks();
+      expect(t.createComponentFromSelection).not.toHaveBeenCalled();
+      t.destroy();
+    },
+  );
+
+  it('rechecks the lock after a pending gesture settles', async () => {
+    const t = componentShortcutHarness();
+    let release!: () => void;
+    t.interactionTasks.track(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    t.press();
+    t.selection.graph.updateComponent(t.selection.node.id, 'appearance', {
+      locked: true,
+    });
+    release();
+    await t.interactionTasks.awaitCurrentTasks();
+    expect(t.createComponentFromSelection).not.toHaveBeenCalled();
+    t.destroy();
+  });
+
   it('waits for a released rotation to settle before creating a component', async () => {
     const t = componentShortcutHarness();
     let releaseRotation!: () => void;
@@ -144,9 +219,11 @@ describe('canvas keyboard shortcuts', () => {
   it('drops a queued component shortcut if the canvas resets before the rotation settles', async () => {
     const t = componentShortcutHarness();
     let releaseRotation!: () => void;
-    t.interactionTasks.track(new Promise<void>((resolve) => {
-      releaseRotation = resolve;
-    }));
+    t.interactionTasks.track(
+      new Promise<void>((resolve) => {
+        releaseRotation = resolve;
+      }),
+    );
 
     t.press();
     const reset = t.interactionTasks.beginReset();

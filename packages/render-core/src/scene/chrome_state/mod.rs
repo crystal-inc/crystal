@@ -10,8 +10,8 @@
 //
 // WIRE ORDER (the encoder/decoder contract, mirrored from delta-v2.json's
 // chromeLayout `_comment`): chromeHeader, then `selectionCount` selectionRecords,
-// `snapLineCount` snapLineRecords, marqueeRect IF `flags.hasMarquee`, hoverRect
-// IF `flags.hasHover`, `labelCount` labelRecords, `cursorCount` cursorRecords,
+// `snapLineCount` snapLineRecords, marqueeRect IF `flags.hasMarquee`, the
+// focusDimRecord IF `flags.hasFocusDim`, hoverRect IF `flags.hasHover`, `labelCount` labelRecords, `cursorCount` cursorRecords,
 // `cornerHandleCount` cornerHandleRecords, `pathVertexCount` pathVertexRecords,
 // `measureLineCount` measureLineRecords, `remoteSelectionCount`
 // remoteSelectionRecords, `penGuideCount` penGuideRecords, `layoutGridCount`

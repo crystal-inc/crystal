@@ -65,6 +65,7 @@ export class DirtyTracker {
   private _editing = false;
   private _tokens = false;
   private _presence = false;
+  private _focus = false;
 
   private changeReader: SceneChangeReader | null = null;
   private lastSceneVersion = 0;
@@ -91,6 +92,7 @@ export class DirtyTracker {
   private lastEditingCursorPos = 0;
   private lastEditingSelStart: number | null = null;
   private lastEditingSelEnd: number | null = null;
+  private lastFocusFrameId: string | null = null;
   private lastTokenVersion = 0;
   private lastLocalPresence: GesturePresence | null = null;
   private lastRemotePresences: ReadonlyMap<number, GesturePresence> | null =
@@ -280,6 +282,13 @@ export class DirtyTracker {
       this.lastEditingSelEnd = editing.selectionEnd;
     }
 
+    // Focus is chrome-only (dim + label filter): it marks no scene nodes.
+    const focusFrameId = this.state.getFocusFrameId?.() ?? null;
+    if (focusFrameId !== this.lastFocusFrameId) {
+      this._focus = true;
+      this.lastFocusFrameId = focusFrameId;
+    }
+
     const varStore = this.state.getTokenStore?.();
     if (varStore) {
       const vv = varStore.getVersion();
@@ -354,7 +363,8 @@ export class DirtyTracker {
         !this._cursor &&
         !this._editing &&
         !this._tokens &&
-        !this._presence,
+        !this._presence &&
+        !this._focus,
       nodes,
       nodeTouches,
       transformPositionOnly,
@@ -365,6 +375,7 @@ export class DirtyTracker {
       editing: this._editing,
       tokens: this._tokens,
       presence: this._presence,
+      focus: this._focus,
     };
     // Between polls, transfer ownership instead of copying every dirty entry.
     // A provider getter/iterator may flush during poll while its producer still
@@ -388,6 +399,7 @@ export class DirtyTracker {
     this._editing = false;
     this._tokens = false;
     this._presence = false;
+    this._focus = false;
     return flags;
   }
 
@@ -409,7 +421,8 @@ export class DirtyTracker {
       this._cursor ||
       this._editing ||
       this._tokens ||
-      this._presence
+      this._presence ||
+      this._focus
     );
   }
 
@@ -467,6 +480,7 @@ export class DirtyTracker {
     this._editing = true;
     this._tokens = true;
     this._presence = true;
+    this._focus = true;
   }
 
   dispose(): void {
@@ -502,6 +516,7 @@ export class DirtyTracker {
     this.lastEditingCursorPos = editing.cursorPos;
     this.lastEditingSelStart = editing.selectionStart;
     this.lastEditingSelEnd = editing.selectionEnd;
+    this.lastFocusFrameId = this.state.getFocusFrameId?.() ?? null;
     const varStore = this.state.getTokenStore?.();
     if (varStore) {
       this.lastTokenVersion = varStore.getVersion();

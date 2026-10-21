@@ -212,6 +212,8 @@ canvas-autocomplete   — the canvas ghost: a .crystal window around the selecti
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
+focus-mode            — Focus: a frame's live, behavior-running HTML twin over the
+                        dimmed canvas, with its bar, devices and report
 ```
 
 **Browser capture** — select / insert / copy from the built-in browser
@@ -469,6 +471,136 @@ loads fonts by family from its cache / CDN and the product never calls
 `addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
 supported — the native host has no read-by-path capability, so the Tauri app
 imports through the button only.
+
+## Focus mode
+
+`features/focus-mode` shows one frame as its live HTML twin — the
+`@repo/engine/html-export` document with behavior running — in a sandboxed
+(`allow-scripts`) iframe laid exactly over the frame on a dimmed canvas
+(render-core paints the dim from `getFocusFrameId`). It is entered from the
+**Preview** split button in the properties panel — the main button is Focus,
+the arrow lists Focus and, where the host has an embedded browser, **Open in
+browser**, so web shows Focus only — from the canvas context menu, or with
+**Shift+F** (`FOCUS_SHORTCUT` in the editor's shortcut table; plain `F` is the
+Frame tool). Shift+F inside Focus leaves it, from the editor window or from the
+twin, which forwards it unless a page text field has focus.
+`resolveFocusFrame` decides the frame: the single top-level frame that is, or
+contains, the whole selection (an instance layer anchors through its instance),
+judged by parenting config, so a section, slice or group root offers nothing.
+
+Behavior code in the twin has no `fetch`, XHR, WebSocket or WebRTC, but it can
+still navigate its own frame, and that request cannot be prevented from inside
+an iframe; Focus restores the twin when the frame loads something it did not
+ask for.
+
+The `focusMode` store holds `{ frameId, device, history }`. `history` is the
+frames navigated away from in this session: a twin's `crystal.navigate` pushes,
+`crystal.back` pops, and a navigate target that is not a focusable top-level
+frame on the page becomes a diagnostic instead. The device is one of
+`FOCUS_DEVICES` (`full` follows the frame), remembered per workspace in
+`canvasPreferences.focusDevices`; exit keeps it. Focus exits on a document
+switch through `installFocusModeDocumentScope`, installed by
+`useBootstrapWorkspace`, and on page removal or deletion of the focused frame
+through `FocusTwin`.
+
+`FocusTwin` owns one twin session. The iframe is keyed on doc, page, frame and
+device, so entry, a device change and navigate / back REMOUNT it with a fresh
+`serializeTwin`; every other change reaches it as a keyed patch, coalesced to
+one per animation frame. It serializes the EFFECTIVE scene
+(`effectiveExportReader`), so live gesture previews show, and listens to the
+page graph, the page list, LocalScene and the component sources the frame
+renders (`collectReferencedComponentPages`: other pages wholesale, sets on the
+same page by root). Encoded images (128, by content hash) and font tuples (64,
+re-resolved each session) come from `focusAssetCache`, a per-document cache
+scope.
+
+- **Input.** A click on the dimmed canvas, Esc, Shift+F or the bar's ✕ exits;
+  a drag or a Space-held click pans; the wheel pans or zooms. The twin forwards
+  Escape, Shift+F, the zoom shortcuts and every wheel; `routeTwinWheel` zooms
+  the canvas on a modifier wheel or pinch and otherwise pans only by the axes
+  the page could not scroll itself. Panning works over the twin as over the
+  canvas: while Space is held — in the editor window, or in the twin, which
+  reports `crystal:pan-hold` (never for Space typed into a field or pressed on
+  a button) — the twin takes no pointer events, so the press reaches the
+  catcher beneath it, which pans from the first pixel with a grab cursor and
+  keeps keyboard focus where it was; releasing Space makes the page
+  interactive again at once. A middle-button drag that starts in the twin
+  never reaches the page: the twin posts `crystal:pan` steps in screen px and
+  `FocusTwin` pans the camera by them, as a middle drag on the canvas does. Cmd-click (Ctrl-click off Apple platforms) in the twin
+  selects the layer under the pointer, exactly as on the canvas: the twin keeps
+  the click from the page and posts its occurrence key, and
+  `twinOccurrenceTarget` maps it to the node, or to the instance-layer target
+  for a layer rendered by an instance; Focus stays open and a stale key is
+  ignored. As on the canvas, Shift does not make that click additive.
+- **Inspect.** While that select modifier is held — pressed in the editor
+  window or in the twin (the twin reports `crystal:modifier`) — the twin looks
+  like the canvas: the element under the pointer gets the canvas hover outline
+  (1.5 px) and every selected layer the twin shows gets the selection outline
+  (1 px hairline), in the theme's `--selection` colour or the component accent
+  (`COMPONENT_SELECTION_COLOR`) for a component-family layer, exactly as the
+  canvas chrome picks them. The geometry is the twin's own (`crystal:inspect-
+  geometry`), not the canvas's, so it matches a device viewport, reflowed
+  layout and live page state; `FocusTwin` sends the selection's occurrence keys
+  (`twinOccurrenceKeys`) and the overlay maps each quad through
+  `twinPointToCanvas` into an SVG layer above the twin, clipped to it and never
+  taking the pointer. It follows selection changes (a Cmd-click), scroll,
+  resize, patches and camera moves. There are no resize handles and no labels:
+  inside a frame the canvas shows no container labels either, and the frame's
+  own name is already visible above the twin. Releasing the key, or the editor
+  window losing focus, turns it off at once; off, nothing is drawn and the twin
+  behaves as before. The keyboard guard lets a bare Meta / Control press
+  through so the editor window can see it.
+- **Keyboard guard.** While Focus is open a capture listener suspends editor
+  shortcuts. Inputs and open menus keep their keys, the Focus bar keeps its own
+  (they never bubble to editor shortcuts), and Space, canvas zoom and the
+  devtools toggle pass.
+- **Report.** `focusTwinReport` holds the session's status, export warnings,
+  runtime diagnostics (deduplicated, at most 100) and patch failures. The bar
+  shows the warnings (each selects its node) and a failure; diagnostics mark
+  the entry in the Behavior section. The first patch failure reloads the twin once; a second stops
+  patching until the next session. An iframe load nobody asked for — page
+  script navigating it away — restores the last full serialization.
+
+## Behavior
+
+The **Behavior** section (after Appearance) edits a layer's
+`NodeComponents.behavior` entries. A single concrete layer lists its own
+entries, editable, followed by everything its descendants carry, aggregated
+like Selection colors (siblings with the same kind and title collapse to ×n;
+a dangling navigate target or a twin diagnostic marks a warning row; a row
+selects its owners). A multi-selection lists only the aggregate. An instance's
+entries come from its component and are read-only — "Behavior is edited on the
+component." The aggregate re-collects only when a change lands inside the
+selected subtrees or a component source they render.
+
+- An entry is one strip like an Effects layer: trigger icon, title, eye,
+  minus. Clicking it opens it (one at a time) to its description and its
+  params; title, kind and the CSS / JS / HTML sit behind a quiet **Code**
+  disclosure inside it. Aggregate rows use the same strip, read-only.
+- Params are ordinary property fields — a number scrubs with its unit and is
+  clamped to its range, a colour opens the colour picker, a select offers its
+  options, a toggle is a checkbox. A scrub previews through the live-edit
+  overlay and commits once on release; every other edit commits at once.
+- Editing the description never writes it. Enter (Shift+Enter for a new line)
+  or **Apply** starts a NEW agent task on the layer
+  (`core/operations/behavior/rewriteBehaviorEntry`, through
+  `AgentSessionService`) asking it to rewrite only that entry — same id and
+  enabled flag, the new description, matching code, params and title — on the
+  document's last-used model, else the first available one. Blur or Escape put
+  the stored text back. While the turn runs the entry shows a spinner and the
+  description is read-only (`useBehaviorRewrite`, state in the
+  `behaviorRewrite` store so it survives reselection); a failed turn's notice
+  shows on the entry for a few seconds.
+- Code fields commit on blur and are measured in the engine's own bytes; a
+  draft over the 16 384-byte limit stays on screen, marked, and is never
+  written. Adding stops at 32 entries.
+- Every add, update and remove (`core/operations/behavior/`) commits the whole
+  list as one `Edit behavior` action through a property intent, so the
+  engine's property decision — slice, instance layer, locked node — is the only
+  editability rule.
+- **Open in browser** exports the selection as a standalone document whose
+  extra pages are `collectNavigateClosure` of it, so navigate entries work
+  there too.
 
 ## The three layers, and the rule that keeps them apart
 

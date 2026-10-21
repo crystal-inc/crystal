@@ -29,7 +29,7 @@ export function toolError(message: string): McpToolResult {
   return { isError: true, content: [{ type: 'text', text: message }] };
 }
 export const MCP_HOST_MAX_BODY_BYTES = 16 * 1024 * 1024;
-export const MCP_LOCAL_PORT = 7318;
+export const MCP_LOCAL_PORT = 23589;
 export const MCP_LOCAL_ORIGIN = `http://127.0.0.1:${MCP_LOCAL_PORT}`;
 
 export type HostCommand =

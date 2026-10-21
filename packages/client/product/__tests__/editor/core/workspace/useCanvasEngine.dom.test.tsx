@@ -75,12 +75,12 @@ vi.mock('@/features/editor/core/render-core/loadRenderCore', () => ({
     loadRenderCore(canvas, callbacks),
 }));
 
-// The state provider is the REAL one — that's the point of the assertion. But
-// guard against it touching a non-existent graph at construction time (it only
-// builds the object; getGraph is lazy).
+// Most wiring controls use an identity sentinel. The stylesheet-readiness
+// control installs the actual provider to exercise its strict synchronous theme read.
 const realStateProvider = { __real__: true };
+let providerForMount: object = realStateProvider;
 vi.mock('@/features/editor/core/engine/stateProvider', () => ({
-  createStateProvider: () => realStateProvider,
+  createStateProvider: () => providerForMount,
 }));
 
 const detachAccessibility = vi.fn();
@@ -152,6 +152,7 @@ async function recordQualificationViewport() {
 describe('useCanvasEngine — one render-core backend', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    providerForMount = realStateProvider;
     clientHost.get.mockReturnValue({ renderer: { kind: 'wasm' } });
     getExportChannel.mockReturnValue(null);
     getLocalScene.mockReturnValue(null);
@@ -417,34 +418,125 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(restoreCursorAfterShortcut).toHaveBeenCalledOnce();
   });
 
-  it('starts the native engine only once its host reports ready', async () => {
-    let release: () => void = () => {};
-    const ready = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const nativeHost = {
-      setCanvasActive: vi.fn(),
-      teardown: vi.fn(),
-      whenReady: () => ready,
-    };
-    clientHost.get.mockReturnValue({
-      renderer: {
-        kind: 'native',
-        createHost: vi.fn(() => nativeHost),
-      },
-    });
+  it.each(['wasm', 'native'] as const)(
+    'starts the %s engine only after its backend and required styles are ready',
+    async (kind) => {
+      const { createStateProvider, __resetThemeCacheForMeasurement } =
+        await vi.importActual<
+          typeof import('@/features/editor/core/engine/stateProvider')
+        >('@/features/editor/core/engine/stateProvider');
+      const productionProvider = createStateProvider();
+      providerForMount = productionProvider;
+      __resetThemeCacheForMeasurement();
+      forkInit.mockImplementationOnce((_container, provider) =>
+        provider.getTheme(),
+      );
+      const styles = [...document.head.querySelectorAll('style')].filter(
+        (style) => style.textContent?.includes('--selection:'),
+      );
+      styles.forEach((style) => style.remove());
+      const readyState = vi
+        .spyOn(document, 'readyState', 'get')
+        .mockReturnValue('interactive');
+      const stylesheet = document.createElement('link');
+      stylesheet.rel = 'stylesheet';
+      stylesheet.href = '/required-product.css';
+      document.head.append(stylesheet);
+      let release = () => {};
+      const ready = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const host = {
+        setCanvasActive: vi.fn(),
+        teardown: vi.fn(),
+        whenReady: () => ready,
+      };
+      if (kind === 'native')
+        clientHost.get.mockReturnValue({
+          renderer: { kind, createHost: () => host },
+        });
+      else
+        loadRenderCore.mockImplementation(async () => {
+          await ready;
+          return loadedCore;
+        });
+      expect(() => productionProvider.getTheme()).toThrow(
+        'Missing required --selection canvas color token',
+      );
+      const mounted = mountWithContainer();
+      let held: ReturnType<typeof mountWithContainer> | undefined;
+      let retired: ReturnType<typeof mountWithContainer> | undefined;
+      try {
+        release();
+        await act(async () => {
+          await ready;
+        });
+        expect(createRenderCoreEngine).not.toHaveBeenCalled();
+        expect(mounted.div.querySelector('canvas')).toBeNull();
+        expect(useRendererStatusStore.getState().status.kind).toBe('pending');
 
-    mountWithContainer();
-    await Promise.resolve();
-    // Nothing is projected yet: an engine running here would size every text
-    // node with no measurement authority, which writes no box at all.
-    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+        // Apply a real DOM stylesheet before the browser reports its resource ready.
+        styles.forEach((style) => document.head.append(style));
+        stylesheet.dispatchEvent(new Event('load'));
+        await waitFor(() =>
+          expect(createRenderCoreEngine).toHaveBeenCalledOnce(),
+        );
+        expect(forkInit).toHaveBeenCalledWith(
+          mounted.div,
+          providerForMount,
+          getCurrentPresence(),
+        );
+        expect(useRendererStatusStore.getState().status.kind).not.toBe('fatal');
+        mounted.result.unmount();
 
-    release();
-    await waitFor(() =>
-      expect(createRenderCoreEngine).toHaveBeenCalledTimes(1),
-    );
-  });
+        // Required CSS does not replace the backend's independent readiness.
+        vi.clearAllMocks();
+        let releaseBackend = () => {};
+        const backendReady = new Promise<void>((resolve) => {
+          releaseBackend = resolve;
+        });
+        host.whenReady = () => backendReady;
+        if (kind === 'wasm')
+          loadRenderCore.mockImplementation(async () => {
+            await backendReady;
+            return loadedCore;
+          });
+        held = mountWithContainer();
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(createRenderCoreEngine).not.toHaveBeenCalled();
+        releaseBackend();
+        await waitFor(() =>
+          expect(createRenderCoreEngine).toHaveBeenCalledOnce(),
+        );
+        held.result.unmount();
+
+        // A second owner aborted while styles are pending must never start late.
+        vi.clearAllMocks();
+        styles.forEach((style) => style.remove());
+        retired = mountWithContainer();
+        const retiredController = retired.controller;
+        act(() => retiredController.abort());
+        styles.forEach((style) => document.head.append(style));
+        stylesheet.dispatchEvent(new Event('load'));
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(createRenderCoreEngine).not.toHaveBeenCalled();
+        expect(loadRenderCore).not.toHaveBeenCalled();
+        retired.result.unmount();
+      } finally {
+        held?.result.unmount();
+        retired?.result.unmount();
+        mounted.result.unmount();
+        styles.forEach((style) => document.head.append(style));
+        stylesheet.remove();
+        readyState.mockRestore();
+        __resetThemeCacheForMeasurement();
+      }
+    },
+  );
 
   it('cancels a pending native initialization when the workspace exits', async () => {
     let release = () => {};
@@ -511,7 +603,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     loadRenderCore.mockImplementation(() =>
       Promise.reject(new Error('wasm fetch failed')),
     );
-    mountWithContainer();
+    const mounted = mountWithContainer();
 
     expect(loadRenderCore).toHaveBeenCalledTimes(1);
     // No fallback engine is ever constructed — render-core is the only renderer.
@@ -524,6 +616,29 @@ describe('useCanvasEngine — one render-core backend', () => {
       kind: 'fatal',
       reason: 'render-core failed to load',
     });
+    mounted.result.unmount();
+
+    const styles = [...document.head.querySelectorAll('style')].filter(
+      (style) => style.textContent?.includes('--selection:'),
+    );
+    styles.forEach((style) => style.remove());
+    const readyState = vi
+      .spyOn(document, 'readyState', 'get')
+      .mockReturnValue('complete');
+    vi.clearAllMocks();
+    const missing = mountWithContainer();
+    try {
+      expect(useRendererStatusStore.getState().status).toEqual({
+        kind: 'fatal',
+        reason: 'Required canvas styles are unavailable',
+      });
+      expect(loadRenderCore).not.toHaveBeenCalled();
+      expect(createRenderCoreEngine).not.toHaveBeenCalled();
+    } finally {
+      missing.result.unmount();
+      styles.forEach((style) => document.head.append(style));
+      readyState.mockRestore();
+    }
   });
 
   it('surfaces a typed FATAL status and tears down when the fork init throws', async () => {

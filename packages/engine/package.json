@@ -24,7 +24,8 @@
     "./svg-import": "./src/svg-import/index.ts",
     "./testing": "./src/testing.ts",
     "./tokens": "./src/tokens/index.ts",
-    "./html-export": "./src/html-export/index.ts"
+    "./html-export": "./src/html-export/index.ts",
+    "./html-export/behavior": "./src/html-export/emitBehavior.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -40,6 +41,7 @@
     "@types/rbush": "^4.0.0",
     "eslint": "catalog:eslint-9",
     "fast-check": "catalog:testing",
+    "jsdom": "catalog:testing",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"
   },

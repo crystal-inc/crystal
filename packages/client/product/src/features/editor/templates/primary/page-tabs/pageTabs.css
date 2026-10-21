@@ -1,0 +1,93 @@
+/* The full-width host leaves the plus after short lists and pins its column
+   beside the scroll viewport when the tabs exhaust the available space. */
+.editor-tab-strip {
+  --tab-strip-paint-gutter: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 30px;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-tab-viewport {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: calc(100% + 1px);
+  margin-bottom: -1px;
+  align-items: center;
+  gap: 6px;
+  padding-block: 6px 7px;
+
+  /* Connected-tab shoulders extend 12px beyond the control. This is real
+     paint space in the viewport, not extra width assigned to the tab.
+     Without these gutters one fitting tab creates scrollable overflow. */
+  padding-inline: var(--tab-strip-paint-gutter);
+  scroll-padding-inline: var(--tab-strip-paint-gutter);
+  /* The trailing gutter is paint space, not extra distance to the plus.
+     Overlap it with the next grid column so the control gap stays 6px. */
+  margin-inline-end: calc(-1 * var(--tab-strip-paint-gutter));
+  overflow-x: auto;
+  overflow-y: hidden;
+
+  /* Native scrollbars must not consume the connector's vertical space.
+     Trackpad/keyboard horizontal scrolling remains available on overflow. */
+  scrollbar-width: none;
+}
+
+.editor-tab-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+/* Keep the separator's width reserved: revealing it must not create overflow
+   itself or change the threshold as the titlebar grows and shrinks. */
+.editor-tab-overflow-separator {
+  visibility: hidden;
+}
+
+[data-editor-canvas-titlebar]:has(.editor-tab-viewport[data-tabs-overflowing])
+  .editor-tab-overflow-separator {
+  visibility: visible;
+}
+
+.editor-tab-label[data-overflowing] {
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - var(--editor-tab-label-fade-width, 8px)),
+    transparent
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 calc(100% - var(--editor-tab-label-fade-width, 8px)),
+    transparent
+  );
+}
+
+/* Every trailing state uses the same 20px box and optical anchor. The target
+   overlaps the content inset by 5px, centering all glyphs 15px from the tab's
+   edge; the cropped 10px X therefore keeps a visible 10px edge inset. */
+.page-tab-trailing-control {
+  width: 20px;
+  height: 20px;
+  margin-inline-end: -5px;
+}
+
+.page-tab-close {
+  --page-tab-close-surface: var(--page-tab-hover-bg);
+}
+
+.page-tab-close[data-active='true'] {
+  --page-tab-close-surface: var(
+    --page-tab-connected-bg,
+    var(--page-tab-active-bg)
+  );
+}
+
+.page-tab-close:is(:hover, :focus-visible) {
+  background-color: color-mix(
+    in srgb,
+    var(--foreground) 12%,
+    var(--page-tab-close-surface)
+  );
+}

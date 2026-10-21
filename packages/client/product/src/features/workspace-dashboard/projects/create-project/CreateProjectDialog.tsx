@@ -1,3 +1,5 @@
+import { messageForCode } from '@/shared/messageForCode';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import type { ProjectId, TeamId } from '@repo/workspace';
@@ -66,12 +68,9 @@ export function CreateProjectDialog({
           className='h-9 w-full rounded-lg border border-transparent bg-[var(--panel-input-bg)] px-3 text-title text-foreground outline-none transition-colors focus:border-foreground disabled:opacity-50'
         />
         {createMutation.isError ? (
-          <p role='alert' className='text-section-label text-foreground-muted'>
-            {createMutation.error instanceof Error &&
-            createMutation.error.message === 'Project name is required.'
-              ? createMutation.error.message
-              : "Couldn't create project. Try again."}
-          </p>
+          <InlineNotice appearance='surface' severity='error'>
+            {messageForCode({ 'Project name is required.': 'Project name is required.' }, createMutation.error instanceof Error ? createMutation.error.message : undefined, "Couldn't create project. Try again.")}
+          </InlineNotice>
         ) : null}
       </FormDialog.Body>
 

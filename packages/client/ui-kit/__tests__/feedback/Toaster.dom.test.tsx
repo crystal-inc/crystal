@@ -11,6 +11,31 @@ afterEach(() => {
 });
 
 describe('<Toaster> + notify()', () => {
+  it('uses the library live region once and offers a primary recovery action', async () => {
+    const user = userEvent.setup();
+    render(<Toaster />);
+    act(() => {
+      notify('Could not save your changes.', {
+        severity: 'error',
+        durationMs: 0,
+        button: { text: 'Try again', action: () => undefined },
+      });
+    });
+    const message = await screen.findByText('Could not save your changes.');
+    expect(message.closest('[aria-live]')?.getAttribute('aria-live')).toBe(
+      'polite',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Try again' }).className,
+    ).toContain('bg-foreground');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Could not save your changes.')).toBeNull(),
+    );
+  });
+
   it('renders and dismisses a corner notification as an accessible status region', async () => {
     const user = userEvent.setup();
     const action = vi.fn(() => false);
@@ -23,7 +48,12 @@ describe('<Toaster> + notify()', () => {
         button: { text: 'Restart now', action },
       });
     });
-    const status = await screen.findByRole('status');
+    const message = await screen.findByText('Update ready');
+    const status = message.parentElement!.parentElement!;
+    expect(status.querySelector('svg')).toBeTruthy();
+    expect(message.closest('[aria-live]')?.getAttribute('aria-live')).toBe(
+      'polite',
+    );
     expect(status.textContent).toContain('Update ready');
     expect(status.className).toContain('rounded-md');
     expect(
@@ -31,11 +61,13 @@ describe('<Toaster> + notify()', () => {
     ).toBe('right');
     await user.click(screen.getByRole('button', { name: 'Restart now' }));
     expect(action).toHaveBeenCalledOnce();
-    expect(screen.getByRole('status')).toBe(status);
+    expect(screen.getByText('Update ready').parentElement!.parentElement).toBe(
+      status,
+    );
     await user.click(
       screen.getByRole('button', { name: 'Dismiss notification' }),
     );
-    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Update ready')).toBeNull());
   });
 
   it('dismiss() from the handle removes the toast', async () => {
@@ -44,12 +76,15 @@ describe('<Toaster> + notify()', () => {
     act(() => {
       handle = notify('Bound color', { durationMs: 0 });
     });
-    expect(await screen.findByRole('status')).toBeTruthy();
+    const message = await screen.findByText('Bound color');
+    expect(
+      message.parentElement!.parentElement!.querySelector('svg'),
+    ).toBeNull();
 
     act(() => {
       handle.dismiss();
     });
-    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Bound color')).toBeNull());
   });
 
   it('auto-dismisses after durationMs', async () => {
@@ -94,6 +129,6 @@ describe('<Toaster> + notify()', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(action).toHaveBeenCalledOnce();
-    await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Undo?')).toBeNull());
   });
 });

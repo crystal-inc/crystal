@@ -3,6 +3,7 @@ export type { InstanceOverridesComponent } from '../scene/componentIdentity';
 export * from './aliases';
 export * from './radialShape';
 export * from './guards';
+export * from './behavior';
 export * from './presets';
 export * from './shapeDefaults';
 export * from './typeConfig';
@@ -14,6 +15,7 @@ export {
   propertyTargetKey,
   materializePropertyValueOnNode,
   resolveEditDecision,
+  resolveTargetEditDecision,
   resolvePropertyAvailability,
   preparePropertyAvailability,
 } from './propertySchema/accessors';
@@ -134,6 +136,7 @@ export {
   type UsedFontUsage,
 } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
+export { textGlyphColor } from './text/textGlyphColor';
 export { MAX_TEXT_LINES, normalizeTextMaxLines } from './text/maxLines';
 export {
   DEFAULT_TEXT_CREATION_PROPERTIES,

@@ -61,7 +61,9 @@ async function type(label: string, value: string): Promise<void> {
   // an edit through its input events, and WebDriver's clear does not fire them.
   const current = String(await input.getValue());
   if (current.length > 0) {
-    await browser.keys(Array.from({ length: current.length }, () => 'Backspace'));
+    await browser.keys(
+      Array.from({ length: current.length }, () => 'Backspace'),
+    );
   }
   await input.addValue(value);
 }
@@ -93,7 +95,9 @@ describe('auth sign-up journey', () => {
     await type('Name', 'Journey Tester');
     await type('Email', email);
     await button('Create account').click();
-    await screen('Check your inbox').waitForDisplayed({ timeout: SCREEN_TIMEOUT_MS });
+    await screen('Check your inbox').waitForDisplayed({
+      timeout: SCREEN_TIMEOUT_MS,
+    });
 
     // The password is chosen through the link the server actually mailed, never a token
     // read from anywhere else: that link is the only proof of owning the mailbox.
@@ -126,12 +130,16 @@ describe('auth sign-up journey', () => {
     await expect(field('Display name')).toHaveValue('Journey Tester');
     await type('Display name', 'Renamed Tester');
     await button('Save changes').click();
-    await $(`//*[@role='status'][normalize-space(.)='Changes saved.']`).waitForDisplayed({
+    await $(
+      `//*[@role='status'][normalize-space(.)='Changes saved.']`,
+    ).waitForDisplayed({
       timeout: SCREEN_TIMEOUT_MS,
     });
     await browser.refresh();
     await screen('Profile').waitForDisplayed({ timeout: SCREEN_TIMEOUT_MS });
-    await field('Display name').waitForDisplayed({ timeout: SCREEN_TIMEOUT_MS });
+    await field('Display name').waitForDisplayed({
+      timeout: SCREEN_TIMEOUT_MS,
+    });
     await expect(field('Display name')).toHaveValue('Renamed Tester');
 
     // Sign out ends the session, and the boundary draws sign-in in its place; the password

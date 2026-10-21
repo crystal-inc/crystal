@@ -1,3 +1,4 @@
+import { resolveSelectionEditDecision } from '../../selection/projectSceneSelection';
 import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -239,6 +240,18 @@ export class ClipboardHandler extends BaseInputHandler {
       const selection = selectedNodeIdsEligibility(state.getSelection());
       if (!selection.eligible || selection.values.length === 0) return;
 
+      if (
+        !resolveSelectionEditDecision(
+          state.getSelection(),
+          {
+            pageId: state.getActivePageId(),
+            graph: state.getGraph(),
+            components: state.getComponentIndex(),
+          },
+          !state.isEditable(),
+        ).enabled
+      )
+        return;
       if (!this.capture(state, selection.values)) return;
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');

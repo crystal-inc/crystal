@@ -34,6 +34,15 @@ import type {
 } from '../nodes/types';
 import type { AddNodeOptions, UpdateComponentOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
+import {
+  MAX_BEHAVIOR_ENTRIES_PER_NODE,
+  type BehaviorComponent,
+} from '../nodes/behavior';
+import {
+  clearBehaviorRows,
+  writeBehaviorRows,
+  writeInitialBehaviorRows,
+} from './behaviorRows';
 import { normalizeTransformForWrite } from '../nodes/normalizeTransformForWrite';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';
@@ -222,6 +231,12 @@ export function buildNodeYMap(
       EXPORT_SETTING_ROW_PREFIX,
       node.components.exportSettings.settings,
     );
+  }
+  if (node.components.behavior) {
+    const { entries } = node.components.behavior;
+    assertBehaviorEntryCount(entries);
+    // An empty list is an absent component: nothing is written.
+    if (entries.length > 0) writeInitialBehaviorRows(yNode, entries);
   }
   if (node.components.componentSet) {
     yNode.set(
@@ -469,6 +484,16 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       }
       return;
     }
+    case 'behavior': {
+      const p = partial as Partial<BehaviorComponent>;
+      if (p.entries === undefined) return;
+      // The count is checked here and every entry by the row writer, both
+      // before the first Yjs write, so a refused list leaves the node as it was.
+      assertBehaviorEntryCount(p.entries);
+      if (p.entries.length === 0) clearBehaviorRows(yNode);
+      else writeBehaviorRows(yNode, p.entries);
+      return;
+    }
     case 'componentSet': {
       const p = partial as Partial<NonNullable<NodeComponents['componentSet']>>;
       if (p.defaultVariantId !== undefined)
@@ -563,6 +588,21 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
         `writeComponentPartial: unhandled component key '${String(_exhaustive)}' on node '${String(nodeId)}'`,
       );
     }
+  }
+}
+
+/**
+ * The per-node entry cap belongs to the component writer (the row helpers
+ * validate entries and ids, not the count).
+ */
+function assertBehaviorEntryCount(entries: unknown): void {
+  if (!Array.isArray(entries)) {
+    throw new Error('behavior: entries must be an array');
+  }
+  if (entries.length > MAX_BEHAVIOR_ENTRIES_PER_NODE) {
+    throw new Error(
+      `behavior: too many entries (${entries.length} > ${MAX_BEHAVIOR_ENTRIES_PER_NODE})`,
+    );
   }
 }
 
@@ -694,6 +734,9 @@ export function clearComponent(
       yNode.delete(EXPORT_SETTINGS_PRESENT);
       deletePrefixed(yNode, EXPORT_SETTING_ROW_PREFIX);
       deletePrefixed(yNode, EXPORT_SETTING_ORDER_PREFIX);
+      return;
+    case 'behavior':
+      clearBehaviorRows(yNode);
       return;
     case 'componentSet':
       yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID);

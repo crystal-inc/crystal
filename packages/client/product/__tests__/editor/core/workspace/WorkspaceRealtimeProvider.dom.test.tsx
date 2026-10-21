@@ -22,7 +22,10 @@ import {
   type WorkspaceRealtimeProviderProps,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import type { WorkspaceRealtimeClientOptions } from '@/features/editor/core/workspace/workspaceRealtimeClient';
-import { WorkspaceProtocolRetiredError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import {
+  WorkspaceProtocolRetiredError,
+  WorkspaceUpdateRejectedError,
+} from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import type {
   DocumentSyncStatus,
@@ -61,6 +64,37 @@ async function createDoc(workspaceId: string): Promise<WorkspaceDoc> {
 }
 
 describe('WorkspaceRealtimeProvider lifecycle', () => {
+  it('shows an English opening failure and keeps the default retry action', async () => {
+    const recovered = await createDoc('recovered-document');
+    const openDocument = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Nie można otworzyć dokumentu.'))
+      .mockResolvedValueOnce(recovered);
+    render(
+      <WorkspaceRealtimeProvider
+        documentId='recovered-document'
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={openDocument}
+        createClient={() => ({
+          start: async () => undefined,
+          dispose: async () => undefined,
+          retryConnection: async () => undefined,
+        })}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Could not open this workspace. Please try again.',
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Retry connection' }));
+    expect((await screen.findByTestId('doc')).textContent).toBe(
+      'recovered-document',
+    );
+  });
+
   it('borrows one canonical realtime owner for another view and releases only the closed document', async () => {
     const main = await createDoc('pooled-main');
     const side = await createDoc('pooled-side');
@@ -483,7 +517,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('failed', 'document-integrity');
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Could not load this workspace from the server.',
     );
     expect(
@@ -556,7 +590,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('failed', 'protocol-retired');
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Update required: this version of Crystal can no longer sync with the server. Reload or update the app.',
     );
     // Retrying the same build cannot succeed, so no retry is offered.
@@ -571,11 +605,53 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('revoked');
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       "You don't have access to this workspace.",
     );
     expect(screen.queryByText('Opening file…')).toBeNull();
     expect(screen.queryByTestId('doc')).toBeNull();
+    session.invalidate();
+  });
+
+  it('reports refused local changes as out of sync, not denied access, before authority arrives', async () => {
+    const { session } = await renderJoiningClient(async (options) => {
+      options.head.setConnectivity('failed', 'update-rejected');
+    });
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      new WorkspaceUpdateRejectedError().message,
+    );
+    expect(
+      screen.queryByText("You don't have access to this workspace."),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Retry connection' }),
+    ).toBeTruthy();
+    session.invalidate();
+  });
+
+  it('keeps an opened document open when its local changes are refused', async () => {
+    let head!: WorkspaceHeadController;
+    const creator = await createDoc('shared-document');
+    const { session } = await renderJoiningClient(async (options) => {
+      head = options.head;
+      Y.applyUpdate(
+        options.document.ydoc,
+        creator.captureSnapshot().update,
+        REMOTE,
+      );
+      options.head.publishApplied({
+        generation: 1,
+        serverSequence: 1,
+        stateHash: `sha256:${'a'.repeat(64)}`,
+      });
+    });
+    await screen.findByTestId('doc');
+    act(() => head.setConnectivity('failed', 'update-rejected'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(screen.getByTestId('doc')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     session.invalidate();
   });
 
@@ -601,7 +677,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
       options.head.setConnectivity('offline');
     }, retryConnection);
     await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toBe(
+      expect(screen.getByRole('status').textContent).toContain(
         "Can't reach the server. Still trying to open this file…",
       ),
     );
@@ -610,7 +686,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     await user.click(screen.getByRole('button', { name: 'Retry connection' }));
     expect(retryConnection).toHaveBeenCalledOnce();
     act(() => head.setConnectivity('reconnecting'));
-    expect(screen.getByRole('status').textContent).toBe('Opening file…');
+    expect(screen.getByRole('status').textContent).toContain('Opening file…');
     session.invalidate();
   });
 
@@ -641,7 +717,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
         stateHash: `sha256:${'a'.repeat(64)}`,
       });
     });
-    expect((await screen.findByRole('alert')).textContent).toBe(
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Could not load this workspace from the server.',
     );
     session.invalidate();
@@ -893,7 +969,7 @@ it('retains authority refresh and the captured tool-request carrier after the ma
     resource: { kind: 'workspace', id: doc.id },
     linkId: 'captured-proof',
   });
-  let refresh!: () => void;
+  let refresh!: (reason?: 'reconnect') => void;
   let access = {
     authorizationVersion: 'edit',
     capabilities: { canView: true, canEdit: true },
@@ -909,7 +985,7 @@ it('retains authority refresh and the captured tool-request carrier after the ma
     releaseOrigin: () => scope.destroy(),
     openDocument,
     readAccess: async () => access,
-    subscribeAccessChanges: (callback: () => void) => {
+    subscribeAccessChanges: (callback: (reason?: 'reconnect') => void) => {
       refresh = callback;
       return releaseChanges;
     },
@@ -988,6 +1064,18 @@ it('retains authority refresh and the captured tool-request carrier after the ma
   expect(requests.at(-1)!.headers.get('x-crystal-resource-link')).toBe(
     'captured-proof',
   );
+  const authority = getWorkspaceEditAuthority(doc)!;
+  const transitions: string[] = [];
+  const stopObserving = authority.subscribe(() =>
+    transitions.push(authority.getSnapshot().status),
+  );
+  try {
+    await act(async () => refresh('reconnect'));
+    expect(authority.getSnapshot().status).toBe('edit');
+    expect(transitions).toEqual([]);
+  } finally {
+    stopObserving();
+  }
   access = {
     authorizationVersion: 'view',
     capabilities: { canView: true, canEdit: false },

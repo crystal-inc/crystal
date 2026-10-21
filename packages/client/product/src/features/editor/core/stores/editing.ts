@@ -1,4 +1,9 @@
 import { create } from 'zustand';
+import type { XmlFragment } from 'yjs';
+import {
+  TextEditingSession,
+  type TextEditingOwner,
+} from '@/features/text-editor/TextEditingSession';
 import type { SceneGraph, WorkspaceDoc } from '@repo/workspace';
 import { maybeCleanupNode } from '@repo/engine/operations';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -111,6 +116,12 @@ interface EditingStoreState {
    * editing-session in one step (matching the "undo delete → back in
    * editing" convention).
    */
+  /** Current noncanonical editing intent outlives a physical PM overlay. */
+  getTextEditingSession: (
+    nodeId: string,
+    fragment: XmlFragment,
+    owner?: TextEditingOwner,
+  ) => TextEditingSession | null;
   exitEditing: () => void;
   /**
    * Internal exit path for code that does NOT want an undo entry. Used by:
@@ -159,6 +170,25 @@ export function createEditingStore(
   },
 ) {
   let entryGeneration = 0;
+  let editingSession: {
+    nodeId: string;
+    generation: number;
+    graph: SceneGraph | null;
+    doc: WorkspaceDoc | null;
+    fragment: XmlFragment;
+    owner: TextEditingOwner | undefined;
+    session: TextEditingSession;
+    releaseLifetime: () => void;
+  } | null = null;
+  const retireEditingSession = () => {
+    const retired = editingSession;
+    editingSession = null;
+    try {
+      retired?.releaseLifetime();
+    } finally {
+      retired?.session.retire();
+    }
+  };
   let pendingCleanup: {
     nodeId: string;
     generation: number;
@@ -177,6 +207,7 @@ export function createEditingStore(
     enterEditing: (nodeId, initialTextCreationProperties, entrySelection) => {
       const graph = context.getGraph();
       const doc = context.getDocument();
+      retireEditingSession();
       const generation = ++entryGeneration;
       const pendingTextCreationProperties = initialTextCreationProperties
         ? { nodeId, value: initialTextCreationProperties }
@@ -244,11 +275,73 @@ export function createEditingStore(
       return pending.value;
     },
 
+    getTextEditingSession: (nodeId, fragment, owner) => {
+      // A late callback from a retired canvas cannot replace the current owner.
+      if (owner && (owner.signal.aborted || !owner.isCurrent())) {
+        return null;
+      }
+      const graph = context.getGraph();
+      const doc = context.getDocument();
+      if (
+        get().nodeId !== nodeId ||
+        doc?.ydoc.isDestroyed ||
+        graph?.textBodyFragment(nodeId) !== fragment
+      ) {
+        return null;
+      }
+      if (
+        editingSession?.nodeId === nodeId &&
+        editingSession.generation === entryGeneration &&
+        editingSession.graph === graph &&
+        editingSession.doc === doc &&
+        editingSession.fragment === fragment &&
+        editingSession.owner === owner
+      )
+        return editingSession.session;
+      retireEditingSession();
+      const generation = entryGeneration;
+      const session = new TextEditingSession(
+        fragment,
+        () =>
+          get().nodeId === nodeId &&
+          entryGeneration === generation &&
+          (!owner || (!owner.signal.aborted && owner.isCurrent())) &&
+          context.getDocument() === doc &&
+          context.getGraph() === graph &&
+          graph?.textBodyFragment(nodeId) === fragment,
+      );
+      // Physical overlay release deliberately preserves local intent. The
+      // canvas owner and canonical document are its terminal lifetime instead.
+      const retire = () => {
+        if (editingSession?.session === session) retireEditingSession();
+      };
+      editingSession = {
+        nodeId,
+        generation,
+        graph,
+        doc,
+        fragment,
+        owner,
+        session,
+        releaseLifetime: () => {
+          owner?.signal.removeEventListener('abort', retire);
+          doc?.ydoc.off('destroy', retire);
+        },
+      };
+      owner?.signal.addEventListener('abort', retire, { once: true });
+      doc?.ydoc.on('destroy', retire);
+      // Source reads above may synchronously retire the owner before listeners
+      // are attached; never retain a session whose terminal event already ran.
+      if (owner?.signal.aborted || doc?.ydoc.isDestroyed) retire();
+      return editingSession?.session === session ? session : null;
+    },
+
     exitEditing: () => {
       // Sample while the PM view, cursor/range, and original page graph are
       // still available. Exit is only a lifecycle boundary; resolution remains
       // owned by the same central capture service as every live edit.
       context.captureProperties();
+      retireEditingSession();
       const ctx = pendingCleanup;
       pendingCleanup = null;
 
@@ -308,6 +401,7 @@ export function createEditingStore(
       if (get().lastEntrySource === 'user') {
         context.captureProperties();
       }
+      retireEditingSession();
       const nodeId = get().nodeId;
       pendingCleanup = null;
       const doc = context.getDocument();
@@ -340,6 +434,7 @@ export function createEditingStore(
       // Zustand notifications when our own atomic write reflects back through
       // the Y observer (we already sync-flipped before the atomic).
       if (get().nodeId === nodeId) return;
+      retireEditingSession();
       // Keep `pendingCleanup` in sync with the doc's editing session.
       // Without this, an undo that re-restores editing (Cmd+Z reverts "Exit
       // editing" → the session goes back to N) would leave `pendingCleanup`

@@ -6,6 +6,7 @@ import { isJsonObject, McpToolError } from '@repo/api-contracts/mcp-host/relay';
 import { createHostBridge } from './hostBridge.js';
 import { createHostAuthority } from './access.js';
 import { createMcpRequestHandler } from './handleRequest.js';
+import { relayClientToken } from './relayAuthentication.js';
 export async function startLocalServer(options: {
   port: number;
   apiOrigin?: string;
@@ -20,6 +21,9 @@ export async function startLocalServer(options: {
     allowedOrigins: () => options.hostOrigins,
     verify: createHostAuthority(() => options.apiOrigin),
   });
+  const clientToken = options.credential
+    ? relayClientToken(options.credential, bridge.relayId)
+    : undefined;
   const handle = createMcpRequestHandler(
     {
       async describe(context) {
@@ -67,7 +71,7 @@ export async function startLocalServer(options: {
     },
     {
       origin: () => origin,
-      credential: () => options.credential,
+      credential: () => clientToken,
       allowUnauthenticated: options.allowUnauthenticated === true,
       onConnectionClosed: bridge.releaseConnection,
     },
@@ -88,6 +92,7 @@ export async function startLocalServer(options: {
         origin,
         apiOrigin: options.apiOrigin,
         hostOrigins: options.hostOrigins,
+        relayId: bridge.relayId,
       };
       const proof =
         options.credential && challenge && /^[\w-]{43}$/.test(challenge)
@@ -96,13 +101,13 @@ export async function startLocalServer(options: {
               .digest('base64url')
           : undefined;
       const authorized =
-        options.credential !== undefined &&
+        clientToken !== undefined &&
         timingSafeEqual(
           createHash('sha256')
             .update(request.headers.authorization ?? '')
             .digest(),
           createHash('sha256')
-            .update('Bearer ' + options.credential)
+            .update('Bearer ' + clientToken)
             .digest(),
         );
       response.writeHead(200, { 'content-type': 'application/json' }).end(

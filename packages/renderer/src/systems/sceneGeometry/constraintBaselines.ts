@@ -1,5 +1,5 @@
 import { getParentingConfig } from '@repo/engine/nodes';
-import { hasAutoLayout } from '@repo/engine/layout';
+import { getNodeConstraints, hasAutoLayout } from '@repo/engine/layout';
 import type {
   SceneChangeFact,
   SceneGraphLike,
@@ -12,6 +12,9 @@ export interface ConstraintAxisBaseline {
   readonly parentExtent: number;
   readonly position: number;
   readonly extent: number;
+  /** A canonical joint write can anchor position and extent independently. */
+  readonly positionParentExtent?: number;
+  readonly extentParentExtent?: number;
 }
 export type ConstraintBaselines = ReadonlyMap<
   string,
@@ -79,13 +82,45 @@ export class PendingConstraintBaselines {
           fields?.has(transformFieldLabel(position)) ||
           fields?.has(transformFieldLabel(axis.dimension))
         ) {
-          child.baseline = {
-            parentExtent: owned ? currentExtent : axis.projectedExtent,
-            position: node.components.transform[position],
-            extent: node.components.transform[axis.dimension],
-          };
-          child.predictedPosition = node.components.transform[position];
-          child.predictedExtent = node.components.transform[axis.dimension];
+          const joint =
+            touches
+              .get(axis.parentId)
+              ?.has(transformFieldLabel(axis.dimension)) === true &&
+            previous.get(axis.parentId)?.[axis.dimension] !== currentExtent;
+          const fieldScoped =
+            joint ||
+            child.baseline.positionParentExtent !== undefined ||
+            child.baseline.extentParentExtent !== undefined;
+          if (fieldScoped) {
+            const parentExtent = currentExtent;
+            child.baseline = {
+              ...child.baseline,
+              ...(fields?.has(transformFieldLabel(position))
+                ? {
+                    position: node.components.transform[position],
+                    positionParentExtent: parentExtent,
+                  }
+                : {}),
+              ...(fields?.has(transformFieldLabel(axis.dimension))
+                ? {
+                    extent: node.components.transform[axis.dimension],
+                    extentParentExtent: parentExtent,
+                  }
+                : {}),
+            };
+            if (fields?.has(transformFieldLabel(position)))
+              child.predictedPosition = node.components.transform[position];
+            if (fields?.has(transformFieldLabel(axis.dimension)))
+              child.predictedExtent = node.components.transform[axis.dimension];
+          } else {
+            child.baseline = {
+              parentExtent: owned ? currentExtent : axis.projectedExtent,
+              position: node.components.transform[position],
+              extent: node.components.transform[axis.dimension],
+            };
+            child.predictedPosition = node.components.transform[position];
+            child.predictedExtent = node.components.transform[axis.dimension];
+          }
         }
       }
       // Numerical consistency acknowledges an axis, not authorship or a repair
@@ -107,6 +142,77 @@ export class PendingConstraintBaselines {
           [axis.dimension]: currentExtent,
         });
         this.axes.delete(key);
+      }
+    }
+    // A joint canonical parent/child write already supplies that child's answer.
+    // Remember its per-field parent extent, irrespective of publication authority.
+    // Parent-only input still derives every constraint field from its old basis.
+    for (const [id, fields] of touches) {
+      const node = graph.getNode(id);
+      if (!node?.parentId) continue;
+      const parent = graph.getNode(node.parentId);
+      if (
+        !parent ||
+        !getParentingConfig(parent).constrainsChildren ||
+        (hasAutoLayout(parent) &&
+          node.components.layoutChild?.participation !== 'absolute')
+      )
+        continue;
+      const parentFields = touches.get(node.parentId);
+      const old = previous.get(node.parentId);
+      if (!parentFields || !old) continue;
+      const constraints = getNodeConstraints(node);
+      for (const dimension of ['width', 'height'] as const) {
+        const position = dimension === 'width' ? 'x' : 'y';
+        const mode =
+          dimension === 'width' ? constraints.horizontal : constraints.vertical;
+        const currentExtent = parent.components.transform[dimension];
+        if (
+          !parentFields.has(transformFieldLabel(dimension)) ||
+          currentExtent === old[dimension]
+        )
+          continue;
+        const positionWritten =
+          fields.has(transformFieldLabel(position)) &&
+          (mode === 'max' || mode === 'center' || mode === 'scale');
+        const extentWritten =
+          fields.has(transformFieldLabel(dimension)) &&
+          (mode === 'stretch' || mode === 'scale');
+        if (!positionWritten && !extentWritten) continue;
+        const key = node.parentId + '\0' + dimension;
+        const axis = this.axes.get(key) ?? {
+          parentId: node.parentId,
+          dimension,
+          projectedExtent: old[dimension],
+          children: new Map<string, PendingChild>(),
+        };
+        const transform = node.components.transform;
+        const child = axis.children.get(id) ?? {
+          baseline: {
+            parentExtent: old[dimension],
+            position: transform[position],
+            extent: transform[dimension],
+          },
+          predictedPosition: transform[position],
+          predictedExtent: transform[dimension],
+        };
+        child.baseline = {
+          ...child.baseline,
+          ...(positionWritten
+            ? {
+                position: transform[position],
+                positionParentExtent: currentExtent,
+              }
+            : {}),
+          ...(extentWritten
+            ? {
+                extent: transform[dimension],
+                extentParentExtent: currentExtent,
+              }
+            : {}),
+        };
+        axis.children.set(id, child);
+        this.axes.set(key, axis);
       }
     }
   }

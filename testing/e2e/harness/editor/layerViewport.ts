@@ -173,8 +173,7 @@ export function createLayerViewport(
               before.scrollHeight === before.clientHeight &&
               before.rows.every(
                 (row, i) =>
-                  row.position === i + 1 &&
-                  row.setSize === before.rows.length,
+                  row.position === i + 1 && row.setSize === before.rows.length,
               );
             const groups = await findAllElements<WebdriverIO.Element>(
               tree,

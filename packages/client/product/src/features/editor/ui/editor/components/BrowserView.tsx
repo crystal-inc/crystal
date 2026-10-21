@@ -1,3 +1,4 @@
+import './browserView.css';
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -31,7 +32,12 @@ import {
   TOP_BAR_ICON_BUTTON_CLASS_NAME,
   TOP_BAR_TEXT_BUTTON_CLASS_NAME,
 } from '@/features/editor/templates/primary/topBarStyles';
-import { WORK_SURFACE_CORNER_RADIUS } from '@/shared/app-shell/metrics';
+import {
+  CONTROL_HEIGHT,
+  CONTROL_ROW_INSET,
+  WORK_SURFACE_CORNER_RADIUS,
+  WORK_SURFACE_GUTTER,
+} from '@/shared/app-shell/metrics';
 import { BrowserStartScreen } from './BrowserStartScreen';
 import { useBrowserCaptureActions } from '@/features/editor/core/hooks/useBrowserCaptureActions';
 import { useBrowserSurface } from './useBrowserSurface';
@@ -88,7 +94,7 @@ function BrowserControls({
   const [entry, setEntry] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const address = useRef<HTMLInputElement>(null);
-  const { surface, subscribeView } = useBrowserSurface(session);
+  const { surface, surfaceRef, subscribeView } = useBrowserSurface(session);
   const host = getClientHost().browser;
   const { busy, insert, listenToPicker } = useBrowserCaptureActions(
     host ?? {},
@@ -160,12 +166,22 @@ function BrowserControls({
       ref={listenToPicker}
       aria-label='Browser'
       // Its own rounded container, the pane's shape, whichever pane holds it.
-      className='absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-[var(--app-surface-bg)]'
+      className='editor-browser absolute inset-0 flex min-h-0 flex-col overflow-hidden bg-[var(--app-surface-bg)]'
       style={{ borderRadius: WORK_SURFACE_CORNER_RADIUS }}
       onFocusCapture={focus}
     >
       <form
-        className='flex shrink-0 items-center gap-2 border-b border-border/60 px-2 py-1.5'
+        className='editor-browser-toolbar mb-1.5 shrink-0 rounded-xl bg-[var(--floating-bg)] px-1 shadow-[var(--app-surface-shadow)]'
+        style={{
+          marginInline: WORK_SURFACE_GUTTER,
+          marginTop:
+            CONTROL_ROW_INSET +
+            (request.descriptor.paneId !== 'main' ||
+            (editor?.sidePaneVisible &&
+              editor.layout.maximizedPaneId === 'main')
+              ? CONTROL_HEIGHT + CONTROL_ROW_INSET
+              : 0),
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           focus();
@@ -187,7 +203,7 @@ function BrowserControls({
           }
         }}
       >
-        <div className='flex shrink-0 items-center gap-0.5'>
+        <div className='editor-browser-history flex min-w-0 flex-wrap items-center gap-1.5'>
           <button
             type='button'
             aria-label='Go back'
@@ -235,7 +251,7 @@ function BrowserControls({
             <PickElement size={15} />
           </button>
         </div>
-        <div className='group relative min-w-0 flex-1'>
+        <div className='editor-browser-address group relative min-w-0'>
           <AddressIcon loading={state.loading} url={state.url} />
           <input
             ref={address}
@@ -256,7 +272,7 @@ function BrowserControls({
                 void session.focus();
               }
             }}
-            className='h-[30px] w-full truncate rounded-full border border-transparent bg-[var(--panel-input-bg)] pl-8 pr-3 text-label text-foreground outline-none transition-[border-color,background-color,box-shadow] placeholder:text-foreground-secondary hover:bg-app-control-hover focus:border-foreground/20 focus:bg-[var(--app-surface-bg)] focus:shadow-[0_0_0_3px_rgb(0_0_0/0.05)]'
+            className='h-[30px] w-full truncate rounded-xl border border-transparent bg-[var(--panel-input-bg)] pl-8 pr-3 text-label text-foreground outline-none transition-[border-color,background-color,box-shadow] placeholder:text-foreground-secondary hover:bg-app-control-hover focus:border-foreground/20 focus:bg-[var(--app-surface-bg)] focus:shadow-[0_0_0_3px_rgb(0_0_0/0.05)]'
           />
         </div>
         <button
@@ -265,7 +281,7 @@ function BrowserControls({
           title='Insert page'
           disabled={!canCapture || busy !== null}
           onClick={() => void insert('page')}
-          className={BROWSER_BUTTON_CLASS_NAME}
+          className={cn(BROWSER_BUTTON_CLASS_NAME, 'editor-browser-insert')}
         >
           {busy === 'page' ? (
             <Loader2
@@ -282,7 +298,7 @@ function BrowserControls({
           title='Open in browser'
           disabled={!externalUrl}
           onClick={() => void external()}
-          className={BROWSER_BUTTON_CLASS_NAME}
+          className={cn(BROWSER_BUTTON_CLASS_NAME, 'editor-browser-external')}
         >
           <ExternalLink size={15} />
         </button>
@@ -303,7 +319,7 @@ function BrowserControls({
       {/* The native page fills this box and copies its bottom rounding —
           see `useBrowserSurface`. */}
       <div
-        ref={surface}
+        ref={surfaceRef}
         className='relative min-h-0 flex-1'
         style={{
           borderBottomLeftRadius: WORK_SURFACE_CORNER_RADIUS,

@@ -27,6 +27,8 @@
  *
  * LOD: emits NOTHING when `lodFlags.showContainerLabels` is false (zoomed too
  * far out) — the whole layout pass is skipped, matching the renderer.
+ *
+ * Focus mode keeps only the focused frame's name.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
@@ -67,6 +69,12 @@ export interface CollectContainerLabelsChromeInputs {
    * stub. Returns the screen-space width/height of `text` at `fontSize` CSS px.
    */
   measure: (text: string, fontSize: number) => LabelMeasure;
+  /**
+   * The frame Focus mode isolates. When a string, only that frame's label is
+   * laid out — filtered BEFORE layout, so its name is never collision-culled by
+   * labels that are no longer drawn. `null` / absent keeps every label.
+   */
+  focusFrameId?: string | null;
 }
 
 /**
@@ -121,8 +129,12 @@ export function laidOutContainerLabels(
     },
   };
 
+  const sources = prepared ?? prepareContainerLabels(inputs);
+  const focusFrameId = inputs.focusFrameId;
   return layoutPreparedContainerLabels(
-    prepared ?? prepareContainerLabels(inputs),
+    typeof focusFrameId === 'string'
+      ? sources.filter((label) => label.id === focusFrameId)
+      : sources,
     {
       graph: inputs.graph,
       presence: inputs.presence,

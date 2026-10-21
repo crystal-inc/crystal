@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { parseTokenId, type MaterializedToken } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { TokenLiveEditSession } from '@/features/editor/core/workspace/projections/TokenLiveEditProjection';
 import { useTokenById } from '@/features/editor/core/tokens';
 import type { CellDirection } from '@/features/tokens/panel/table/domain/tableNavigation';
 import {
@@ -76,7 +77,7 @@ function render(column: EditableCellColumn, onDone = vi.fn(), tokenId = BRAND) {
 const source = (doc: WorkspaceDoc) => doc.tokenStore.getToken(BRAND)?.value;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('TokenCellEditor', () => {
   it('Enter commits a value as one undo step', async () => {
@@ -164,9 +165,10 @@ describe('TokenCellEditor', () => {
     });
     await user.clear(field);
     await user.keyboard('{Enter}');
-    expect((await screen.findByRole('alert')).textContent).toMatch(
-      /cannot be empty/,
-    );
+    const error = await screen.findByText(/cannot be empty/);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(error.textContent);
     expect(onDone).not.toHaveBeenCalled();
     expect(source(doc)).toEqual({ type: 'color', source: '#3b5bfdff' });
   });
@@ -191,9 +193,8 @@ describe('TokenCellEditor', () => {
     });
     await user.clear(field);
     await user.type(field, 'ink');
-    expect(screen.getByRole('alert').textContent).toBe(
-      'A token with this name already exists in this set',
-    );
+    expect(screen.getByRole('textbox', { name: 'Name of brand.primary', description: 'A token with this name already exists in this set' })).toBe(field);
+    expect(screen.queryByRole('alert')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Outside' }));
     expect(onDone).toHaveBeenCalledExactlyOnceWith(null);
     await settle();
@@ -206,6 +207,19 @@ describe('TokenCellEditor', () => {
   describe('a select-authored value', () => {
     const caseSource = (doc: WorkspaceDoc) =>
       doc.tokenStore.getToken(CASE)?.value;
+
+    it('describes a refused save on its select trigger while retaining the original token', async () => {
+      const { user, doc, onDone } = await render('value', vi.fn(), CASE);
+      vi.spyOn(TokenLiveEditSession.prototype, 'commit').mockRejectedValueOnce(new Error('storage unavailable'));
+      await user.keyboard('{Enter}');
+      await screen.findByRole('listbox');
+      await user.keyboard('{ArrowDown}{Enter}');
+      const error = await screen.findByRole('alert');
+      const field = screen.getByRole('combobox', { name: 'Value of heading.case', description: error.textContent ?? '' });
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(caseSource(doc)).toEqual({ type: 'textCase', source: 'none' });
+      expect(onDone).not.toHaveBeenCalled();
+    });
 
     it('opens by keyboard and commits the picked option as one undo step', async () => {
       const { user, doc, onDone } = await render('value', vi.fn(), CASE);

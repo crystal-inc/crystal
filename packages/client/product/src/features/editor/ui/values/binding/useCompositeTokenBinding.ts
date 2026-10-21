@@ -74,7 +74,7 @@ export function useCompositeTokenBinding({
       });
       if (!result.ok) {
         notify(result.error?.message ?? 'Token binding failed', {
-          error: true,
+          severity: 'error',
         });
       }
       return result.ok;

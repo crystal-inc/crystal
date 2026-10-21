@@ -17,6 +17,17 @@ const crystal: AgentModelSummary = {
 };
 
 describe('agentFailureMessage', () => {
+  it.each(['toString', 'constructor', '__proto__'])(
+    'uses English fallback for unknown exception %s',
+    (message) => {
+      expect(agentFailureMessage(new Error(message))).toBe(
+        GENERIC_TURN_FAILURE,
+      );
+      expect(agentFailureMessage(new ORPCError(message))).toBe(
+        GENERIC_TURN_FAILURE,
+      );
+    },
+  );
   it('maps transport codes, offline and known client signals to sentences', () => {
     expect(
       agentFailureMessage(

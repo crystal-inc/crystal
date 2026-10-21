@@ -110,8 +110,8 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, c.id, new Set())).toBe(b.id);
   });
 
-  it('after selecting the nested frame, clicking its child returns the child', () => {
-    // Frame A > Frame B > Rect C. selectedIds = {B}. Hit = C → C.
+  it('keeps a selected nested frame closed to its child on an ordinary click', () => {
+    // Frame A > Frame B > Rect C. Selecting B does not enter its children.
     const graph = createStandaloneSceneGraph();
     const a = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -125,12 +125,12 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     graph.addNode(a);
     graph.addNode(b, a.id);
     graph.addNode(c, b.id);
-    expect(findClickTarget(graph, c.id, new Set([b.id]))).toBe(c.id);
+    expect(findClickTarget(graph, c.id, new Set([b.id]))).toBe(b.id);
   });
 
-  it('does not drill past selected child — sibling grandchildren still target the open child', () => {
+  it('keeps deeper descendants behind the selected container', () => {
     // Frame A > Frame B > Frame D > Rect E. selectedIds = {B}. Hit = E.
-    // B is open. D's parent = B (open) → target = D.
+    // B stays selected; a double-click may enter D, never skip to E.
     const graph = createStandaloneSceneGraph();
     const a = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -148,7 +148,7 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     graph.addNode(b, a.id);
     graph.addNode(d, b.id);
     graph.addNode(e, d.id);
-    expect(findClickTarget(graph, e.id, new Set([b.id]))).toBe(d.id);
+    expect(findClickTarget(graph, e.id, new Set([b.id]))).toBe(b.id);
   });
 
   it('hovers nested-frame body even when grandparent is selected', () => {
@@ -183,6 +183,24 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     expect(findClickTarget(graph, inner.id, new Set([outer.id]))).toBeNull();
   });
 
+  it('keeps root sections pass-through when a different branch is selected', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section');
+    const frame = createNode('frame');
+    const child = createNode('rect');
+    const elsewhere = createNode('rect');
+    graph.addNode(section);
+    graph.addNode(frame, section.id);
+    graph.addNode(child, frame.id);
+    graph.addNode(elsewhere);
+    expect(findClickTarget(graph, child.id, new Set([elsewhere.id]))).toBe(
+      frame.id,
+    );
+    expect(
+      findClickTarget(graph, section.id, new Set([elsewhere.id])),
+    ).toBeNull();
+  });
+
   it('non-frame top-level node (top-level rect) is body-selectable', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
@@ -209,7 +227,7 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
     expect(findClickTarget(graph, c.id, new Set())).toBe(g.id);
   });
 
-  it('after selecting the group, clicking its child returns the child (you have entered it)', () => {
+  it('selecting a group does not enter its child', () => {
     const graph = createStandaloneSceneGraph();
     const g = createNode('group', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -219,10 +237,10 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
     });
     graph.addNode(g);
     graph.addNode(c, g.id);
-    expect(findClickTarget(graph, c.id, new Set([g.id]))).toBe(c.id);
+    expect(findClickTarget(graph, c.id, new Set([g.id]))).toBe(g.id);
   });
 
-  it('nested groups drill one level per click: leaf → outermost, then inward', () => {
+  it('nested groups keep their selected boundary until explicit entry', () => {
     // Group G1 > Group G2 > Rect leaf.
     const graph = createStandaloneSceneGraph();
     const g1 = createNode('group', {
@@ -240,10 +258,10 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
 
     // Nothing selected → outermost group.
     expect(findClickTarget(graph, leaf.id, new Set())).toBe(g1.id);
-    // G1 selected → next group in.
-    expect(findClickTarget(graph, leaf.id, new Set([g1.id]))).toBe(g2.id);
-    // G2 selected → the leaf itself.
-    expect(findClickTarget(graph, leaf.id, new Set([g2.id]))).toBe(leaf.id);
+    // Selecting G1 alone keeps its contents closed.
+    expect(findClickTarget(graph, leaf.id, new Set([g1.id]))).toBe(g1.id);
+    // Selecting G2 alone keeps the leaf closed.
+    expect(findClickTarget(graph, leaf.id, new Set([g2.id]))).toBe(g2.id);
   });
 
   it('a group INSIDE a top-level frame: clicking the leaf selects the group (frame is click-into)', () => {
@@ -286,6 +304,19 @@ describe('findClickTarget — a container holding the selection is entered', () 
     graph.addNode(x, b2.id);
     return { graph, a, b, c, c2, b2, x, selected: new Set([c.id]) };
   }
+
+  it('does not open an unrelated top-level frame just because its child has the same depth', () => {
+    const { graph, c, selected } = nested();
+    const other = createNode('frame');
+    const otherChild = createNode('rect');
+    graph.addNode(other);
+    graph.addNode(otherChild, other.id);
+    expect(findClickTarget(graph, otherChild.id, selected)).toBe(other.id);
+    expect(findClickTarget(graph, otherChild.id, new Set())).toBe(
+      otherChild.id,
+    );
+    expect(findClickTarget(graph, c.id, selected)).toBe(c.id);
+  });
 
   it('keeps the selected element under the pointer instead of climbing to its frame', () => {
     const { graph, c, selected } = nested();

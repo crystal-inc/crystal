@@ -10,6 +10,7 @@
  * documents / exports, each with different codes + copy).
  */
 import { ORPCError } from '@orpc/client';
+import { messageForCode } from '../messageForCode';
 
 /**
  * The stable error code carried by an oRPC failure, or `undefined` for a network
@@ -30,6 +31,5 @@ export function resolveOrpcErrorMessage(
   messages: Readonly<Record<string, string>>,
   fallback: string,
 ): string {
-  const code = orpcErrorCode(err);
-  return (code !== undefined && messages[code]) || fallback;
+  return messageForCode(messages, orpcErrorCode(err), fallback);
 }

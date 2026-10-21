@@ -82,6 +82,7 @@ describe('canvas preferences', () => {
         background: { pattern: 'plain', color: '#112233' },
         autocomplete: 'off',
         autocompletePropagation: true,
+        focusDevices: {},
         propagationChoiceVersion: 2,
       });
 

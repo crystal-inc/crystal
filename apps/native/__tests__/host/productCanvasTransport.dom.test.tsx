@@ -31,6 +31,8 @@ import {
   nativeWork,
   setupProductCanvasHarness,
   showSideLayers,
+  sideViewMenu,
+  closeActiveSideView,
   showMainLayers,
   persistedProduct,
   type ProductCanvasHostFactory,
@@ -228,11 +230,11 @@ it('maximizes Side in the same window and restores its partition, cards, cameras
   expect([...document.querySelectorAll('canvas')]).toEqual(canvases);
   expect(nativeWork).toHaveLength(2);
   expect(nativeViewportCalls[1]!.at(-1)).toEqual(camera);
+  const sideViews = await sideViewMenu(user);
   expect(
-    within(screen.getByRole('tablist', { name: 'Side views' }))
-      .getByRole('tab', { name: 'Reference' })
-      .getAttribute('aria-selected'),
-  ).toBe('true');
+    sideViews.getByRole('button', { name: 'Reference', current: 'page' }),
+  ).toBeTruthy();
+  await user.keyboard('{Escape}');
   const width = screen.getByRole('textbox', { name: 'Width' });
   await user.clear(width);
   await user.type(width, '321{Enter}');
@@ -406,11 +408,11 @@ it('restores before a preceding quota reply and preserves admission, geometry an
     Math.round(canvases[1]!.clientWidth),
     Math.round(canvases[1]!.clientHeight),
   ]);
+  const sideViews = await sideViewMenu(user);
   expect(
-    within(screen.getByRole('tablist', { name: 'Side views' }))
-      .getByRole('tab', { name: 'Reference' })
-      .getAttribute('aria-selected'),
-  ).toBe('true');
+    sideViews.getByRole('button', { name: 'Reference', current: 'page' }),
+  ).toBeTruthy();
+  await user.keyboard('{Escape}');
   const width = screen.getByRole('textbox', { name: 'Width' });
   await user.clear(width);
   await user.type(width, '321{Enter}');
@@ -702,9 +704,7 @@ it('keeps copied canonical content through persistent hidden-source discard, the
       source.sceneGraph.getNode(shape.id)!.components.transform.width,
     ).toBe(120),
   );
-  await user.click(
-    screen.getByRole('button', { name: 'Close Side document view' }),
-  );
+  await closeActiveSideView(user);
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(1),
   );

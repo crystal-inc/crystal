@@ -1,13 +1,10 @@
+import { screenRectMatches } from '../core/input/geometry.ts';
 import {
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { HeldKey } from '../core/input/program.ts';
-import type {
-  HeldPointerGesture,
-  Point,
-  Rect,
-} from '../core/input/input.ts';
+import type { HeldPointerGesture, Point, Rect } from '../core/input/input.ts';
 import { observedValue, waitUntilValue } from '../core/wait.ts';
 import type { Harness } from '../index.ts';
 import type { EditorHandle } from './handles.ts';
@@ -74,7 +71,9 @@ export async function dragSpacingKnob(
   delta: Point,
   whileHolding: readonly HeldKey[] = [],
 ): Promise<void> {
-  await (await spacingKnob(harness, frame, knob)).dragBy(delta, {
+  await (
+    await spacingKnob(harness, frame, knob)
+  ).dragBy(delta, {
     whileHolding,
   });
 }
@@ -86,9 +85,7 @@ export async function cancelSpacingKnobDrag(
   knob: SpacingKnob,
   delta: Point,
 ): Promise<void> {
-  await (
-    await spacingKnob(harness, frame, knob)
-  ).dragAndCancel({ by: delta });
+  await (await spacingKnob(harness, frame, knob)).dragAndCancel({ by: delta });
 }
 
 /** Wait until the frame no longer offers this knob (e.g. an Auto gap). */
@@ -157,16 +154,15 @@ export async function nodeCentre(
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-/** Wait until the node's box matches every given field exactly. */
+/** Wait for projected screen geometry, allowing only subpixel representation error. */
 export async function waitForNodeBounds(
   harness: CanvasHarness,
   name: string,
   expected: Partial<Rect>,
 ): Promise<Rect> {
-  const fields = Object.entries(expected) as [keyof Rect, number][];
   return waitUntilValue(
     async () => observedValue(await bounds(harness, name)),
-    (box) => fields.every(([field, value]) => box[field] === value),
+    (box) => screenRectMatches(box, expected),
     {
       description: `${JSON.stringify(name)} bounds to match ${JSON.stringify(expected)}`,
     },
@@ -251,10 +247,10 @@ async function waitForMark(
   changed: boolean,
 ): Promise<CanvasPixel> {
   return waitUntilValue(
-    async () => observedValue(await harness.editor.canvas.pointPixel(mark.point)),
+    async () =>
+      observedValue(await harness.editor.canvas.pointPixel(mark.point)),
     (pixel) =>
-      (channelDistance(pixel, mark.pixel) >= CHANGED_PIXEL_DISTANCE) ===
-      changed,
+      channelDistance(pixel, mark.pixel) >= CHANGED_PIXEL_DISTANCE === changed,
     {
       description: `canvas at ${JSON.stringify(mark.point)} to ${changed ? 'change from' : 'return to'} ${formatPixel(mark.pixel)}`,
     },

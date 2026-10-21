@@ -1,5 +1,8 @@
 import { generateId, createCacheScope, devTrace } from '@repo/shared';
-import type { PresenceProvider } from '../core/PresenceProvider';
+import type {
+  PresenceProvider,
+  NodeComponentOverride,
+} from '../core/PresenceProvider';
 import { createAuthoredLocalScenePublisher } from '../core/AuthoredLocalScenePublisher';
 import {
   getParentingConfig,
@@ -39,10 +42,12 @@ import { committedConstraintSizeToken } from '../interactions/constraintCommitCo
 import {
   resolvedInstanceGeometryGraph,
   hasUnprovedInstanceGeometry,
+  isInstanceGeometryInput,
   type ResolvedInstanceGeometryGraph,
 } from '../rendering/helpers/effectiveSceneGraph';
 import { projectPlannedEditIntents } from '../interactions/projectPlannedEditIntents';
 import { DEFAULT_GEOMETRY_STAGES } from './sceneGeometry/defaultStages';
+import { projectedSceneGraph } from '../rendering/helpers/projectedSceneGraph';
 
 // Module-owned canonical identities; later exported stage/vector mutation cannot grant authority.
 const CANONICAL_DEFAULT_STAGE_METHODS = DEFAULT_GEOMETRY_STAGES.map(
@@ -979,6 +984,58 @@ export class SceneGeometryProjection {
   }
 }
 
+/** Partition current geometry writes through the shared precision and causal policy. */
+function collectGeometryTransformWrites(
+  node: BaseNode,
+  patch: NodeComponentOverride,
+  outputs: GeometryOutputCollector,
+  owned: NonNullable<LocalSceneComponentPatch['transform']>,
+  privateTransform?: NonNullable<LocalSceneComponentPatch['transform']>,
+): void {
+  const desired =
+    patch.transform &&
+    (isCurrentFlexFractionalTransform(patch)
+      ? patch.transform
+      : normalizeTransformForWrite(node.type, patch.transform));
+  for (const [field, value] of Object.entries(desired ?? {})) {
+    if (
+      geometryValueEqual(
+        value,
+        node.components.transform[
+          field as keyof typeof node.components.transform
+        ],
+      )
+    )
+      continue;
+    if (
+      ['x', 'y', 'width', 'height'].includes(field) &&
+      outputs.canPublish(node.id, field as GeometryTransformField)
+    ) {
+      Object.assign(owned, { [field]: value });
+      if (privateTransform)
+        delete privateTransform[field as keyof typeof privateTransform];
+    } else if (privateTransform)
+      Object.assign(privateTransform, { [field]: value });
+  }
+}
+
+export type GeometryMaterializationBeforeWrite = (
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  writes: ReadonlyMap<string, LocalSceneComponentPatch>,
+) => void;
+
+export interface AuthoredGeometryMaterialization {
+  readonly facts: readonly SceneChangeFact[];
+  readonly beforeWrite?: GeometryMaterializationBeforeWrite;
+}
+
+type GeometryMaterializationResult = Omit<
+  GeometryProjectionResult,
+  'patches'
+> & {
+  readonly patches: ReadonlyMap<string, LocalSceneComponentPatch>;
+};
+
 /**
  * Materialize one validated fixpoint plan inside an existing atomic semantic
  * action. Destructive transitions such as removing layout call this before
@@ -1003,6 +1060,10 @@ function projectCommit(
   graph: SceneGraphLike,
   change: GeometryCommitChange,
   projection: SceneGeometryProjection,
+  options: Omit<
+    GeometryProjectionOptions,
+    'invalidatedIds' | 'invalidations'
+  > = {},
 ): GeometryProjectionResult | null {
   const facts = 'invalidations' in change ? change.invalidations : null;
   // A commit names what it changed. Naming nothing (deleting a page root has
@@ -1013,23 +1074,85 @@ function projectCommit(
   return projection.project(
     graphGeometryRead(graph),
     facts
-      ? { invalidations: facts }
-      : { invalidatedIds: change as readonly string[] },
+      ? { ...options, invalidations: facts }
+      : { ...options, invalidatedIds: change as readonly string[] },
   );
 }
 
 export function materializeSceneGeometry(
   graph: SceneGraphLike,
   change: GeometryCommitChange,
+  projection?: SceneGeometryProjection,
+  previousContainerSizes?: ReadonlyMap<string, GeometrySize>,
+): GeometryProjectionResult;
+export function materializeSceneGeometry(
+  graph: SceneGraphLike,
+  change: GeometryCommitChange,
+  projection: SceneGeometryProjection | undefined,
+  previousContainerSizes: ReadonlyMap<string, GeometrySize> | undefined,
+  authoredFacts: readonly SceneChangeFact[],
+  beforeWrite?: GeometryMaterializationBeforeWrite,
+): GeometryMaterializationResult;
+export function materializeSceneGeometry(
+  graph: SceneGraphLike,
+  change: GeometryCommitChange,
   projection: SceneGeometryProjection = new SceneGeometryProjection(),
-): GeometryProjectionResult {
-  const result = projectCommit(graph, change, projection);
-  if (!result) return NOTHING_MATERIALIZED;
-  if (result.diagnostics.length > 0) {
-    throw new Error('Scene geometry projection did not converge');
+  previousContainerSizes?: ReadonlyMap<string, GeometrySize>,
+  authoredFacts?: readonly SceneChangeFact[],
+  beforeWrite?: GeometryMaterializationBeforeWrite,
+): GeometryMaterializationResult {
+  // A gesture may request only outputs caused by its actual canonical writes.
+  // No whole-scene bind: callers carry only their actual action input facts.
+  const ledger =
+    authoredFacts === undefined ? undefined : new GeometryInputLedger();
+  const outputs = ledger
+    ? new GeometryOutputCollector(ledger, graph, (id) =>
+        isInstanceGeometryInput(graph, id),
+      )
+    : undefined;
+  try {
+    if (ledger && authoredFacts)
+      ledger.record(graph, authoredFacts, () => true);
+    const result = projectCommit(graph, change, projection, {
+      ...(previousContainerSizes === undefined
+        ? {}
+        : { previousContainerSizes }),
+      ...(outputs ? { outputTracking: outputs } : {}),
+    });
+    if (!result) return NOTHING_MATERIALIZED;
+    // A resize keeps its layout semantics, so an admitted text prefix may
+    // continue privately on later frames. Destructive callers require completion.
+    if (
+      result.diagnostics.length > 0 &&
+      (!outputs || !isWritableGeometry(result))
+    ) {
+      throw new Error('Scene geometry projection did not converge');
+    }
+    if (!outputs) {
+      writeGeometryPlan(graph, result.patches);
+      return result;
+    }
+    const owned = new Map<string, LocalSceneComponentPatch>();
+    for (const [id, patch] of result.patches) {
+      const node = graph.getNode(id);
+      if (!node || !patch.transform) continue;
+      const transform: NonNullable<LocalSceneComponentPatch['transform']> = {};
+      collectGeometryTransformWrites(node, patch, outputs, transform);
+      if (!Object.keys(transform).length) continue;
+      const retained = { transform };
+      owned.set(
+        id,
+        isCurrentFlexFractionalTransform(patch)
+          ? markCurrentFlexFractionalTransform(retained)
+          : retained,
+      );
+    }
+    beforeWrite?.(graph, owned);
+    writeGeometryPlan(graph, owned);
+    return { ...result, patches: owned };
+  } finally {
+    ledger?.dispose();
   }
-  writeGeometryPlan(graph, result.patches);
-  return result;
 }
 
 /**
@@ -1060,13 +1183,36 @@ export function materializeEngineGeometry(
   context: SharedEngineContext,
   graph: SceneGraphLike,
   change: GeometryCommitChange,
-): GeometryProjectionResult {
+): GeometryProjectionResult;
+export function materializeEngineGeometry(
+  context: SharedEngineContext,
+  graph: SceneGraphLike,
+  change: GeometryCommitChange,
+  authored: AuthoredGeometryMaterialization,
+): GeometryMaterializationResult;
+export function materializeEngineGeometry(
+  context: SharedEngineContext,
+  graph: SceneGraphLike,
+  change: GeometryCommitChange,
+  authored?: AuthoredGeometryMaterialization,
+): GeometryMaterializationResult {
   const system = context.getPlugin?.<SceneGeometrySystem>(
     SCENE_GEOMETRY_SYSTEM_NAME,
   );
   return system
-    ? system.materialize(graph, change)
-    : materializeSceneGeometry(graph, change);
+    ? authored
+      ? system.materialize(graph, change, authored)
+      : system.materialize(graph, change)
+    : authored
+      ? materializeSceneGeometry(
+          graph,
+          change,
+          undefined,
+          undefined,
+          authored.facts,
+          authored.beforeWrite,
+        )
+      : materializeSceneGeometry(graph, change);
 }
 
 /** Whether {@link SceneGeometrySystem} writes this result (an admitted text prefix included). */
@@ -1302,12 +1448,35 @@ export class SceneGeometrySystem implements EngineSystem {
   materialize(
     graph: SceneGraphLike,
     change: GeometryCommitChange,
-  ): GeometryProjectionResult {
-    const result = projectCommit(graph, change, this.projection);
-    if (!result) return NOTHING_MATERIALIZED;
-    if (!isWritableGeometry(result))
-      throw new Error('Scene geometry projection did not converge');
-    writeGeometryPlan(graph, result.patches);
+  ): GeometryProjectionResult;
+  materialize(
+    graph: SceneGraphLike,
+    change: GeometryCommitChange,
+    authored: AuthoredGeometryMaterialization,
+  ): GeometryMaterializationResult;
+  materialize(
+    graph: SceneGraphLike,
+    change: GeometryCommitChange,
+    authored?: AuthoredGeometryMaterialization,
+  ): GeometryMaterializationResult {
+    let result: GeometryMaterializationResult;
+    if (authored) {
+      result = materializeSceneGeometry(
+        graph,
+        change,
+        this.projection,
+        undefined,
+        authored.facts,
+        authored.beforeWrite,
+      );
+    } else {
+      const projected = projectCommit(graph, change, this.projection);
+      if (!projected) return NOTHING_MATERIALIZED;
+      if (!isWritableGeometry(projected))
+        throw new Error('Scene geometry projection did not converge');
+      writeGeometryPlan(graph, projected.patches);
+      result = projected;
+    }
     const deferred = result.diagnostics.flatMap((diagnostic) =>
       diagnostic.kind === 'text-measurement-limit'
         ? (diagnostic.deferredIds ?? [])
@@ -1822,28 +1991,16 @@ export class SceneGeometrySystem implements EngineSystem {
     for (const [id, patch] of result.patches) {
       examined.add(id);
       const node = graph.getNode(id);
-      const canonical = node?.components.transform;
-      if (!node || !canonical) continue;
-      const desiredTransform =
-        patch.transform &&
-        (isCurrentFlexFractionalTransform(patch)
-          ? patch.transform
-          : normalizeTransformForWrite(node.type, patch.transform));
+      if (!node) continue;
       const owned: NonNullable<LocalSceneComponentPatch['transform']> = {};
       const privateTransform = { ...next.get(id)?.transform };
-      for (const [field, value] of Object.entries(desiredTransform ?? {})) {
-        if (
-          geometryValueEqual(value, canonical[field as keyof typeof canonical])
-        )
-          continue;
-        if (
-          ['x', 'y', 'width', 'height'].includes(field) &&
-          outputs.canPublish(id, field as GeometryTransformField)
-        ) {
-          Object.assign(owned, { [field]: value });
-          delete privateTransform[field as keyof typeof privateTransform];
-        } else Object.assign(privateTransform, { [field]: value });
-      }
+      collectGeometryTransformWrites(
+        node,
+        patch,
+        outputs,
+        owned,
+        privateTransform,
+      );
       if (Object.keys(owned).length) {
         const ownedPatch = { transform: owned };
         publish.set(
@@ -2280,6 +2437,27 @@ interface LayoutCommitPlan {
   readonly sourcePlanCount: number;
 }
 
+function projectLayoutGeometry(
+  projection: SceneGeometryProjection,
+  read: LayoutEditRead,
+  sourcePatches: SceneGeometryPlan,
+  invalidatedIds: readonly string[],
+): GeometryProjectionResult {
+  const source = patchedGeometryRead(
+    graphGeometryRead(read.graph),
+    sourcePatches,
+  );
+  const graph = projectedSceneGraph(read.graph, (id) => source.getNode(id));
+  const resolved = resolvedInstanceGeometryGraph({ ...read, graph });
+  const result = projection.project(graphGeometryRead(resolved), {
+    invalidatedIds,
+  });
+  if (instanceResolutionRejection(resolved) !== undefined) {
+    throw new Error('Instance geometry projection did not converge');
+  }
+  return result;
+}
+
 class LayoutLiveEditProjection implements LiveEditProjection<
   readonly LayoutEditIntent[],
   undefined,
@@ -2355,9 +2533,10 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   refresh(rejectInvalid = false): boolean {
     if (!this.sourceOwner || !this.source || !this.derived) return false;
     if (this.intentsByKey.size === 0) return true;
+    const latest = this.readLatest();
     let source: ReturnType<LayoutLiveEditProjection['buildSourcePlan']>;
     try {
-      source = this.buildSourcePlan(this.readLatest());
+      source = this.buildSourcePlan(latest);
     } catch (error) {
       if (rejectInvalid || !(error instanceof EditIntentRejectedError)) {
         throw error;
@@ -2367,14 +2546,13 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     let valid = true;
     this.source.batch(() => {
       this.applyPreview(this.source!, this.sourceIds, source.patches);
-      const derived = this.geometry.project(
-        // Authored geometry depends on canonical data plus this edit's source.
-        // Private AI/plugin owners must not influence the exported derived frame.
-        patchedGeometryRead(
-          graphGeometryRead(this.readLatest().graph),
-          source.patches,
-        ),
-        { invalidatedIds: source.affectedNodeIds },
+      // Authored geometry depends on canonical data plus this edit's source.
+      // Private AI/plugin owners must not influence the exported derived frame.
+      const derived = projectLayoutGeometry(
+        this.geometry,
+        latest,
+        source.patches,
+        source.affectedNodeIds,
       );
       if (derived.diagnostics.length > 0) {
         valid = false;
@@ -2392,9 +2570,11 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     latest: LayoutEditRead,
   ): LayoutCommitPlan {
     const source = this.buildSourcePlan(latest);
-    const geometry = this.geometry.project(
-      patchedGeometryRead(graphGeometryRead(latest.graph), source.patches),
-      { invalidatedIds: source.affectedNodeIds },
+    const geometry = projectLayoutGeometry(
+      this.geometry,
+      latest,
+      source.patches,
+      source.affectedNodeIds,
     );
     if (geometry.diagnostics.length > 0) {
       throw new Error(

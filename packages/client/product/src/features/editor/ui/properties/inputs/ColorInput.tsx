@@ -185,12 +185,12 @@ export function ColorInput({
     )
       .then((result) => {
         if (!result.ok && result.error.code !== 'no-op')
-          notify(result.error.message, { error: true });
+          notify(result.error.message, { severity: 'error' });
       })
       .catch((error: unknown) =>
         notify(
           error instanceof Error ? error.message : 'Color binding failed',
-          { error: true },
+          { severity: 'error' },
         ),
       );
     return true;
@@ -505,7 +505,7 @@ export function ColorInput({
                         error instanceof Error
                           ? error.message
                           : 'Could not create a color token',
-                        { error: true },
+                        { severity: 'error' },
                       ),
                     );
                   return true;

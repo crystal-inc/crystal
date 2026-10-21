@@ -1,3 +1,4 @@
+import { FigImportError } from './FigImportError';
 /**
  * Parse a `.fig` archive into a brand-new workspace and return its `workspaceId`.
  *
@@ -9,7 +10,10 @@
  */
 
 import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
-import { finalizeSourceImport } from '@repo/workspace/operations';
+import {
+  SourceImportValidationError,
+  finalizeSourceImport,
+} from '@repo/workspace/operations';
 import {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
@@ -68,7 +72,7 @@ export async function importFigFile(
   // tree root is DOCUMENT, children are CANVAS (pages)
   const canvasNodes = tree.children.filter((c) => c.type === 'CANVAS');
   if (canvasNodes.length === 0) {
-    throw new Error('No pages found in .fig file');
+    throw new FigImportError('no-pages', 'No pages found in .fig file');
   }
 
   // Global component library across every canvas — lets a childless INSTANCE
@@ -102,7 +106,15 @@ export async function importFigFile(
     ...options,
     workspaceName,
     populate: async (doc) => {
-      await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+      try {
+        await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+      } catch (error) {
+        if (error instanceof SourceImportValidationError)
+          throw new FigImportError('invalid-design', error.message, {
+            cause: error,
+          });
+        throw error;
+      }
     },
   });
 

@@ -169,6 +169,17 @@ export function handleSelectionShortcut(
 
   // --- Tab / Shift+Tab — cycle sibling (single selection only).
   if (isKey(e, 'tab') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    // Focused inspector controls keep native form navigation. Canvas surfaces,
+    // the public spatial mirror, and layer rows retain sibling traversal.
+    const focused = document.activeElement;
+    if (
+      focused &&
+      focused !== document.body &&
+      focused.tagName !== 'CANVAS' &&
+      focused.getAttribute('role') !== 'treeitem' &&
+      !focused.closest('[data-canvas-accessibility-root]')
+    )
+      return;
     if (selectedIds.size !== 1) return;
     e.preventDefault();
     const [only] = ids;

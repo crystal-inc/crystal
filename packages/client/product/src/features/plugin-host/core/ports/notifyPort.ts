@@ -18,7 +18,7 @@ export function createNotifyPort(): NotifyPort {
     show(message, opts) {
       const handle = notify(message, {
         durationMs: opts?.timeoutMs,
-        error: opts?.error,
+        severity: opts?.error ? 'error' : 'info',
         button: opts?.button,
       });
       return { cancel: () => handle.dismiss() };

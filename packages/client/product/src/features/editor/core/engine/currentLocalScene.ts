@@ -66,7 +66,13 @@ export function getCurrentEffectiveNode(nodeId: NodeId): BaseNode | undefined {
  */
 export interface EffectiveSceneNodeSource {
   getLocalScene(): LocalScene | null;
-  getGraph(): SceneGraph | null;
+  getGraph():
+    | (Pick<SceneGraph, 'getNode' | 'subscribeNodes'> & {
+        subscribeAll(
+          listener: (dirtyIds: ReadonlySet<NodeId>) => void,
+        ): () => void;
+      })
+    | null;
   subscribeLocalScene(listener: () => void): () => void;
   subscribeGraph(listener: () => void): () => void;
 }
@@ -82,6 +88,17 @@ export function getEffectiveSceneNodeFrom(
   );
 }
 
+/** Observe affected IDs, including later additions; null signals a source rebind. */
+export function subscribeEffectiveSceneChangesFrom(
+  source: EffectiveSceneNodeSource,
+  listener: (
+    dirtyIds: Iterable<NodeId> | null,
+    origin: 'canonical' | 'local' | 'rebind',
+  ) => void,
+): () => void {
+  return observeEffectiveSceneFrom(source, null, listener);
+}
+
 /** One invalidation mechanism reconnects both contributing sources on owner rebind. */
 export function subscribeEffectiveSceneNodesFrom(
   source: EffectiveSceneNodeSource,
@@ -90,22 +107,40 @@ export function subscribeEffectiveSceneNodesFrom(
 ): () => void {
   const ids = new Set(nodeIds);
   if (ids.size === 0) return () => {};
+  return observeEffectiveSceneFrom(source, ids, listener);
+}
+
+function observeEffectiveSceneFrom(
+  source: EffectiveSceneNodeSource,
+  ids: ReadonlySet<NodeId> | null,
+  listener: (
+    dirtyIds: Iterable<NodeId> | null,
+    origin: 'canonical' | 'local' | 'rebind',
+  ) => void,
+): () => void {
   let unsubscribeScene: (() => void) | undefined;
   let unsubscribeGraph: (() => void) | undefined;
   const bindScene = () => {
     unsubscribeScene?.();
     unsubscribeScene = source.getLocalScene()?.subscribe((change) => {
-      if (change.affectedIds.some((id) => ids.has(id))) listener();
+      if (ids) {
+        if (change.affectedIds.some((id) => ids.has(id)))
+          listener(ids, 'local');
+      } else if (change.affectedIds.length)
+        listener(change.affectedIds, 'local');
     });
   };
   const bindGraph = () => {
     unsubscribeGraph?.();
-    unsubscribeGraph = source.getGraph()?.subscribeNodes(ids, listener);
+    const graph = source.getGraph();
+    unsubscribeGraph = ids
+      ? graph?.subscribeNodes(ids, () => listener(ids, 'canonical'))
+      : graph?.subscribeAll((dirtyIds) => listener(dirtyIds, 'canonical'));
   };
   const rebind = () => {
     bindScene();
     bindGraph();
-    listener();
+    listener(null, 'rebind');
   };
   const unsubscribeCurrent = source.subscribeLocalScene(rebind);
   const unsubscribeGraphStore = source.subscribeGraph(rebind);

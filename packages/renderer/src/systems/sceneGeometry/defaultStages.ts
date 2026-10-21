@@ -454,7 +454,11 @@ export function projectAutoLayout(
               ...flowInputs[axis],
             ];
             const physical = axis === 'inline' ? 'horizontal' : 'vertical';
-            if (flexLayout.sizing[physical] === 'hug')
+            if (
+              flexLayout.sizing[physical] === 'hug' ||
+              resolution.container[dimension] !==
+                frame.components.transform[dimension]
+            )
               reportFields(reportOutput, frameId, [dimension], inputs);
             for (const child of flow) {
               reportFields(reportOutput, child.id, [position], inputs);
@@ -673,16 +677,86 @@ const constraintsStage: GeometryStage = {
             height: baselines?.height?.extent ?? input.transform.height,
           },
         };
-        for (const [childId, patch] of resolveConstraints(old, current, [
-          source,
-        ])) {
-          const child = read.getNode(childId);
-          if (child)
-            setDesiredTransform(plan, childId, {
-              ...child.components.transform,
-              ...patch,
-            });
+        if (
+          baselines?.width?.positionParentExtent === undefined &&
+          baselines?.width?.extentParentExtent === undefined &&
+          baselines?.height?.positionParentExtent === undefined &&
+          baselines?.height?.extentParentExtent === undefined
+        ) {
+          for (const [childId, patch] of resolveConstraints(old, current, [
+            source,
+          ])) {
+            const child = read.getNode(childId);
+            if (child)
+              setDesiredTransform(plan, childId, {
+                ...child.components.transform,
+                ...patch,
+              });
+          }
+          continue;
         }
+        const positionBasis = {
+          width: baselines?.width?.positionParentExtent ?? old.width,
+          height: baselines?.height?.positionParentExtent ?? old.height,
+        };
+        const extentBasis = {
+          width: baselines?.width?.extentParentExtent ?? old.width,
+          height: baselines?.height?.extentParentExtent ?? old.height,
+        };
+        const horizontalPosition =
+          input.constraints.horizontal === 'max' ||
+          input.constraints.horizontal === 'center' ||
+          input.constraints.horizontal === 'scale';
+        const verticalPosition =
+          input.constraints.vertical === 'max' ||
+          input.constraints.vertical === 'center' ||
+          input.constraints.vertical === 'scale';
+        const horizontalExtent =
+          input.constraints.horizontal === 'stretch' ||
+          input.constraints.horizontal === 'scale';
+        const verticalExtent =
+          input.constraints.vertical === 'stretch' ||
+          input.constraints.vertical === 'scale';
+        const positionsNeeded = horizontalPosition || verticalPosition;
+        const primaryBasis = positionsNeeded ? positionBasis : extentBasis;
+        const positions = resolveConstraints(primaryBasis, current, [source]);
+        const sameExtentBasis =
+          (!horizontalExtent || primaryBasis.width === extentBasis.width) &&
+          (!verticalExtent || primaryBasis.height === extentBasis.height);
+        const extents = sameExtentBasis
+          ? positions
+          : resolveConstraints(extentBasis, current, [source]);
+        const positionPatch = positions.get(input.id);
+        const extentPatch = extents.get(input.id);
+        const patch = {
+          ...(positionPatch?.x !== undefined
+            ? { x: positionPatch.x }
+            : baselines?.width?.positionParentExtent !== undefined
+              ? { x: source.transform.x }
+              : {}),
+          ...(positionPatch?.y !== undefined
+            ? { y: positionPatch.y }
+            : baselines?.height?.positionParentExtent !== undefined
+              ? { y: source.transform.y }
+              : {}),
+          ...(extentPatch?.width !== undefined
+            ? { width: extentPatch.width }
+            : baselines?.width?.extentParentExtent !== undefined
+              ? { width: source.transform.width }
+              : {}),
+          ...(extentPatch?.height !== undefined
+            ? { height: extentPatch.height }
+            : baselines?.height?.extentParentExtent !== undefined
+              ? { height: source.transform.height }
+              : {}),
+        };
+        if (!Object.keys(patch).length) continue;
+        const child = read.getNode(input.id);
+        if (child)
+          setDesiredTransform(plan, input.id, {
+            ...child.components.transform,
+            ...patch,
+          });
       }
     }
     return plan;

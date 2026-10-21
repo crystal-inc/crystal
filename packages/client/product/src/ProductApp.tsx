@@ -11,7 +11,10 @@ import {
   type WorkspaceRealtimeProviderProps,
   WorkspaceRealtimeProvider,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
-import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import {
+  WorkspaceAccessDeniedError,
+  WorkspaceUpdateRejectedError,
+} from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { AccessRequestScreen } from '@/features/sharing/ui/AccessRequestScreen';
 import { DraftsPage } from '@/features/workspace-dashboard/drafts/DraftsPage';
 import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/SharedWithMePage';
@@ -106,7 +109,11 @@ import { env } from '@/env';
 import { WorkspaceRealtimeScope } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { restoreWorkspaceCanvasContent } from '@/features/editor/core/hooks/useOpenWorkspaceCanvasBeside';
 import { WorkspaceCanvas } from '@/features/editor/ui/editor/components/WorkspaceCanvas';
-import { restoreBrowserContent } from '@/features/editor/core/browser/browserContent';
+import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
+import {
+  createBrowserContent,
+  restoreBrowserContent,
+} from '@/features/editor/core/browser/browserContent';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { useStaleDocumentCacheCollection } from '@/features/workspace-catalog/documentCaches/useStaleDocumentCacheCollection';
@@ -115,6 +122,8 @@ import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentS
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
 import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
+import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
+import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
 
 import { type BrowserAuthSession } from '@/features/auth/authSession';
 import {
@@ -234,7 +243,11 @@ function AppRoutes({
             />
           }
           failed={() => (
-            <p role='alert'>Invitation could not load. Reload to try again.</p>
+            <EditorFailureScreen
+              title='Invitation could not load'
+              message='Reload to try again.'
+              onBack={backToDashboard}
+            />
           )}
         >
           <InvitationLanding key={route.token} token={route.token} />
@@ -284,10 +297,21 @@ function AppRoutes({
                     onBack={backToDashboard}
                     onRetry={retry ?? undefined}
                   />
+                ) : error instanceof WorkspaceUpdateRejectedError ? (
+                  <EditorFailureScreen
+                    title="Your recent changes to this file couldn't be saved"
+                    message={error.message}
+                    onBack={backToDashboard}
+                    action={
+                      retry
+                        ? { label: 'Retry sync', onClick: retry }
+                        : undefined
+                    }
+                  />
                 ) : (
                   <EditorFailureScreen
                     title='File failed to open'
-                    message={error.message}
+                    message={workspaceOpenErrorMessage(error)}
                     onBack={backToDashboard}
                     action={
                       retry
@@ -299,6 +323,7 @@ function AppRoutes({
               }
               offline={(retry) => (
                 <EditorFailureScreen
+                  severity='warning'
                   title="Can't reach the server"
                   message='Still trying to open this file…'
                   onBack={backToDashboard}
@@ -409,28 +434,64 @@ function ProductEditorLifetime({
         },
       }}
     >
-      <EditorSpaceProvider
-        persistence={{
-          ownerId: session.principal.userId,
-          content: {
-            browser: (tab) =>
-              restoreBrowserContent(tab, getClientHost().browser, (request) => (
-                <BrowserView request={request} />
-              )),
-            canvas: (tab) =>
-              restoreWorkspaceCanvasContent(tab, (request) => (
-                <WorkspaceCanvas request={request} />
-              )),
-          },
-        }}
+      <EditorTabsProvider
+        key={session.principal.userId}
+        ownerId={session.principal.userId}
+        createCanvas={(workspaceId, pageId, title) =>
+          restoreWorkspaceCanvasContent(
+            {
+              descriptor: {
+                viewId: crypto.randomUUID(),
+                paneId: 'side',
+                resource: {
+                  kind: 'canvas',
+                  key: workspaceId + ':' + pageId,
+                  workspaceId,
+                  pageId,
+                },
+              },
+              title,
+              viewState: null,
+            },
+            (request) => <WorkspaceCanvas request={request} />,
+          )
+        }
+        createBrowser={(paneId, url = null) =>
+          createBrowserContent(
+            getClientHost().browser,
+            (request) => <BrowserView request={request} />,
+            url,
+            paneId,
+          )
+        }
       >
-        {children}
-      </EditorSpaceProvider>
+        <EditorSpaceProvider
+          persistence={{
+            ownerId: session.principal.userId,
+            content: {
+              browser: (tab) =>
+                restoreBrowserContent(
+                  tab,
+                  getClientHost().browser,
+                  (request) => <BrowserView request={request} />,
+                ),
+              canvas: (tab) =>
+                restoreWorkspaceCanvasContent(tab, (request) => (
+                  <WorkspaceCanvas request={request} />
+                )),
+            },
+          }}
+        >
+          {children}
+        </EditorSpaceProvider>
+      </EditorTabsProvider>
     </WorkspaceRealtimeScope>
   );
 }
 
 function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
+  const { navigate } = useNavigation();
+  const backToDashboard = () => navigate({ screen: 'dashboard' });
   // Catalog and preview storage are dashboard PRECONDITIONS — every screen
   // below reads them through hooks that require them, so they are stated here
   // rather than in front of the router. An unavailable IndexedDB — private
@@ -441,10 +502,41 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
   // acquisition rather than a screen.
   return (
     <RequireWorkspaceCatalog
-      pending={<p role='status'>Loading workspace catalog…</p>}
-      failed={(error) => <p role='alert'>{error.message}</p>}
+      pending={
+        <EditorLoadingScreen
+          message='Loading workspace catalog…'
+          onBack={backToDashboard}
+        />
+      }
+      failed={(error) => (
+        <EditorFailureScreen
+          title='Workspace catalog could not load'
+          message={
+            describeLocalStorageFailure(error) ??
+            'Could not load your workspace catalog. Please try again.'
+          }
+          onBack={backToDashboard}
+        />
+      )}
     >
-      <RequireWorkspacePreviewRuntime>
+      <RequireWorkspacePreviewRuntime
+        pending={
+          <EditorLoadingScreen
+            message='Loading workspace previews…'
+            onBack={backToDashboard}
+          />
+        }
+        failed={(error) => (
+          <EditorFailureScreen
+            title='Workspace previews could not load'
+            message={
+              describeLocalStorageFailure(error) ??
+              'Could not load workspace previews. Please try again.'
+            }
+            onBack={backToDashboard}
+          />
+        )}
+      >
         <ReactProfilerBoundary id='dashboard'>
           <WorkspaceAppShell
             route={route}

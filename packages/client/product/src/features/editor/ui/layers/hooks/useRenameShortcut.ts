@@ -1,3 +1,6 @@
+import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 /**
  * F2 → open inline rename input in the layers panel.
  *
@@ -27,6 +30,7 @@ export function useRenameShortcut(
   lastInteractedRowId: string | null,
 ): void {
   const ports = useCanvasPorts();
+  const doc = useWorkspaceDoc();
   const session = useOptionalCanvasSession();
   useKeyDown(
     useCallback(
@@ -43,6 +47,16 @@ export function useRenameShortcut(
 
         const graph = ports.scene.getState().graph;
         if (!graph) return;
+        const page = findScenePage(doc, graph);
+        if (
+          !page ||
+          !isSceneSelectionEditable(ports.selection.getState().selection, {
+            doc,
+            graph,
+            page,
+          })
+        )
+          return;
 
         const candidate =
           lastInteractedRowId && selectedIds.has(lastInteractedRowId)
@@ -53,7 +67,7 @@ export function useRenameShortcut(
         e.preventDefault();
         setRenamingNodeId(candidate);
       },
-      [setRenamingNodeId, lastInteractedRowId, ports, session],
+      [setRenamingNodeId, lastInteractedRowId, ports, session, doc],
     ),
   );
 }

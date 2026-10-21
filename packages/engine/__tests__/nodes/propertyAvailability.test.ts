@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  createInstanceNode,
   createNode,
   preparePropertyAvailability,
   componentFieldTarget,
@@ -64,4 +65,43 @@ it('keeps distinct lock, read-only and occurrence decisions in one shape kind', 
       preparePropertyAvailability([...targets].reverse())(property),
     ).toEqual(expected);
   }
+});
+
+it('offers behavior on any non-slice node, read-only on instance layers', () => {
+  const target = componentFieldTarget('behavior', ['entries']);
+  const rect = createNode('rect');
+  expect(
+    resolvePropertyAvailability({
+      property: target,
+      targets: [{ node: rect, target: nodeSceneTarget(rect.id) }],
+    }),
+  ).toEqual({ supported: true, decision: { enabled: true } });
+  const slice = createNode('slice');
+  expect(
+    resolvePropertyAvailability({
+      property: target,
+      targets: [{ node: slice, target: nodeSceneTarget(slice.id) }],
+    }).supported,
+  ).toBe(false);
+  const layer = {
+    node: createNode('rect'),
+    target: { kind: 'instance-layer', instanceId: 'i', layerPath: [] },
+  } as const;
+  expect(
+    resolvePropertyAvailability({ property: target, targets: [layer] }),
+  ).toEqual({
+    supported: true,
+    decision: { enabled: false, reason: 'restricted-by-instance' },
+  });
+  const root = createInstanceNode({
+    transform: rect.components.transform,
+    componentSetId: 's',
+    variantId: 'v',
+  });
+  expect(
+    resolvePropertyAvailability({
+      property: target,
+      targets: [{ node: root, target: nodeSceneTarget(root.id) }],
+    }).decision,
+  ).toEqual({ enabled: true });
 });

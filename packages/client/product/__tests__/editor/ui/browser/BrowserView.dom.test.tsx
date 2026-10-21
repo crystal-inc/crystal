@@ -380,7 +380,7 @@ it('keeps the selection when the element is not on a fresh load', async () => {
   await waitFor(() =>
     expect(toast).toHaveBeenCalledWith(
       "This element isn't on a fresh load of the page.",
-      { error: true },
+      { severity: 'error' },
     ),
   );
   expect(session.clearSelection).not.toHaveBeenCalled();
@@ -394,7 +394,7 @@ it('reports a capture that throws', async () => {
   await user.click(screen.getByRole('button', { name: 'Insert page' }));
   await waitFor(() =>
     expect(toast).toHaveBeenCalledWith('Too many fonts on this page.', {
-      error: true,
+      severity: 'error',
     }),
   );
   expect(insert).not.toHaveBeenCalled();
@@ -413,7 +413,7 @@ it('refuses to insert without a canvas', async () => {
   await waitFor(() =>
     expect(toast).toHaveBeenCalledWith(
       'Open a canvas beside the browser to insert.',
-      { error: true },
+      { severity: 'error' },
     ),
   );
   expect(capture).not.toHaveBeenCalled();

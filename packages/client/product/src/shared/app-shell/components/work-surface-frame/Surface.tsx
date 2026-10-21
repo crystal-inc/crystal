@@ -72,7 +72,7 @@ export function WorkSurfaceFrameShadow({
 
   if (inset && topExtension) {
     const { frameWidth, frameHeight, height } = topExtension;
-    const path = createWorkSurfaceContourPath({
+    const contour = {
       frameWidth,
       frameHeight,
       leftInset: bounds.leftInset,
@@ -80,8 +80,25 @@ export function WorkSurfaceFrameShadow({
       rightInset: WORK_SURFACE_GUTTER,
       bottomInset: WORK_SURFACE_GUTTER,
       cornerRadius: bounds.cornerRadius,
+    };
+    const path = createWorkSurfaceContourPath({
+      ...contour,
       extension: topExtension,
     });
+    const viewport = topExtension.viewport;
+    const flatPath = viewport ? createWorkSurfaceContourPath(contour) : null;
+    const tabClipId = filterId + '-tab-mask';
+    const frameClipId = filterId + '-frame-mask';
+
+    const viewportWidth = viewport
+      ? Math.max(1, viewport.right - viewport.left)
+      : 1;
+    const fadeStops = [
+      { offset: 0, opacity: 0 },
+      { offset: (viewport?.fadeLeft ?? 0) / viewportWidth, opacity: 1 },
+      { offset: 1 - (viewport?.fadeRight ?? 0) / viewportWidth, opacity: 1 },
+      { offset: 1, opacity: 0 },
+    ];
 
     return (
       <svg
@@ -100,6 +117,51 @@ export function WorkSurfaceFrameShadow({
         }}
       >
         <defs>
+          {viewport ? (
+            <>
+              {[
+                { id: tabClipId, inverse: false },
+                { id: frameClipId, inverse: true },
+              ].map(({ id, inverse }) => (
+                <g key={id}>
+                  <linearGradient
+                    id={id + '-gradient'}
+                    gradientUnits='userSpaceOnUse'
+                    x1={viewport.left}
+                    x2={viewport.right}
+                    y1={0}
+                    y2={0}
+                  >
+                    {fadeStops.map(({ offset, opacity }, index) => (
+                      <stop
+                        key={index}
+                        offset={offset}
+                        stopColor='#fff'
+                        stopOpacity={inverse ? 1 - opacity : opacity}
+                      />
+                    ))}
+                  </linearGradient>
+                  <mask
+                    id={id}
+                    maskUnits='userSpaceOnUse'
+                    x={0}
+                    y={-height}
+                    width={frameWidth}
+                    height={frameHeight + height}
+                    style={{ maskType: 'alpha' }}
+                  >
+                    <rect
+                      x={0}
+                      y={-height}
+                      width={frameWidth}
+                      height={frameHeight + height}
+                      fill={'url(#' + id + '-gradient)'}
+                    />
+                  </mask>
+                </g>
+              ))}
+            </>
+          ) : null}
           <filter
             id={filterId}
             x='-20%'
@@ -160,12 +222,19 @@ export function WorkSurfaceFrameShadow({
             </feMerge>
           </filter>
         </defs>
-        <path
-          data-work-surface-contour-path=''
-          d={path}
-          fill='#000'
-          filter={`url(#${filterId})`}
-        />
+        {flatPath ? (
+          <g mask={'url(#' + frameClipId + ')'}>
+            <path d={flatPath} fill='#000' filter={'url(#' + filterId + ')'} />
+          </g>
+        ) : null}
+        <g mask={viewport ? 'url(#' + tabClipId + ')' : undefined}>
+          <path
+            data-work-surface-contour-path=''
+            d={path}
+            fill='#000'
+            filter={`url(#${filterId})`}
+          />
+        </g>
       </svg>
     );
   }

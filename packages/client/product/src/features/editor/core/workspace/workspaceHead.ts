@@ -11,7 +11,11 @@ export type WorkspaceConnectivityV1 =
   | 'failed';
 
 /** Why sync stopped, when the server named a reason worth telling the user. */
-export type WorkspaceSyncFailureV1 = 'document-integrity' | 'protocol-retired';
+export type WorkspaceSyncFailureV1 =
+  | 'document-integrity'
+  | 'protocol-retired'
+  /** The server refused the content of this client's local changes; not an access decision. */
+  | 'update-rejected';
 
 /** Why sync stopped (`failed`) or was refused (`revoked`). */
 export type WorkspaceSyncReasonV1 = WorkspaceSyncFailureV1 | 'session-ended';
