@@ -23,7 +23,6 @@ it('queued Undo checks permission when executed and async revocation rolls back 
   await doc.atomic('Rename node', () =>
     page.sceneGraph.updateNode('node', { name: 'Saved' }),
   );
-  const previousDeleteFilter = doc.undo.manager.deleteFilter;
   let editable = true;
   const release = installLocalMutationGuard(doc.ydoc, () => {
     if (!editable) throw new Error('denied');
@@ -48,7 +47,6 @@ it('queued Undo checks permission when executed and async revocation rolls back 
   await expect(undo).rejects.toThrow('denied');
   expect(page.sceneGraph.getNode('node')?.name).toBe('Saved');
   expect(doc.undo.peekUndoLabel()).toBe('Rename node');
-  expect(doc.undo.manager.deleteFilter).toBe(previousDeleteFilter);
   release();
 });
 

@@ -468,29 +468,16 @@ describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
   it('D13: stack-item-added subscriber label ordering — DOCUMENTED CURRENT BEHAVIOR', async () => {
     /**
      * DOCUMENTED CURRENT BEHAVIOR:
-     * Labels are stamped by two sequential handlers registered on the Yjs
-     * UndoManager's 'stack-item-added' event:
-     *   1. Undo constructor handler (first, stamps from LocalOrigin if present)
-     *   2. AtomicContext handler (second, stamps when item still unlabeled)
-     *
-     * Writes via `sceneGraph.addNode` use the WorkspaceDoc as their Yjs
-     * transaction origin, NOT a LocalOrigin. So the built-in Undo handler
-     * (registered first) cannot extract a label from the origin. AtomicContext's
-     * handler (registered second) stamps the label.
-     *
-     * A user-subscriber registered BEFORE an atomic runs fires BEFORE
-     * AtomicContext stamps the label — so the label is NOT yet on the meta
-     * when the user handler fires. After the atomic resolves, the stack item's
-     * meta DOES have the label (AtomicContext committed).
-     *
-     * This test verifies the post-commit state (labels are correct on the stack)
-     * and also documents that reading labels inside the event handler yields
-     * empty (not yet stamped by AtomicContext).
+     * An entry opened inside an atomic takes the action's label and origin
+     * when it is created, and `Undo` mirrors them into `meta` before any
+     * subscriber runs — so a subscriber registered before the atomic already
+     * reads the label inside its handler. (Under `Y.UndoManager` the label
+     * was stamped by a second handler and was not yet visible there.)
      */
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-d13' });
     const page = doc.getPages()[0]!;
 
-    // Labels collected inside the event handler (fires before AtomicContext stamps)
+    // Labels collected inside the event handler
     const labelsInsideHandler: Array<string | undefined> = [];
     const stackItems: Map<string, unknown>[] = [];
     const unsub = doc.undo.on('stack-item-added', (event) => {
@@ -510,9 +497,8 @@ describe('doc.atomic — Category D: Observer / subscriber behavior', () => {
       page.sceneGraph.addNode(rect('d13-c'));
     });
 
-    // Inside-handler labels are empty (AtomicContext hasn't stamped yet when handler runs)
-    // Each is undefined (the built-in Undo handler didn't find a LocalOrigin label)
-    expect(labelsInsideHandler).toEqual([undefined, undefined, undefined]);
+    // Inside the handler the label is already there.
+    expect(labelsInsideHandler).toEqual(['first', 'second', 'third']);
 
     // After commit, the stack items DO have the labels
     expect(stackItems[0]?.get('label')).toBe('first');

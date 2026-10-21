@@ -9,11 +9,7 @@
  * construction + the cross-page index hooks — plus a late-bound `yPages`
  * accessor because the registry Y.Map only exists after schema hydration).
  * Consistent with how `PluginDataStore` / `WorkspacePage` already take `this`.
- *
- * Undo scope is DUAL-PATH: initial pages are scoped via the `scope` array the
- * doc passes to `new Undo(...)` (the manager surfaces its `yNodes` list through
- * `yNodesList()`); runtime page-adds use `addToScope` after the doc hands the
- * created `Undo` back via `attachUndo`.
+
  */
 
 import * as Y from 'yjs';
@@ -36,7 +32,6 @@ import {
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
 } from './pageKeys';
 import type { PageCanvasBackground } from './pageCanvasBackground';
-import type { Undo } from '../undo/Undo';
 import type { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
 import type { PluginDataStore } from '../plugin-data/PluginDataStore';
@@ -45,7 +40,7 @@ import type { PluginDataStore } from '../plugin-data/PluginDataStore';
  * The subset of `WorkspaceDoc` the pages manager depends on. The host is ALSO
  * the transaction origin (page CRUD writes go `transact(ydoc, host, …)`) and
  * the `WorkspacePage` origin — the manager passes it straight through so the
- * UndoManager's tracked-origin identity is preserved.
+ * history's tracked-origin identity is preserved.
  */
 export interface WorkspacePagesHost {
   readonly ydoc: Y.Doc;
@@ -83,7 +78,6 @@ export class WorkspacePages {
     readonly WorkspacePage[] | null
   >(null);
   private readonly pageListListeners = new Set<() => void>();
-  private _undo: Undo | null = null;
 
   constructor(
     host: WorkspacePagesHost,
@@ -250,25 +244,6 @@ export class WorkspacePages {
     this.yPages.observe(this.pageObserver);
   }
 
-  /**
-   * The `yNodes` maps of every currently-bootstrapped page. The doc splices
-   * these into the `scope` array passed to `new Undo(...)` so initial pages are
-   * tracked from the first transaction.
-   */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mirrors the doc's `scope: Y.AbstractType<any>[]` + `Undo.addToScope`
-  yNodesList(): Y.AbstractType<any>[] {
-    return [...this.pages.values()].map((page) => page.yNodes);
-  }
-
-  /**
-   * Hand the created `Undo` to the manager AFTER `new Undo(...)`. From here on
-   * the runtime page-add path (`reconcilePages` → `bootstrapPage`) can call
-   * `undo.addToScope(page.yNodes)` — the truthy `if (this.undo)` branch.
-   */
-  attachUndo(undo: Undo): void {
-    this._undo = undo;
-  }
-
   /** Whether the registry-level page observer is currently attached. */
   isPageObserverAttached(): boolean {
     return this.pageObserver !== null;
@@ -309,13 +284,6 @@ export class WorkspacePages {
     );
     page.sceneGraph.setChangeSourceClassifier(this.host.classifyChangeSource);
     this.pages.set(id, page);
-    // Register the page's yNodes as an undo scope before any hooks run. For
-    // the constructor path, `this._undo` isn't assigned yet — initial pages
-    // are instead scoped via the `scope` array passed to `new Undo(...)`. For
-    // `reconcilePages` (runtime page add), the UndoManager exists and accepts
-    // scope additions mid-transaction per Yjs docs — this ensures node adds
-    // in the same transaction that created the page are tracked.
-    if (this._undo) this._undo.addToScope(page.yNodes);
     // Shallow observer: sys:name / sys:index changes on this yPage trigger a
     // page-list re-sort and listener fan-out. Must be `observe` (not
     // `observeDeep`) to avoid polluting SceneGraph's nested path semantics.

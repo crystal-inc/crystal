@@ -28,27 +28,27 @@ export const SCENE_MANIFEST: Readonly<Record<string, SceneManifestEntry>> = {
   'mixed-1506': {
     nodeCount: 1506,
     sha256:
-      'c5f4e2dec69ef76de8e0e31deac4c2886e7be8fc20ad2eb39014aa2cd14da6db',
+      '2f199e9d7cb813e41118c7418c5560066630b7b72bebd2319fa86c7d29cdb6cc',
   },
   'mixed-4506': {
     nodeCount: 4506,
     sha256:
-      '927045d3f1a2f3f78da7612ddfaca1ef42a68d765223154937f93fc069b1b73d',
+      '8536432b5857d39ddf372507af6c4e331a77b4a7ec5f72b5fc81b8e8ca120153',
   },
   'mixed-15006': {
     nodeCount: 15006,
     sha256:
-      '8393c439e266270c3453e2ec8dc2b4184c711af6bf4f071ff24a8e1c8492f271',
+      '3340fdca195c66faed04b0de7ee52419f2d83fe3e8e35d235ade2f5a2808886c',
   },
   'selection-mixed-10000': {
     nodeCount: 10000,
     sha256:
-      'dfe727e459aca6d44d244a0292f43df44520607b91371fe21a74b25c5c93a316',
+      'e0b3110fd161084d9fc79e10a85a8a7e129a6ae6eb42a8a5eefb124ebbd3fc93',
   },
   'selection-mixed-1000': {
     nodeCount: 1000,
     sha256:
-      '7cdd0b588a6a153ebf2822bef09e9cc2965d00f6cc9f6b843d77ab57beb02732',
+      '53268091e546581ee13dafcf5caf22fe99244cf4453f4d3573ec4ccb1b09f49b',
   },
   'selection-plain-1000': {
     nodeCount: 1000,

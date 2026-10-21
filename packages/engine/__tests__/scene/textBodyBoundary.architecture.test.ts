@@ -52,12 +52,13 @@ const FRAGMENT_WRITE_OPS = [
 
 /**
  * The modules that implement bodies: the text subsystem itself (including the
- * handle), the scene's storage writer, and the factory that seeds a fresh
+ * handle), the scene's storage writer and body-document store, and the factory that seeds a fresh
  * text node's (not yet stored) body.
  */
 const FRAGMENT_WRITE_OWNERS = [
   'packages/engine/src/nodes/text/',
   'packages/engine/src/scene/nodeWrites.ts',
+  'packages/engine/src/scene/textBodyStore.ts',
   'packages/engine/src/nodes/typeConfig/defaultComponents.ts',
 ];
 

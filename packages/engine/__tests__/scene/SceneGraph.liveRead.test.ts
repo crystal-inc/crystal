@@ -5,13 +5,17 @@ import { createNode } from '../../src/nodes/factory';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { rebuildShadow } from '../../src/scene/shadow';
 import {
+  createTextBodyCarrier,
+  textBodyStoreFor,
+} from '../../src/scene/textBodyStore';
+import { TEXT_BODY } from '../../src/scene/keys';
+import {
   COMPONENT_PROPERTIES,
   EFFECTS,
   FILLS,
   STROKES,
   SYS_NAME,
   SYS_PARENT_ID,
-  TEXT_DOC,
   TOKEN_THEME_OVERRIDES,
   TRANSFORM_X,
   VALUE_SOURCES,
@@ -192,10 +196,12 @@ describe('SceneGraph reads inside a transaction', () => {
           graph.getNode('text')?.components.text?.doc.toString(),
         ).toContain('live');
         // A writer outside the graph API declares what it wrote.
-        const replacement = new Y.XmlFragment();
-        nodes.get('text')!.set(TEXT_DOC, replacement);
+        const replacement = createTextBodyCarrier({ type: 'doc', content: [] });
+        nodes.get('text')!.set(TEXT_BODY, replacement);
         graph.noteComponentWrite('text', 'text');
-        expect(graph.getNode('text')?.components.text?.doc).toBe(replacement);
+        expect(graph.getNode('text')?.components.text?.doc).toBe(
+          textBodyStoreFor(doc).fragment(replacement),
+        );
         expect(graph.getNode('text')).toEqual(
           rebuildShadow(nodes.get('text')!),
         );

@@ -80,8 +80,7 @@ describe('Undo', () => {
         page.sceneGraph.addNode(rect(`n${i}`));
       });
     }
-    const { manager } = doc.undo;
-    expect(manager.undoStack.length).toBe(UNDO_STACK_LIMIT);
+    expect(doc.undo.undoEntries().length).toBe(UNDO_STACK_LIMIT);
     await doc.destroy();
   });
 
@@ -133,8 +132,7 @@ describe('Undo', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
 
-    const { manager } = doc.undo;
-    const stackBefore = manager.undoStack.length;
+    const stackBefore = doc.undo.undoStackLength;
 
     // 10 "pointermove ticks" — each mutates the graph via ephemeralLive.
     for (let i = 0; i < 10; i++) {
@@ -144,14 +142,14 @@ describe('Undo', () => {
       });
     }
 
-    expect(manager.undoStack.length).toBe(stackBefore);
+    expect(doc.undo.undoStackLength).toBe(stackBefore);
 
     // Pointerup: labeled commit — this one DOES land in the stack.
     await doc.atomic('Move', () => {
       page.sceneGraph.updateComponent('n1', 'transform', { x: 100 });
     });
 
-    expect(manager.undoStack.length).toBe(stackBefore + 1);
+    expect(doc.undo.undoStackLength).toBe(stackBefore + 1);
     await doc.destroy();
   });
 

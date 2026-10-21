@@ -182,3 +182,73 @@ describe('Yjs history target', () => {
     expect(text(nodes, 'a').toString()).toBe('>hello');
   });
 });
+
+describe('Yjs history retention', () => {
+  function retainingFixture() {
+    const ydoc = new Y.Doc();
+    const nodes = ydoc.getMap<Y.Map<unknown>>('nodes');
+    const roots = new Map([['nodes', nodes]]);
+    const batches: Array<{ steps: HistoryStep[]; release?: () => void }> = [];
+    attachYjsHistoryRecorder(ydoc, {
+      roots,
+      accepts: () => true,
+      onBatch: (batch) =>
+        batches.push({
+          steps: [...batch.steps],
+          release: batch.retention ? () => batch.retention!.release() : undefined,
+        }),
+      retainDeletions: () => true,
+    });
+    return { ydoc, nodes, batches, target: new YjsHistoryTarget(ydoc, roots) };
+  }
+
+  it('keeps removed content until the retention is released, then collects it', () => {
+    const { ydoc, nodes, batches, target } = retainingFixture();
+    ydoc.transact(() => addNode(nodes, 'a'));
+    const item = nodes._map.get('a')!;
+    ydoc.transact(() => nodes.delete('a'));
+    expect(item.deleted).toBe(true);
+    expect(item.content).toBeInstanceOf(Y.ContentType);
+    batches[1]!.release!();
+    // Collected outside any transaction: the removed node's content is gone.
+    expect(item.content).not.toBeInstanceOf(Y.ContentType);
+    // A retention released twice does nothing more.
+    batches[1]!.release!();
+    revert(target, batches[1]!.steps);
+    expect(nodes.has('a')).toBe(false);
+  });
+
+  it('still restores while retained', () => {
+    const { ydoc, nodes, batches, target } = retainingFixture();
+    ydoc.transact(() => addNode(nodes, 'a'));
+    ydoc.transact(() => nodes.delete('a'));
+    revert(target, batches[1]!.steps);
+    expect(text(nodes, 'a').toString()).toBe('hello');
+  });
+
+  it('keeps a live ancestor another retention leans on when the one that deleted it is released', () => {
+    const { ydoc, nodes, batches, target } = retainingFixture();
+    ydoc.transact(() => addNode(nodes, 'a'));
+    // The fill row goes first (its retention leans on the live node), then the node.
+    ydoc.transact(() => (nodes.get('a')!.get('fills') as Y.Array<unknown>).delete(0, 1));
+    const node = nodes._map.get('a')!;
+    ydoc.transact(() => nodes.delete('a'));
+    batches[2]!.release!();
+    expect(node.content).toBeInstanceOf(Y.ContentType);
+    revert(target, batches[2]!.steps);
+    revert(target, batches[1]!.steps);
+    const fills = nodes.get('a')!.get('fills') as Y.Array<Y.Map<unknown>>;
+    expect(fills.get(0)?.get('referenceId')).toBe('f1');
+  });
+
+  it('reports whether a text change still has content in its body', () => {
+    const { ydoc, nodes, batches, target } = retainingFixture();
+    ydoc.transact(() => addNode(nodes, 'a'));
+    ydoc.transact(() => text(nodes, 'a').insert(5, '!!'));
+    const step = batches[1]!.steps.find((s) => s.kind === 'text')!;
+    if (step.kind !== 'text') throw new Error('expected a text step');
+    expect(target.textChangeIsLive(step.entity, step.change)).toBe(true);
+    ydoc.transact(() => text(nodes, 'a').delete(5, 2));
+    expect(target.textChangeIsLive(step.entity, step.change)).toBe(false);
+  });
+});

@@ -170,6 +170,9 @@ export function cloneYValue(value: unknown): unknown {
     return new Y.Text(value.toString());
   }
   if (value === null || typeof value !== 'object') return value;
+  // A text body's carrier holds the body's update log: copying the bytes
+  // copies the body document item for item, so its anchors keep resolving.
+  if (value instanceof Uint8Array) return value.slice();
   // Plain JSON-shaped value (array of primitives, object, etc.).
   return JSON.parse(JSON.stringify(value));
 }

@@ -420,7 +420,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       expect(doc.undo.undoStackLength).toBe(1);
       expect(doc.undo.peekUndoLabel()).toBe('Actual Golden composition');
       expect(
-        doc.undo.manager.undoStack.at(-1)?.meta.get('origin'),
+        doc.undo.undoEntries().at(-1)?.meta.get('origin'),
       ).toMatchObject({
         kind: 'local',
         ownerId: 'workspace-surface',

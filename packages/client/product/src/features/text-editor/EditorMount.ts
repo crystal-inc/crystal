@@ -44,6 +44,7 @@ import {
   type SelectionDecorationPluginContext,
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
+import type { UndoEventSource } from '@repo/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import {
   getCurrentEffectiveNode,
@@ -91,18 +92,18 @@ export interface MountTextEditorOptions {
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   hostElement: HTMLElement;
   onExit: () => void;
-  /** Cmd+Z handler. Routes to workspace undo (Yjs UndoManager). */
+  /** Cmd+Z handler. Routes to workspace undo (`doc.undo`). */
   onUndo: () => void;
   /** Cmd+Shift+Z / Cmd+Y handler. */
   onRedo: () => void;
   /**
-   * Shared workspace `Y.UndoManager`. When provided, `yUndoBridge` attaches
-   * PM cursor-restore meta to the manager's stack items so cmd+z after a
-   * typing burst lands the caret at the start of the burst. `null` only in
-   * edge cases where the editor mounts before a `WorkspaceDoc` is available
-   * — typing still works but cmd+z doesn't restore the pre-burst caret.
+   * The workspace's undo history (`doc.undo`). When provided, `yUndoBridge`
+   * attaches PM cursor-restore meta to its entries so cmd+z after a typing
+   * burst lands the caret at the start of the burst. `null` only in edge
+   * cases where the editor mounts before a `WorkspaceDoc` is available —
+   * typing still works but cmd+z doesn't restore the pre-burst caret.
    */
-  undoManager: Y.UndoManager | null;
+  undoManager: UndoEventSource | null;
   /**
    * User entry selects the whole document and chooses a new sticky-property
    * source. A Yjs-driven mount restores editing/history context without

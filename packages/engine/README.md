@@ -1376,11 +1376,18 @@ ProseMirror schema + headless commands shared by every editing surface — the i
 - `getTextBodyRevision(nodeId)` — a revision that changes with every body change from ANY writer (the capability, the editor's `ySyncPlugin`, undo, remote updates) and is never reused across nodes, replaced bodies or graphs (`textBodyRevision(fragment)` is the value-level form). Caches over a body key on `(nodeId, revision)`, never on fragment identity — e.g. the renderer's `textIntrinsicSize` caches.
 - `textBodyFragment(nodeId)` — the live fragment, for binding the text editor (`EditorMount`'s `ySyncPlugin`) and read-only position helpers. Never write to it.
 
-A body VALUE no graph owns — a clone being materialized, a LocalScene overlay patch, an import draft — is edited with `editDetachedTextBody(fragment, edit)`, the same handle vocabulary. `node.components.text.doc` on a node value is for reading only. `SceneGraph` implements the verbs over `storedTextBody` (the nested `text:doc` fragment); projections (`projectedSceneGraph`, the value-preview graph) build them with `textBodyAccess(id => nodeTextBody(project(id)))`. PM commands take a `TextBodyCommandTarget` — `{ editTextBody }` (the keymap) or an explicit fragment resolver.
+A body VALUE no graph owns — a clone being materialized, a LocalScene overlay patch, an import draft — is edited with `editDetachedTextBody(fragment, edit)`, the same handle vocabulary. `node.components.text.doc` on a node value is for reading only. `SceneGraph` implements the verbs over `storedTextBody` (the node's body document, below, or a legacy nested `text:doc` fragment); projections (`projectedSceneGraph`, the value-preview graph) build them with `textBodyAccess(id => nodeTextBody(project(id)))`. PM commands take a `TextBodyCommandTarget` — `{ editTextBody }` (the keymap) or an explicit fragment resolver.
 
-`__tests__/scene/textBodyBoundary.architecture.test.ts` enforces this: production code outside `nodes/text/`, `scene/nodeWrites.ts` and `typeConfig/defaultComponents.ts` may not call a fragment write op (`applyMarkToYFragment`, `hydrateTextFragment`, `prosemirrorJSONToYXmlFragment`, …) or mutate `components.text.doc`, and only `text-editor/EditorMount.ts` may call `ySyncPlugin`.
+`__tests__/scene/textBodyBoundary.architecture.test.ts` enforces this: production code outside `nodes/text/`, `scene/nodeWrites.ts`, `scene/textBodyStore.ts` and `typeConfig/defaultComponents.ts` may not call a fragment write op (`applyMarkToYFragment`, `hydrateTextFragment`, `prosemirrorJSONToYXmlFragment`, …) or mutate `components.text.doc`, and only `text-editor/EditorMount.ts` may call `ySyncPlugin`.
 
-Stage S3 (one Y.Doc per text node) repoints the lookup behind these verbs — `storedTextBody` and `nodeTextBody` — and `textBodyRevision`'s source; callers of the capability do not change.
+**Body documents (`scene/textBodyStore.ts`).** Each text node's body is a `Y.XmlFragment` (`text-doc`) in a Y.Doc of its own; everything else about the node stays in the workspace document. The body's TRANSPORT stays there too: the node map holds, under `text:body`, the body's ordered log of Yjs updates (`Y.Array<Uint8Array>`, the carrier). Persistence, the realtime channel, snapshots, `captureSnapshot` / `createEphemeralFromSnapshot` and the server's op-log therefore carry bodies with no protocol change, and every peer rebuilds the same body document from the same log. (Yjs subdocuments were rejected: a subdocument's content is not part of its parent's updates, so neither y-indexeddb, the update channel nor a snapshot would carry it.) Under the compact store each log entry is one `text(nodeId, update)` op as it stands.
+
+- `TextBodyStore` — one per workspace Y.Doc (`textBodyStoreFor(ydoc)`; `WorkspaceDoc` disposes it). Bodies are LAZY: a body document is built from its carrier the first time anything reads `components.text.doc` (a getter) or uses a verb, then follows entries peers, undo or a page clone append. Every local change to a body document — a verb, the editor's `ySyncPlugin`, a history revert — is appended to its carrier inside the open workspace transaction, or one opened with the body transaction's own origin, so undo grouping, edit authority and change classification see the origin a nested body write always carried. A body document writes under the workspace document's client id.
+- Facts: what each body change did (content, formats, element attributes; `scene/textBodyEvents.ts`, the one reading shared with nested bodies) is kept per body until the graph publishes the carrier change, so a body edit reports the same `textBody` fact a nested body edit did.
+- Lifecycle follows the carrier, which lives in the node map: deleting a node deletes it, undoing restores a copy of the same log, a page clone copies the bytes (`pageClone.ts`), and `copyTextBodyCarrier` copies one — the rebuilt document has the same item ids, so presence, colour-range anchors and recorded text history keep resolving. New nodes, duplicates and pastes get a fresh body (`createTextBodyCarrier`) from the node value's content, as before.
+- History: `crdt/yjsHistory.ts` reports a carrier append as a `text` step whose `TextChange` is in the body document's own clock space; `YjsHistoryTarget.revertText` / `textChangeIsLive` act on the body through the store.
+- Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic — the first entry is written under a client id derived from the node id — so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
+
 
 **Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, tokenRef }` so any run can bind to a token.
 
@@ -1420,7 +1427,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 The store-agnostic record of a committed change, consumed by
 `@repo/workspace`'s `HistoryManager`. An entity is a path (`['pages', pageId,
 'nodes', nodeId]`, a collection row `[..., 'fills', '#' + referenceId]`, a text
-body `[..., 'text:doc']`) holding a flat property map. A transaction reports
+body `[..., 'text:body']`, or `[..., 'text:doc']` for a legacy nested one) holding a flat property map. A transaction reports
 ordered steps: `property` (`key`, `before` → `after`, either may be `ABSENT`),
 `lifecycle` (an entity's incarnation appeared, disappeared or was replaced;
 the incarnation is an opaque `EntityInstance`) and `text` (an opaque per-body
@@ -1434,8 +1441,16 @@ property, compare / remove / restore an incarnation, revert a text change.
 body — and `YjsHistoryTarget` restores an incarnation by a Yjs redo of exactly
 the original items (so it is the same entity, and text changes recorded before
 its removal still apply) and reverts a text change by a Yjs undo scoped to its
-body. The compact property store implements the same port natively, with
-tombstones.
+body. `textChangeIsLive` answers whether content a text change inserted still
+exists (an atomic rollback keeps a body a peer typed into). The compact property
+store implements the same port natively, with tombstones.
+
+A batch may carry a `HistoryRetention`: with `retainDeletions`, the recorder
+keeps from garbage collection what an undo could bring back — removed entities,
+everything removed with them, deleted text (not values overwritten in a live map;
+those are restored from the step) — plus, ref-counted, their live ancestors.
+History releases it once the action leaves history; the released content is then
+collected (never inside a transaction), which is what bounds memory.
 
 ## House rules
 

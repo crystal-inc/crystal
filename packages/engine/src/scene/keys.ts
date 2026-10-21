@@ -83,7 +83,12 @@ export const TEXT_MAX_LINES = 'text:maxLines';
 export const TEXT_LEADING_TRIM = 'text:leadingTrim';
 export const TEXT_HANGING_PUNCTUATION = 'text:hangingPunctuation';
 export const TEXT_HANGING_LIST = 'text:hangingList';
+/** Legacy body: a `Y.XmlFragment` nested in the node map. Read in place and
+ * converted to {@link TEXT_BODY} on the first write (`textBodyStore.ts`). */
 export const TEXT_DOC = 'text:doc';
+/** The node's text body document, carried as its ordered log of Yjs updates
+ * (`Y.Array<Uint8Array>`). See `textBodyStore.ts`. */
+export const TEXT_BODY = 'text:body';
 
 // --- Image ---
 

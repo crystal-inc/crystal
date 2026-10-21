@@ -139,7 +139,7 @@ describe('CanvasStateProvider', () => {
     });
 
     expect(page.sceneGraph.getNode('from-capability')).toBeDefined();
-    expect(doc.undo.manager.undoStack.at(-1)?.meta.get('origin')).toMatchObject(
+    expect(doc.undo.undoEntries().at(-1)?.meta.get('origin')).toMatchObject(
       {
         kind: 'local',
         ownerId: 'client-product',
@@ -180,7 +180,7 @@ describe('CanvasStateProvider', () => {
     expect(
       page.sceneGraph.getNode('semantic-target')?.components.appearance.opacity,
     ).toBe(0.4);
-    expect(doc.undo.manager.undoStack.at(-1)?.meta.get('origin')).toMatchObject(
+    expect(doc.undo.undoEntries().at(-1)?.meta.get('origin')).toMatchObject(
       {
         kind: 'local',
         ownerId: 'client-product',

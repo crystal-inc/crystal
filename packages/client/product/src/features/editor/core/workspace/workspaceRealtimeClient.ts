@@ -1077,7 +1077,7 @@ export function createWorkspaceRealtimeClient(
     // Default labels are immediate; no listener retains old Undo stack items.
     const origin = agentOriginFor(options.document, author.runId, 'Agent');
     rememberPreApplySelection(options.document);
-    // Close the capture window on both sides: within it Y.UndoManager merges any tracked
+    // Close the capture window on both sides: within it history merges any tracked
     // writes, which would fold a step into the user's own edit or the next step.
     options.document.undo.stopCapturing();
     Y.applyUpdate(options.document.ydoc, update, origin);

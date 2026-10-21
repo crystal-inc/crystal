@@ -3,11 +3,11 @@
  *   - WorkspacePage per page (each wraps a SceneGraph)
  *   - TokenStore (sets/modes/collections/activeModes/setStatuses)
  *   - ValueSourceIndex + ComponentRegistry (cross-page via per-page hooks)
- *   - Undo (Y.UndoManager with all relevant maps in scope)
+ *   - Undo (the HistoryManager over every document root)
  *   - Persistence (optional y-indexeddb binding)
  *
  * The `WorkspaceDoc` instance itself is passed as the default transaction
- * origin, so the UndoManager tracks all local writes. Writes that should
+ * origin, so history tracks all local writes. Writes that should
  * appear as a single named item in the undo stack go through
  * `atomic(label, fn)` which carries a structured `LocalOrigin`.
  */
@@ -25,7 +25,12 @@ import {
   type WorkspacePersistenceFactory,
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
-import { Undo, type HistoryReceipt } from '../undo/Undo';
+import {
+  Undo,
+  type HistoryReceipt,
+  type HistoryTransactionKind,
+  type UndoHistoryBinding,
+} from '../undo/Undo';
 import { HistoryManager } from '../history/HistoryManager';
 import {
   attachYjsHistoryRecorder,
@@ -64,6 +69,7 @@ import {
   type SceneChangeSource,
   type SceneChangeSourceKind,
   type SceneTransactionProvenance,
+  textBodyStoreFor,
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
@@ -133,6 +139,15 @@ export interface WorkspaceDocOptions {
 }
 
 export type WorkspaceFreshDocumentDecision = 'seed' | 'await-authority';
+
+/** @internal Builds a document's `Undo` (test seam; see `__openFromUpdateForTesting`). */
+export type WorkspaceUndoFactory = (
+  trackedOrigin: object,
+  binding: UndoHistoryBinding,
+  ydoc: Y.Doc,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs type variance.
+  roots: ReadonlyMap<string, Y.AbstractType<any>>,
+) => Undo;
 
 /** The server answered for a document awaiting authority but supplied no state. */
 export class WorkspaceAuthoritativeStateEmptyError extends Error {
@@ -299,7 +314,7 @@ export class WorkspaceDoc {
    *  untracked counterpart of `ephemeralLive` (which is sync-only). All
    *  Yjs writes inside `fn` (including SceneGraph mutations that would
    *  normally route through the tracked WorkspaceDoc origin) are made
-   *  untracked for the duration of the call, so `Y.UndoManager` records no
+   *  untracked for the duration of the call, so history records no
    *  stack item. Installed by `attachAtomic(this)`; the placeholder surfaces
    *  a diagnosable error if invoked before installation.
    *
@@ -322,7 +337,8 @@ export class WorkspaceDoc {
   }
 
   private _undo: Undo | null = null;
-  /** Y.UndoManager wrapper. Available after the constructor returns; during
+  private undoFactory: WorkspaceUndoFactory | null = null;
+  /** Undo history. Available after the constructor returns; during
    *  bootstrap (before the manager is built), reads throw. */
   get undo(): Undo {
     if (!this._undo) {
@@ -463,9 +479,7 @@ export class WorkspaceDoc {
           origin === ySyncPluginKey ||
           this.authoredGeometryOrigins.has(origin as LocalOrigin)
         ? 'local-authored'
-        : this._undo !== null &&
-            (origin === this._undo.manager ||
-              origin === this._undo.history.origin)
+        : this._undo !== null && this._undo.isHistoryOrigin(origin)
           ? 'local-undo'
           : declared === 'bootstrap'
             ? 'bootstrap'
@@ -495,9 +509,7 @@ export class WorkspaceDoc {
     const origin = provenance.origin;
     if (
       origin !== this &&
-      (this._undo === null ||
-        (origin !== this._undo.manager &&
-          origin !== this._undo.history.origin)) &&
+      (this._undo === null || !this._undo.isHistoryOrigin(origin)) &&
       origin !== ySyncPluginKey &&
       !this.authoredGeometryOrigins.has(origin as LocalOrigin)
     )
@@ -679,12 +691,19 @@ export class WorkspaceDoc {
     }
   }
 
-  /** @internal Test seam that mirrors a persistence update arriving after construction. */
+  /**
+   * @internal Test seam that mirrors a persistence update arriving after
+   * construction. `undoFactory` replaces the document's `Undo` (the
+   * differential history test's `Y.UndoManager` oracle); production never
+   * passes one.
+   */
   static async __openFromUpdateForTesting(
     opts: WorkspaceDocOptions,
     update: Uint8Array,
+    undoFactory: WorkspaceUndoFactory | null = null,
   ): Promise<WorkspaceDoc> {
     const doc = new WorkspaceDoc(opts);
+    doc.undoFactory = undoFactory;
     try {
       await Promise.resolve();
       Y.applyUpdate(doc.ydoc, update);
@@ -878,7 +897,7 @@ export class WorkspaceDoc {
   /**
    * Run a write that should NOT appear in the undo stack. Used by live-preview
    * gesture ticks (drag/resize) to mutate the scene graph every frame without
-   * polluting history — the `drag` origin is never added to UndoManager's
+   * polluting history — the `drag` origin is never added to Undo's
    * tracked set, so the manager skips these transactions.
    *
    * On `pointerup`, the gesture pairs one `ephemeralLive(revert)` with
@@ -1192,7 +1211,7 @@ export class WorkspaceDoc {
   /**
    * @internal Stage binary cache entries for the atomic mechanism.
    *
-   * Font/image maps are outside `UndoManager`, so the normal scene rollback cannot restore them.
+   * Font/image maps are outside history, so the normal scene rollback cannot restore them.
    * This storage-owned operation snapshots every touched key before the first write and registers
    * compensation on the already-active atomic. Newly introduced ids are deleted and overwritten
    * entries are restored with defensive byte copies and complete font tuple metadata.
@@ -1396,7 +1415,7 @@ export class WorkspaceDoc {
    * regardless of which producer registered them. Idempotent: re-adding the same
    * hash overwrites with identical bytes.
    *
-   * The registry root is deliberately OUTSIDE the UndoManager scope: bytes are
+   * The registry root is deliberately OUTSIDE history: bytes are
    * content-addressed, so undoing the fill that referenced them leaves a
    * harmless dedup-forever orphan rather than dropping bytes another node may
    * still reference. Pinned by `__tests__/import/finalizeSourceImport.test.ts`.
@@ -1604,6 +1623,7 @@ export class WorkspaceDoc {
     this.preparedCandidateResources = null;
     await attempt(() => this.persistence?.destroy());
     this.persistence = undefined;
+    await attempt(() => textBodyStoreFor(this.ydoc).dispose());
     await attempt(() => this.ydoc.destroy());
     if (cleanupErrors.length === 0) return;
     if (primaryError !== undefined) {
@@ -1690,10 +1710,6 @@ export class WorkspaceDoc {
     );
 
     // Bootstrap every existing page + attach the registry-level page observer.
-    // Undo scope is DUAL-PATH: on this init path the pages manager's undo is
-    // still unattached, so its `addToScope` guard is a NO-OP — initial pages
-    // are instead scoped via the `scope` array passed to `new Undo(...)` below.
-    // Runtime page-adds (reconcile path) use `addToScope` after `attachUndo`.
     this._pages.bootstrapInitial();
     this._pageGroups.bootstrapInitial();
     this.stripCacheCleanup = [
@@ -1707,27 +1723,9 @@ export class WorkspaceDoc {
       }),
     ];
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs's UndoManager scope API requires AbstractType<any> event variance.
-    const scope: Y.AbstractType<any>[] = [
-      // The page registry itself — pages and groups added, removed, renamed,
-      // reordered or restyled — is document state like any other, so it
-      // undoes like any other. Its nested `nodes` maps are covered by this
-      // too; listing them below as well is harmless.
-      this.yPages,
-      this.yPageGroups,
-      ...this._pages.yNodesList(),
-      this.ySets,
-      this.yTokens,
-      this.yTokenThemes,
-      this.yTokenThemeGroups,
-      this.yActiveTokenThemes,
-      this.ySetStatuses,
-      this.yMeta,
-      this.yPluginData,
-    ];
-    // The same document, as the store-agnostic history sees it: every root
-    // the UndoManager scopes, by name.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same Yjs scope variance as above.
+    // The document as history sees it: every root an undo can change, by
+    // name. Nested maps (a page's `nodes`) are entities below their root.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs type variance.
     const historyRoots = new Map<string, Y.AbstractType<any>>([
       [PAGES, this.yPages],
       [PAGE_GROUPS, this.yPageGroups],
@@ -1740,25 +1738,36 @@ export class WorkspaceDoc {
       [META, this.yMeta],
       [PLUGIN_DATA, this.yPluginData],
     ]);
-    const undo = new Undo(scope, this, {
+    const binding = {
       manager: new HistoryManager({ mergeText: mergeYjsTextChanges }),
       target: new YjsHistoryTarget(this.ydoc, historyRoots),
-    });
+    };
+    const undo = this.undoFactory
+      ? this.undoFactory(this, binding, this.ydoc, historyRoots)
+      : new Undo(this, binding);
     this._undo = undo;
-    // Registered after the UndoManager, so each transaction reaches history
-    // after the manager has decided what to do with it (shadow mode).
+    // The kind is decided once per transaction and handed to the batch.
+    const kinds = new WeakMap<Y.Transaction, HistoryTransactionKind>();
+    const kindOf = (transaction: Y.Transaction) => {
+      let kind = kinds.get(transaction);
+      if (kind === undefined) {
+        kind = undo.classifyHistoryTransaction(transaction);
+        kinds.set(transaction, kind);
+      }
+      return kind;
+    };
     this.historyRecorderCleanup = attachYjsHistoryRecorder(this.ydoc, {
       roots: historyRoots,
-      accepts: (transaction) => undo.acceptsHistoryTransaction(transaction),
-      onBatch: (batch) => undo.recordHistoryBatch(batch),
-      // While Y.UndoManager performs undo it keeps deleted items alive; when
-      // the history manager does, the recorder must.
-      retainDeletions: () => undo.historyDriver === 'history',
+      accepts: (transaction) => kindOf(transaction) !== null,
+      onBatch: (batch, transaction) =>
+        undo.recordHistoryBatch(batch, kindOf(transaction)),
+      // What undo may bring back stays collectable only once history lets go.
+      retainDeletions: (transaction) => {
+        const kind = kindOf(transaction);
+        return kind === 'tracked' || kind === 'history';
+      },
       onError: (error) => undo.noteHistoryCaptureFailure(error),
     });
-    // Hand the UndoManager to the pages manager so runtime page-adds (the
-    // reconcile path) can `addToScope` their yNodes mid-transaction.
-    this._pages.attachUndo(this._undo);
 
     attachAtomic(this);
     this._tokenStore = new TokenStore(

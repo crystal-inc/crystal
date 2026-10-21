@@ -58,8 +58,8 @@ src/
 ├── web-import/               — @repo/workspace/web-import: captured web layers → SourceImportIR
 │                               with an injected font resolver; shared by product import and agent URL attachments
 │
-├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
-├── history/HistoryManager.ts — store-agnostic history (shadow of Y.UndoManager for now)
+├── undo/Undo.ts              — the undo surface: labels, scopes, effects, receipts, events
+├── history/HistoryManager.ts — store-agnostic history: performs undo / redo / atomic rollback
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
 ```
 
@@ -148,6 +148,8 @@ Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The Token s
 
 Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts` — `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `themeOverrides`) for nested Y types.
 
+A text node's body is a Y.Doc of its own, owned by the engine's `TextBodyStore` (one per workspace Y.Doc; `WorkspaceDoc` disposes it on destroy). The node map carries the body's update log under `text:body`, so persistence, sync, snapshots and page duplication carry bodies without anything here knowing about them; a legacy nested `text:doc` is read in place and converted on its first write. See the engine README, "Body documents".
+
 ## Writes
 
 All mutations route through `transact(ydoc, origin, fn)` from `@repo/engine/scene`. Two
@@ -165,21 +167,15 @@ wrappers stamp the right origin:
   writes flow into the outer atom under the outer's label. Top-level `atomic` calls
   serialize through a per-doc `ActionQueue` so concurrent callers (e.g. `Promise.all`)
   never overlap. `open()` and `commit()` both call `Undo.stopCapturing()` so an
-  atomic's stack item never coalesces with a sibling write that lands within
-  `Y.UndoManager`'s 500ms `captureTimeout` — necessary because the manager merges
-  same-window writes across origins (so e.g. a `ySyncPlugin` typing burst that
-  fires right after `'Enter editing'` would otherwise be undone together with it).
+  atomic's entry never coalesces with a sibling write that lands within history's
+  500 ms capture window — necessary because the window merges same-window writes
+  across origins (so e.g. a `ySyncPlugin` typing burst that fires right after
+  `'Enter editing'` would otherwise be undone together with it). `doc.undo.undo` /
+  `redo` run through the same queue, so Cmd+Z waits for an in-flight atomic.
 
-  > **Note:** `doc.undo.undo` / `doc.undo.redo` are NOT currently queue-protected — a
-  > user `Cmd+Z` fires immediately even if an atomic is mid-flight. The wrapping was
-  > reverted because `AtomicContext.rollback` calls `doc.undo.undo()` synchronously in
-  > a loop (`while undoStackLength > baseline`) and the async queue wrapper broke that
-  > invariant. See `TODO(queue-protect-undo)` in `src/atomic/attachAtomic.ts` for the
-  > fix direction. Rare in practice today (no AI UI integration).
-
-  On error: writes are reverted via UndoManager, network/persistence buffers are dropped,
-  and an `AtomicError` is thrown to the caller (with `rolledBack: true` signaling
-  document state is restored).
+  On error: history rolls the action back from its own recorded steps (see
+  *Atomic rollback* below), network buffers are dropped, and an `AtomicError` is
+  thrown to the caller (with `rolledBack: true` signaling document state is restored).
 
 ```ts
 // User-visible gesture — one labeled undo stack entry.
@@ -206,21 +202,34 @@ doc.ephemeralLive(() => {
 
 ## Undo
 
-Wraps `Y.UndoManager` with a stack cap (`UNDO_STACK_LIMIT = 100`) and a labeled-origin protocol. `peekUndoLabel()` / `peekRedoLabel()` return the top stack item's label for UI display. `on('stack-item-added' | 'stack-item-popped', cb)` for external subscribers.
+`undo/Undo.ts` is the document's undo surface: a stack cap (`UNDO_STACK_LIMIT = 100`),
+the 500 ms coalescing window, `stopCapturing()`, labelled origins, atomic scopes,
+local history effects, receipts and amendments. `peekUndoLabel()` / `peekRedoLabel()`
+return the top entry's label for UI display; `on('stack-item-added' |
+'stack-item-popped', cb)` lets sidecars stamp and read `meta` on entries (an entry's
+`label` and labelled `origin` are mirrored into its `meta` before any subscriber runs).
+A transaction is tracked when its origin — or its constructor — was registered with
+`addTrackedOrigin` (the document itself, open atomic origins, the ProseMirror binding
+key, agent origins).
 
-Per-user state like selection and editing caret is NOT in the Y.Doc. The web app attaches a sidecar in `useUndoSelectionSidecar` that snapshots `selectedIds` + `editingPathId` + caret into `stackItem.meta` on every add and restores on every pop — a workaround for `yjs#611` where meta isn't auto-carried when an item moves between stacks.
+Undo, redo and rollback are performed by `history/HistoryManager.ts`; no
+`Y.UndoManager` is constructed. Per-user state like selection and the editing caret is
+NOT in the Y.Doc: the product's `useUndoSelectionSidecar` snapshots the selection into
+`meta` on every add and restores it on every pop, and `yUndoBridge` stamps the
+ProseMirror caret the same way.
 
-Bootstrap writes (first-page seed) use a dedicated `{ kind: 'bootstrap' }` origin that the UndoManager is configured to ignore, so the initial page can't be reverted by the user's first Cmd+Z.
+Bootstrap writes (first-page seed) use a dedicated `{ kind: 'bootstrap' }` origin that is
+never tracked, so the initial page can't be reverted by the user's first Cmd+Z.
 
-### HistoryManager (shadow mode)
+### HistoryManager
 
-`history/HistoryManager.ts` is the history the compact document model will use, already
-recording next to `Y.UndoManager` (`doc.undo.history`). It knows nothing about Yjs: an
-entry is `{ label, origin, meta, steps, effects }`, where `steps` are the store's own
-record of what changed (`@repo/engine/history`: `property` before/after, entity
-`lifecycle` incarnations, opaque per-body `text` changes) and `effects` are local
-history effects and receipt amendments. Grouping, the 100-entry cap, atomic redo
-detachment and the 500 ms coalescing window match `Undo` exactly.
+It knows nothing about Yjs: an entry is `{ label, origin, meta, steps, effects }`, where
+`steps` are the store's own record of what changed (`@repo/engine/history`: `property`
+before/after, entity `lifecycle` incarnations, opaque per-body `text` changes) and
+`effects` are local history effects and receipt amendments. Every transaction the
+document classifies as history's (`Undo.classifyHistoryTransaction`: tracked, written
+by history, or — while an atomic is open — another writer's) reaches it through
+`attachYjsHistoryRecorder`.
 
 Undo inverts an entry's steps newest first, each only while the store still holds what
 that step left ("theirs wins"); an entry that changes nothing is dropped and the next one
@@ -229,29 +238,36 @@ items today, a cleared tombstone in the compact store), so text edits recorded b
 delete still apply. The writes undo makes are recorded like any others and become the
 redo entry.
 
-Production runs it in shadow: every transaction `Y.UndoManager` tracks
-(`Undo.acceptsHistoryTransaction` — the same origin predicate) reaches the manager via
-`attachYjsHistoryRecorder`, its entries are linked to the manager's stack items, and each
-Yjs undo/redo is mirrored. `history.diagnostics` counts grouping mismatches, unlinked
-entries, capture failures (swallowed in shadow) and `ruleDifferences` — undo steps Yjs
-decided differently from the manager's rule. `Undo.__driveWithHistoryManagerForTesting()`
-lets the manager perform undo instead; production does not switch yet.
+**Retention.** Each tracked or history batch carries what the store kept alive for it
+(removed content, deleted text). It follows the action — an undone entry hands it to its
+redo counterpart — and is released (and the Yjs content collected) when the action leaves
+history from the bottom: trimmed past 100 entries, or `clear()`. An entry discarded from
+the top (redo invalidated, rolled back, found dead) hands its retention to the newest
+remaining undo entry instead, since an older entry may still reach an incarnation
+through it. Memory is therefore bounded by what the at most 100 + 100 entries retain.
+
+**Atomic rollback.** A failed atomic is rolled back by `HistoryManager.rollbackScope`
+from the steps the action recorded — one compensation transaction, newest first, theirs
+wins — then the action's entries are dropped (each emits `stack-item-popped`, with
+`activeHistoryAction === 'rollback'`) and the detached redo branch is restored. While an
+action is open, other writers' transactions are observed: a key a peer wrote during the
+action re-bases the action's step on the peer's value (rollback stops there, it never
+writes past it), and an entity the action created is NOT removed while content a peer
+wrote into it during the action survives (a remote node on a page the action added, text
+typed into a body it created) — the action's own writes inside still go. This replaces
+the earlier `Y.UndoManager.deleteFilter` / remote-dependency / metadata-journal machinery.
 
 Intended differences from `Y.UndoManager` (pinned by `__tests__/history/history-semantics.test.ts`,
-everything else by the differential property test in `__tests__/history/invariants/`):
-the manager judges the store's state where Yjs judges item history — a peer storing the
-value we wrote does not make our undo dead; a peer value restored by our own undo is not
-overwritten by a deeper undo; a re-created and undone id does not block restoring the
-original. It also avoids two Yjs defects: undoing a delete after a peer wrote into the
-deleted node restores the node without the keys the peer touched, and undoing (or rolling
-back) an edit-then-delete entry anchors the restored value to the removed incarnation, so
-every replica loses it after the next sync.
-
-Not yet covered in drive mode: atomic rollback is a plain undo to the action's baseline, so
-`AtomicContext`'s preservation of remote content written into scaffolds the failed action
-created (`remoteDependencies` / `deleteFilter`) is not reproduced — the shadow reports
-those rollbacks as rule differences. Phase 2 replaces rollback with discarding the action's
-pending writes.
+everything else by the differential property test in `__tests__/history/invariants/`,
+which keeps a test-only `Y.UndoManager` oracle, `_yjsUndoOracle.ts`, injected through
+`WorkspaceTesting.openFromUpdate`'s undo factory): the manager judges the store's state
+where Yjs judges item history — a peer storing the value we wrote does not make our undo
+dead; a peer value restored by our own undo is not overwritten by a deeper undo; a
+re-created and undone id does not block restoring the original. It also avoids two Yjs
+defects: undoing a delete after a peer wrote into the deleted node restores the node
+without the keys the peer touched, and undoing (or rolling back) an edit-then-delete entry
+anchors the restored value to the removed incarnation, so every replica loses it after the
+next sync.
 
 ### `atomicWithStackItemMeta(doc, label, patchMeta, fn)`
 
@@ -283,7 +299,7 @@ so causal subscribers receive a `SceneChangeSource` (`local-authored`,
 `local-undo`, `local-derived`, `remote`, `agent`, `bootstrap`) instead of a raw
 origin, and `captureAuthoredGeometrySource(source)` accepts only a source this
 Doc classified, re-checking its actual origin at capture: a local
-transaction must carry that exact Doc, its UndoManager, `ySyncPluginKey`, or an
+transaction must carry that exact Doc, its history origin, `ySyncPluginKey`, or an
 actually registered authored action/AtomicContext origin. Origin labels and
 `kind`, `host` or `ownerId` shapes grant no authority. Atomic origins register
 when opened and retire on close or rollback. Successful close prevents future
@@ -318,7 +334,7 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 `WorkspaceDoc.createEphemeral(opts)` creates an isolated document with no persistence and no pool membership. Calls using the same `workspaceId` still produce independent instances, and `destroy()` tears each one down immediately. Native-snapshot hydration uses this path so they never contend with the user's persisted document or attach IndexedDB.
 
-`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside UndoManager scope: immutable, content-addressed resources may outlive the node that currently references them.
+`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside history: immutable, content-addressed resources may outlive the node that currently references them.
 
 **Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
 

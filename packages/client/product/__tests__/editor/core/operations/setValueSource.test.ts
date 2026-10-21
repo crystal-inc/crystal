@@ -594,7 +594,7 @@ it.each([false, true])(
       await pending;
       expect(await completed).toMatchObject({ ok: true });
       expect(
-        doc.undo.manager.undoStack.at(-1)?.meta.get(SELECTION_KEY),
+        doc.undo.undoEntries().at(-1)?.meta.get(SELECTION_KEY),
       ).toEqual(snapshot);
       if (inherited)
         expect(

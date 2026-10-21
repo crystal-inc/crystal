@@ -34,8 +34,8 @@ describe('WorkspaceDoc geometry source identities', () => {
     expect(capture({ kind: 'drag' })).toBeNull();
     expect(capture(undefined)).toBeNull();
     expect(capture(null)).toBeNull();
-    expect(capture(doc.undo.manager)?.()).toBe(true);
-    expect(capture(foreign.undo.manager)).toBeNull();
+    expect(capture(doc.undo.history.origin)?.()).toBe(true);
+    expect(capture(foreign.undo.history.origin)).toBeNull();
     expect(capture(ySyncPluginKey)?.()).toBe(true);
     const context = new AtomicContext('Authored', doc);
     expect(capture(context.localOrigin)).toBeNull();
