@@ -23,7 +23,8 @@ import {
   PAGE_TAB_RADIUS_CLASS_NAME,
 } from './styles';
 
-const TRAILING_CONTROL_CLASS_NAME = 'shrink-0 items-center justify-center';
+const TRAILING_CONTROL_CLASS_NAME =
+  'page-tab-trailing-control shrink-0 items-center justify-center';
 
 /**
  * The page tab as the left half of a SPLIT tab: the page shares the tab with
@@ -126,7 +127,7 @@ export function PageTab({
         aria-hidden='true'
         className={cn(
           TRAILING_CONTROL_CLASS_NAME,
-          'flex size-5 overflow-hidden text-[9px] font-medium leading-none text-foreground-secondary',
+          'flex overflow-hidden text-[9px] font-medium leading-none text-foreground-secondary',
         )}
       >
         <span className='text-[11px]'>⌘</span>
@@ -136,7 +137,7 @@ export function PageTab({
       <span
         className={cn(
           TRAILING_CONTROL_CLASS_NAME,
-          'page-tab-work-indicator flex min-h-5 min-w-5 empty:hidden',
+          'page-tab-work-indicator flex empty:hidden',
           closable &&
             (split
               ? 'group-hover/page:hidden group-focus-within/page:hidden'

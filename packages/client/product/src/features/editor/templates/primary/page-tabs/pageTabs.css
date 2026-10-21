@@ -62,18 +62,17 @@
   display: none;
 }
 
-/* Iconoir's X has a large artboard inset. Its cropped 10px drawing stays
-   centered in a 20px target; the target overlaps the tab's end padding by
-   half the difference so the visible glyph keeps the label's 10px inset. */
+/* Every trailing state uses the same 20px box and optical anchor. The target
+   overlaps the content inset by 5px, centering all glyphs 15px from the tab's
+   edge; the cropped 10px X therefore keeps a visible 10px edge inset. */
+.page-tab-trailing-control {
+  width: 20px;
+  height: 20px;
+  margin-inline-end: -5px;
+}
+
 .page-tab-close {
-  --page-tab-close-target-size: 20px;
-  --page-tab-close-glyph-size: 10px;
   --page-tab-close-surface: var(--page-tab-hover-bg);
-  width: var(--page-tab-close-target-size);
-  height: var(--page-tab-close-target-size);
-  margin-inline-end: calc(
-    (var(--page-tab-close-glyph-size) - var(--page-tab-close-target-size)) / 2
-  );
 }
 
 .page-tab-close[data-active='true'] {
