@@ -22,6 +22,8 @@ export function createCommandKeyHints() {
       };
     },
     attach: () => {
+      const events = new window.AbortController();
+      const { signal } = events;
       const update = (pressed: boolean) => {
         if (state.pressed === pressed) return;
         state.pressed = pressed;
@@ -44,23 +46,18 @@ export function createCommandKeyHints() {
       const visibility = () => {
         if (document.hidden) update(false);
       };
-      window.addEventListener('keydown', keys, true);
-      window.addEventListener('keyup', keys, true);
-      window.addEventListener('pointermove', keys, true);
-      window.addEventListener(COMMAND_MODIFIER_EVENT, native);
-      window.addEventListener('blur', blur);
-      document.addEventListener('visibilitychange', visibility);
+      window.addEventListener('keydown', keys, { capture: true, signal });
+      window.addEventListener('keyup', keys, { capture: true, signal });
+      window.addEventListener('pointermove', keys, { capture: true, signal });
+      window.addEventListener(COMMAND_MODIFIER_EVENT, native, { signal });
+      window.addEventListener('blur', blur, { signal });
+      document.addEventListener('visibilitychange', visibility, { signal });
       return () => {
         window.clearTimeout(state.timer);
         state.pressed = false;
         state.timer = 0;
         publish(false);
-        window.removeEventListener('keydown', keys, true);
-        window.removeEventListener('keyup', keys, true);
-        window.removeEventListener('pointermove', keys, true);
-        window.removeEventListener(COMMAND_MODIFIER_EVENT, native);
-        window.removeEventListener('blur', blur);
-        document.removeEventListener('visibilitychange', visibility);
+        events.abort();
       };
     },
   };

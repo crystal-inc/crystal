@@ -4,7 +4,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { useDeferredAutoFocus, useDraftEditor } from '@repo/ui-kit/hooks';
 import { X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -224,6 +224,8 @@ function PageTabNameInput({
     onCommit: (next) => onRename(next.trim()),
   });
 
+  const focusRef = useDeferredAutoFocus<HTMLInputElement>();
+
   return (
     <div
       className={cn(
@@ -234,14 +236,13 @@ function PageTabNameInput({
       )}
     >
       <input
-        autoFocus
+        ref={focusRef}
         type='text'
         name='page-name'
         aria-label='Page name'
         autoComplete='off'
         spellCheck={false}
         {...bindings}
-        onFocus={(event) => event.currentTarget.select()}
         onBlur={() => {
           bindings.onBlur();
           onFinish();

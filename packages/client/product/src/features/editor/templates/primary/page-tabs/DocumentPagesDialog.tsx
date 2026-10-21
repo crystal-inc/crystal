@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { useDeferredAutoFocus, useDraftEditor } from '@repo/ui-kit/hooks';
 import { useMountEffect } from '@repo/shared/react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { ContextMenu } from '@repo/ui-kit/overlays';
@@ -204,12 +204,13 @@ function PageNameInput({
       if (next.trim()) onCommit(next.trim());
     },
   });
+  const focusRef = useDeferredAutoFocus<HTMLInputElement>();
+
   return (
     <input
-      autoFocus
+      ref={focusRef}
       aria-label={label}
       {...bindings}
-      onFocus={(event) => event.currentTarget.select()}
       onBlur={() => {
         bindings.onBlur();
         onFinish();

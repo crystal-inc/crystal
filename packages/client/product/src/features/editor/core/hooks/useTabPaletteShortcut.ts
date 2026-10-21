@@ -1,10 +1,12 @@
-import { useMountEffect } from '@repo/shared/react';
+import { hasMod } from '@repo/shared';
+import { useKeyDown } from '@repo/shared/react';
 import { requestTabPalette } from '../editor-tabs/tabPalette';
+
 export function useTabPaletteShortcut() {
-  useMountEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
+  useKeyDown(
+    (event) => {
       if (
-        (event.metaKey || event.ctrlKey) &&
+        hasMod(event) &&
         !event.shiftKey &&
         !event.altKey &&
         event.key.toLowerCase() === 't'
@@ -13,8 +15,8 @@ export function useTabPaletteShortcut() {
         event.stopPropagation();
         requestTabPalette();
       }
-    };
-    window.addEventListener('keydown', keydown, true);
-    return () => window.removeEventListener('keydown', keydown, true);
-  });
+    },
+    true,
+    true,
+  );
 }
