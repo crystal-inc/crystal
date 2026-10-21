@@ -570,7 +570,7 @@ describe('Project page', () => {
       [{ ...project(), teamId: 'another-team' } as Project],
     ],
   ])(
-    'renders an accessible not-found state with a real dashboard link for %s projects',
+    'renders an accessible not-found state with a working dashboard back button for %s projects',
     async (_case, projects) => {
       const fake = createFakeWorkspaceCatalog();
       fake.catalog.listProjects = vi.fn(async () => projects);
@@ -588,11 +588,10 @@ describe('Project page', () => {
           name: 'Project not found',
         }),
       ).toBeTruthy();
-      const backLink = within(alert).getByRole('link', {
-        name: 'Back to Dashboard',
-      });
-      expect(backLink.getAttribute('href')).toBe('/');
       expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Go to dashboard' }));
+      await waitFor(() => expect(window.location.pathname).toBe('/'));
     },
   );
 });

@@ -22,8 +22,6 @@ export function createCommandKeyHints() {
       };
     },
     attach: () => {
-      const events = new window.AbortController();
-      const { signal } = events;
       const update = (pressed: boolean) => {
         if (state.pressed === pressed) return;
         state.pressed = pressed;
@@ -46,19 +44,31 @@ export function createCommandKeyHints() {
       const visibility = () => {
         if (document.hidden) update(false);
       };
-      window.addEventListener('keydown', keys, { capture: true, signal });
-      window.addEventListener('keyup', keys, { capture: true, signal });
-      window.addEventListener('pointermove', keys, { capture: true, signal });
-      window.addEventListener(COMMAND_MODIFIER_EVENT, native, { signal });
-      window.addEventListener('blur', blur, { signal });
-      document.addEventListener('visibilitychange', visibility, { signal });
+      const removeListeners = [
+        listenToWindow('keydown', keys, true),
+        listenToWindow('keyup', keys, true),
+        listenToWindow('pointermove', keys, true),
+        listenToWindow(COMMAND_MODIFIER_EVENT, native),
+        listenToWindow('blur', blur),
+        () => document.removeEventListener('visibilitychange', visibility),
+      ];
+      document.addEventListener('visibilitychange', visibility);
       return () => {
         window.clearTimeout(state.timer);
         state.pressed = false;
         state.timer = 0;
         publish(false);
-        events.abort();
+        for (const removeListener of removeListeners) removeListener();
       };
     },
   };
+}
+
+function listenToWindow<K extends keyof WindowEventMap>(
+  type: K,
+  listener: (event: WindowEventMap[K]) => void,
+  capture = false,
+) {
+  window.addEventListener(type, listener, capture);
+  return () => window.removeEventListener(type, listener, capture);
 }

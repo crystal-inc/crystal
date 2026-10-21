@@ -1,3 +1,4 @@
+import { transferableAbortController } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCommandKeyHints } from '@/features/editor/core/editor-tabs/commandKeyHints';
 import { reportCommandModifier } from '@/features/editor/core/editor-tabs/tabShortcuts';
@@ -14,6 +15,7 @@ beforeEach(() => {
 afterEach(() => {
   detach();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -24,6 +26,26 @@ function pressCommand(modifiers: KeyboardEventInit = {}) {
 }
 
 describe('Command tab hints', () => {
+  it('keeps DOM hint listeners independent of the request cancellation implementation', () => {
+    detach();
+    vi.stubGlobal(
+      'AbortController',
+      class {
+        constructor() {
+          return transferableAbortController();
+        }
+      },
+    );
+    detach = hints.attach();
+    pressCommand();
+    vi.advanceTimersByTime(500);
+    expect(hints.getSnapshot()).toBe(true);
+    detach();
+    pressCommand();
+    vi.advanceTimersByTime(500);
+    expect(hints.getSnapshot()).toBe(false);
+  });
+
   it('appears after a 500ms hold and disappears when Command is released', () => {
     pressCommand();
     vi.advanceTimersByTime(499);

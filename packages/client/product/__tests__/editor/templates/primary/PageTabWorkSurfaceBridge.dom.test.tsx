@@ -98,11 +98,16 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
     frames.flush();
 
     expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ left: 220, width: 120, height: 36 }),
+      expect.objectContaining({ left: 220, width: 120, height: 38 }),
     );
     expect(ResizeObserverStub.instances).toHaveLength(2);
-    expect(ResizeObserverStub.instances[0]?.observe).toHaveBeenCalledOnce();
-    expect(ResizeObserverStub.instances[1]?.observe).toHaveBeenCalledOnce();
+    expect(ResizeObserverStub.instances[0]?.observe.mock.calls).toEqual([
+      [candidate],
+      [strip],
+    ]);
+    expect(
+      ResizeObserverStub.instances[1]?.observe,
+    ).toHaveBeenCalledExactlyOnceWith(frame);
 
     candidateLeft = 360;
     strip.dispatchEvent(new Event('scroll'));
@@ -200,6 +205,10 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
 
     let candidateLeft = 320;
     let frameLeft = 100;
+    // The viewport translates with the frame and candidate. Its frame-local
+    // clipping interval is therefore unchanged along with the tab contour.
+    strip.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: frameLeft, y: 0, width: 900, height: 42 });
     candidate.getBoundingClientRect = () =>
       DOMRect.fromRect({ x: candidateLeft, y: 0, width: 120, height: 42 });
     frame.getBoundingClientRect = () =>
