@@ -4,8 +4,10 @@
  *
  *   tsx scripts/build-bench-workspaces.ts --cache <dir>
  *
- * Output is cached under <dir>/<digest> of the scene sources and assets, so
- * an ordinary dev start reuses it and a changed scene builds afresh. <dir>/current
+ * Output is cached under <dir>/<digest> of the scene sources, assets and the
+ * document storage code that writes them (engine, workspace, shared), so an
+ * ordinary dev start reuses it and a changed scene — or a changed storage
+ * format — builds afresh. <dir>/current
  * points at the newest build, and older builds are removed once it does.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -32,6 +34,14 @@ import { BENCH_WORKSPACE_SCENES } from '../src/features/editor/bench/workspaces/
 
 const productRoot = fileURLToPath(new URL('../', import.meta.url));
 const benchSources = join(productRoot, 'src/features/editor/bench');
+/** The code that turns a scene into document bytes: a change here changes the template. */
+const storageSources = [
+  '../../engine/src',
+  '../../workspace/src',
+  '../../shared/src',
+].map((relative) =>
+  fileURLToPath(new URL(relative, new URL('../', import.meta.url))),
+);
 const assets = {
   photo: join(productRoot, 'src/assets/img/sample-profile.jpg'),
   background: join(productRoot, 'src/assets/img/bg.png'),
@@ -56,8 +66,17 @@ async function digest(): Promise<string> {
   const sceneSources = (await sourceFiles(benchSources)).filter((file) =>
     file.endsWith('.ts'),
   );
+  const storage = (
+    await Promise.all(storageSources.map((dir) => sourceFiles(dir)))
+  )
+    .flat()
+    .filter((file) => file.endsWith('.ts'));
   for (const file of [...sceneSources, ...Object.values(assets)]) {
     hash.update(file.slice(productRoot.length));
+    hash.update(await readFile(file));
+  }
+  for (const file of storage) {
+    hash.update(file.slice(file.indexOf('/packages/')));
     hash.update(await readFile(file));
   }
   return hash.digest('hex').slice(0, 16);
