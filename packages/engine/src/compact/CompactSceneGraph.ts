@@ -718,7 +718,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       for (const update of entries) this.store.text(id, update);
       return;
     }
-    const scratch = new Y.Doc({ gc: false });
+    const scratch = new Y.Doc({ gc: false, guid: `compact-text-body-scratch-${id}` });
     for (const update of entries) Y.applyUpdate(scratch, update);
     const json = textFragmentToPmJson(scratch.getXmlFragment(TEXT_BODY_FRAGMENT));
     scratch.destroy();
