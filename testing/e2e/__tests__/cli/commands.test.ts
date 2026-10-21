@@ -51,11 +51,7 @@ function publicCommandSurface(plan: E2ECommandPlan): E2ECommandPlan {
   };
 }
 
-function expectedBuild(
-  target: 'web' | 'macos',
-  serverDocument = false,
-  teams = false,
-): ChildCommand {
+function expectedBuild(target: 'web' | 'macos', teams = false): ChildCommand {
   return {
     label: `Build ${target} E2E artifact`,
     executable: process.execPath,
@@ -68,16 +64,11 @@ function expectedBuild(
     // Both builds talk to the E2E API server; see the dedicated test below.
     env: {
       VITE_API_URL: 'http://localhost:3021',
-      ...(teams
-        ? {
-            VITE_HOSTED_WORKSPACE_CATALOG: 'true',
-            VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
-            ...(target === 'macos'
-              ? { VITE_PUBLIC_APP_URL: 'http://localhost:4173' }
-              : {}),
-          }
+      VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+      VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+      ...(teams && target === 'macos'
+        ? { VITE_PUBLIC_APP_URL: 'http://localhost:4173' }
         : {}),
-      ...(serverDocument ? { VITE_LOCAL_DOCUMENT_CONNECTION: 'true' } : {}),
     },
   };
 }
@@ -105,7 +96,7 @@ function expectedRunner(
 
 test('web default compiles one build and one full-suite WDIO runner', async () => {
   assert.deepEqual(publicCommandSurface(await compile('web')), {
-    build: expectedBuild('web', true, true),
+    build: expectedBuild('web', true),
     runners: [expectedRunner('web-chromium', 'web.ts', [], 'owned')],
   });
 });
@@ -213,7 +204,7 @@ test('orchestration metadata retains every ordered non-empty profile partition',
 test('macOS full launches the Embedded and Mac2 owned partitions', async () => {
   const plan = await compile('macos');
 
-  assert.deepEqual(plan.build, expectedBuild('macos', false, true));
+  assert.deepEqual(plan.build, expectedBuild('macos', true));
   assert.deepEqual(
     plan.prerequisiteBuilds?.map((command) => command.args),
     [[NPM_EXEC_PATH, 'run', 'e2e:build:web']],
@@ -292,6 +283,20 @@ test('visual baseline updates are forwarded to the automatically owned runner', 
 });
 
 test('both builds bake the E2E API origin', async () => {
+  for (const target of ['web', 'macos'] as const) {
+    const editorOnly = await compile(target, [
+      '--spec',
+      'specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
+      '--grep',
+      'F9|F10',
+    ]);
+    assert.deepEqual(editorOnly.build?.env, {
+      VITE_API_URL: 'http://localhost:3021',
+      VITE_HOSTED_WORKSPACE_CATALOG: 'true',
+      VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+    });
+  }
+
   const web = await compile('web');
   assert.deepEqual(web.build?.env, {
     VITE_API_URL: 'http://localhost:3021',
@@ -327,6 +332,7 @@ test('agent web spec builds with authoritative document sync', async () => {
   assert.deepEqual(plan.build?.env, {
     VITE_API_URL: 'http://localhost:3021',
     VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+    VITE_HOSTED_WORKSPACE_CATALOG: 'true',
   });
 });
 
@@ -343,6 +349,21 @@ test('builds invoke pnpm.cjs through Node and require npm_execpath', async () =>
       }),
     /npm_execpath.*pnpm/i,
   );
+});
+
+test('standalone pnpm builds run as executables for both artifacts', async () => {
+  const npmExecPath = '/tools/pnpm';
+  for (const target of ['web', 'macos'] as const) {
+    const plan = compileE2ECommandPlan(await parseE2ECliOptions(target, []), {
+      env: { npm_execpath: npmExecPath, CRYSTAL_E2E_RUN_ID: 'standalone-pnpm' },
+    });
+    assert.equal(plan.build?.executable, npmExecPath);
+    assert.deepEqual(plan.build?.args, ['run', `e2e:build:${target}`]);
+    for (const prerequisite of plan.prerequisiteBuilds ?? []) {
+      assert.equal(prerequisite.executable, npmExecPath);
+      assert.deepEqual(prerequisite.args, ['run', 'e2e:build:web']);
+    }
+  }
 });
 
 test('artifact validation requires the reusable web artifact to be a regular file', () => {

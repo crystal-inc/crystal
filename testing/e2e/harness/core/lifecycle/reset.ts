@@ -2,6 +2,8 @@ import { browser } from "@wdio/globals";
 
 import {
   findAllByAccessibleName,
+  isRetryableElementLookupError,
+  readElementEnabled,
   waitForUniqueByAccessibleName,
 } from "../accessibility/element.ts";
 import { accessibilityAdapterKey } from "../runtime/adapters.ts";
@@ -313,19 +315,50 @@ export async function runCheapScenarioReset(
   automationProfile: Readonly<AutomationProfile>,
   input: Input,
   scenario: E2EScenarioId,
-  control: WebdriverIO.Element,
   options: PrepareScenarioOptions = {},
 ): Promise<E2EResetReadyStatus> {
   const viewport = { ...(options.viewport ?? DEFAULT_E2E_VIEWPORT) };
   const sessionStorage = options.sessionStorage ?? "clear";
-  const previous = await readResetStatus(target, automationProfile);
   await input.releaseAll();
+  const controlName = prepareScenarioLabel(scenario, sessionStorage);
+  const control = await waitUntilValue(
+    async () => {
+      try {
+        // A mounted renderer may still be a read-only view while the server
+        // grants edit authority. Reacquire the named button after each update.
+        const current = await findScenarioControl(
+          target,
+          automationProfile,
+          scenario,
+          sessionStorage,
+        );
+        if (
+          !current ||
+          !(await readElementEnabled(target, automationProfile, current))
+        ) {
+          return retryableObservation(
+            new Error(
+              `Scenario control ${JSON.stringify(controlName)} is not editable yet`,
+            ),
+          );
+        }
+        return observedValue(current);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error))
+          return retryableObservation(error);
+        throw error;
+      }
+    },
+    () => true,
+    { description: `editable scenario control ${JSON.stringify(controlName)}` },
+  );
+  const previous = await readResetStatus(target, automationProfile);
   await applyScenarioRequest(
     target,
     automationProfile,
     input,
     control,
-    prepareScenarioLabel(scenario, sessionStorage),
+    controlName,
     viewport,
     options.viewport !== undefined,
   );

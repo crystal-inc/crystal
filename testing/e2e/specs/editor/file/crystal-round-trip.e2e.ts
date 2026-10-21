@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -13,13 +14,14 @@ import {
   FILE_OUTPUT_DIR,
   listExportedFiles,
 } from '../../../harness/core/files.ts';
-import { waitUntil } from '../../../harness/core/wait.ts';
+import {
+  observedValue,
+  waitUntil,
+  waitUntilValue,
+} from '../../../harness/core/wait.ts';
+import { teamsUi } from '../../../harness/teams/catalog.ts';
 
-/**
- * A mirror of `E2E_PROJECT.name` in the product's
- * `features/e2e-fixtures/scenarioCatalog.ts`: specs never import the product,
- * and the E2E workspace — and so this import — lives in that project.
- */
+/** The import's project; the existing personal fixture history stays separate. */
 const E2E_PROJECT_NAME = 'E2E project';
 /** An imported `.crystal` workspace is named after its file… */
 const IMPORTED_WORKSPACE_NAME = 'round-trip';
@@ -44,6 +46,42 @@ async function clickNamed(name: string): Promise<void> {
 }
 
 const LEAVE_EDITOR = 'Go to dashboard';
+let restorePersonal = false;
+
+async function openImportProject(): Promise<void> {
+  const location = await waitUntilValue(
+    async () => {
+      const projects = await findAllByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        E2E_PROJECT_NAME,
+      );
+      const personal = await findAllByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        'Switch team: Personal',
+      );
+      if (projects.length > 1 || personal.length > 1)
+        throw new Error('Import fixture dashboard location is ambiguous');
+      return observedValue({
+        project: projects[0],
+        personal: personal.length === 1,
+      });
+    },
+    (location) => location.project !== undefined || location.personal,
+    { description: 'the import project or settled Personal dashboard' },
+  );
+  if (location.project) {
+    await harness.input.clickControl(location.project);
+    return;
+  }
+  // Hosted fixture accounts start in Drafts, which deliberately has no import
+  // action. Establish a writable project through the ordinary catalog UI.
+  restorePersonal = true;
+  const ui = teamsUi();
+  await ui.createTeam(`Crystal round trip ${randomUUID()}`);
+  await ui.createProject(E2E_PROJECT_NAME);
+}
 
 describe('editor file — a design leaving and re-entering as .crystal', () => {
   // Leave whatever editor the test ended in — pass or fail — so the next
@@ -51,12 +89,27 @@ describe('editor file — a design leaving and re-entering as .crystal', () => {
   // instead of cheap-resetting inside the imported one. Absent means the test
   // already ended on the dashboard or project page.
   afterEach(async () => {
-    const [back] = await findAllByAccessibleName(
-      harness.target,
-      harness.automationProfile,
-      LEAVE_EDITOR,
-    );
-    if (back !== undefined) await harness.input.clickControl(back);
+    try {
+      if (restorePersonal) await harness.input.keyboard.press('Escape');
+      const [back] = await findAllByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        LEAVE_EDITOR,
+      );
+      if (back !== undefined) await harness.input.clickControl(back);
+    } finally {
+      if (restorePersonal) {
+        const ui = teamsUi();
+        await ui.click('Drafts');
+        await waitForUniqueByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          'Switch team: Personal',
+        );
+        await ui.click('Recents');
+        restorePersonal = false;
+      }
+    }
   });
 
   it('FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name', async () => {
@@ -68,7 +121,7 @@ describe('editor file — a design leaving and re-entering as .crystal', () => {
 
     // The import lives on the project page, one level above the editor.
     await clickNamed(LEAVE_EDITOR);
-    await clickNamed(E2E_PROJECT_NAME);
+    await openImportProject();
     const importButton = await waitForUniqueByAccessibleName(
       harness.target,
       harness.automationProfile,

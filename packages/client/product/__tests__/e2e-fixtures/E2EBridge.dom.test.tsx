@@ -1,3 +1,9 @@
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
   act,
   cleanup,
@@ -58,6 +64,55 @@ vi.mock('@/features/e2e-fixtures/reset', () => ({
 import { E2EBridge } from '@/features/e2e-fixtures/E2EBridge';
 
 describe('E2EBridge', () => {
+  it('disables scenario mutations until the bound document grants edit authority', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'e2e-fixture-admission',
+    });
+    const authority = createWorkspaceEditAuthority({
+      authorizationVersion: 'pending-head',
+      capabilities: { canView: true, canEdit: false },
+    });
+    bindWorkspaceEditAuthority(doc, authority);
+    useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' });
+    try {
+      render(
+        <WorkspaceDocProvider value={doc}>
+          <E2EBridge />
+        </WorkspaceDocProvider>,
+      );
+      const button = screen.getByRole('button', {
+        name: 'Prepare E2E scenario: empty',
+      });
+      expect(button).toBeInstanceOf(HTMLButtonElement);
+      expect(button.hasAttribute('disabled')).toBe(true);
+      fireEvent.click(button);
+      expect(reset.request).not.toHaveBeenCalled();
+
+      act(() =>
+        authority.update({
+          authorizationVersion: 'verified-head',
+          capabilities: { canView: true, canEdit: true },
+        }),
+      );
+      expect(button.hasAttribute('disabled')).toBe(false);
+      fireEvent.click(button);
+      expect(reset.request).toHaveBeenCalledOnce();
+
+      act(() =>
+        authority.update({
+          authorizationVersion: 'rechecking',
+          capabilities: { canView: true, canEdit: false },
+        }),
+      );
+      expect(button.hasAttribute('disabled')).toBe(true);
+      fireEvent.click(button);
+      expect(reset.request).toHaveBeenCalledOnce();
+    } finally {
+      cleanup();
+      await doc.destroy();
+    }
+  });
+
   beforeEach(() => {
     rendererKind.current = 'wasm';
     reset.request.mockClear();

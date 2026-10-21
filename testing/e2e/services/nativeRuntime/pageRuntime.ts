@@ -1,4 +1,19 @@
+import { CANVAS_POINTER_RECEIPT_BODY, parseCanvasPointerReceiptResult, type CanvasPointerReceiptResult } from './canvasPointerReceipt.ts';
+import {
+  SCENE_NODE_SIZE_BODY,
+  parseSceneNodeSizeResult,
+  type SceneNodeSizeResult,
+} from './sceneNodeSize.ts';
+import {
+  LAYER_WINDOW_BODY,
+  parseLayerWindowResult,
+  type LayerWindowResult,
+} from './layerWindow.ts';
+
 export type NativePageRuntimeOperation =
+  | 'canvas-pointer-receipt'
+  | 'scene-node-local-size'
+  | 'layer-window'
   | 'document-identity'
   | 'reload-main-webview'
   | 'activate-accessible-control'
@@ -11,6 +26,9 @@ export type NativePageRuntimeOperation =
   | 'restore-session-storage-faults';
 
 export type NativePageRuntimeResult =
+  | CanvasPointerReceiptResult
+  | SceneNodeSizeResult
+  | LayerWindowResult
   | Readonly<{ kind: 'document-identity'; id: string }>
   | Readonly<{ kind: 'reload-scheduled' }>
   | Readonly<{
@@ -39,6 +57,9 @@ export type NativePageRuntimeResult =
     }>;
 
 const PAGE_RUNTIME_BODY = `
+${CANVAS_POINTER_RECEIPT_BODY}
+${SCENE_NODE_SIZE_BODY}
+${LAYER_WINDOW_BODY}
 const __storage = window.sessionStorage;
 const __documentSymbol = Symbol.for("crystal.e2e.document-identity");
 if (!window[__documentSymbol]) {
@@ -232,7 +253,13 @@ if (__operation === "read-accessible-control-value") {
     );
   }
   const __control = __findUniqueByAccessibleName(__payload.controlName);
-  const __value = __control.value;
+  let __value = __control.value;
+  if (__control instanceof HTMLInputElement && __control.type === "checkbox") {
+    __value = String(__control.checked);
+  } else if (typeof __value !== "string" || __value === "") {
+    const __pressed = __control.getAttribute("aria-pressed");
+    if (__pressed === "true" || __pressed === "false") __value = __pressed;
+  }
   if (typeof __value !== "string") {
     throw new Error(
       "Native page runtime accessible control has no string value",
@@ -409,6 +436,10 @@ export function parseNativePageRuntimeResult(
   operation: NativePageRuntimeOperation,
   value: unknown,
 ): NativePageRuntimeResult {
+  if (operation === 'canvas-pointer-receipt') return parseCanvasPointerReceiptResult(value);
+  if (operation === 'scene-node-local-size')
+    return parseSceneNodeSizeResult(value);
+  if (operation === 'layer-window') return parseLayerWindowResult(value);
   const candidate = record(value);
   if (operation === 'document-identity') {
     exactKeys(candidate, ['kind', 'id']);
