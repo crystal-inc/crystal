@@ -101,7 +101,6 @@ function OpenTabPalette({
           'pl-[calc(var(--tab-palette-pane-left)+12px)] pr-[max(12px,calc(100vw-var(--tab-palette-pane-left)-var(--tab-palette-pane-width)+12px))]',
           'pt-[calc(var(--tab-palette-pane-top)+12px)] pb-[max(12px,calc(100dvh-var(--tab-palette-pane-top)-var(--tab-palette-pane-height)+12px))]',
           '[--tab-palette-available-width:max(0px,calc(var(--tab-palette-pane-width)-24px))]',
-          '[--tab-palette-available-height:max(0px,calc(var(--tab-palette-pane-height)-24px))]',
         ],
       )}
       backdropStyle={backdropStyle}
@@ -156,7 +155,7 @@ function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
     />
   );
   return (
-    <div className='flex max-h-[min(600px,var(--tab-palette-available-height,calc(100dvh-48px)))] flex-col'>
+    <div className='flex max-h-[min(600px,80dvh)] flex-col'>
       <div className='flex h-14 shrink-0 items-center gap-3 border-b border-[var(--panel-separator)] px-5'>
         {props.mode.kind === 'start' ? (
           <Search
