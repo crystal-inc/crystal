@@ -68,6 +68,7 @@
   "devDependencies": {
     "@eslint/js": "catalog:eslint-9",
     "@fast-check/vitest": "catalog:testing",
+    "@repo/document-ops": "workspace:*",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@testing-library/dom": "catalog:testing",

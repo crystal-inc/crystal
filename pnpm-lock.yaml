@@ -904,6 +904,9 @@ importers:
       '@fast-check/vitest':
         specifier: catalog:testing
         version: 0.3.0(vitest@3.2.4)
+      '@repo/document-ops':
+        specifier: workspace:*
+        version: link:../../document-ops
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../tooling/eslint-config
@@ -1119,6 +1122,9 @@ importers:
 
   packages/engine:
     dependencies:
+      '@repo/document-ops':
+        specifier: workspace:*
+        version: link:../document-ops
       '@repo/paint':
         specifier: workspace:*
         version: link:../paint
@@ -1529,6 +1535,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../server/api-contracts
+      '@repo/document-ops':
+        specifier: workspace:*
+        version: link:../document-ops
       '@repo/engine':
         specifier: workspace:*
         version: link:../engine

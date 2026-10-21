@@ -359,6 +359,26 @@ const snapshot = doc.captureSnapshot();
 
 `subscribeRevision` hands the listener a revision, never a snapshot — a subscription that materialized the document would make every keystroke cost the whole document. Yjs flattens nested transactions before emitting `afterTransaction`, so one outer transaction yields exactly one notification.
 
+## Compact conversion
+
+`compactFromWorkspaceDoc(workspace, seq)` is the protocol migration step of
+stage S4: the workspace's pages, page groups, nodes (parents first, from each
+page graph's projected forest), text bodies, Token Sets, tokens (legacy nested
+ones flattened), themes, theme groups and meta (with the active-theme and
+Set-status maps as `meta` entries) as a `CompactDocumentState` settled at `seq`.
+Node properties come from the engine's node codec (`@repo/engine/compact`
+`compactPropsOfYNode`), so a body carrier becomes the node's `text` updates byte
+for byte. Every entity passes `applyOps`, so the result obeys the same rules as
+any later batch; `diagnostics` name projected roots, missing indices and token id
+conflicts. Images, fonts, font bodies, plugin data and the server ledgers are
+not carried (resource stores).
+
+`__tests__/compact/invariants/` holds the compact client core's differential
+suites: `CompactSceneGraph` against `SceneGraph` (reads, facts, journals,
+subscriptions, hooks, undo / redo through `HistoryManager`, remote peers through
+an in-memory server) and conversion (direct and through a lazily opened CDS2
+snapshot) against the Yjs page graphs.
+
 ## Editing sessions
 
 `doc.setLocalEditingNodeId(nodeId | null)` sets this view's editing target with history (see above); `doc.setLocalEditingNodeIdSilently(nodeId | null)` sets it without any history entry, used by system-driven exits — page switch, selection pruning on external node removal. History replay applies only while the target is still the value the entry set, so a later change wins. `doc.getLocalEditingNodeId()` reads it; `doc.subscribeEditingSessions(cb)` notifies on every change, including undo/redo (the product editing-store bridge).

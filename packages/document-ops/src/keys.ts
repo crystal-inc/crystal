@@ -19,7 +19,7 @@ export const SYS_TYPE = 'sys:type';
 export const SYS_NAME = 'sys:name';
 /** A token's Token Set (engine `TOKEN_SET_ID`). */
 export const TOKEN_SET_ID = 'setId';
-/** A theme's Token Theme Group (engine `TOKEN_THEME_GROUP_ID`). */
+/** A theme's Token Theme Group (engine `TOKEN_THEME_GROUP_ID`) — a reference, not an owner. */
 export const TOKEN_THEME_GROUP_ID = 'themeGroupId';
 
 /**
@@ -45,7 +45,10 @@ export const OWNER_RULES: { readonly [K in EntityKind]: OwnerRule | null } = {
   page: { key: SYS_PLACEMENT, parents: [null, 'pageGroup'], placement: true, required: true },
   pageGroup: { key: SYS_PLACEMENT, parents: [null], placement: true, required: true },
   token: { key: TOKEN_SET_ID, parents: ['tokenSet'], placement: false, required: true },
-  theme: { key: TOKEN_THEME_GROUP_ID, parents: ['themeGroup'], placement: false, required: false },
+  // A theme NAMES its Theme Group but is not owned by it: the engine keeps
+  // themes whose group is the ungrouped sentinel or not (yet) a record, and
+  // removing a group does not delete its themes.
+  theme: null,
   tokenSet: null,
   themeGroup: null,
   meta: null,

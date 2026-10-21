@@ -97,6 +97,27 @@ describe('applyOps', () => {
     expect(state.get('node', 'r1', 'transform:x')).toBe(5);
   });
 
+  it('relocates a deleted entity so a restore can land under a live owner', () => {
+    const state = seeded();
+    apply(state, [{ op: 'tombstone', kind: 'node', id: 'r1' }, { op: 'tombstone', kind: 'node', id: 'f1' }]);
+    // Anything but the owner reference stays refused on the deleted entity.
+    expect(rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'transform:x', value: 1 }])).code).toBe('deleted-entity');
+    expect(
+      apply(state, [
+        { op: 'set', kind: 'node', id: 'r1', key: 'sys:placement', value: { parentId: 'p1', parentKind: 'page', index: 'b0' } },
+        { op: 'set', kind: 'node', id: 'r1', key: 'sys:tombstone', absent: true },
+        { op: 'set', kind: 'node', id: 'r1', key: 'transform:x', value: 3 },
+      ]).status,
+    ).toBe('accepted');
+    expect(state.isDeleted('node', 'r1')).toBe(false);
+    expect(state.isDeleted('node', 'f1')).toBe(true);
+    // ...but not under a deleted owner.
+    apply(state, [{ op: 'tombstone', kind: 'node', id: 'r1' }]);
+    expect(
+      rejection(apply(state, [{ op: 'set', kind: 'node', id: 'r1', key: 'sys:placement', value: { parentId: 'f1', index: 'a0' } }])).code,
+    ).toBe('deleted-parent');
+  });
+
   it('refuses restoring a child whose owner is still deleted', () => {
     const state = seeded();
     apply(state, [{ op: 'tombstone', kind: 'node', id: 'r1' }, { op: 'tombstone', kind: 'node', id: 'f1' }]);

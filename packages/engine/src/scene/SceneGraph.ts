@@ -1426,6 +1426,17 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   ): ReadonlyMap<string, TextBodyEventEffect | null> {
     const effects = new Map<string, TextBodyEventEffect | null>();
     for (const event of events) {
+      if (event.target === this.yNodes) {
+        // A node added (or replaced) in this batch reports no body edit: what
+        // its body did while it was being built is part of the addition, and
+        // must not surface as an edit in the next batch.
+        for (const [nodeId, change] of event.changes.keys) {
+          if (change.action === 'delete') continue;
+          const carrier = this.yNodes.get(nodeId)?.get(TEXT_BODY);
+          if (isTextBodyCarrier(carrier)) textBodyStoreFor(this.ydoc).takeEffect(carrier);
+        }
+        continue;
+      }
       if (
         event.path.length === 1 &&
         event instanceof Y.YMapEvent &&

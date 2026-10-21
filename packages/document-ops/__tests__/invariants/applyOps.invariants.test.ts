@@ -85,14 +85,22 @@ describe('applyOps invariants', () => {
     const state = new CompactDocumentState();
     batches.forEach((ops, i) => {
       const deletedBefore = new Set<string>();
-      for (const kind of ENTITY_KINDS) for (const id of state.ids(kind)) if (state.isDeleted(kind, id)) deletedBefore.add(`${kind}/${id}`);
+      const tombstonedBefore = new Set<string>();
+      for (const kind of ENTITY_KINDS)
+        for (const id of state.ids(kind)) {
+          if (state.isDeleted(kind, id)) deletedBefore.add(`${kind}/${id}`);
+          if (state.isTombstoned(kind, id)) tombstonedBefore.add(`${kind}/${id}`);
+        }
       const result = applyOps(state, { opId: `b${i}`, baseSeq: state.headSeq, ops }, state.headSeq + 1);
       if (result.status !== 'accepted') return;
       // Until the batch restores something, every op on a deleted entity deletes or restores.
       for (const op of ops) {
         const kind = op.op === 'text' ? 'node' : op.kind;
         const isDeleteOrRestore = op.op === 'tombstone' || (op.op === 'set' && op.key === 'sys:tombstone');
-        if (deletedBefore.has(`${kind}/${op.id}`)) expect(isDeleteOrRestore).toBe(true);
+        // A tombstoned entity may be relocated (its owner key) before a restore.
+        const isRelocation =
+          op.op === 'set' && op.key === OWNER_RULES[kind]?.key && tombstonedBefore.has(`${kind}/${op.id}`);
+        if (deletedBefore.has(`${kind}/${op.id}`)) expect(isDeleteOrRestore || isRelocation).toBe(true);
         if (op.op === 'set' && op.key === 'sys:tombstone') break;
       }
     });

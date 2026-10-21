@@ -284,8 +284,15 @@ function validateOp(
         view.stage(kind, op.id, key, value ?? ABSENT);
         return;
       }
-      if (view.get(kind, op.id, SYS_TOMBSTONE) === true) refuse('deleted-entity', index, `${op.id} is deleted`, self, key);
-      if (ownerDeleted) refuse('deleted-parent', index, `${op.id} is inside a deleted entity`, self, key);
+      // A TOMBSTONED entity may still have its owner reference rewritten — it
+      // stays deleted, but a later restore (a re-created id) can then land
+      // under a live owner instead of the deleted one it left. Nothing else is
+      // written into a deleted entity, and a live entity inside a deleted
+      // subtree cannot be moved out of it (delete wins).
+      const tombstoned = view.get(kind, op.id, SYS_TOMBSTONE) === true;
+      const relocation = tombstoned && OWNER_RULES[kind]?.key === key;
+      if (tombstoned && !relocation) refuse('deleted-entity', index, `${op.id} is deleted`, self, key);
+      if (ownerDeleted && !relocation) refuse('deleted-parent', index, `${op.id} is inside a deleted entity`, self, key);
       validateReserved(index, self, key, value);
       view.stage(kind, op.id, key, value ?? ABSENT);
       if (OWNER_RULES[kind]?.key === key) validateOwner(view, policy, index, self, value);

@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./accessibility": "./src/accessibility/index.ts",
+    "./compact": "./src/compact/index.ts",
     "./export": "./src/export/index.ts",
     "./geometry": "./src/geometry/index.ts",
     "./history": "./src/history/index.ts",
@@ -43,6 +44,7 @@
     "vitest": "catalog:testing"
   },
   "dependencies": {
+    "@repo/document-ops": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "css-tree": "=3.2.1",

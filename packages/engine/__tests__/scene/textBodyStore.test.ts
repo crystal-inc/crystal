@@ -202,6 +202,22 @@ describe('text body documents', () => {
     expect(run(false)).toEqual(run(true));
   });
 
+  it('does not report what a body did while its node was being added as a later edit', () => {
+    const a = peer();
+    const node = createTestNode('text');
+    const facts: unknown[] = [];
+    a.graph.subscribeAll((_dirty, batch) => facts.push(batch.facts), { causal: true });
+    a.graph.batchUpdate(() => {
+      a.graph.addNode(node);
+      a.graph.editTextBody(node.id, (body) => body.setPlainText('typed while adding'));
+    });
+    a.graph.editTextBody(node.id, (body) => body.applyMark('fontWeight', 700));
+    expect(facts).toEqual([
+      [{ kind: 'node', nodeId: node.id, change: 'added' }],
+      [{ kind: 'textBody', nodeId: node.id, replaced: false, content: false, formats: ['fontWeight'] }],
+    ]);
+  });
+
   it('records body edits as text history steps and reverts them on the body', () => {
     const a = peer();
     const node = createTestNode('text');
