@@ -7,7 +7,7 @@ import {
   type HtmlFontSource,
 } from '@repo/engine/html-export';
 import { createRegisteredFontSources } from './createRegisteredFontSources';
-import { findDocumentFont } from '../editor/core/fonts/findDocumentFont';
+import { findDocumentFont } from '@repo/workspace/resources';
 import { fontTupleKey } from '@repo/engine/nodes';
 
 /**

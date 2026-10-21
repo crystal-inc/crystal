@@ -206,6 +206,8 @@ for (const [name, path] of [
     );
   }
 }
+if (api.get('API_PUBLIC_ORIGIN') !== accountOrigin || !accountOrigin)
+  failures.push('API_PUBLIC_ORIGIN must be the exact public HTTPS API origin');
 if (api.get('CORS_ORIGINS') !== accountOrigin || !accountOrigin)
   failures.push('CORS_ORIGINS must be the exact public HTTPS API origin');
 const invitationKey = api.get('INVITATION_DELIVERY_KEY');
