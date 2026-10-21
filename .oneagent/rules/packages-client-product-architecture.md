@@ -53,6 +53,22 @@ new poses do not erase admitted queued previews. Document/view disposal,
 disconnection, page changes and loss of edit authority cancel active drafts;
 already queued terminal envelopes keep their exact receipt correlation.
 
+A document is opened in the format the SERVER holds it in
+(`core/workspace/documentFormat.ts` remembers the last answer; the configured
+`VITE_DOCUMENT_STORE` is only the first guess). A v3 socket closed
+`4426 'document format compact'` reopens the document on the compact store; a
+v4 socket closed `4427` reopens it as Yjs. A compact document syncs through
+`compactDocumentSession`: the v4 client is the document's `CompactTransport`,
+a device resumes by the cursor stored beside its copy, and a device without
+one opens the document from the server snapshot (state, resource roots, and
+same-generation pending batches) instead of seeding. A snapshot that
+supersedes an open copy reopens it (`CompactDocumentHandoff`). Batches carry
+their authored gesture and finish it with their op id as the receipt; they
+wait for pending images, retry `rate-limited` refusals in order, and the
+socket is bounded by connect and first-frame timeouts. Resource writes
+(fonts, plugin data, ledgers) stay on the device: v4 carries no resource
+channel yet.
+
 Catalog `changed` events describe metadata and thumbnails; they advance the
 subscription cursor without pausing edit authority. Access changes, removal,
 resync and feed reconnection still refresh authority across workspace ancestors.
@@ -371,6 +387,61 @@ identity retained in SVG `sceneContext`; raster preflight uses effective bounds
 and pixel serialization already reads the effective scene. Missing canvases or
 mismatched Doc/page bindings fall back to canonical. `.crystal`, save and internal
 clipboard transport remain canonical.
+
+## The Performance project (local development)
+
+Every account on a local dev stack finds the bench stress scenes as ordinary
+workspaces in a **Performance** project, and the devtools Performance tab opens
+them by their workspace route. `features/editor/bench/workspaces` names the
+scenes and their identities (a prefix plus the account id, shared with the
+server through the manifest) and builds each scene's document template;
+`scripts/build-bench-workspaces.ts` writes the templates for the dev launchers,
+cached by a digest of the scene sources. The local server stores them as each
+account's documents (see the server README). `modern-100k` (~136 MiB) is over
+the production document limit of 128 MiB, so the dev stack starts its server
+with `DOCUMENT_MAX_MIB=256`. The client's inbound document bounds are a ceiling
+above any limit a server can be configured with; the server's configured limit,
+which the client reads from `/rpc/uploads/capabilities` before uploading, is the
+one enforced.
+
+## Opening a file shows its last picture first
+
+Loading a large document (Yjs apply, scene projection, the first bulk delta)
+holds the main thread for seconds. `core/render-mirror` keeps, per account
+and device, the scene mirror the main canvas last showed of each recently
+opened file (IndexedDB `crystal-scene-mirrors`, the 6 most recent, account
+scoped like document images): the main canvas's host is wrapped by
+`recordSceneMirror`, and `persistSceneMirror` saves the recording 4 s after it
+stops changing, never mid-gesture, together with the canvas's box in the
+window — the camera means that box. Opening the file again, the canvas
+placeholder (the loading surface's and the mounted editor's, one canvas moved
+between them) replays it into a standalone WebGL/WASM render-core
+(`loadSceneMirrorViewer`, even on native), draws it completely within 600 ms,
+and the document waits for that frame to be presented
+(`sceneMirrorHeadStart`, at most 1.5 s) before it starts loading. The picture
+is released once the editor's own canvas has painted. It is a picture: no
+input reaches it, and a file changed elsewhere since shows its older state
+until the document arrives.
+
+## Document images
+
+`features/document-images` keeps a signed-in account's document images outside
+the documents. `createLocalDocumentSync` installs its store when sync starts and
+removes it when the account's sync ends. A new image goes, in one synchronous
+step, to memory (a 64 MiB LRU), to this device's IndexedDB copy (scoped to the
+account), and to the document sync outbox as an `image` operation keyed by its
+SHA-256. The drain sends images before seeds and updates
+(`POST /rpc/documents/:id/images/uploads`, where the server answers `existing`
+when it already holds the bytes, then tus and `…/images/commit`), and the
+realtime client holds each local update until `whenImagesPublished` resolves
+for the images pending when it was queued. A document update therefore never
+names an image the server cannot yet serve. Reads go memory, then the device
+copy, then `GET …/images/:sha256` with the share link the document was opened
+by. The renderer, previews, `.crystal` and HTML export, the clipboard and the
+fill thumbnail read through `loadImage`; imported and pasted image nodes point
+at their key rather than carrying a `data:` URL. Known gaps: the device copy is
+never evicted, and an image whose outbox enqueue fails stays on this device only
+(reported in the console, not to the user).
 
 ## File exchange
 

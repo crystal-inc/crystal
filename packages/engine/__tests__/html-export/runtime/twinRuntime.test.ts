@@ -278,7 +278,7 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     keyed(b.id).querySelector('button')!.click();
     expect(win.__log).toEqual(['c-run', 'click:two']);
     // A colour-only change replaces only b's paint layer: nothing re-runs.
-    graph.updateCollectionItem(b.id, 'fills', 0, {
+    graph.updateCollectionItem(b.id, 'fills', graph.ensureCollectionItemId(b.id, 'fills', 0)!, {
       visible: true,
       opacity: 1,
       paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
@@ -336,7 +336,7 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     const [entry] = graph.getNode(a.id)!.components.behavior!.entries;
     const originalFill = graph.getNode(a.id)!.components.fills!.fills[0]!;
     // A colour, a size (new model) and new entry code at once.
-    graph.updateCollectionItem(a.id, 'fills', 0, {
+    graph.updateCollectionItem(a.id, 'fills', graph.ensureCollectionItemId(a.id, 'fills', 0)!, {
       visible: true,
       opacity: 1,
       paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
@@ -350,7 +350,7 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     expect(paintOf()).not.toBe(originalPaint);
     expect(win.__log).toEqual(['v1', 'v2']);
     // Revert everything: the baseline is the failed patch, so it all lands.
-    graph.updateCollectionItem(a.id, 'fills', 0, originalFill);
+    graph.updateCollectionItem(a.id, 'fills', graph.ensureCollectionItemId(a.id, 'fills', 0)!, originalFill);
     graph.updateComponent(a.id, 'transform', { width: 100 });
     graph.updateComponent(a.id, 'behavior', { entries: [entry!] });
     const reverted = patchOf(graph, root);
@@ -410,7 +410,7 @@ describe('installTwinRuntime (booted from a serialized twin)', () => {
     const body = keyed(a.id).querySelector<HTMLElement>('.crystal-body')!;
     vi.advanceTimersByTime(50);
     expect(body.dataset.ticks).toBe('5');
-    graph.updateCollectionItem(a.id, 'fills', 0, {
+    graph.updateCollectionItem(a.id, 'fills', graph.ensureCollectionItemId(a.id, 'fills', 0)!, {
       visible: true,
       opacity: 1,
       paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },

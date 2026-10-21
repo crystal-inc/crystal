@@ -79,6 +79,21 @@ impl TileRange {
         cols.flat_map(move |col| (self.min_row..=self.max_row).map(move |row| (col, row)))
     }
 
+    /// The tiles both ranges cover; empty when they do not overlap.
+    pub fn intersection(&self, other: &TileRange) -> TileRange {
+        let range = TileRange {
+            min_col: self.min_col.max(other.min_col),
+            min_row: self.min_row.max(other.min_row),
+            max_col: self.max_col.min(other.max_col),
+            max_row: self.max_row.min(other.max_row),
+        };
+        if range.is_empty() {
+            TileRange::empty()
+        } else {
+            range
+        }
+    }
+
     /// Whether `tile` falls inside this inclusive range.
     pub fn contains(&self, tile: Tile) -> bool {
         let (col, row) = tile;

@@ -10,6 +10,13 @@ for (const mode of ['native', 'web'] as const) {
     assert.equal(env.LOCAL_DOCUMENT_PROVISIONING_TENANT_ID, 'tenant-local-1');
     assert.match(env.INVITATION_DELIVERY_KEY ?? '', /^[0-9a-f]{64}$/);
     assert.equal(env.BIND_ADDRESS, '127.0.0.1');
+
+    assert.match(
+      env.LOCAL_BENCH_WORKSPACES_DIR ?? '',
+      /node_modules\/\.cache\/crystal-bench-workspaces\/current$/,
+    );
+    // modern-100k (~136 MiB) must fit under the document limit.
+    assert.equal(env.DOCUMENT_MAX_MIB, '256');
     assert.equal(
       env.API_PUBLIC_ORIGIN,
       mode === 'native' ? devStack(1).nativeOrigin : devStack(1).webOrigin,

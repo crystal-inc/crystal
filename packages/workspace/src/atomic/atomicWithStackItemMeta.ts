@@ -3,7 +3,7 @@ import type { UndoStackItem } from '../undo/Undo';
 
 /**
  * Run a labeled atomic and patch arbitrary meta onto the resulting
- * `Y.UndoManager` stack item. Generic version of "open atomic + override
+ * history entry. Generic version of "open atomic + override
  * what the global sidecar would have stamped" — callers decide which keys
  * to write via the `patchMeta` callback.
  *

@@ -80,6 +80,10 @@ import { Collaborators } from '@/features/editor/core/workspace/collaboration/Co
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
+import {
+  editorChromeEntranceProps,
+  useEditorChromeEntrance,
+} from './shell/useEditorChromeEntrance';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { SideViewNavigation } from './side-views/SideViewNavigation';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
@@ -90,7 +94,8 @@ import {
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
-import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
+import { EditorLoadingSurface } from './EditorLoadingSurface';
+import { MainCanvasLoadingPlaceholder } from './MainCanvasLoadingPlaceholder';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import {
@@ -169,7 +174,10 @@ export function PrimaryLayout({
 
   if (boot.state === 'loading') {
     return (
-      <EditorLoadingSkeleton onBack={() => navigate({ screen: 'dashboard' })} />
+      <EditorLoadingSurface
+        workspaceId={workspaceId}
+        onBack={() => navigate({ screen: 'dashboard' })}
+      />
     );
   }
 
@@ -260,6 +268,9 @@ function PrimaryEditorBody({
   const canvasChromeRightInset = useCanvasChromeRightInset(
     WORK_SURFACE_PANE_INSET,
   );
+  // The chrome enters once, as the opening file becomes the editor; the canvas
+  // pane stays exactly where the loading surface had it.
+  const chromeEntrance = useEditorChromeEntrance();
 
   // Everything floating over the canvases lays itself out in their box — the
   // pane(s) nested in the frame — rather than in the whole frame: the one box
@@ -369,7 +380,10 @@ function PrimaryEditorBody({
       <WorkSpaceContext value={workSpace}>
         <TabPalette />
         <DocumentPagesDialog />
-        <AppShell.Frame aria-label='Editor shell'>
+        <AppShell.Frame
+          aria-label='Editor shell'
+          {...editorChromeEntranceProps(chromeEntrance)}
+        >
           {/*
               One full-window renderer layer under the whole shell, never inside
               AppShell.Main, Editor.Content, or the work-surface frame. The
@@ -379,12 +393,15 @@ function PrimaryEditorBody({
           <EditorCanvases
             paneNavigation={<SideViewNavigation />}
             main={
-              <Editor.Canvas>
-                <AgentCanvasActivity
-                  sessionIds={canvasActivity.sessionIds}
-                  onActivityChange={canvasActivity.onActivityChange}
-                />
-              </Editor.Canvas>
+              <>
+                <Editor.Canvas>
+                  <AgentCanvasActivity
+                    sessionIds={canvasActivity.sessionIds}
+                    onActivityChange={canvasActivity.onActivityChange}
+                  />
+                </Editor.Canvas>
+                <MainCanvasLoadingPlaceholder workspaceId={doc.id} />
+              </>
             }
           />
 
@@ -483,7 +500,10 @@ function PrimaryEditorBody({
                           aria-orientation='vertical'
                           className={`pointer-events-none ml-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
                         />
-                        <div className='pointer-events-none flex h-full min-w-0 grow items-center'>
+                        <div
+                          className='pointer-events-none flex h-full min-w-0 grow items-center'
+                          data-editor-chrome-enter='top'
+                        >
                           <div className='pointer-events-auto h-full min-w-0 flex-1'>
                             <TopBarPages />
                           </div>
@@ -492,7 +512,10 @@ function PrimaryEditorBody({
                           the page strip uses the remaining titlebar space. */}
                         <Collaborators />
                         <TopBarSyncStatus />
-                        <div className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'>
+                        <div
+                          className='pointer-events-auto mx-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
+                          data-editor-chrome-enter='top'
+                        >
                           <TopBarResources />
                           <div className='flex shrink-0 items-center'>
                             <div
@@ -613,6 +636,7 @@ function PrimaryEditorBody({
                             so both sets of controls remain reachable. */}
                         <div
                           className='pointer-events-none absolute inset-x-0 flex justify-center'
+                          data-editor-chrome-enter='bottom'
                           style={{
                             bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
                           }}
@@ -653,6 +677,7 @@ function PrimaryEditorBody({
             aria-hidden={canvasChromeHidden || undefined}
             inert={canvasChromeHidden}
             className='pointer-events-none absolute inset-y-0 left-0'
+            data-editor-chrome-enter='right'
             style={{
               ...canvasChromeBoundaryStyle,
               right: canvasChromeRightInset,

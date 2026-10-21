@@ -28,6 +28,7 @@ import type {
   PathComponent,
   PointsComponent,
   TextComponent,
+  ValueSource,
   ValueSourcesComponent,
   TokenThemeOverridesComponent,
 } from '../nodes/types';
@@ -43,14 +44,25 @@ import {
   writeInitialBehaviorRows,
 } from './behaviorRows';
 import { normalizeTransformForWrite } from '../nodes/normalizeTransformForWrite';
-import {
-  hydrateTextFragment,
-  textFragmentToPmJson,
-} from '../nodes/text/textDocFragment';
+import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';
 import { reanchorTextColorSources } from './textColorSourceHydration';
+import {
+  createTextBodyCarrier,
+  nodeMapTextBody,
+  nodeTextBodyCarrier,
+  replaceTextBodyContent,
+  textBodyStoreFor,
+} from './textBodyStore';
+import {
+  deleteInstanceOverrideProperties,
+  writeInitialInstanceOverrideProperties,
+  writeInstanceOverrideProperties,
+} from './instanceOverrideRecords';
+import { persistedValueSourceKey } from './valueSourceRangeKeys';
+import { writeTextRangeAnchors } from './textRangeAnchorStorage';
 import { shallowEqual } from '../utils/equality';
-import { indexAfter } from '../crdt/FractionalIndex';
+import { writeArrayCollection } from './collectionItems';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import {
@@ -58,6 +70,7 @@ import {
   decodeCanonicalTransformBasis,
   type TransformBasis,
 } from './transformBasisSchema';
+import { writeHierarchyPlacement } from './hierarchyPlacement';
 import { IS_DEV } from '../utils/env';
 import { decodeCornerRadius } from './cornerRadiusSchema';
 import {
@@ -103,7 +116,6 @@ import {
   IMAGE_TILE_SCALE,
   INSTANCE_VARIANT_ID,
   INSTANCE_COMPONENT_SET_ID,
-  INSTANCE_OVERRIDES_PROPERTIES,
   LAYOUT_CHILD,
   LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ORDER_PREFIX,
@@ -115,12 +127,11 @@ import {
   RADIAL_SHAPE_POINT_COUNT,
   STROKES,
   SYS_ID,
-  SYS_INDEX,
   SYS_NAME,
-  SYS_PARENT_ID,
   SYS_TYPE,
   SYS_VERSION,
   TEXT_AUTO_RESIZE,
+  TEXT_BODY,
   TEXT_DOC,
   TEXT_HANGING_LIST,
   TEXT_HANGING_PUNCTUATION,
@@ -135,6 +146,7 @@ import {
   TRANSFORM_X,
   TRANSFORM_Y,
   VALUE_SOURCES,
+  VALUE_SOURCES_RANGE_ANCHOR_PREFIX,
 } from './keys';
 
 /**
@@ -156,8 +168,7 @@ export function buildNodeYMap(
   yNode.set(SYS_ID, node.id);
   yNode.set(SYS_TYPE, node.type);
   yNode.set(SYS_NAME, node.name);
-  yNode.set(SYS_PARENT_ID, parentId);
-  yNode.set(SYS_INDEX, sysIndex);
+  writeHierarchyPlacement(yNode, parentId, sysIndex);
   yNode.set(SYS_VERSION, 1);
   writeTransform(yNode, node.type, node.components.transform, options);
   writeAppearance(yNode, node.components.appearance);
@@ -253,9 +264,9 @@ export function buildNodeYMap(
     yNode.set(INSTANCE_VARIANT_ID, node.components.instance.variantId);
   }
   if (node.components.instanceOverrides) {
-    yNode.set(
-      INSTANCE_OVERRIDES_PROPERTIES,
-      deepClone(node.components.instanceOverrides.properties),
+    writeInitialInstanceOverrideProperties(
+      yNode,
+      node.components.instanceOverrides.properties,
     );
   }
   if (node.components.componentPropertyRefs) {
@@ -265,11 +276,11 @@ export function buildNodeYMap(
   // to call on a detached yNode, but kept here with the other collection
   // writers for consistency.
   if (node.components.fills)
-    writeArrayCollection(yNode, FILLS, node.components.fills.fills);
+    writeArrayCollection(yNode, FILLS, node.components.fills.fills, 'ordinal');
   if (node.components.strokes)
-    writeArrayCollection(yNode, STROKES, node.components.strokes.strokes);
+    writeArrayCollection(yNode, STROKES, node.components.strokes.strokes, 'ordinal');
   if (node.components.effects)
-    writeArrayCollection(yNode, EFFECTS, node.components.effects.effects);
+    writeArrayCollection(yNode, EFFECTS, node.components.effects.effects, 'ordinal');
   return yNode;
 }
 
@@ -286,10 +297,10 @@ export function populateNestedYTypes(
   if (node.components.text) writeText(yNode, node.components.text);
   if (node.components.valueSources) {
     const text = node.components.text;
-    const live = yNode.get(TEXT_DOC);
+    const live = nodeMapTextBody(yNode);
     writeValueSources(
       yNode,
-      text && live instanceof Y.XmlFragment
+      text && live
         ? {
             sources: reanchorTextColorSources(
               text.doc,
@@ -519,7 +530,7 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
         NonNullable<NodeComponents['instanceOverrides']>
       >;
       if (p.properties !== undefined)
-        yNode.set(INSTANCE_OVERRIDES_PROPERTIES, deepClone(p.properties));
+        writeInstanceOverrideProperties(yNode, p.properties);
       return;
     }
     case 'componentPropertyDefs': {
@@ -696,6 +707,7 @@ export function clearComponent(
       yNode.delete(TEXT_HANGING_PUNCTUATION);
       yNode.delete(TEXT_HANGING_LIST);
       yNode.delete(TEXT_DOC);
+      yNode.delete(TEXT_BODY);
       return;
     case 'image':
       yNode.delete(IMAGE_SRC);
@@ -741,7 +753,7 @@ export function clearComponent(
       yNode.delete(INSTANCE_VARIANT_ID);
       return;
     case 'instanceOverrides':
-      yNode.delete(INSTANCE_OVERRIDES_PROPERTIES);
+      deleteInstanceOverrideProperties(yNode);
       return;
     case 'componentPropertyDefs':
       yNode.delete(COMPONENT_PROPERTY_DEFS_PRESENT);
@@ -772,6 +784,7 @@ export function clearComponent(
       return;
     case 'valueSources':
       yNode.delete(VALUE_SOURCES);
+      deletePrefixed(yNode, VALUE_SOURCES_RANGE_ANCHOR_PREFIX);
       return;
     case 'themeOverrides':
       yNode.delete(TOKEN_THEME_OVERRIDES);
@@ -795,14 +808,14 @@ function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
   yNode.set(TEXT_HANGING_PUNCTUATION, t.hangingPunctuation);
   yNode.set(TEXT_HANGING_LIST, t.hangingList);
 
-  // The incoming `t.doc` is a Y.XmlFragment in a temp Y.Doc (factory created it
-  // there). To attach it to *this* node's Y.Doc, round-trip via PM JSON: read
-  // JSON from the temp fragment → create a fresh Y.XmlFragment under yNode →
-  // hydrate it. After this, the new fragment is the canonical doc; the temp
-  // Y.Doc can be garbage-collected by the caller.
-  const fragment = new Y.XmlFragment();
-  yNode.set(TEXT_DOC, fragment);
-  hydrateTextFragment(fragment, textFragmentToPmJson(t.doc));
+  // The incoming `t.doc` is a fragment in some other document (a temp doc
+  // the factory made, a clone, another node's body). The node gets a body
+  // document of its own holding the same content (`textBodyStore.ts`).
+  yNode.delete(TEXT_DOC);
+  yNode.set(
+    TEXT_BODY,
+    createTextBodyCarrier(textFragmentToPmJson(t.doc), yNode.doc?.clientID),
+  );
 }
 
 function writeTextPartial(
@@ -826,15 +839,16 @@ function writeTextPartial(
   // paste-as-text), perform the same detached-fragment replacement:
   if (p.doc !== undefined) {
     const json = textFragmentToPmJson(p.doc);
-    const existing = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
-    if (existing) {
-      // Replace content in place — observers on `existing` keep firing.
-      while (existing.length > 0) existing.delete(0, 1);
-      hydrateTextFragment(existing, json);
+    const carrier = nodeTextBodyCarrier(yNode);
+    if (carrier && yNode.doc) {
+      // Replace content in place — observers on the body keep firing.
+      const store = textBodyStoreFor(yNode.doc);
+      if (store.fragment(carrier) !== p.doc)
+        store.edit(carrier, (existing) => replaceTextBodyContent(existing, json), null);
     } else {
-      const fragment = new Y.XmlFragment();
-      yNode.set(TEXT_DOC, fragment);
-      hydrateTextFragment(fragment, json);
+      // A legacy nested body is replaced by a body document (first write).
+      yNode.delete(TEXT_DOC);
+      yNode.set(TEXT_BODY, createTextBodyCarrier(json, yNode.doc?.clientID));
     }
   }
 }
@@ -869,15 +883,21 @@ function writeValueSources(
     yMap = new Y.Map<unknown>();
     yNode.set(VALUE_SOURCES, yMap);
   }
+  // Ranged text keys persist `{ from, to, id }`; their anchors go to the
+  // node's valueSources anchor table (see valueSourceRangeKeys.ts).
+  const anchors = new Map<string, string>();
+  const next = new Map<string, ValueSource>();
+  for (const [k, v] of Object.entries(b.sources))
+    next.set(persistedValueSourceKey(k, anchors), v);
   // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
-  const nextKeys = new Set(Object.keys(b.sources));
   for (const k of [...yMap.keys()]) {
-    if (!nextKeys.has(k)) yMap.delete(k);
+    if (!next.has(k)) yMap.delete(k);
   }
-  for (const [k, v] of Object.entries(b.sources)) {
+  for (const [k, v] of next) {
     const cur = yMap.get(k);
     if (!shallowEqual(cur, v)) yMap.set(k, v);
   }
+  writeTextRangeAnchors(yNode, VALUE_SOURCES_RANGE_ANCHOR_PREFIX, anchors);
 }
 
 function writeModeOverrides(
@@ -977,24 +997,4 @@ function writeComponentProperties(
   for (const [k, v] of Object.entries(c.values)) {
     if (yMap.get(k) !== v) yMap.set(k, v);
   }
-}
-
-export function writeArrayCollection<T extends object>(
-  yNode: Y.Map<unknown>,
-  key: string,
-  items: ReadonlyArray<T>,
-): void {
-  const arr = new Y.Array<Y.Map<unknown>>();
-  yNode.set(key, arr);
-  const yMaps: Y.Map<unknown>[] = [];
-  let prev: string | null = null;
-  for (const item of items) {
-    const ym = new Y.Map<unknown>();
-    for (const [k, v] of Object.entries(item)) ym.set(k, deepClone(v));
-    const idx = indexAfter(prev);
-    ym.set(SYS_INDEX, idx);
-    prev = idx;
-    yMaps.push(ym);
-  }
-  if (yMaps.length) arr.push(yMaps);
 }

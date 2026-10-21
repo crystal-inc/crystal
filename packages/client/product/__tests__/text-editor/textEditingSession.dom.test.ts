@@ -3,7 +3,12 @@ import * as Y from 'yjs';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { prosemirrorJSONToYXmlFragment, ySyncPlugin } from 'y-prosemirror';
-import { DEFAULT_TEXT_PRESET, textSchema } from '@repo/engine/nodes';
+import {
+  DEFAULT_TEXT_PRESET,
+  editDetachedTextBody,
+  textSchema,
+  type TextBodyEditor,
+} from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createEditingStore } from '@/features/editor/core/stores/editing';
 import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
@@ -423,10 +428,16 @@ describe('logical text editing lifetime', () => {
           graph = doc.getPage(doc.addPage('Second'))!.sceneGraph;
         if (boundary === 'fragment') {
           const text = graph.getNode('text')!.components.text!;
+          // A replacement with identical content rebuilds the same body
+          // document (its carrier is deterministic), so the new body differs.
+          const replacement = fragmentIn(source, 'new');
+          replacement.insert(replacement.length, [
+            new Y.XmlElement('paragraph'),
+          ]);
           graph.removeComponent('text', 'text');
           graph.updateComponent('text', 'text', {
             ...text,
-            doc: fragmentIn(source, 'new'),
+            doc: replacement,
           });
           expect(graph.getNode('text')!.components.text!.doc).not.toBe(
             canonical,
@@ -460,6 +471,10 @@ describe('logical text editing lifetime', () => {
     const options = {
       nodeId: 'text',
       fragment: f.fragment,
+      editTextBody: (edit: Parameters<TextBodyEditor>[0]) => {
+        editDetachedTextBody(f.fragment, edit);
+        return true;
+      },
       preset: DEFAULT_TEXT_PRESET,
       autoResize: 'auto-both' as const,
       onExit() {},

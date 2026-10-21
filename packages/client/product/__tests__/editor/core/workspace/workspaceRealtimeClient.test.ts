@@ -11,6 +11,7 @@ import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automati
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
+  inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
   type WorkspaceDoc,
 } from '@repo/workspace';
@@ -44,6 +45,9 @@ vi.mock('@repo/workspace', async (importOriginal) => {
     ...actual,
     inspectRawWorkspaceUpdateProtection: vi.fn(
       actual.inspectRawWorkspaceUpdateProtection,
+    ),
+    inspectLocalWorkspaceTransaction: vi.fn(
+      actual.inspectLocalWorkspaceTransaction,
     ),
   };
 });
@@ -170,6 +174,7 @@ async function startConnected(input: {
   socket?: FakeSocket;
   enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
   freezeRealtimeUpdate?: WorkspaceRealtimeClientOptions['freezeRealtimeUpdate'];
+  whenImagesPublished?: WorkspaceRealtimeClientOptions['whenImagesPublished'];
   acknowledgeRealtimeUpdate?: WorkspaceRealtimeClientOptions['acknowledgeRealtimeUpdate'];
   fetch?: WorkspaceRealtimeClientOptions['fetch'];
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
@@ -179,6 +184,7 @@ async function startConnected(input: {
   reauthorizeWebSocketProtocols?: (
     rejected: readonly [string, ...string[]],
   ) => Promise<readonly [string, ...string[]] | null>;
+  onCompactDocument?: WorkspaceRealtimeClientOptions['onCompactDocument'];
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -202,10 +208,12 @@ async function startConnected(input: {
     replayRetryBackoff: input.replayRetryBackoff,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
     freezeRealtimeUpdate: input.freezeRealtimeUpdate,
+    whenImagesPublished: input.whenImagesPublished,
     acknowledgeRealtimeUpdate: input.acknowledgeRealtimeUpdate,
     fetch: input.fetch,
     setTimer: input.setTimer,
     reauthorizeWebSocketProtocols: input.reauthorizeWebSocketProtocols,
+    onCompactDocument: input.onCompactDocument,
   });
   const started = client.start();
   socket.open();
@@ -386,6 +394,57 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     expect(signals.filter((signal) => signal && !signal.aborted)).toHaveLength(
       0,
     );
+  });
+
+  it('opens the first socket on the access just read and re-reads it to reconnect', async () => {
+    const doc = await openDoc();
+    const sockets: FakeSocket[] = [];
+    const refreshAccess = vi.fn(async () => undefined);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://server',
+      webSocketProtocols: ['proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      refreshAccess,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    expect(sockets).toHaveLength(1);
+    expect(refreshAccess).not.toHaveBeenCalled();
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+
+    const reconnected = client.retryConnection().catch(() => undefined);
+    expect(refreshAccess).toHaveBeenCalledWith('reconnect');
+    await client.dispose();
+    await reconnected;
+  });
+
+  it('accepts a bootstrap that carries no snapshot digest', async () => {
+    // An accepted frame carries the missing diff, not a snapshot to verify;
+    // servers no longer encode and hash the whole document to fill the field.
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://server',
+      webSocketProtocols: ['proof'],
+      head,
+      webSocketFactory: () => socket,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message(accepted(doc, { snapshotUpdateDigest: undefined }));
+    await expect(started).resolves.toBeUndefined();
+    expect(head.store.getSnapshot().serverSequence).toBe(5);
+    await client.dispose();
   });
 
   it.each(['protected-root', 'too-large'] as const)(
@@ -1720,7 +1779,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       expect(protocols).toHaveBeenCalledTimes(4);
       release(['crystal-workspace-v2', 'current']);
       await vi.waitFor(() => expect(sockets).toHaveLength(4));
-      expect(refreshAccess).toHaveBeenCalledTimes(5);
+      expect(refreshAccess).toHaveBeenCalledTimes(4);
       releaseOldAccess();
       await Promise.resolve();
       // Neither a suspended permission refresh nor a superseded hello is a grant.
@@ -3240,6 +3299,19 @@ describe('canonical head reconciliation', () => {
     await client.dispose();
   });
 
+  it('judges a local edit by its own transaction, never by cloning the document', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({ doc });
+    vi.mocked(inspectRawWorkspaceUpdateProtection).mockClear();
+    // On a large file the clone was a full encode and re-apply per edit.
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 1), doc);
+    expect(
+      socket.sent.filter((frame) => JSON.parse(frame).kind === 'update'),
+    ).toHaveLength(1);
+    expect(inspectRawWorkspaceUpdateProtection).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
   it('keeps sending local edits while degraded', async () => {
     const doc = await openDoc();
     const rows = twoEdits(doc);
@@ -3789,6 +3861,41 @@ describe('realtime reconnect backoff', () => {
     await client.dispose();
   });
 
+  it('accepts a snapshot over 128 MiB that a server configured for it points at', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+      fetch: (() =>
+        new Promise<Response>(() => undefined)) as unknown as typeof fetch,
+    });
+    void client.start().catch(() => undefined);
+    socket.open();
+    socket.message({
+      kind: 'snapshotPointer',
+      documentId,
+      access: 'viewer',
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      snapshotUpdateDigest: digest('b'),
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      digest: digest('b'),
+      // modern-100k on a development server with DOCUMENT_MAX_MIB=256.
+      byteLength: 136 * 1024 * 1024,
+      url: '/rpc/documents/document-1/snapshot',
+    });
+    expect(socket.closeCalls).toEqual([]);
+    expect(head.store.getSnapshot().connectivity).toBe('connecting');
+    await client.dispose();
+  });
+
   function remoteRows(doc: WorkspaceDoc) {
     const { server, bytes: first } = remoteEdit(doc, (edit) =>
       edit.getMap('meta').set('split-a', 1),
@@ -4100,6 +4207,23 @@ describe('reconnect cursor (workspace protocol v2)', () => {
     });
     expect(scheduleReconnect).not.toHaveBeenCalled();
     expect(reauthorizeWebSocketProtocols).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('hands a compact document to the host on 4426 "document format compact" instead of retiring', async () => {
+    const doc = await openDoc();
+    const scheduleReconnect = vi.fn(() => () => undefined);
+    const onCompactDocument = vi.fn();
+    const { client, head, socket } = await startConnected({
+      doc,
+      scheduleReconnect,
+      onCompactDocument,
+    });
+    socket.serverClose(4426, 'document format compact');
+    expect(onCompactDocument).toHaveBeenCalledOnce();
+    expect(head.store.getSnapshot().connectivity).toBe('connecting');
+    expect(head.store.getSnapshot().syncFailure).toBeNull();
+    expect(scheduleReconnect).not.toHaveBeenCalled();
     await client.dispose();
   });
 
@@ -5295,6 +5419,23 @@ describe('negotiated collaboration beside canonical document sync', () => {
   );
 });
 
+it('holds a local update until the images queued before it are published', async () => {
+  const doc = await openDoc();
+  let publish!: () => void;
+  const published = new Promise<void>((resolve) => (publish = resolve));
+  const whenImagesPublished = vi.fn(() => published);
+  const { client, socket } = await startConnected({ doc, whenImagesPublished });
+  doc.ydoc.getMap('meta').set('image-ref', 'f'.repeat(64));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const updates = () =>
+    socket.sent.map((value) => JSON.parse(value)).filter((frame) => frame.kind === 'update');
+  expect(whenImagesPublished).toHaveBeenCalledTimes(1);
+  expect(updates()).toEqual([]);
+  publish();
+  await vi.waitFor(() => expect(updates()).toHaveLength(1));
+  await client.dispose();
+});
+
 describe('recovering from an update refused for history the server lacks', () => {
   const frames = (socket: FakeSocket, kind: string) =>
     socket.sent
@@ -5628,7 +5769,9 @@ describe('recovering from an update refused for history the server lacks', () =>
   it('carries a write the local check refused in the catch-up after a retry', async () => {
     const doc = await openDoc();
     const server = serverCopy(doc);
-    vi.mocked(inspectRawWorkspaceUpdateProtection).mockReturnValueOnce({
+    // A transaction this document committed is judged by its own changed
+    // types, not by re-inspecting its bytes.
+    vi.mocked(inspectLocalWorkspaceTransaction).mockReturnValueOnce({
       ok: false,
       code: 'INVALID_WORKSPACE_UPDATE',
       protectedRoots: [],

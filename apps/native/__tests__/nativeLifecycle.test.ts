@@ -48,12 +48,15 @@ describe('native lifecycle', () => {
     );
   });
 
-  it('bundles local MCP and AI with the hosted server callback', async () => {
+  it('registers the hosted server callback on a separate dev app with local AI and MCP bundled', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
+    const refreshed: string[] = [];
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
-      refreshLocalAiManifest: async () => {},
+      refreshLocalAiManifest: async (app) => {
+        refreshed.push(app);
+      },
       readFile: readNativeFile,
       env: {
         ...devStackEnv(devStack(0)),
@@ -74,29 +77,34 @@ describe('native lifecycle', () => {
         steps.push(step);
       },
     });
+    expect(steps.some((step) => step.args.includes('build:local-ai'))).toBe(
+      true,
+    );
+    expect(steps.some((step) => step.args.includes('prepare:local-ai'))).toBe(
+      true,
+    );
     const build = steps.find(
       (step) => step.command === 'cargo' && step.args.includes('build'),
     );
     expect(build).toBeDefined();
-    expect(JSON.parse(build!.args.at(-1)!)).toMatchObject({
+    const overlay = JSON.parse(build!.args.at(-1)!);
+    expect(overlay).toMatchObject({
       identifier: 'com.crystal.design.dev.s0',
       plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth'] } } },
     });
-    expect(JSON.parse(build!.args.at(-1)!).bundle.resources).toBeUndefined();
+    expect(overlay.bundle.resources).toBeUndefined();
     expect(
       steps.some(
         (step) =>
           step.args.includes('@crystal/mcp') && step.args.includes('build'),
       ),
     ).toBe(true);
-    expect(steps.some((step) => step.args.includes('build:local-ai'))).toBe(
-      true,
-    );
     expect(
       steps.some((step) =>
         step.args.some((arg) => arg.endsWith('/local-ai/bin/node')),
       ),
     ).toBe(true);
+    expect(refreshed).toHaveLength(1);
     expect(
       files.some(
         (file) =>

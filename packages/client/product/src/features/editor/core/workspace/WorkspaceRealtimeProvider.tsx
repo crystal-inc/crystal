@@ -1,3 +1,9 @@
+import { sceneMirrorHeadStart } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
+import {
+  abandonOpening,
+  beginOpening,
+  markOpening,
+} from '@/features/editor/core/opening/openingProgress';
 import { releaseWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
   createContext,
@@ -9,6 +15,8 @@ import {
 import {
   WorkspaceDoc,
   workspaceDbName,
+  type CompactWorkspaceOptions,
+  type WorkspaceBackend,
   type WorkspaceDocOptions,
 } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
@@ -46,6 +54,13 @@ import {
   WorkspaceProtocolRetiredError,
   WorkspaceUpdateRejectedError,
 } from './hydrateFromAuthority';
+import {
+  openCompactDocumentSession,
+  type CompactDocumentSession,
+  type CompactDocumentSessionInput,
+} from './compactDocumentSession';
+import type { CompactSnapshotLoad } from './compactRealtimeClient';
+import { documentFormatFor, rememberDocumentFormat } from './documentFormat';
 
 /** A server-proven hosted view was exposed by this acquisition before access ended. */
 export class WorkspaceViewRevokedError extends WorkspaceAccessDeniedError {
@@ -59,6 +74,9 @@ export type WorkspaceRealtimeOpenDocument = (input: {
   workspaceId: string;
   cacheKey?: string;
   onFreshDocument?: WorkspaceDocOptions['onFreshDocument'];
+  /** The store the server holds the document in (see `documentFormat.ts`). */
+  backend?: WorkspaceBackend;
+  compact?: CompactWorkspaceOptions;
 }) => Promise<WorkspaceDoc>;
 
 const awaitAuthority = async () => 'await-authority' as const;
@@ -102,17 +120,34 @@ export interface WorkspaceRealtimeProviderProps {
   readonly fetchDocument?: WorkspaceRealtimeClientOptions['fetch'];
   /** The signed-in user, forwarded to the client to track that user's agent runs in undo. */
   readonly currentUserId?: WorkspaceRealtimeClientOptions['currentUserId'];
+  /** Test seam: client options of a compact document's v4 session (socket factory, timers, …). */
+  readonly compactClientOptions?: CompactDocumentSessionInput['clientOptions'];
 }
 
 type ResourceSnapshot = Readonly<{
   hydrated: boolean;
   permissionError: string | null;
+  /**
+   * The authority's current status is not yet a server answer: access is being
+   * read (first open, or a re-check after an access change), and editing is
+   * paused meanwhile. The pause is real; calling it "View only" is not, until
+   * the server says so.
+   */
+  accessPending: boolean;
   failure: { error: Error; retry: (() => void) | null } | null;
+  /**
+   * The document must be opened again: the server holds it in the other
+   * format, or a compact snapshot superseded the open copy. The lifecycle
+   * retires this resource and every borrower remounts onto a fresh one.
+   */
+  reopen: boolean;
 }>;
+/** What the resource needs of a realtime client, v3 or v4. */
+type ResourceClient = Pick<WorkspaceRealtimeClient, 'start' | 'retryConnection' | 'dispose'>;
 type OpenResource = Readonly<{
   document: WorkspaceDoc;
   head: WorkspaceHeadController;
-  client: WorkspaceRealtimeClient;
+  client: ResourceClient;
   connection: WorkspaceConnectionActions;
   authority: ReturnType<typeof createWorkspaceEditAuthority>;
   fetchDocument: WorkspaceRealtimeProviderProps['fetchDocument'];
@@ -250,7 +285,10 @@ function createDocumentLifecycle(): DocumentLifecycle {
         .then((resource) => {
           if (owners.get(id) !== owner) return;
           const check = () => {
-            if (resource.authority.getSnapshot().status === 'revoked')
+            if (
+              resource.authority.getSnapshot().status === 'revoked' ||
+              resource.getSnapshot().reopen
+            )
               void retireOwner(id, opening);
           };
           owner.unsubscribe = resource.subscribe(check);
@@ -307,6 +345,19 @@ export function useWorkspaceRealtimeConfiguration() {
   return use(RealtimeContext)?.configuration ?? null;
 }
 
+/**
+ * A compact snapshot the replaced resource downloaded, for its successor to
+ * open from (keyed by the document's cache identity). `pending` is refreshed
+ * with the replaced document's last unanswered batches when it is disposed.
+ */
+const compactHandoffs = new Map<string, { load: CompactSnapshotLoad }>();
+
+class CompactFormatMismatch extends Error {
+  constructor() {
+    super('DOCUMENT_FORMAT_YJS');
+  }
+}
+
 /** Authority and connection callbacks live with the pooled resource, never with its first React borrower. */
 async function openResource(
   props: WorkspaceRealtimeProviderProps,
@@ -327,7 +378,9 @@ async function openResource(
   let snapshot: ResourceSnapshot = {
     hydrated: false,
     permissionError: null,
+    accessPending: !!readAccess && currentAccess === undefined,
     failure: null,
+    reopen: false,
   };
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<ResourceSnapshot>) => {
@@ -342,24 +395,112 @@ async function openResource(
           authorizationVersion: 'local-runtime',
         },
   );
-  const document = await (props.openDocument ?? WorkspaceDoc.open)({
-    workspaceId: documentId,
-    ...(legacyRealtime || cacheKey === undefined ? {} : { cacheKey }),
-    onFreshDocument: sync ? awaitAuthority : undefined,
-  }).catch((error: unknown) => {
+  // This device's last picture of the file reaches the screen before loading
+  // the document holds the thread (bounded; nothing waits without a picture).
+  beginOpening(documentId);
+  await sceneMirrorHeadStart(documentId);
+  markOpening(documentId, 'document');
+  const openDocument = props.openDocument ?? WorkspaceDoc.open;
+  const documentCacheKey =
+    legacyRealtime || cacheKey === undefined ? undefined : cacheKey;
+  const handoffKey = workspaceDbName(documentId, documentCacheKey);
+  // The server's format is authoritative; this is the last answer it gave
+  // (or the configured default), corrected by a format close on connect.
+  const format = documentFormatFor(documentId);
+  /** Late-bound: the compact session may answer before the handlers below exist. */
+  const sessionHandlers: {
+    onRoomAccess: ((access: 'owner' | 'editor' | 'commenter' | 'viewer') => void) | null;
+    refreshAccess: ((reason?: 'reconnect') => Promise<void>) | null;
+    reopen: ((format: WorkspaceBackend, load?: CompactSnapshotLoad) => void) | null;
+  } = { onRoomAccess: null, refreshAccess: null, reopen: null };
+  let earlyRoomAccess: 'owner' | 'editor' | 'commenter' | 'viewer' | undefined;
+  let compactSession: CompactDocumentSession | null = null;
+  const compactHead =
+    format === 'compact' ? createWorkspaceHeadController(documentId) : null;
+  const openCompact = async (): Promise<WorkspaceDoc> => {
+    const handoff = compactHandoffs.get(handoffKey);
+    compactHandoffs.delete(handoffKey);
+    let mismatch = false;
+    const session = await openCompactDocumentSession({
+      documentId,
+      ...(documentCacheKey === undefined ? {} : { cacheKey: documentCacheKey }),
+      roomId: props.roomId,
+      endpoint: props.endpoint,
+      webSocketProtocols: props.webSocketProtocols,
+      reauthorizeWebSocketProtocols: props.reauthorizeWebSocketProtocols,
+      fetch: props.fetchDocument,
+      head: compactHead!,
+      openDocument: (input) => openDocument(input),
+      reopenFrom: handoff?.load ?? null,
+      refreshAccess: async (reason) => {
+        await sessionHandlers.refreshAccess?.(reason);
+      },
+      onRoomAccess: (access) => {
+        if (sessionHandlers.onRoomAccess) sessionHandlers.onRoomAccess(access);
+        else earlyRoomAccess = access;
+      },
+      onFormatMismatch: () => {
+        mismatch = true;
+        sessionHandlers.reopen?.('yjs');
+      },
+      onReplace: (load) => sessionHandlers.reopen?.('compact', load),
+      whenImagesPublished: sync?.whenImagesPublished
+        ? () => sync.whenImagesPublished!(documentId)
+        : undefined,
+      clientOptions: props.compactClientOptions,
+    });
+    compactSession = session;
+    try {
+      return await session.document;
+    } catch (error) {
+      await session.dispose();
+      compactSession = null;
+      if (mismatch) throw new CompactFormatMismatch();
+      throw error;
+    }
+  };
+  const openYjs = () =>
+    openDocument({
+      workspaceId: documentId,
+      ...(documentCacheKey === undefined ? {} : { cacheKey: documentCacheKey }),
+      onFreshDocument: sync ? awaitAuthority : undefined,
+      backend: 'yjs',
+    });
+  let opened: { document: WorkspaceDoc; format: WorkspaceBackend };
+  try {
+    if (format === 'compact') {
+      try {
+        opened = { document: await openCompact(), format: 'compact' };
+      } catch (error) {
+        // The server holds it as Yjs and nothing was opened yet: open it so.
+        if (!(error instanceof CompactFormatMismatch)) throw error;
+        rememberDocumentFormat(documentId, 'yjs');
+        opened = { document: await openYjs(), format: 'yjs' };
+      }
+    } else opened = { document: await openYjs(), format: 'yjs' };
+  } catch (error) {
+    abandonOpening(documentId);
     props.releaseOrigin?.();
     throw error;
-  });
+  }
+  const document = opened.document;
+  // Assigned inside `openCompact` (TypeScript cannot see that through the closure).
+  const session =
+    opened.format === 'compact'
+      ? (compactSession as CompactDocumentSession | null)
+      : null;
+  markOpening(documentId, 'document-loaded');
   let unpublishHead: (() => void) | undefined;
   let detachAuthority: (() => void) | undefined;
   let detachChanges: (() => void) | undefined;
   let detachHead: (() => void) | undefined;
   let detachSync = () => {};
-  let client: WorkspaceRealtimeClient | undefined;
+  let client: ResourceClient | undefined;
   let clientStarted = false;
   let clientDisposal: Promise<void> | undefined;
   const stopClient = () =>
-    (clientDisposal ??= client?.dispose() ?? Promise.resolve());
+    (clientDisposal ??=
+      (session ? session.dispose() : client?.dispose()) ?? Promise.resolve());
   const detachResourceObservers = () => {
     const stopAuthority = detachAuthority;
     const stopChanges = detachChanges;
@@ -380,7 +521,7 @@ async function openResource(
     guardBound = true;
   };
   const publishAccess = () => {
-    if (!currentAccess || retired || disposed) return;
+    if (!currentAccess || retired || disposed || snapshot.reopen) return;
     authority.update({
       ...currentAccess,
       capabilities: {
@@ -393,6 +534,7 @@ async function openResource(
         currentAccess.capabilities.canEdit && !generationReady
           ? 'Connecting to verify this file. Editing will be available when sync is ready.'
           : null,
+      accessPending: false,
     });
   };
   const exposeHydrated = () => {
@@ -458,7 +600,10 @@ async function openResource(
       reason === 'reconnect' &&
       generationReady &&
       authority.getSnapshot().status === 'edit';
-    if (!keepOfflineEdit) pauseEditing();
+    if (!keepOfflineEdit) {
+      pauseEditing();
+      if (!snapshot.accessPending) publish({ accessPending: true });
+    }
     try {
       const access = await readAccess();
       if (disposed || retired || epoch !== refreshEpoch) return;
@@ -487,16 +632,48 @@ async function openResource(
         permissionError: keepOfflineEdit
           ? 'Offline changes cannot sync until access is checked.'
           : 'Access could not be checked. Editing is paused.',
+        accessPending: false,
       });
       throw error;
     }
   };
+  const requestReopen = (
+    nextFormat: WorkspaceBackend,
+    load?: CompactSnapshotLoad,
+  ) => {
+    if (disposed || retired || snapshot.reopen) return;
+    rememberDocumentFormat(documentId, nextFormat);
+    if (load) compactHandoffs.set(handoffKey, { load });
+    // Nothing more may be written to a copy that is about to be replaced.
+    authority.update({
+      capabilities: { canView: currentAccess?.capabilities.canView ?? true, canEdit: false },
+      authorizationVersion: authority.getSnapshot().authorizationVersion,
+    });
+    publish({ reopen: true });
+  };
+  const onRoomAccess = (access: 'owner' | 'editor' | 'commenter' | 'viewer') => {
+    if (!legacyRealtime || disposed || retired) return;
+    legacyViewVerified = true;
+    currentAccess = {
+      authorizationVersion: '',
+      capabilities: {
+        canView: true,
+        canEdit: access === 'owner' || access === 'editor',
+      },
+    };
+    publishAccess();
+    exposeHydrated();
+  };
+  sessionHandlers.refreshAccess = refreshAccess;
+  sessionHandlers.reopen = requestReopen;
+  sessionHandlers.onRoomAccess = onRoomAccess;
   try {
-    const head = createWorkspaceHeadController(documentId);
+    const head = session ? compactHead! : createWorkspaceHeadController(documentId);
     unpublishHead = workspaceHeadRegistry.publish(documentId, head.store);
     if (!document.isAwaitingAuthority()) bindDocument();
     publishAccess();
-    client = (props.createClient ?? createWorkspaceRealtimeClient)({
+    if (earlyRoomAccess) onRoomAccess(earlyRoomAccess);
+    client = session ? session.client : (props.createClient ?? createWorkspaceRealtimeClient)({
       document,
       roomId: props.roomId,
       endpoint: props.endpoint,
@@ -506,19 +683,8 @@ async function openResource(
       fetch: props.fetchDocument,
       currentUserId: props.currentUserId,
       refreshAccess,
-      onRoomAccess: (access) => {
-        if (!legacyRealtime || disposed || retired) return;
-        legacyViewVerified = true;
-        currentAccess = {
-          authorizationVersion: '',
-          capabilities: {
-            canView: true,
-            canEdit: access === 'owner' || access === 'editor',
-          },
-        };
-        publishAccess();
-        exposeHydrated();
-      },
+      onRoomAccess,
+      onCompactDocument: () => requestReopen('compact'),
       freezeRealtimeUpdate: sync?.freezeRealtimeUpdate
         ? (input) => sync.freezeRealtimeUpdate!(document, input)
         : undefined,
@@ -531,6 +697,9 @@ async function openResource(
         : sync?.enqueueLargeUpdate,
       waitForPendingUpdates: sync
         ? (signal) => sync.waitForPendingUpdates(documentId, signal, document)
+        : undefined,
+      whenImagesPublished: sync?.whenImagesPublished
+        ? () => sync.whenImagesPublished!(documentId)
         : undefined,
       retireCoveredUpdates: sync?.retireCoveredUpdates
         ? (state) => sync.retireCoveredUpdates!(document, state)
@@ -606,7 +775,7 @@ async function openResource(
       if (disposed || retired || connecting) return;
       connecting = true;
       clientStarted = true;
-      void ownedClient.start().catch((error: unknown) => {
+      void (session ? session.connect() : ownedClient.start()).catch((error: unknown) => {
         connecting = false;
         if (!disposed) onError?.(error);
       });
@@ -622,7 +791,9 @@ async function openResource(
       connect() {
         if (disposed || retired || connectionAttached) return;
         connectionAttached = true;
-        if (sync) detachSync = sync.ensureConnected(document, connect);
+        // Document sync seeds and uploads Yjs updates; a compact document's
+        // batches travel on its own socket (images still gate them).
+        if (sync && !session) detachSync = sync.ensureConnected(document, connect);
         else connect();
       },
       getSnapshot: () => snapshot,
@@ -635,6 +806,7 @@ async function openResource(
       async dispose() {
         if (disposed) return;
         disposed = true;
+        abandonOpening(documentId);
         ++refreshEpoch;
         authority.update({
           capabilities: { canView: false, canEdit: false },
@@ -645,6 +817,11 @@ async function openResource(
         try {
           await awaitWorkspaceActionsIdle(document);
           unpublishHead?.();
+          // A successor opening from a handed-off snapshot keeps this copy's
+          // last unanswered batches (same generation only).
+          const handoff = session ? compactHandoffs.get(handoffKey) : undefined;
+          if (handoff?.load.sameGeneration)
+            handoff.load = { ...handoff.load, pending: session!.pendingBatches() };
           await stopClient();
         } finally {
           releaseWorkspaceCollaboration(document);
@@ -686,9 +863,12 @@ function ResourceView({
     <WorkspacePermissionStatus
       authority={resource.authority}
       permissionError={snapshot.permissionError}
+      accessPending={snapshot.accessPending}
       documentId={documentId}
     />
   );
+  // Being replaced (the provider remounts onto the reopened document).
+  if (snapshot.reopen) return fallback ?? null;
   if (snapshot.failure) {
     const { error } = snapshot.failure;
     const retry =
@@ -768,6 +948,7 @@ function WorkspaceRealtimeDocumentProvider({
     let originTransferred = false;
     let drained = false;
     let acquiredProps = props;
+    let stopReopenWatch = () => {};
     const drain = () => {
       if (!drained && key && opening) {
         drained = true;
@@ -811,7 +992,19 @@ function WorkspaceRealtimeDocumentProvider({
         )
           acquiredProps.releaseOrigin?.();
         if (cancelled) drain();
-        else setResource(opened);
+        else {
+          setResource(opened);
+          // Reopened in the other format, or from a newer compact snapshot:
+          // the lifecycle retired this resource; remount onto its successor.
+          const remountOnReopen = () => {
+            if (!opened.getSnapshot().reopen || cancelled) return;
+            stopWatchingReopen();
+            retryOpening();
+          };
+          const stopWatchingReopen = opened.subscribe(remountOnReopen);
+          stopReopenWatch = stopWatchingReopen;
+          remountOnReopen();
+        }
       } catch (error) {
         if (!originTransferred) acquiredProps.releaseOrigin?.();
         if (!cancelled) {
@@ -826,6 +1019,7 @@ function WorkspaceRealtimeDocumentProvider({
     })();
     return () => {
       cancelled = true;
+      stopReopenWatch();
       drain();
     };
   });

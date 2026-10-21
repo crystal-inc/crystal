@@ -8,7 +8,14 @@ import {
   WorkspaceUpdateRejectedError,
 } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import './features/onboarding/_existingAccountRpc';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceCatalog, WorkspaceSummary } from '@repo/workspace';
@@ -156,7 +163,11 @@ describe('ProductApp editor route composition', () => {
   it('places the square Home control directly after the traffic lights', async () => {
     renderWithCatalog();
 
-    const home = await screen.findByRole('button', {
+    // The editor's own Home, not the loading surface's that precedes it.
+    const titlebar = await screen.findByRole('banner', {
+      name: 'Editor titlebar',
+    });
+    const home = within(titlebar).getByRole('button', {
       name: 'Go to dashboard',
     });
     const cluster = home.parentElement;
@@ -178,8 +189,11 @@ describe('ProductApp editor route composition', () => {
     const user = userEvent.setup();
     renderWithCatalog();
 
+    const titlebar = await screen.findByRole('banner', {
+      name: 'Editor titlebar',
+    });
     await user.click(
-      await screen.findByRole('button', { name: 'Go to dashboard' }),
+      within(titlebar).getByRole('button', { name: 'Go to dashboard' }),
     );
 
     await waitFor(() => expect(window.location.pathname).toBe('/'));

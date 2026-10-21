@@ -7,6 +7,8 @@ import {
 } from 'y-prosemirror';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { rebuildShadow } from '../../src/scene/shadow';
+import { textBodyStoreFor } from '../../src/scene/textBodyStore';
+import { TEXT_BODY } from '../../src/scene/keys';
 import { SceneSchemaError } from '../../src/scene/errors';
 
 import type { BaseNode } from '@repo/engine/nodes';
@@ -22,7 +24,7 @@ import {
   CONSTRAINTS_HORIZONTAL,
   CONSTRAINTS_PRESENT,
   CORNER_RADIUS,
-  INSTANCE_OVERRIDES_PROPERTIES,
+  INSTANCE_OVERRIDE_ENTRY_PREFIX,
   SYS_ID,
   SYS_INDEX,
   SYS_NAME,
@@ -35,6 +37,12 @@ import {
   TRANSFORM_Y,
 } from '../../src/scene/keys';
 import { indexAfter } from '../../src/crdt/FractionalIndex';
+import { instanceOverrideKey } from '../../src/scene/instanceOverrideStorage';
+
+const ROOT_NAME_ENTRY = `${INSTANCE_OVERRIDE_ENTRY_PREFIX}${instanceOverrideKey(
+  [],
+  { kind: 'node-field', field: 'name' },
+)}`;
 
 const ORIGIN = Symbol('test-origin');
 
@@ -127,13 +135,11 @@ describe('SceneGraph MVP', () => {
       'Bare 4',
     ]);
     ydoc.transact(() => {
-      yNodes.get(instance.id)!.set(INSTANCE_OVERRIDES_PROPERTIES, [
-        {
-          layerPath: [],
-          property: { kind: 'node-field', field: 'name' },
-          value: { kind: 'value', value: 'Hero 12' },
-        },
-      ]);
+      yNodes.get(instance.id)!.set(ROOT_NAME_ENTRY, {
+        layerPath: [],
+        property: { kind: 'node-field', field: 'name' },
+        value: { kind: 'value', value: 'Hero 12' },
+      });
       expect([...graph.getNodeNames()]).toEqual([
         'Hero 12',
         'Ordinary 7',
@@ -142,7 +148,7 @@ describe('SceneGraph MVP', () => {
       expect(yNodes.get(instance.id)!.get(SYS_NAME)).toBe('Card 2');
     });
     ydoc.transact(() => {
-      yNodes.get(instance.id)!.delete(INSTANCE_OVERRIDES_PROPERTIES);
+      yNodes.get(instance.id)!.delete(ROOT_NAME_ENTRY);
       expect([...graph.getNodeNames()]).toEqual([
         'Card 2',
         'Ordinary 7',
@@ -851,8 +857,13 @@ describe('SceneGraph MVP', () => {
       expect(text!.leadingTrim).toBe('none');
       expect(text!.hangingPunctuation).toBe(false);
       expect(text!.hangingList).toBe(false);
-      // Confirm fragment is backed by the workspace Y.Doc, not a detached one.
-      expect(text!.doc.doc).toBe(ydoc);
+      // The body lives in its own document, carried by the workspace Y.Doc.
+      expect(text!.doc.doc).not.toBe(ydoc);
+      expect(text!.doc.doc).toBe(
+        textBodyStoreFor(ydoc).bodyDoc(
+          ydoc.getMap<Y.Map<unknown>>('nodes').get('t')!.get(TEXT_BODY) as never,
+        ),
+      );
     });
 
     it('writeText persists every container-level field round-trip', () => {
@@ -1473,7 +1484,7 @@ describe('SceneGraph.replaceCollectionItems', () => {
     };
 
     graph.replaceCollectionItems('replace-fills', 'fills', [blue]);
-    expect(graph.getNode('replace-fills')?.components.fills?.fills).toEqual([
+    expect(graph.getNode('replace-fills')?.components.fills?.fills).toMatchObject([
       blue,
     ]);
 

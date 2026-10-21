@@ -131,6 +131,26 @@ describe('useWorkspaceName', () => {
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
 
+  it('reports the name as pending until the catalog answers, so no fallback is shown as a name', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    let answer!: (summary: null) => void;
+    vi.mocked(fake.catalog.getWorkspace).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useWorkspaceName('slow-workspace'), {
+      wrapper: wrapperFor(fake.catalog),
+    });
+
+    expect(result.current.pending).toBe(true);
+    await waitFor(() => expect(fake.catalog.getWorkspace).toHaveBeenCalled());
+    await act(async () => answer(null));
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.name).toBe('Untitled');
+  });
+
   it('keeps a null editor route as an inert Untitled fallback', () => {
     const fake = createFakeWorkspaceCatalog();
     const { result } = renderHook(() => useWorkspaceName(null), {
@@ -138,6 +158,7 @@ describe('useWorkspaceName', () => {
     });
 
     expect(result.current.name).toBe('Untitled');
+    expect(result.current.pending).toBe(false);
     expect(fake.catalog.getWorkspace).not.toHaveBeenCalled();
     expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
     expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();

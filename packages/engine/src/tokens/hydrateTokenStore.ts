@@ -6,6 +6,10 @@
  * stays small. Fills the passed `setStates` map and rebuilds the passed indexes
  * IN PLACE (they are the facade's own fields); returns the four immutable
  * shadow maps for the facade to assign.
+ *
+ * Tokens come from BOTH layouts: the flat root (current) and each Set's legacy
+ * nested map. Nothing is migrated on open — hydration never writes, so a
+ * read-only or not-yet-authoritative document stays byte-identical.
  */
 
 import * as Y from 'yjs';
@@ -25,6 +29,7 @@ import {
 import { NameOwnershipIndex, type SetOwnershipSource } from './NameOwnershipIndex';
 import type { TokenDependencyIndex } from './TokenDependencyIndex';
 import type { TokenPreviewStore } from './preview/TokenPreviewStore';
+import type { FlatTokenState } from './flatTokenState';
 
 export interface HydratedTokenStoreShadows {
   readonly setSnapshots: PersistentOrderedMap<string, MaterializedTokenSet>;
@@ -35,6 +40,8 @@ export interface HydratedTokenStoreShadows {
 
 export function hydrateTokenStoreState(params: {
   readonly ySets: Y.Map<Y.Map<unknown>>;
+  readonly yTokens: Y.Map<Y.Map<unknown>>;
+  readonly flatTokens: FlatTokenState;
   readonly yTokenThemes: Y.Map<Y.Map<unknown>>;
   readonly yTokenThemeGroups: Y.Map<Y.Map<unknown>>;
   readonly yActiveTokenThemes: Y.Map<string>;
@@ -43,15 +50,17 @@ export function hydrateTokenStoreState(params: {
   readonly dependencyIndex: TokenDependencyIndex;
   readonly previewStore: TokenPreviewStore;
 }): HydratedTokenStoreShadows {
-  const { ySets, yTokenThemes, yTokenThemeGroups, yActiveTokenThemes, setStates } = params;
+  const { ySets, yTokens, flatTokens, yTokenThemes, yTokenThemeGroups, yActiveTokenThemes, setStates } =
+    params;
   const { ownershipIndex, dependencyIndex, previewStore } = params;
 
   let setSnapshots = emptyPersistentOrderedMap<string, MaterializedTokenSet>();
   let tokenThemeShadow = emptyPersistentOrderedMap<string, TokenTheme>();
   let tokenThemeGroupShadow = emptyPersistentOrderedMap<string, TokenThemeGroup>();
 
+  flatTokens.hydrate(yTokens);
   ySets.forEach((yMap, id) => {
-    const state = rebuildSetState(yMap, id);
+    const state = rebuildSetState(yMap, id, flatTokens.membersOf(id));
     setStates.set(id, state);
     setSnapshots = setSnapshots.withEntry(id, materializeTokenSet(state));
   });

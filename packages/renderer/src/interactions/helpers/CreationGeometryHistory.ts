@@ -148,9 +148,15 @@ export class CreationGeometryHistory {
           if (
             Object.is(current[field], value.after) &&
             (!requireProvenance ||
+              // The certified write, or a history restoration of exactly it:
+              // `HistoryManager` restores a value by writing it again.
               (value.token !== undefined &&
-                readNativeTransformWriteToken(graph, id, field) ===
-                  value.token))
+                matchesNativeTransformWriteToken(
+                  graph,
+                  id,
+                  field,
+                  value.token,
+                )))
           )
             transform[field] = value.before;
         if (Object.keys(transform).length) {

@@ -1,4 +1,4 @@
-import { canonicalTransformWriteFact } from '../../systems/sceneGeometry/causalGeometry';
+import { canonicalTransformWriteFacts } from '../../systems/sceneGeometry/causalGeometry';
 import {
   canonicalLinearSegment,
   screenToWorld,
@@ -8,7 +8,7 @@ import {
   nodeHitDistance,
   nodeSceneTarget,
   type SceneGraphLike,
-  type SceneGraphWriteFact,
+  type SceneChangeFact,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
@@ -547,7 +547,7 @@ export class CreationHandler extends BaseInputHandler {
           insertionPreview?.structuralIndex,
         );
         materializeEngineGeometry(this.context, mutationGraph, [nodeId], {
-          facts: [{ kind: 'node', nodeId, action: 'add' }],
+          facts: [{ kind: 'node', nodeId, change: 'added' }],
           beforeWrite: lifecycle.geometryHistory.capture,
         });
         lifecycle.geometryHistory.complete(graph);
@@ -711,16 +711,12 @@ export class CreationHandler extends BaseInputHandler {
                   reversibleSiblingReparent,
                 );
               }
-              const fact = canonicalTransformWriteFact(
-                before,
-                graph.getNode(nodeId),
-              );
               // The exact receipt also owns this node's birth. Native redo may
               // already restore the final scalars, but still replays that membership.
-              const facts: SceneGraphWriteFact[] = [
-                { kind: 'node', nodeId, action: 'add' },
+              const facts: SceneChangeFact[] = [
+                { kind: 'node', nodeId, change: 'added' },
+                ...canonicalTransformWriteFacts(before, graph.getNode(nodeId)),
               ];
-              if (fact) facts.push(fact);
               materializeEngineGeometry(this.context, graph, [nodeId], {
                 facts,
                 beforeWrite: geometry.capture,

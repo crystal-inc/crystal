@@ -172,8 +172,9 @@ async function fixture() {
   return {
     doc,
     page,
-    frame,
-    child,
+    // As stored: the graph names each collection item on add.
+    frame: page.sceneGraph.getNode(frame.id)!,
+    child: page.sceneGraph.getNode(child.id)!,
     view,
     space,
     host,
@@ -327,6 +328,7 @@ it('anchors loading above the outermost frame while the scan targets a nested fr
     name: 'Nested frame',
   };
   f.page.sceneGraph.addNode(nested, f.frame.id);
+  const storedNested = f.page.sceneGraph.getNode(nested.id)!;
   f.view.session.binding.state.selection
     .getState()
     .select(nodeSceneTarget(nested.id));
@@ -344,10 +346,8 @@ it('anchors loading above the outermost frame while the scan targets a nested fr
       .map((p) => `${p.x},${p.y}`)
       .join(' '),
   );
-  expect(f.page.sceneGraph.getNode(nested.id)).toEqual({
-    ...nested,
-    parentId: f.frame.id,
-  });
+  expect(f.page.sceneGraph.getNode(nested.id)).toEqual(storedNested);
+  expect(storedNested.parentId).toBe(f.frame.id);
 });
 
 it('publishes devtools work to the document activity used by page chrome and clears it on Stop', async () => {

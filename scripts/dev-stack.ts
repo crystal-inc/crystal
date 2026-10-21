@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { BENCH_WORKSPACES_DIR } from './bench-workspaces.ts';
 
 export type DevStackMode = 'native' | 'web';
 
@@ -230,6 +231,11 @@ export function serverEnv(
     // server has moved to catalog v2 lists its Drafts and Teams through it.
     TEAMS_CATALOG_V2: 'true',
     INVITATION_DELIVERY_KEY: LOCAL_INVITATION_DELIVERY_KEY,
+    // Each local account gets the bench scenes as a Performance project.
+    LOCAL_BENCH_WORKSPACES_DIR: BENCH_WORKSPACES_DIR,
+    // The largest bench scene (modern-100k, ~136 MiB) is over the production
+    // document limit of 128 MiB; a development server stores it anyway.
+    DOCUMENT_MAX_MIB: '256',
     // Every stack shares one database and so one agent turn queue: a stack's
     // worker runs only the turns its own API created, and no other stack's.
     AGENT_WORKER_SCOPE: `dev-${stack.apiPort}`,

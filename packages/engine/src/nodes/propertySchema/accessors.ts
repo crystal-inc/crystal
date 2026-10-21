@@ -2,13 +2,8 @@ import { NODE_FIELD_SCHEMA, NODE_PROPERTY_SCHEMA } from './schema';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
 import { canNodeTypeCarryComponent } from '../typeConfig/accessors';
 import { collectionItemIndexByIdentity } from '../../scene/collectionItemIdentity';
-import {
-  applyListKindToYFragment,
-  applyMarkToYFragment,
-  applyParagraphAttrToYFragment,
-} from '../text/markOps';
 import type { ListKind } from '../text/markOps';
-import { materializeTextOverrideOnYFragment } from '../text/plainText';
+import { editDetachedTextBody, textBodyRevision } from '../text/textBody';
 import { cloneTextDocFragment } from '../text/textDocFragment';
 import {
   captureTextColorRange,
@@ -396,7 +391,9 @@ function materializeCollectionItemField(
  * a new value whenever anything in its document changes, so an entry can
  * never describe a document other than the one it was built from, and it is
  * released with its source. Validity: materialization is a pure function of
- * (source value, field, serialized value), so the key is exact. Capacity:
+ * (source value, body revision, field, serialized value), so the key is
+ * exact — the body revision also covers an in-place edit of the source body
+ * read before the graph rebuilt the source value. Capacity:
  * {@link MAX_MATERIALIZED_TEXT_PER_SOURCE} per source, cleared wholesale past
  * it.
  *
@@ -432,6 +429,7 @@ function materializeTextField(
       : undefined;
   const key = canonicalJsonStringify([
     propertyTargetKey(property),
+    textBodyRevision(text.doc),
     range ?? null,
     value,
   ]);
@@ -454,43 +452,41 @@ function materializeTextValue(
   reference?: Y.XmlFragment,
 ): TextComponent {
   const doc = cloneTextDocFragment(text.doc);
-  if (property.field === 'color') {
-    applyMarkToYFragment(doc, 'color', rgbaToHex8(value.value as RGBA), {
-      ...(property.range === undefined
-        ? {}
-        : {
-            range: resolveTextColorRange(reference ?? text.doc, property.range),
-          }),
-      tokenRef:
-        value.valueSource === undefined
-          ? null
-          : asPureReference(value.valueSource.source),
-    });
-  } else if (property.field === 'colorOpacity') {
-    applyMarkToYFragment(doc, 'colorOpacity', value.value, {
-      ...(property.range === undefined
-        ? {}
-        : {
-            range: resolveTextColorRange(reference ?? text.doc, property.range),
-          }),
-      tokenRef:
-        value.valueSource === undefined
-          ? null
-          : asPureReference(value.valueSource.source),
-    });
-  } else if (property.field === 'content') {
-    materializeTextOverrideOnYFragment(doc, value.value as string);
-  } else if (
-    property.field === 'paragraphSpacing' ||
-    property.field === 'paragraphIndent' ||
-    property.field === 'textAlign'
-  ) {
-    applyParagraphAttrToYFragment(doc, property.field, value.value);
-  } else if (property.field === 'listStyle') {
-    applyListKindToYFragment(doc, value.value as ListKind);
-  } else {
-    applyMarkToYFragment(doc, property.field, value.value);
-  }
+  const colorRange = (
+    range: Parameters<typeof resolveTextColorRange>[1] | undefined,
+  ) =>
+    range === undefined
+      ? {}
+      : { range: resolveTextColorRange(reference ?? text.doc, range) };
+  const tokenRef =
+    value.valueSource === undefined
+      ? null
+      : asPureReference(value.valueSource.source);
+  editDetachedTextBody(doc, (body) => {
+    if (property.field === 'color') {
+      body.applyMark('color', rgbaToHex8(value.value as RGBA), {
+        ...colorRange(property.range),
+        tokenRef,
+      });
+    } else if (property.field === 'colorOpacity') {
+      body.applyMark('colorOpacity', value.value, {
+        ...colorRange(property.range),
+        tokenRef,
+      });
+    } else if (property.field === 'content') {
+      body.materializeTextOverride(value.value as string);
+    } else if (
+      property.field === 'paragraphSpacing' ||
+      property.field === 'paragraphIndent' ||
+      property.field === 'textAlign'
+    ) {
+      body.applyParagraphAttr(property.field, value.value);
+    } else if (property.field === 'listStyle') {
+      body.applyListKind(value.value as ListKind);
+    } else {
+      body.applyMark(property.field, value.value);
+    }
+  });
   return { ...text, doc };
 }
 

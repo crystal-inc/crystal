@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InstancePropertyOverride } from '@repo/engine/scene';
 import {
   componentLayerId,
+  normalizeInstancePropertyOverrides,
   propertyOverrideGroup,
   resolveSceneTarget,
 } from '@repo/engine/scene';
@@ -138,11 +139,10 @@ describe('resetInstanceTargets', () => {
       name: 'Custom button',
       components: { transform: { width: 320, height: 180 } },
     });
-    expect(propertiesOf(fixture.graph, 'instance')).toEqual([
-      ROOT_NAME,
-      ROOT_WIDTH,
-      ROOT_HEIGHT,
-    ]);
+    // Stored overrides read back in canonical address order.
+    expect(propertiesOf(fixture.graph, 'instance')).toEqual(
+      normalizeInstancePropertyOverrides([ROOT_NAME, ROOT_WIDTH, ROOT_HEIGHT]),
+    );
     await fixture.doc.destroy();
   });
 
@@ -250,7 +250,11 @@ describe('resetInstanceTargets', () => {
     expect(plan.updates).toEqual([
       {
         instanceId: 'instance',
-        properties: [ROOT_NAME, CHILD_FILL, CARD_PROPERTY],
+        properties: normalizeInstancePropertyOverrides([
+          ROOT_NAME,
+          CHILD_FILL,
+          CARD_PROPERTY,
+        ]),
       },
     ]);
     await fixture.doc.destroy();

@@ -7,6 +7,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -115,6 +116,13 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useCanvasTokensRequested: () => false,
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
   useWorkspaceSyncStatus: () => null,
+  // The loading surface draws the editor's own tools row.
+  useActiveTool: () => ({
+    activeTool: 'move',
+    activeSubTools: {},
+    setTool: vi.fn(),
+    setSubTool: vi.fn(),
+  }),
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
@@ -194,30 +202,30 @@ afterEach(() => {
 });
 
 describe('primary editor AppShell composition', () => {
-  it('shows the editor shell skeleton while the workspace is loading', () => {
+  it('shows the editor loading surface while the workspace is loading', () => {
     bootstrap.current = { state: 'loading' };
 
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const loadingStatus = screen.getByRole('status', {
-      name: 'Loading editor',
+      name: 'Opening file',
     });
     expect(loadingStatus.getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByText('Loading...')).toBeNull();
   });
 
-  it('removes the skeleton as soon as a warm workspace is ready', () => {
+  it('replaces the loading surface as soon as a warm workspace is ready', () => {
     bootstrap.current = { state: 'loading' };
 
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    expect(screen.getByRole('status', { name: 'Loading editor' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Opening file' })).toBeTruthy();
 
     bootstrap.current = { state: 'ready', doc: {}, surface: {} };
     view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
 
     expect(screen.getByRole('region', { name: 'Editor shell' })).toBeTruthy();
-    expect(screen.queryByRole('status', { name: 'Loading editor' })).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Opening file' })).toBeNull();
   });
 
   it('keeps the editor shell transparent for the renderer', () => {
@@ -696,5 +704,74 @@ describe('primary editor AppShell composition', () => {
         `app-shell:${APP_SHELL_STORAGE_KEYS.workspaceRightCollapsed}`,
       ),
     ).toBeNull();
+  });
+});
+
+describe('the editor chrome entrance', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('enters the real chrome once as the opening file becomes the editor', async () => {
+    bootstrap.current = { state: 'loading' };
+    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+    // While loading there is no chrome to enter.
+    expect(screen.queryByRole('group', { name: 'Workspace actions' })).toBeNull();
+
+    bootstrap.current = { state: 'ready', doc: {}, surface: {} };
+    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+    const shell = screen.getByRole('region', { name: 'Editor shell' });
+
+    // Mounted and usable at once, held at its edges for the first frame…
+    expect(shell.getAttribute('data-editor-chrome-entrance')).toBe('pending');
+    const edgeOf = (element: HTMLElement) =>
+      element
+        .closest('[data-editor-chrome-enter]')
+        ?.getAttribute('data-editor-chrome-enter');
+    expect(
+      edgeOf(screen.getByRole('group', { name: 'Workspace actions' })),
+    ).toBe('left');
+    expect(edgeOf(screen.getByRole('button', { name: 'Hide inspector' }))).toBe(
+      'right',
+    );
+    expect(edgeOf(screen.getByText('Editor toolbar'))).toBe('bottom');
+    // …and the canvas pane is not part of it: it never moves.
+    expect(
+      screen
+        .getByRole('region', { name: 'Main canvas pane' })
+        .closest('[data-editor-chrome-enter]'),
+    ).toBeNull();
+
+    await waitFor(() =>
+      expect(shell.getAttribute('data-editor-chrome-entrance')).toBe(
+        'entering',
+      ),
+    );
+    await waitFor(() =>
+      expect(shell.hasAttribute('data-editor-chrome-entrance')).toBe(false),
+    );
+
+    // Later renders do not replay it.
+    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+    expect(shell.hasAttribute('data-editor-chrome-entrance')).toBe(false);
+  });
+
+  it('puts the chrome in place at once for readers who asked for reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(
+      screen
+        .getByRole('region', { name: 'Editor shell' })
+        .hasAttribute('data-editor-chrome-entrance'),
+    ).toBe(false);
+    expect(
+      screen.getByRole('group', { name: 'Workspace actions' }),
+    ).toBeTruthy();
   });
 });

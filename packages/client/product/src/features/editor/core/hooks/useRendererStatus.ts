@@ -1,4 +1,7 @@
-import { useRendererStatusStore, type RendererStatus } from '@/features/editor/core/stores/rendererStatus';
+import {
+  useRendererStatusStore,
+  type RendererStatus,
+} from '@/features/editor/core/stores/rendererStatus';
 
 /**
  * Reactive read of the single render-core backend's status. Components consume
@@ -9,4 +12,19 @@ import { useRendererStatusStore, type RendererStatus } from '@/features/editor/c
  */
 export function useRendererStatus(): RendererStatus {
   return useRendererStatusStore((s) => s.status);
+}
+
+/**
+ * Whether the main canvas no longer needs its loading placeholder: the
+ * renderer has painted the document's first frame and reported itself ready,
+ * or it failed, in which case `RendererFatalOverlay` speaks for the canvas
+ * instead. Until then the canvas region keeps the placeholder the loading
+ * surface showed, so opening a file reads as one continuous state.
+ */
+export function useCanvasLoadingPlaceholderLifted(): boolean {
+  return useRendererStatusStore(
+    (s) =>
+      s.status.kind === 'fatal' ||
+      (s.status.kind === 'ready' && s.firstFramePainted),
+  );
 }

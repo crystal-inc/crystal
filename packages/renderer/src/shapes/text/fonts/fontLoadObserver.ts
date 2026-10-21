@@ -37,7 +37,8 @@
  */
 import {
   fontTupleKey,
-  scanDocFontUsages,
+  scanNodesFontUsages,
+  type BaseNode,
   type UsedFontUsage,
 } from '@repo/engine/nodes';
 import { createCacheScope } from '@repo/shared';
@@ -47,11 +48,19 @@ import {
   isCodepointCovered,
 } from '../harfbuzzjs/fontRegistry';
 import type { FontLoader } from './fontLoader';
-import { attachTextNodeProbe, type SceneLike } from './textNodeProbe';
+import { subscribeChangedTextNodes, type SceneLike } from './textNodeProbe';
 
 interface AttachFontLoadObserverOpts {
   scene: SceneLike;
   loader: Pick<FontLoader, 'ensureFontLoaded' | 'ensureSubsetForCodepoint'>;
+  /**
+   * The font usages of `scene` as it stands at this call
+   * (`scanDocFontUsages(scene)`), when the caller has already scanned it.
+   * Replaces the attach-time scan of every text node: on a large page that
+   * scan is the expensive part of opening it, and the caller usually needs
+   * the same answer for its own warm-up. Omitted, the observer scans.
+   */
+  initialUsages?: readonly UsedFontUsage[];
 }
 
 /**
@@ -67,7 +76,7 @@ interface AttachFontLoadObserverOpts {
 export function attachFontLoadObserver(
   opts: AttachFontLoadObserverOpts,
 ): () => void {
-  const { scene, loader } = opts;
+  const { scene, loader, initialUsages } = opts;
   let disposed = false;
   const cacheScope = createCacheScope();
 
@@ -109,9 +118,8 @@ export function attachFontLoadObserver(
     }
   };
 
-  const probe = (): void => {
+  const probeUsages = (usages: readonly UsedFontUsage[]): void => {
     if (disposed) return;
-    const usages = scanDocFontUsages(scene);
     for (const font of usages) {
       const key = fontTupleKey(font.family, font.weight, font.italic);
       // The canonical harfbuzzjs font handle is already registered (e.g. a
@@ -149,10 +157,19 @@ export function attachFontLoadObserver(
     }
   };
 
+  const probe = (nodes: Iterable<BaseNode>): void => {
+    if (disposed) return;
+    probeUsages(scanNodesFontUsages(nodes));
+  };
+
   // Initial probe (covers the "doc scanned at bootstrap-then-CRDT-sync added
   // more text before observer attach" race AND the "page switched to a doc
   // with previously-unseen fonts" case) + the text-node-gated subscription.
-  const detachProbe = attachTextNodeProbe(scene, probe);
+  // A caller that already scanned this page hands its scan over instead of
+  // having every text node read a second time.
+  if (initialUsages) probeUsages(initialUsages);
+  else probe(scene.getAllNodes().values());
+  const detachProbe = subscribeChangedTextNodes(scene, probe);
   return () => {
     if (disposed) return;
     disposed = true;

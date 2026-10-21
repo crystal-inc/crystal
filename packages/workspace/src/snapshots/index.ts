@@ -9,3 +9,8 @@ export {
   resourceShapeFromTokenSet,
   resourceTokensFromSet,
 } from './tokenSetResourceShape';
+export { retargetWorkspaceSnapshot } from './retargetWorkspaceSnapshot';
+export {
+  inspectWorkspaceSnapshot,
+  type WorkspaceSnapshotInspectionV1,
+} from './inspectWorkspaceSnapshot';

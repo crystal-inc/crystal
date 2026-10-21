@@ -1,0 +1,137 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  recordSceneMirror,
+  replaySceneMirror,
+} from '../../../src/render-core/mirror/sceneMirror';
+import {
+  DELTA_MAGIC_BYTES,
+  DELTA_V2_VERSION,
+  HEADER_FLAGS,
+  HEADER_SIZE,
+} from '../../../src/render-core/generated/deltaLayoutV2';
+import type { RenderCoreHost } from '../../../src/render-core/RenderCoreHost';
+
+/** A delta with a real header and `payload` bytes after it. */
+function delta(bulk: boolean, payload: number[]): ArrayBuffer {
+  const bytes = new Uint8Array(HEADER_SIZE + payload.length);
+  bytes.set(DELTA_MAGIC_BYTES, 0);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(4, DELTA_V2_VERSION, true);
+  view.setUint32(6, payload.length, true);
+  view.setUint16(10, bulk ? HEADER_FLAGS.BULK : 0, true);
+  bytes.set(payload, HEADER_SIZE);
+  return bytes.buffer;
+}
+
+function fakeHost(
+  status: (buffer: ArrayBuffer) => number | Promise<number> = () => 0,
+) {
+  const calls: string[] = [];
+  const host = {
+    applyDeltas: vi.fn((buffer: ArrayBuffer) => {
+      calls.push(
+        `delta:${[...new Uint8Array(buffer).slice(HEADER_SIZE)].join(',')}`,
+      );
+      return status(buffer);
+    }),
+    registerFont: vi.fn((family: number, face: number) =>
+      calls.push(`font:${family}:${face}`),
+    ),
+    registerAsset: vi.fn((id: number) => calls.push(`asset:${id}`)),
+    registerAssetRgba: vi.fn((id: number) => calls.push(`rgba:${id}`)),
+    setBackground: vi.fn((bg: number) => calls.push(`background:${bg}`)),
+    setViewport: vi.fn(),
+    render: vi.fn(() => 0),
+  };
+  return { host: host as unknown as RenderCoreHost & typeof host, calls };
+}
+
+describe('scene mirror', () => {
+  it('replays into a fresh host the same picture the recorded host was given', async () => {
+    const source = fakeHost();
+    const recorder = recordSceneMirror(source.host, { maxBytes: 1 << 20 });
+    const engineHost = recorder.host;
+    engineHost.registerFont(3, 7, new Uint8Array([1, 2]), {
+      weight: 400,
+      italic: false,
+    });
+    engineHost.registerAssetRgba?.(9, new Uint8Array(16), 2, 2);
+    engineHost.setBackground(0x222222, 0x333333, 1);
+    engineHost.setViewport(-40, 25, 0.5, 800, 600, 2);
+    engineHost.applyDeltas(delta(true, [1, 1]));
+    engineHost.applyDeltas(delta(false, [2]));
+    engineHost.applyDeltas(delta(false, [3]));
+    // Calls the recorder does not care about still reach the host.
+    expect(engineHost.render(0, 16)).toBe(0);
+
+    const recording = recorder.snapshot();
+    expect(recording?.viewport).toEqual({ x: -40, y: 25, scale: 0.5 });
+    const target = fakeHost();
+    expect(await replaySceneMirror(target.host, recording!)).toBe(0);
+    expect(target.calls).toEqual([
+      'font:3:7',
+      'rgba:9',
+      'background:2236962',
+      'delta:1,1',
+      'delta:2',
+      'delta:3',
+    ]);
+  });
+
+  it('starts over at every bulk, and has no mirror after a rejected delta until the next bulk', () => {
+    let reject = false;
+    const source = fakeHost(() => (reject ? -3 : 0));
+    const recorder = recordSceneMirror(source.host, { maxBytes: 1 << 20 });
+    expect(recorder.snapshot()).toBeNull();
+    recorder.host.applyDeltas(delta(true, [1]));
+    recorder.host.applyDeltas(delta(false, [2]));
+    recorder.host.applyDeltas(delta(true, [5]));
+    expect(recorder.snapshot()?.deltas).toEqual([]);
+    reject = true;
+    recorder.host.applyDeltas(delta(false, [6]));
+    expect(recorder.snapshot()).toBeNull();
+    reject = false;
+    recorder.host.applyDeltas(delta(false, [7]));
+    expect(recorder.snapshot()).toBeNull();
+    recorder.host.applyDeltas(delta(true, [8]));
+    expect([...recorder.snapshot()!.bulk.slice(HEADER_SIZE)]).toEqual([8]);
+  });
+
+  it('keeps its own copy of what it was given, even of a buffer the host transfers', () => {
+    const source = fakeHost((buffer) => {
+      new Uint8Array(buffer).fill(0);
+      return 0;
+    });
+    const recorder = recordSceneMirror(source.host, { maxBytes: 1 << 20 });
+    recorder.host.applyDeltas(delta(true, [4, 4]));
+    expect([...recorder.snapshot()!.bulk.slice(HEADER_SIZE)]).toEqual([4, 4]);
+  });
+
+  it('invalidates on an asynchronous rejection, and offers nothing over its byte budget', async () => {
+    let answer: (code: number) => void = () => {};
+    const source = fakeHost(
+      () => new Promise<number>((resolve) => (answer = resolve)),
+    );
+    const recorder = recordSceneMirror(source.host, {
+      maxBytes: HEADER_SIZE + 4,
+    });
+    recorder.host.applyDeltas(delta(true, [1, 2]));
+    answer(0);
+    await Promise.resolve();
+    expect(recorder.snapshot()).not.toBeNull();
+    recorder.host.applyDeltas(delta(false, [3, 4, 5]));
+    answer(0);
+    await Promise.resolve();
+    expect(recorder.snapshot()).toBeNull();
+  });
+
+  it('stops replaying at the first delta the target rejects', async () => {
+    const source = fakeHost();
+    const recorder = recordSceneMirror(source.host, { maxBytes: 1 << 20 });
+    recorder.host.applyDeltas(delta(true, [1]));
+    recorder.host.applyDeltas(delta(false, [2]));
+    const target = fakeHost(() => -2);
+    expect(await replaySceneMirror(target.host, recorder.snapshot()!)).toBe(-2);
+    expect(target.calls).toEqual(['delta:1']);
+  });
+});

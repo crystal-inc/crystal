@@ -91,7 +91,7 @@ describe('collectPreviewResources', () => {
   it('takes image bytes from the clone, which is the only place they are guaranteed to exist', async () => {
     const result = await collectPreviewResources(
       {
-        getImage: (id: string) =>
+        loadImage: async (id: string) =>
           id === 'image-1' ? new Uint8Array([1, 2, 3]) : null,
         getFonts: () => [],
       },
@@ -108,7 +108,7 @@ describe('collectPreviewResources', () => {
   it('keeps inline web image bytes available in a reopened preview clone', async () => {
     const src = 'data:image/png;base64,AQID';
     const result = await collectPreviewResources(
-      { getImage: () => null, getFonts: () => [] },
+      { loadImage: async () => null, getFonts: () => [] },
       pageWithImages(src),
       fontSource(),
     );
@@ -120,7 +120,7 @@ describe('collectPreviewResources', () => {
     const source = fontSource();
     const result = await collectPreviewResources(
       {
-        getImage: () => null,
+        loadImage: async () => null,
         getFonts: () => [{ id: 'web-face', ...INTER, bytes: body }],
       },
       pageWithText({ ...INTER, weight: 700 }),
@@ -133,7 +133,7 @@ describe('collectPreviewResources', () => {
   it('rejects a required image that is absent from the immutable clone', async () => {
     await expect(
       collectPreviewResources(
-        { getImage: () => null, getFonts: () => [] },
+        { loadImage: async () => null, getFonts: () => [] },
         pageWithImages('missing'),
         fontSource(),
       ),
@@ -145,7 +145,7 @@ describe('collectPreviewResources', () => {
 
     const result = await collectPreviewResources(
       {
-        getImage: () => null,
+        loadImage: async () => null,
         getFonts: () => [{ id: 'font-1', ...INTER, bytes: embedded }],
       },
       pageWithText(INTER),
@@ -162,7 +162,7 @@ describe('collectPreviewResources', () => {
 
     await collectPreviewResources(
       {
-        getImage: () => null,
+        loadImage: async () => null,
         getFonts: () => [
           { id: 'font-1', ...INTER, bytes: new Uint8Array([4]) },
         ],
@@ -178,7 +178,7 @@ describe('collectPreviewResources', () => {
     const fonts = fontSource({ Roboto: new Uint8Array([9, 10]) });
 
     const result = await collectPreviewResources(
-      { getImage: () => null, getFonts: () => [] },
+      { loadImage: async () => null, getFonts: () => [] },
       pageWithText(ROBOTO),
       fonts,
     );
@@ -200,7 +200,7 @@ describe('collectPreviewResources', () => {
     } satisfies PreviewFontSource;
 
     const result = await collectPreviewResources(
-      { getImage: () => null, getFonts: () => [] },
+      { loadImage: async () => null, getFonts: () => [] },
       pageWithText(ROBOTO),
       fonts,
     );
@@ -227,7 +227,7 @@ describe('collectPreviewResources', () => {
     } satisfies PreviewFontSource;
 
     const result = await collectPreviewResources(
-      { getImage: () => null, getFonts: () => [] },
+      { loadImage: async () => null, getFonts: () => [] },
       pageWithText(ROBOTO),
       fonts,
     );
@@ -265,7 +265,7 @@ describe('collectPreviewResources', () => {
 
       const result = await collectPreviewResources(
         {
-          getImage: () => null,
+          loadImage: async () => null,
           getFonts: () => [{ id: 'font-1', ...INTER, bytes: embedded }],
         },
         pageWithText(INTER),
@@ -283,7 +283,7 @@ describe('collectPreviewResources', () => {
     // output rather than failing the bake.
     await expect(
       collectPreviewResources(
-        { getImage: () => null, getFonts: () => [] },
+        { loadImage: async () => null, getFonts: () => [] },
         pageWithText(ROBOTO),
         fontSource(),
       ),
@@ -294,7 +294,7 @@ describe('collectPreviewResources', () => {
     await expect(
       collectPreviewResources(
         {
-          getImage: () => null,
+          loadImage: async () => null,
           getFonts: () => [
             { id: 'a', ...INTER, bytes: new Uint8Array([1]) },
             { id: 'b', ...INTER, bytes: new Uint8Array([2]) },

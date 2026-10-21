@@ -7,18 +7,20 @@
  * `NodeIndex` (for the non-nested fast path).
  */
 
-import * as Y from 'yjs';
+import type * as Y from 'yjs';
 import { createCacheScope } from '@repo/shared';
-import { SYS_INDEX } from './keys';
-import type { BaseNode } from '../nodes/types';
+import { readHierarchyIndex } from './hierarchyPlacement';
 import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import type { NodeIndex } from './NodeIndex';
 
 export class BatchSiblingAllocator {
-  private readonly ydoc: Y.Doc;
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly nodeIndex: NodeIndex;
-  private readonly readLiveNodes: () => ReadonlyMap<string, BaseNode>;
+  /** Identity of the open scene transaction, `null` outside one. */
+  private readonly openTransaction: () => object | null;
+  /** Effective parent of every live node, in store order, including earlier
+   *  writes in the open transaction. */
+  private readonly readLiveParents: () => ReadonlyMap<string, string | null>;
 
   /** Depth counter for addNode/moveNode calls that entered while a Yjs
    *  transaction was already active (i.e. nested inside a `batchUpdate`,
@@ -42,27 +44,26 @@ export class BatchSiblingAllocator {
   private readonly reorderedParents = this.cacheScope.set<string>();
 
   constructor(
-    ydoc: Y.Doc,
     yNodes: Y.Map<Y.Map<unknown>>,
     nodeIndex: NodeIndex,
-    readLiveNodes: () => ReadonlyMap<string, BaseNode>,
+    openTransaction: () => object | null,
+    readLiveParents: () => ReadonlyMap<string, string | null>,
   ) {
-    this.ydoc = ydoc;
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
-    this.readLiveNodes = readLiveNodes;
+    this.openTransaction = openTransaction;
+    this.readLiveParents = readLiveParents;
   }
 
   /**
-   * Run `fn` after checking whether a Yjs transaction was already active —
-   * if so, increment `nestedTxDepth` for its duration so `computeIndexAt`
+   * Run `fn` after checking whether a transaction was already open — if
+   * so, increment `nestedTxDepth` for its duration so `computeIndexAt`
    * knows to bypass the shadow (which won't rebuild until the outer
-   * transact commits). For lone ops (`_transaction` was null at entry),
-   * `fn` runs without touching the depth and shadow reads stay on the
-   * fast path.
+   * transact commits). For lone ops (no transaction open at entry), `fn`
+   * runs without touching the depth and shadow reads stay on the fast path.
    */
   runNested(fn: () => void): void {
-    const nested = this.ydoc._transaction != null;
+    const nested = this.openTransaction() !== null;
     if (nested) this.nestedTxDepth++;
     try {
       fn();
@@ -88,17 +89,17 @@ export class BatchSiblingAllocator {
       ) {
         const lastId = siblings[siblings.length - 1];
         const last = lastId
-          ? (this.yNodes.get(lastId)?.get(SYS_INDEX) as string | undefined)
+          ? readHierarchyIndex(this.yNodes.get(lastId))
           : undefined;
         return indexAfter(last ?? null);
       }
       const prevId = siblings[index - 1];
       const nextId = siblings[index];
       const prev = prevId
-        ? (this.yNodes.get(prevId)?.get(SYS_INDEX) as string | undefined)
+        ? readHierarchyIndex(this.yNodes.get(prevId))
         : undefined;
       const next = nextId
-        ? (this.yNodes.get(nextId)?.get(SYS_INDEX) as string | undefined)
+        ? readHierarchyIndex(this.yNodes.get(nextId))
         : undefined;
       return indexBetween(prev ?? null, next ?? null);
     }
@@ -122,11 +123,11 @@ export class BatchSiblingAllocator {
   private batchSiblingsOf(
     parentId: string | null,
   ): { id: string; sysIndex: string }[] {
-    if (this.batchSiblingsTx.current !== this.ydoc._transaction) {
+    const transaction = this.openTransaction();
+    if (this.batchSiblingsTx.current !== transaction) {
       this.cacheScope.clear();
-      this.batchSiblingsTx.current = this.ydoc._transaction;
-      for (const [id, node] of this.readLiveNodes()) {
-        const parent = node.parentId;
+      this.batchSiblingsTx.current = transaction;
+      for (const [id, parent] of this.readLiveParents()) {
         let siblings = this.batchSiblingsCache.get(parent);
         if (!siblings) {
           siblings = [];
@@ -134,7 +135,7 @@ export class BatchSiblingAllocator {
         }
         siblings.push({
           id,
-          sysIndex: this.yNodes.get(id)!.get(SYS_INDEX) as string,
+          sysIndex: readHierarchyIndex(this.yNodes.get(id)) as string,
         });
       }
       for (const siblings of this.batchSiblingsCache.values()) {
@@ -153,7 +154,9 @@ export class BatchSiblingAllocator {
       // this group's ordering changed, so refresh its entries without scanning
       // every other parent in the scene.
       for (const entry of list) {
-        entry.sysIndex = this.yNodes.get(entry.id)!.get(SYS_INDEX) as string;
+        entry.sysIndex = readHierarchyIndex(
+          this.yNodes.get(entry.id),
+        ) as string;
       }
       list.sort((a, b) =>
         a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0,
@@ -167,9 +170,9 @@ export class BatchSiblingAllocator {
    *  stale one from a previous batch) they no-op and the next
    *  `batchSiblingsOf` re-seeds from live `yNodes`. */
   private isLive(): boolean {
+    const transaction = this.openTransaction();
     return (
-      this.batchSiblingsTx.current === this.ydoc._transaction &&
-      this.ydoc._transaction != null
+      transaction !== null && this.batchSiblingsTx.current === transaction
     );
   }
 

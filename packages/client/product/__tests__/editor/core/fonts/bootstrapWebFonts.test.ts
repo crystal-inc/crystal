@@ -38,6 +38,7 @@ const {
           italic: boolean,
         ) => Promise<void>;
       };
+      initialUsages?: readonly unknown[];
     }) => vi.fn(),
   ),
   // `bootstrapBundledFonts` fetches the two Inter variable TTFs and the one
@@ -550,6 +551,30 @@ describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () =>
     expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1);
   });
 
+  it("uses the caller's page scan instead of scanning the page again", async () => {
+    vi.resetModules();
+    const { loadDocumentFonts } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const page = makePage([]);
+    scanDocFontsMock.mockClear();
+    setCurrentDocFontCountMock.mockClear();
+
+    const result = await loadDocumentFonts(
+      page,
+      undefined,
+      undefined,
+      [],
+      [
+        { family: 'A', weight: 400, italic: false },
+        { family: 'B', weight: 700, italic: true },
+      ],
+    );
+
+    expect(scanDocFontsMock).not.toHaveBeenCalled();
+    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(2);
+    expect(result.scanned).toHaveLength(2);
+  });
+
   it('no handle (standalone caller) writes the font-count', async () => {
     vi.resetModules();
     const { loadDocumentFonts } =
@@ -636,6 +661,59 @@ describe('createDocObserverHandle — font-load observer wiring', () => {
 
     expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(2);
     expect(attachFontLoadObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
+  });
+
+  it('rewireForScene onto the scene it already observes keeps that observer (no second page scan)', async () => {
+    // Publishing the first page re-points the handle at the scene it was
+    // created for. Re-attaching there re-read every text node of the page —
+    // a third full scan of modern-100k on every open.
+    vi.resetModules();
+    const fontUnsub = vi.fn();
+    attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
+    const { createDocObserverHandle } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const scene = fakeScene('s1');
+    const handle = createDocObserverHandle(scene);
+    const rival = createDocObserverHandle(fakeScene('rival'));
+    expect(handle.isCurrent()).toBe(false);
+
+    handle.rewireForScene(scene);
+
+    // Same observer, still live, and the handle re-claimed the shared slot.
+    expect(fontUnsub).not.toHaveBeenCalled();
+    expect(
+      attachFontLoadObserverMock.mock.calls.filter(
+        ([opts]) => opts.scene === scene,
+      ),
+    ).toHaveLength(1);
+    expect(handle.isCurrent()).toBe(true);
+    rival.dispose();
+    handle.dispose();
+    expect(fontUnsub).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands the caller's page scan to the initial observer only", async () => {
+    vi.resetModules();
+    const { createDocObserverHandle } =
+      await import('@/features/editor/core/fonts/bootstrapWebFonts');
+    const usages = [
+      { family: 'A', weight: 400, italic: false, codepoints: [65] },
+    ];
+    const handle = createDocObserverHandle(
+      fakeScene('s1'),
+      undefined,
+      undefined,
+      usages,
+    );
+    handle.rewireForScene(fakeScene('s2'));
+
+    expect(attachFontLoadObserverMock.mock.calls[0]?.[0]).toMatchObject({
+      initialUsages: usages,
+    });
+    // A later page was never scanned by the caller; its observer scans it.
+    expect(
+      attachFontLoadObserverMock.mock.calls[1]?.[0]?.initialUsages,
+    ).toBeUndefined();
   });
 
   it('dispose unsubscribes the font-load observer and resets the shared font-count (owner)', async () => {

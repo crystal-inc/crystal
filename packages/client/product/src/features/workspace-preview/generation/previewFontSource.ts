@@ -95,13 +95,16 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
       });
     };
     const loader = getSharedFontLoader();
-    await wait(ensureDocumentFontsResident(page, loader));
+    // One scan of the cloned page's text answers both waits below; the clone
+    // does not change in between.
+    const usages = scanDocFontUsages(page.sceneGraph);
+    await wait(ensureDocumentFontsResident(page, loader, usages));
 
     // The canonical/eager face is not enough for scripts hosted in deferred
     // Fontsource subsets. Preview baking has no live editor observer of its
     // own, so wait for every missing subset the cloned page actually uses.
     const loads: Promise<void>[] = [];
-    for (const font of scanDocFontUsages(page.sceneGraph)) {
+    for (const font of usages) {
       if (isBundledFont(font.family, font.weight, font.italic)) continue;
       for (const codepoint of font.codepoints) {
         if (

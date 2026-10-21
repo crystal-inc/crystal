@@ -1,6 +1,7 @@
 import {
   createHostedCatalogEvents,
   type HostedCatalogEventListener,
+  type HostedCatalogSubscribeOptions,
 } from './createHostedCatalogEvents';
 import type {
   ApiContractClient,
@@ -60,7 +61,10 @@ export async function createHostedWorkspaceCatalog(input: {
   previews: WorkspacePreviewRepository;
   signal?: AbortSignal;
   /** Release only this catalog subscription when the actor feed is shared. */
-  subscribeEvents?: (listener: HostedCatalogEventListener) => () => void;
+  subscribeEvents?: (
+    listener: HostedCatalogEventListener,
+    options?: HostedCatalogSubscribeOptions,
+  ) => () => void;
 }): Promise<WorkspaceCatalog> {
   const identity = input.session.getSnapshot();
   if (!identity) throw new Error('Sign in before opening the hosted catalog.');
@@ -70,11 +74,28 @@ export async function createHostedWorkspaceCatalog(input: {
     assertActive();
     for (const listener of listeners) listener();
   };
+  // Listeners only learn that something changed, so a burst of stream events
+  // needs one notification, not one each. Events delivered together are
+  // processed within one task; the notification follows that task.
+  let batchScheduled = false;
+  const emitAfterBatch = () => {
+    if (batchScheduled) return;
+    batchScheduled = true;
+    setTimeout(() => {
+      batchScheduled = false;
+      if (!retired) emit();
+    }, 0);
+  };
   const options = { signal: controller.signal };
   let retired = false;
   let stopStream: (() => void) | null = null;
   let startingStream = false;
   let ownedEvents: ReturnType<typeof createHostedCatalogEvents> | undefined;
+  // Set from the bootstrap: everything the catalog reads afterwards is newer
+  // than that position, so the feed resumes there. From 0 it replayed the
+  // tenant's whole history on every open — the server walked every event,
+  // and each one of this account's refetched the whole catalog again.
+  let sinceSeq = 0;
   const closeStream = () => {
     const stop = stopStream;
     stopStream = null;
@@ -98,9 +119,12 @@ export async function createHostedWorkspaceCatalog(input: {
       })).subscribe;
     startingStream = true;
     try {
-      const stop = subscribe((event) => {
-        if (event !== null) emit();
-      });
+      const stop = subscribe(
+        (event) => {
+          if (event !== null) emitAfterBatch();
+        },
+        { sinceSeq },
+      );
       if (retired || !listeners.size) stop();
       else stopStream = stop;
     } finally {
@@ -146,6 +170,8 @@ export async function createHostedWorkspaceCatalog(input: {
     );
     if (bootstrap.userId !== identity.userId)
       throw new Error('The hosted catalog account changed.');
+    // A server that predates the field replays from the start, as before.
+    sinceSeq = bootstrap.eventSeq ?? 0;
     const api = input.api.catalog;
     const pages = async <T>(
       fetch: (page: {

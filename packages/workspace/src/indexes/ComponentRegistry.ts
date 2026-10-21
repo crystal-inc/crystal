@@ -646,6 +646,15 @@ export class ComponentRegistry
       page.instanceComponentSetIdByNodeId.set(node.id, instanceComponentSetId);
     }
 
+    // A node with no component role has nothing to untrack later; most nodes
+    // of a cold-loaded page are such nodes, so they keep no entry at all.
+    if (
+      !componentSet &&
+      !variantId &&
+      !layer &&
+      instanceComponentSetId === undefined
+    )
+      return false;
     page.indexedByNodeId.set(node.id, {
       componentSet,
       ...(variantId ? { variantId } : {}),

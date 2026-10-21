@@ -38,7 +38,10 @@ import {
   type PasteContext,
 } from '../interactions/helpers/pastePlacement';
 import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
-import { materializeEngineGeometry } from '../systems/SceneGeometryProjection';
+import {
+  departedContainerInvalidations,
+  materializeEngineGeometry,
+} from '../systems/SceneGeometryProjection';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
@@ -212,12 +215,11 @@ export async function handleDelete(
 
   const graph = context.state.getGraph();
   const deletionIds = [...selectedIds];
-  const affectedIds = new Set<string>();
+  // Only a container that reads its children reflows when one leaves; every
+  // other ancestor keeps its geometry. Read before anything is removed.
+  const departures = departedContainerInvalidations(graph, deletionIds);
   const locksToClear = new Set<string>();
   for (const id of deletionIds) {
-    for (const ancestor of graph.getAncestors(id)) {
-      affectedIds.add(ancestor.id);
-    }
     for (const desc of graph.getDescendants(id)) {
       locksToClear.add(desc.id);
     }
@@ -233,11 +235,7 @@ export async function handleDelete(
       components,
       nodeIds: deletionIds,
     });
-    materializeEngineGeometry(
-      context,
-      graph,
-      [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
-    );
+    materializeEngineGeometry(context, graph, departures);
   });
 
   for (const id of locksToClear) context.state.clearLock(id);

@@ -11,6 +11,7 @@ import {
   parseSlotArgument,
   resolveLauncherStack,
 } from './dev-stack.ts';
+import { prepareBenchWorkspaces } from './bench-workspaces.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const children: ChildProcess[] = [];
@@ -158,6 +159,7 @@ async function main(): Promise<void> {
 
   const privateLauncher = 'apps/server/local/native-dev.sh';
   if (existsSync(resolve(root, privateLauncher))) {
+    prepareBenchWorkspaces((message) => console.warn(`[native:dev] ${message}`));
     start('bash', [privateLauncher, '--slot', String(stack.slot)], stackEnv);
     return;
   }

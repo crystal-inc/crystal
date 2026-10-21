@@ -14,6 +14,12 @@ export interface TokenStoreOptions {
   readonly onTokenStoreWork?: (stats: TokenStoreWorkStats) => void;
   /** Effective-read overlay. Canonical writes and identity indexes never read it. */
   readonly previewStore?: import('./preview/TokenPreviewStore').TokenPreviewStore;
+  /**
+   * The flat tokens root (`TOKENS_ROOT`). Defaults to the document's root of
+   * that name; a workspace passes its bound root so it shares hydration
+   * checks and Undo scope with the other roots.
+   */
+  readonly tokensRoot?: import('yjs').Map<import('yjs').Map<unknown>>;
 }
 
 export interface TokenStoreWorkStats {

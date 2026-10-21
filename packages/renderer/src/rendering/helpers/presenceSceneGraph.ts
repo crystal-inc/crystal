@@ -165,8 +165,23 @@ export function drawnScene(
     unindexed: liveGestureCandidates(
       drawn,
       presence,
-      local ? [...local.overriddenIds(), ...local.reparentedIds()] : undefined,
+      local ? previewedIds(local) : undefined,
       spatialIndex ? { graph, index: spatialIndex } : undefined,
     ),
   };
+}
+
+/**
+ * What previews moved away from the committed index. Derived-background
+ * geometry is not among them: the spatial index already holds it at its
+ * settled bounds, and scanning it linearly made every pointer move on a large
+ * imported file pay for thousands of nodes. `undefined` when nothing is
+ * previewed, so a rigid drag keeps its indexed search.
+ */
+function previewedIds(local: LocalScene): readonly string[] | undefined {
+  const ids = [
+    ...local.overriddenIds({ normalOnly: true }),
+    ...local.reparentedIds({ normalOnly: true }),
+  ];
+  return ids.length > 0 ? ids : undefined;
 }

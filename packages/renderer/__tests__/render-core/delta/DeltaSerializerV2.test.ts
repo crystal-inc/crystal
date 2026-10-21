@@ -3333,6 +3333,43 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
   });
 });
 
+describe('DeltaSerializerV2 × a large persistent overlay', () => {
+  it('re-reads only the overlay ids that changed since the last frame', () => {
+    const g = createStandaloneSceneGraph();
+    const ids: string[] = [];
+    g.batchUpdate(() => {
+      for (let index = 0; index < 2000; index += 1) {
+        const rect = createNode('rect', {
+          transform: { x: index, y: 0, width: 10, height: 10, rotation: 0 },
+        });
+        g.addNode(rect);
+        ids.push(rect.id);
+      }
+    });
+    const overlay = new LocalScene(g);
+    // Derived geometry keeps a private box for most of a large page.
+    const background = overlay.forOwner('derived', {
+      role: 'derived-background',
+    });
+    background.batch(() => {
+      for (const id of ids)
+        background.overrideNode(id, { transform: { width: 11 } });
+    });
+    const serializer = new DeltaSerializerV2(g, overlay);
+    serializer.serializeBulk();
+    serializer.serializeIncremental();
+
+    const reads = vi.spyOn(overlay, 'getEffectiveNode');
+    background.overrideNode(ids[7]!, { transform: { width: 12 } });
+    const frame = serializer.serializeIncremental();
+
+    expect(readRecords(new DataView(frame))).toHaveLength(1);
+    // One changed override, not a re-key of all 2000.
+    expect(reads.mock.calls.length).toBeLessThan(20);
+    reads.mockRestore();
+  });
+});
+
 describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', () => {
   // The wire invariant: every span's `fontId` on the wire MUST resolve to the
   // family registered under `register_font(fontId, faceId, bytes, weight,
@@ -3564,4 +3601,116 @@ it('owns resolved instance fonts and installed dependency faces only for its bou
   serializer.dispose();
   expect(serializer.usesFont(cyrillic)).toBe(false);
   expect(serializer.fontConsumerNodeIds(cyrillic)).toEqual([]);
+});
+
+describe('DeltaSerializerV2 — one batch, mirror equals a fresh bulk', () => {
+  type Graph = ReturnType<typeof createStandaloneSceneGraph>;
+  const frame = () =>
+    createNode('frame', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
+
+  /** A pool dump with interned numbers rewritten to node ids. */
+  function dumpByNodeId(
+    pool: DecodedPoolV2,
+    serializer: DeltaSerializerV2,
+    graph: Graph,
+  ): unknown {
+    const nodeIdOf = new Map<number, string>();
+    for (const id of graph.getAllNodes().keys()) {
+      const interned = serializer.internedId(id);
+      if (interned !== undefined) nodeIdOf.set(interned, id);
+    }
+    const name = (n: number) =>
+      n === 0 ? 'root' : (nodeIdOf.get(n) ?? `?${n}`);
+    const dump = JSON.parse(dumpPoolJsonV2(pool)) as {
+      roots: number[];
+      shapes: { id: number; parent: number; children: number[] }[];
+    };
+    return {
+      roots: dump.roots.map(name),
+      shapes: dump.shapes
+        .map((shape) => ({
+          ...shape,
+          id: name(shape.id),
+          parent: name(shape.parent),
+          children: shape.children.map(name),
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    };
+  }
+
+  /** Bulk, run `edit`, apply incrementals; return the incremental mirror and
+   *  the mirror a fresh bulk of the edited graph gives, by node id. */
+  function mirrorsAfter(
+    build: (graph: Graph) => void,
+    edit: (graph: Graph) => void,
+    watched?: string,
+  ): { incremental: unknown; bulk: unknown; before?: number; after?: number } {
+    const graph = createStandaloneSceneGraph();
+    build(graph);
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const before = watched && serializer.internedId(watched);
+    edit(graph);
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+    // A second, empty frame must apply too: nothing the mirror holds was
+    // retired on this side.
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+    const after = watched && serializer.internedId(watched);
+    const incremental = dumpByNodeId(pool, serializer, graph);
+    const fresh = new DecodedPoolV2();
+    applyDeltaV2ToPool(fresh, serializer.serializeBulk());
+    const bulk = dumpByNodeId(fresh, serializer, graph);
+    serializer.dispose();
+    return {
+      incremental,
+      bulk,
+      before: before || undefined,
+      after: after || undefined,
+    };
+  }
+
+  it.each([
+    ['to the root', 'root'],
+    ['into another frame', 'other'],
+  ] as const)(
+    'a node moved out of a subtree %s keeps its id when that subtree is removed',
+    (_label, target) => {
+      const old = frame();
+      const other = frame();
+      const inner = frame();
+      const moved = createNode('rect', {
+        transform: { x: 1, y: 2, width: 3, height: 4, rotation: 0 },
+      });
+      const { incremental, bulk, before, after } = mirrorsAfter(
+        (graph) => {
+          graph.addNode(old);
+          graph.addNode(other);
+          graph.addNode(inner, old.id);
+          graph.addNode(moved, inner.id);
+        },
+        (graph) => {
+          graph.moveNode(moved.id, target === 'root' ? null : other.id);
+          graph.removeNode(old.id);
+        },
+        moved.id,
+      );
+      expect(after).toBe(before);
+      expect(incremental).toEqual(bulk);
+    },
+  );
+
+  it('writing 0 over an x of -0 reaches the mirror as a bulk encodes it', () => {
+    const rect = createNode('rect', {
+      transform: { x: -0, y: 5, width: 10, height: 10, rotation: 0 },
+    });
+    const { incremental, bulk } = mirrorsAfter(
+      (graph) => graph.addNode(rect),
+      (graph) => graph.updateComponent(rect.id, 'transform', { x: 0 }),
+    );
+    expect(incremental).toEqual(bulk);
+    expect(incremental).toMatchObject({ shapes: [{ x_bits: 0 }] });
+  });
 });

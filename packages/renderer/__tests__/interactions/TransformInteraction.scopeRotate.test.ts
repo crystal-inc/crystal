@@ -1202,7 +1202,12 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expect(
       edited.graph.getNode('left')!.components.fills!.fills.length,
     ).toBeGreaterThan(0);
-    edited.graph.updateCollectionItem('left', 'fills', 0, { opacity: 0.37 });
+    edited.graph.updateCollectionItem(
+      'left',
+      'fills',
+      edited.graph.getNode('left')!.components.fills!.fills[0]!.referenceId!,
+      { opacity: 0.37 },
+    );
 
     await turn(editedRun, -37);
     await turn(controlRun, -37);

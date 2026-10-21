@@ -170,7 +170,9 @@ fn retained_owner_deferred_decode_and_text_publication_drop_old_bodies() {
     state.text_layout.remove(&3);
     state.deferred_text_ids.insert(3);
     assert!(state.prepare_text_read(3));
-    assert!(state.direct_paint_plan.is_none());
+    // New glyphs change what node 3 draws, not where it sits in the scene: the
+    // traversal plan stands and only that body is recorded again.
+    assert!(state.direct_paint_plan.is_some());
     let actual = paint(&mut state);
     equal(
         &actual,

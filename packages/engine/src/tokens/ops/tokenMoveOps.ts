@@ -1,6 +1,11 @@
 /**
  * Cross-set move + duplicate ops for `TokenStore` — move a token to a new
  * set/path, duplicate one as a fresh identity, and the atomic batch duplicate.
+ *
+ * A move is a property write: a flat record gets its `setId` / `path`
+ * rewritten in place, so two concurrent moves of one token converge on ONE
+ * Set. A legacy nested record is converted on its first move — deleted from
+ * its Set's map and recreated flat — after which it moves like any other.
  * Free functions over `TokenStoreInternals`; the facade keeps thin public
  * delegators. Moved from the facade unchanged; facade state routes through
  * `internals`.
@@ -25,7 +30,7 @@ import {
   sameLocation,
   tokenNameConflictFailure,
 } from '../tokenStoreHelpers';
-import { buildTokenYMap } from '../setState';
+import { buildFlatTokenYMap, patchFlatTokenLocation } from '../setState';
 import {
   decodePersistedTokenRecord,
   preparePersistedTokenRecord,
@@ -36,8 +41,10 @@ import type { TokenStoreInternals } from '../tokenStoreInternals';
 import {
   allocateTokenIdentities,
   getTokenAtPath,
+  decodeTokenRecord,
   getTokenLocation,
-  getTokenYMap,
+  getTokenRecord,
+  type TokenRecordHandle,
 } from '../queries';
 
 export function moveToken(
@@ -57,11 +64,11 @@ export function moveToken(
   if (!sameLocation(located.location, input.expectedSource)) {
     return freezeResult({ ok: false, reason: 'StaleSource' });
   }
-  const sourceTokens = getTokenYMap(internals, located.location.setId);
-  const destinationTokens = getTokenYMap(internals, input.destination.setId);
-  if (!sourceTokens?.has(input.tokenId))
-    return freezeResult({ ok: false, reason: 'StaleSource' });
-  if (!destinationTokens) return freezeResult({ ok: false, reason: 'DestinationMissing' });
+  const source = getTokenRecord(internals, input.tokenId, located.location.setId);
+  if (!source) return freezeResult({ ok: false, reason: 'StaleSource' });
+  if (!internals.ySets.has(input.destination.setId)) {
+    return freezeResult({ ok: false, reason: 'DestinationMissing' });
+  }
   const destinationPath = getTokenAtPath(internals, input.destination.setId, input.destination.path);
   if (destinationPath.kind === 'TokenNameConflict') {
     return tokenNameConflictFailure(destinationPath.conflictingIds);
@@ -70,8 +77,13 @@ export function moveToken(
     return tokenNameConflictFailure([destinationPath.tokenId]);
   }
 
-  const sourceRecord = sourceTokens.get(input.tokenId)!;
-  const decoded = decodePersistedTokenRecord(sourceRecord, {
+  if (source.layout === 'flat') {
+    transact(internals.ydoc, internals.origin, () => {
+      patchFlatTokenLocation(source.record, input.destination.setId, input.destination.path);
+    });
+    return freezeResult({ ok: true, location: { ...input.destination } });
+  }
+  const decoded = decodePersistedTokenRecord(source.record, {
     setId: located.location.setId,
     tokenId: input.tokenId,
   });
@@ -84,10 +96,10 @@ export function moveToken(
     },
     input.destination.setId,
   );
-  const replacement = buildTokenYMap(prepared);
+  const replacement = buildFlatTokenYMap(prepared);
   transact(internals.ydoc, internals.origin, () => {
-    sourceTokens.delete(input.tokenId);
-    destinationTokens.set(input.tokenId, replacement);
+    source.container.delete(input.tokenId);
+    internals.yTokens.set(input.tokenId, replacement);
   });
   return freezeResult({ ok: true, location: { ...input.destination } });
 }
@@ -105,9 +117,10 @@ export function duplicateTokenAsNew(
   }
   const validPath = invalidNameFailure(validateTokenPath(input.destination.path));
   if (validPath) return validPath;
-  const source = getTokenYMap(internals, located.location.setId)?.get(input.tokenId);
-  const destination = getTokenYMap(internals, input.destination.setId);
-  if (!source || !destination) return freezeResult({ ok: false, reason: 'DestinationMissing' });
+  const source = getTokenRecord(internals, input.tokenId, located.location.setId);
+  if (!source || !internals.ySets.has(input.destination.setId)) {
+    return freezeResult({ ok: false, reason: 'DestinationMissing' });
+  }
   const destinationPath = getTokenAtPath(internals, input.destination.setId, input.destination.path);
   if (destinationPath.kind === 'TokenNameConflict') {
     return tokenNameConflictFailure(destinationPath.conflictingIds);
@@ -115,10 +128,7 @@ export function duplicateTokenAsNew(
   if (destinationPath.kind === 'Found') {
     return tokenNameConflictFailure([destinationPath.tokenId]);
   }
-  const decoded = decodePersistedTokenRecord(source, {
-    setId: located.location.setId,
-    tokenId: input.tokenId,
-  });
+  const decoded = decodeTokenRecord(source, located.location.setId, input.tokenId);
   const tokenId = allocateTokenIdentities(internals, 1)[0]!;
   const prepared = preparePersistedTokenRecord(
     {
@@ -129,8 +139,8 @@ export function duplicateTokenAsNew(
     },
     input.destination.setId,
   );
-  const replacement = buildTokenYMap(prepared);
-  transact(internals.ydoc, internals.origin, () => destination.set(tokenId, replacement));
+  const replacement = buildFlatTokenYMap(prepared);
+  transact(internals.ydoc, internals.origin, () => internals.yTokens.set(tokenId, replacement));
   return freezeResult({ ok: true, tokenId });
 }
 
@@ -150,14 +160,12 @@ export function duplicateTokensBatch(
   const preparedInputs: Array<{
     readonly input: TokenBatchDuplicateInput;
     readonly sourceSetId: string;
-    readonly source: Y.Map<unknown>;
-    readonly destination: Y.Map<Y.Map<unknown>>;
+    readonly source: TokenRecordHandle;
   }> = [];
   const plan: Array<{
     readonly sourceTokenId: TokenId;
     readonly tokenId: TokenId;
     readonly location: TokenLocation;
-    readonly destination: Y.Map<Y.Map<unknown>>;
     readonly replacement: Y.Map<unknown>;
   }> = [];
 
@@ -174,9 +182,10 @@ export function duplicateTokensBatch(
     if (located.kind === 'TokenLocationConflict') {
       return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
     }
-    const source = getTokenYMap(internals, located.location.setId)?.get(input.tokenId);
-    const destination = getTokenYMap(internals, input.destination.setId);
-    if (!source || !destination) return freezeResult({ ok: false, reason: 'DestinationMissing' });
+    const source = getTokenRecord(internals, input.tokenId, located.location.setId);
+    if (!source || !internals.ySets.has(input.destination.setId)) {
+      return freezeResult({ ok: false, reason: 'DestinationMissing' });
+    }
     const occupied = getTokenAtPath(internals, input.destination.setId, input.destination.path);
     if (occupied.kind === 'TokenNameConflict') {
       return tokenNameConflictFailure(occupied.conflictingIds);
@@ -193,19 +202,15 @@ export function duplicateTokensBatch(
       input,
       sourceSetId: located.location.setId,
       source,
-      destination,
     });
   }
 
   const allocatedIds = allocateTokenIdentities(internals, preparedInputs.length);
   for (let index = 0; index < preparedInputs.length; index += 1) {
     const preparedInput = preparedInputs[index]!;
-    const { input, sourceSetId, source, destination } = preparedInput;
+    const { input, sourceSetId, source } = preparedInput;
     const tokenId = allocatedIds[index]!;
-    const decoded = decodePersistedTokenRecord(source, {
-      setId: sourceSetId,
-      tokenId: input.tokenId,
-    });
+    const decoded = decodeTokenRecord(source, sourceSetId, input.tokenId);
     const prepared = preparePersistedTokenRecord(
       {
         ...decoded,
@@ -215,18 +220,17 @@ export function duplicateTokensBatch(
       },
       input.destination.setId,
     );
-    const replacement = buildTokenYMap(prepared);
+    const replacement = buildFlatTokenYMap(prepared);
     plan.push({
       sourceTokenId: input.tokenId,
       tokenId,
       location: { ...input.destination },
-      destination,
       replacement,
     });
   }
 
   transact(internals.ydoc, internals.origin, () => {
-    for (const item of plan) item.destination.set(item.tokenId, item.replacement);
+    for (const item of plan) internals.yTokens.set(item.tokenId, item.replacement);
   });
   return deepFreeze({
     ok: true,

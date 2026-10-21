@@ -2,7 +2,7 @@ import {
   createStandaloneSceneGraph,
   createTestNode as createNode,
 } from '@repo/engine/testing';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 import type { NodeComponents } from '@repo/engine/nodes';
@@ -10,6 +10,9 @@ import { geometryInvalidationsForDirty } from '../../src/systems/SceneGeometryPr
 import type { DirtyFlags } from '../../src/types';
 import {
   buildGeometryDependencyGraph,
+  buildGeometryDependencyIndex,
+  GeometryDependencyForest,
+  geometryRootOf,
   planGeometryWorklist,
 } from '../../src/systems/sceneGeometry/dependencyGraph';
 import { graphGeometryRead } from '../../src/systems/sceneGeometry/readPlan';
@@ -19,6 +22,164 @@ function compareCodeUnits(left: string, right: string): number {
 }
 
 describe('geometry quantity dependency graph', () => {
+  it('replans siblings only for a container that reads its children', () => {
+    const graph = createStandaloneSceneGraph();
+    const add = (
+      id: string,
+      type: 'frame' | 'rect' | 'group',
+      parentId?: string,
+      init: Parameters<typeof createNode>[1] = {},
+    ) => {
+      const node = createNode(type, init);
+      node.id = id;
+      graph.addNode(node, parentId);
+    };
+    const containers = {
+      fixed: {},
+      flex: { children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT } },
+    } as const;
+    for (const [name, init] of Object.entries(containers)) {
+      add(name, 'frame', undefined, init);
+      for (let i = 0; i < 20; i++) {
+        add(`${name}-${i}`, 'frame', name);
+        add(`${name}-${i}-leaf`, 'rect', `${name}-${i}`);
+      }
+    }
+    add('group', 'group');
+    add('group-a', 'rect', 'group');
+    add('group-b', 'rect', 'group');
+    const index = buildGeometryDependencyGraph(graphGeometryRead(graph), compareCodeUnits);
+    const touched = (nodeId: string) =>
+      new Set(
+        planGeometryWorklist(
+          index,
+          [{ nodeId, quantity: 'reservation-inline', reason: 'child-size' }],
+          compareCodeUnits,
+        ).map((task) => task.nodeId),
+      );
+    // A fixed frame hands its size down only: one child's edit stays its own.
+    expect(touched('fixed-3')).toEqual(new Set(['fixed-3']));
+    // Flex flow places every sibling from each reservation.
+    expect(touched('flex-3')).toContain('flex-12');
+    expect(touched('flex-3')).toContain('flex');
+    // An auto-fitting group refits to its children.
+    expect(touched('group-a')).toContain('group');
+  });
+
+  it('re-indexes only the page roots a structural change touched', () => {
+    const graph = createStandaloneSceneGraph();
+    const add = (
+      id: string,
+      type: 'frame' | 'rect' | 'text',
+      parentId?: string,
+      init: Parameters<typeof createNode>[1] = {},
+    ) => {
+      const node = createNode(type, init);
+      node.id = id;
+      graph.addNode(node, parentId);
+    };
+    const flex = { children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT } };
+    add('a', 'frame', undefined, flex);
+    add('a1', 'rect', 'a');
+    add('a2', 'text', 'a');
+    add('b', 'frame');
+    add('b1', 'frame', 'b', flex);
+    add('b11', 'rect', 'b1');
+    add('c', 'frame');
+    const read = graphGeometryRead(graph);
+    const forest = GeometryDependencyForest.build(read);
+    const apply = (changed: readonly string[]) => {
+      const roots = new Set<string>();
+      for (const id of changed) {
+        const before = forest.rootOf(id);
+        if (before) roots.add(before);
+        const after = geometryRootOf(read, id);
+        if (after) roots.add(after);
+      }
+      forest.replaceRoots(read, roots);
+    };
+    const shape = (index: typeof forest.index) => ({
+      outgoing: [...index.outgoing]
+        .map(([key, edges]) => [key, edges.map((e) => JSON.stringify(e)).sort()])
+        .sort(([x], [y]) => compareCodeUnits(x as string, y as string)),
+      depth: [...index.depthByNodeId].sort(([x], [y]) => compareCodeUnits(x, y)),
+    });
+    const orderWithin = (index: typeof forest.index, ids: string[]) =>
+      [...ids].sort(
+        (x, y) =>
+          index.documentOrderByNodeId.get(x)! - index.documentOrderByNodeId.get(y)!,
+      );
+    const steps: [() => void, string[]][] = [
+      [() => graph.moveNode('a2', 'b1'), ['a2']],
+      [() => graph.removeNode('c'), ['c']],
+      [() => add('d', 'frame', undefined, flex), ['d']],
+      [() => graph.moveNode('a1', 'd'), ['a1']],
+      [() => graph.updateComponent('b', 'children', { flexLayout: DEFAULT_FLEX_LAYOUT }), ['b']],
+    ];
+    for (const [edit, changed] of steps) {
+      edit();
+      apply(changed);
+      const fresh = buildGeometryDependencyIndex(read);
+      expect(shape(forest.index)).toEqual(shape(fresh));
+      for (const root of graph.getRootIds()) {
+        const ids = [root, ...graph.getDescendants(root).map((n) => n.id)];
+        expect(orderWithin(forest.index, ids)).toEqual(orderWithin(fresh, ids));
+      }
+    }
+  });
+
+  it('plans the same work from the unsorted index as from the full graph', () => {
+    const graph = createStandaloneSceneGraph();
+    const add = (
+      id: string,
+      type: 'frame' | 'text' | 'rect',
+      parentId?: string,
+      init: Parameters<typeof createNode>[1] = {},
+    ) => {
+      const node = createNode(type, init);
+      node.id = id;
+      graph.addNode(node, parentId);
+    };
+    add('root', 'frame', undefined, {
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+        },
+      },
+    });
+    add('row', 'frame', 'root', { children: { flexLayout: DEFAULT_FLEX_LAYOUT } });
+    add('label', 'text', 'row');
+    add('icon', 'rect', 'row');
+    add('pinned', 'rect', 'root', {
+      layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+    });
+    add('loose', 'frame');
+    add('inner', 'rect', 'loose');
+    const read = graphGeometryRead(graph);
+    const full = buildGeometryDependencyGraph(read, compareCodeUnits);
+    const index = buildGeometryDependencyIndex(read);
+    expect(index.depthByNodeId).toEqual(full.depthByNodeId);
+    expect(index.documentOrderByNodeId).toEqual(full.documentOrderByNodeId);
+    const sortedOutgoing = (outgoing: typeof index.outgoing) =>
+      [...outgoing]
+        .map(([key, edges]) => [key, edges.map((edge) => JSON.stringify(edge)).sort()])
+        .sort(([a], [b]) => compareCodeUnits(a as string, b as string));
+    expect(sortedOutgoing(index.outgoing)).toEqual(sortedOutgoing(full.outgoing));
+    // Construction adds each edge once; nothing downstream deduplicates.
+    expect(new Set(full.edges.map((edge) => JSON.stringify(edge))).size).toBe(
+      full.edges.length,
+    );
+    for (const nodeId of ['label', 'icon', 'pinned', 'row', 'inner']) {
+      for (const quantity of ['intrinsic-inline', 'final-transform'] as const) {
+        const facts = [{ nodeId, quantity, reason: 'node-change' as const }];
+        expect(planGeometryWorklist(index, facts, compareCodeUnits)).toEqual(
+          planGeometryWorklist(full, facts, compareCodeUnits),
+        );
+      }
+    }
+  });
+
   it('returns the same canonical frontier for node and component permutations', () => {
     const graph = createStandaloneSceneGraph();
     const ids = ['z-root', 'a-child', 'm-text', 'b-rect'];

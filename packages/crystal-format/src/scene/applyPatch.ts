@@ -59,6 +59,27 @@ function collectionItemsOf<K extends CollectionKey>(components: NodeComponents, 
   return container?.[key] ?? [];
 }
 
+/**
+ * The text prints a collection item's `referenceId` only when the node binds
+ * to it (see `printedItems` in `model/attrs.ts`), so an item written back from
+ * the text usually arrives without one. It is the item that sat at the same
+ * position: give it that item's stored id, so an edit through the text keeps
+ * the identity bindings, instance overrides and concurrent edits address. An
+ * id the incoming items name themselves is never handed to a second item.
+ */
+function withCarriedItemIds<K extends CollectionKey>(
+  stored: readonly CollectionItem<K>[],
+  incoming: readonly CollectionItem<K>[],
+): readonly CollectionItem<K>[] {
+  const used = new Set(incoming.flatMap((item) => (item.referenceId === undefined ? [] : [item.referenceId])));
+  return incoming.map((item, index) => {
+    const carried = stored[index]?.referenceId;
+    if (item.referenceId !== undefined || carried === undefined || used.has(carried)) return item;
+    used.add(carried);
+    return { ...item, referenceId: carried };
+  });
+}
+
 function opSubjectId(op: CrystalPatchOp): string | undefined {
   const node = opNodeId(op);
   if (node !== null) return node;
@@ -251,7 +272,11 @@ class Writer {
       const next = built.components[key];
       if (COLLECTION_KEYS.has(key) && next !== undefined) {
         const collectionKey = key as CollectionKey;
-        graph.replaceCollectionItems(op.id, collectionKey, collectionItemsOf(built.components, collectionKey));
+        graph.replaceCollectionItems(
+          op.id,
+          collectionKey,
+          withCarriedItemIds(collectionItemsOf(node.components, collectionKey), collectionItemsOf(built.components, collectionKey)),
+        );
       } else if (key === 'text') {
         const { doc: _doc, ...container } = next as NonNullable<NodeComponents['text']>;
         graph.updateComponent(op.id, 'text', container);

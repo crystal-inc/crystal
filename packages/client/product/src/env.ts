@@ -30,6 +30,11 @@ export const env = createEnv({
     VITE_LOCAL_DOCUMENT_CONNECTION: z.enum(['true', 'false']).optional(),
     VITE_HOSTED_WORKSPACE_CATALOG: z.enum(['true', 'false']).optional(),
     VITE_MCP_RELAY_ORIGIN: z.string().url().optional(),
+    // The document store new workspace documents open on. 'compact' is the
+    // server-ordered property store, local-only until the batch protocol
+    // ships (no document sync; a loopback sequences every batch). OFF ('yjs')
+    // unless explicitly set.
+    VITE_DOCUMENT_STORE: z.enum(['yjs', 'compact']).optional(),
   },
   runtimeEnv: import.meta.env,
   emptyStringAsUndefined: true,

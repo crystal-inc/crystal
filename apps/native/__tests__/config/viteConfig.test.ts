@@ -122,10 +122,8 @@ describe('native Vite runtime dependency boundary', () => {
 
   it('uses the hosted API callback scheme in hosted native development', async () => {
     const saved = process.env.VITE_NATIVE_AUTH_SCHEME;
-    const savedLocalAi = process.env.VITE_NATIVE_LOCAL_AI;
     try {
       process.env.VITE_NATIVE_AUTH_SCHEME = 'crystal-auth';
-      process.env.VITE_NATIVE_LOCAL_AI = 'false';
       const config = await resolveConfig(
         {
           configFile: resolve(__dirname, '../../vite.config.ts'),
@@ -137,12 +135,9 @@ describe('native Vite runtime dependency boundary', () => {
       expect(config.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME']).toBe(
         '"crystal-auth"',
       );
-      expect(config.env.VITE_NATIVE_LOCAL_AI).toBe('false');
     } finally {
       if (saved === undefined) delete process.env.VITE_NATIVE_AUTH_SCHEME;
       else process.env.VITE_NATIVE_AUTH_SCHEME = saved;
-      if (savedLocalAi === undefined) delete process.env.VITE_NATIVE_LOCAL_AI;
-      else process.env.VITE_NATIVE_LOCAL_AI = savedLocalAi;
     }
   });
 
@@ -211,6 +206,9 @@ describe('native Vite runtime dependency boundary', () => {
       expect(await resolveEnv('serve', 'development')).toMatchObject({
         VITE_API_URL: 'http://localhost:9999',
         VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+        // A Teams (catalog v2) account can open only files the server's
+        // catalog owns, so development pairs the server catalog with sync.
+        VITE_HOSTED_WORKSPACE_CATALOG: 'true',
       });
 
       process.env.VITE_PUBLIC_APP_URL = 'https://design.example.test';
@@ -221,6 +219,7 @@ describe('native Vite runtime dependency boundary', () => {
       const build = await resolveEnv('build', 'production');
       expect(build.VITE_API_URL).toBeUndefined();
       expect(build.VITE_LOCAL_DOCUMENT_CONNECTION).toBeUndefined();
+      expect(build.VITE_HOSTED_WORKSPACE_CATALOG).toBeUndefined();
       expect(build.VITE_PUBLIC_APP_URL).toBeUndefined();
     } finally {
       for (const [key, value] of saved) {

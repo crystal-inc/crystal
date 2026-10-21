@@ -1,4 +1,4 @@
-import { canonicalTransformWriteFact } from '../../systems/sceneGeometry/causalGeometry';
+import { canonicalTransformWriteFacts } from '../../systems/sceneGeometry/causalGeometry';
 import { buildSelectionSummaryHitGeometry } from '../helpers/selectionHitGeometry';
 import {
   resizeControlDistance,
@@ -55,7 +55,7 @@ import {
 import {
   nodeSceneTargets,
   type SceneGraphLike,
-  type SceneGraphWriteFact,
+  type SceneChangeFact,
   type SceneTarget,
 } from '@repo/engine/scene';
 import {
@@ -1542,14 +1542,12 @@ export class TransformInteraction implements CanvasInteraction {
         }
         const writeUpdates = () => {
           const previousContainerSizes = new Map(lastConstraintSizes);
-          const authoredFacts: SceneGraphWriteFact[] = [];
+          const authoredFacts: SceneChangeFact[] = [];
           const recordTransform = (node: BaseNode) => {
             if (mode !== 'resize') return;
-            const fact = canonicalTransformWriteFact(
-              node,
-              graph.getNode(node.id),
+            authoredFacts.push(
+              ...canonicalTransformWriteFacts(node, graph.getNode(node.id)),
             );
-            if (fact) authoredFacts.push(fact);
           };
           for (const [id, partial] of lastUpdates) {
             const node = graph.getNode(id);

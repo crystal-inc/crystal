@@ -634,10 +634,25 @@ describe('absolute constraint commits inside Auto Layout', () => {
       ctx.state.commitEphemeral = (write) => graph.batchUpdate(write);
       ctx.state.canProjectDerivedGeometry = () => true;
       ctx.state.getGeometryPublicationPermit = (source) =>
-        source.local && source.origin === authoredOrigin ? () => true : null;
+        source.kind === 'local-authored' ? () => true : null;
       const system = new SceneGeometrySystem();
+      // A frame reports the nodes the graph changed since the last one, as the
+      // engine's DirtyTracker does; container sizes are tracked from them.
+      let seenVersion = graph.getVersion();
       const settle = () => {
-        for (let frame = 0; frame < 3; frame += 1) system.update(emptyDirty());
+        for (let frame = 0; frame < 3; frame += 1) {
+          const changed = graph.getVersion() !== seenVersion;
+          seenVersion = graph.getVersion();
+          system.update(
+            changed
+              ? {
+                  ...emptyDirty(),
+                  isEmpty: false,
+                  nodes: new Set(graph.getAllNodes().keys()),
+                }
+              : emptyDirty(),
+          );
+        }
       };
       system.init(ctx);
       settle();

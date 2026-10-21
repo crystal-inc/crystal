@@ -20,6 +20,7 @@ import { AllSelection, EditorState, TextSelection } from 'prosemirror-state';
 import { renderWithDoc } from '../_test-utils';
 import { registerLiveTestScene } from '../_sceneTargetTestUtils';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
@@ -1067,6 +1068,24 @@ it.each([30, 14])(
   },
 );
 
+/**
+ * A second participant on a copy of `doc`. A text body lives in a body
+ * document carried by the workspace document, so a peer edits it through its
+ * own graph and its update reaches `doc` as a received workspace update.
+ */
+async function openPeerWorkspace(doc: WorkspaceDoc) {
+  const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
+    doc.captureSnapshot(),
+  );
+  const since = Y.encodeStateVector(peer.ydoc);
+  return {
+    textBody: (nodeId: string) =>
+      peer.getPages()[0]!.sceneGraph.textBodyFragment(nodeId) ?? null,
+    update: () => Y.encodeStateAsUpdate(peer.ydoc, since),
+    destroy: () => peer.destroy(),
+  };
+}
+
 async function withPausedTextEditor(
   initialText: string,
   run: (fixture: {
@@ -1156,16 +1175,9 @@ it('logical text intent maps a backward mixed selection through received Yjs tex
             .setStoredMarks(null),
         );
       });
-      const fragment = doc.getPages()[0]!.sceneGraph.getNode(nodeId)!.components
-        .text!.doc;
-      const anchor = Y.createRelativePositionFromTypeIndex(fragment, 0);
-      const peer = new Y.Doc();
+      const peer = await openPeerWorkspace(doc);
       try {
-        Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc));
-        const peerFragment = Y.createAbsolutePositionFromRelativePosition(
-          anchor,
-          peer,
-        )?.type;
+        const peerFragment = peer.textBody(nodeId);
         if (!(peerFragment instanceof Y.XmlFragment))
           throw new Error('Missing peer text fragment');
         const paragraph = peerFragment.get(0);
@@ -1175,7 +1187,7 @@ it('logical text intent maps a backward mixed selection through received Yjs tex
         if (!(text instanceof Y.XmlText)) throw new Error('Missing peer text');
         await pause();
         text.insert(0, 'Q');
-        act(() => Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer)));
+        act(() => Y.applyUpdate(doc.ydoc, peer.update()));
         const next = await resume();
         expect(next.state.doc.textContent).toBe('Qabcdef');
         expect(next.state.selection).toBeInstanceOf(TextSelection);
@@ -1195,7 +1207,7 @@ it('logical text intent maps a backward mixed selection through received Yjs tex
             ?.marks.find((mark) => mark.type.name === 'fontSize')?.attrs.value,
         ).toBe(30);
       } finally {
-        peer.destroy();
+        await peer.destroy();
       }
     },
   );
@@ -1273,15 +1285,9 @@ it.each([false, true])(
           );
         });
         expect(creationPropertyMemory.get('text').fontSize).toBe(30);
-        const fragment = doc.getPages()[0]!.sceneGraph.getNode(nodeId)!
-          .components.text!.doc;
-        const peer = new Y.Doc();
+        const peer = await openPeerWorkspace(doc);
         try {
-          Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc));
-          const target = Y.createAbsolutePositionFromRelativePosition(
-            Y.createRelativePositionFromTypeIndex(fragment, 0),
-            peer,
-          )?.type;
+          const target = peer.textBody(nodeId);
           if (!(target instanceof Y.XmlFragment))
             throw new Error('Missing peer fragment');
           const paragraph = target.get(0);
@@ -1292,7 +1298,7 @@ it.each([false, true])(
             throw new Error('Missing peer text');
           if (remount) await pause();
           text.format(0, text.length, { fontSize: { value: 48 } });
-          act(() => Y.applyUpdate(doc.ydoc, Y.encodeStateAsUpdate(peer)));
+          act(() => Y.applyUpdate(doc.ydoc, peer.update()));
           const next = remount ? await resume() : view;
           expect(
             next.state.selection.$from
@@ -1301,7 +1307,7 @@ it.each([false, true])(
           ).toBe(48);
           expect(creationPropertyMemory.get('text').fontSize).toBe(30);
         } finally {
-          peer.destroy();
+          await peer.destroy();
         }
       },
     );

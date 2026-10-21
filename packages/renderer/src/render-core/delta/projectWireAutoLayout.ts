@@ -63,16 +63,27 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
       ? node
       : { ...node, parentId };
   };
+  // Every instance of a component re-walks that component's source subtree,
+  // so the same parents are asked for repeatedly. The hierarchy does not change
+  // during one wire batch: call-local scratch, dropped with the projection.
+  const childIdsByParent = new Map<string, readonly string[]>();
+  const effectiveChildIds = (parentId: string): readonly string[] => {
+    let ids = childIdsByParent.get(parentId);
+    if (ids === undefined) {
+      ids = effectiveScene!
+        .getEffectiveChildEntries(parentId)
+        .map(({ node }) => node.id);
+      childIdsByParent.set(parentId, ids);
+    }
+    return ids;
+  };
   const projectionGraph = new Proxy(graph, {
     get(target, property) {
       if (property === 'getNode' || property === 'getNodeLive') {
         return effectiveNode;
       }
       if (property === 'getChildIds' && effectiveScene !== undefined) {
-        return (parentId: string) =>
-          effectiveScene
-            .getEffectiveChildEntries(parentId)
-            .map(({ node }) => node.id);
+        return effectiveChildIds;
       }
       const value = Reflect.get(target, property, target) as unknown;
       return typeof value === 'function'
@@ -137,26 +148,49 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
     nodes.set(source.id, node);
     return node;
   };
-  for (const node of inputNodes) effective(effectiveNode(node.id) ?? node);
+  /** The batch's settled node for `id`, projecting it on first sight. */
+  const effectiveOf = (id: string, fallback: BaseNode): BaseNode =>
+    nodes.get(id) ?? effective(effectiveNode(id) ?? fallback);
+  for (const node of inputNodes) effectiveOf(node.id, node);
 
-  const containers = inputNodes.filter(
-    (node) => node.components.children?.flexLayout !== undefined,
-  );
-  for (let pass = 0; pass < 16; pass += 1) {
-    const beforePass = new Map(nodes);
-    for (const sourceContainer of [...containers].reverse()) {
-      const container = effective(
-        effectiveNode(sourceContainer.id) ?? sourceContainer,
-      );
-      const children = (
+  // Containers settle innermost-first (input order is parents first).
+  const containers = inputNodes
+    .filter((node) => node.components.children?.flexLayout !== undefined)
+    .reverse();
+  // Each container's effective children. Nothing in this call mutates the
+  // hierarchy, so every pass reads the same list; call-local scratch.
+  const childrenOf = new Map<string, readonly BaseNode[]>();
+  const effectiveChildren = (containerId: string): readonly BaseNode[] => {
+    let children = childrenOf.get(containerId);
+    if (children === undefined) {
+      children =
         effectiveScene
-          ?.getEffectiveChildEntries(container.id)
+          ?.getEffectiveChildEntries(containerId)
           .map(({ node }) => node) ??
-        graph.getChildIds(container.id).flatMap((id) => {
+        graph.getChildIds(containerId).flatMap((id) => {
           const child = graph.getNode(id);
           return child === undefined ? [] : [child];
-        })
-      ).map((child) => effective(effectiveNode(child.id) ?? child));
+        });
+      childrenOf.set(containerId, children);
+    }
+    return children;
+  };
+  for (let pass = 0; pass < 16; pass += 1) {
+    // Convergence concerns the complete pass: no node joined the batch and
+    // every node the pass rewrote ends with its geometry from before it. Only
+    // rewritten nodes are remembered (their first value this pass) instead of
+    // copying the whole batch per pass.
+    const sizeBeforePass = nodes.size;
+    const rewritten = new Map<string, BaseNode | undefined>();
+    const rewrite = (id: string, node: BaseNode): void => {
+      if (!rewritten.has(id)) rewritten.set(id, nodes.get(id));
+      nodes.set(id, node);
+    };
+    for (const sourceContainer of containers) {
+      const container = effectiveOf(sourceContainer.id, sourceContainer);
+      const children = effectiveChildren(container.id).map((child) =>
+        effectiveOf(child.id, child),
+      );
       const authored = createRuntimeFlexState(
         container,
         children,
@@ -183,7 +217,7 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
         },
       };
       if (!sameGeometry(container, nextContainer)) {
-        nodes.set(container.id, nextContainer);
+        rewrite(container.id, nextContainer);
       }
       for (const [childId, geometry] of result.items) {
         const child = nodes.get(childId);
@@ -196,17 +230,17 @@ export function projectWireAutoLayout<Graph extends SceneGraphLike>(
           },
         };
         if (sameGeometry(child, nextChild)) continue;
-        nodes.set(childId, nextChild);
+        rewrite(childId, nextChild);
       }
     }
     // A nested Hug container can shrink before its parent assigns Fill again.
     // Convergence concerns the complete pass, not those intermediate sizes.
     if (
-      beforePass.size === nodes.size &&
-      [...nodes].every(([id, node]) => {
-        const before = beforePass.get(id);
-        return before !== undefined && sameGeometry(before, node);
-      })
+      nodes.size === sizeBeforePass &&
+      [...rewritten].every(
+        ([id, before]) =>
+          before !== undefined && sameGeometry(before, nodes.get(id)!),
+      )
     ) {
       return {
         nodes,

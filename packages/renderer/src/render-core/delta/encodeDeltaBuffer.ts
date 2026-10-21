@@ -20,7 +20,11 @@ import { variantRef } from './nodeWireIdentity';
 import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
-import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+import { setWireF32 } from './wireF32';
+import type {
+  InstanceOverrideDigests,
+  InstanceOverrideResolutionContext,
+} from './instanceOverrideWire';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 import { projectWireAutoLayout } from './projectWireAutoLayout';
 import {
@@ -146,22 +150,23 @@ function writeCore(
   view.setUint8(off + CORE_OFFSETS.flags, flags);
 
   view.setUint8(off + CORE_OFFSETS.blendMode, coreBlendMode(kind, a.blendMode));
-  view.setFloat32(off + CORE_OFFSETS.x, t.x, true);
-  view.setFloat32(off + CORE_OFFSETS.y, t.y, true);
-  view.setFloat32(off + CORE_OFFSETS.w, t.width, true);
-  view.setFloat32(off + CORE_OFFSETS.h, t.height, true);
-  view.setFloat32(off + CORE_OFFSETS.rotation, t.rotation, true);
+  setWireF32(view, off + CORE_OFFSETS.x, t.x, true);
+  setWireF32(view, off + CORE_OFFSETS.y, t.y, true);
+  setWireF32(view, off + CORE_OFFSETS.w, t.width, true);
+  setWireF32(view, off + CORE_OFFSETS.h, t.height, true);
+  setWireF32(view, off + CORE_OFFSETS.rotation, t.rotation, true);
   // `skew` is optional on the component and absent means "no shear", so the
   // wire carries the 0 the Rust twin would otherwise have to invent.
-  view.setFloat32(off + CORE_OFFSETS.skew, t.skew ?? 0, true);
-  view.setFloat32(off + CORE_OFFSETS.opacity, a.opacity, true);
+  setWireF32(view, off + CORE_OFFSETS.skew, t.skew ?? 0, true);
+  setWireF32(view, off + CORE_OFFSETS.opacity, a.opacity, true);
 
   const corner = cornerRadiusToWireTuple(node.components.cornerRadius);
-  view.setFloat32(off + CORE_OFFSETS.cornerRadius, corner[0], true);
-  view.setFloat32(off + CORE_OFFSETS.cornerRadius + 4, corner[1], true);
-  view.setFloat32(off + CORE_OFFSETS.cornerRadius + 8, corner[2], true);
-  view.setFloat32(off + CORE_OFFSETS.cornerRadius + 12, corner[3], true);
-  view.setFloat32(
+  setWireF32(view, off + CORE_OFFSETS.cornerRadius, corner[0], true);
+  setWireF32(view, off + CORE_OFFSETS.cornerRadius + 4, corner[1], true);
+  setWireF32(view, off + CORE_OFFSETS.cornerRadius + 8, corner[2], true);
+  setWireF32(view, off + CORE_OFFSETS.cornerRadius + 12, corner[3], true);
+  setWireF32(
+    view,
     off + CORE_OFFSETS.cornerSmoothing,
     node.components.cornerSmoothing?.cornerSmoothing ?? 0,
     true,
@@ -238,6 +243,7 @@ export function encodeRecords(
     return node === undefined ? record : { ...record, node };
   });
 
+  const overrideDigests: InstanceOverrideDigests = new Map();
   const plans: RecordPlan[] = effectiveRecords.map((record) => {
     if (record.op === OPS.UPSERT) {
       const active = isActiveUpsert(record);
@@ -258,6 +264,7 @@ export function encodeRecords(
         instanceResolution,
         instanceTextProjection,
         active ? projection?.occurrences.get(record.node.id) : undefined,
+        overrideDigests,
       );
       return {
         record,
@@ -332,12 +339,14 @@ export function encodeRecords(
       if (id === undefined)
         throw new Error('POSITION requires previously interned identity');
       view.setUint32(bodyOff + POSITION_OFFSETS.id, id, true);
-      view.setFloat32(
+      setWireF32(
+        view,
         bodyOff + POSITION_OFFSETS.x,
         plan.record.node.components.transform.x,
         true,
       );
-      view.setFloat32(
+      setWireF32(
+        view,
         bodyOff + POSITION_OFFSETS.y,
         plan.record.node.components.transform.y,
         true,

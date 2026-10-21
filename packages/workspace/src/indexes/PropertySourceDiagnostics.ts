@@ -58,8 +58,13 @@ export class PropertySourceDiagnostics {
     this.retained.delete(key);
   }
 
-  consumerTracked(address: ConsumerAddress, source: ValueSource): void {
-    const key = consumerAddressKey(address);
+  /** `key`: the address's `consumerAddressKey`, when the caller holds it. */
+  consumerTracked(
+    address: ConsumerAddress,
+    source: ValueSource,
+    key: string = consumerAddressKey(address),
+  ): void {
+    if (this.retained.size === 0 && this.active.size === 0) return;
     const retained = this.retained.get(key);
     if (retained?.sourceKey === valueSourceKey(source)) {
       this.active.set(key, retained.diagnostic);
