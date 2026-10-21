@@ -1,6 +1,7 @@
 /* The full-width host leaves the plus after short lists and pins its column
    beside the scroll viewport when the tabs exhaust the available space. */
 .editor-tab-strip {
+  --tab-strip-paint-gutter: 12px;
   display: grid;
   grid-template-columns: minmax(0, max-content) 30px;
   grid-template-rows: minmax(0, 1fr);
@@ -22,8 +23,11 @@
   /* Connected-tab shoulders extend 12px beyond the control. This is real
      paint space in the viewport, not extra width assigned to the tab.
      Without these gutters one fitting tab creates scrollable overflow. */
-  padding-inline: 12px;
-  scroll-padding-inline: 12px;
+  padding-inline: var(--tab-strip-paint-gutter);
+  scroll-padding-inline: var(--tab-strip-paint-gutter);
+  /* The trailing gutter is paint space, not extra distance to the plus.
+     Overlap it with the next grid column so the control gap stays 6px. */
+  margin-inline-end: calc(-1 * var(--tab-strip-paint-gutter));
   overflow-x: auto;
   overflow-y: hidden;
 
