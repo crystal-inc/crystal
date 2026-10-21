@@ -116,9 +116,7 @@ export function composeServerEnv(
     LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: 'e2e-tenant',
     // The web origin doubles as the CORS/CSRF allow-list entry and the auth mail-link host —
     // one value, so the stack can never mail a link to an origin it also refuses at the door.
-    CORS_ORIGINS: webOrigin,
-    AUTH_APP_CONFIRM_URL: `${webOrigin}${AUTH_CONFIRM_PAGE_PATH}`,
-    AUTH_APP_RESET_URL: `${webOrigin}/auth/reset`,
+    API_PUBLIC_ORIGIN: webOrigin,
     AUTH_NATIVE_ORIGINS: E2E_NATIVE_APP_ORIGIN,
     // main/compose.ts and main/api.ts only mount the auth + realtime surfaces under
     // `production` — see the NODE_ENV comment in apps/server/.env.example.

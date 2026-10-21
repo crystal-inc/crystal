@@ -216,7 +216,7 @@ export const DEV_CLIENT_CATALOG_ENV = {
   VITE_HOSTED_WORKSPACE_CATALOG: 'true',
 } as const;
 
-/** The server process env for one stack; the frontend origin feeds CORS and mailed links. */
+/** The dev frontend proxies API routes, so public links and requests share one origin. */
 export function serverEnv(
   stack: DevStack,
   mode: DevStackMode,
@@ -225,10 +225,7 @@ export function serverEnv(
   const values: Record<string, string> = {
     PORT: String(stack.apiPort),
     BIND_ADDRESS: '127.0.0.1',
-    CORS_ORIGINS: frontend,
-    AUTH_APP_CONFIRM_URL: `${frontend}/auth/confirm`,
-    AUTH_APP_RESET_URL: `${frontend}/auth/reset`,
-    AUTH_ACCOUNT_ACTION_URL: `${stack.apiOrigin}/auth/account/action`,
+    API_PUBLIC_ORIGIN: frontend,
     LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: LOCAL_TENANT_ID,
     // The development clients read the server catalog, and an account the
     // server has moved to catalog v2 lists its Drafts and Teams through it.

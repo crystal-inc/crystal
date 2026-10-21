@@ -16,6 +16,22 @@ for (const mode of ['native', 'web'] as const) {
     );
     // modern-100k (~136 MiB) must fit under the document limit.
     assert.equal(env.DOCUMENT_MAX_MIB, '256');
+    assert.equal(
+      env.API_PUBLIC_ORIGIN,
+      mode === 'native' ? devStack(1).nativeOrigin : devStack(1).webOrigin,
+    );
+    assert.deepEqual(
+      Object.keys(env).filter(
+        (key) =>
+          key === 'CORS_ORIGINS' ||
+          [
+            'AUTH_APP_CONFIRM_URL',
+            'AUTH_APP_RESET_URL',
+            'AUTH_ACCOUNT_ACTION_URL',
+          ].includes(key),
+      ),
+      [],
+    );
   });
 }
 
