@@ -6,6 +6,14 @@ export interface WorkSurfaceTopExtension {
   height: number;
   shoulderRadius: number;
   topRadius: number;
+  /** Visible projection of the tab strip, in frame-local coordinates.
+   * Clipping changes paint only; the tab keeps its full contour geometry. */
+  viewport?: {
+    left: number;
+    right: number;
+    fadeLeft?: number;
+    fadeRight?: number;
+  };
 }
 
 interface WorkSurfaceContourOptions {

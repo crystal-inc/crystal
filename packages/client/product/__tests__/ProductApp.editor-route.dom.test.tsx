@@ -352,7 +352,9 @@ describe('ProductApp sanitized editor access failures', () => {
       expect(
         screen.getByRole('button', { name: 'Try opening again' }),
       ).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Back to home' })).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: 'Go to dashboard' }),
+      ).toBeTruthy();
     },
   );
 

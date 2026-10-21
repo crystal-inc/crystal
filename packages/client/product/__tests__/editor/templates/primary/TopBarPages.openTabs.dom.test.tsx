@@ -1,51 +1,29 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderWithDoc } from '../../../_test-utils';
-import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { usePageGroupCollapseStore } from '@/features/editor/core/stores/pageGroupCollapse';
+import { afterEach, describe, expect, it } from 'vitest';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { useOpenPageTabsStore } from '@/features/editor/core/stores/openPageTabs';
-
-vi.mock(
-  '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge',
-  () => ({
-    usePageTabWorkSurfaceCandidate: (candidate: boolean) => ({
-      candidateRef: undefined,
-      connected: candidate,
-      canvasColor: '#ffffff',
-    }),
-  }),
-);
+import {
+  renderTopBar,
+  strip,
+  tabNames,
+  openDocumentPages,
+} from './_topBarPagesHarness';
 
 afterEach(() => {
   cleanup();
-  usePageGroupCollapseStore.setState({ workspaceId: null, collapsed: {} });
   useActivePageStore.setState({ activePageId: null });
-  useOpenPageTabsStore.setState({ workspaceId: null, open: null });
 });
-
-const strip = () => screen.getByRole('tablist', { name: 'Pages' });
-const tabNames = () =>
-  within(strip())
-    .getAllByRole('tab')
-    .map((tab) => tab.textContent);
-
-async function renderPages() {
-  return renderWithDoc(<TopBarPages />, {
+const renderPages = () =>
+  renderTopBar({
     setup: (doc) => {
       doc.addPage('Home');
       doc.addPage('About');
     },
   });
-}
 
-describe('tabs are the open pages', () => {
-  it('closes a tab with its X without deleting the page', async () => {
+describe('tabs are the open views', () => {
+  it('closes a tab without deleting its document page', async () => {
     const { user, doc } = await renderPages();
-    await user.click(within(strip()).getByRole('tab', { name: 'Page 1' }));
-
     await user.click(screen.getByRole('button', { name: 'Close Home' }));
-
     expect(tabNames()).toEqual(['Page 1', 'About']);
     expect(doc.getPages().map((page) => page.name)).toEqual([
       'Page 1',
@@ -54,75 +32,67 @@ describe('tabs are the open pages', () => {
     ]);
   });
 
-  it('hands the active page to the neighbouring tab and keeps the last tab', async () => {
+  it('activates the neighbouring tab when the active view closes', async () => {
     const { user } = await renderPages();
     await user.click(within(strip()).getByRole('tab', { name: 'Home' }));
-
     await user.click(screen.getByRole('button', { name: 'Close Home' }));
     expect(
-      within(strip())
-        .getByRole('tab', { name: 'About' })
-        .getAttribute('aria-selected'),
-    ).toBe('true');
-
-    await user.click(screen.getByRole('button', { name: 'Close Page 1' }));
-    expect(tabNames()).toEqual(['About']);
-    expect(screen.queryByRole('button', { name: 'Close About' })).toBeNull();
+      within(strip()).getByRole('tab', { name: 'About', selected: true }),
+    ).toBeTruthy();
   });
 
-  it('reopens a closed page from the pages list, where it is marked closed', async () => {
+  it('returns to the dashboard when the final tab closes', async () => {
+    const { user, doc } = await renderTopBar();
+    await user.click(screen.getByRole('button', { name: 'Close Page 1' }));
+    expect(tabNames()).toEqual([]);
+    expect(screen.getByLabelText('Current screen').textContent).toBe(
+      'dashboard',
+    );
+    expect(doc.getPages()).toHaveLength(1);
+  });
+
+  it('reopens a closed page from the pages dialog and appends its tab', async () => {
     const { user } = await renderPages();
-    await user.click(within(strip()).getByRole('tab', { name: 'Page 1' }));
     await user.click(screen.getByRole('button', { name: 'Close Home' }));
-
-    await user.click(screen.getByRole('button', { name: 'All pages' }));
-    const list = await screen.findByLabelText('All pages', {
-      selector: 'div',
-    });
+    const dialog = await openDocumentPages(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Home' }));
+    expect(tabNames()).toEqual(['Page 1', 'About', 'Home']);
     expect(
-      within(list).getByRole('button', { name: 'Home (closed)' }),
+      within(strip()).getByRole('tab', { name: 'Home', selected: true }),
     ).toBeTruthy();
-    await user.click(within(list).getByRole('button', { name: 'Home (closed)' }));
+    expect(screen.queryByRole('dialog', { name: 'Pages' })).toBeNull();
+  });
 
+  it('activates an already open page without duplicating its tab', async () => {
+    const { user } = await renderPages();
+    const dialog = await openDocumentPages(user);
+    await user.click(within(dialog).getByRole('button', { name: 'About' }));
     expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
     expect(
-      within(strip()).getByRole('tab', { name: 'Home' }).getAttribute(
-        'aria-selected',
-      ),
-    ).toBe('true');
+      within(strip()).getByRole('tab', { name: 'About', selected: true }),
+    ).toBeTruthy();
   });
 
-  it('filters the pages list as you type', async () => {
-    const { user } = await renderPages();
-    await user.click(screen.getByRole('button', { name: 'All pages' }));
-    await user.type(screen.getByRole('searchbox', { name: 'Search pages' }), 'ab');
-    const list = screen.getByLabelText('All pages', { selector: 'div' });
-    expect(
-      within(list)
-        .getAllByRole('button', { name: /^(Page 1|Home|About)/ })
-        .map((button) => button.textContent),
-    ).toEqual(['About']);
-  });
-
-  it('deletes a page only from the pages list, moving to its neighbour', async () => {
+  it('deletes a page through the pages dialog and moves to its neighbour', async () => {
     const { user, doc } = await renderPages();
     await user.click(within(strip()).getByRole('tab', { name: 'Home' }));
-
-    await user.click(screen.getByRole('button', { name: 'All pages' }));
-    await user.click(screen.getByRole('button', { name: 'Delete Home' }));
-
+    const dialog = await openDocumentPages(user);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(dialog).getByRole('button', { name: 'Home' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Delete page' }),
+    );
     await waitFor(() =>
       expect(doc.getPages().map((page) => page.name)).toEqual([
         'Page 1',
         'About',
       ]),
     );
-    await waitFor(() =>
-      expect(
-        within(strip())
-          .getByRole('tab', { name: 'About' })
-          .getAttribute('aria-selected'),
-      ).toBe('true'),
-    );
+    expect(
+      within(strip()).getByRole('tab', { name: 'About', selected: true }),
+    ).toBeTruthy();
+    expect(within(strip()).queryByRole('tab', { name: 'Home' })).toBeNull();
   });
 });

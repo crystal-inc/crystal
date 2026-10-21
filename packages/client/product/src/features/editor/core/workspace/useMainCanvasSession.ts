@@ -1,3 +1,4 @@
+import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { resolveSceneTarget } from '@repo/engine/scene';
 import {
   captureCanvasViewSnapshot,
@@ -19,6 +20,7 @@ export function useMainCanvasSession() {
   const doc = useWorkspaceDoc();
   const surface = useWorkspaceSurface();
   const editor = useEditorSpace();
+  const tabOwner = useOptionalEditorTabsOwner();
   const [ownedSpace] = useState(createEditorSpace);
   const space = editor?.space ?? ownedSpace;
   const [session] = useState(() =>
@@ -35,8 +37,28 @@ export function useMainCanvasSession() {
       editor.getMainViewState(doc.id),
       doc.id,
     );
-    if (initial && doc.getPage(initial.pageId)) {
-      session.binding.state.page.getState().setActivePageId(initial.pageId);
+    const snapshot = tabOwner?.controller.getSnapshot();
+    const active = snapshot?.tabs.find(
+      (tab) => tab.id === snapshot.activeTabId,
+    )?.resource;
+    const requestedPage =
+      active?.kind === 'canvas' &&
+      active.workspaceId === doc.id &&
+      doc.getPage(active.pageId)
+        ? active.pageId
+        : undefined;
+    const restoringBrowser = active?.kind === 'browser';
+    if (requestedPage)
+      session.binding.state.page.getState().setActivePageId(requestedPage);
+    if (
+      initial &&
+      doc.getPage(initial.pageId) &&
+      (!requestedPage || requestedPage === initial.pageId) &&
+      (!restoringBrowser ||
+        session.binding.state.page.getState().activePageId === initial.pageId)
+    ) {
+      if (!restoringBrowser)
+        session.binding.state.page.getState().setActivePageId(initial.pageId);
       session.binding.state.viewport.getState().setViewport(initial.camera);
       // Restoring view UI does not choose a new source for creation properties.
       session.binding.state.selection.getState().restoreSelection({

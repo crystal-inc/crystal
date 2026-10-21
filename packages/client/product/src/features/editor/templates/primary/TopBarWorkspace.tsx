@@ -1,6 +1,4 @@
-import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
-import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
 import { Fragment, useState } from 'react';
 import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
 import {
@@ -79,14 +77,13 @@ export function TopBarWorkspace({
 
   return (
     <div
-      className='pointer-events-auto flex h-full min-w-0 items-center gap-1'
+      className='pointer-events-auto flex h-full min-w-0 shrink-0 items-center gap-1'
       style={{
         marginLeft: panelCloseVisible ? 0 : EDITOR_BACK_BUTTON_LEADING_OFFSET,
       }}
     >
       <EditorBackButton onClick={() => navigate({ screen: 'dashboard' })} />
       <WorkspaceName />
-      <WorkspaceShare />
     </div>
   );
 }
@@ -208,6 +205,17 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
               aria-hidden='true'
               className='mx-2 my-1 h-px bg-app-inverted-foreground/10'
             />
+            <button
+              type='button'
+              role='menuitem'
+              className={MENU_ROW_CLASS_NAME}
+              onClick={() => {
+                setOpen(false);
+                requestDocumentPages();
+              }}
+            >
+              Pages…
+            </button>
             <button
               type='button'
               role='menuitem'
@@ -341,25 +349,6 @@ function ProjectWorkspaceOptions({
           </div>
         );
       })}
-    </>
-  );
-}
-
-function WorkspaceShare() {
-  const doc = useOptionalWorkspaceDoc();
-  const context = useOptionalWorkspaceCatalog();
-  const [open, setOpen] = useState(false);
-  if (!doc || context?.hosted?.version !== 2) return null;
-  return (
-    <>
-      <Button onClick={() => setOpen(true)}>Share</Button>
-      {open ? (
-        <ShareDialog
-          key={`${context.hosted.scope.key}:${doc.id}`}
-          resource={{ kind: 'workspace', id: doc.id }}
-          onClose={() => setOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

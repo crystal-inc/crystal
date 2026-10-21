@@ -133,7 +133,10 @@ const OPEN_FAILURES: Readonly<Record<string, keyof typeof CAPTURE_MESSAGES>> = {
   'navigation-failed:timeout': 'capture-timeout',
 };
 
-function hasCause(error: unknown, type: abstract new (...args: never[]) => Error) {
+function hasCause(
+  error: unknown,
+  type: abstract new (...args: never[]) => Error,
+) {
   for (let at = error, depth = 0; at && depth < 8; depth++) {
     if (at instanceof type) return true;
     at = (at as { cause?: unknown }).cause;
@@ -146,7 +149,10 @@ const SESSION_CLOSED = 'capture-session-closed';
 
 function sessionClosed(error: unknown): boolean {
   for (let at = error, depth = 0; at && depth < 8; depth++) {
-    if (at === SESSION_CLOSED || (at instanceof Error && at.message === SESSION_CLOSED))
+    if (
+      at === SESSION_CLOSED ||
+      (at instanceof Error && at.message === SESSION_CLOSED)
+    )
       return true;
     at = (at as { cause?: unknown }).cause;
   }
@@ -215,8 +221,9 @@ function browserBounds(rect: BrowserViewRect): BrowserViewRect {
     rect.width < 0 ||
     rect.height < 0 ||
     (rect.bottomCornerRadius !== undefined &&
-      !(Number.isFinite(rect.bottomCornerRadius) &&
-        rect.bottomCornerRadius >= 0))
+      !(
+        Number.isFinite(rect.bottomCornerRadius) && rect.bottomCornerRadius >= 0
+      ))
   )
     throw new Error('Invalid browser view bounds.');
   return rect;
@@ -236,7 +243,10 @@ const CAPTURE_LIMITS = DEFAULT_CAPTURE_LIMITS;
  */
 const PREPARED_KEEP_ALIVE_MS = 30_000;
 
-function capturedResult({ layerTree, warnings }: CaptureResult): BrowserCaptureResult {
+function capturedResult({
+  layerTree,
+  warnings,
+}: CaptureResult): BrowserCaptureResult {
   return { ok: true, layerTree, warnings };
 }
 
@@ -311,7 +321,9 @@ export function createNativeBrowserHost(
     }
     const close = async () => {
       // Idempotent natively; a failed close leaves the session to its idle timeout.
-      await invoke('capture_session_close', { sessionId }).catch(() => undefined);
+      await invoke('capture_session_close', { sessionId }).catch(
+        () => undefined,
+      );
       free();
     };
     if (typeof sessionId !== 'string') {
@@ -453,7 +465,16 @@ export function createNativeBrowserHost(
       };
       return { ok: true, prepared };
     },
-    create({ id, initialUrl = null, initialHtml, onOpenUrl, onFocusAddress }) {
+    create({
+      id,
+      initialUrl = null,
+      initialHtml,
+      onOpenUrl,
+      onFocusAddress,
+      onNewTab,
+      onSelectTab,
+      onCommandModifier,
+    }) {
       let state: BrowserState = {
         url: null,
         title: '',
@@ -513,6 +534,20 @@ export function createNativeBrowserHost(
           } else if (event.type === 'open-url' && typeof event.url === 'string')
             onOpenUrl?.(normalizeBrowserUrl(event.url));
           else if (event.type === 'focus-address') onFocusAddress?.();
+          else if (event.type === 'new-tab') onNewTab?.();
+          else if (
+            event.type === 'select-tab' &&
+            typeof event.number === 'number' &&
+            Number.isInteger(event.number) &&
+            event.number >= 1 &&
+            event.number <= 9
+          )
+            onSelectTab?.(event.number);
+          else if (
+            event.type === 'command-modifier' &&
+            typeof event.pressed === 'boolean'
+          )
+            onCommandModifier?.(event.pressed);
           else throw invalidEvent();
         } catch {
           report(invalidEvent());
@@ -577,11 +612,23 @@ export function createNativeBrowserHost(
         reload: () => command('browser_reload'),
         stop: () => command('browser_stop'),
         focus: () => command('browser_focus'),
-        updateView: (rect, visible) => {
+        updateView: (rect, visible, occlusions = []) => {
           const bounds = { ...rect };
           return command('browser_update_view', () => ({
             rect: browserBounds(bounds),
             visible,
+            occlusions: occlusions.map((clip) => {
+              browserBounds(clip);
+              if (!Number.isFinite(clip.radius) || clip.radius < 0)
+                throw new Error('Invalid browser occlusion radius.');
+              if (
+                clip.color?.some(
+                  (value) => !Number.isFinite(value) || value < 0 || value > 1,
+                )
+              )
+                throw new Error('Invalid browser backdrop color.');
+              return { ...clip };
+            }),
           }));
         },
         setPicking: (on) => command('browser_set_picking', { on }),

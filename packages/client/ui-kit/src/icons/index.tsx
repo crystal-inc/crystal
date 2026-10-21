@@ -37,6 +37,7 @@ import {
   Drag as IconoirDrag,
   DragHandGesture as IconoirDragHandGesture,
   EditPencil as IconoirEditPencil,
+  Enlarge as IconoirEnlarge,
   Expand as IconoirExpand,
   Eye as IconoirEye,
   EyeClosed as IconoirEyeClosed,
@@ -73,6 +74,7 @@ import {
   PlusSquare as IconoirPlusSquare,
   PlusCircle as IconoirPlusCircle,
   Puzzle as IconoirPuzzle,
+  Reduce as IconoirReduce,
   Refresh as IconoirRefresh,
   RefreshDouble as IconoirRefreshDouble,
   Repeat as IconoirRepeat,
@@ -83,6 +85,7 @@ import {
   SelectWindow as IconoirSelectWindow,
   SelectPoint3d as IconoirSelectPoint3d,
   Settings as IconoirSettings,
+  ShareAndroid as IconoirShare,
   ShieldXmark as IconoirShieldXmark,
   Shop as IconoirShop,
   SidebarCollapse as IconoirSidebarCollapse,
@@ -99,6 +102,7 @@ import {
   Underline as IconoirUnderline,
   Upload as IconoirUpload,
   User as IconoirUser,
+  ViewColumns2 as IconoirViewColumns2,
   ViewColumns3 as IconoirViewColumns3,
   ViewGrid as IconoirViewGrid,
   WarningCircle as IconoirWarningCircle,
@@ -223,6 +227,32 @@ export const Comment = createIcon(IconoirMessage, 'Comment');
 export const Component = createIcon(IconoirComponent, 'Component');
 export const Command = createIcon(IconoirKeyCommand, 'Command');
 export const Copy = createIcon(IconoirCopy, 'Copy');
+/** A view stack: distinct from the overlapping sheets used for Copy. */
+export function Layers({
+  size,
+  width,
+  height,
+  strokeWidth = 1.5,
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={width ?? size ?? '1.5em'}
+      height={height ?? size ?? '1.5em'}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={strokeWidth}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      {...props}
+    >
+      <path d='m12 3 9 5-9 5-9-5 9-5Z' />
+      <path d='m3 12 9 5 9-5M3 16l9 5 9-5' />
+    </svg>
+  );
+}
+
 export const Cursor = createIcon(IconoirCursorPointer, 'Cursor');
 export const Diamond = createIcon(IconoirRhombus, 'Diamond');
 export const Download = createIcon(IconoirDownload, 'Download');
@@ -242,6 +272,7 @@ export const GripVertical = createIcon(IconoirDrag, 'GripVertical');
 export const Group = createIcon(IconoirGroup, 'Group');
 export const Hand = createIcon(IconoirDragHandGesture, 'Hand');
 export const ExternalLink = createIcon(IconoirOpenNewWindow, 'ExternalLink');
+export const Enlarge = createIcon(IconoirEnlarge, 'Enlarge');
 export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
 export const Info = createIcon(IconoirInfoCircle, 'Info');
 export const InsertPage = createIcon(IconoirImport, 'InsertPage');
@@ -294,6 +325,7 @@ export const Play = createIcon(IconoirPlay, 'Play');
 export const Plus = createIcon(IconoirPlus, 'Plus');
 export const PlusSquare = createIcon(IconoirPlusSquare, 'PlusSquare');
 export const Puzzle = createIcon(IconoirPuzzle, 'Puzzle');
+export const Reduce = createIcon(IconoirReduce, 'Reduce');
 export const Replace = createIcon(IconoirRepeat, 'Replace');
 export const RotateCw = createIcon(IconoirRefresh, 'RotateCw');
 export const Rows3 = createIcon(IconoirTableRows, 'Rows3');
@@ -346,8 +378,10 @@ export const Sun = createIcon(IconoirSunLight, 'Sun');
 export const Trash2 = createIcon(IconoirTrash, 'Trash2');
 export const Type = createIcon(IconoirText, 'Type');
 export const Underline = createIcon(IconoirUnderline, 'Underline');
+export const Share = createIcon(IconoirShare, 'Share');
 export const Upload = createIcon(IconoirUpload, 'Upload');
 export const User = createIcon(IconoirUser, 'User');
+export const ViewColumns2 = createIcon(IconoirViewColumns2, 'ViewColumns2');
 export const WrapText = createIcon(IconoirWrapText, 'WrapText');
 export const X = createIcon(IconoirXmark, 'X');
 

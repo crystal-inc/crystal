@@ -112,7 +112,6 @@ function HostedProjectPage({
           <AccessRequestScreen
             resource={{ kind: 'project', id: projectId }}
             onRetry={() => void query.refetch()}
-            onBack={() => navigate({ screen: 'dashboard' })}
           />
         ) : query.data.workspaces.length === 0 ? (
           <ProjectEmptyState
