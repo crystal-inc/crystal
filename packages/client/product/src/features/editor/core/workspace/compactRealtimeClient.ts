@@ -308,6 +308,8 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   let socketProtocols: readonly [string, ...string[]] | null = null;
   let live = false;
   let disposed = false;
+  let connectionAttempts = 0;
+  let connectEpoch = 0;
   let chain: Promise<void> = Promise.resolve();
   let cancelReconnect: (() => void) | null = null;
   let cancelGap: (() => void) | null = null;
@@ -742,15 +744,11 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     }
     if (code === CLOSE.unauthenticated) {
       const rejected = socketProtocols;
-      if (rejected && options.reauthorizeWebSocketProtocols) {
-        void options.reauthorizeWebSocketProtocols(rejected).then((next) => {
-          if (disposed) return;
-          if (next === null) {
-            handshake?.reject(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
-            return;
-          }
-          void openSocket(next);
-        }, fail);
+      const reauthorize = options.reauthorizeWebSocketProtocols;
+      if (rejected && reauthorize) {
+        // Credential rotation is a reconnect too: its access read and socket
+        // must share the same attempt fence as network and manual retries.
+        void connect(() => reauthorize(rejected));
         return;
       }
       options.head.setConnectivity('revoked', 'session-ended');
@@ -817,22 +815,40 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     next.addEventListener('close', (event) => onClose(next, event));
   };
 
-  const connect = async (): Promise<void> => {
+  const connect = async (
+    resolveProtocols?: () => Promise<readonly [string, ...string[]] | null>,
+  ): Promise<void> => {
     if (disposed) return;
     cancelReconnect?.();
     cancelReconnect = null;
     if (!handshake) handshake = newHandshake();
     const current = handshake;
+    const epoch = ++connectEpoch;
+    const refresh = connectionAttempts++ > 0 ? options.refreshAccess : undefined;
     options.head.setConnectivity('connecting');
     try {
-      const protocols =
-        typeof options.webSocketProtocols === 'function'
+      const protocols = resolveProtocols
+        ? await resolveProtocols()
+        : typeof options.webSocketProtocols === 'function'
           ? await options.webSocketProtocols()
           : options.webSocketProtocols;
+      if (disposed || epoch !== connectEpoch) return;
+      if (protocols === null) {
+        options.head.setConnectivity('revoked', 'session-ended');
+        current.reject(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
+        return;
+      }
+      // The first admission uses the acquisition's access read; reconnects
+      // must refresh resource authority as well as the socket's room grant.
+      await refresh?.('reconnect');
+      if (disposed || epoch !== connectEpoch) return;
       openSocket(protocols);
     } catch (error) {
+      if (disposed || epoch !== connectEpoch) return;
       options.head.setConnectivity('offline');
       current.reject(error instanceof Error ? error : new Error(String(error)));
+      // A failed lookup has no socket whose close event could retry it.
+      scheduleReconnect();
     }
     return current.promise;
   };
