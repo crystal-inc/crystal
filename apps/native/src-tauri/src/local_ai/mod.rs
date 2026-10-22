@@ -82,11 +82,20 @@ pub async fn local_ai_connect_provider(provider: String, request: Value, state: 
     Ok(expect_kind(&state, json!({"kind":"provider-connect","provider":provider,"request":request}), "provider-connection").await?["result"].clone())
 }
 
-/// Profile credential startup is independent of Crystal-account authorization.
+/// Full startup may discover this machine's provider credentials.
 pub fn start_auth_discovery(app: &tauri::AppHandle) {
     use tauri::Manager;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = app.state::<LocalAiProcessState>().request(json!({"kind":"provider-auth-startup"})).await;
+        if !crate::startup::is_active(&app) {
+            return;
+        }
+        let _ = app
+            .state::<LocalAiProcessState>()
+            .request(json!({"kind":"provider-auth-startup"}))
+            .await;
+        if !crate::startup::is_active(&app) {
+            app.state::<LocalAiProcessState>().shutdown();
+        }
     });
 }
