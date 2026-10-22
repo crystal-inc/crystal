@@ -7,6 +7,7 @@ mod executor;
 mod macos;
 pub mod protocol;
 mod runtime;
+pub use runtime::RuntimeState;
 
 use protocol::{
     parse_held_request, parse_request, InputCapabilities, InputError, PerformSuccess,
@@ -30,7 +31,10 @@ fn capabilities<R: Runtime>(_webview: Webview<R>) -> InputCapabilities {
 async fn activate_main_window<R: Runtime>(webview: Webview<R>) -> Result<(), String> {
     macos::wait_until_appkit_ready(&webview)
         .await
-        .map_err(|error| error.message)
+        .map_err(|error| match error.platform_reason {
+            Some(reason) => format!("{}: {reason}", error.message),
+            None => error.message,
+        })
 }
 
 #[tauri::command]
