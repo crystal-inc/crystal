@@ -178,6 +178,8 @@ import {
 
 export interface WorkspaceDocOptions {
   readonly storage?: WorkspaceStorageBinding;
+  /** Exact acquisition's resource owner; null explicitly keeps images in the document. */
+  readonly imageStore?: WorkspaceImageStore | null;
   workspaceId: string;
   workspaceName?: string;
   /** Host-selected persistence identity, independent of the shared document id. */
@@ -1138,7 +1140,10 @@ export class WorkspaceDoc {
       this.ydoc.clientID = opts.clientId;
     }
     this.workspaceId = opts.workspaceId;
-    this.imageStore = resolveWorkspaceImageStore(opts.workspaceId);
+    this.imageStore =
+      opts.imageStore === undefined
+        ? resolveWorkspaceImageStore(opts.workspaceId)
+        : opts.imageStore;
     this.cacheKey = opts.cacheKey;
     this.persistencePoolKey = opts.storage
       ? `disk:${JSON.stringify([opts.storage.poolKey, opts.workspaceId])}`
