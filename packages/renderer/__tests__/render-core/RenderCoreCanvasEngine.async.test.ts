@@ -65,6 +65,7 @@ function asyncRecordingCore(applyResponses: (number | Promise<number>)[]): {
     setModifierBox: () => {},
     setModifierCorner: () => {},
     registerFont: () => {},
+    registerAnimationClip: () => {},
     registerAsset: () => {},
     cleanModifiers: () => {},
     render: () => {

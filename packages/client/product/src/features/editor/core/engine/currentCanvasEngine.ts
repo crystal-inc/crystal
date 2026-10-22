@@ -2,6 +2,7 @@ import type {
   AutoLayoutSizingPreviewPort,
   ContainerLabelSource,
   SceneRevealPort,
+  CanvasAnimationPort,
   EyedropperSession,
 } from '@repo/renderer';
 
@@ -13,6 +14,7 @@ export interface CanvasEyedropperPort {
 export interface CanvasEngineResetPort {
   readonly id: string;
   readonly sceneReveal?: SceneRevealPort;
+  readonly canvasAnimations?: CanvasAnimationPort;
   readonly containerLabels?: ContainerLabelSource;
   readonly eyedropper?: CanvasEyedropperPort;
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;

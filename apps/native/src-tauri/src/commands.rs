@@ -606,6 +606,25 @@ pub async fn register_asset(
     .await
 }
 
+/// `register_animation_clip` — 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
+#[tauri::command]
+pub async fn register_animation_clip(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    log_first_command("register_animation_clip");
+    let body = raw_body(&request)?;
+    let Some((id, rest)) = parse_asset_header(&body) else {
+        eprintln!("[crystal-native] register_animation_clip: short buffer (< 4B header); ignored");
+        return Ok(());
+    };
+    let bytes = rest.to_vec();
+    with_blocking_output(state.inner(), &request, move |host| {
+        host.register_animation_clip(id, bytes)
+    })
+    .await
+}
+
 /// `register_asset_rgba` — 12-byte header `[id, w, h]` ++ raw RGBA bytes.
 #[tauri::command]
 pub async fn register_asset_rgba(

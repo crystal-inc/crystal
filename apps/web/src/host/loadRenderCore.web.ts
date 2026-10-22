@@ -87,6 +87,7 @@ export interface RenderCoreModule {
   _resize_surface: (width: number, height: number) => number;
   /** Returns 0 = Full frame, 1 = Partial (timesliced; re-arm rAF to finish). */
   _render: (nowMs: number, budgetMs: number) => number;
+  _needs_animation_frame: () => number;
   /**
    * INTERACTION FAST-MODE override (B1). `on != 0` forces fast-mode (the tile
    * raster skips shadows/blur/AA during a gesture); `on == 0` forces it off. The
@@ -129,6 +130,7 @@ export interface RenderCoreModule {
   _clean_modifiers: () => void;
   // Image asset channel — bytes cross here, not in the scene delta
   // (the serializer emits only the assetId). Register/unregister by interned id.
+  _register_animation_clip: (id: number, ptr: number, len: number) => void;
   _register_asset: (id: number, ptr: number, len: number) => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
   // UNPREMULTIPLIED, row-major) decoded in TS off the render thread — render-core
@@ -305,6 +307,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   resizeSurface: (width: number, height: number) => number;
   /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial. */
   render: (nowMs: number, budgetMs: number) => number;
+  needsAnimationFrame: () => boolean;
   /** Set a per-node drag override (interned id, world-space translation). */
   setModifier: (internedId: number, tx: number, ty: number) => void;
   /**
@@ -354,6 +357,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * serializer emits only the assetId). The core copies the bytes off the heap
    * and lazily decodes them at first paint. Re-registering an id replaces it.
    */
+  registerAnimationClip: (clipId: number, bytes: Uint8Array) => void;
   registerAsset: (assetId: number, bytes: Uint8Array) => void;
   /**
    * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under `assetId`
@@ -543,6 +547,12 @@ export async function loadRenderCore(
   ) => Promise<RenderCoreModule>;
 
   const module = await createModule();
+  if (typeof module._needs_animation_frame !== 'function')
+    throw new Error('Render-core missing needs_animation_frame export');
+  if (typeof module._register_animation_clip !== 'function')
+    throw new Error(
+      'Missing render-core animation resource ABI; reload a consistent bundle',
+    );
   const buildIdPtr = module._renderer_build_id();
   const buildIdLen = module._renderer_build_id_len();
   let rendererBuildId = '';
@@ -919,6 +929,8 @@ export async function loadRenderCore(
     setViewport: (x, y, scale, w, h, dpr) =>
       module._set_viewport(x, y, scale, w, h, dpr),
     resizeSurface: (width, height) => module._resize_surface(width, height),
+    needsAnimationFrame: () =>
+      !contextLost && resourceVisible && module._needs_animation_frame() !== 0,
     render: (nowMs, budgetMs) => {
       if (!resourceVisible) return 0;
       // The GPU-timing bracket sits HERE and nowhere else: everything the GPU
@@ -965,6 +977,15 @@ export async function loadRenderCore(
     clearFastMode: () => module._clear_fast_mode(),
     setDebugTiles: (on: boolean) => module._set_debug_tiles(on ? 1 : 0),
     setPhantomCheck: (on: boolean) => module._set_phantom_check(on ? 1 : 0),
+    registerAnimationClip: (clipId, bytes) => {
+      const ptr = module._malloc(bytes.length);
+      try {
+        module.HEAPU8.set(bytes, ptr);
+        module._register_animation_clip(clipId, ptr, bytes.length);
+      } finally {
+        module._free(ptr);
+      }
+    },
     registerAsset: (assetId, bytes) => {
       // Same heap dance as applyDeltas: malloc → HEAPU8.set → register → free
       // (the core copies the bytes into its own store, so freeing here is safe).

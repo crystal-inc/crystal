@@ -378,3 +378,22 @@ export {
   boxLabelBounds,
   type ScreenBoxLabelPlacement,
 } from './rendering/helpers/boxLabelPlacement';
+
+export type {
+  CanvasAnimationCatalog,
+  CanvasAnimationClip,
+  CanvasAnimationImage,
+  CanvasAnimationImageVariant,
+  CanvasAnimationMatrix,
+  CanvasAnimationPrimitive,
+  CanvasAnimationRect,
+  CanvasAnimationSample,
+} from './render-core/animations/types';
+
+export type {
+  CanvasAnimationInstance,
+  CanvasAnimationPlacement,
+  CanvasAnimationLease,
+  CanvasAnimationPort,
+  CanvasAnimationSnapshotInstance,
+} from './render-core/animations/types';

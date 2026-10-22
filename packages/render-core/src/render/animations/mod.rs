@@ -1,0 +1,91 @@
+//! Immutable sampled animation definitions shared by every rendering backend.
+pub mod decode;
+pub mod paint;
+pub mod player;
+
+#[derive(Debug)]
+pub struct AnimationClip {
+    pub duration_ms: f32,
+    pub intro_duration_ms: f32,
+    pub looping: bool,
+    pub screen_space: bool,
+    pub bounds: [f32; 4],
+    pub clip: Option<[f32; 4]>,
+    pub primitives: Vec<Primitive>,
+    pub reduced_primitives: Vec<Primitive>,
+}
+#[derive(Debug)]
+pub struct Primitive {
+    /// 0=image, 1=tinted mask, 2=non-scaling stroke, 3=rounded-rectangle fill.
+    pub kind: u32,
+    pub tint_slot: u32,
+    pub bounds: [f32; 4],
+    pub samples: Vec<Sample>,
+    pub variants: Vec<ImageVariant>,
+    pub points: Vec<[f32; 2]>,
+    pub closed: bool,
+    pub width_css_px: f32,
+    pub radius: f32,
+}
+#[derive(Debug)]
+pub struct Sample {
+    pub time_ms: f32,
+    pub transform: [f32; 6],
+    pub opacity: f32,
+}
+#[derive(Debug)]
+pub struct ImageFrame {
+    pub time_ms: f32,
+    pub rect: [f32; 4],
+}
+#[derive(Debug)]
+pub struct ImageVariant {
+    pub density: f32,
+    pub asset_id: u32,
+    /// Full atlas extent for admission. Never infer upload size from a frame cell.
+    pub width: u32,
+    pub height: u32,
+    pub padding: u32,
+    pub frames: Vec<ImageFrame>,
+}
+
+impl AnimationClip {
+    /// Admission seam: callers select visible instances/densities; images remain
+    /// in the existing engine asset pool. Atlas uploads need full resolution and
+    /// no mipmaps unless the exporter supplies a mip-safe gutter contract.
+    pub fn image_variants(&self, reduced_motion: bool) -> impl Iterator<Item = &ImageVariant> {
+        let primitives = if reduced_motion {
+            &self.reduced_primitives
+        } else {
+            &self.primitives
+        };
+        primitives.iter().flat_map(|p| p.variants.iter())
+    }
+}
+
+impl crate::render::RenderState {
+    /// Decode before replacing a definition: malformed updates retain the last
+    /// valid resource, matching the registration channel's nonfatal policy.
+    pub fn register_animation_clip(
+        &mut self,
+        id: u32,
+        bytes: &[u8],
+    ) -> Result<(), decode::DecodeError> {
+        if id == 0
+            || (!self.animation_clips.contains_key(&id)
+                && self.animation_clips.len()
+                    >= crate::delta::generated_layout_v2::ANIMATION_MAX_CLIPS)
+        {
+            return Err(decode::DecodeError::Limit);
+        }
+        let clip = decode::decode_animation_clip(bytes)?;
+        self.animation_clips.insert(id, clip);
+        Ok(())
+    }
+    pub fn animation_clip(&self, id: u32) -> Option<&AnimationClip> {
+        self.animation_clips.get(&id)
+    }
+}
+
+#[cfg(test)]
+mod tests;

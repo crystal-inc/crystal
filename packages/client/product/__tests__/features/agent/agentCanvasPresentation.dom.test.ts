@@ -4,11 +4,20 @@ import type {
   AgentSessionEventPayload,
 } from '@repo/api-contracts';
 import { createAgentCanvasActivityStore } from '@/features/agent/application/agentCanvasActivity';
+import { createAgentCanvasTints } from '@/features/agent/ui/agentCanvasAnimations';
 import { createMcpCanvasActivityBridge } from '@/features/mcp-host/application/mcpCanvasActivity';
 import {
   mountAgentCanvasPresentation,
   type AgentCanvasPresentationSource,
 } from '@/features/agent/ui/agentCanvasPresentation';
+import {
+  boxLabelBounds,
+  resolveBoxLabelPlacementFromCorners,
+  projectBoxLabelPlacement,
+  containerLabelAccessoryPlacement,
+  type ContainerLabelPresentation,
+  type CanvasAnimationInstance,
+} from '@repo/renderer';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { CanvasQuad } from '@/features/agent/ui/agentCanvasGeometry';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
@@ -24,16 +33,30 @@ const box = (width: number): CanvasQuad => [
   { x: 10 + width, y: 120 },
   { x: 10, y: 120 },
 ];
+const worldPoints = (value: CanvasAnimationInstance | null | undefined) =>
+  value?.placement.kind === 'world'
+    ? value.placement.quad
+        .reduce<
+          string[]
+        >((all, n, i, q) => (i % 2 ? all : [...all, `${n},${q[i + 1]}`]), [])
+        .join(' ')
+    : undefined;
 const cleanups: (() => void)[] = [];
 function fixture(
   reduced = false,
   documentVisibility: 'browser' | 'native-window' = 'browser',
 ) {
-  vi.stubGlobal('matchMedia', () => ({
+  let motionChanged: (() => void) | undefined;
+  const media = {
     matches: reduced,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  }));
+    addEventListener: (_: string, listener: () => void) => {
+      motionChanged = listener;
+    },
+    removeEventListener: () => {
+      motionChanged = undefined;
+    },
+  };
+  vi.stubGlobal('matchMedia', () => media);
   const store = createAgentCanvasActivityStore();
   store.ready('s1');
   const geometry = new Map<string, CanvasQuad>([['frame', box(100)]]);
@@ -41,9 +64,59 @@ function fixture(
   document.body.append(root);
   let canonical: ((event: WorkspaceCanonicalActivity) => void) | undefined;
   let changed: (() => void) | undefined;
-  let viewportChanged: (() => void) | undefined;
+
   let viewport: ViewportState = { x: 5, y: 6, scale: 2 };
+  let instances: readonly CanvasAnimationInstance[] = [];
+  let leaseDisposed = false;
+  let rendererChanged: (() => void) | undefined;
+  let tintsChanged: (() => void) | undefined;
+  let labelsChanged: (() => void) | undefined;
+  let tints = [0x123456ff, 0xdcecffff, 0xf3f7ffff];
+  const acquired: { disposed: boolean }[] = [];
+  const invalidations = new Set<() => void>();
+  const animationPort = {
+    subscribeInvalidation: (listener: () => void) => {
+      invalidations.add(listener);
+      return () => {
+        invalidations.delete(listener);
+      };
+    },
+    acquire: () => {
+      const state = { disposed: false };
+      acquired.push(state);
+      return {
+        set: (values: readonly CanvasAnimationInstance[]) => {
+          if (!state.disposed) instances = values;
+        },
+        dispose: () => {
+          state.disposed = true;
+          instances = [];
+          leaseDisposed = true;
+        },
+      };
+    },
+  };
   const source: AgentCanvasPresentationSource = {
+    getAnimationPort: () => animationPort,
+    subscribeRenderer: (listener) => {
+      rendererChanged = listener;
+      return () => {
+        rendererChanged = undefined;
+      };
+    },
+    subscribeTints: (listener) => {
+      tintsChanged = listener;
+      return () => {
+        tintsChanged = undefined;
+      };
+    },
+    subscribeFrameLabels: (listener) => {
+      labelsChanged = listener;
+      return () => {
+        labelsChanged = undefined;
+      };
+    },
+    getTints: () => tints,
     documentVisibility,
     store,
     getGeometry: (id) => geometry.get(id) ?? null,
@@ -52,20 +125,30 @@ function fixture(
       return (id) => snapshot.get(id) ?? null;
     },
     getRootIds: () => ['frame'],
+    getFrameLabel: (id) => {
+      const quad = geometry.get(id);
+      if (!quad) return null;
+      const resolved = resolveBoxLabelPlacementFromCorners(quad, {
+        side: 'top',
+        align: 'start',
+        gapPx: 5,
+      });
+      if (!resolved) return null;
+      const placement = projectBoxLabelPlacement(resolved, viewport);
+      return {
+        worldPlacement: resolved,
+        placement,
+        bounds: boxLabelBounds(placement, { width: 70, height: 13 }),
+        opacity: 1,
+      };
+    },
     getFrameIds: (ids) =>
       ids.filter((id) => id === 'frame' && geometry.has(id)),
     getPageId: () => 'p1',
-    getViewport: () => viewport,
     subscribeGeometry: (l) => {
       changed = l;
       return () => {
         changed = undefined;
-      };
-    },
-    subscribeViewport: (listener) => {
-      viewportChanged = listener;
-      return () => {
-        viewportChanged = undefined;
       };
     },
     subscribeCanonical: (l) => {
@@ -153,7 +236,23 @@ function fixture(
       delivery: 'live',
     });
   const applied = () => store.applied(receipt);
-  const outline = () => root.querySelector('g[data-agent-effect] > polygon');
+  const effects = (operation?: string) =>
+    instances.filter(
+      (item) =>
+        item.clipId === 'outline' &&
+        (!operation || item.id.startsWith(`effect:${operation}:`)),
+    );
+  const outline = () => effects()[0] ?? null;
+  const loader = {
+    get hidden() {
+      return !instances.some((item) => item.clipId === 'loader');
+    },
+    get placement() {
+      return instances.find((item) => item.clipId === 'loader')?.placement;
+    },
+  };
+  const working = (id = 'frame') =>
+    instances.find((item) => item.id === `working:${id}`) ?? null;
   return {
     store,
     root,
@@ -166,10 +265,30 @@ function fixture(
     before,
     applied,
     outline,
+    effects,
+    loader,
+    working,
+    instances: () => instances,
+    leaseDisposed: () => leaseDisposed,
+    acquired,
+    replaceRenderer: () => rendererChanged?.(),
+    invalidateBinding: () => {
+      for (const lease of acquired) lease.disposed = true;
+      instances = [];
+      for (const listener of [...invalidations]) listener();
+    },
+    refreshLabels: () => labelsChanged?.(),
+    setTints: (next: number[]) => {
+      tints = next;
+      tintsChanged?.();
+    },
+    setReduced: (next: boolean) => {
+      media.matches = next;
+      motionChanged?.();
+    },
     changed: () => changed?.(),
     moveCamera: (next: ViewportState) => {
       viewport = next;
-      viewportChanged?.();
     },
     dispose,
     canonical: (event: WorkspaceCanonicalActivity) => canonical?.(event),
@@ -203,7 +322,7 @@ describe('live canvas chrome', () => {
       pageId: 'p1',
       nodeIds: ['frame'],
     });
-    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    const loader = f.loader;
     expect(loader.hidden).toBe(true);
     call.receive({
       ...f.activity('started', 'read'),
@@ -211,7 +330,7 @@ describe('live canvas chrome', () => {
     });
     expect(f.outline()).not.toBeNull();
     expect(loader.hidden).toBe(true);
-    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    expect(f.working()).toBeNull();
     call.receive({
       ...f.activity('completed', 'read'),
       activityId: 'read-context',
@@ -235,23 +354,23 @@ describe('live canvas chrome', () => {
       revision: 1,
       pages: [{ pageId: 'p1', nodeIds: [] }],
     });
-    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    const loader = f.loader;
     expect(loader.hidden).toBe(false);
-    expect(f.root.querySelector('[data-agent-working-frame]')).not.toBeNull();
+    expect(f.working()).not.toBeNull();
     f.source.getPageId = () => 'p2';
     f.changed();
     expect(loader.hidden).toBe(true);
-    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    expect(f.working()).toBeNull();
     call.dispose();
   });
 
   it('does not assign frame loading while gathering context, but keeps read scanning', () => {
     const f = fixture();
-    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    const loader = f.loader;
     f.store.notePending('s1', 't1', ['frame'], 'p1');
     f.emit({ kind: 'turn.started', ordinal: 1 });
     expect(loader.hidden).toBe(true);
-    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    expect(f.working()).toBeNull();
     const read = {
       ...f.activity('started', 'read'),
       activityId: 'context-read',
@@ -259,7 +378,7 @@ describe('live canvas chrome', () => {
     f.emit(read);
     expect(f.outline()).not.toBeNull();
     expect(loader.hidden).toBe(true);
-    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    expect(f.working()).toBeNull();
     f.emit({ ...read, phase: 'completed' });
     expect(loader.hidden).toBe(true);
     f.emit({ kind: 'turn.completed' });
@@ -276,16 +395,12 @@ describe('live canvas chrome', () => {
     f.applied();
     f.emit(f.activity('committed'));
     vi.advanceTimersByTime(1300);
-    expect(
-      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-    ).toBe(false);
+    expect(f.loader.hidden).toBe(false);
     f.emit({ ...f.activity('started', 'read'), pageId: 'p2' });
     f.source.getPageId = () => 'p2';
     f.changed();
-    expect(
-      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-    ).toBe(true);
-    expect(f.root.querySelector('[data-agent-working-frame]')).toBeNull();
+    expect(f.loader.hidden).toBe(true);
+    expect(f.working()).toBeNull();
   });
 
   it('projects repeated pan and zoom immediately without rereading or rewriting scene geometry', () => {
@@ -294,36 +409,17 @@ describe('live canvas chrome', () => {
     f.emit(f.activity('started', 'look'));
     const readGeometry = vi.spyOn(f.source, 'getGeometry');
     const readFrames = vi.spyOn(f.source, 'getFrameIds');
-    const observer = new MutationObserver(() => {});
-    observer.observe(f.root, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['points'],
-    });
-    const world = f.root.querySelector('svg > g')!;
-    for (let i = 0; i < 120; i++) {
-      const camera = { x: i * 3, y: -i * 2, scale: 0.5 + i / 40 };
-      f.moveCamera(camera);
-      expect(world.getAttribute('transform')).toBe(
-        `translate(${camera.x} ${camera.y}) scale(${camera.scale})`,
-      );
-    }
-    expect(
-      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.style.transform,
-    ).toBe('translate3d(728.25px, -187.5px, 0) rotate(0rad)');
-    const writes = observer.takeRecords().length;
-    observer.disconnect();
+    const before = f.instances();
+    for (let i = 0; i < 120; i++)
+      f.moveCamera({ x: i * 3, y: -i * 2, scale: 0.5 + i / 40 });
+    expect(f.instances()).toBe(before);
+    expect(f.root.childElementCount).toBe(0);
     expect(readGeometry.mock.calls.length).toBe(0);
     expect(readFrames.mock.calls.length).toBe(0);
-    expect(writes).toBe(0);
     // A real layout change still updates the persistent outline.
     f.geometry.set('frame', box(200));
     f.changed();
-    expect(
-      f.root
-        .querySelector('[data-agent-working-frame]')
-        ?.getAttribute('points'),
-    ).toBe('10,20 210,20 210,120 10,120');
+    expect(worldPoints(f.working())).toBe('10,20 210,20 210,120 10,120');
   });
 
   it('keeps persistent outlines of staggered new root frames hidden until their block appears', () => {
@@ -344,15 +440,12 @@ describe('live canvas chrome', () => {
     });
     f.applied();
     f.emit({ ...f.activity('committed'), nodeIds: ids, createdIds: ids });
-    const outline = () =>
-      f.root.querySelector<SVGPolygonElement>(
-        '[data-agent-working-frame="second-root"]',
-      )!;
-    expect(outline().style.visibility).toBe('hidden');
-    const position = outline().getAttribute('points');
+    expect(f.working('second-root')).toBeNull();
     vi.advanceTimersByTime(2100);
-    expect(outline().style.visibility).toBe('visible');
-    expect(outline().getAttribute('points')).toBe(position);
+    expect(worldPoints(f.working('second-root'))).toBe(
+      '10,20 110,20 110,120 10,120',
+    );
+    expect(f.working('second-root')!.elapsedMs).toBeGreaterThanOrEqual(2000);
   });
 
   it('animates a visible native window even when WebKit reports a hidden document', () => {
@@ -363,25 +456,21 @@ describe('live canvas chrome', () => {
       f.emit({ kind: 'turn.started', ordinal: 1 });
       document.dispatchEvent(new Event('visibilitychange'));
       expect(f.root.hidden).toBe(false);
-      expect(
-        f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-      ).toBe(false);
+      expect(f.loader.hidden).toBe(false);
       f.before();
       f.geometry.set('frame', box(200));
       f.applied();
       f.emit(f.activity('committed'));
-      const initial = f.outline()?.getAttribute('points');
+      const initial = worldPoints(f.outline());
       vi.advanceTimersByTime(300);
-      expect(f.outline()?.getAttribute('points')).not.toBe(initial);
+      expect(worldPoints(f.outline())).not.toBe(initial);
       vi.advanceTimersByTime(1000);
       expect(f.outline()).toBeNull();
       const browser = fixture();
       browser.emit({ kind: 'turn.started', ordinal: 1 });
       document.dispatchEvent(new Event('visibilitychange'));
       expect(browser.root.hidden).toBe(true);
-      expect(
-        browser.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-      ).toBe(true);
+      expect(browser.loader.hidden).toBe(true);
     } finally {
       hidden.mockRestore();
     }
@@ -389,16 +478,21 @@ describe('live canvas chrome', () => {
 
   it('keeps the tiny loader above the highest frame between tools and clears it on stop', () => {
     const f = fixture();
-    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    const loader = f.loader;
     expect(loader.hidden).toBe(true);
     f.emit({ kind: 'turn.started', ordinal: 1 });
     expect(loader.hidden).toBe(true);
     f.emit(f.activity('started', 'look'));
     expect(loader.hidden).toBe(false);
-    expect(loader.children).toHaveLength(9);
-    expect(loader.style.transform).toBe(
-      'translate3d(214px, 27px, 0) rotate(0rad)',
-    );
+    expect(
+      f.instances().find((item) => item.clipId === 'loader')?.placement,
+    ).toMatchObject({ kind: 'screen', sizeCssPx: [8, 8] });
+    expect(loader.placement).toMatchObject({
+      kind: 'screen',
+      worldAnchor: [110, 20],
+      offsetCssPx: [-8, -15.5],
+      rotation: 0,
+    });
     expect(f.outline()).not.toBeNull();
     f.emit({
       kind: 'tool.completed',
@@ -427,20 +521,16 @@ describe('live canvas chrome', () => {
       f.emit(activity);
       f.emit({ ...activity, phase: 'completed' });
       f.emit({ kind: 'turn.completed' });
-      expect(
-        f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-      ).toBe(false);
+      expect(f.loader.hidden).toBe(false);
       vi.advanceTimersByTime(304);
       expect(f.outline()).not.toBeNull();
       vi.advanceTimersByTime(1200);
       expect(f.outline()).toBeNull();
-      expect(
-        f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-      ).toBe(true);
+      expect(f.loader.hidden).toBe(true);
     },
   );
 
-  it('keeps the loader visible when the assigned frame is clipped by the viewport edge', () => {
+  it('keeps the loader anchored to the label edge as its frame crosses the viewport edge', () => {
     const f = fixture();
     vi.spyOn(f.root, 'clientWidth', 'get').mockReturnValue(200);
     vi.spyOn(f.root, 'clientHeight', 'get').mockReturnValue(160);
@@ -452,25 +542,21 @@ describe('live canvas chrome', () => {
     ]);
     f.emit({ kind: 'turn.started', ordinal: 1 });
     f.emit(f.activity('started'));
-    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    const loader = f.loader;
     expect(loader.hidden).toBe(false);
-    expect(loader.style.transform).toBe(
-      'translate3d(181px, 8px, 0) rotate(0rad)',
-    );
+    expect(loader.placement).toMatchObject({
+      kind: 'screen',
+      worldAnchor: [110, -80],
+      offsetCssPx: [-8, -15.5],
+    });
   });
 
   it('presents distinct read and look motions without labels', () => {
     const f = fixture();
     f.emit(f.activity('started', 'read'));
-    const read = f.root.querySelector<SVGGElement>('.agent-canvas-motion')!;
-    expect(read.dataset.operation).toBe('read');
-    expect(read.style.animationDuration).toBe('1050ms');
+    expect(f.instances().some((item) => item.clipId === 'read')).toBe(true);
     f.emit(f.activity('started', 'look'));
-    const look = [
-      ...f.root.querySelectorAll<SVGGElement>('.agent-canvas-motion'),
-    ].at(-1)!;
-    expect(look.dataset.operation).toBe('look');
-    expect(look.style.animationDuration).toBe('1400ms');
+    expect(f.instances().some((item) => item.clipId === 'look')).toBe(true);
     expect(f.root.textContent).toBe('');
   });
   it('interpolates only the outline after the actual element has already resized', () => {
@@ -481,18 +567,14 @@ describe('live canvas chrome', () => {
     f.emit(f.activity('committed'));
     expect(f.outline()).toBeNull();
     f.applied();
-    expect(f.outline()?.getAttribute('points')).toBe(
-      '10,20 110,20 110,120 10,120',
-    );
+    expect(worldPoints(f.outline())).toBe('10,20 110,20 110,120 10,120');
     vi.advanceTimersByTime(304);
-    const halfway = f.outline()?.getAttribute('points');
+    const halfway = worldPoints(f.outline());
     expect(halfway).not.toBe('10,20 110,20 110,120 10,120');
     expect(halfway).not.toBe('10,20 210,20 210,120 10,120');
     expect(f.geometry.get('frame')).toEqual(box(200));
     vi.advanceTimersByTime(304);
-    expect(f.outline()?.getAttribute('points')).toBe(
-      '10,20 210,20 210,120 10,120',
-    );
+    expect(worldPoints(f.outline())).toBe('10,20 210,20 210,120 10,120');
     vi.advanceTimersByTime(600);
     expect(f.outline()).toBeNull();
   });
@@ -503,10 +585,10 @@ describe('live canvas chrome', () => {
     f.changed();
     f.applied();
     f.emit(f.activity('committed', 'edit', true));
-    const original = f.outline()?.getAttribute('points');
+    const original = worldPoints(f.outline());
     expect(original).toBe('10,20 110,20 110,120 10,120');
     vi.advanceTimersByTime(160);
-    expect(f.outline()?.getAttribute('points')).not.toBe(original);
+    expect(worldPoints(f.outline())).not.toBe(original);
     expect(f.geometry.has('frame')).toBe(false);
     vi.advanceTimersByTime(180);
     expect(f.outline()).toBeNull();
@@ -516,17 +598,15 @@ describe('live canvas chrome', () => {
     f.before();
     f.applied();
     f.emit(f.activity('committed'));
-    const previous = f.outline()?.getAttribute('points');
+    const previous = worldPoints(f.outline());
     f.geometry.set('frame', box(200));
     f.changed();
-    expect(f.outline()?.getAttribute('points')).toBe(previous);
+    expect(worldPoints(f.outline())).toBe(previous);
     vi.advanceTimersByTime(304);
-    expect(f.outline()?.getAttribute('points')).not.toBe(previous);
+    expect(worldPoints(f.outline())).not.toBe(previous);
     expect(f.geometry.get('frame')).toEqual(box(200));
     vi.advanceTimersByTime(304);
-    expect(f.outline()?.getAttribute('points')).toBe(
-      '10,20 210,20 210,120 10,120',
-    );
+    expect(worldPoints(f.outline())).toBe('10,20 210,20 210,120 10,120');
   });
   it('replaces a completed working preview with one exact commit outline when the journal wins the race', () => {
     const f = fixture();
@@ -545,29 +625,19 @@ describe('live canvas chrome', () => {
       createdIds: [],
       removedIds: [],
     });
-    expect(
-      f.root.querySelectorAll('g[data-agent-effect="edit"] > polygon'),
-    ).toHaveLength(1);
-    expect(f.outline()?.getAttribute('points')).toBe(
-      '10,20 110,20 110,120 10,120',
-    );
+    expect(f.effects('edit')).toHaveLength(1);
+    expect(worldPoints(f.outline())).toBe('10,20 110,20 110,120 10,120');
     vi.advanceTimersByTime(608);
-    expect(f.outline()?.getAttribute('points')).toBe(
-      '10,20 210,20 210,120 10,120',
-    );
+    expect(worldPoints(f.outline())).toBe('10,20 210,20 210,120 10,120');
   });
 
   it('waits for canvas work before showing feedback on an empty canvas', () => {
     const f = fixture();
     f.geometry.clear();
     f.emit({ kind: 'turn.started', ordinal: 1 });
-    expect(
-      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-    ).toBe(true);
+    expect(f.loader.hidden).toBe(true);
     f.emit(f.activity('started'));
-    expect(
-      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-    ).toBe(false);
+    expect(f.loader.hidden).toBe(true);
   });
 
   it('captures a late-addressed edit target beyond 5000 nodes when document apply beats tool events', () => {
@@ -581,12 +651,8 @@ describe('live canvas chrome', () => {
     f.changed();
     f.applied();
     f.emit(f.activity('committed', 'edit', true));
-    const outlines = [
-      ...f.root.querySelectorAll('g[data-agent-effect] > polygon'),
-    ];
-    expect(outlines.at(-1)?.getAttribute('points')).toBe(
-      '10,20 110,20 110,120 10,120',
-    );
+    const outlines = [...f.effects()];
+    expect(worldPoints(outlines.at(-1))).toBe('10,20 110,20 110,120 10,120');
     vi.advanceTimersByTime(340);
     expect(f.outline()).toBeNull();
   });
@@ -626,17 +692,23 @@ describe('live canvas chrome', () => {
     const f = fixture();
     f.store.notePending('s1', 't1', ['frame'], 'p1', { frameWork: true });
     f.emit({ kind: 'turn.started', ordinal: 1 });
-    const loader = f.root.querySelector<HTMLElement>('[data-agent-loader]')!;
+    const loader = f.loader;
     expect(loader.hidden).toBe(false);
-    expect(loader.style.transform).toBe(
-      'translate3d(214px, 27px, 0) rotate(0rad)',
-    );
+    expect(loader.placement).toMatchObject({
+      kind: 'screen',
+      worldAnchor: [110, 20],
+      offsetCssPx: [-8, -15.5],
+      rotation: 0,
+    });
     f.emit({ ...f.activity('started'), nodeIds: ['already-deleted-child'] });
     f.emit({ ...f.activity('completed'), nodeIds: ['already-deleted-child'] });
     expect(loader.hidden).toBe(false);
-    expect(loader.style.transform).toBe(
-      'translate3d(214px, 27px, 0) rotate(0rad)',
-    );
+    expect(loader.placement).toMatchObject({
+      kind: 'screen',
+      worldAnchor: [110, 20],
+      offsetCssPx: [-8, -15.5],
+      rotation: 0,
+    });
     f.emit({ kind: 'turn.completed' });
     expect(loader.hidden).toBe(true);
   });
@@ -655,17 +727,15 @@ describe('live canvas chrome', () => {
     vi.advanceTimersByTime(700);
     expect(f.outline()).toBeNull();
     expect(f.store.getSnapshot().runs).toHaveLength(1);
-    expect(
-      f.root.querySelector<HTMLElement>('[data-agent-loader]')?.hidden,
-    ).toBe(true);
+    expect(f.loader.hidden).toBe(true);
   });
 
   it('uses static feedback with reduced motion and disposes DOM and subscriptions', () => {
     const f = fixture(true);
     f.emit({ kind: 'turn.started', ordinal: 1 });
     f.emit(f.activity('started', 'look'));
-    expect(f.root.classList.contains('agent-canvas-reduced')).toBe(true);
-    expect(f.root.querySelector('.agent-canvas-motion')).toBeNull();
+    expect(f.instances().every((item) => item.reducedMotion)).toBe(true);
+    expect(f.instances().some((item) => item.clipId === 'look')).toBe(false);
     f.dispose();
     f.dispose();
     f.emit(f.activity('started', 'read'));
@@ -677,8 +747,19 @@ describe('live canvas chrome', () => {
     const f = fixture();
     const other = document.createElement('div');
     document.body.append(other);
+    let otherInstances: readonly CanvasAnimationInstance[] = [];
     const off = mountAgentCanvasPresentation(other, {
       ...f.source,
+      getAnimationPort: () => ({
+        acquire: () => ({
+          set: (value) => {
+            otherInstances = value;
+          },
+          dispose: () => {
+            otherInstances = [];
+          },
+        }),
+      }),
       subscribeCanonical: () => () => {},
       subscribeGeometry: () => () => {},
     });
@@ -690,7 +771,7 @@ describe('live canvas chrome', () => {
     f.emit(f.activity('committed'));
     expect(f.outline()).not.toBeNull();
     expect(
-      other.querySelector('g[data-agent-effect] > polygon'),
+      otherInstances.find((item) => item.clipId === 'outline') ?? null,
     ).not.toBeNull();
     expect(f.store.getSnapshot().activities).toEqual([]);
   });
@@ -727,23 +808,19 @@ it('holds only UI scans and child outlines until section reveal finishes; canoni
   expect(f.revealPaint().find((item) => item.nodeId === 'child')?.opacity).toBe(
     0,
   );
-  expect(f.root.querySelectorAll('g[data-agent-effect="edit"]')).toHaveLength(
-    1,
-  );
-  expect(f.root.querySelector('g[data-agent-effect="look"]')).toBeNull();
+  expect(f.effects('edit')).toHaveLength(1);
+  expect(f.effects('look')[0] ?? null).toBeNull();
   vi.advanceTimersByTime(320);
   expect(f.revealPaint()[0]!.clip).toBe(1);
-  expect(f.root.querySelector('g[data-agent-effect="look"]')).toBeNull();
+  expect(f.effects('look')[0] ?? null).toBeNull();
   vi.advanceTimersByTime(160);
   expect(f.revealPaint()).toEqual([]);
-  expect(f.root.querySelectorAll('g[data-agent-effect="edit"]')).toHaveLength(
-    2,
-  );
-  expect(f.root.querySelector('g[data-agent-effect="look"]')).not.toBeNull();
+  expect(f.effects('edit')).toHaveLength(2);
+  expect(f.effects('look')[0] ?? null).not.toBeNull();
   vi.advanceTimersByTime(600);
-  expect(f.root.querySelector('g[data-agent-effect="look"]')).not.toBeNull();
+  expect(f.effects('look')[0] ?? null).not.toBeNull();
   vi.advanceTimersByTime(850);
-  expect(f.root.querySelector('g[data-agent-effect="look"]')).toBeNull();
+  expect(f.effects('look')[0] ?? null).toBeNull();
 });
 
 it('reveals section content immediately on interaction and clears presentation on disposal', () => {
@@ -763,4 +840,189 @@ it('reveals section content immediately on interaction and clears presentation o
   expect(f.revealPaint()).toEqual([]);
   f.dispose();
   expect(f.revealPaint()).toEqual([]);
+});
+
+it('keeps animation identity through geometry retarget, theme, reduced motion and renderer replacement', () => {
+  const f = fixture();
+  f.before();
+  f.applied();
+  f.emit(f.activity('committed'));
+  const initial = f.outline()!;
+  vi.advanceTimersByTime(160);
+  f.geometry.set('frame', box(200));
+  f.changed();
+  vi.advanceTimersByTime(160);
+  f.setTints([0xaabbcc80, 0xddeeffff, 0xffffffff]);
+  const changed = f.outline()!;
+  expect(changed.id).toBe(initial.id);
+  expect(changed.generation).toBe(initial.generation);
+  expect(changed.elapsedMs).toBe(320);
+  expect(changed.tints[0]).toBe(0xaabbcc80);
+  f.replaceRenderer();
+  expect(f.acquired).toHaveLength(2);
+  expect(f.acquired[0]?.disposed).toBe(true);
+  expect(f.outline()).toMatchObject({
+    id: initial.id,
+    generation: initial.generation,
+    elapsedMs: 320,
+  });
+  f.setReduced(true);
+  vi.advanceTimersByTime(16);
+  expect(f.outline()?.reducedMotion).toBe(true);
+  f.dispose();
+  f.replaceRenderer();
+  f.setTints([0xffffffff]);
+  expect(f.leaseDisposed()).toBe(true);
+  expect(f.instances()).toEqual([]);
+  expect(f.acquired).toHaveLength(2);
+});
+
+it('publishes rotated label eligibility and opacity with a world anchor, without a viewport subscription', () => {
+  const f = fixture();
+  const angle = 0.3;
+  const placement = {
+    anchor: { x: 25, y: 46 },
+    tangent: { x: Math.cos(angle), y: Math.sin(angle) },
+    normal: { x: Math.sin(angle), y: -Math.cos(angle) },
+    angleRad: angle,
+    align: 'end' as const,
+    gapPx: 5,
+    edgeLengthPx: 200,
+  };
+  const label: ContainerLabelPresentation = {
+    worldPlacement: {
+      ...placement,
+      anchor: { x: 10, y: 20 },
+      edgeIndex: 0,
+      edgeLength: 100,
+    },
+    placement,
+    bounds: boxLabelBounds(placement, { width: 70, height: 13 }),
+    opacity: 0.4,
+  };
+  let visible = true;
+  f.source.getFrameLabel = () => (visible ? label : null);
+  f.emit({ kind: 'turn.started', ordinal: 1 });
+  f.emit(f.activity('started', 'look'));
+  const loader = f.instances().find((item) => item.clipId === 'loader')!;
+  const accessory = containerLabelAccessoryPlacement(label, 8);
+  expect(loader).toMatchObject({
+    visibility: 'labels',
+    placement: {
+      kind: 'screen',
+      worldAnchor: [10, 20],
+      offsetCssPx: [accessory.origin.x - 25, accessory.origin.y - 46],
+      rotation: angle,
+      sizeCssPx: [8, 8],
+    },
+  });
+  expect(loader.tints[0]! & 255).toBe(102);
+  visible = false;
+  f.refreshLabels();
+  expect(f.loader.hidden).toBe(true);
+  visible = true;
+  f.refreshLabels();
+  expect(f.instances().find((item) => item.clipId === 'loader')?.id).toBe(
+    loader.id,
+  );
+  expect(f.root.childElementCount).toBe(0);
+});
+
+it('applies removed and finite group fades to both static and motion layers', () => {
+  const f = fixture();
+  f.before();
+  f.geometry.delete('frame');
+  f.applied();
+  f.emit(f.activity('committed', 'review', true));
+  vi.advanceTimersByTime(160);
+  const outline = f.outline()!;
+  const motion = f.instances().find((item) => item.clipId === 'review')!;
+  expect(motion.tints[0]! & 255).toBeGreaterThan(0);
+  expect(motion.tints[0]! & 255).toBeLessThan(255);
+  expect(outline.tints[0]! & 255).toBe(
+    Math.round((motion.tints[0]! & 255) * 0.32),
+  );
+  const committed = fixture();
+  const reading = committed.activity('started', 'read');
+  committed.emit(reading);
+  committed.emit({ ...reading, phase: 'completed' });
+  vi.advanceTimersByTime(960);
+  const scan = committed.instances().find((item) => item.clipId === 'read');
+  expect(scan!.tints[0]! & 255).toBeLessThan(255);
+});
+
+it('lets steady phase playback sleep the product frame loop', () => {
+  const f = fixture();
+  f.emit({ kind: 'turn.started', ordinal: 1 });
+  f.emit(f.activity('started', 'look'));
+  vi.advanceTimersByTime(32);
+  expect(f.instances().some((item) => item.clipId === 'look')).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('reads live CSS tint roles only at theme invalidation and releases the observer on detach', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  document.documentElement.style.setProperty('--selection', '#11223380');
+  root.style.setProperty('--agent-look-light', '#dcecff');
+  root.style.setProperty('--agent-review-light', '#f3f7ff');
+  const tints = createAgentCanvasTints(root);
+  const changed = vi.fn();
+  const off = tints.subscribe(changed);
+  expect(tints.read()).toEqual([0x11223380, 0xdcecffff, 0xf3f7ffff]);
+  const original = tints.read();
+  expect(tints.read()).toBe(original);
+  document.documentElement.style.setProperty('--selection', '#445566ff');
+  await Promise.resolve();
+  expect(tints.read()[0]).toBe(0x445566ff);
+  expect(changed).toHaveBeenCalledTimes(1);
+  off();
+  document.documentElement.style.removeProperty('--selection');
+  await Promise.resolve();
+  expect(changed).toHaveBeenCalledTimes(1);
+  root.remove();
+});
+
+it.each(['product-first', 'binding-first'])(
+  'renews a retired same-port lease when page binding arrives %s',
+  (order) => {
+    const f = fixture();
+    f.emit({ kind: 'turn.started', ordinal: 1 });
+    f.emit(f.activity('started', 'look'));
+    const oldId = f.outline()!.id;
+    f.source.getPageId = () => 'p2';
+    f.geometry.set('frame', box(300));
+    if (order === 'product-first') f.changed();
+    f.invalidateBinding();
+    if (order === 'binding-first') f.changed();
+    expect(f.effects()).toEqual([]);
+    f.emit({ ...f.activity('started', 'look'), pageId: 'p2' });
+    expect(f.outline()).not.toBeNull();
+    expect(f.outline()!.id).not.toBe(oldId);
+    expect(worldPoints(f.outline())).toBe('10,20 310,20 310,120 10,120');
+    expect(f.acquired.at(-1)?.disposed).toBe(false);
+  },
+);
+
+it('keeps start-aligned label edge length out of the fixed screen offset', () => {
+  const f = fixture();
+  f.emit({ kind: 'turn.started', ordinal: 1 });
+  f.emit(f.activity('started', 'look'));
+  const label = f.source.getFrameLabel('frame')!;
+  const accessory = containerLabelAccessoryPlacement(label, 8);
+  expect(accessory.worldAnchor).toEqual({ x: 110, y: 20 });
+  expect(f.loader.placement).toMatchObject({
+    worldAnchor: [110, 20],
+    offsetCssPx: [-8, -15.5],
+  });
+});
+
+it('starts the loader intro when work first becomes visible after an idle view mount', () => {
+  const f = fixture();
+  vi.advanceTimersByTime(2000);
+  f.emit({ kind: 'turn.started', ordinal: 1 });
+  f.emit(f.activity('started', 'look'));
+  expect(
+    f.instances().find((item) => item.clipId === 'loader')?.elapsedMs,
+  ).toBe(0);
 });

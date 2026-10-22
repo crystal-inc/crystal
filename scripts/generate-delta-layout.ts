@@ -181,6 +181,10 @@ function rustFlagConsts(recordName: string, fields: Field[]): string {
 // ---------------------------------------------------------------------------
 
 interface SchemaV2 {
+  animationVersion: number;
+  animationMagic: number;
+  animationLimits: Record<string, number>;
+  animationLayout: Record<string, Field[]>;
   magic: string;
   version: number;
   header: Field[];
@@ -1311,8 +1315,27 @@ function writeGenerated(path: string, contents: string): void {
   writeFileSync(path, contents, "utf-8");
 }
 
-writeGenerated(tsV2Out, emitTsV2());
-writeGenerated(rustV2Out, emitRustV2());
+writeGenerated(tsV2Out, emitTsV2() + emitAnimationLayout("ts"));
+writeGenerated(rustV2Out, emitRustV2() + emitAnimationLayout("rs"));
 
 console.log(`generated ${tsV2Out}`);
 console.log(`generated ${rustV2Out}`);
+
+function emitAnimationLayout(language: "ts" | "rs"): string {
+  const constant = (name: string, value: number, type = "usize") => language === "ts"
+    ? `export const ${name} = ${value};`
+    : `pub const ${name}: ${type} = ${value};`;
+  const lines = ["\n// Immutable animation resource protocol.",
+    constant("ANIMATION_VERSION", schemaV2.animationVersion, "u32"),
+    constant("ANIMATION_MAGIC", schemaV2.animationMagic, "u32")];
+  for (const [name, value] of Object.entries(schemaV2.animationLimits))
+    lines.push(constant(`ANIMATION_MAX_${name}`, value));
+  for (const [name, fields] of Object.entries(schemaV2.animationLayout)) {
+    const record = layout(fields);
+    const prefix = `ANIMATION_${upperSnake(name)}`;
+    lines.push(constant(`${prefix}_SIZE`, record.size));
+    for (const field of record.fields)
+      lines.push(constant(`${prefix}_OFFSET_${upperSnake(field.name)}`, field.offset));
+  }
+  return lines.join("\n") + "\n";
+}

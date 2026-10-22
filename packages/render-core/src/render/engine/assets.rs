@@ -193,6 +193,7 @@ pub(super) fn enforce_cpu_asset_budget(
 pub(super) struct DeferredDecode {
     asset_id: u32,
     footprint: AssetFootprint,
+    animation_only: bool,
 }
 
 /// DECODE/UPLOAD PRE-PASS (C.5 + 8e.1). Walk the pool for VISIBLE `Kind::Image`
@@ -227,6 +228,12 @@ pub(super) fn decode_referenced_assets(
         frame_start_ms + decode_deadline_ms,
     );
     state.resource_needs.uploads_pending = false;
+    state.resource_needs.animation_uploads_pending = false;
+    state.resource_needs.animation_images = state.animation_player.image_needs(
+        &state.animation_clips,
+        &state.viewport,
+        state.lod_flags.show_labels,
+    );
     let factor = state.bake_viewport().factor();
     let mut footprints = AssetFootprints::new();
     let mut visible_assets = std::collections::HashSet::new();
@@ -257,6 +264,19 @@ pub(super) fn decode_referenced_assets(
         footprints.entry(need.asset).or_default().accumulate(dw, dh);
     }
 
+    let scene_assets: std::collections::HashSet<_> = footprints.keys().copied().collect();
+    for (&id, &(w, h)) in &state.resource_needs.animation_images {
+        visible_assets.insert(id);
+        let footprint = footprints.entry(id).or_default();
+        footprint.accumulate(w as f32, h as f32);
+        footprint.atlas = true;
+    }
+    // Protect the whole visible set before the upload deadline can stop its tail.
+    for id in &visible_assets {
+        if let Some(entry) = state.assets.get_mut(id) {
+            entry.last_used = state.frame_counter;
+        }
+    }
     #[cfg(debug_assertions)]
     drop(footprint_scope);
     let frame = state.frame_counter;
@@ -282,6 +302,7 @@ pub(super) fn decode_referenced_assets(
         let mut ordered: Vec<(u32, AssetFootprint)> = footprints.into_iter().collect();
         ordered.sort_by_key(|&(id, _)| (!visible_assets.contains(&id), id));
         for (asset_id, footprint) in ordered {
+            let animation_only = !scene_assets.contains(&asset_id);
             // S1 DEADLINE: once the decode pass has spent its slice of the frame
             // budget, STOP — the remaining footprints are retried next frame (they
             // re-derive every call, so decode is naturally resumable). Checked
@@ -291,8 +312,12 @@ pub(super) fn decode_referenced_assets(
                 continue;
             };
             if clock.now_ms() - frame_start_ms >= decode_deadline_ms {
-                state.resource_needs.uploads_pending = true;
-                break;
+                if animation_only {
+                    state.resource_needs.animation_uploads_pending = true;
+                } else {
+                    state.resource_needs.uploads_pending = true;
+                }
+                continue;
             }
             // LRU stamp: this asset is referenced this frame. Stamped whether or not
             // the upload succeeds, so a decode-failing / deferred asset isn't treated
@@ -313,7 +338,13 @@ pub(super) fn decode_referenced_assets(
                     UploadOutcome::Uploaded => newly_uploaded.push(asset_id),
                     // A resident old texture supplies coverage, but its required
                     // replacement must still keep the render loop awake.
-                    UploadOutcome::Deferred => state.resource_needs.uploads_pending = true,
+                    UploadOutcome::Deferred => {
+                        if animation_only {
+                            state.resource_needs.animation_uploads_pending = true;
+                        } else {
+                            state.resource_needs.uploads_pending = true;
+                        }
+                    }
                     UploadOutcome::Skipped => {}
                 }
                 continue;
@@ -322,6 +353,7 @@ pub(super) fn decode_referenced_assets(
             deferred.push(DeferredDecode {
                 asset_id,
                 footprint,
+                animation_only,
             });
         }
     }
@@ -396,7 +428,13 @@ pub(super) fn upgrade_deferred_assets(
     let mut processed_all = true;
     for (i, d) in deferred.iter().enumerate() {
         if upgrade_budget_exhausted(i, clock, frame_start_ms, budget_ms) {
-            processed_all = false;
+            for pending in &deferred[i..] {
+                if pending.animation_only {
+                    state.resource_needs.animation_uploads_pending = true;
+                } else {
+                    processed_all = false;
+                }
+            }
             break;
         }
         let Some(entry) = state.assets.get_mut(&d.asset_id) else {
@@ -410,9 +448,19 @@ pub(super) fn upgrade_deferred_assets(
         match ensure_asset_uploaded(entry, &mut state.ctx, d.footprint, remaining) {
             UploadOutcome::Uploaded => {
                 super::resource_needs::invalidate_resource_users(state, d.asset_id);
-                upgraded = true;
+                if d.animation_only {
+                    state.resource_needs.animation_uploads_pending = true;
+                } else {
+                    upgraded = true;
+                }
             }
-            UploadOutcome::Deferred => processed_all = false,
+            UploadOutcome::Deferred => {
+                if d.animation_only {
+                    state.resource_needs.animation_uploads_pending = true;
+                } else {
+                    processed_all = false;
+                }
+            }
             UploadOutcome::Skipped => {}
         }
     }
