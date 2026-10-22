@@ -1,3 +1,5 @@
+import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
+import { ProductAccessProvider } from '@/features/product-access/ProductAccessProvider';
 import { useReducer, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -23,7 +25,9 @@ function render(ui: Parameters<typeof renderDom>[0]) {
   const doc = toolbarDoc;
   return renderDom(ui, {
     wrapper: ({ children }) => (
-      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+      <FullProductAccess>
+        <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+      </FullProductAccess>
     ),
   });
 }
@@ -104,6 +108,26 @@ beforeEach(async () => {
 afterEach(async () => {
   cleanup();
   await toolbarDoc.destroy();
+});
+
+it('keeps the current main tool row but hides Crystal in the Local edition', () => {
+  render(
+    <ProductAccessProvider
+      value={{
+        kind: 'online',
+        access: {
+          schemaVersion: 1,
+          userId: 'test-user',
+          edition: 'local',
+          revision: '1',
+        },
+      }}
+    >
+      <PrimaryToolbar forceAiOpen />
+    </ProductAccessProvider>,
+  );
+  expect(screen.getByRole('button', { name: 'Move' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Crystal' })).toBeNull();
 });
 
 describe('PrimaryToolbar', () => {

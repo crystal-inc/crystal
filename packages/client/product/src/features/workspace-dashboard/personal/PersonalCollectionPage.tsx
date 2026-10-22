@@ -1,7 +1,7 @@
 import { type ProjectId } from '@repo/workspace';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { ResourceTrashPage } from '../trash/ResourceTrashPage';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { CollectionPage } from '../workspace-collection/collection-page';
 import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
@@ -37,7 +37,7 @@ export function PersonalCollectionPage({ kind }: { kind: PersonalCollection }) {
 }
 function WorkspacePersonalCollection({ kind }: { kind: PersonalCollection }) {
   const collection = usePersonalCollection(kind);
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
   const title = labels[kind];
   return (
     <CollectionPage.Frame aria-label={`${title} file collection`}>

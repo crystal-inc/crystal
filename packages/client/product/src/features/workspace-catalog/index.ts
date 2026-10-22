@@ -2,6 +2,7 @@ export {
   RequireWorkspaceCatalog,
   useOptionalWorkspaceCatalog,
   WorkspaceCatalogContext,
+  workspaceReferenceForCatalog,
   useWorkspaceCatalog,
   useWorkspaceCatalogState,
   type WorkspaceCatalogContextValue,
@@ -59,3 +60,5 @@ export { useWorkspaceCatalogResourceCache } from './queries/useWorkspaceCatalogR
 export { collectResourcePages } from './application/collectResourcePages';
 
 export { useWorkspaceImport } from './mutations/useWorkspaceImport';
+
+export { useCatalogNavigation } from './context/useCatalogNavigation';

@@ -1,4 +1,6 @@
+import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
 import { generateId as defaultGenerateId } from '@repo/shared';
+import { createLocalResourceOwner } from '@/features/local-library/localResourceOwner';
 import type {
   Workspace,
   WorkspaceCatalog,
@@ -14,6 +16,8 @@ import {
 export interface MaterializeWorkspaceOptions {
   catalog: WorkspaceCatalog;
   workspaceName: string;
+  workspaceId?: string;
+  attemptId?: string;
   /** Hosted creation has already committed; materialize only its returned ID. */
   registeredWorkspace?: Workspace;
   cacheKey?: string;
@@ -41,6 +45,8 @@ export async function materializeWorkspace({
   catalog,
   workspaceName,
   registeredWorkspace,
+  workspaceId: requestedWorkspaceId,
+  attemptId,
   cacheKey,
   prepare,
   location,
@@ -52,21 +58,59 @@ export async function materializeWorkspace({
   assertCurrent?.();
   const identity = await catalog.getLocalIdentity();
   assertCurrent?.();
-  const workspaceId = registeredWorkspace?.id ?? (generateId() as WorkspaceId);
+  const workspaceId =
+    registeredWorkspace?.id ??
+    (requestedWorkspaceId as WorkspaceId | undefined) ??
+    (generateId() as WorkspaceId);
+  const namespace = getLocalWorkspaceCatalogBinding(catalog)?.storage;
+  if (namespace && registeredWorkspace)
+    throw new Error('A hosted receipt cannot target a local library');
   const at = now();
-  let workspace: Workspace | undefined;
+  let workspace: Workspace | undefined =
+    registeredWorkspace ??
+    (namespace
+      ? ((await catalog.getWorkspace(workspaceId)) ?? undefined)
+      : undefined);
 
   const handoff = await createImportedWorkspace(
     {
       workspaceId,
       workspaceName,
       cacheKey,
-      prepare: assertCurrent
-        ? async (doc) => {
-            assertCurrent();
-            return (await prepare?.(doc)) ?? (() => {});
+      namespace,
+      attemptId: namespace ? (attemptId ?? `import:${workspaceId}`) : undefined,
+      isRegistered: namespace
+        ? async () => {
+            const found = await catalog.getWorkspace(workspaceId);
+            if (found) workspace = found;
+            return found !== null;
           }
-        : prepare,
+        : undefined,
+      prepare: async (doc) => {
+        assertCurrent?.();
+        const resources = namespace ? createLocalResourceOwner(doc) : undefined;
+        if (resources) doc.setPersistencePreparation(resources);
+        let retire: (() => void) | undefined;
+        const cleanup = () => {
+          try {
+            retire?.();
+          } finally {
+            resources?.dispose();
+          }
+        };
+        try {
+          retire = await prepare?.(doc);
+          if (resources) {
+            // A resumed populated reservation must be self-contained too.
+            await resources.prepare('direct');
+            await doc.flushPersistence();
+          }
+          return cleanup;
+        } catch (error) {
+          cleanup();
+          throw error;
+        }
+      },
       register: async () => {
         // This is the local write admission boundary, after all setup awaits.
         assertCurrent?.();

@@ -13,10 +13,14 @@ import {
   type RegisteredFont,
 } from '@repo/renderer';
 import {
-  loadWorkspaceImage,
+  workspaceRefKey,
   type WorkspaceDoc,
   type WorkspaceBinaryResourceBundle,
 } from '@repo/workspace';
+import {
+  getWorkspaceDocumentRef,
+  getWorkspaceDocumentImageReader,
+} from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/geometry-projection';
 import { findScenePage } from '../engine/scenePage';
 import { materializeClipboardComponents } from './materializeClipboardComponents';
@@ -33,6 +37,13 @@ interface CapturedFont {
   readonly documentResourceId?: string;
   readonly options: RegisterFontOptions;
   readonly unicodeRanges: RegisteredFont['unicodeRanges'];
+}
+
+function clipboardWorkspaceKey(doc: WorkspaceDoc): string {
+  const ref = getWorkspaceDocumentRef(doc);
+  return ref
+    ? workspaceRefKey(ref)
+    : JSON.stringify(['legacy-workspace', doc.id]);
 }
 
 /** One process clipboard; each engine contributes only its bound document port. */
@@ -68,12 +79,33 @@ export function createWorkspaceClipboardTransfer(
         item.kind === 'subtree' ? item.nodes : [],
       );
       const resources = captureResources(doc, nodes);
+      // A clipboard snapshot must not pin the source's entire scene graph.
+      // Closed sources use their captured origin's authorized read lease.
+      const source = new WeakRef(doc);
+      const reader = getWorkspaceDocumentImageReader(doc);
+      const loadImage = async (key: string): Promise<Uint8Array | null> => {
+        const current = source.deref();
+        if (current && !current.ydoc.isDestroyed) {
+          try {
+            return await current.loadImage(key);
+          } catch (error) {
+            if (
+              !reader ||
+              (!current.ydoc.isDestroyed &&
+                !(error instanceof DOMException && error.name === 'AbortError'))
+            )
+              throw error;
+          }
+        }
+        return reader ? reader(key) : null;
+      };
       return new WorkspaceClipboardSnapshot(
-        doc.id,
+        clipboardWorkspaceKey(doc),
         items,
         literals,
         literalFailure,
         resources,
+        loadImage,
       );
     },
     async preparePaste(state, captured) {
@@ -81,7 +113,9 @@ export function createWorkspaceClipboardTransfer(
         throw new Error('Unsupported clipboard snapshot');
       const doc = documentFor(state);
       await captured.loadStoredImages();
-      const { items, resources } = captured.prepareFor(doc.id);
+      const { items, resources } = captured.prepareFor(
+        clipboardWorkspaceKey(doc),
+      );
       captured.missingResources(doc, resources);
       // Foreign imports restore captured bodies. Authored paste follows current
       // resources in its bound workspace, including later logical font updates.
@@ -140,23 +174,26 @@ export function createWorkspaceClipboardTransfer(
 }
 
 class WorkspaceClipboardSnapshot {
-  private readonly workspaceId: string;
+  private readonly workspaceKey: string;
   private readonly authored: ClipboardItems;
   private readonly literals: ClipboardItems;
   private readonly literalFailure: unknown;
   private readonly resources: ReturnType<typeof captureResources>;
+  private readonly loadImage: (key: string) => Promise<Uint8Array | null>;
   constructor(
-    workspaceId: string,
+    workspaceKey: string,
     authored: ClipboardItems,
     literals: ClipboardItems,
     literalFailure: unknown,
     resources: ReturnType<typeof captureResources>,
+    loadImage: (key: string) => Promise<Uint8Array | null>,
   ) {
-    this.workspaceId = workspaceId;
+    this.workspaceKey = workspaceKey;
     this.authored = authored;
     this.literals = literals;
     this.literalFailure = literalFailure;
     this.resources = resources;
+    this.loadImage = loadImage;
   }
   /**
    * Images the copy could not read synchronously live outside the source
@@ -168,7 +205,7 @@ class WorkspaceClipboardSnapshot {
     const loaded = await Promise.all(
       missingImages.map(async (id) => ({
         id,
-        bytes: await loadWorkspaceImage(this.workspaceId, id),
+        bytes: await this.loadImage(id),
       })),
     );
     for (const { id, bytes } of loaded) {
@@ -178,13 +215,13 @@ class WorkspaceClipboardSnapshot {
     }
   }
   isForeign(doc: WorkspaceDoc): boolean {
-    return doc.id !== this.workspaceId;
+    return clipboardWorkspaceKey(doc) !== this.workspaceKey;
   }
   get fonts(): readonly CapturedFont[] {
     return this.resources.fonts;
   }
   fontsFor(doc: WorkspaceDoc): readonly CapturedFont[] {
-    if (doc.id !== this.workspaceId) return this.fonts;
+    if (this.isForeign(doc)) return this.fonts;
     const registered = this.fonts.length > 0 ? getAllRegistered() : [];
     return this.fonts.flatMap((font) => {
       const current =
@@ -216,8 +253,8 @@ class WorkspaceClipboardSnapshot {
       images: this.resources.images,
     };
   }
-  itemsFor(targetWorkspaceId: string): ClipboardItems {
-    if (this.workspaceId === targetWorkspaceId) return this.authored;
+  itemsFor(targetWorkspaceKey: string): ClipboardItems {
+    if (this.workspaceKey === targetWorkspaceKey) return this.authored;
     if (this.literalFailure) throw this.literalFailure;
     if (this.resources.missingImages.length > 0)
       throw new Error(
@@ -225,13 +262,13 @@ class WorkspaceClipboardSnapshot {
       );
     return this.literals;
   }
-  prepareFor(targetWorkspaceId: string): {
+  prepareFor(targetWorkspaceKey: string): {
     items: ClipboardItems;
     resources: WorkspaceBinaryResourceBundle;
   } {
-    const items = this.itemsFor(targetWorkspaceId);
+    const items = this.itemsFor(targetWorkspaceKey);
     const resources = this.bundle;
-    if (targetWorkspaceId === this.workspaceId) return { items, resources };
+    if (targetWorkspaceKey === this.workspaceKey) return { items, resources };
     // The immutable inline URL already owns its bytes after source close. Decode
     // only for an actual cross-workspace paste, avoiding extra retained bodies on copy.
     const nodes = items.flatMap((item) =>
@@ -285,7 +322,7 @@ class WorkspaceClipboardSnapshot {
     }
     // Authored same-workspace refs follow existing current resources. Foreign
     // imports must match captured bytes. Never re-encode an already stored body.
-    const authored = doc.id === this.workspaceId;
+    const authored = !this.isForeign(doc);
     const missingImages = [...images.values()].filter((image) => {
       const existing = doc.getImage(image.id);
       if (existing && !authored && !equalBytes(existing, image.bytes))
@@ -395,6 +432,7 @@ export function createForeignClipboardSnapshot(
       })),
       missingImages: [],
     },
+    async () => null,
   );
 }
 

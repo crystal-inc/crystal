@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseStoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 import { editorStorage, EDITOR_STORAGE_KEYS } from './editorStorage';
 
 const id = z.string().min(1);
@@ -6,7 +7,23 @@ const descriptor = z.object({
   viewId: id,
   paneId: id,
   // Content codecs validate their own resource fields; the container owns only identities.
-  resource: z.object({ kind: id, key: id }).passthrough(),
+  resource: z
+    .object({ kind: id, key: id })
+    .passthrough()
+    .superRefine((resource, context) => {
+      if (resource.kind !== 'canvas' || resource.reference === undefined)
+        return;
+      try {
+        const ref = parseStoredWorkspaceRef(resource.reference);
+        if (ref.workspaceId !== resource.workspaceId)
+          throw new Error('Reference mismatch');
+      } catch {
+        context.addIssue({
+          code: 'custom',
+          message: 'Invalid logical canvas reference',
+        });
+      }
+    }),
 });
 const tab = z.object({
   descriptor,

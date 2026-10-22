@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog';
 import { hostedCreatedWorkspaceFixture } from './features/workspace-catalog/_hostedCreatedWorkspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
@@ -10,7 +11,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createDocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -151,11 +152,11 @@ describe('ProductApp document sync on the editor route', () => {
         }),
       }),
     );
-    const local = createLocalProductServices();
+    const local = createTestProductServices();
     window.history.replaceState(null, '', `/editor/${created.id}`);
     const view = render(
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: {},
           services: {
             ...local,
@@ -166,7 +167,7 @@ describe('ProductApp document sync on the editor route', () => {
               createWorkspaceCatalog: async () => fake.catalog,
             },
           },
-        }}
+        })}
       />,
     );
     expect(
@@ -221,7 +222,7 @@ describe('ProductApp document sync on the editor route', () => {
     const probe = vi.fn(
       () => new Promise<{ status: 'existing' }>(() => undefined),
     );
-    const local = createLocalProductServices();
+    const local = createTestProductServices();
     const fake = createFakeWorkspaceCatalog();
     const server = hostedCreatedWorkspaceFixture(session, {
       kind: 'project',
@@ -234,7 +235,7 @@ describe('ProductApp document sync on the editor route', () => {
     window.history.replaceState(null, '', `/editor/${remoteId}`);
     const view = render(
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: {},
           services: {
             ...local,
@@ -257,7 +258,7 @@ describe('ProductApp document sync on the editor route', () => {
               createWorkspaceCatalog: async () => fake.catalog,
             },
           },
-        }}
+        })}
       />,
     );
     await waitFor(() => expect(probe).toHaveBeenCalledOnce());

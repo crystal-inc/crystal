@@ -1,3 +1,4 @@
+import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
 import { hostedCreatedWorkspaceFixture } from '../../workspace-catalog/_hostedCreatedWorkspace';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { RouterProvider } from '@/navigation/RouterProvider';
@@ -99,13 +100,15 @@ function renderButton(
     mutationOptions: { networkMode: 'always', retry },
   };
   const view = render(
-    <RouterProvider>
-      <QueryClientProvider client={queryClient}>
-        <WorkspaceCatalogContext value={{ status: 'ready', value: context }}>
-          {ui}
-        </WorkspaceCatalogContext>
-      </QueryClientProvider>
-    </RouterProvider>,
+    <FullProductAccess>
+      <RouterProvider>
+        <QueryClientProvider client={queryClient}>
+          <WorkspaceCatalogContext value={{ status: 'ready', value: context }}>
+            {ui}
+          </WorkspaceCatalogContext>
+        </QueryClientProvider>
+      </RouterProvider>
+    </FullProductAccess>,
   );
   return { ...view, queryClient };
 }

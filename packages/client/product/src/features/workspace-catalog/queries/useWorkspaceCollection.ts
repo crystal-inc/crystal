@@ -4,9 +4,12 @@ import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
 import { workspaceCatalogQueryKeys } from './queryKeys';
 
 export function useWorkspaceCollection(query: WorkspaceQuery) {
-  const { catalog, queryOptions, hosted } = useWorkspaceCatalog();
+  const { catalog, queryOptions, hosted, scopeKey } = useWorkspaceCatalog();
   return useQuery({
-    queryKey: workspaceCatalogQueryKeys.collection(query, hosted?.scope.key),
+    queryKey: workspaceCatalogQueryKeys.collection(
+      query,
+      scopeKey ?? hosted?.scope.key,
+    ),
     queryFn: () => catalog.listWorkspaces(query),
     ...queryOptions,
   });

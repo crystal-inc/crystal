@@ -849,3 +849,21 @@ describe('passive provider cookie completion proof', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+it('native offline sign-out forgets the kept token without inventing a server proof', async () => {
+  const { carrier } = createMemorySessionCarrier('kept-refresh-token');
+  const fetch = vi.fn(async () => {
+    throw new TypeError('Network unavailable');
+  });
+  const session = createBrowserAuthSession({
+    baseUrl: BASE_URL,
+    fetch,
+    sessionCarrier: () => carrier,
+  });
+  await session.bootstrap();
+  expect(session.getSnapshot().status).toBe('failed');
+  await session.signOut();
+  expect(session.getSnapshot().status).toBe('unauthenticated');
+  expect(await carrier.loadRefreshToken()).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

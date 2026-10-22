@@ -1,3 +1,4 @@
+import { useOptionalWorkspaceDocumentBinding } from './WorkspaceDocContext';
 /**
  * Attach the editor runtime to a `WorkspaceDoc` for a given workspace id:
  *  1. Use the route-owned realtime document when provided, otherwise open the
@@ -78,6 +79,7 @@ export function useBootstrapWorkspace(
   workspaceId: string,
   providedDocument?: WorkspaceDoc,
 ): BootState {
+  const binding = useOptionalWorkspaceDocumentBinding();
   const [result, setResult] = useState<BootState>({
     state: 'loading',
     doc: null,
@@ -128,7 +130,7 @@ export function useBootstrapWorkspace(
         // This editor now holds the pooled doc, so a pending IMPORT can release
         // its own held handle (refcount stays >= 1 → the warm imported doc is
         // never torn down between import and editor). No-op for a normal open.
-        claimImportHandoff(workspaceId, boot.doc.cacheKey);
+        claimImportHandoff(workspaceId, boot.doc.cacheKey, binding?.storage);
         // Publish the first page id ONLY from the winning bootstrap. See the
         // matching comment in `bootstrapWorkspace` for the StrictMode-race
         // rationale.

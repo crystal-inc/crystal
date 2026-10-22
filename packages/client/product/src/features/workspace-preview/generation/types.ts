@@ -1,12 +1,24 @@
 import type {
-  WorkspaceDoc,
+  WorkspaceRef,
   WorkspaceDocumentSnapshot,
   WorkspaceId,
   WorkspacePreviewAsset,
 } from '@repo/workspace';
 
+export interface WorkspacePreviewDocument {
+  readonly ref: WorkspaceRef;
+  readonly doc: {
+    isAwaitingAuthority(): boolean;
+    captureSnapshot(): WorkspaceDocumentSnapshot;
+    getPages(): readonly { id: string; name: string }[];
+  };
+  close(): Promise<void>;
+}
 export interface WorkspacePreviewSource {
-  open(workspaceId: WorkspaceId): Promise<WorkspaceDoc>;
+  open(
+    ref: WorkspaceRef,
+    signal?: AbortSignal,
+  ): Promise<WorkspacePreviewDocument>;
 }
 
 /**

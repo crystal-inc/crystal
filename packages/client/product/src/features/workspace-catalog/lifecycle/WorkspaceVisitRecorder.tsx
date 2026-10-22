@@ -1,3 +1,5 @@
+import { workspaceRefKey } from '@repo/workspace';
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { WorkspaceId } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
@@ -21,6 +23,32 @@ export function WorkspaceVisitRecorder({
 }: {
   workspaceId: string;
 }) {
+  const { origin } = useWorkspaceCatalog();
+  const binding = useOptionalWorkspaceDocumentBinding();
+  if (
+    origin &&
+    binding &&
+    workspaceRefKey({
+      workspaceId,
+      origin: {
+        ...origin,
+        ...(origin.kind === 'hosted' ? { linkId: undefined } : {}),
+      },
+    }) !==
+      workspaceRefKey({
+        workspaceId,
+        origin: {
+          ...binding.ref.origin,
+          ...(binding.ref.origin.kind === 'hosted'
+            ? { linkId: undefined }
+            : {}),
+        },
+      })
+  )
+    return null;
+  return <RecordVisit workspaceId={workspaceId} />;
+}
+function RecordVisit({ workspaceId }: { workspaceId: string }) {
   const { catalog, identity } = useWorkspaceCatalog();
 
   useMountEffect(() => {

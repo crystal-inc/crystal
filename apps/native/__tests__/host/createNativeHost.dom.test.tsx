@@ -769,3 +769,9 @@ it('invitation and provider listeners remain independent while a native sign-in 
     window.history.replaceState(null, '', '/');
   }
 });
+it('only installs the local close handshake on hosts with native local libraries', () => {
+  expect(createNativeHost().registerCloseBarrier).toBeUndefined();
+  expect(
+    createNativeHost({ enableLocalLibrary: true }).registerCloseBarrier,
+  ).toBeTypeOf('function');
+});

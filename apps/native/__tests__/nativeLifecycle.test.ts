@@ -181,6 +181,7 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'http://localhost:3111' },
         args: [
           'tauri',
           'build',
@@ -466,6 +467,7 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'https://api.example.test' },
         args: ['tauri', 'build', '--no-sign'],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
@@ -662,6 +664,7 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'http://localhost:3011' },
         args: [
           'tauri',
           'build',

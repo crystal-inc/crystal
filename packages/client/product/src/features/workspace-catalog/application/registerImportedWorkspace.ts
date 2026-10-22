@@ -53,6 +53,8 @@ export class CommittedWorkspaceError extends Error {
 export interface RegisterImportedWorkspaceOptions {
   catalog: WorkspaceCatalog;
   workspaceName: string;
+  workspaceId?: string;
+  attemptId?: string;
   location: WorkspaceLocation;
   hosted?: { runtime: HostedCatalogRuntime; origin?: ResourceOrigin };
   populate: (doc: WorkspaceDoc) => Promise<void>;

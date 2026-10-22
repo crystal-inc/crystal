@@ -71,10 +71,11 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     [navigation],
   );
   const resumeAfterSignIn = () => {
-    if (!pendingTarget) return;
+    if (!pendingTarget && !isAuthRoute(route)) return;
+    const target: Route = pendingTarget ?? { screen: 'dashboard' };
     revision.current += 1;
-    navigation.replace(routeToPath(pendingTarget));
-    setState({ route: pendingTarget, pendingTarget: null });
+    navigation.replace(routeToPath(target));
+    setState({ route: target, pendingTarget: null });
   };
 
   const captureNavigation = useCallback(() => {
@@ -130,6 +131,10 @@ export function RouterProvider({ children }: { children: ReactNode }) {
       {children}
     </RouterContext>
   );
+}
+
+export function useOptionalNavigation(): RouterContextValue | null {
+  return use(RouterContext);
 }
 
 export function useNavigation(): RouterContextValue {

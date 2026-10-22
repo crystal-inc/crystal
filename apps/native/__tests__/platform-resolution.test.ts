@@ -58,11 +58,17 @@ describe('native platform resolution', () => {
     expect(capability.permissions).toContain(
       'core:window:allow-start-dragging',
     );
-    const e2e = JSON.parse(readFileSync(
-      join(process.cwd(), 'src-tauri/tauri.e2e.conf.json'), 'utf8',
-    ));
+    const e2e = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'src-tauri/tauri.e2e.conf.json'),
+        'utf8',
+      ),
+    );
     for (const scopedCapability of e2e.app.security.capabilities) {
-      expect(scopedCapability.permissions).toContain('core:window:allow-start-dragging');
+      if (typeof scopedCapability === 'string') continue;
+      expect(scopedCapability.permissions).toContain(
+        'core:window:allow-start-dragging',
+      );
     }
   });
 

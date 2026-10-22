@@ -1,4 +1,4 @@
-import type { EditorTab } from './editorTabs';
+import { editorTabWorkspaceKey, type EditorTab } from './editorTabs';
 
 interface TabStripSection {
   readonly key: string;
@@ -10,14 +10,18 @@ interface TabStripSection {
 export function projectTabStrip(tabs: readonly EditorTab[]) {
   const workspaces = new Set(
     tabs.flatMap((tab) =>
-      tab.resource.kind === 'canvas' ? [tab.resource.workspaceId] : [],
+      tab.resource.kind === 'canvas'
+        ? [editorTabWorkspaceKey(tab.resource)]
+        : [],
     ),
   );
   const grouped = workspaces.size > 1;
   const sections: TabStripSection[] = [];
   for (const tab of tabs) {
     const workspaceId =
-      tab.resource.kind === 'canvas' ? tab.resource.workspaceId : null;
+      tab.resource.kind === 'canvas'
+        ? editorTabWorkspaceKey(tab.resource)
+        : null;
     const key = grouped && workspaceId ? workspaceId : tab.id;
     const existing = sections.find((section) => section.key === key);
     if (existing) existing.tabs.push(tab);

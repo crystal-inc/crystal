@@ -1,5 +1,12 @@
 import { createLocalResourceOwner } from '@/features/local-library/localResourceOwner';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
+import { sceneMirrorHeadStart } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
+import {
+  beginOpening,
+  markOpening,
+  abandonOpening,
+} from '@/features/editor/core/opening/openingProgress';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
   bindWorkspaceDocumentRef,
   getWorkspaceDocumentRef,
@@ -117,6 +124,32 @@ export function createWorkspaceDocumentService(
   if (options.localLibrary)
     libraryOwners.set(options.localLibrary, localOwners);
   const hostedBorrowers = new Set<OpenedWorkspace>();
+  const bindReference = (doc: WorkspaceDoc, ref: WorkspaceRef) =>
+    bindWorkspaceDocumentRef(doc, ref, async (key) => {
+      if (ref.origin.kind === 'local') {
+        if (!options.localLibrary) throw new Error('LOCAL_LIBRARY_UNAVAILABLE');
+        // The native host verifies the protected account, including offline.
+        // Borrow only the resource IO handle; no cloud request or graph hydration.
+        const handle = await options.localLibrary.open(
+          ref.origin.accountId,
+          ref.origin.libraryId,
+        );
+        const images = createLocalImageStore(handle.values, ref.workspaceId);
+        try {
+          await handle.assertCanOpenDocument(ref.workspaceId);
+          return await images.load(key);
+        } finally {
+          images.dispose();
+          await handle.close();
+        }
+      }
+      const opened = await service.open(ref, new AbortController().signal);
+      try {
+        return await opened.doc.loadImage(key);
+      } finally {
+        await opened.close();
+      }
+    });
   const captureHosted = (input: WorkspaceRef): HostedWorkspaceConfiguration => {
     options.assertHosted?.();
     const ref = parseWorkspaceRef(input),
@@ -143,6 +176,7 @@ export function createWorkspaceDocumentService(
       );
     return {
       ...captured,
+      openingKey: workspaceViewIdentity(ref.workspaceId, ref).key,
       currentUserId:
         captured.currentUserId ??
         (() => {
@@ -165,7 +199,7 @@ export function createWorkspaceDocumentService(
               ? async () => 'await-authority' as const
               : undefined),
         });
-        bindWorkspaceDocumentRef(doc, ref);
+        bindReference(doc, ref);
         return doc;
       },
       resolveDocumentConfiguration: (id) =>
@@ -217,13 +251,19 @@ export function createWorkspaceDocumentService(
     let doc: WorkspaceDoc;
     const storage = handle.storage.forDocument(ref.workspaceId);
     const images = createLocalImageStore(handle.values, ref.workspaceId);
+    const openingKey = workspaceViewIdentity(ref.workspaceId, ref).key;
     try {
+      beginOpening(openingKey);
+      await sceneMirrorHeadStart(openingKey);
+      markOpening(openingKey, 'document');
       doc = await WorkspaceDoc.open({
         workspaceId: ref.workspaceId,
         storage,
         imageStore: images,
       });
+      markOpening(openingKey, 'document-loaded');
     } catch (error) {
+      abandonOpening(openingKey);
       images.dispose();
       await handle.close();
       throw new LocalWorkspaceOpenError(ref, error);
@@ -234,6 +274,7 @@ export function createWorkspaceDocumentService(
       await resources.prepare('direct');
       await doc.flushPersistence();
     } catch (error) {
+      abandonOpening(openingKey);
       resources.dispose();
       doc.setPersistencePreparation(undefined);
       await doc.destroy();
@@ -247,6 +288,7 @@ export function createWorkspaceDocumentService(
       existing &&
       (!priorRef || workspaceRefKey(priorRef) !== workspaceRefKey(ref))
     ) {
+      abandonOpening(openingKey);
       await doc.destroy();
       resources.dispose();
       images.dispose();
@@ -259,7 +301,7 @@ export function createWorkspaceDocumentService(
     const authority = existing ?? createLocalWorkspaceEditAuthority(doc);
     if (!existing) bindWorkspaceEditAuthority(doc, authority);
     else resumeLocalWorkspaceEditAuthority(doc);
-    bindWorkspaceDocumentRef(doc, ref);
+    bindReference(doc, ref);
     return {
       doc,
       ref,
@@ -275,6 +317,7 @@ export function createWorkspaceDocumentService(
         // WorkspaceDoc drains already accepted actions before its final write
         // barrier. Retiring authority earlier would roll those actions back.
         await doc.destroy();
+        abandonOpening(openingKey);
         retireLocalWorkspaceEditAuthority(doc);
         resources.dispose();
         images.dispose();
@@ -452,7 +495,7 @@ export function createWorkspaceDocumentService(
             continue;
           }
           signal.throwIfAborted();
-          bindWorkspaceDocumentRef(resource.document, ref);
+          bindReference(resource.document, ref);
           let closed = false;
           const result: OpenedWorkspace = {
             doc: resource.document,

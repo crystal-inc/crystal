@@ -7,6 +7,8 @@ import {
 import { useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceDoc } from './WorkspaceDocContext';
+import { useWorkspaceViewIdentity } from './workspaceViewIdentity';
+import { editorTabWorkspaceKey } from '../editor-tabs/editorTabs';
 import { useWorkspaceSurface } from './useWorkspaceSurface';
 import {
   createMainCanvasSession,
@@ -18,6 +20,7 @@ import { useEditorSpace } from './EditorSpaceContext';
 /** The ready main editor owns one content registration, without dormant split resources. */
 export function useMainCanvasSession() {
   const doc = useWorkspaceDoc();
+  const { key, legacyKey } = useWorkspaceViewIdentity();
   const surface = useWorkspaceSurface();
   const editor = useEditorSpace();
   const tabOwner = useOptionalEditorTabsOwner();
@@ -28,13 +31,15 @@ export function useMainCanvasSession() {
       doc,
       surface.signal,
       () => space.getFocusedViewId() === 'main-canvas',
+      key,
     ),
   );
   useMountEffect(() => {
     const release = registerMainCanvasSession(space, session);
     if (!editor?.persistenceEnabled) return release;
     const initial = decodeCanvasViewSnapshot(
-      editor.getMainViewState(doc.id),
+      editor.getMainViewState(key) ??
+        (legacyKey ? editor.getMainViewState(legacyKey) : undefined),
       doc.id,
     );
     const snapshot = tabOwner?.controller.getSnapshot();
@@ -43,7 +48,7 @@ export function useMainCanvasSession() {
     )?.resource;
     const requestedPage =
       active?.kind === 'canvas' &&
-      active.workspaceId === doc.id &&
+      editorTabWorkspaceKey(active) === key &&
       doc.getPage(active.pageId)
         ? active.pageId
         : undefined;
@@ -80,7 +85,7 @@ export function useMainCanvasSession() {
     session.binding.state.selection.getState().setHovered(null);
     const save = () => {
       if (session.binding.isCurrent())
-        editor.saveMainViewState(doc.id, captureCanvasViewSnapshot(session));
+        editor.saveMainViewState(key, captureCanvasViewSnapshot(session));
     };
     const releaseViewport = session.binding.state.viewport.subscribe(save);
     const releaseSelection = session.binding.state.selection.subscribe(

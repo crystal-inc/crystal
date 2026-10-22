@@ -1,0 +1,108 @@
+import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useState, useSyncExternalStore } from 'react';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import type { WorkspaceDoc, WorkspaceRef } from '@repo/workspace';
+import { getClientHost } from '@/platform';
+import { createLocalDocumentRecovery } from './localDocumentRecovery';
+export function localFailureMessage(error: Error): string {
+  let cause: unknown = error;
+  const seen = new Set<unknown>();
+  while (typeof cause === 'object' && cause !== null && !seen.has(cause)) {
+    seen.add(cause);
+    const code = 'code' in cause ? cause.code : undefined;
+    const message = cause instanceof Error ? cause.message : '';
+    if (code === 'DISK_FULL' || message === 'DISK_FULL')
+      return 'Your disk is full.';
+    if (code === 'LOCAL_RESOURCE_UNAVAILABLE') return message;
+    if (code === 'PERMISSION_DENIED' || message === 'PERMISSION_DENIED')
+      return 'Crystal cannot write to this local library.';
+    if ('cause' in cause) cause = cause.cause;
+    else break;
+  }
+  return 'Crystal could not finish writing this local file.';
+}
+export function LocalLibraryFailureView({
+  error,
+  retry,
+  recover,
+}: {
+  error: Error;
+  retry: () => Promise<void>;
+  recover: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false),
+    [actionError, setActionError] = useState<string>();
+  const action = async (run: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setActionError(undefined);
+    try {
+      await run();
+    } catch {
+      setActionError(
+        'Storage is still unavailable. Keep Crystal open and choose another location for a recovery copy.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <aside
+      role='alert'
+      className='fixed inset-x-4 bottom-4 z-[200] mx-auto max-w-xl rounded-xl bg-app-control p-4 shadow-lg'
+    >
+      <p className='text-title font-medium'>{localFailureMessage(error)}</p>
+      <p className='mt-1 text-label'>
+        Editing is paused. Your pending changes are kept in this window. Keep
+        Crystal open until storage recovers or you export a recovery copy.
+      </p>
+      {actionError ? <p className='mt-2 text-label'>{actionError}</p> : null}
+      <div className='mt-3 flex gap-2'>
+        <Button disabled={busy} onClick={() => void action(retry)}>
+          Retry storage
+        </Button>
+        <Button disabled={busy} onClick={() => void action(recover)}>
+          Export recovery copy
+        </Button>
+      </div>
+    </aside>
+  );
+}
+export function LocalLibraryFailure({
+  doc,
+  reference,
+}: {
+  doc: WorkspaceDoc;
+  reference: WorkspaceRef;
+}) {
+  const error = useSyncExternalStore(
+    (listener) => doc.subscribePersistence(listener),
+    () => doc.getPersistenceSnapshot().error,
+  );
+  const catalog = useOptionalWorkspaceCatalog();
+  const catalogBinding = catalog
+    ? getLocalWorkspaceCatalogBinding(catalog.catalog)
+    : undefined;
+  const catalogError = useSyncExternalStore(
+    catalogBinding?.subscribe ?? (() => () => {}),
+    () => catalogBinding?.getSnapshot().error ?? null,
+  );
+  if (!error || catalogError) return null;
+  return (
+    <LocalLibraryFailureView
+      error={error}
+      retry={() => doc.flushPersistence()}
+      recover={async () => {
+        const bytes = await createLocalDocumentRecovery(doc, reference);
+        const result = await getClientHost().files.save(
+          bytes,
+          'Recovered file.crystal-recovery',
+          'application/x-crystal-recovery',
+        );
+        if (result === 'failed')
+          throw Error('Recovery copy could not be written');
+      }}
+    />
+  );
+}

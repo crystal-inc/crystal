@@ -57,3 +57,4 @@ export type {
   LocalLibraryHandle,
   LocalLibraryRecoveryCopy,
 } from './localLibrary';
+export * from './localLibraryIdentity';

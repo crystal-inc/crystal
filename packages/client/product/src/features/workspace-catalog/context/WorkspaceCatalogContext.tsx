@@ -1,5 +1,15 @@
+import { LocalLibraryOpenError } from '@/features/local-library/localLibraryOpenError';
+import { LocalLibraryRecovery } from '@/features/local-library/LocalLibraryRecovery';
+import type { ComponentProps } from 'react';
+import { parseWorkspaceRef } from '@repo/workspace';
+import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import type { HostedCatalogRuntime } from '../hostedCatalogApi';
-import type { LocalIdentity, WorkspaceCatalog } from '@repo/workspace';
+import type {
+  LocalIdentity,
+  WorkspaceCatalog,
+  WorkspaceOrigin,
+  WorkspaceRef,
+} from '@repo/workspace';
 import type {
   ProductMutationOptions,
   ProductQueryOptions,
@@ -11,6 +21,8 @@ import {
 
 export interface WorkspaceCatalogContextValue {
   catalog: WorkspaceCatalog;
+  origin?: WorkspaceOrigin;
+  scopeKey?: string;
   hosted?: HostedCatalogRuntime;
   identity: LocalIdentity;
   queryOptions: ProductQueryOptions;
@@ -69,4 +81,49 @@ export const useWorkspaceCatalog = workspaceCatalogAcquisition.useValue;
  * recorder — passes no slots and gets the other half of the same guarantee: it
  * mounts, and therefore runs, exactly when the catalog arrives.
  */
-export const RequireWorkspaceCatalog = workspaceCatalogAcquisition.Require;
+export function RequireWorkspaceCatalog(
+  props: ComponentProps<typeof workspaceCatalogAcquisition.Require>,
+) {
+  return (
+    <workspaceCatalogAcquisition.Require
+      {...props}
+      failed={(error) =>
+        error instanceof LocalLibraryOpenError ? (
+          <LocalLibraryRecovery
+            origin={error.origin}
+            retry={() => {
+              window.location.reload();
+            }}
+          />
+        ) : (
+          props.failed?.(error)
+        )
+      }
+    />
+  );
+}
+
+/** Capture the catalog's actual document origin before an asynchronous action. */
+export function workspaceReferenceForCatalog(
+  context: WorkspaceCatalogContextValue,
+  workspaceId: string,
+  documents: WorkspaceDocumentService,
+): WorkspaceRef {
+  if (context.hosted) {
+    const source = context.hosted.links.capture({
+      kind: 'workspace',
+      id: workspaceId,
+    });
+    return parseWorkspaceRef({
+      workspaceId,
+      origin: {
+        kind: 'hosted',
+        endpoint: source.endpoint,
+        accountId: source.accountId,
+        sessionId: source.sessionId,
+        ...(source.linkId ? { linkId: source.linkId } : {}),
+      },
+    });
+  }
+  return documents.reference(workspaceId, context.origin);
+}
