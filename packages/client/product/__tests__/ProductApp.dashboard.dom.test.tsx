@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { hostedCreatedWorkspaceFixture } from './features/workspace-catalog/_hostedCreatedWorkspace';
 import {
   fakeTeamId,
@@ -14,7 +15,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
@@ -60,11 +61,11 @@ function renderProduct(
 ) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
-  const localServices = createLocalProductServices();
+  const localServices = createTestProductServices();
 
   const view = render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
@@ -77,7 +78,7 @@ function renderProduct(
           },
           workspacePreview: localServices.workspacePreview,
         },
-      }}
+      })}
     />,
   );
   return { ...view, catalog };

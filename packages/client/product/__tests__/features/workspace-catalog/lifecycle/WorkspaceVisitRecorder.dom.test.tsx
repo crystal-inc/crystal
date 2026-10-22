@@ -97,3 +97,51 @@ describe('WorkspaceVisitRecorder', () => {
     );
   });
 });
+
+it('does not record a retained local document in a different acquired catalog', async () => {
+  const { WorkspaceDocumentBindingProvider } =
+    await import('@/features/editor/core/workspace/WorkspaceDocContext');
+  const { createFakeWorkspaceCatalog } = await import('../_fakeCatalog');
+  const { catalog } = createFakeWorkspaceCatalog();
+  const record = vi.spyOn(catalog, 'recordVisit');
+  render(
+    <WorkspaceCatalogContext
+      value={{
+        status: 'ready',
+        value: {
+          catalog,
+          identity: await catalog.getLocalIdentity(),
+          origin: {
+            kind: 'local',
+            accountId: 'account',
+            libraryId: 'library-b',
+          },
+          queryOptions: {
+            networkMode: 'always',
+            staleTime: Infinity,
+            refetchOnWindowFocus: false,
+            retry: false,
+          },
+          mutationOptions: { networkMode: 'always', retry: false },
+        },
+      }}
+    >
+      <WorkspaceDocumentBindingProvider
+        value={{
+          ref: {
+            workspaceId: 'same-id',
+            origin: {
+              kind: 'local',
+              accountId: 'account',
+              libraryId: 'library-a',
+            },
+          },
+        }}
+      >
+        <WorkspaceVisitRecorder workspaceId='same-id' />
+      </WorkspaceDocumentBindingProvider>
+    </WorkspaceCatalogContext>,
+  );
+  await Promise.resolve();
+  expect(record).not.toHaveBeenCalled();
+});

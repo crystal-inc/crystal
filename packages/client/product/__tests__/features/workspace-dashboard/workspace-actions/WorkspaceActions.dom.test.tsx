@@ -1,3 +1,6 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
+import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
+import { env } from '@/env';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import '../../onboarding/_existingAccountRpc';
 import {
@@ -29,7 +32,7 @@ import {
   type WorkspaceSummary,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { fakeTeamId, fakeUserId } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
 import { save } from '../../../_setup/clientHost';
@@ -225,15 +228,39 @@ function renderRoute(
   catalog: WorkspaceCatalog,
 ) {
   window.history.replaceState(null, '', path);
-  const localServices = createLocalProductServices();
+  const localServices = createTestProductServices();
+  const auth = signedInProductAuth();
+  const documents = createWorkspaceDocumentService({
+    session: auth.session,
+    apiUrl: env.VITE_API_URL,
+    captureHosted: () => ({
+      endpoint: 'wss://fixture.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2'],
+      readAccess: async () => ({ kind: 'legacy-realtime' }),
+      assertCanExport: async () => {},
+      createClient: (options) => ({
+        start: async () => {
+          options.onRoomAccess?.('editor');
+          options.head.publishApplied({
+            generation: 1,
+            serverSequence: 0,
+            stateHash: `sha256:${'a'.repeat(64)}`,
+          });
+        },
+        retryConnection: async () => {},
+        dispose: async () => {},
+      }),
+    }),
+  });
   return render(
     <>
       <Toaster />
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: { editor: editorScreen },
           services: {
-            auth: signedInProductAuth(),
+            auth,
+            documents,
             agent: localServices.agent,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
@@ -241,7 +268,7 @@ function renderRoute(
             },
             workspacePreview: localServices.workspacePreview,
           },
-        }}
+        })}
       />
     </>,
   );
@@ -521,8 +548,15 @@ describe('workspace collection actions', () => {
 
     await waitFor(() =>
       expect(mocks.exportCrystalWorkspace).toHaveBeenCalledWith(
-        'launch-brief',
+        expect.objectContaining({
+          workspaceId: 'launch-brief',
+          origin: expect.objectContaining({
+            kind: 'hosted',
+            accountId: 'test-user',
+          }),
+        }),
         'Launch brief',
+        expect.objectContaining({ open: expect.any(Function) }),
       ),
     );
     // The real export ran to the host's save dialog, which the user dismissed.
@@ -541,7 +575,10 @@ describe('workspace collection actions', () => {
     expect(editorScreen).not.toHaveBeenCalled();
   });
 
-  it('refuses to export a workspace this device never opened, without saving anything', async () => {
+  it('reports an unavailable export origin without saving or navigating', async () => {
+    mocks.exportCrystalWorkspace.mockRejectedValueOnce(
+      new Error('Origin unavailable'),
+    );
     const user = userEvent.setup();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     openedWorkspaceIds.add('remote-brief');
@@ -560,11 +597,13 @@ describe('workspace collection actions', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Export .crystal' }));
 
     const toast = await screen.findByText(
-      'Open this workspace once before exporting it.',
+      "Couldn't export workspace. Try again.",
     );
-    expect(toast.closest('[aria-live]')?.getAttribute('aria-live')).toBe('polite');
+    expect(toast.closest('[aria-live]')?.getAttribute('aria-live')).toBe(
+      'polite',
+    );
     expect(save).not.toHaveBeenCalled();
-    expect(logged).not.toHaveBeenCalledWith(
+    expect(logged).toHaveBeenCalledWith(
       '.crystal export error:',
       expect.anything(),
     );
@@ -592,7 +631,9 @@ describe('workspace collection actions', () => {
     const toast = await screen.findByText(
       "Couldn't export workspace. Try again.",
     );
-    expect(toast.closest('[aria-live]')?.getAttribute('aria-live')).toBe('polite');
+    expect(toast.closest('[aria-live]')?.getAttribute('aria-live')).toBe(
+      'polite',
+    );
     expect(getToastsSnapshot().at(-1)?.severity).toBe('error');
     expect(logged).toHaveBeenCalledWith(
       '.crystal export error:',

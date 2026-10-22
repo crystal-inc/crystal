@@ -3,21 +3,33 @@ import type { ProjectId, TeamId } from '@repo/workspace';
 export type SettingsSection = 'profile' | 'appearance' | 'agents';
 
 export type Route =
-  | { screen: 'dashboard' }
-  | { screen: 'team'; teamId: TeamId }
-  | { screen: 'team-settings'; teamId: TeamId; section: string }
-  | { screen: 'drafts' }
-  | { screen: 'shared-with-me' }
-  | { screen: 'favorites' }
-  | { screen: 'resource-trash' }
+  | { screen: 'dashboard'; libraryId?: string }
+  | { screen: 'team'; teamId: TeamId; libraryId?: string }
+  | {
+      screen: 'team-settings';
+      teamId: TeamId;
+      section: string;
+      libraryId?: string;
+    }
+  | { screen: 'drafts'; libraryId?: string }
+  | { screen: 'shared-with-me'; libraryId?: string }
+  | { screen: 'favorites'; libraryId?: string }
+  | { screen: 'resource-trash'; libraryId?: string }
   | { screen: 'invitation'; token: string | null }
-  | { screen: 'project'; projectId: ProjectId; linkId?: string }
+  | {
+      screen: 'project';
+      projectId: ProjectId;
+      linkId?: string;
+      libraryId?: string;
+    }
   | {
       screen: 'editor';
+      libraryId?: string;
       workspaceId: string;
       conversationId?: string;
       linkId?: string;
     }
+  | { screen: 'local-unavailable' }
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
   | { screen: 'spike-integration' }
@@ -224,6 +236,50 @@ export function parseRoute(
   query: string = '',
   hash: string = '',
 ): Route {
+  if (path === '/local' || path.startsWith('/local/')) {
+    try {
+      const collection =
+        /^\/local\/libraries\/([A-Za-z0-9_-]{1,128})\/(drafts|favorites|trash|shared-with-me)$/.exec(
+          path,
+        );
+      if (collection)
+        return {
+          screen:
+            collection[2] === 'trash'
+              ? 'resource-trash'
+              : (collection[2] as 'drafts' | 'favorites' | 'shared-with-me'),
+          libraryId: collection[1],
+        };
+      const team =
+        /^\/local\/libraries\/([A-Za-z0-9_-]{1,128})(\/teams\/[^/]+(?:\/settings(?:\/[^/]+)?)?)$/.exec(
+          path,
+        );
+      if (team) {
+        const parsed = parseRoute(team[2]!);
+        if (parsed.screen === 'team' || parsed.screen === 'team-settings')
+          return { ...parsed, libraryId: team[1] };
+        return { screen: 'local-unavailable' };
+      }
+      const match =
+        /^\/local\/libraries\/([^/]+)(?:\/(workspaces|projects)\/([^/]+))?$/.exec(
+          path,
+        );
+      if (!match) return { screen: 'local-unavailable' };
+      const libraryId = decodeURIComponent(match[1]!);
+      const id =
+        match[3] === undefined ? undefined : decodeURIComponent(match[3]);
+      const valid = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value);
+      if (!valid(libraryId) || (id !== undefined && !valid(id)))
+        return { screen: 'local-unavailable' };
+      if (match[2] === 'workspaces' && id)
+        return { screen: 'editor', libraryId, workspaceId: id };
+      if (match[2] === 'projects' && id)
+        return { screen: 'project', libraryId, projectId: id as ProjectId };
+      return { screen: 'dashboard', libraryId };
+    } catch {
+      return { screen: 'local-unavailable' };
+    }
+  }
   if (path === '/invitations') {
     const tokens = new URLSearchParams(query).getAll('token');
     const fragment = new URLSearchParams(hash.replace(/^#/, '')).getAll(
@@ -260,9 +316,19 @@ export function parseRoute(
 }
 
 export function routeToPath(route: Route): string {
+  if (
+    'libraryId' in route &&
+    route.libraryId &&
+    !['editor', 'project', 'dashboard'].includes(route.screen)
+  ) {
+    const { libraryId, ...rest } = route;
+    return `/local/libraries/${encodeURIComponent(libraryId)}${routeToPath(rest)}`;
+  }
   switch (route.screen) {
     case 'dashboard':
-      return '/';
+      return route.libraryId
+        ? `/local/libraries/${encodeURIComponent(route.libraryId)}`
+        : '/';
     case 'team':
       return `/teams/${encodeURIComponent(route.teamId)}`;
     case 'team-settings':
@@ -280,8 +346,12 @@ export function routeToPath(route: Route): string {
         ? `/invitations#${new URLSearchParams({ token: route.token })}`
         : '/invitations';
     case 'project':
+      if (route.libraryId)
+        return `/local/libraries/${encodeURIComponent(route.libraryId)}/projects/${encodeURIComponent(route.projectId)}`;
       return `/projects/${encodeURIComponent(route.projectId)}${route.linkId ? `?${new URLSearchParams({ linkId: route.linkId })}` : ''}`;
     case 'editor':
+      if (route.libraryId)
+        return `/local/libraries/${encodeURIComponent(route.libraryId)}/workspaces/${encodeURIComponent(route.workspaceId)}`;
       return (
         (route.conversationId
           ? `/editor/${encodeURIComponent(route.workspaceId)}/conversations/${encodeURIComponent(route.conversationId)}`
@@ -290,6 +360,8 @@ export function routeToPath(route: Route): string {
           ? `?${new URLSearchParams({ linkId: route.linkId })}`
           : '')
       );
+    case 'local-unavailable':
+      return '/local/unavailable';
     case 'bench':
       return `/bench/${route.sceneId}`;
     case 'spike-tiling':

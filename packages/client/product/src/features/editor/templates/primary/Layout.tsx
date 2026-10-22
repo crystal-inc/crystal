@@ -28,8 +28,10 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import {
   WorkspaceDocProvider,
   useOptionalWorkspaceDoc,
+  useOptionalWorkspaceDocumentBinding,
   useWorkspaceDoc,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
@@ -44,7 +46,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorPanelPersistence,
 } from '@/features/editor/core/storage/editorStorage';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import {
   RequireWorkspaceCatalog,
   WorkspaceVisitRecorder,
@@ -156,11 +158,12 @@ export function PrimaryLayout({
   // On an authenticated host the editor route already opened the realtime
   // document; the local composition opens its own. Both go through one boot.
   const realtimeDocument = useOptionalWorkspaceDoc();
+  const documentBinding = useOptionalWorkspaceDocumentBinding();
   const boot = useBootstrapWorkspace(
     workspaceId,
     realtimeDocument ?? undefined,
   );
-  const { navigate, back, forward } = useNavigation();
+  const { navigate, back, forward } = useCatalogNavigation();
 
   if (boot.state === 'error') {
     return (
@@ -176,6 +179,7 @@ export function PrimaryLayout({
     return (
       <EditorLoadingSurface
         workspaceId={workspaceId}
+        reference={documentBinding?.ref}
         onBack={() => navigate({ screen: 'dashboard' })}
       />
     );
@@ -400,7 +404,10 @@ function PrimaryEditorBody({
                     onActivityChange={canvasActivity.onActivityChange}
                   />
                 </Editor.Canvas>
-                <MainCanvasLoadingPlaceholder workspaceId={doc.id} />
+                <MainCanvasLoadingPlaceholder
+                  workspaceId={doc.id}
+                  reference={getWorkspaceDocumentRef(doc)}
+                />
               </>
             }
           />

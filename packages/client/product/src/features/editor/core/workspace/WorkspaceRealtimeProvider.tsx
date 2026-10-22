@@ -93,6 +93,8 @@ export type WorkspaceAccessReadResult =
   | Readonly<{ kind: 'legacy-realtime' }>;
 
 export interface WorkspaceRealtimeProviderProps {
+  /** Logical file identity for opening state, derived pictures and protocol hints. */
+  readonly openingKey?: string;
   /** Frozen hosted acquisition identity. Positive legacy selection keeps the default cache. */
   readonly cacheKey?: string;
   /** Captured origin lifetime transfers to the canonical resource's last borrower. */
@@ -425,16 +427,17 @@ export async function openHostedWorkspaceResource(
   );
   // This device's last picture of the file reaches the screen before loading
   // the document holds the thread (bounded; nothing waits without a picture).
-  beginOpening(documentId);
-  await sceneMirrorHeadStart(documentId);
-  markOpening(documentId, 'document');
+  const openingKey = props.openingKey ?? documentId;
+  beginOpening(openingKey);
+  await sceneMirrorHeadStart(openingKey);
+  markOpening(openingKey, 'document');
   const openDocument = props.openDocument ?? WorkspaceDoc.open;
   const documentCacheKey =
     legacyRealtime || cacheKey === undefined ? undefined : cacheKey;
   const handoffKey = workspaceDbName(documentId, documentCacheKey);
   // The server's format is authoritative; this is the last answer it gave
   // (or the configured default), corrected by a format close on connect.
-  const format = documentFormatFor(documentId);
+  const format = documentFormatFor(openingKey);
   /** Late-bound: the compact session may answer before the handlers below exist. */
   const sessionHandlers: {
     onRoomAccess:
@@ -506,12 +509,12 @@ export async function openHostedWorkspaceResource(
       } catch (error) {
         // The server holds it as Yjs and nothing was opened yet: open it so.
         if (!(error instanceof CompactFormatMismatch)) throw error;
-        rememberDocumentFormat(documentId, 'yjs');
+        rememberDocumentFormat(openingKey, 'yjs');
         opened = { document: await openYjs(), format: 'yjs' };
       }
     } else opened = { document: await openYjs(), format: 'yjs' };
   } catch (error) {
-    abandonOpening(documentId);
+    abandonOpening(openingKey);
     props.releaseOrigin?.();
     throw error;
   }
@@ -521,7 +524,7 @@ export async function openHostedWorkspaceResource(
     opened.format === 'compact'
       ? (compactSession as CompactDocumentSession | null)
       : null;
-  markOpening(documentId, 'document-loaded');
+  markOpening(openingKey, 'document-loaded');
   let unpublishHead: (() => void) | undefined;
   let detachAuthority: (() => void) | undefined;
   let detachChanges: (() => void) | undefined;
@@ -674,7 +677,7 @@ export async function openHostedWorkspaceResource(
     load?: CompactSnapshotLoad,
   ) => {
     if (disposed || retired || snapshot.reopen) return;
-    rememberDocumentFormat(documentId, nextFormat);
+    rememberDocumentFormat(openingKey, nextFormat);
     if (load) compactHandoffs.set(handoffKey, { load });
     // Nothing more may be written to a copy that is about to be replaced.
     authority.update({
@@ -851,7 +854,7 @@ export async function openHostedWorkspaceResource(
       async dispose() {
         if (disposed) return;
         disposed = true;
-        abandonOpening(documentId);
+        abandonOpening(openingKey);
         ++refreshEpoch;
         authority.update({
           capabilities: { canView: false, canEdit: false },

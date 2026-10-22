@@ -1,3 +1,4 @@
+import { createFullServicesRuntime } from './host/fullServicesRuntime';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ProductApp } from '@repo/product/ProductApp';
@@ -68,14 +69,25 @@ async function startNativeApp(): Promise<void> {
       : undefined;
   const platform = await invoke<string>('host_platform');
   const enableLocalAi = platform === 'macos';
-  const mcp = enableLocalAi ? await startLocalMcp() : undefined;
   const host = createNativeHost({
     providerSignInPorts,
     enableBrowser: platform === 'macos',
+    enableLocalLibrary: platform === 'macos',
     enableColorSampling: platform === 'macos',
     enableLocalAi,
-    mcp,
   });
+  if (enableLocalAi) {
+    const fullRuntime = createFullServicesRuntime({
+      async start() {
+        host.mcp = await startLocalMcp();
+      },
+      async stop() {
+        host.mcp = undefined;
+        await invoke('local_mcp_stop');
+      },
+    });
+    host.startFullServices = (signal) => fullRuntime.acquire(signal);
+  }
   const cleanupHost = installClientHost(host);
   const invitationReceiver = receiveNativeInvitations({
     scheme: import.meta.env.VITE_NATIVE_AUTH_SCHEME || 'crystal-auth',

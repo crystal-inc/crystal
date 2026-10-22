@@ -1,7 +1,8 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import './features/onboarding/_existingAccountRpc';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from './features/auth/_testProductRuntime';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
@@ -52,11 +53,11 @@ describe('ProductApp E2E fixture composition', () => {
     window.history.replaceState(null, '', '/');
     const { ProductApp } = await import('@/ProductApp');
     const { catalog } = createFakeWorkspaceCatalog();
-    const localServices = createLocalProductServices();
+    const localServices = createTestProductServices();
 
     render(
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: {},
           services: {
             auth: signedInProductAuth(),
@@ -67,7 +68,7 @@ describe('ProductApp E2E fixture composition', () => {
             },
             workspacePreview: localServices.workspacePreview,
           },
-        }}
+        })}
       />,
     );
 
@@ -84,11 +85,11 @@ describe('ProductApp E2E fixture composition', () => {
     window.history.replaceState(null, '', '/');
     const ProductApp = await freshProductApp();
     const server = createFakeAuthServer();
-    const localServices = createLocalProductServices();
+    const localServices = createTestProductServices();
 
     render(
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: {},
           services: {
             auth: {
@@ -105,7 +106,7 @@ describe('ProductApp E2E fixture composition', () => {
             workspaceCatalog: localServices.workspaceCatalog,
             workspacePreview: localServices.workspacePreview,
           },
-        }}
+        })}
       />,
     );
 
@@ -124,11 +125,11 @@ describe('ProductApp E2E fixture composition', () => {
     window.history.replaceState(null, '', '/');
     const ProductApp = await freshProductApp();
     const server = createFakeAuthServer();
-    const localServices = createLocalProductServices();
+    const localServices = createTestProductServices();
 
     render(
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: {},
           services: {
             auth: {
@@ -145,7 +146,7 @@ describe('ProductApp E2E fixture composition', () => {
             workspaceCatalog: localServices.workspaceCatalog,
             workspacePreview: localServices.workspacePreview,
           },
-        }}
+        })}
       />,
     );
 

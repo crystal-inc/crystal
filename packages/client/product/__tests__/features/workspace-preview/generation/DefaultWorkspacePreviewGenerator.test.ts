@@ -8,9 +8,23 @@ import type {
   WorkspacePreviewCheckpoint,
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
+  WorkspacePreviewDocument,
 } from '@/features/workspace-preview/generation/types';
 import type { Theme } from '@/shared/types/theme';
 
+const reference = (workspaceId: string) => ({
+  workspaceId,
+  origin: {
+    kind: 'local' as const,
+    libraryId: 'test-library',
+    accountId: 'test-user',
+  },
+});
+function leased(
+  doc: WorkspacePreviewDocument['doc'] & { destroy(): Promise<void> },
+): WorkspacePreviewDocument {
+  return { ref: reference('workspace-1'), doc, close: () => doc.destroy() };
+}
 const checkpoint = (
   revision = 'revision-1',
   firstPageId: string | null = 'page-1',
@@ -85,6 +99,7 @@ function fixture(
       repository,
       renderer,
       source,
+      reference,
       now,
       getTheme,
     }),
@@ -317,7 +332,7 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       destroy: vi.fn(async () => undefined),
     };
     const f = fixture();
-    vi.mocked(f.source.open).mockResolvedValueOnce(awaiting as never);
+    vi.mocked(f.source.open).mockResolvedValueOnce(leased(awaiting));
 
     await expect(
       f.generator.repair('workspace-1' as never),
@@ -333,7 +348,7 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     const openedDocument = (revision: string) => ({
       isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint(revision).snapshot),
-      getPages: vi.fn(() => [{ id: 'page-1' }]),
+      getPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
       destroy: vi.fn(async () => undefined),
     });
     const first = openedDocument('one');
@@ -352,8 +367,8 @@ describe('DefaultWorkspacePreviewGenerator', () => {
         mimeType: 'image/jpeg',
       });
     vi.mocked(f.source.open)
-      .mockResolvedValueOnce(first as never)
-      .mockResolvedValueOnce(second as never);
+      .mockResolvedValueOnce(leased(first))
+      .mockResolvedValueOnce(leased(second));
 
     const one = f.generator.repair('workspace-1' as never);
     const two = f.generator.repair('workspace-1' as never);
@@ -375,13 +390,13 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     const activeDocument = {
       isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint('active').snapshot),
-      getPages: vi.fn(() => [{ id: 'page-1' }]),
+      getPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
       destroy: vi.fn(async () => undefined),
     };
     const queuedDocument = {
       isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint('queued').snapshot),
-      getPages: vi.fn(() => [{ id: 'page-1' }]),
+      getPages: vi.fn(() => [{ id: 'page-1', name: 'Page' }]),
       destroy: vi.fn(async () => undefined),
     };
     const renderPending = new Promise<void>((resolve) => {
@@ -393,8 +408,8 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       return { bytes: new Uint8Array([1]), mimeType: 'image/jpeg' };
     });
     vi.mocked(setup.source.open)
-      .mockResolvedValueOnce(activeDocument as never)
-      .mockResolvedValueOnce(queuedDocument as never);
+      .mockResolvedValueOnce(leased(activeDocument))
+      .mockResolvedValueOnce(leased(queuedDocument));
 
     const active = setup.generator.repair('workspace-1' as never);
     const queued = setup.generator.repair('workspace-2' as never);

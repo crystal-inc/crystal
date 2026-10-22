@@ -1,5 +1,6 @@
 import type {
   WorkspaceId,
+  WorkspaceRef,
   WorkspacePreviewManifest,
   WorkspacePreviewRepository,
 } from '@repo/workspace';
@@ -31,6 +32,7 @@ export interface DefaultWorkspacePreviewGeneratorOptions {
   repository: WorkspacePreviewRepository;
   renderer: WorkspacePreviewRenderer;
   source: WorkspacePreviewSource;
+  reference: (workspaceId: WorkspaceId) => WorkspaceRef;
   now?: () => number;
   getTheme?: () => Theme;
 }
@@ -43,6 +45,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   private readonly repairs = new RepairQueue(
     WORKSPACE_PREVIEW_REPAIR_CONCURRENCY,
   );
+  private readonly controller = new AbortController();
   private closePromise: Promise<void> | null = null;
 
   constructor(options: DefaultWorkspacePreviewGeneratorOptions) {
@@ -160,7 +163,11 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   repair(workspaceId: WorkspaceId): Promise<void> {
     return this.repairs.run(async () => {
       debugWorkspacePreview('repair.open', { workspaceId });
-      const document = await this.options.source.open(workspaceId);
+      const opened = await this.options.source.open(
+        this.options.reference(workspaceId),
+        this.controller.signal,
+      );
+      const document = opened.doc;
       try {
         // Nothing to render until the server's state arrives; the editor's
         // hydrated document schedules its own preview afterwards.
@@ -176,13 +183,14 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         });
         await this.generateSnapshot(checkpoint);
       } finally {
-        await document.destroy();
+        await opened.close();
       }
     });
   }
 
   close(): Promise<void> {
     if (!this.closePromise) {
+      this.controller.abort();
       this.closePromise = this.repairs.close(
         new Error('Workspace preview generator is closed.'),
       );

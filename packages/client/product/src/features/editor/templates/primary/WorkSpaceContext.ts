@@ -9,7 +9,7 @@ import {
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
 import { startAgentChat } from '@/features/agent/application/startAgentChat';
-import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
+import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
@@ -80,7 +80,7 @@ export function useWorkSpaceValue({
   documentId,
   initialSessionId,
 }: WorkSpacePanelControls): WorkSpaceValue {
-  const service = useAgentSessionService();
+  const service = useOptionalAgentSessionService();
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
@@ -94,9 +94,10 @@ export function useWorkSpaceValue({
     () => ({
       open,
       documentId,
-      view: initialSessionId
-        ? { kind: 'chat', sessionId: initialSessionId }
-        : { kind: 'tokens' },
+      view:
+        service && initialSessionId
+          ? { kind: 'chat', sessionId: initialSessionId }
+          : { kind: 'tokens' },
     }),
   );
   if (presentation.open !== open || presentation.documentId !== documentId)
@@ -113,10 +114,10 @@ export function useWorkSpaceValue({
     },
     [],
   );
-  const catalog = modelsQuery.data;
+  const catalog = service ? modelsQuery.data : undefined;
   const catalogFailed = modelsQuery.isError;
   const refetchModels = modelsQuery.refetch;
-  const listed = sessionsQuery.data;
+  const listed = service ? sessionsQuery.data : undefined;
 
   return useMemo((): WorkSpaceValue => {
     const ensureOpen = () => {
@@ -144,13 +145,18 @@ export function useWorkSpaceValue({
       documentId,
       sessions,
       canCreateChat: available.length > 0,
-      modelCatalogNotice: modelCatalogNotice({
-        status,
-        models,
-        diagnostics: catalog?.diagnostics ?? [],
-      }),
-      reloadModels: () => void refetchModels(),
+      modelCatalogNotice: !service
+        ? null
+        : modelCatalogNotice({
+            status,
+            models,
+            diagnostics: catalog?.diagnostics ?? [],
+          }),
+      reloadModels: () => {
+        if (service) void refetchModels();
+      },
       newChat(modelId = null) {
+        if (!service) return;
         setView({ kind: 'new-chat', modelId });
         ensureOpen();
       },
@@ -160,6 +166,7 @@ export function useWorkSpaceValue({
         ensureOpen();
       },
       openSession(sessionId) {
+        if (!service) return;
         publishView(presentation, { kind: 'chat', sessionId });
       },
       startChat(content, modelId) {
@@ -167,7 +174,7 @@ export function useWorkSpaceValue({
           available.find((candidate) => candidate.id === modelId) ??
           available[0];
         const text = content.trim();
-        if (!model || text.length === 0) return false;
+        if (!service || !model || text.length === 0) return false;
         // Admission includes the opening requested by this command. That initial
         // false -> true transition is valid; later close/reopen changes the owner.
         const admission: WorkSpacePresentation = {

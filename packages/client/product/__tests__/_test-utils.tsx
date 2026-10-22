@@ -1,3 +1,8 @@
+import {
+  ProductAccessProvider,
+  type ProductRuntimeContext,
+} from '@/features/product-access/ProductAccessProvider';
+import { FULL_PRODUCT_CONTEXT } from './features/product-access/_fullProductAccess';
 /**
  * Shared test harness for product DOM tests.
  *
@@ -39,6 +44,7 @@ export interface RenderWithDocResult {
 }
 
 export interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
+  productContext?: ProductRuntimeContext;
   /** Hook to mutate the doc before the UI renders (seed sets, modes, …). */
   setup?: (doc: WorkspaceDoc) => void | Promise<void>;
   /**
@@ -93,15 +99,20 @@ export async function renderWithDoc(
       scene.release();
     });
     return (
-      <WorkspaceDocProvider value={doc}>
-        <WorkspaceSurfaceProvider value={surface}>
-          {children}
-        </WorkspaceSurfaceProvider>
-      </WorkspaceDocProvider>
+      <ProductAccessProvider
+        value={options?.productContext ?? FULL_PRODUCT_CONTEXT}
+      >
+        <WorkspaceDocProvider value={doc}>
+          <WorkspaceSurfaceProvider value={surface}>
+            {children}
+          </WorkspaceSurfaceProvider>
+        </WorkspaceDocProvider>
+      </ProductAccessProvider>
     );
   };
 
   const renderOptions: RenderWithDocOptions = { ...options };
+  delete renderOptions.productContext;
   delete renderOptions.setup;
   delete renderOptions.userEventOptions;
   delete renderOptions.workspaceId;

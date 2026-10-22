@@ -1,0 +1,129 @@
+import { afterEach, expect, it } from 'vitest';
+import {
+  createEditorTabs,
+  editorTabAnchor,
+} from '@/features/editor/core/editor-tabs/editorTabs';
+import { projectTabStrip } from '@/features/editor/core/editor-tabs/tabStripProjection';
+import { createEditorTabsStorage } from '@/features/editor/core/storage/editorTabsStorage';
+import {
+  persistWorkspaceRef,
+  type StoredWorkspaceRef,
+} from '@/features/workspace-runtime/storedWorkspaceRef';
+
+const references: StoredWorkspaceRef[] = [
+  {
+    workspaceId: 'same-id',
+    origin: { kind: 'local', accountId: 'reader', libraryId: 'a' },
+  },
+  {
+    workspaceId: 'same-id',
+    origin: { kind: 'local', accountId: 'reader', libraryId: 'b' },
+  },
+  persistWorkspaceRef({
+    workspaceId: 'same-id',
+    origin: {
+      kind: 'hosted',
+      accountId: 'reader',
+      endpoint: 'https://api.example.test/',
+      sessionId: 'live-session-proof',
+    },
+  }),
+];
+afterEach(() => localStorage.clear());
+it('adopts a confirmed legacy Full tab without changing its id and never claims it for a local library', () => {
+  const tabs = createEditorTabs(
+    { tabs: [], activeTabId: null, contextWorkspaceId: null },
+    () => {},
+  );
+  const legacy = tabs.open(
+    { kind: 'canvas', workspaceId: 'same-id', pageId: 'same-page' },
+    'Page',
+  );
+  expect(() => tabs.adoptLegacyWorkspace('same-id', references[0]!)).toThrow();
+  tabs.adoptLegacyWorkspace('same-id', references[2]!);
+  const adopted = tabs.open(
+    {
+      kind: 'canvas',
+      workspaceId: 'same-id',
+      pageId: 'same-page',
+      reference: references[2],
+    },
+    'Page',
+  );
+  expect(adopted.id).toBe(legacy.id);
+  expect(tabs.getSnapshot().tabs).toHaveLength(1);
+});
+it('keeps main tabs, pane anchors and workspace groups distinct for identical ids in three origins', () => {
+  const tabs = createEditorTabs(
+    { tabs: [], activeTabId: null, contextWorkspaceId: null },
+    () => {},
+  );
+  const opened = references.map((reference) =>
+    tabs.open(
+      {
+        kind: 'canvas',
+        workspaceId: 'same-id',
+        pageId: 'same-page',
+        reference,
+      },
+      'Page',
+    ),
+  );
+  expect(tabs.getSnapshot().tabs).toHaveLength(3);
+  expect(new Set(opened.map((tab) => tab.id)).size).toBe(3);
+  expect(new Set(opened.map(editorTabAnchor)).size).toBe(3);
+  expect(projectTabStrip(tabs.getSnapshot().tabs).sections).toHaveLength(3);
+  tabs.updateWorkspace('same-id', [], undefined, references[0]);
+  expect(tabs.getSnapshot().tabs.map((tab) => tab.id)).toEqual(
+    opened.slice(1).map((tab) => tab.id),
+  );
+});
+
+it('persists logical origins in the current main tab format without retaining a server session', () => {
+  const storage = createEditorTabsStorage('reader');
+  const tabs = createEditorTabs(storage.read(), storage.write);
+  for (const reference of references)
+    tabs.open(
+      {
+        kind: 'canvas',
+        workspaceId: 'same-id',
+        pageId: 'same-page',
+        reference,
+      },
+      'Page',
+    );
+  const cold = createEditorTabsStorage('reader').read();
+  expect(
+    cold.tabs.map((tab) =>
+      tab.resource.kind === 'canvas' ? tab.resource.reference : null,
+    ),
+  ).toEqual(references);
+  expect(
+    Array.from(
+      { length: localStorage.length },
+      (_, index) => localStorage.getItem(localStorage.key(index)!) ?? '',
+    ).join(''),
+  ).not.toContain('live-session-proof');
+  expect(cold.tabs).toHaveLength(3);
+});
+
+it('refuses a stored tab whose origin names a different document', () => {
+  const storage = createEditorTabsStorage('reader');
+  const bad = {
+    tabs: [
+      {
+        id: 'tab',
+        title: 'Page',
+        resource: {
+          kind: 'canvas',
+          workspaceId: 'same-id',
+          pageId: 'page',
+          reference: { ...references[0], workspaceId: 'another-file' },
+        },
+      },
+    ],
+    activeTabId: 'tab',
+  };
+  expect(() => storage.write(bad)).toThrow();
+  expect(storage.read().tabs).toEqual([]);
+});

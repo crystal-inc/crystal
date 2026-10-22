@@ -16,7 +16,13 @@ import {
   rememberDocumentFormat,
   rememberedDocumentFormat,
 } from '@/features/editor/core/workspace/documentFormat';
-import { DOC, ENDPOINT, FakeSocket, serverWithWorkspace, type FakeServer } from './_compactFakeServer';
+import {
+  DOC,
+  ENDPOINT,
+  FakeSocket,
+  serverWithWorkspace,
+  type FakeServer,
+} from './_compactFakeServer';
 
 afterEach(async () => {
   cleanup();
@@ -27,7 +33,9 @@ afterEach(async () => {
 
 function Probe() {
   const doc = useWorkspaceDoc();
-  const hasServerNode = doc.getPages().some((page) => page.sceneGraph.getNode('server-node'));
+  const hasServerNode = doc
+    .getPages()
+    .some((page) => page.sceneGraph.getNode('server-node'));
   return (
     <p>
       {doc.backend} document{hasServerNode ? ' with the server node' : ''}
@@ -39,6 +47,7 @@ function renderEditor(
   server: FakeServer,
   createClient: WorkspaceRealtimeProviderClientFactory,
   cacheKey: string = crypto.randomUUID(),
+  openingKey?: string,
 ) {
   const opened: string[] = [];
   const openDocument: WorkspaceRealtimeOpenDocument = async (input) => {
@@ -48,6 +57,7 @@ function renderEditor(
   const view = render(
     <WorkspaceRealtimeProvider
       documentId={DOC}
+      openingKey={openingKey}
       cacheKey={cacheKey}
       endpoint={ENDPOINT}
       webSocketProtocols={['crystal-workspace-v3', 'proof']}
@@ -73,6 +83,31 @@ function renderEditor(
 }
 
 describe('WorkspaceRealtimeProvider follows the server document format', () => {
+  it('scopes remembered protocol hints by the logical origin when document ids coincide', async () => {
+    const { server } = await serverWithWorkspace();
+    const key = 'hosted-origin-a';
+    rememberDocumentFormat(key, 'compact');
+    const v3 = vi.fn();
+    const createClient: WorkspaceRealtimeProviderClientFactory = (options) => ({
+      start: async () => {
+        v3();
+        options.onCompactDocument?.();
+      },
+      dispose: async () => {},
+      retryConnection: async () => {},
+    });
+    const first = renderEditor(server, createClient, crypto.randomUUID(), key);
+    await screen.findByText(
+      'compact document with the server node',
+      undefined,
+      { timeout: 5_000 },
+    );
+    expect(first.opened).toEqual(['compact']);
+    expect(v3).not.toHaveBeenCalled();
+    expect(rememberedDocumentFormat(DOC)).toBeNull();
+    expect(rememberedDocumentFormat('hosted-origin-b')).toBeNull();
+    expect(rememberedDocumentFormat(key)).toBe('compact');
+  });
   it('reopens a document on the compact store when its v3 socket is closed 4426 "document format compact"', async () => {
     const { server } = await serverWithWorkspace();
     const v3Documents: string[] = [];
@@ -86,7 +121,11 @@ describe('WorkspaceRealtimeProvider follows the server document format', () => {
       retryConnection: async () => undefined,
     });
     const { opened } = renderEditor(server, createClient);
-    await screen.findByText('compact document with the server node', undefined, { timeout: 5_000 });
+    await screen.findByText(
+      'compact document with the server node',
+      undefined,
+      { timeout: 5_000 },
+    );
     expect(v3Documents).toEqual(['yjs']);
     expect(opened).toEqual(['yjs', 'compact']);
     expect(rememberedDocumentFormat(DOC)).toBe('compact');
@@ -94,7 +133,11 @@ describe('WorkspaceRealtimeProvider follows the server document format', () => {
 
   it('opens a document the server holds as Yjs with v3 when its v4 hello is closed 4427', async () => {
     const { server } = await serverWithWorkspace();
-    server.hello = (socket) => socket.close(COMPACT_REALTIME_CLOSE_CODE.formatMismatch, YJS_DOCUMENT_CLOSE_REASON);
+    server.hello = (socket) =>
+      socket.close(
+        COMPACT_REALTIME_CLOSE_CODE.formatMismatch,
+        YJS_DOCUMENT_CLOSE_REASON,
+      );
     rememberDocumentFormat(DOC, 'compact');
     const v3Start = vi.fn(async () => undefined);
     const createClient: WorkspaceRealtimeProviderClientFactory = () => ({
@@ -122,11 +165,19 @@ describe('WorkspaceRealtimeProvider follows the server document format', () => {
     });
     // A first visit stores the compact copy and its cursor.
     const first = renderEditor(server, createClient, cacheKey);
-    await screen.findByText('compact document with the server node', undefined, { timeout: 5_000 });
+    await screen.findByText(
+      'compact document with the server node',
+      undefined,
+      { timeout: 5_000 },
+    );
     first.unmount();
     await new Promise((resolve) => setTimeout(resolve, 300));
     // The next visit opens that copy at once; the server now says the document is Yjs.
-    server.hello = (socket) => socket.close(COMPACT_REALTIME_CLOSE_CODE.formatMismatch, YJS_DOCUMENT_CLOSE_REASON);
+    server.hello = (socket) =>
+      socket.close(
+        COMPACT_REALTIME_CLOSE_CODE.formatMismatch,
+        YJS_DOCUMENT_CLOSE_REASON,
+      );
     const second = renderEditor(server, createClient, cacheKey);
     await screen.findByText('yjs document', undefined, { timeout: 5_000 });
     expect(second.opened).toEqual(['compact', 'yjs']);

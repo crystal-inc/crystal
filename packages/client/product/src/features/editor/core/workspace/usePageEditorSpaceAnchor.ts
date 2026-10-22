@@ -1,5 +1,12 @@
 import { useMountEffect } from '@repo/shared/react';
-import { useWorkspaceDoc } from './WorkspaceDocContext';
+import {
+  useWorkspaceDoc,
+  useOptionalWorkspaceDocumentBinding,
+} from './WorkspaceDocContext';
+import {
+  persistWorkspaceRef,
+  storedWorkspaceRefKey,
+} from '@/features/workspace-runtime/storedWorkspaceRef';
 import type { CanvasStateBinding } from '../engine/canvasStateBinding';
 import { useEditorSpace } from './EditorSpaceContext';
 
@@ -23,15 +30,25 @@ export function usePageEditorSpaceAnchor(
 ) {
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
+  const origin = useOptionalWorkspaceDocumentBinding();
+  const key = origin
+    ? storedWorkspaceRefKey(persistWorkspaceRef(origin.ref))
+    : documentId;
   useMountEffect(() => {
     const page = binding.state.page;
-    const prefix = pageEditorSpaceAnchor(documentId, '');
+    const prefix = pageEditorSpaceAnchor(key, '');
+    const legacy = pageEditorSpaceAnchor(documentId, '');
     return editor?.registerAnchor({
+      upgrade:
+        origin?.ref.origin.kind === 'hosted'
+          ? (anchor) =>
+              anchor.startsWith(legacy)
+                ? prefix + anchor.slice(legacy.length)
+                : anchor
+          : undefined,
       get: () => {
         const pageId = page.getState().activePageId;
-        return pageId === null
-          ? null
-          : pageEditorSpaceAnchor(documentId, pageId);
+        return pageId === null ? null : pageEditorSpaceAnchor(key, pageId);
       },
       subscribe: (listener) => {
         const stopPage = page.subscribe((next, previous) => {

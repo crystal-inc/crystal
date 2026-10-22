@@ -99,6 +99,7 @@ describe('test-only embedded WebDriver', () => {
         withGlobalTauri: true,
         security: {
           capabilities: [
+            'local-library',
             {
               identifier: 'e2e-main',
               description: 'enables the E2E-only embedded WebDriver',
@@ -158,7 +159,15 @@ describe('test-only embedded WebDriver', () => {
     expect(build).toMatch(
       /if env::var_os\("CARGO_FEATURE_E2E_RUNTIME"\)\.is_some\(\)[\s\S]*permissions_path_pattern\("e2e-permissions\/\*\.toml"\)/,
     );
-    expect(existsSync(resolve(tauriRoot, 'permissions'))).toBe(false);
+    expect(readFileSync(resolve(tauriRoot, 'build.rs'), 'utf8')).toMatch(
+      /let library_commands[\s\S]*local_library_open/,
+    );
+    expect(
+      readFileSync(
+        resolve(tauriRoot, 'capabilities/local-library.json'),
+        'utf8',
+      ),
+    ).not.toContain('local-library-test');
     const overlay = JSON.parse(
       readFileSync(resolve(tauriRoot, 'tauri.e2e.conf.json'), 'utf8'),
     );

@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { render, type RenderResult } from '@testing-library/react';
 import { vi } from 'vitest';
 import type {
@@ -6,7 +7,7 @@ import type {
   WorkspaceSummary,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   fakeProjectId,
   fakeTeamId,
@@ -62,10 +63,10 @@ export function renderCollection(
   catalog: WorkspaceCatalog,
 ): RenderResult {
   window.history.replaceState(null, '', path);
-  const localServices = createLocalProductServices();
+  const localServices = createTestProductServices();
   return render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
@@ -76,7 +77,7 @@ export function renderCollection(
           },
           workspacePreview: localServices.workspacePreview,
         },
-      }}
+      })}
     />,
   );
 }

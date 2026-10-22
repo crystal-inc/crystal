@@ -106,7 +106,7 @@ export function PrimaryToolbar({
 }: PrimaryToolbarProps) {
   const samplingEditor = useToolShortcuts();
   const { activeTool } = useActiveTool();
-  const { aiActive, toggleAi } = useAiMode();
+  const { aiActive, toggleAi, available: aiAvailable } = useAiMode();
   const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
   const [introDismissed, setIntroDismissed] = useState(false);
   const [chosenModelId, setChosenModelId] = useState<string | null>(null);
@@ -115,7 +115,8 @@ export function PrimaryToolbar({
     availableModels.find((model) => model.availability === 'available')?.id ??
     '';
   const aiOpen =
-    aiActive || (forceAiOpen && !aiPromptHandedOff && !introDismissed);
+    aiAvailable &&
+    (aiActive || (forceAiOpen && !aiPromptHandedOff && !introDismissed));
   const shouldFocusAiInput = aiActive && !forceAiOpen;
 
   const submitAiPrompt = (
@@ -164,7 +165,11 @@ export function PrimaryToolbar({
               onSubmit={submitAiPrompt}
             />
           ) : null}
-          <EditorToolBars aiOpen={aiOpen} onToggleAi={toggleAiOpen} />
+          <EditorToolBars
+            aiOpen={aiOpen}
+            aiAvailable={aiAvailable}
+            onToggleAi={toggleAiOpen}
+          />
         </div>
       </Toolbar.Provider>
     </ReactProfilerBoundary>

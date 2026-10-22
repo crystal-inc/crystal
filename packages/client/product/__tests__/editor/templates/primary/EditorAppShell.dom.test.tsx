@@ -1,3 +1,4 @@
+import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
 }));
@@ -78,14 +79,20 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
     emptyReason: 'no-sets' as const,
   }),
 }));
-vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
-    children,
-  // The shell holds no document here, but chrome inside it reads the open
-  // workspace's identity to scope per-document preferences and session state.
-  useWorkspaceDoc: () => ({ id: 'workspace-1', ydoc: { clientID: 1 } }),
-  useOptionalWorkspaceDoc: () => null,
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceDocContext',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
+    >()),
+    WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
+      children,
+    // The shell holds no document here, but chrome inside it reads the open
+    // workspace's identity to scope per-document preferences and session state.
+    useWorkspaceDoc: () => ({ id: 'workspace-1', ydoc: { clientID: 1 } }),
+    useOptionalWorkspaceDoc: () => null,
+  }),
+);
 
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
   WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) =>
@@ -125,7 +132,8 @@ vi.mock('@/features/editor/core/hooks', () => ({
   }),
 }));
 
-vi.mock('@/navigation/RouterProvider', () => ({
+vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/navigation/RouterProvider')>()),
   useNavigation,
 }));
 
@@ -178,11 +186,13 @@ function PrimaryLayout({ workspaceId }: { workspaceId: string }) {
   });
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <AgentSessionProvider service={agentService}>
-        <PrimaryLayoutView workspaceId={workspaceId} />
-      </AgentSessionProvider>
-    </QueryClientProvider>
+    <FullProductAccess>
+      <QueryClientProvider client={queryClient}>
+        <AgentSessionProvider service={agentService}>
+          <PrimaryLayoutView workspaceId={workspaceId} />
+        </AgentSessionProvider>
+      </QueryClientProvider>
+    </FullProductAccess>
   );
 }
 
@@ -716,7 +726,9 @@ describe('the editor chrome entrance', () => {
     bootstrap.current = { state: 'loading' };
     const view = render(<PrimaryLayout workspaceId='workspace-1' />);
     // While loading there is no chrome to enter.
-    expect(screen.queryByRole('group', { name: 'Workspace actions' })).toBeNull();
+    expect(
+      screen.queryByRole('group', { name: 'Workspace actions' }),
+    ).toBeNull();
 
     bootstrap.current = { state: 'ready', doc: {}, surface: {} };
     view.rerender(<PrimaryLayout workspaceId='workspace-1' />);

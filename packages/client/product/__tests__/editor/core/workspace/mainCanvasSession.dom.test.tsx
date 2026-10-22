@@ -1,5 +1,6 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import '../../../features/onboarding/_existingAccountRpc';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
@@ -3598,7 +3599,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
   }
   vi.stubGlobal('WebSocket', OfflineSocket);
   const user = userEvent.setup();
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   function RoutedEditor() {
     const doc = useWorkspaceDoc();
     return (
@@ -3611,7 +3612,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
   const destroy = vi.spyOn(main, 'destroy');
   render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: RoutedEditor },
         services: {
           ...local,
@@ -3625,7 +3626,7 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
             createRenderer: () => null,
           },
         },
-      }}
+      })}
     />,
   );
   await screen.findByText(`Ready ${main.id}`);
@@ -3983,7 +3984,7 @@ it('drains pending Properties edits before releasing the last local pooled Side 
       trashedAt: null,
     },
   ];
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });

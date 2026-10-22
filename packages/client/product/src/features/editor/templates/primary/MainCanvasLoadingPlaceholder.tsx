@@ -1,6 +1,8 @@
 import { EditorCanvasPlaceholder } from '@/features/editor/ui/status/EditorCanvasPlaceholder';
 import { useCanvasLoadingPlaceholderLifted } from '@/features/editor/core/hooks/useRendererStatus';
 import { SceneMirrorPreview } from './SceneMirrorPreview';
+import type { WorkspaceRef } from '@repo/workspace';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 
 /**
  * The loading surface's canvas placeholder, kept over the mounted editor's
@@ -11,13 +13,19 @@ import { SceneMirrorPreview } from './SceneMirrorPreview';
  */
 export function MainCanvasLoadingPlaceholder({
   workspaceId,
+  reference,
 }: {
   readonly workspaceId?: string;
+  readonly reference?: WorkspaceRef;
 }) {
   const lifted = useCanvasLoadingPlaceholderLifted();
+  const openingKey =
+    workspaceId === undefined
+      ? undefined
+      : workspaceViewIdentity(workspaceId, reference).key;
   return (
-    <EditorCanvasPlaceholder lifted={lifted} workspaceId={workspaceId}>
-      <SceneMirrorPreview workspaceId={workspaceId} />
+    <EditorCanvasPlaceholder lifted={lifted} workspaceId={openingKey}>
+      <SceneMirrorPreview workspaceId={openingKey} />
     </EditorCanvasPlaceholder>
   );
 }

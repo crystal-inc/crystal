@@ -1,3 +1,4 @@
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { useWorkspaceActionData } from '../queries/useWorkspaceActionData';
 import { useWorkspaceFavorite } from '../mutations/useWorkspaceFavorite';
 import {
@@ -5,6 +6,7 @@ import {
   CommittedWorkspaceError,
   CommittedWorkspaceRecovery,
   useWorkspaceCatalog,
+  workspaceReferenceForCatalog,
   createHostedCatalogApi,
   useTrashWorkspaceMutation,
 } from '@/features/workspace-catalog';
@@ -15,7 +17,6 @@ import { importCrystalFile } from '@/features/crystal-file/importCrystalFile';
 import { saveFile } from '@/platform/saveFile';
 import {
   crystalFileName,
-  CrystalExportError,
   exportCrystalWorkspace,
 } from '@/features/crystal-file/exportCrystal';
 import { createElement, Fragment, useRef, useState } from 'react';
@@ -34,7 +35,9 @@ export function useWorkspaceActions(
   workspace: WorkspaceSummary,
   surface: WorkspaceActionSurface,
 ) {
-  const { hosted, catalog, identity } = useWorkspaceCatalog();
+  const context = useWorkspaceCatalog();
+  const { hosted, catalog, identity } = context;
+  const documents = useOptionalWorkspaceDocumentService();
   const client = useWorkspaceCatalogResourceCache();
   const { details, favorites, favorite, active } = useWorkspaceActionData(
     workspace.id,
@@ -166,28 +169,30 @@ export function useWorkspaceActions(
     navigate({
       screen: 'project',
       projectId: workspace.location.projectId,
+      ...(context.origin?.kind === 'local'
+        ? { libraryId: context.origin.libraryId }
+        : {}),
     });
   };
   // `saveFile` already reports a failed save and a cancelled one needs no
   // word, so only an export that throws before reaching it is surfaced here.
-  // A workspace this device never opened has no local copy to export yet.
   const handleExport = () => {
+    if (!documents) {
+      notify('File services are unavailable.', { severity: 'error' });
+      return;
+    }
     if (hosted?.version === 2) {
       void copy('export');
       return;
     }
-    void exportCrystalWorkspace(workspace.id, workspace.name).catch(
-      (error: unknown) => {
-        if (error instanceof CrystalExportError && error.code === 'not-local') {
-          notify('Open this workspace once before exporting it.', {
-            severity: 'warning',
-          });
-          return;
-        }
-        console.error('.crystal export error:', error);
-        notify("Couldn't export workspace. Try again.", { severity: 'error' });
-      },
-    );
+    void exportCrystalWorkspace(
+      workspaceReferenceForCatalog(context, workspace.id, documents),
+      workspace.name,
+      documents,
+    ).catch((error: unknown) => {
+      console.error('.crystal export error:', error);
+      notify("Couldn't export workspace. Try again.", { severity: 'error' });
+    });
   };
   const handleTrash = () => {
     if (!local && !caps?.canTrash) return;

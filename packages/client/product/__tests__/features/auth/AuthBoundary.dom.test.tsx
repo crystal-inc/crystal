@@ -598,3 +598,26 @@ it('final review: an older bootstrap overlapping establish cannot replace comple
   view.unmount();
   session.invalidate();
 });
+it('replaces a completed cold confirmation route before exposing the product so sign-out cannot reopen the spent link', async () => {
+  window.history.replaceState(null, '', '/auth/confirm?token=spent-link');
+  const auth = createSession({
+    status: 'authenticated',
+    expiresAt: 1800000,
+    refreshAfter: 1350000,
+    providers: [],
+    principal: {
+      userId: 'user',
+      sessionId: 'session',
+      email: 'user@crystal.test',
+      roles: ['user'],
+    },
+  });
+  try {
+    renderBoundary(auth.session);
+    await screen.findByText('authenticated product');
+    expect(window.location.pathname).toBe('/');
+    expect(window.location.search).toBe('');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});

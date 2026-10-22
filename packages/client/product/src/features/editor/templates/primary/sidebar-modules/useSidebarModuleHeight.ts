@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import {
   PANEL_RESIZE_HANDLE_THICKNESS,
@@ -12,7 +6,7 @@ import {
   type PanelContextValue,
 } from '@/shared/panel';
 import { workspaceModulePersistence } from '@/features/editor/core/storage/editorStorage';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 
 /**
  * The modules the canvas column stacks, and the names their heights are stored
@@ -167,10 +161,11 @@ export function useSidebarModuleHeight({
   // Read once, like `pageGroupCollapse` before it: both assume the editor tree
   // is remounted for a different workspace, which is what navigating to one
   // does. Neither re-reads on the id changing under a mounted tree.
-  const workspaceId = useWorkspaceDoc().id;
+  const { key: workspaceId, legacyKey } = useWorkspaceViewIdentity();
   const persistence = useMemo(
-    () => workspaceModulePersistence({ workspaceId, sizeKey: module }),
-    [workspaceId, module],
+    () =>
+      workspaceModulePersistence({ workspaceId, legacyKey, sizeKey: module }),
+    [workspaceId, legacyKey, module],
   );
 
   // The tri-state, kept as a flag beside the controller's number rather than as
@@ -464,69 +459,66 @@ export function useSidebarModuleHeight({
     return () => observe.disconnect();
   }, []);
 
-  return useMemo<SidebarModuleHeight>(
-    () => {
-      const beginResize = (): SidebarModuleDragRange => {
-        const next = refreshRange();
-        gestureRange.current = next;
-        return next;
-      };
-      const endResize = (): void => {
-        gestureRange.current = null;
-        controller.actions.endResize?.();
-      };
-      const resizeShared = (size: number): void => {
-        if (!resizable) return;
-        setPinned(true);
-        controller.actions.resize(Math.max(size, minHeight));
-      };
+  return useMemo<SidebarModuleHeight>(() => {
+    const beginResize = (): SidebarModuleDragRange => {
+      const next = refreshRange();
+      gestureRange.current = next;
+      return next;
+    };
+    const endResize = (): void => {
+      gestureRange.current = null;
+      controller.actions.endResize?.();
+    };
+    const resizeShared = (size: number): void => {
+      if (!resizable) return;
+      setPinned(true);
+      controller.actions.resize(Math.max(size, minHeight));
+    };
 
-      return {
-        height: pinnedHeight,
-        resizable,
-        resizeGesture: { begin: beginResize, end: endResize, resizeShared },
-        panel: {
-          state: {
-            ...controller.state,
-            size: pinnedHeight ?? measured,
-          },
-          actions: {
-            ...controller.actions,
-            // Freeze the range for the gesture, and let it go again. Everything
-            // between the two runs against the frozen numbers.
-            beginResize,
-            endResize,
-            resize: (size: number) => {
-              // Nothing to scale means no rule, so nothing should be calling
-              // this — refusing here is what makes "cannot be pinned" a fact
-              // about the module rather than about the column drawing it.
-              if (!resizable) return;
-              // The gesture's own range while one is running; a fresh measurement
-              // otherwise, which is what a keyboard step gets — one press is a
-              // discrete act, not a gesture, so it may read the layout it starts
-              // from. This is the ONLY bound: the controller behind it declares a
-              // floor and no ceiling, so nothing downstream can quietly hold the
-              // size somewhere else.
-              const { min, max } = gestureRange.current ?? refreshRange();
-              resizeShared(Math.min(Math.max(size, min), max));
-            },
-          },
-          // The range the drag ENFORCES, not the one taste declares — so the rule
-          // reports the control the reader actually has.
-          meta: { minSize: range.min, maxSize: range.max },
-        },
-        regionRef,
-      };
-    },
-    [
-      controller,
-      measured,
-      minHeight,
-      pinnedHeight,
-      range,
-      refreshRange,
-      regionRef,
+    return {
+      height: pinnedHeight,
       resizable,
-    ],
-  );
+      resizeGesture: { begin: beginResize, end: endResize, resizeShared },
+      panel: {
+        state: {
+          ...controller.state,
+          size: pinnedHeight ?? measured,
+        },
+        actions: {
+          ...controller.actions,
+          // Freeze the range for the gesture, and let it go again. Everything
+          // between the two runs against the frozen numbers.
+          beginResize,
+          endResize,
+          resize: (size: number) => {
+            // Nothing to scale means no rule, so nothing should be calling
+            // this — refusing here is what makes "cannot be pinned" a fact
+            // about the module rather than about the column drawing it.
+            if (!resizable) return;
+            // The gesture's own range while one is running; a fresh measurement
+            // otherwise, which is what a keyboard step gets — one press is a
+            // discrete act, not a gesture, so it may read the layout it starts
+            // from. This is the ONLY bound: the controller behind it declares a
+            // floor and no ceiling, so nothing downstream can quietly hold the
+            // size somewhere else.
+            const { min, max } = gestureRange.current ?? refreshRange();
+            resizeShared(Math.min(Math.max(size, min), max));
+          },
+        },
+        // The range the drag ENFORCES, not the one taste declares — so the rule
+        // reports the control the reader actually has.
+        meta: { minSize: range.min, maxSize: range.max },
+      },
+      regionRef,
+    };
+  }, [
+    controller,
+    measured,
+    minHeight,
+    pinnedHeight,
+    range,
+    refreshRange,
+    regionRef,
+    resizable,
+  ]);
 }
