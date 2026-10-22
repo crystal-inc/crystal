@@ -1,12 +1,39 @@
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  writeFile,
+  realpath,
+  rm,
+  readdir,
+} from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { expect, it } from 'vitest';
 import {
   prepareLocalAi,
   refreshLocalAiManifest,
 } from '../scripts/build/localAi';
+
+async function resourceSnapshot(root: string): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  async function visit(directory: string, relative = ''): Promise<void> {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const name = relative ? `${relative}/${entry.name}` : entry.name;
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) await visit(path, name);
+      else
+        files[name] = createHash('sha256')
+          .update(await readFile(path))
+          .digest('hex');
+    }
+  }
+  await visit(root);
+  return files;
+}
 
 it('packages executor and MCP with one validated portable Node and hashes', async () => {
   const root = await mkdtemp(join(tmpdir(), 'crystal-local-ai-test-'));
@@ -28,6 +55,12 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
     join(npmDirectory, 'package.json'),
     JSON.stringify({ name: 'npm', version: '11.0.0' }),
   );
+  await mkdir(join(npmDirectory, '__pycache__'));
+  await writeFile(
+    join(npmDirectory, '__pycache__', 'fixture.cpython-313.pyc'),
+    'local cache',
+  );
+  await writeFile(join(npmDirectory, 'legacy.pyc'), 'legacy cache');
   const mcpArtifact = join(root, 'mcp.mjs');
   await writeFile(mcpArtifact, 'process.stdout.write("mcp ready")');
   const manifest = await prepareLocalAi(
@@ -51,6 +84,8 @@ it('packages executor and MCP with one validated portable Node and hashes', asyn
     await readFile(join(destination, 'npm', 'bin', 'npm-cli.js'), 'utf8'),
   ).toBe('npm cli fixture');
   expect(manifest.assets['npm/bin/npm-cli.js']).toMatch(/^sha256:/);
+  expect(await readdir(join(destination, 'npm'))).not.toContain('__pycache__');
+  expect(await readdir(join(destination, 'npm'))).not.toContain('legacy.pyc');
   expect(await readFile(join(destination, 'bin', 'npm'), 'utf8')).toContain(
     '../npm/bin/npm-cli.js',
   );
@@ -124,3 +159,93 @@ it('refreshes the Node hash after nested signing changes its bytes', async () =>
     `sha256:${createHash('sha256').update('signed-node').digest('hex')}`,
   );
 });
+
+it('keeps global npm installs and configuration outside the signed resources while respecting user configuration', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'crystal-npm-boundary-'));
+  try {
+    const source = join(root, 'source');
+    const destination = join(root, 'bundle');
+    const home = join(root, 'home');
+    const project = join(root, 'project');
+    await mkdir(join(source, 'assets'), { recursive: true });
+    await mkdir(home);
+    await mkdir(project);
+    await writeFile(join(source, 'executor.mjs'), '');
+    await writeFile(
+      join(project, 'package.json'),
+      JSON.stringify({ name: 'crystal-offline-fixture', version: '1.0.0' }),
+    );
+    const npmDirectory = dirname(
+      dirname(await realpath(join(dirname(process.execPath), 'npm'))),
+    );
+    const nodeBinary = join(root, 'node');
+    await writeFile(nodeBinary, 'fixture runtime');
+    await prepareLocalAi(
+      {
+        artifactDirectory: source,
+        nodeBinary,
+        npmDirectory,
+        destination,
+        targetArch: 'arm64',
+      },
+      {
+        inspectNode: async () => ({
+          version: process.version,
+          arch: 'arm64',
+          portable: true,
+        }),
+      },
+    );
+    const run = promisify(execFile);
+    const npm = (args: string[]) =>
+      run(
+        process.execPath,
+        [join(destination, 'npm', 'bin', 'npm-cli.js'), ...args],
+        {
+          cwd: project,
+          timeout: 7000,
+          env: {
+            HOME: home,
+            PATH: `${join(destination, 'bin')}:/usr/bin:/bin`,
+            npm_config_update_notifier: 'false',
+            npm_config_cache: join(root, 'cache'),
+          },
+        },
+      );
+    const before = await resourceSnapshot(destination);
+    expect((await npm(['config', 'get', 'prefix'])).stdout.trim()).toBe(
+      join(home, '.local'),
+    );
+    await npm([
+      'install',
+      '--global',
+      project,
+      '--offline',
+      '--ignore-scripts',
+      '--no-audit',
+      '--no-fund',
+    ]);
+    expect(
+      await realpath(
+        join(home, '.local', 'lib', 'node_modules', 'crystal-offline-fixture'),
+      ),
+    ).toBe(await realpath(project));
+    await npm(['config', 'set', 'fund', 'false', '--global']);
+    expect(
+      await readFile(join(home, '.local', 'etc', 'npmrc'), 'utf8'),
+    ).toContain('fund=false');
+    const custom = join(root, 'custom-global');
+    await writeFile(join(home, '.npmrc'), `prefix=${custom}\n`);
+    expect((await npm(['config', 'get', 'prefix'])).stdout.trim()).toBe(custom);
+    expect(await resourceSnapshot(destination)).toEqual(before);
+    expect(await readdir(destination)).toEqual([
+      'assets',
+      'bin',
+      'executor.mjs',
+      'manifest.json',
+      'npm',
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);

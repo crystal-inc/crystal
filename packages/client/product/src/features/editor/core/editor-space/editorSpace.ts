@@ -35,7 +35,7 @@ export interface EditorContentAdapter {
   /** Type-specific restorable UI payload; the container never interprets its contents. */
   readonly captureViewState?: () => unknown;
   readonly subscribeViewState?: (changed: () => void) => () => void;
-  /** Observable content chrome, independent of its document or engine. */
+  /** Observable content chrome. Snapshot identity stays stable until its fields change. */
   readonly getMetadata?: () => {
     readonly title: string;
     readonly loading?: boolean;

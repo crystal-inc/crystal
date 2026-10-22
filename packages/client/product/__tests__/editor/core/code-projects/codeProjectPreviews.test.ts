@@ -101,6 +101,108 @@ it('keeps a slow start pending and cancellation does not request agent recovery'
   f.client.dispose();
 });
 
+it.each(['cancel', 'retry', 'replacement'] as const)(
+  'does not submit delayed recovery after %s invalidates the failed attempt',
+  async (change) => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.setConfigured(false);
+    let ready!: () => void;
+    const readiness = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const submitted: string[] = [];
+    const signals: AbortSignal[] = [];
+    f.client.bindRecovery(ref.workspaceId, {
+      async start(_ref, snapshot, signal) {
+        signals.push(signal);
+        await readiness;
+        if (signal.aborted) return null;
+        submitted.push(snapshot.runtime.attemptId!);
+        return 'obsolete-session';
+      },
+      open() {},
+    });
+    const release = f.entry.acquire();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.entry.getSnapshot().recovery).toBe('pending');
+      expect(signals).toHaveLength(1);
+      if (change === 'cancel') await f.entry.cancel();
+      else {
+        f.setConfigured(true);
+        if (change === 'retry') await f.entry.retry();
+        f.setRuntime({
+          ...idle(),
+          phase: 'ready',
+          attemptId: 'new-attempt',
+          url: 'http://localhost:54321',
+        });
+      }
+      await vi.advanceTimersByTimeAsync(700);
+      ready();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(submitted).toEqual([]);
+      expect(signals[0]!.aborted).toBe(true);
+      expect(f.entry.getSnapshot()).toMatchObject({
+        recovery: undefined,
+        recoverySessionId: null,
+      });
+    } finally {
+      release();
+      f.client.dispose();
+    }
+  },
+);
+
+it.each(['resolve', 'reject'] as const)(
+  'ignores an obsolete recovery %s without consuming or overwriting the new recovery',
+  async (settlement) => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.setConfigured(false);
+    const pending: {
+      signal: AbortSignal;
+      resolve(sessionId: string | null): void;
+      reject(error: Error): void;
+    }[] = [];
+    f.client.bindRecovery(ref.workspaceId, {
+      start: (_ref, _snapshot, signal) =>
+        new Promise<string | null>((resolve, reject) => {
+          pending.push({ signal, resolve, reject });
+        }),
+      open() {},
+    });
+    const release = f.entry.acquire();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(pending).toHaveLength(1);
+      await f.entry.retry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(pending).toHaveLength(2);
+      expect(pending[0]!.signal.aborted).toBe(true);
+      expect(pending[1]!.signal.aborted).toBe(false);
+      if (settlement === 'resolve') pending[0]!.resolve('obsolete-session');
+      else pending[0]!.reject(new Error('Obsolete failure'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.entry.getSnapshot()).toMatchObject({
+        recovery: 'pending',
+        recoverySessionId: null,
+      });
+      pending[1]!.resolve('current-session');
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(f.entry.getSnapshot()).toMatchObject({
+        recovery: 'running',
+        recoverySessionId: 'current-session',
+      });
+      expect(pending).toHaveLength(2);
+    } finally {
+      release();
+      f.client.dispose();
+    }
+  },
+);
+
 it('hands an initial failure to one chat and follows the replacement runtime reported by the agent', async () => {
   vi.useFakeTimers();
   const f = fixture();

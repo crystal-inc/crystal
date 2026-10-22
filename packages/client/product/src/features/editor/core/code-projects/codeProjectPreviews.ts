@@ -92,12 +92,25 @@ export function createCodeProjectPreviews(
       work?.controller.abort();
       work = undefined;
     };
-    let recovering = false;
+    let recovery: AbortController | undefined;
+    const cancelRecovery = () => {
+      const pending = recovery;
+      recovery = undefined;
+      pending?.abort();
+    };
     let recoveryClaimed = false;
     let initialStart = true;
     let cancelled = false;
     const publish = (next: CodePreviewSnapshot) => {
       if (signal.aborted) return;
+      if (
+        next.runtime.phase !== 'failed' ||
+        next.runtime.attemptId !== state.runtime.attemptId
+      ) {
+        cancelRecovery();
+        if (!recoveryClaimed)
+          next = { ...next, recovery: undefined, recoverySessionId: null };
+      }
       state = next;
       for (const listener of listeners) listener();
     };
@@ -121,19 +134,30 @@ export function createCodeProjectPreviews(
     const recover = async () => {
       const handler = recoveries.get(ref.workspaceId);
       if (
-        recovering ||
+        recovery ||
         recoveryClaimed ||
+        cancelled ||
         !handler ||
         leases === 0 ||
         signal.aborted ||
         state.runtime.phase !== 'failed'
       )
         return;
-      recovering = true;
+      const current = new AbortController();
+      const active = AbortSignal.any([signal, current.signal]);
+      const attemptId = state.runtime.attemptId;
+      recovery = current;
+      const isCurrentRecovery = () =>
+        recovery === current &&
+        !active.aborted &&
+        state.runtime.attemptId === attemptId &&
+        state.runtime.phase === 'failed';
       if (state.recovery === undefined)
         publish({ ...state, recovery: 'pending' });
       try {
-        const sessionId = await handler.start(ref, state, signal);
+        active.throwIfAborted();
+        const sessionId = await handler.start(ref, state, active);
+        if (!isCurrentRecovery()) return;
         if (sessionId) recoveryClaimed = true;
         if (sessionId || state.recovery !== 'unavailable')
           publish({
@@ -142,10 +166,11 @@ export function createCodeProjectPreviews(
             recoverySessionId: sessionId,
           });
       } catch {
+        if (!isCurrentRecovery()) return;
         recoveryClaimed = true;
         publish({ ...state, recovery: 'failed' });
       } finally {
-        recovering = false;
+        if (recovery === current) recovery = undefined;
       }
     };
     const refresh = async (active: AbortSignal) => {
@@ -233,6 +258,7 @@ export function createCodeProjectPreviews(
       /** Explicit opening may start a stopped project; background observations never do. */
       open() {
         if (signal.aborted) return;
+        cancelRecovery();
         fenceWork();
         initialStart = true;
         cancelled = false;

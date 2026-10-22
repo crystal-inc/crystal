@@ -11,7 +11,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -133,7 +133,18 @@ export async function prepareLocalAi(
   await cp(npmDirectory, join(destination, 'npm'), {
     recursive: true,
     dereference: true,
+    filter: (source) =>
+      basename(source) !== '__pycache__' && !/\.py[co]$/u.test(source),
   });
+  // Built-in defaults have lower precedence than user/project npm configuration.
+  // Never derive global installations from Node's signed application location.
+  const npmrc = join(destination, 'npm', 'npmrc');
+  const defaults = await readFile(npmrc, 'utf8').catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+      return '';
+    throw error;
+  });
+  await writeFile(npmrc, `${defaults}\nprefix=\${HOME}/.local\n`);
   for (const [name, entry] of [
     ['npm', 'npm-cli.js'],
     ['npx', 'npx-cli.js'],

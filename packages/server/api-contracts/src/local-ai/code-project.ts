@@ -13,12 +13,14 @@ export const CodeProjectInputSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('create'),
     name,
-    directory: directory.optional(),
+    directory: directory.optional().describe('Absolute destination path.'),
     template: z.enum(['react-ts', 'empty']).optional(),
   }),
   z.strictObject({
     action: z.literal('attach'),
-    directory,
+    directory: directory.describe(
+      'Absolute path to the existing project directory.',
+    ),
     name: name.optional(),
   }),
   z.strictObject({ action: z.literal('list') }),

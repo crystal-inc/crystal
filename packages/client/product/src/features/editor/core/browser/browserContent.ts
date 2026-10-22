@@ -1,3 +1,4 @@
+import { createCacheScope } from '@repo/shared';
 import { requestTabPalette } from '../editor-tabs/tabPalette';
 import {
   requestTabShortcut,
@@ -122,6 +123,12 @@ function ownBrowserContent(
   let unsubscribe: (() => void) | undefined;
   const listeners = new Set<() => void>();
   const getSnapshot = () => runtime.session?.getSnapshot() ?? initial;
+  // One metadata snapshot per tab; native changes update it and closing the tab releases it.
+  const metadataScope = createCacheScope();
+  const metadata = metadataScope.slot({
+    title: state.codeProject?.name ?? initial.title,
+    loading: initial.loading,
+  });
   const subscribe = (listener: () => void) => {
     listeners.add(listener);
     return () => {
@@ -129,8 +136,15 @@ function ownBrowserContent(
     };
   };
   const notify = () => {
+    const snapshot = getSnapshot();
     // Only an observed web navigation replaces the owner-known local document.
-    if (runtime.session?.getSnapshot().url) initialHtml = undefined;
+    if (snapshot.url) initialHtml = undefined;
+    const title = state.codeProject?.name ?? snapshot.title;
+    if (
+      metadata.current.title !== title ||
+      metadata.current.loading !== snapshot.loading
+    )
+      metadata.current = { title, loading: snapshot.loading };
     for (const listener of listeners) listener();
   };
   const createSession = (url: string | null) => {
@@ -187,10 +201,7 @@ function ownBrowserContent(
       };
     },
     subscribeViewState: subscribe,
-    getMetadata: () => ({
-      title: state.codeProject?.name ?? getSnapshot().title,
-      loading: getSnapshot().loading,
-    }),
+    getMetadata: () => metadata.current,
     subscribeMetadata: subscribe,
   };
   const request: BrowserContentRequest = {
@@ -246,6 +257,7 @@ function ownBrowserContent(
       initialHtml = undefined;
       unsubscribe?.();
       listeners.clear();
+      metadataScope.dispose();
       addressListeners.clear();
       void runtime.session?.close();
     },
