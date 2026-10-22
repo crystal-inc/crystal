@@ -48,7 +48,10 @@ import { WorkspaceAccessDeniedError } from './hydrateFromAuthority';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
 import { workspaceOpenErrorMessage } from './workspaceOpenErrorMessage';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
-import { useDocumentSync } from './documentSync/DocumentSyncProvider';
+import {
+  useDocumentSync,
+  WithoutDocumentSync,
+} from './documentSync/DocumentSyncProvider';
 import {
   hydrateFromAuthority,
   WorkspaceProtocolRetiredError,
@@ -143,8 +146,11 @@ type ResourceSnapshot = Readonly<{
   reopen: boolean;
 }>;
 /** What the resource needs of a realtime client, v3 or v4. */
-type ResourceClient = Pick<WorkspaceRealtimeClient, 'start' | 'retryConnection' | 'dispose'>;
-type OpenResource = Readonly<{
+type ResourceClient = Pick<
+  WorkspaceRealtimeClient,
+  'start' | 'retryConnection' | 'dispose'
+>;
+export type OpenResource = Readonly<{
   document: WorkspaceDoc;
   head: WorkspaceHeadController;
   client: ResourceClient;
@@ -215,7 +221,8 @@ function AwaitingAuthorityFallback({
   if (offline) return offline(awaiting.retry);
   return (
     <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-      <InlineNotice appearance='surface'
+      <InlineNotice
+        appearance='surface'
         severity='warning'
         action={{ label: 'Retry connection', onClick: awaiting.retry }}
       >
@@ -225,13 +232,13 @@ function AwaitingAuthorityFallback({
   );
 }
 
-interface DocumentLifecycle {
+export interface DocumentLifecycle {
   open(id: string, factory: () => Promise<OpenResource>): Promise<OpenResource>;
   drain(id: string, opening: Promise<OpenResource>): Promise<void>;
 }
 // Retirement belongs to the exact account/session/link cache, even after a route unmount.
 const retiringDocuments = new Map<string, Promise<void>>();
-function createDocumentLifecycle(): DocumentLifecycle {
+export function createDocumentLifecycle(): DocumentLifecycle {
   const owners = new Map<
     string,
     {
@@ -310,18 +317,36 @@ function createDocumentLifecycle(): DocumentLifecycle {
   };
 }
 
-type Configuration = Omit<
+export type WorkspaceRealtimeConfiguration = Omit<
   WorkspaceRealtimeProviderProps,
   'documentId' | 'children'
 >;
 const RealtimeContext = createContext<{
   lifecycle: DocumentLifecycle;
-  configuration: Configuration;
+  configuration: WorkspaceRealtimeConfiguration;
 } | null>(null);
 const ResourceTransportContext = createContext<{
   document: WorkspaceDoc;
   fetch: WorkspaceRealtimeProviderProps['fetchDocument'];
 } | null>(null);
+/** An explicitly local view has no inherited hosted connection or authority head. */
+export function LocalWorkspaceTransportScope({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  return (
+    <RealtimeContext value={null}>
+      <ResourceTransportContext value={null}>
+        <WorkspaceHeadProvider value={null}>
+          <WorkspaceConnectionProvider value={null}>
+            <WithoutDocumentSync>{children}</WithoutDocumentSync>
+          </WorkspaceConnectionProvider>
+        </WorkspaceHeadProvider>
+      </ResourceTransportContext>
+    </RealtimeContext>
+  );
+}
 /** Captured document origin for services attached to this acquired canvas. */
 export function useWorkspaceResourceTransport(document: WorkspaceDoc) {
   const origin = use(ResourceTransportContext);
@@ -330,11 +355,14 @@ export function useWorkspaceResourceTransport(document: WorkspaceDoc) {
 export function WorkspaceRealtimeScope({
   configuration,
   children,
+  lifecycle: providedLifecycle,
 }: {
-  configuration: Configuration;
+  lifecycle?: DocumentLifecycle;
+  configuration: WorkspaceRealtimeConfiguration;
   children: ReactNode;
 }) {
-  const [lifecycle] = useState(createDocumentLifecycle);
+  const [ownedLifecycle] = useState(createDocumentLifecycle);
+  const lifecycle = providedLifecycle ?? ownedLifecycle;
   return (
     <RealtimeContext value={{ lifecycle, configuration }}>
       {children}
@@ -359,7 +387,7 @@ class CompactFormatMismatch extends Error {
 }
 
 /** Authority and connection callbacks live with the pooled resource, never with its first React borrower. */
-async function openResource(
+export async function openHostedWorkspaceResource(
   props: WorkspaceRealtimeProviderProps,
   sync: ReturnType<typeof useDocumentSync>,
   initialAccess: WorkspaceAccessReadResult | undefined,
@@ -409,9 +437,13 @@ async function openResource(
   const format = documentFormatFor(documentId);
   /** Late-bound: the compact session may answer before the handlers below exist. */
   const sessionHandlers: {
-    onRoomAccess: ((access: 'owner' | 'editor' | 'commenter' | 'viewer') => void) | null;
+    onRoomAccess:
+      | ((access: 'owner' | 'editor' | 'commenter' | 'viewer') => void)
+      | null;
     refreshAccess: ((reason?: 'reconnect') => Promise<void>) | null;
-    reopen: ((format: WorkspaceBackend, load?: CompactSnapshotLoad) => void) | null;
+    reopen:
+      | ((format: WorkspaceBackend, load?: CompactSnapshotLoad) => void)
+      | null;
   } = { onRoomAccess: null, refreshAccess: null, reopen: null };
   let earlyRoomAccess: 'owner' | 'editor' | 'commenter' | 'viewer' | undefined;
   let compactSession: CompactDocumentSession | null = null;
@@ -646,12 +678,17 @@ async function openResource(
     if (load) compactHandoffs.set(handoffKey, { load });
     // Nothing more may be written to a copy that is about to be replaced.
     authority.update({
-      capabilities: { canView: currentAccess?.capabilities.canView ?? true, canEdit: false },
+      capabilities: {
+        canView: currentAccess?.capabilities.canView ?? true,
+        canEdit: false,
+      },
       authorizationVersion: authority.getSnapshot().authorizationVersion,
     });
     publish({ reopen: true });
   };
-  const onRoomAccess = (access: 'owner' | 'editor' | 'commenter' | 'viewer') => {
+  const onRoomAccess = (
+    access: 'owner' | 'editor' | 'commenter' | 'viewer',
+  ) => {
     if (!legacyRealtime || disposed || retired) return;
     legacyViewVerified = true;
     currentAccess = {
@@ -668,43 +705,48 @@ async function openResource(
   sessionHandlers.reopen = requestReopen;
   sessionHandlers.onRoomAccess = onRoomAccess;
   try {
-    const head = session ? compactHead! : createWorkspaceHeadController(documentId);
+    const head = session
+      ? compactHead!
+      : createWorkspaceHeadController(documentId);
     unpublishHead = workspaceHeadRegistry.publish(documentId, head.store);
     if (!document.isAwaitingAuthority()) bindDocument();
     publishAccess();
     if (earlyRoomAccess) onRoomAccess(earlyRoomAccess);
-    client = session ? session.client : (props.createClient ?? createWorkspaceRealtimeClient)({
-      document,
-      roomId: props.roomId,
-      endpoint: props.endpoint,
-      webSocketProtocols: props.webSocketProtocols,
-      head,
-      reauthorizeWebSocketProtocols: props.reauthorizeWebSocketProtocols,
-      fetch: props.fetchDocument,
-      currentUserId: props.currentUserId,
-      refreshAccess,
-      onRoomAccess,
-      onCompactDocument: () => requestReopen('compact'),
-      freezeRealtimeUpdate: sync?.freezeRealtimeUpdate
-        ? (input) => sync.freezeRealtimeUpdate!(document, input)
-        : undefined,
-      acknowledgeRealtimeUpdate: sync?.acknowledgeRealtimeUpdate
-        ? (input, receipt) =>
-            sync.acknowledgeRealtimeUpdate!(document, input, receipt)
-        : undefined,
-      enqueueLargeUpdate: sync?.enqueueDocumentUpdate
-        ? (input) => sync.enqueueDocumentUpdate!(document, input)
-        : sync?.enqueueLargeUpdate,
-      waitForPendingUpdates: sync
-        ? (signal) => sync.waitForPendingUpdates(documentId, signal, document)
-        : undefined,
-      whenImagesPublished: sync?.whenImagesPublished
-        ? () => sync.whenImagesPublished!(documentId)
-        : undefined,
-      retireCoveredUpdates: sync?.retireCoveredUpdates
-        ? (state) => sync.retireCoveredUpdates!(document, state)
-        : undefined,
-    });
+    client = session
+      ? session.client
+      : (props.createClient ?? createWorkspaceRealtimeClient)({
+          document,
+          roomId: props.roomId,
+          endpoint: props.endpoint,
+          webSocketProtocols: props.webSocketProtocols,
+          head,
+          reauthorizeWebSocketProtocols: props.reauthorizeWebSocketProtocols,
+          fetch: props.fetchDocument,
+          currentUserId: props.currentUserId,
+          refreshAccess,
+          onRoomAccess,
+          onCompactDocument: () => requestReopen('compact'),
+          freezeRealtimeUpdate: sync?.freezeRealtimeUpdate
+            ? (input) => sync.freezeRealtimeUpdate!(document, input)
+            : undefined,
+          acknowledgeRealtimeUpdate: sync?.acknowledgeRealtimeUpdate
+            ? (input, receipt) =>
+                sync.acknowledgeRealtimeUpdate!(document, input, receipt)
+            : undefined,
+          enqueueLargeUpdate: sync?.enqueueDocumentUpdate
+            ? (input) => sync.enqueueDocumentUpdate!(document, input)
+            : sync?.enqueueLargeUpdate,
+          waitForPendingUpdates: sync
+            ? (signal) =>
+                sync.waitForPendingUpdates(documentId, signal, document)
+            : undefined,
+          whenImagesPublished: sync?.whenImagesPublished
+            ? () => sync.whenImagesPublished!(documentId)
+            : undefined,
+          retireCoveredUpdates: sync?.retireCoveredUpdates
+            ? (state) => sync.retireCoveredUpdates!(document, state)
+            : undefined,
+        });
     const ownedClient = client;
     const connection = {
       retry: () => {
@@ -775,10 +817,12 @@ async function openResource(
       if (disposed || retired || connecting) return;
       connecting = true;
       clientStarted = true;
-      void (session ? session.connect() : ownedClient.start()).catch((error: unknown) => {
-        connecting = false;
-        if (!disposed) onError?.(error);
-      });
+      void (session ? session.connect() : ownedClient.start()).catch(
+        (error: unknown) => {
+          connecting = false;
+          if (!disposed) onError?.(error);
+        },
+      );
     };
     let connectionAttached = false;
     return {
@@ -793,7 +837,8 @@ async function openResource(
         connectionAttached = true;
         // Document sync seeds and uploads Yjs updates; a compact document's
         // batches travel on its own socket (images still gate them).
-        if (sync && !session) detachSync = sync.ensureConnected(document, connect);
+        if (sync && !session)
+          detachSync = sync.ensureConnected(document, connect);
         else connect();
       },
       getSnapshot: () => snapshot,
@@ -821,7 +866,10 @@ async function openResource(
           // last unanswered batches (same generation only).
           const handoff = session ? compactHandoffs.get(handoffKey) : undefined;
           if (handoff?.load.sameGeneration)
-            handoff.load = { ...handoff.load, pending: session!.pendingBatches() };
+            handoff.load = {
+              ...handoff.load,
+              pending: session!.pendingBatches(),
+            };
           await stopClient();
         } finally {
           releaseWorkspaceCollaboration(document);
@@ -983,7 +1031,7 @@ function WorkspaceRealtimeDocumentProvider({
         key = workspaceDbName(props.documentId, acquiredProps.cacheKey);
         opening = lifecycle.open(key, () => {
           originTransferred = true;
-          return openResource(acquiredProps, sync, access);
+          return openHostedWorkspaceResource(acquiredProps, sync, access);
         });
         const opened = await opening;
         if (

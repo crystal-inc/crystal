@@ -16,9 +16,10 @@ export function createEditorResourceOrigin(
   session: BrowserAuthSession,
   workspaceId: string,
   linkId?: string,
+  baseUrl = env.VITE_API_URL,
 ) {
   const scope = createHostedCatalogScope({
-    baseUrl: env.VITE_API_URL,
+    baseUrl,
     session,
   });
   const links = createResourceLinkContext({ scope });
@@ -39,7 +40,7 @@ export function createEditorResourceOrigin(
   );
   const api = createHostedCatalogApi(scope, captured);
   const transport = createResourceOriginTransport(scope, captured);
-  return {
+  const configuration = {
     ...transport,
     fetchDocument: transport.fetch,
     cacheKey,
@@ -85,7 +86,7 @@ export function createEditorResourceOrigin(
     },
     subscribeAccessChanges: (refresh: (reason?: 'reconnect') => void) =>
       subscribeHostedCatalogEvents(
-        { baseUrl: env.VITE_API_URL, session, signal: scope.signal },
+        { baseUrl, session, signal: scope.signal },
         (event) => {
           // Establishing the feed rechecks access with the existing reconnect
           // policy; concrete authority invalidations still pause editing first.
@@ -95,7 +96,27 @@ export function createEditorResourceOrigin(
       ),
     releaseOrigin: () => scope.destroy(),
     endpoint: transport.realtimeEndpoint(
-      new URL('/realtime/workspace', env.VITE_API_URL).href,
+      new URL('/realtime/workspace', baseUrl).href,
     ),
+  };
+  return {
+    ...configuration,
+    async assertCanExport() {
+      try {
+        const metadata = await api.catalog.workspaces.get({ workspaceId });
+        scope.assertActive();
+        if (!metadata.capabilities.canExport)
+          throw new Error('You cannot export this file.');
+      } catch (error) {
+        const status =
+          error && typeof error === 'object' && 'status' in error
+            ? error.status
+            : undefined;
+        if (status !== 403 && status !== 404 && status !== 501) throw error;
+        const access = await configuration.readAccess();
+        if ('kind' in access && access.kind === 'legacy-realtime') return;
+        throw error;
+      }
+    },
   };
 }

@@ -1,0 +1,504 @@
+import { createLocalResourceOwner } from '@/features/local-library/localResourceOwner';
+import { createLocalImageStore } from '@/features/local-library/localImageStore';
+import {
+  bindWorkspaceDocumentRef,
+  getWorkspaceDocumentRef,
+} from './workspaceDocumentReferences';
+import {
+  restoreWorkspaceRef,
+  parseStoredWorkspaceRef,
+} from './storedWorkspaceRef';
+import type { HostedWorkspaceConfiguration } from './types';
+import { LocalWorkspaceOpenError } from './types';
+import {
+  WorkspaceDoc,
+  parseWorkspaceRef,
+  workspaceRefKey,
+  workspaceDbName,
+  type WorkspaceRef,
+  type WorkspaceOrigin,
+} from '@repo/workspace';
+import { flushPendingImports } from '@repo/workspace/operations';
+import type { LocalLibraryHost, LocalLibraryHandle } from '@/platform';
+import type { BrowserAuthSession } from '@/features/auth/authSession';
+import {
+  createDocumentLifecycle,
+  openHostedWorkspaceResource,
+  type OpenResource,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { createEditorResourceOrigin } from '@/features/editor/core/workspace/createEditorResourceOrigin';
+import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import {
+  bindWorkspaceEditAuthority,
+  getWorkspaceEditAuthority,
+  createLocalWorkspaceEditAuthority,
+  retireLocalWorkspaceEditAuthority,
+  resumeLocalWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
+import type { DocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
+import type { OpenedWorkspace, WorkspaceDocumentService } from './types';
+type LocalOpenedWorkspace = OpenedWorkspace & { flush(): Promise<void> };
+type LocalOwner = {
+  opening: Promise<LocalOpenedWorkspace>;
+  borrowers: number;
+  closing?: Promise<void>;
+};
+const libraryOwners = new WeakMap<LocalLibraryHost, Map<string, LocalOwner>>();
+export async function getOwnedLocalDocuments(
+  host: LocalLibraryHost,
+  origin: Extract<WorkspaceOrigin, { kind: 'local' }>,
+): Promise<readonly { doc: WorkspaceDoc; ref: WorkspaceRef }[]> {
+  const results = await Promise.allSettled(
+    [...(libraryOwners.get(host)?.values() ?? [])].map(
+      (owner) => owner.opening,
+    ),
+  );
+  return results.flatMap((result) => {
+    if (result.status !== 'fulfilled') return [];
+    const { doc, ref } = result.value;
+    return ref.origin.kind === 'local' &&
+      ref.origin.accountId === origin.accountId &&
+      ref.origin.libraryId === origin.libraryId
+      ? [{ doc, ref }]
+      : [];
+  });
+}
+interface Options {
+  localLibrary?: LocalLibraryHost;
+  assertHosted?: () => void;
+  getDefaultOrigin?: () => WorkspaceOrigin;
+  session?: BrowserAuthSession;
+  apiUrl?: string;
+  captureHosted?: (ref: WorkspaceRef) => HostedWorkspaceConfiguration;
+  getDocumentSync?: () => DocumentSyncRuntime | null;
+}
+function waitForHostedResource(
+  resource: OpenResource,
+  signal: AbortSignal,
+): Promise<'hydrated' | 'reopen'> {
+  return new Promise((resolve, reject) => {
+    let stopped = false,
+      unsubscribe = () => {};
+    const finish = (
+      error?: unknown,
+      result: 'hydrated' | 'reopen' = 'hydrated',
+    ) => {
+      if (stopped) return;
+      stopped = true;
+      unsubscribe();
+      signal.removeEventListener('abort', abort);
+      if (error) reject(error);
+      else resolve(result);
+    };
+    const abort = () =>
+      finish(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    const check = () => {
+      const state = resource.getSnapshot();
+      if (state.reopen) finish(undefined, 'reopen');
+      else if (state.failure) finish(state.failure.error);
+      else if (resource.authority.getSnapshot().status === 'revoked')
+        finish(new WorkspaceAccessDeniedError());
+      else if (state.hydrated) finish();
+    };
+    unsubscribe = resource.subscribe(check);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    else check();
+  });
+}
+/** One application identity owns acquisitions; each open owns exactly one borrower. */
+export function createWorkspaceDocumentService(
+  options: Options,
+): WorkspaceDocumentService {
+  const hostedLifecycle = createDocumentLifecycle();
+  const localOwners = options.localLibrary
+    ? (libraryOwners.get(options.localLibrary) ?? new Map<string, LocalOwner>())
+    : new Map<string, LocalOwner>();
+  if (options.localLibrary)
+    libraryOwners.set(options.localLibrary, localOwners);
+  const hostedBorrowers = new Set<OpenedWorkspace>();
+  const captureHosted = (input: WorkspaceRef): HostedWorkspaceConfiguration => {
+    options.assertHosted?.();
+    const ref = parseWorkspaceRef(input),
+      origin = ref.origin;
+    const session = options.session;
+    const current = session?.getSnapshot();
+    if (
+      origin.kind !== 'hosted' ||
+      !session ||
+      current?.status !== 'authenticated' ||
+      current.principal.userId !== origin.accountId ||
+      current.principal.sessionId !== origin.sessionId ||
+      !options.apiUrl ||
+      new URL(options.apiUrl).href !== origin.endpoint
+    )
+      throw new Error('HOSTED_WORKSPACE_ORIGIN_RETIRED');
+    const captured: HostedWorkspaceConfiguration =
+      options.captureHosted?.(ref) ??
+      createEditorResourceOrigin(
+        session,
+        ref.workspaceId,
+        origin.linkId,
+        options.apiUrl,
+      );
+    return {
+      ...captured,
+      currentUserId:
+        captured.currentUserId ??
+        (() => {
+          const now = session.getSnapshot();
+          return now.status === 'authenticated' &&
+            now.principal.userId === origin.accountId
+            ? now.principal.userId
+            : null;
+        }),
+      openDocument: async (input) => {
+        if (input.workspaceId !== ref.workspaceId)
+          throw new Error('HOSTED_WORKSPACE_ID_MISMATCH');
+        const doc = await (captured.openDocument ?? WorkspaceDoc.open)({
+          ...input,
+          // Offscreen acquisitions have no surrounding outbox; their first
+          // page still belongs to the authenticated server, as in Full UI.
+          onFreshDocument:
+            input.onFreshDocument ??
+            (captured.readAccess
+              ? async () => 'await-authority' as const
+              : undefined),
+        });
+        bindWorkspaceDocumentRef(doc, ref);
+        return doc;
+      },
+      resolveDocumentConfiguration: (id) =>
+        captureHosted({
+          workspaceId: id,
+          origin: {
+            ...origin,
+            ...(id === ref.workspaceId ? {} : { linkId: undefined }),
+          },
+        }),
+    };
+  };
+  async function acquireLocalHandle(
+    ref: WorkspaceRef,
+  ): Promise<LocalLibraryHandle> {
+    if (ref.origin.kind !== 'local' || !options.localLibrary)
+      throw new Error('LOCAL_LIBRARY_UNAVAILABLE');
+    const account = options.session?.getSnapshot();
+    if (
+      options.session &&
+      (account?.status !== 'authenticated' ||
+        account.principal.userId !== ref.origin.accountId)
+    )
+      throw new Error('LOCAL_WORKSPACE_ORIGIN_RETIRED');
+    const handle = await options.localLibrary
+      .open(ref.origin.accountId, ref.origin.libraryId)
+      .catch((error) => {
+        throw new LocalWorkspaceOpenError(ref, error);
+      });
+    if (
+      handle.libraryId !== ref.origin.libraryId ||
+      handle.accountId !== ref.origin.accountId
+    ) {
+      await handle.close();
+      throw new Error('LOCAL_LIBRARY_IDENTITY_MISMATCH');
+    }
+    try {
+      await handle.assertCanOpenDocument(ref.workspaceId);
+    } catch (error) {
+      await handle.close();
+      throw new LocalWorkspaceOpenError(ref, error);
+    }
+    return handle;
+  }
+  async function openLocal(
+    ref: WorkspaceRef,
+    handle: LocalLibraryHandle,
+  ): Promise<LocalOpenedWorkspace> {
+    let doc: WorkspaceDoc;
+    const storage = handle.storage.forDocument(ref.workspaceId);
+    const images = createLocalImageStore(handle.values, ref.workspaceId);
+    try {
+      doc = await WorkspaceDoc.open({
+        workspaceId: ref.workspaceId,
+        storage,
+        imageStore: images,
+      });
+    } catch (error) {
+      images.dispose();
+      await handle.close();
+      throw new LocalWorkspaceOpenError(ref, error);
+    }
+    const resources = createLocalResourceOwner(doc, undefined, { images });
+    doc.setPersistencePreparation(resources);
+    try {
+      await resources.prepare('direct');
+      await doc.flushPersistence();
+    } catch (error) {
+      resources.dispose();
+      doc.setPersistencePreparation(undefined);
+      await doc.destroy();
+      images.dispose();
+      await handle.close();
+      throw new LocalWorkspaceOpenError(ref, error);
+    }
+    const existing = getWorkspaceEditAuthority(doc);
+    const priorRef = getWorkspaceDocumentRef(doc);
+    if (
+      existing &&
+      (!priorRef || workspaceRefKey(priorRef) !== workspaceRefKey(ref))
+    ) {
+      await doc.destroy();
+      resources.dispose();
+      images.dispose();
+      await handle.close();
+      throw new LocalWorkspaceOpenError(
+        ref,
+        new Error('Workspace authority belongs to a different origin'),
+      );
+    }
+    const authority = existing ?? createLocalWorkspaceEditAuthority(doc);
+    if (!existing) bindWorkspaceEditAuthority(doc, authority);
+    else resumeLocalWorkspaceEditAuthority(doc);
+    bindWorkspaceDocumentRef(doc, ref);
+    return {
+      doc,
+      ref,
+      durability: 'disk' as const,
+      authority,
+      storage,
+      async flush() {
+        await images.flush();
+        await doc.flushPersistence();
+      },
+      async close() {
+        await images.flush();
+        // WorkspaceDoc drains already accepted actions before its final write
+        // barrier. Retiring authority earlier would roll those actions back.
+        await doc.destroy();
+        retireLocalWorkspaceEditAuthority(doc);
+        resources.dispose();
+        images.dispose();
+        await handle.close();
+      },
+    };
+  }
+  function closeLocal(key: string, owner: LocalOwner): Promise<void> {
+    owner.closing ??= owner.opening
+      .then(async (resource) => {
+        await resource.close();
+        if (localOwners.get(key) === owner) localOwners.delete(key);
+      })
+      .catch((error) => {
+        owner.closing = undefined;
+        throw error;
+      });
+    return owner.closing;
+  }
+  const service: WorkspaceDocumentService = {
+    hostedLifecycle,
+    captureHosted,
+    reference(workspaceId, origin) {
+      if (origin) return parseWorkspaceRef({ workspaceId, origin });
+      if (options.getDefaultOrigin)
+        return parseWorkspaceRef({
+          workspaceId,
+          origin: options.getDefaultOrigin(),
+        });
+      const current = options.session?.getSnapshot();
+      if (current?.status !== 'authenticated' || !options.apiUrl)
+        throw new Error('WORKSPACE_ORIGIN_UNAVAILABLE');
+      return parseWorkspaceRef({
+        workspaceId,
+        origin: {
+          kind: 'hosted',
+          endpoint: options.apiUrl,
+          accountId: current.principal.userId,
+          sessionId: current.principal.sessionId,
+        },
+      });
+    },
+    restore(input) {
+      const current = options.session?.getSnapshot();
+      if (current?.status !== 'authenticated') {
+        const local = options.getDefaultOrigin?.();
+        if (typeof input !== 'string' && local?.kind === 'local') {
+          const saved = parseStoredWorkspaceRef(input);
+          if (
+            saved.origin.kind === 'local' &&
+            saved.origin.accountId === local.accountId &&
+            saved.origin.libraryId === local.libraryId
+          )
+            return parseWorkspaceRef(saved);
+        }
+        throw new Error('WORKSPACE_IDENTITY_UNAVAILABLE');
+      }
+      if (typeof input === 'string')
+        return parseWorkspaceRef({
+          workspaceId: input,
+          origin: {
+            kind: 'hosted',
+            endpoint: options.apiUrl,
+            accountId: current.principal.userId,
+            sessionId: current.principal.sessionId,
+          },
+        });
+      return restoreWorkspaceRef(parseStoredWorkspaceRef(input), {
+        accountId: current.principal.userId,
+        sessionId: current.principal.sessionId,
+        endpoint: options.apiUrl,
+      });
+    },
+    async assertCanExport(input) {
+      const ref = parseWorkspaceRef(input);
+      if (ref.origin.kind === 'local') {
+        const lease = await acquireLocalHandle(ref);
+        await lease.close();
+        return;
+      }
+      const capture = captureHosted(ref);
+      try {
+        if (!capture.assertCanExport)
+          throw new Error('Export permission is unavailable');
+        await capture.assertCanExport();
+      } finally {
+        capture.releaseOrigin?.();
+      }
+    },
+    async open(input, signal) {
+      signal.throwIfAborted();
+      const ref = parseWorkspaceRef(input);
+      if (ref.origin.kind === 'local') {
+        const handle = await acquireLocalHandle(ref);
+        let consumed = false;
+        try {
+          const key = workspaceRefKey(ref);
+          let owner = localOwners.get(key);
+          if (owner?.borrowers === 0) {
+            await closeLocal(key, owner);
+            owner = undefined;
+          }
+          if (!owner) {
+            owner = { opening: openLocal(ref, handle), borrowers: 0 };
+            consumed = true;
+            localOwners.set(key, owner);
+            const acquired = owner;
+            void owner.opening.catch(() => {
+              if (localOwners.get(key) === acquired) localOwners.delete(key);
+            });
+          }
+          const acquired = owner;
+          acquired.borrowers++;
+          let released = false;
+          const close = async () => {
+            if (!released) {
+              released = true;
+              acquired.borrowers--;
+            }
+            if (acquired.borrowers === 0) await closeLocal(key, acquired);
+          };
+          try {
+            if (!consumed) {
+              consumed = true;
+              await handle.close();
+            }
+            const resource = await acquired.opening;
+            if (signal.aborted) {
+              await close();
+              signal.throwIfAborted();
+            }
+            return { ...resource, close };
+          } catch (error) {
+            if (!released) {
+              released = true;
+              acquired.borrowers--;
+            }
+            throw error;
+          }
+        } catch (error) {
+          if (!consumed) await handle.close();
+          throw error;
+        }
+      }
+      for (;;) {
+        signal.throwIfAborted();
+        const configuration = captureHosted(ref);
+        let transferred = false;
+        let released = false;
+        const releaseUnused = () => {
+          if (!transferred && !released) {
+            released = true;
+            configuration.releaseOrigin?.();
+          }
+        };
+        let opening: Promise<OpenResource> | undefined;
+        const key = workspaceDbName(ref.workspaceId, configuration.cacheKey);
+        try {
+          const access = await configuration.readAccess?.();
+          signal.throwIfAborted();
+          if (access && !('kind' in access) && !access.capabilities.canView)
+            throw new WorkspaceAccessDeniedError();
+          opening = hostedLifecycle.open(key, () => {
+            transferred = true;
+            return openHostedWorkspaceResource(
+              { ...configuration, documentId: ref.workspaceId, children: null },
+              options.getDocumentSync?.() ?? null,
+              access,
+            );
+          });
+          const resource = await opening;
+          releaseUnused();
+          if ((await waitForHostedResource(resource, signal)) === 'reopen') {
+            await hostedLifecycle.drain(key, opening);
+            continue;
+          }
+          signal.throwIfAborted();
+          bindWorkspaceDocumentRef(resource.document, ref);
+          let closed = false;
+          const result: OpenedWorkspace = {
+            doc: resource.document,
+            ref,
+            durability: 'browser',
+            authority: resource.authority,
+            async close() {
+              if (closed) return;
+              closed = true;
+              hostedBorrowers.delete(result);
+              await hostedLifecycle.drain(key, opening!);
+            },
+          };
+          hostedBorrowers.add(result);
+          return result;
+        } catch (error) {
+          if (opening) await hostedLifecycle.drain(key, opening);
+          releaseUnused();
+          throw error;
+        }
+      }
+    },
+    async localRecoveryDocuments() {
+      const opened = await Promise.allSettled(
+        [...localOwners.values()].map((owner) => owner.opening),
+      );
+      return opened.flatMap((result) =>
+        result.status === 'fulfilled'
+          ? [{ doc: result.value.doc, ref: result.value.ref }]
+          : [],
+      );
+    },
+    async flush() {
+      for (const opened of hostedBorrowers) await opened.doc.flushPersistence();
+      for (const [key, owner] of localOwners) {
+        if (owner.borrowers === 0) await closeLocal(key, owner);
+        else await (await owner.opening).flush();
+      }
+      for (const ref of [...localOwners.values()].map(
+        (owner) => owner.opening,
+      )) {
+        const opened = await ref;
+        if (opened.ref.origin.kind === 'local')
+          await flushPendingImports(opened.ref.origin.libraryId);
+      }
+    },
+  };
+  return service;
+}
