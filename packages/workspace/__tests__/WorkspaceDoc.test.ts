@@ -54,6 +54,21 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
   };
 }
 
+const unusedPersistenceLifecycle = {
+  durability: 'browser' as const,
+  async flush() {},
+  beginAtomic() {},
+  async finishAtomic() {
+    return null;
+  },
+  getSnapshot() {
+    return { phase: 'ready' as const, pendingBytes: 0, error: null };
+  },
+  subscribe() {
+    return () => {};
+  },
+};
+
 describe('WorkspaceDoc', () => {
   it('writes exactly schema version 5 for a fresh workspace', async () => {
     const doc = await WorkspaceTesting.open({
@@ -207,6 +222,7 @@ describe('WorkspaceDoc', () => {
       const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
         { workspaceId: `persistence-sync-failure-${String(partial)}` },
         (_dbName, ydoc) => ({
+          ...unusedPersistenceLifecycle,
           whenSynced: async () => {
             if (partial) {
               const source = new Y.Doc();
@@ -238,6 +254,7 @@ describe('WorkspaceDoc', () => {
     const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
       { workspaceId: 'persistence-schema-failure' },
       (_dbName, ydoc) => ({
+        ...unusedPersistenceLifecycle,
         whenSynced: async () => {
           const source = new Y.Doc();
           source.getMap<unknown>('meta').set('storeVersion', 99);
@@ -261,6 +278,7 @@ describe('WorkspaceDoc', () => {
     const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
       { workspaceId: 'persistence-schema-and-cleanup-failure' },
       (_dbName, ydoc) => ({
+        ...unusedPersistenceLifecycle,
         whenSynced: async () => {
           const source = new Y.Doc();
           source.getMap<unknown>('meta').set('storeVersion', 99);

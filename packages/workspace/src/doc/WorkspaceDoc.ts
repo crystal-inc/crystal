@@ -24,6 +24,10 @@ import {
   WorkspacePersistenceError,
   type WorkspacePersistenceFactory,
   type WorkspacePersistenceProvider,
+  type WorkspaceStorageBinding,
+  type WorkspaceWriteReceipt,
+  type WorkspaceWriteStatus,
+  type WorkspaceCommitPreparation,
 } from '../persistence/types';
 import {
   Undo,
@@ -118,7 +122,7 @@ import {
   type SceneTransactionProvenance,
   textBodyStoreFor,
 } from '@repo/engine/scene';
-import { attachAtomic } from '../atomic/attachAtomic';
+import { attachAtomic, awaitAttachedActions } from '../atomic/attachAtomic';
 import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
 import { assertCurrentWorkspaceSchemaVersion } from './workspaceSchema';
 import {
@@ -173,6 +177,7 @@ import {
 } from '../operations/candidate/preparedCandidateResourceStore';
 
 export interface WorkspaceDocOptions {
+  readonly storage?: WorkspaceStorageBinding;
   workspaceId: string;
   workspaceName?: string;
   /** Host-selected persistence identity, independent of the shared document id. */
@@ -275,21 +280,46 @@ export interface WorkspaceDocumentSnapshot {
  * Exact font bytes plus the text tuple they satisfy. Font resource ids are
  * durable storage identities; renderers resolve the actual face by the tuple.
  */
-export interface WorkspaceFontResource {
+export interface WorkspaceFontMetadata {
   id: string;
   family: string;
   weight: number;
   italic: boolean;
+  subsetTag?: string;
+  unicodeRanges?: readonly (readonly [number, number])[];
+  axes?: Readonly<Record<string, number>>;
+  bundled?: boolean;
+  isFallback?: boolean;
+}
+export interface WorkspaceFontResource extends WorkspaceFontMetadata {
   bytes: Uint8Array;
 }
-
 /** @internal Freeze-safe metadata; physical bytes live as direct Yjs binary values. */
-export interface WorkspaceStoredFontResource {
-  id: string;
-  family: string;
-  weight: number;
-  italic: boolean;
+export interface WorkspaceStoredFontResource extends WorkspaceFontMetadata {
   bodyKey: string;
+}
+function fontMetadata(resource: WorkspaceFontMetadata): WorkspaceFontMetadata {
+  return {
+    id: resource.id,
+    family: resource.family,
+    weight: resource.weight,
+    italic: resource.italic,
+    ...(resource.subsetTag === undefined
+      ? {}
+      : { subsetTag: resource.subsetTag }),
+    ...(resource.unicodeRanges === undefined
+      ? {}
+      : {
+          unicodeRanges: resource.unicodeRanges.map(
+            ([from, to]) => [from, to] as const,
+          ),
+        }),
+    ...(resource.axes === undefined ? {} : { axes: { ...resource.axes } }),
+    ...(resource.bundled === undefined ? {} : { bundled: resource.bundled }),
+    ...(resource.isFallback === undefined
+      ? {}
+      : { isFallback: resource.isFallback }),
+  };
 }
 
 /** Exact image bytes keyed by their caller-owned durable id. */
@@ -326,7 +356,10 @@ const COMPACT_BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
 interface CompactSource {
   readonly snapshot: Uint8Array | null;
   readonly revision?: string | null;
-  readonly log?: readonly { readonly seq: number; readonly batch: import('@repo/document-ops').ClientBatch }[];
+  readonly log?: readonly {
+    readonly seq: number;
+    readonly batch: import('@repo/document-ops').ClientBatch;
+  }[];
   readonly pending?: readonly import('@repo/document-ops').ClientBatch[];
 }
 
@@ -334,10 +367,7 @@ function copyFontResource(
   resource: WorkspaceFontResource,
 ): WorkspaceFontResource {
   return {
-    id: resource.id,
-    family: resource.family,
-    weight: resource.weight,
-    italic: resource.italic,
+    ...fontMetadata(resource),
     bytes: resource.bytes.slice(),
   };
 }
@@ -355,6 +385,11 @@ function copyFontResource(
  * second open) reuses the same instance — preventing the worse failure
  * mode where UI hooks bind to one graph while writes land on another.
  */
+const NO_PERSISTENCE_STATUS: WorkspaceWriteStatus = Object.freeze({
+  phase: 'ready',
+  pendingBytes: 0,
+  error: null,
+});
 const docPool = createRefCountedPool<WorkspaceDoc>();
 
 export class WorkspaceDoc {
@@ -553,6 +588,7 @@ export class WorkspaceDoc {
   /** `true` when the shared document pool owns this instance's lifecycle. */
   private readonly pooled: boolean;
   private persistence?: WorkspacePersistenceProvider;
+  private readonly persistencePoolKey: string;
   private destroyed = false;
   private readonly authoredGeometryOrigins = new Map<
     LocalOrigin,
@@ -672,7 +708,8 @@ export class WorkspaceDoc {
   };
   private resourceRevisionDeferred = false;
   private readonly afterRevisionChange = (change: DocumentChange) => {
-    if (change.provenance.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
+    if (change.provenance.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN)
+      return;
     this.resourceRevisionDeferred = false;
     this.notifyRevision();
   };
@@ -764,7 +801,8 @@ export class WorkspaceDoc {
    * one per host yield. Resolves at once for eager or Yjs documents.
    */
   loadRemainingPages(): Promise<void> {
-    if (!(this._pages instanceof CompactWorkspacePages)) return Promise.resolve();
+    if (!(this._pages instanceof CompactWorkspacePages))
+      return Promise.resolve();
     return this._pages.loadRemainingPages(
       () => new Promise((resolve) => setTimeout(resolve, 0)),
     );
@@ -802,8 +840,20 @@ export class WorkspaceDoc {
    * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
    */
   static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    if (opts.storage && opts.backend !== undefined && opts.backend !== 'yjs') {
+      return Promise.reject(
+        new WorkspacePersistenceError(
+          'construction',
+          new Error(
+            'The Yjs storage binding cannot persist a compact document',
+          ),
+        ),
+      );
+    }
     return docPool.acquire(
-      workspaceDbName(opts.workspaceId, opts.cacheKey),
+      opts.storage
+        ? `disk:${JSON.stringify([opts.storage.poolKey, opts.workspaceId])}`
+        : workspaceDbName(opts.workspaceId, opts.cacheKey),
       async () => {
         const doc = new WorkspaceDoc(opts, true);
         try {
@@ -814,6 +864,7 @@ export class WorkspaceDoc {
           else
             await doc.attachPersistence(
               workspaceDbName(opts.workspaceId, opts.cacheKey),
+              opts.storage?.create,
             );
           await doc.initializeAfterHydration();
           return doc;
@@ -841,7 +892,8 @@ export class WorkspaceDoc {
     const doc = new WorkspaceDoc(opts, false);
     try {
       if (doc.backend === 'compact') {
-        if (opts.compact?.resources) Y.applyUpdate(doc.ydoc, opts.compact.resources.slice());
+        if (opts.compact?.resources)
+          Y.applyUpdate(doc.ydoc, opts.compact.resources.slice());
         doc.attachCompactDocument(opts.compact?.snapshot ?? null, null);
       }
       await doc.initializeAfterHydration();
@@ -907,7 +959,9 @@ export class WorkspaceDoc {
     options: Omit<CompactWorkspaceOptions, 'snapshot'> = {},
   ): Promise<WorkspaceDoc> {
     if (source.backend !== 'yjs')
-      throw new Error('createCompactFromWorkspace: the source must be Yjs-backed');
+      throw new Error(
+        'createCompactFromWorkspace: the source must be Yjs-backed',
+      );
     const { state } = compactFromWorkspaceDoc(source);
     const doc = new WorkspaceDoc(
       { workspaceId: source.id, backend: 'compact', compact: options },
@@ -942,7 +996,8 @@ export class WorkspaceDoc {
     const doc = new WorkspaceDoc(opts);
     try {
       if (doc.backend === 'compact') {
-        if (opts.compact?.resources) Y.applyUpdate(doc.ydoc, opts.compact.resources.slice());
+        if (opts.compact?.resources)
+          Y.applyUpdate(doc.ydoc, opts.compact.resources.slice());
         doc.attachCompactDocument(opts.compact?.snapshot ?? null, null);
       }
       await doc.initializeAfterHydration();
@@ -1070,7 +1125,8 @@ export class WorkspaceDoc {
 
   private constructor(opts: WorkspaceDocOptions, pooled = false) {
     this.pooled = pooled;
-    this.backend = opts.backend ?? defaultWorkspaceBackend();
+    this.backend =
+      opts.backend ?? (opts.storage ? 'yjs' : defaultWorkspaceBackend());
     this.compactOptions = opts.compact ?? {};
     this.ydoc = new Y.Doc();
     if (opts.clientId !== undefined) {
@@ -1084,6 +1140,9 @@ export class WorkspaceDoc {
     this.workspaceId = opts.workspaceId;
     this.imageStore = resolveWorkspaceImageStore(opts.workspaceId);
     this.cacheKey = opts.cacheKey;
+    this.persistencePoolKey = opts.storage
+      ? `disk:${JSON.stringify([opts.storage.poolKey, opts.workspaceId])}`
+      : workspaceDbName(opts.workspaceId, opts.cacheKey);
     this.workspaceName = opts.workspaceName ?? 'Untitled';
     this.onFreshDocument = opts.onFreshDocument;
     // Observed so a document destroyed while awaiting never reports unhandled.
@@ -1150,6 +1209,47 @@ export class WorkspaceDoc {
       throw new WorkspacePersistenceError('synchronization', cause);
     }
     this.persistence = provider;
+  }
+
+  /** Host resource ownership joins the same durable prefix as the edit that uses it. */
+  setPersistencePreparation(
+    preparation: WorkspaceCommitPreparation | undefined,
+  ): void {
+    this.persistence?.setCommitPreparation?.(preparation);
+  }
+  async preparePersistenceCommit(): Promise<void> {
+    await this.persistence?.prepareCommit?.('atomic');
+  }
+  assertPersistenceCapacity(bytes: number): void {
+    this.persistence?.assertCanCaptureBytes?.(bytes);
+  }
+  hasActiveAtomicScope(): boolean {
+    return false;
+  }
+  /** Internal storage barrier; the editor saves continuously. */
+  async flushPersistence(): Promise<void> {
+    await this.compactPersistence?.flush();
+    await this.persistence?.flush();
+  }
+  /** @internal The atomic owner places the durable decision before publication. */
+  beginPersistenceAtomic(operationId: string): void {
+    this.persistence?.beginAtomic(operationId);
+  }
+  /** @internal */
+  async finishPersistenceAtomic(
+    operationId: string,
+    outcome: 'commit' | 'rollback',
+  ): Promise<WorkspaceWriteReceipt | null> {
+    return (await this.persistence?.finishAtomic(operationId, outcome)) ?? null;
+  }
+  get persistenceDurability(): 'browser' | 'disk' {
+    return this.persistence?.durability ?? 'browser';
+  }
+  getPersistenceSnapshot(): WorkspaceWriteStatus {
+    return this.persistence?.getSnapshot() ?? NO_PERSISTENCE_STATUS;
+  }
+  subscribePersistence(listener: () => void): () => void {
+    return this.persistence?.subscribe(listener) ?? (() => {});
   }
 
   hasPersistence(): boolean {
@@ -1270,9 +1370,8 @@ export class WorkspaceDoc {
     this.revisionListeners.add(subscription);
     if (!this.revisionObserverAttached) {
       this.ydoc.on('afterTransaction', this.afterRevisionTransaction);
-      this.detachCompactRevision = this.compactDoc?.subscribeAfter(
-        this.afterRevisionChange,
-      ) ?? null;
+      this.detachCompactRevision =
+        this.compactDoc?.subscribeAfter(this.afterRevisionChange) ?? null;
       this.revisionObserverAttached = true;
     }
     let subscribed = true;
@@ -1416,7 +1515,9 @@ export class WorkspaceDoc {
     // Before hydration the Yjs registry throws through its roots; the compact
     // one must not answer an empty strip either.
     if (this.compactDoc && !this.runtimeInitialized)
-      throw new Error('WorkspaceDoc pages are unavailable before schema initialization');
+      throw new Error(
+        'WorkspaceDoc pages are unavailable before schema initialization',
+      );
     this.stripEntriesCache.current = buildPageStripEntries(
       this.registryPages(),
       this.getPageGroups(),
@@ -1539,6 +1640,13 @@ export class WorkspaceDoc {
   stageBinaryResourcesForAtomic(
     resources: WorkspaceBinaryResourceBundle,
   ): void {
+    this.assertPersistenceCapacity(
+      resources.fonts.reduce((size, font) => size + font.bytes.byteLength, 0) +
+        resources.images.reduce(
+          (size, image) => size + image.bytes.byteLength,
+          0,
+        ),
+    );
     const stagedFonts = resources.fonts.map(copyFontResource);
     // Bytes held outside the document need no compensation: they are
     // content-addressed, so an image a rolled-back action introduced is an
@@ -1656,6 +1764,9 @@ export class WorkspaceDoc {
       throw new Error('Prepared candidate resources are not trusted');
     }
     const manifest = resources.manifest;
+    this.assertPersistenceCapacity(
+      manifest.blobs.reduce((total, blob) => total + blob.byteLength, 0),
+    );
     const priorFonts = new Map<string, WorkspaceStoredFontResource | null>();
     const priorFontBodies = new Map<
       (typeof manifest.fonts)[number]['blobDigest'],
@@ -1815,14 +1926,18 @@ export class WorkspaceDoc {
     return bytes === undefined
       ? null
       : {
-          id: resource.id,
-          family: resource.family,
-          weight: resource.weight,
-          italic: resource.italic,
+          ...fontMetadata(resource),
           bytes: bytes.slice(),
         };
   }
 
+  /** Header-only access for a resource owner; no font bodies are copied on typing or dragging. */
+  getFontMetadata(): readonly Readonly<WorkspaceStoredFontResource>[] {
+    return [...this.yFonts.values()];
+  }
+  hasFontResource(id: string): boolean {
+    return this.yFonts.has(id);
+  }
   /** Every font resource with defensive byte copies, in document insertion order. */
   getFonts(): readonly WorkspaceFontResource[] {
     return [...this.yFonts.keys()].flatMap((id) => {
@@ -1840,10 +1955,7 @@ export class WorkspaceDoc {
     const inserted = this.yFontBodies.has(bodyKey) ? null : bodyKey;
     this.yFontBodies.set(bodyKey, resource.bytes.slice());
     this.yFonts.set(resource.id, {
-      id: resource.id,
-      family: resource.family,
-      weight: resource.weight,
-      italic: resource.italic,
+      ...fontMetadata(resource),
       bodyKey,
     });
     return inserted;
@@ -1884,13 +1996,24 @@ export class WorkspaceDoc {
 
   destroy(): Promise<void> {
     if (this.destroyed) return Promise.resolve();
+    return this.persistenceDurability === 'disk'
+      ? this.flushAndRelease()
+      : this.release();
+  }
+
+  private async flushAndRelease(): Promise<void> {
+    await this.flushPersistence();
+    await awaitAttachedActions(this);
+    await this.flushPersistence();
+    return this.release();
+  }
+
+  private release(): Promise<void> {
     // Only pooled documents go back through the pool's ref-counted, deferred
     // release. An ephemeral document has no pool entry — releasing its id
     // would decrement a ref count that belongs to somebody else's instance.
     return this.pooled
-      ? docPool.release(workspaceDbName(this.workspaceId, this.cacheKey), () =>
-          this.teardown(),
-        )
+      ? docPool.release(this.persistencePoolKey, () => this.teardown())
       : this.teardown();
   }
 
@@ -1944,7 +2067,8 @@ export class WorkspaceDoc {
     this._tokenThemeStore = null;
     this._pluginData = null;
     this.preparedCandidateResources = null;
-    for (const cleanup of this.compactCleanups.reverse()) await attempt(cleanup);
+    for (const cleanup of this.compactCleanups.reverse())
+      await attempt(cleanup);
     this.compactCleanups = [];
     await attempt(() => this.compactPersistence?.destroy());
     this.compactPersistence = null;
@@ -2022,7 +2146,9 @@ export class WorkspaceDoc {
     if (compact) {
       // The resource Y.Doc must hold only known roots either way.
       inspectHydratedRootTypes(this.ydoc);
-      return compact.exists('meta', COMPACT_META_ENTITY) ? 'persisted' : 'fresh';
+      return compact.exists('meta', COMPACT_META_ENTITY)
+        ? 'persisted'
+        : 'fresh';
     }
     return inspectHydratedRootTypes(this.ydoc);
   }
@@ -2156,10 +2282,17 @@ export class WorkspaceDoc {
     const fromSnapshot =
       !!options.snapshot && stored.snapshot === null && stored.log.length === 0;
     if (fromSnapshot && options.resources && options.resources.byteLength > 0)
-      Y.applyUpdate(this.ydoc, options.resources.slice(), COMPACT_BOOTSTRAP_ORIGIN);
+      Y.applyUpdate(
+        this.ydoc,
+        options.resources.slice(),
+        COMPACT_BOOTSTRAP_ORIGIN,
+      );
     const compact = this.attachCompactDocument(
       fromSnapshot
-        ? { snapshot: options.snapshot!, pending: options.pending ?? stored.pending }
+        ? {
+            snapshot: options.snapshot!,
+            pending: options.pending ?? stored.pending,
+          }
         : stored,
     );
     if (fromSnapshot)
@@ -2214,7 +2347,10 @@ export class WorkspaceDoc {
         : source;
     let link: CompactTransportLink | null = null;
     const options = {
-      outbox: { send: (batch: Parameters<CompactTransportLink['send']>[0]) => link?.send(batch) },
+      outbox: {
+        send: (batch: Parameters<CompactTransportLink['send']>[0]) =>
+          link?.send(batch),
+      },
       clientID: this.ydoc.clientID,
       revisionSeed: input.revision ?? undefined,
     };
@@ -2282,7 +2418,10 @@ export class WorkspaceDoc {
         [SYS_NAME]: 'Page 1',
         [SYS_VERSION]: 1,
         [PAGE_EMPTY_CANVAS_INTRO_PENDING]: true,
-        'sys:placement': { parentId: null, index: indexAfter(null) } as JsonValue,
+        'sys:placement': {
+          parentId: null,
+          index: indexAfter(null),
+        } as JsonValue,
       });
     });
   }
@@ -2332,7 +2471,10 @@ export class WorkspaceDoc {
       : new Undo(this, binding);
     this._undo = undo;
     const kinds = new WeakMap<object, HistoryTransactionKind>();
-    const kindOf = (transaction: { readonly origin: unknown; readonly local: boolean }) => {
+    const kindOf = (transaction: {
+      readonly origin: unknown;
+      readonly local: boolean;
+    }) => {
       let kind = kinds.get(transaction);
       if (kind === undefined) {
         kind = undo.classifyHistoryTransaction(transaction);
