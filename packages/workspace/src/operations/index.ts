@@ -81,6 +81,7 @@ export * from './tokens';
 export {
   createImportedWorkspace,
   claimImportHandoff,
+  flushPendingImports,
   type CreateImportedWorkspaceOptions,
   type CreateImportedWorkspaceResult,
 } from './createImportedWorkspace';

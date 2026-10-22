@@ -11,7 +11,8 @@
  * IndexedDB serializes readwrite transactions per store across tabs, so
  * `update` is a genuine compare-and-set and `getMany` is a consistent read.
  */
-export class CustomValueStore {
+import type { KeyedValueStore } from './KeyedValueStore';
+export class CustomValueStore implements KeyedValueStore {
   private readonly database: () => Promise<IDBDatabase>;
 
   constructor(database: () => Promise<IDBDatabase>) {
@@ -89,7 +90,10 @@ export class CustomValueStore {
    */
   async update<T, Result>(
     key: string,
-    update: (current: T | undefined) => { value: T | undefined; result: Result },
+    update: (current: T | undefined) => {
+      value: T | undefined;
+      result: Result;
+    },
   ): Promise<Result> {
     const db = await this.database();
     return new Promise<Result>((resolve, reject) => {

@@ -96,3 +96,10 @@ export {
   type HostedCatalogSubscribeOptions,
   type OpenHostedCatalogEvents,
 } from './hosted/createHostedCatalogEvents';
+
+export {
+  getLocalWorkspaceCatalogBinding,
+  type LocalWorkspaceCatalogBinding,
+} from './local/catalogBinding';
+
+export { flushRetainedLocalCatalogs } from './local/catalogResource';
