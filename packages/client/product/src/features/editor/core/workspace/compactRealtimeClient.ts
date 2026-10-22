@@ -314,7 +314,6 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   let cancelReconnect: (() => void) | null = null;
   let cancelGap: (() => void) | null = null;
   let replayAbort: AbortController | null = null;
-  let handshake: { resolve: () => void; reject: (error: Error) => void; promise: Promise<void> } | null = null;
   /** Bounds the current socket's connect / first-frame wait. */
   let cancelHandshakeTimer: (() => void) | null = null;
   /** Sending is paused after a `rate-limited` refusal until this timer fires. */
@@ -336,6 +335,8 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     promise.catch(() => undefined);
     return { resolve, reject, promise };
   };
+  // First admission spans connection attempts; only a terminal failure rejects it.
+  const handshake = newHandshake();
 
   const cursor = (): CompactResumeCursor | null =>
     generation === null || forceSnapshot
@@ -642,7 +643,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     }
     // Through the outbox (`live` is set): a resend after a reconnect lands once, by opId.
     document?.resendPending();
-    handshake?.resolve();
+    handshake.resolve();
     devTrace('workspace.compact-realtime-live', () => ({ documentId, applied, pending: document?.pendingBatches.length ?? 0 }));
   };
 
@@ -676,7 +677,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     options.head.setConnectivity('reconnecting');
     cancelReconnect = backoff.schedule(() => {
       cancelReconnect = null;
-      void connect();
+      void connectAttempt();
     });
   };
 
@@ -686,7 +687,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       // The host reopens the document from the snapshot; this client is done.
       dropSocket(1000, 'handoff');
       stop();
-      handshake?.reject(error);
+      handshake.reject(error);
       return;
     }
     if (error instanceof RateLimited) {
@@ -697,14 +698,14 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     if (error instanceof ResyncRequired) {
       if (error.withSnapshot) forceSnapshot = true;
       dropSocket(1000, 'resync');
-      void connect();
+      void connectAttempt();
       return;
     }
     if (error instanceof TerminalRefusal) {
       dropSocket(1000, 'refused');
       if (error.reason === 'document-integrity') options.head.setConnectivity('failed', 'document-integrity');
       else options.head.setConnectivity('revoked');
-      handshake?.reject(error);
+      handshake.reject(error);
       return;
     }
     devTrace('workspace.compact-realtime-failed', () => ({
@@ -713,7 +714,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     }));
     dropSocket(CLOSE.protocolViolation, 'protocol violation');
     options.head.setConnectivity('failed');
-    handshake?.reject(error instanceof Error ? error : new Error(String(error)));
+    handshake.reject(error instanceof Error ? error : new Error(String(error)));
   };
 
   const onClose = (closed: WorkspaceRealtimeSocket, event: unknown): void => {
@@ -723,23 +724,23 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     const code = closeCodeOf(event);
     if (code === COMPACT_REALTIME_CLOSE_CODE.formatMismatch) {
       options.head.setConnectivity('offline');
-      handshake?.reject(new WorkspaceRealtimeProtocolError('DOCUMENT_FORMAT_YJS'));
+      handshake.reject(new WorkspaceRealtimeProtocolError('DOCUMENT_FORMAT_YJS'));
       options.onFormatMismatch?.();
       return;
     }
     if (code === CLOSE.protocolRetired) {
       options.head.setConnectivity('failed', 'protocol-retired');
-      handshake?.reject(new WorkspaceRealtimeProtocolError(`WORKSPACE_PROTOCOL_RETIRED:${closeReasonOf(event)}`));
+      handshake.reject(new WorkspaceRealtimeProtocolError(`WORKSPACE_PROTOCOL_RETIRED:${closeReasonOf(event)}`));
       return;
     }
     if (code === CLOSE.protocolViolation) {
       options.head.setConnectivity('failed');
-      handshake?.reject(new WorkspaceRealtimeProtocolError('SERVER_REPORTED_PROTOCOL_VIOLATION'));
+      handshake.reject(new WorkspaceRealtimeProtocolError('SERVER_REPORTED_PROTOCOL_VIOLATION'));
       return;
     }
     if (code === CLOSE.forbidden) {
       options.head.setConnectivity('revoked');
-      handshake?.reject(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
+      handshake.reject(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
       return;
     }
     if (code === CLOSE.unauthenticated) {
@@ -748,11 +749,11 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       if (rejected && reauthorize) {
         // Credential rotation is a reconnect too: its access read and socket
         // must share the same attempt fence as network and manual retries.
-        void connect(() => reauthorize(rejected));
+        void connectAttempt(() => reauthorize(rejected));
         return;
       }
       options.head.setConnectivity('revoked', 'session-ended');
-      handshake?.reject(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
+      handshake.reject(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
       return;
     }
     scheduleReconnect();
@@ -815,14 +816,13 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     next.addEventListener('close', (event) => onClose(next, event));
   };
 
-  const connect = async (
+  // Each attempt owns protocol/access lookup and socket creation.
+  const connectAttempt = async (
     resolveProtocols?: () => Promise<readonly [string, ...string[]] | null>,
   ): Promise<void> => {
     if (disposed) return;
     cancelReconnect?.();
     cancelReconnect = null;
-    if (!handshake) handshake = newHandshake();
-    const current = handshake;
     const epoch = ++connectEpoch;
     const refresh = connectionAttempts++ > 0 ? options.refreshAccess : undefined;
     options.head.setConnectivity('connecting');
@@ -835,7 +835,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       if (disposed || epoch !== connectEpoch) return;
       if (protocols === null) {
         options.head.setConnectivity('revoked', 'session-ended');
-        current.reject(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
+        handshake.reject(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
         return;
       }
       // The first admission uses the acquisition's access read; reconnects
@@ -843,14 +843,18 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       await refresh?.('reconnect');
       if (disposed || epoch !== connectEpoch) return;
       openSocket(protocols);
-    } catch (error) {
+    } catch {
       if (disposed || epoch !== connectEpoch) return;
       options.head.setConnectivity('offline');
-      current.reject(error instanceof Error ? error : new Error(String(error)));
       // A failed lookup has no socket whose close event could retry it.
       scheduleReconnect();
     }
-    return current.promise;
+  };
+
+  const connect = async (): Promise<void> => {
+    if (disposed) return;
+    await connectAttempt();
+    return handshake.promise;
   };
 
   // ── collaboration and stop ──────────────────────────────────────────────────────────────────────
@@ -952,7 +956,7 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       live = false;
       collaboration?.connectionLost();
       active?.close(1000, 'workspace disposed');
-      handshake?.reject(new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'));
+      handshake.reject(new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'));
       options.head.setConnectivity('offline');
     },
   };
