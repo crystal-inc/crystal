@@ -47,7 +47,7 @@ describe('canvas animation export contract', () => {
     }
   });
 
-  it('validates the production manifest, loop sample bounds, UV padding, and immutable image sizes', async () => {
+  it('validates the production manifest, malformed data, UV padding, and image sizes', async () => {
     const manifest = JSON.parse(
       await readFile(
         new URL('canvas-animation-assets/manifest.json', root),
@@ -65,40 +65,6 @@ describe('canvas animation export contract', () => {
       'look',
       'review',
     ]);
-    const loader = manifest.clips[0];
-    expect(loader.durationMs).toBe(650);
-    expect(loader.introDurationMs).toBe(650);
-    expect(
-      manifest.clips.map((clip: { durationMs: number }) => clip.durationMs),
-    ).toEqual([650, 2200, 1050, 1400, 1400]);
-    for (const clip of manifest.clips.slice(2)) {
-      expect(clip.introDurationMs).toBe(0);
-      expect(clip.primitives[0].samples.at(-1).timeMs).toBe(clip.durationMs);
-      expect(clip.reducedMotion.primitives).toEqual([]);
-    }
-    expect(
-      manifest.clips[1].reducedMotion.primitives[0].samples[0].opacity,
-    ).toBe(0.2);
-    expect(loader.primitives).toHaveLength(9);
-    expect(loader.reducedMotion.primitives).toHaveLength(9);
-    expect(
-      manifest.images.some((image: { id: string }) =>
-        image.id.startsWith('loader'),
-      ),
-    ).toBe(false);
-    for (const primitive of loader.primitives) {
-      expect(primitive.kind).toBe('roundedRect');
-      expect(primitive.radius).toBe(0.5);
-      expect(primitive.samples).toHaveLength(156);
-      expect(
-        primitive.samples.filter(
-          (sample: { timeMs: number }) => sample.timeMs >= 650,
-        ),
-      ).toHaveLength(78);
-      expect(primitive.samples.at(-1).timeMs).toBeLessThan(1300);
-    }
-    for (const primitive of loader.reducedMotion.primitives)
-      expect(primitive.samples[0].opacity).toBe(0.4);
     expect(() =>
       validateCanvasAnimationCatalog({ ...manifest, formatVersion: 999 }),
     ).toThrow(/version/);

@@ -911,7 +911,7 @@ it('publishes rotated label eligibility and opacity with a world anchor, without
     placement: {
       kind: 'screen',
       worldAnchor: [10, 20],
-      offsetCssPx: [accessory.origin.x - 25, accessory.origin.y - 46],
+      offsetCssPx: [accessory.offsetCssPx.x, accessory.offsetCssPx.y],
       rotation: angle,
       sizeCssPx: [8, 8],
     },

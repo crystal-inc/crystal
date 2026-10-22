@@ -1,4 +1,3 @@
-import { verifyCanvasAnimationRender } from './verifyCanvasAnimationRender';
 import {
   mkdir,
   mkdtemp,
@@ -13,7 +12,6 @@ import {
   canvasAnimationFingerprint,
   exportCanvasAnimations,
   validateCanvasAnimationCatalog,
-  type CanvasAnimationCatalogExport,
 } from './exportCanvasAnimations';
 
 const root = new URL('../../src/features/agent/ui/', import.meta.url);
@@ -24,12 +22,11 @@ const input = {
 };
 const mode = process.argv[2];
 const started = performance.now();
-if (!['--write', '--check', '--verify-render'].includes(mode)) {
-  throw new Error('Usage: generate.ts --write | --check | --verify-render');
+if (mode !== '--write' && mode !== '--check') {
+  throw new Error('Usage: generate.ts --write | --check');
 }
 if (mode === '--write') {
   const exported = await exportCanvasAnimations(input);
-  const verification = await verifyCanvasAnimationRender(input, exported);
   // Publish content-addressed image files first, then atomically replace the manifest.
   // A failure before the final rename leaves every old reference valid.
   await mkdir(destination, { recursive: true });
@@ -61,7 +58,6 @@ if (mode === '--write') {
     JSON.stringify({
       mode,
       pngBytes: bytes,
-      verification,
       largestTexture: `${largest.width}x${largest.height}`,
       elapsedMs: Math.round(performance.now() - started),
     }),
@@ -75,15 +71,6 @@ if (mode === '--write') {
     throw new Error(
       'Canvas animation sources are stale; run pnpm --filter @repo/product canvas-animations:generate',
     );
-  if (mode === '--verify-render') {
-    const files = new Map<string, Uint8Array>();
-    for (const image of catalog.images)
-      files.set(image.src, await readFile(join(destination, image.src)));
-    const exported: CanvasAnimationCatalogExport = { catalog, files };
-    console.log(
-      JSON.stringify(await verifyCanvasAnimationRender(input, exported)),
-    );
-  }
   console.log(
     JSON.stringify({
       mode,

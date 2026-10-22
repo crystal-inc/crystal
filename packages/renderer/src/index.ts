@@ -383,10 +383,7 @@ export type {
   CanvasAnimationCatalog,
   CanvasAnimationClip,
   CanvasAnimationImage,
-  CanvasAnimationImageVariant,
-  CanvasAnimationMatrix,
   CanvasAnimationPrimitive,
-  CanvasAnimationRect,
   CanvasAnimationSample,
 } from './render-core/animations/types';
 
@@ -395,5 +392,4 @@ export type {
   CanvasAnimationPlacement,
   CanvasAnimationLease,
   CanvasAnimationPort,
-  CanvasAnimationSnapshotInstance,
 } from './render-core/animations/types';

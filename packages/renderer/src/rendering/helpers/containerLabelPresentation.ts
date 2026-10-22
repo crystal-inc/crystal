@@ -22,7 +22,7 @@ export interface ContainerLabelSource {
 export function containerLabelAccessoryPlacement(
   label: ContainerLabelPresentation,
   size: number,
-): { origin: Point; angleRad: number; worldAnchor: Point; offsetCssPx: Point } {
+): { angleRad: number; worldAnchor: Point; offsetCssPx: Point } {
   const p = label.placement;
   const height = Math.hypot(
     label.bounds.quad[3].x - label.bounds.quad[0].x,
@@ -43,7 +43,6 @@ export function containerLabelAccessoryPlacement(
     .quad[0];
   const world = label.worldPlacement;
   return {
-    origin,
     angleRad: p.angleRad,
     worldAnchor: {
       x: world.anchor.x + world.tangent.x * world.edgeLength * fraction,

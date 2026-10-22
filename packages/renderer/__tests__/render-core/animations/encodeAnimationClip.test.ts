@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { encodeAnimationClip } from '../../../src/render-core/animations/encodeAnimationClip';
-import type { CanvasAnimationCatalog } from '../../../src/render-core/animations/types';
 import { ANIMATION_HEADER_OFFSET_DURATION_MS } from '../../../src/render-core/generated/deltaLayoutV2';
 import { clip } from './_fixture';
 const image = () => ({ assetId: 7, width: 32, height: 32, padding: 2 });
@@ -131,22 +130,6 @@ describe('animation clip protocol', () => {
       encodeAnimationClip(clip, image).length,
     );
   });
-});
-
-it('encodes the generated product catalog without dropping finite endpoints or reduced poses', () => {
-  const catalog: CanvasAnimationCatalog = JSON.parse(
-    readFileSync(
-      '../client/product/src/features/agent/ui/canvas-animation-assets/manifest.json',
-      'utf8',
-    ),
-  );
-  for (const clip of catalog.clips) {
-    const bytes = encodeAnimationClip(clip, (id) => ({
-      ...catalog.images.find((image) => image.id === id)!,
-      assetId: 1,
-    }));
-    expect(bytes.length).toBeGreaterThan(0);
-  }
 });
 
 it('round-trips generic fill geometry and rejects invalid radii', () => {

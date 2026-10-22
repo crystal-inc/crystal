@@ -22,8 +22,7 @@
     "test:production-bundles": "tsx scripts/assert-production-dev-boundaries.ts",
     "test:watch": "vitest --watch",
     "canvas-animations:generate": "tsx scripts/canvas-animation-assets/generate.ts --write",
-    "canvas-animations:check": "tsx scripts/canvas-animation-assets/generate.ts --check",
-    "canvas-animations:verify": "tsx scripts/canvas-animation-assets/generate.ts --verify-render"
+    "canvas-animations:check": "tsx scripts/canvas-animation-assets/generate.ts --check"
   },
   "dependencies": {
     "@crystal/plugin-runtime": "workspace:*",

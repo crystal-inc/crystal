@@ -68,6 +68,16 @@ describe('agent canvas animation lease', () => {
       registry.dispose();
     }
   });
+  it('encodes every bundled clip through the shared renderer protocol', () => {
+    for (const clip of agentCanvasAnimationCatalog.clips) {
+      expect(() =>
+        encodeAnimationClip(clip, (id) => ({
+          ...agentCanvasAnimationCatalog.images.find((image) => image.id === id)!,
+          assetId: 1,
+        })),
+      ).not.toThrow();
+    }
+  });
   it('replaces the renderer lease while catching up independent stable instance clocks', () => {
     const a = port();
     const b = port();

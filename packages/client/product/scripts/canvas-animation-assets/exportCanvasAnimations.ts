@@ -12,11 +12,11 @@ import type {
   CanvasAnimationSample,
 } from '@repo/renderer';
 
-export const CANVAS_ANIMATION_EXPORT_VERSION = 2;
+const CANVAS_ANIMATION_EXPORT_VERSION = 2;
 const SAMPLE_RATE = 120;
 const PADDING = 2;
 export type CanvasAnimationSources = { css: string; motionModule: string };
-export interface CanvasAnimationCatalogExport {
+interface CanvasAnimationCatalogExport {
   readonly catalog: CanvasAnimationCatalog;
   readonly files: ReadonlyMap<string, Uint8Array>;
 }
@@ -219,7 +219,7 @@ function javascript(source: string): string {
     .outputText.replace(/^export /gm, '');
 }
 
-export async function createCanvasAnimationFixture(
+async function createCanvasAnimationFixture(
   page: Page,
   input: CanvasAnimationSources,
 ): Promise<void> {
@@ -265,9 +265,9 @@ export async function createCanvasAnimationFixture(
 
 /** Reject animation data that the selected primitive would silently omit.
  * Static masks and strokes cannot encode animated descendants or ancestors.
- * Inspect all keyframes, rather than relying on the sparse visual oracle.
+ * Inspect every keyframe so unsupported source changes fail before export.
  */
-export async function validateCanvasAnimationFixtureAnimations(
+async function validateCanvasAnimationFixtureAnimations(
   page: Page,
 ): Promise<void> {
   await page.evaluate(() => {
@@ -338,7 +338,7 @@ export async function validateCanvasAnimationFixtureAnimations(
 }
 
 /** Capture one phase without advancing any wall-clock driven fixture state. */
-export async function setCanvasAnimationPhase(
+async function setCanvasAnimationPhase(
   page: Page,
   timeMs: number,
 ): Promise<void> {
