@@ -238,3 +238,5 @@ export {
   type CompactConversion,
   type CompactConversionDiagnostic,
 } from './compact/compactFromWorkspace';
+
+export { parseWorkspaceRef, workspaceRefKey, type WorkspaceRef, type WorkspaceOrigin } from './doc/WorkspaceRef';

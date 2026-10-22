@@ -32,6 +32,7 @@ export * from './workspace-realtime/protocol';
 export * from './workspace-realtime/author';
 export * from './workspace-realtime/collaboration';
 export * from './workspace-realtime/compact';
+export * from './product-access/types';
 export * from './document-ops/contract';
 
 /**
