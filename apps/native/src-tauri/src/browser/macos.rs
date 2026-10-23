@@ -33,6 +33,9 @@ use std::{
 };
 use tauri::{ipc::Channel, Manager};
 
+#[path = "macos/screenshot.rs"]
+mod screenshot;
+
 const KEYS: [&str; 5] = ["URL", "title", "loading", "canGoBack", "canGoForward"];
 thread_local! {
     static SESSIONS: RefCell<HashMap<String, Guest>> = RefCell::new(HashMap::new());
@@ -40,6 +43,7 @@ thread_local! {
     static PROFILE: RefCell<Option<Retained<WKWebsiteDataStore>>> = const { RefCell::new(None) };
 }
 struct DelegateState {
+    capture: RefCell<Option<std::rc::Rc<screenshot::Capture>>>,
     view: Cell<*const WKWebView>, // non-owning; cleared before the owner releases view
     main_view: Cell<*const WKWebView>, // retained by Guest; cleared before owner teardown
     channel: Channel<BrowserEvent>,
@@ -133,7 +137,7 @@ define_class!(
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
         fn became_response_download(&self, _view: &WKWebView, _response: &WKNavigationResponse, download: &WKDownload) { self.deny("Downloads are unavailable in this browser."); unsafe { download.cancel(None); } }
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
-        fn started(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { *self.ivars().error.borrow_mut() = None; *self.ivars().error_url.borrow_mut() = None; *self.ivars().notice.borrow_mut() = None; self.emit(); }
+        fn started(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>) { self.cancel_capture("page-changed: browser navigated during capture"); *self.ivars().error.borrow_mut() = None; *self.ivars().error_url.borrow_mut() = None; *self.ivars().notice.borrow_mut() = None; self.emit(); }
         #[unsafe(method(webView:didCommitNavigation:))]
         fn committed(&self, view: &WKWebView, _navigation: Option<&WKNavigation>) {
             let ivars = self.ivars();
@@ -153,7 +157,7 @@ define_class!(
         #[unsafe(method(webView:didFailNavigation:withError:))]
         fn failed(&self, _view: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) { self.failure(error); }
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
-        fn terminated(&self, _view: &WKWebView) { *self.ivars().error.borrow_mut() = Some("The browser page stopped unexpectedly. Reload to retry.".into()); self.emit(); }
+        fn terminated(&self, _view: &WKWebView) { self.cancel_capture("screenshot-failed: browser process stopped"); *self.ivars().error.borrow_mut() = Some("The browser page stopped unexpectedly. Reload to retry.".into()); self.emit(); }
     }
     unsafe impl WKUIDelegate for BrowserDelegate {
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
@@ -323,8 +327,14 @@ impl BrowserDelegate {
         self.emit();
     }
 }
+impl BrowserDelegate {
+    fn cancel_capture(&self, reason: &str) {
+        let capture = self.ivars().capture.borrow().clone();
+        if let Some(capture) = capture { capture.cancel(reason, true); }
+    }
+}
 fn is_focused(view: &WKWebView) -> bool {
-    if view.isHidden() {
+    if view.isHiddenOrHasHiddenAncestor() {
         return false;
     }
     let Some(window) = view.window() else {
@@ -445,7 +455,24 @@ define_class!(
         fn menu_for_event(&self, _event: &NSEvent) -> Option<Retained<NSMenu>> { None }
     }
 );
+// Cutouts pass input through to trusted chrome; the screenshot shield remains interactive.
+define_class!(
+    #[unsafe(super(NSView))]
+    #[name = "CrystalBrowserContainer"]
+    #[thread_kind = MainThreadOnly]
+    struct BrowserContainer;
+    unsafe impl NSObjectProtocol for BrowserContainer {}
+    impl BrowserContainer {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: CGPoint) -> Option<Retained<NSView>> {
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            let container: &NSView = self;
+            hit.filter(|view| !std::ptr::eq(&**view, container))
+        }
+    }
+);
 struct Guest {
+    container: Retained<NSView>,
     view: Retained<BrowserView>,
     main_view: Retained<WKWebView>,
     delegate: Retained<BrowserDelegate>,
@@ -453,6 +480,8 @@ struct Guest {
 impl Drop for Guest {
     fn drop(&mut self) {
         let mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
+        let capture = self.delegate.ivars().capture.borrow_mut().take();
+        if let Some(capture) = capture { capture.close(); }
         if let Some(monitor) = self.delegate.ivars().modifier_monitor.borrow_mut().take() {
             unsafe {
                 NSEvent::removeMonitor(&monitor);
@@ -481,6 +510,7 @@ impl Drop for Guest {
             self.view.setUIDelegate(None);
             self.view.stopLoading();
             self.view.removeFromSuperview();
+            self.container.removeFromSuperview();
         }
     }
 }
@@ -592,8 +622,14 @@ pub(super) fn create_on_view(
     let view: Retained<BrowserView> = unsafe {
         msg_send![super(view), initWithFrame: CGRect::new(CGPoint::new(0.,0.), CGSize::new(1.,1.)), configuration: &*config]
     };
-    view.setHidden(true);
+    let container: Retained<BrowserContainer> = unsafe {
+        msg_send![mtm.alloc::<BrowserContainer>(), initWithFrame: view.frame()]
+    };
+    let container: Retained<NSView> = container.into_super();
+    container.setHidden(true);
+    container.addSubview(&view);
     let delegate = mtm.alloc::<BrowserDelegate>().set_ivars(DelegateState {
+        capture: RefCell::new(None),
         view: Cell::new(&*view as &WKWebView as *const WKWebView),
         main_view: Cell::new(Retained::as_ptr(&main_view)),
         channel,
@@ -664,12 +700,13 @@ pub(super) fn create_on_view(
             }
         }
     }
-    parent.addSubview(&view);
+    parent.addSubview(&container);
     delegate.emit();
     SESSIONS.with(|sessions| {
         sessions.borrow_mut().insert(
             id.clone(),
             Guest {
+                container,
                 view,
                 main_view,
                 delegate,
@@ -737,12 +774,22 @@ pub fn update_view_with_occlusions(
         );
         let parent = unsafe { main.superview() }.ok_or("Main webview has no parent")?;
         let frame = main.convertRect_toView(local, Some(&parent));
-        view.setFrame(frame);
-        round_bottom_corners(view, rect.bottom_corner_radius);
+        let changed = guest.container.frame() != frame || guest.container.isHidden() == visible;
+        guest.container.setFrame(frame);
+        if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() { capture.update_shield(); }
+        round_bottom_corners(&guest.container, rect.bottom_corner_radius);
+        let capture = guest.delegate.ivars().capture.borrow().clone();
+        if capture.is_none() { view.setFrame(guest.container.bounds()); }
+        if changed {
+            if let Some(capture) = capture {
+                capture.cancel("screenshot-cancelled: browser pane changed", false);
+                view.setFrame(guest.container.bounds());
+            }
+        }
         for backdrop in guest.delegate.ivars().backdrops.borrow_mut().drain(..) {
             backdrop.removeFromSuperlayer();
         }
-        let (hit_regions, backdrops) = cut_out_overlays(view, rect, occlusions);
+        let (hit_regions, backdrops) = cut_out_overlays(view, &guest.container, rect, occlusions);
         *guest.delegate.ivars().occlusions.borrow_mut() = hit_regions;
         *guest.delegate.ivars().backdrops.borrow_mut() = backdrops;
         let show = visible && rect.width > 0. && rect.height > 0.;
@@ -754,22 +801,19 @@ pub fn update_view_with_occlusions(
                 window.makeFirstResponder(Some(main));
             }
         }
-        view.setHidden(!show);
+        guest.container.setHidden(!show);
         guest.delegate.emit();
         Ok(())
     })
 }
-/// A native guest cannot be clipped by the DOM above it, so the pane's rounded
-/// corners are applied to its own layer. Which layer edge is the visual bottom
-/// depends on whether the layer's geometry is flipped, so ask the layer rather
-/// than assume WKWebView's orientation.
 /// Each mask subtracts one rounded overlay. Chaining masks also handles overlapping overlays.
 fn cut_out_overlays(
     view: &WKWebView,
+    container: &NSView,
     rect: BrowserRect,
     occlusions: &[BrowserOcclusion],
 ) -> (Vec<BrowserOcclusion>, Vec<Retained<CAShapeLayer>>) {
-    let Some(layer) = view.layer() else {
+    let Some(layer) = container.layer() else {
         return (Vec::new(), Vec::new());
     };
     let bounds = CGRect::new(CGPoint::new(0., 0.), CGSize::new(rect.width, rect.height));
@@ -861,7 +905,8 @@ fn cut_out_overlays(
     CATransaction::commit();
     (hit_regions, backdrops)
 }
-fn round_bottom_corners(view: &WKWebView, radius: f64) {
+/// The container owns presentation clipping; screenshots retain the unmasked page.
+fn round_bottom_corners(view: &NSView, radius: f64) {
     view.setWantsLayer(true);
     let Some(layer) = view.layer() else { return };
     let bottom = if layer.contentsAreFlipped() {
@@ -871,7 +916,7 @@ fn round_bottom_corners(view: &WKWebView, radius: f64) {
     };
     layer.setMaskedCorners(bottom);
     layer.setCornerRadius(radius);
-    layer.setMasksToBounds(radius > 0.);
+    layer.setMasksToBounds(true);
 }
 
 pub fn navigate(id: &str, value: &str) -> Result<(), String> {
@@ -888,6 +933,22 @@ pub fn navigate(id: &str, value: &str) -> Result<(), String> {
         Ok(())
     })
 }
+pub fn screenshot(id: &str, capture_id: String, options: super::BrowserScreenshotOptions, done: Box<dyn FnOnce(Result<String, String>) + Send>) -> Result<(), String> {
+    SESSIONS.with(|sessions| {
+        let sessions = sessions.borrow();
+        let guest = sessions.get(id).ok_or("unknown-view: browser tab was closed")?;
+        screenshot::start(guest, capture_id, options, done)
+    })
+}
+pub fn cancel_screenshot(id: &str, capture_id: &str) {
+    SESSIONS.with(|sessions| {
+        let capture = sessions.borrow().get(id).and_then(|guest| guest.delegate.ivars().capture.borrow().clone());
+        if let Some(capture) = capture.filter(|capture| capture.id == capture_id) {
+            capture.cancel("screenshot-cancelled: browser capture ended", false);
+        }
+    });
+}
+
 pub fn action(id: &str, action: &str) -> Result<(), String> {
     if action == "close" {
         SESSIONS.with(|sessions| {
@@ -911,10 +972,9 @@ pub fn action(id: &str, action: &str) -> Result<(), String> {
                 }
                 "stop" => guest.view.stopLoading(),
                 "focus" => {
-                    if !guest.view.isHidden() {
-                        if let Some(window) = guest.view.window() {
-                            window.makeFirstResponder(Some(&guest.view));
-                        }
+                    if !guest.container.isHidden() {
+                        if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() { capture.focus(); }
+                        else if let Some(window) = guest.view.window() { window.makeFirstResponder(Some(&guest.view)); }
                     }
                 }
                 _ => return Err("Unknown browser action".into()),

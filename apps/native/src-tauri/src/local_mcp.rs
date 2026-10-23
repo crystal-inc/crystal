@@ -128,7 +128,7 @@ impl LocalMcpState {
                 .env("LANG", "en_US.UTF-8")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
+                .stderr(Stdio::inherit())
                 .process_group(0);
             for name in ["CODEX_HOME", "CLAUDE_CONFIG_DIR"] {
                 if let Some(value) = std::env::var_os(name) {
@@ -150,10 +150,6 @@ impl LocalMcpState {
                 let stdin = child.stdin.as_mut().ok_or("MCP_PROCESS_INPUT_MISSING")?;
                 writeln!(stdin, "{input}").map_err(|_| "MCP_PROCESS_INPUT_FAILED")?;
                 let stdout = child.stdout.take().ok_or("MCP_PROCESS_OUTPUT_MISSING")?;
-                let stderr = child.stderr.take().ok_or("MCP_PROCESS_OUTPUT_MISSING")?;
-                std::thread::spawn(move || {
-                    let _ = std::io::copy(&mut BufReader::new(stderr), &mut std::io::sink());
-                });
                 let (send, receive) = mpsc::channel();
                 std::thread::spawn(move || {
                     let mut output = BufReader::new(stdout);

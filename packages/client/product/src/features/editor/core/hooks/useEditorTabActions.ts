@@ -22,6 +22,15 @@ export function useEditorTabActions() {
   const activate = (tab: EditorTab) => {
     controller.activate(tab.id);
     editor?.restore();
+    if (
+      tab.resource.kind === 'browser' &&
+      tab.resource.workspaceId &&
+      tab.resource.workspaceId !== doc.id
+    )
+      navigation.navigate({
+        screen: 'editor',
+        workspaceId: tab.resource.workspaceId,
+      });
     if (tab.resource.kind === 'canvas') {
       if (tab.resource.workspaceId === doc.id) {
         if (doc.getPage(tab.resource.pageId))
@@ -87,15 +96,80 @@ export function useEditorTabActions() {
       url: string | null = null,
     ) => {
       if (!getClientHost().browser || !editor) return false;
-      const content = owner.createBrowser(target, url);
+      const content = owner.createBrowser(target, url, doc.id);
       if (!content) return false;
       if (target === 'main')
         controller.open(
-          { kind: 'browser', contentViewId: content.adapter.descriptor.viewId },
+          {
+            kind: 'browser',
+            contentViewId: content.adapter.descriptor.viewId,
+            workspaceId: doc.id,
+          },
           'Browser',
         );
       editor.open(content);
       if (target === 'main') editor.mainFocus();
+      return true;
+    },
+    openCodeProject: (
+      project: { id: string; name: string; workspaceId: string },
+      target: 'main' | 'side' = 'main',
+    ) => {
+      if (!getClientHost().browser || !editor) return false;
+      const paneId = project.workspaceId === doc.id ? target : 'main';
+      const existing = editor
+        .getPanes()
+        .flatMap((pane) =>
+          pane.id === paneId &&
+          (paneId === 'main' || pane.anchor === editor.getAnchor())
+            ? pane.tabs
+            : [],
+        )
+        .find(
+          (content) =>
+            content.adapter.browser?.workspaceId === project.workspaceId &&
+            content.adapter.browser.codeProject?.id === project.id,
+        );
+      if (existing) {
+        if (paneId === 'main') {
+          const tab = controller
+            .getSnapshot()
+            .tabs.find(
+              (tab) =>
+                tab.resource.kind === 'browser' &&
+                tab.resource.contentViewId ===
+                  existing.adapter.descriptor.viewId,
+            );
+          if (tab) activate(tab);
+        } else {
+          editor.show(paneId);
+          editor.select(existing.adapter.descriptor.viewId);
+        }
+        owner.previews.entry(project).open();
+        return true;
+      }
+      const content = owner.createBrowser(paneId, null, project.workspaceId, {
+        id: project.id,
+        name: project.name,
+      });
+      if (!content) return false;
+      if (paneId === 'main')
+        controller.open(
+          {
+            kind: 'browser',
+            contentViewId: content.adapter.descriptor.viewId,
+            workspaceId: project.workspaceId,
+          },
+          project.name,
+        );
+      editor.open(content);
+      if (paneId === 'main') editor.mainFocus();
+      if (project.workspaceId !== doc.id)
+        navigation.navigate({
+          screen: 'editor',
+          workspaceId: project.workspaceId,
+        });
+      owner.previews.entry(project).open();
       return true;
     },
     close: (ids: readonly string[]) => {

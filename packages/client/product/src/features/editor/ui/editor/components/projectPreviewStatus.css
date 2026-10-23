@@ -1,0 +1,371 @@
+.project-preview-status {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: 32px 20px;
+  background: var(--app-surface-bg);
+  color: var(--foreground);
+  container-type: inline-size;
+}
+
+.project-preview-status__content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 330px);
+  min-width: 0;
+  margin: auto;
+  text-align: center;
+}
+
+.project-preview-status__window {
+  width: min(202px, 100%);
+  height: 132px;
+  margin-bottom: 27px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: 13px;
+  background: var(--floating-bg);
+  box-shadow: var(--app-surface-shadow);
+}
+
+.project-preview-status__window-bar {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  height: 26px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.project-preview-status__window-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.project-preview-status__window-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--foreground) 19%, transparent);
+}
+
+.project-preview-status__window-address {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 14px;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  color: var(--foreground-subtle);
+}
+
+.project-preview-status__window-address > span {
+  width: 39%;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--foreground) 15%, transparent);
+}
+
+.project-preview-status__window-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 105px;
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--foreground) 9%, transparent) 0.6px,
+    transparent 0.7px
+  );
+  background-size: 9px 9px;
+}
+
+.project-preview-status__mark {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 53px;
+  height: 53px;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: 15px;
+  background: var(--app-surface-bg);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+.project-preview-status__crystal {
+  width: 30px;
+  height: 30px;
+}
+
+.project-preview-status__mark::after {
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    110deg,
+    transparent 32%,
+    color-mix(in srgb, var(--selection) 17%, transparent) 50%,
+    transparent 68%
+  );
+  content: '';
+  animation: project-preview-sheen 3.2s ease-in-out infinite;
+}
+
+.project-preview-status__connection {
+  position: relative;
+  width: 28px;
+  height: 1px;
+  background: var(--panel-border);
+}
+
+.project-preview-status__connection::before {
+  position: absolute;
+  top: -3px;
+  left: -5px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--panel-border);
+  border-radius: 2px;
+  background: var(--app-surface-bg);
+  content: '';
+}
+
+.project-preview-status__connection:last-child::before {
+  right: -5px;
+  left: auto;
+}
+
+.project-preview-status[data-phase='starting']
+  .project-preview-status__connection,
+.project-preview-status[data-phase='waiting']
+  .project-preview-status__connection {
+  background: color-mix(in srgb, var(--selection) 35%, var(--panel-border));
+}
+
+.project-preview-status[data-phase='waiting'] .project-preview-status__mark {
+  border-color: color-mix(in srgb, var(--selection) 35%, var(--panel-border));
+}
+
+.project-preview-status[data-phase='failed'] .project-preview-status__mark {
+  color: var(--warning);
+}
+
+.project-preview-status[data-phase='stopped'] .project-preview-status__mark {
+  color: var(--foreground-subtle);
+}
+
+.project-preview-status[data-phase='failed']
+  .project-preview-status__mark::after,
+.project-preview-status[data-phase='stopped']
+  .project-preview-status__mark::after {
+  content: none;
+}
+
+.project-preview-status__copy {
+  width: 100%;
+}
+
+.project-preview-status__project {
+  overflow: hidden;
+  margin: 0 0 8px;
+  color: var(--foreground-subtle);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-preview-status__title {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 500;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.project-preview-status__description {
+  margin: 7px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--foreground-subtle);
+  font-size: var(--text-label);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.project-preview-status__stages {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  width: min(100%, 220px);
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-preview-status__stages li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  color: var(--foreground-subtle);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+
+.project-preview-status__stages li + li::before {
+  position: absolute;
+  top: 6px;
+  right: calc(50% + 13px);
+  width: calc(100% - 26px);
+  height: 1px;
+  background: var(--panel-border);
+  content: '';
+}
+
+.project-preview-status__stage-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--panel-border);
+  border-radius: 50%;
+  background: var(--app-surface-bg);
+}
+
+.project-preview-status__stages [data-state='active'] {
+  color: var(--foreground);
+}
+
+.project-preview-status__stages
+  [data-state='active']
+  .project-preview-status__stage-dot {
+  border: 4px solid var(--foreground);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+.project-preview-status__stages
+  [data-state='complete']
+  .project-preview-status__stage-dot {
+  border-color: transparent;
+  background: var(--app-control-bg);
+  color: var(--foreground);
+}
+
+.project-preview-status__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 23px;
+}
+
+.project-preview-status__hint {
+  width: 100%;
+  margin: 0 0 3px;
+  color: var(--foreground-subtle);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+.project-preview-status__actions button:focus-visible,
+.project-preview-status__details summary:focus-visible {
+  outline: 2px solid var(--selection);
+  outline-offset: 3px;
+}
+
+.project-preview-status__recovery {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 16px 0 0;
+  padding: 11px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 9px;
+  color: var(--foreground-subtle);
+  font-size: var(--text-label);
+  line-height: 1.5;
+  text-align: left;
+}
+
+.project-preview-status__recovery svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.project-preview-status__details {
+  width: 100%;
+  margin-top: 17px;
+  color: var(--foreground-subtle);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  text-align: left;
+}
+
+.project-preview-status__details summary {
+  width: fit-content;
+  margin-inline: auto;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.project-preview-status__details pre {
+  max-height: 160px;
+  overflow: auto;
+  margin: 10px 0 0;
+  padding: 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 7px;
+  background: var(--app-control-bg);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@keyframes project-preview-sheen {
+  0%,
+  15% {
+    transform: translateX(-85%);
+  }
+  65%,
+  100% {
+    transform: translateX(85%);
+  }
+}
+
+@container (max-width: 220px) {
+  .project-preview-status__stages {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    width: auto;
+    text-align: left;
+  }
+
+  .project-preview-status__stages li {
+    flex-direction: row;
+  }
+
+  .project-preview-status__stages li + li::before {
+    content: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-preview-status__mark::after {
+    animation: none;
+    opacity: 0;
+  }
+
+  .project-preview-status__actions button {
+    transition: none;
+  }
+}
