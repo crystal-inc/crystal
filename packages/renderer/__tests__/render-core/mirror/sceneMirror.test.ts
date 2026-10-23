@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  InputLatencyProbe,
+  getInputLatencyProbeForHost,
+  getInputLatencyHostPixelReadbackCapability,
+  installInputLatencyProbe,
+  registerInputLatencyHostPixelReadbackCapability,
+  setInputLatencyHostPresentedFrameSupport,
+} from '../../../src/render-core/latency';
+import {
   recordSceneMirror,
   replaySceneMirror,
 } from '../../../src/render-core/mirror/sceneMirror';
@@ -47,6 +55,47 @@ function fakeHost(
 }
 
 describe('scene mirror', () => {
+  it('preserves live native probe ownership and capability lifetimes across recording wrappers', () => {
+    const { host } = fakeHost();
+    const oldCapability = registerInputLatencyHostPixelReadbackCapability(
+      host,
+      'async',
+    );
+    const first = recordSceneMirror(host, { maxBytes: 1024 }).host;
+    const second = recordSceneMirror(first, { maxBytes: 1024 }).host;
+    const canvas = document.createElement('canvas');
+    const oldProbe = new InputLatencyProbe();
+    const newProbe = new InputLatencyProbe();
+    const offOld = installInputLatencyProbe(canvas, oldProbe, first);
+    const offNew = installInputLatencyProbe(canvas, newProbe, second);
+    offOld();
+    expect(getInputLatencyProbeForHost(host)).toBe(newProbe);
+    const newCapability = registerInputLatencyHostPixelReadbackCapability(
+      first,
+      'sync',
+    );
+    oldCapability();
+    expect(getInputLatencyHostPixelReadbackCapability(second)).toBe('sync');
+    setInputLatencyHostPresentedFrameSupport(host, true);
+    newProbe.setEnabled(true);
+    newProbe.markInput(
+      { inputSeq: 1, sceneRevision: 1, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      canvas,
+    );
+    expect(newProbe.claimLatestPendingIdentity()).toEqual({
+      inputSeq: 1,
+      sceneRevision: 1,
+      viewportRevision: 1,
+    });
+    newProbe.setEnabled(false);
+    offNew();
+    newCapability();
+    expect(getInputLatencyProbeForHost(host)).toBeNull();
+  });
+
   it('replays into a fresh host the same picture the recorded host was given', async () => {
     const source = fakeHost();
     const recorder = recordSceneMirror(source.host, { maxBytes: 1 << 20 });

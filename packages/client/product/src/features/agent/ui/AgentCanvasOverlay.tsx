@@ -4,6 +4,7 @@ import { getClientHost } from '@/platform';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { subscribeWorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import { useOptionalAgentSessionService } from '../context/AgentSessionContext';
+import { createAgentCanvasTints } from './agentCanvasAnimations';
 import { mountAgentCanvasPresentation } from './agentCanvasPresentation';
 import {
   readAgentCanvasGeometry,
@@ -13,7 +14,12 @@ import {
 } from './agentCanvasGeometry';
 import './AgentCanvasOverlay.css';
 
-/** A view borrows document activity; ref cleanup owns only this view's presentation. */
+/**
+ * A view borrows document activity; ref cleanup owns only this view's presentation.
+ * TODO: When the shared shader pipeline is introduced, evaluate moving these
+ * canvas effects to its animation backend. Keep activity lifecycle and placement
+ * independent of the playback backend so that migration stays local.
+ */
 export function AgentCanvasOverlay() {
   const session = useCanvasSession();
   const service = useOptionalAgentSessionService();
@@ -21,7 +27,12 @@ export function AgentCanvasOverlay() {
     (element: HTMLDivElement | null) => {
       if (!element || !service) return;
       const lease = service.canvas.acquire(session.document);
+      const tints = createAgentCanvasTints(element);
       const release = mountAgentCanvasPresentation(element, {
+        getAnimationPort: () => session.getEngine()?.canvasAnimations,
+        subscribeRenderer: (listener) => session.subscribeRenderer(listener),
+        getTints: tints.read,
+        subscribeTints: tints.subscribe,
         documentVisibility:
           getClientHost().renderer.kind === 'native'
             ? 'native-window'
@@ -61,9 +72,6 @@ export function AgentCanvasOverlay() {
             off();
           };
         },
-        getViewport: () => session.state.getViewport(),
-        subscribeViewport: (listener) =>
-          session.binding.state.viewport.subscribe(listener),
         subscribeCanonical: (listener) =>
           subscribeWorkspaceCanonicalActivity(session.document, listener),
         subscribeGeometry(listener) {

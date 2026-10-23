@@ -20,6 +20,7 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
+import { clip as animationClip } from './animations/_fixture';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
 import {
@@ -132,6 +133,7 @@ function recordingCore(
     setModifierBox: () => {},
     setModifierCorner: () => {},
     registerFont: () => {},
+    registerAnimationClip: () => {},
     registerAsset: () => {},
     cleanModifiers: () => calls.push({ kind: 'cleanModifiers' }),
     render: (_now, budget) => {
@@ -1146,7 +1148,11 @@ describe('RenderCoreCanvasEngine', () => {
     };
     engine.systems.register(slowSystem);
     try {
-      engine.init(document.createElement('div'), state.provider, makePresence());
+      engine.init(
+        document.createElement('div'),
+        state.provider,
+        makePresence(),
+      );
       flushFrames(2);
       const budgets = () =>
         calls.flatMap((call) => (call.kind === 'render' ? [call.budget] : []));
@@ -1180,6 +1186,12 @@ describe('RenderCoreCanvasEngine', () => {
     engine.init(document.createElement('div'), sp.provider, presence);
     flushFrames(1); // page-1 bulk
     calls.length = 0;
+    const previousTextSource = engine.getTextLayoutSource();
+    const invalidated = vi.fn(() => {
+      expect(engine.getTextLayoutSource()).not.toBe(previousTextSource);
+    });
+    const offInvalidation =
+      engine.canvasAnimations.subscribeInvalidation(invalidated);
 
     // Swap the active graph (page switch): the scene-store shim re-points.
     const graph2 = createStandaloneSceneGraph();
@@ -1195,6 +1207,8 @@ describe('RenderCoreCanvasEngine', () => {
 
     const firstApply = calls.find((c) => c.kind === 'applyDeltas');
     expect(firstApply).toMatchObject({ kind: 'applyDeltas', bulk: true });
+    expect(invalidated).toHaveBeenCalledTimes(1);
+    offInvalidation();
 
     engine.destroy();
   });
@@ -1683,6 +1697,7 @@ describe('RenderCoreCanvasEngine', () => {
         setModifierBox: () => {},
         setModifierCorner: () => {},
         registerFont: () => {},
+        registerAnimationClip: () => {},
         registerAsset: () => {},
         cleanModifiers: () => {},
         render: () => 0, // always Full
@@ -1799,6 +1814,7 @@ describe('RenderCoreCanvasEngine', () => {
         setModifierBox: () => {},
         setModifierCorner: () => {},
         registerFont: (id) => fonts.push(id),
+        registerAnimationClip: () => {},
         registerAsset: (id, bytes) => assets.push({ id, len: bytes.length }),
         cleanModifiers: () => {},
         render: () => 0,
@@ -1978,6 +1994,7 @@ describe('RenderCoreCanvasEngine', () => {
         setModifierBox: () => {},
         setModifierCorner: () => {},
         registerFont: () => {},
+        registerAnimationClip: () => {},
         registerAsset: (id, bytes) => encoded.push({ id, len: bytes.length }),
         registerAssetRgba: (id, px, w, h) =>
           rgba.push({ id, len: px.length, w, h }),
@@ -2204,6 +2221,7 @@ describe('RenderCoreCanvasEngine', () => {
         setModifierBox: () => {},
         setModifierCorner: () => {},
         registerFont: () => {},
+        registerAnimationClip: () => {},
         registerAsset: () => {},
         cleanModifiers: () => {},
         render: () => 0,
@@ -2871,6 +2889,7 @@ describe('RenderCoreCanvasEngine', () => {
         setModifierBox: () => {},
         setModifierCorner: () => {},
         registerFont: () => {},
+        registerAnimationClip: () => {},
         registerAsset: () => {},
         cleanModifiers: () => {},
         render: () => {
@@ -3419,6 +3438,98 @@ describe('acknowledged canonical position updates', () => {
   });
 });
 
+describe('shared canvas animation composition', () => {
+  it('captures label subscriber updates atomically without extra rearm, and later updates wake composition', async () => {
+    const { core } = recordingCore();
+    const captured: number[] = [];
+    core.setChrome = (bytes) =>
+      captured.push(
+        new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        ).getUint16(CHROME_HEADER_OFFSETS.animationCount, true),
+      );
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const sp = makeStateProvider(seedGraph());
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(4);
+    const lease = engine.canvasAnimations.acquire({
+      formatVersion: 2,
+      sourceFingerprint: 'atomic-label-test',
+      sampleRateHz: 120,
+      images: [],
+      clips: [
+        {
+          id: 'static',
+          durationMs: 100,
+          introDurationMs: 0,
+          loop: false,
+          fill: 'both',
+          space: 'screen',
+          bounds: [0, 0, 8, 8],
+          clip: null,
+          primitives: [],
+          reducedMotion: { primitives: [] },
+        },
+      ],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    flushFrames(4);
+    const markAll = vi.spyOn(DirtyTracker.prototype, 'markAll');
+    const poll = vi.spyOn(DirtyTracker.prototype, 'poll');
+    let present = true;
+    const update = () =>
+      lease.set(
+        present
+          ? [
+              {
+                id: 'accessory',
+                generation: 1,
+                clipId: 'static',
+                elapsedMs: 0,
+                placement: {
+                  kind: 'screen',
+                  worldAnchor: [0, 0],
+                  offsetCssPx: [0, 0],
+                  sizeCssPx: [8, 8],
+                  rotation: 0,
+                },
+                tints: [],
+                reducedMotion: true,
+                visibility: 'labels',
+              },
+            ]
+          : [],
+      );
+    const unsubscribe = engine.containerLabels.subscribe(update);
+    captured.length = 0;
+    update();
+    expect(rafQueue.length).toBe(1);
+    flushFrames(1);
+    expect(captured.at(-1)).toBe(1);
+    expect(rafQueue).toHaveLength(0);
+    expect(markAll).not.toHaveBeenCalled();
+    expect(poll).not.toHaveBeenCalled();
+    // A later asynchronous publication gets its own bounded composition wake.
+    await Promise.resolve();
+    present = false;
+    update();
+    expect(rafQueue.length).toBe(1);
+    flushFrames(1);
+    expect(captured.at(-1)).toBe(0);
+    expect(rafQueue).toHaveLength(0);
+    expect(markAll).not.toHaveBeenCalled();
+    expect(poll).not.toHaveBeenCalled();
+    unsubscribe();
+    lease.dispose();
+    engine.destroy();
+    markAll.mockRestore();
+    poll.mockRestore();
+  });
+});
+
 describe('first painted frame of a scene binding', () => {
   function mount(codes?: number[]) {
     const { core } = recordingCore(codes);
@@ -3486,4 +3597,71 @@ describe('first painted frame of a scene binding', () => {
     expect(painted).not.toHaveBeenCalled();
     engine.destroy();
   });
+});
+
+it('restores an image-backed animation and its live instance after context loss', async () => {
+  const { core } = recordingCore();
+  const registerClip = vi.spyOn(core, 'registerAnimationClip');
+  const registerImage = vi.spyOn(core, 'registerAsset');
+  const captured: number[] = [];
+  core.setChrome = (bytes) =>
+    captured.push(
+      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(
+        CHROME_HEADER_OFFSETS.animationCount,
+        true,
+      ),
+    );
+  const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+  const sp = makeStateProvider(seedGraph());
+  const src = 'animation-mask-restore';
+  engine.registerAsset(src, new Uint8Array([1, 2, 3]));
+  engine.init(document.createElement('div'), sp.provider, makePresence());
+  const lease = engine.canvasAnimations.acquire({
+    formatVersion: 2,
+    sourceFingerprint: 'image-backed-context-restore',
+    sampleRateHz: 120,
+    images: [{ id: 'atlas', src, width: 32, height: 32, padding: 2 }],
+    clips: [animationClip],
+  });
+  lease.set([
+    {
+      id: 'active-mask',
+      generation: 1,
+      clipId: animationClip.id,
+      elapsedMs: 20,
+      placement: {
+        kind: 'screen',
+        worldAnchor: [1, 2],
+        offsetCssPx: [0, 0],
+        sizeCssPx: [8, 8],
+        rotation: 0,
+      },
+      tints: [0xff00ffff],
+      reducedMotion: false,
+    },
+  ]);
+  try {
+    await vi.waitFor(() => expect(registerClip).toHaveBeenCalledOnce());
+    flushFrames(4);
+    expect(captured.at(-1)).toBe(1);
+    const originalClip = registerClip.mock.calls[0];
+    const originalImage = registerImage.mock.calls[0];
+    registerClip.mockClear();
+    registerImage.mockClear();
+    captured.length = 0;
+
+    // Restore the real graph-binding/channel owners, without republishing the
+    // product instance: its existing lease must recover the same resources.
+    engine.reapplyAfterRestore();
+    await vi.waitFor(() => expect(registerClip).toHaveBeenCalledOnce());
+    expect(registerClip.mock.calls[0]).toEqual(originalClip);
+    expect(registerImage.mock.calls).toEqual([originalImage]);
+    flushFrames(4);
+    expect(captured.at(-1)).toBe(1);
+  } finally {
+    lease.dispose();
+    engine.destroy();
+    registerClip.mockRestore();
+    registerImage.mockRestore();
+  }
 });

@@ -23,6 +23,7 @@ const getLocalScene = vi.fn<
   } | null
 >(() => null);
 const sceneReveal = { set: vi.fn() };
+const canvasAnimations = { acquire: vi.fn() };
 const firstFrameListeners = new Set<() => void>();
 const subscribeFirstFrame = vi.fn((listener: () => void) => {
   firstFrameListeners.add(listener);
@@ -37,6 +38,7 @@ function paintFirstFrame(): void {
 const forkEngine = {
   subscribeFirstFrame,
   sceneReveal,
+  canvasAnimations,
   init: forkInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
@@ -235,6 +237,7 @@ describe('useCanvasEngine — one render-core backend', () => {
         expect(createRenderCoreEngine).toHaveBeenCalledOnce(),
       );
       const port = getCurrentCanvasEngine();
+      expect(port?.canvasAnimations).toBe(canvasAnimations);
       expect(port?.sceneReveal).toBe(sceneReveal);
       port?.sceneReveal?.set([
         { nodeId: 'new-section', clip: 0.5, opacity: 0 },

@@ -1,6 +1,6 @@
-use skia_safe::{gpu, sampling_options::FilterMode, Data, Image, ImageInfo, SamplingOptions};
-use crate::render::images::AssetFootprint;
 use super::assets::AssetEntry;
+use crate::render::images::AssetFootprint;
+use skia_safe::{gpu, sampling_options::FilterMode, Data, Image, ImageInfo, SamplingOptions};
 
 /// Upload a raster to the GPU at the requested mip mode (8e.1 gated mipmaps).
 /// `want_mip` → `new_texture_image(Mipmapped::Yes)` (a mip chain — for downscaled
@@ -40,7 +40,6 @@ fn upload_raster(
     (Some(raster.clone()), false)
 }
 
-
 /// Resize a CPU raster to `(target_w, target_h)` device pixels (8e.2
 /// footprint-downscale). Returns `None` (so the caller falls back to uploading
 /// the source as-is) when the target equals the source size OR the scale fails.
@@ -66,15 +65,20 @@ fn resize_raster(src: &Image, target_w: u32, target_h: u32) -> Option<Image> {
     src.make_scaled(&info, sampling)
 }
 
-
 /// Replace a resident texture LARGER than the asset's current target with one
 /// at the target, when VRAM is short. A zoom-out keeps the larger texture
 /// (`resident_texture_serves`); this is where the bytes it holds come back.
 /// Returns the estimated bytes freed, `None` when the texture already fits or
 /// has no CPU source to resample from.
-pub(super) fn shrink_to_target(entry: &mut AssetEntry, ctx: &mut gpu::DirectContext) -> Option<usize> {
+pub(super) fn shrink_to_target(
+    entry: &mut AssetEntry,
+    ctx: &mut gpu::DirectContext,
+) -> Option<usize> {
     let (target_w, target_h) = entry.target_px;
-    let (upload_w, upload_h) = (entry.upload_px.0.max(0) as u32, entry.upload_px.1.max(0) as u32);
+    let (upload_w, upload_h) = (
+        entry.upload_px.0.max(0) as u32,
+        entry.upload_px.1.max(0) as u32,
+    );
     if entry.gpu_texture.is_none()
         || target_w == 0
         || target_h == 0
@@ -91,10 +95,18 @@ pub(super) fn shrink_to_target(entry: &mut AssetEntry, ctx: &mut gpu::DirectCont
     let texture = texture?;
     let bytes = |w: u32, h: u32, mip: bool| {
         let px = (w as usize) * (h as usize) * 4;
-        if mip { px + px / 3 } else { px }
+        if mip {
+            px + px / 3
+        } else {
+            px
+        }
     };
     let before = bytes(upload_w, upload_h, entry.mipmapped);
-    let after = bytes(upload_src.width() as u32, upload_src.height() as u32, mipped);
+    let after = bytes(
+        upload_src.width() as u32,
+        upload_src.height() as u32,
+        mipped,
+    );
     entry.upload_px = (upload_src.width(), upload_src.height());
     entry.gpu_texture = Some(texture);
     entry.mipmapped = mipped;
@@ -150,7 +162,6 @@ pub(super) enum UploadOutcome {
     Deferred,
 }
 
-
 /// Materialize `cpu_source` from the encoded `bytes` — the ONLY
 /// `Image::from_encoded` site in the crate (bumps the decode counter). `true`
 /// when the raster is (now) resident; `false` when the bytes are malformed (the
@@ -176,7 +187,6 @@ pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
     entry.cpu_source = Some(raster);
     true
 }
-
 
 pub(super) fn ensure_asset_uploaded(
     entry: &mut AssetEntry,
@@ -205,14 +215,21 @@ pub(super) fn ensure_asset_uploaded(
     let src = entry.cpu_source.as_ref().expect("cpu_source just ensured");
     let native_w = src.width() as u32;
     let native_h = src.height() as u32;
-    let Some((target_w, target_h)) = crate::render::images::upload_target_dim(
-        footprint.max_w, footprint.max_h, native_w, native_h,
-    ) else {
+    let Some((target_w, target_h)) = (if footprint.atlas {
+        Some((native_w, native_h))
+    } else {
+        crate::render::images::upload_target_dim(
+            footprint.max_w,
+            footprint.max_h,
+            native_w,
+            native_h,
+        )
+    }) else {
         return UploadOutcome::Skipped; // degenerate 0px source — nothing to upload
     };
     // FIX #6: the mip gate reads the MIN footprint (ANY referencing node
     // downscales), not the MAX one `upload_target_dim` just used for sizing.
-    let want_mip = footprint.wants_mipmaps(native_w as f32, native_h as f32);
+    let want_mip = !footprint.atlas && footprint.wants_mipmaps(native_w as f32, native_h as f32);
     entry.target_px = (target_w, target_h);
 
     // A hot texture that already serves the target → nothing to do (the
@@ -222,7 +239,10 @@ pub(super) fn ensure_asset_uploaded(
     // at-native draw uploaded is replaced once the footprint shrinks.
     if entry.gpu_texture.is_some()
         && crate::render::images::resident_texture_serves(
-            (entry.upload_px.0.max(0) as u32, entry.upload_px.1.max(0) as u32),
+            (
+                entry.upload_px.0.max(0) as u32,
+                entry.upload_px.1.max(0) as u32,
+            ),
             entry.mipmapped,
             (target_w, target_h),
         )

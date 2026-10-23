@@ -19,7 +19,7 @@ import {
   readAgentCanvasFrameIds,
   readAgentCanvasRootIds,
 } from '@/features/agent/ui/agentCanvasGeometry';
-import type { SceneReveal } from '@repo/renderer';
+import type { CanvasAnimationInstance, SceneReveal } from '@repo/renderer';
 import { captureScenePresentation } from '@/features/agent/ui/scene-presentation/captureScenePresentation';
 
 class Socket implements WorkspaceRealtimeSocket {
@@ -185,7 +185,33 @@ it.each([1, 2, 3, 8])(
     const root = document.createElement('div');
     document.body.append(root);
     let paint: readonly SceneReveal[] = [];
+    let instances: readonly CanvasAnimationInstance[] = [];
+    const animationPort = {
+      acquire: () => ({
+        set: (value: readonly CanvasAnimationInstance[]) => {
+          instances = value;
+        },
+        dispose: () => {
+          instances = [];
+        },
+      }),
+    };
+    const outlines = () =>
+      instances
+        .filter((item) => item.clipId === 'outline')
+        .map((item) =>
+          item.placement.kind === 'world'
+            ? item.placement.quad
+                .reduce<
+                  string[]
+                >((points, n, index, quad) => (index % 2 ? points : [...points, `${n},${quad[index + 1]}`]), [])
+                .join(' ')
+            : '',
+        );
     const dispose = mountAgentCanvasPresentation(root, {
+      getAnimationPort: () => animationPort,
+      getTints: () => [0x123456ff, 0xdcecffff, 0xf3f7ffff],
+      getFrameLabel: () => null,
       store,
       getGeometry: (id) => readAgentCanvasGeometry(view.session, id),
       captureGeometry: () => captureAgentCanvasGeometry(view.session),
@@ -199,10 +225,8 @@ it.each([1, 2, 3, 8])(
       getRootIds: () => readAgentCanvasRootIds(view.session),
       getFrameIds: (ids) => readAgentCanvasFrameIds(view.session, ids),
       getPageId: () => page.id,
-      getViewport: () => ({ x: 0, y: 0, scale: 1 }),
       subscribeGeometry: (listener) =>
         page.sceneGraph.subscribeAll(() => listener()),
-      subscribeViewport: () => () => {},
       subscribeCanonical: (listener) =>
         subscribeWorkspaceCanonicalActivity(doc, listener),
     });
@@ -273,10 +297,7 @@ it.each([1, 2, 3, 8])(
       expect(paint[0]!.clip).toBeGreaterThan(0);
       expect(paint[0]!.clip).toBeLessThan(1);
       expect(paint.find((item) => item.nodeId === 'content')!.opacity).toBe(0);
-      const outlines = [
-        ...root.querySelectorAll('g[data-agent-effect="edit"] > polygon'),
-      ].map((item) => item.getAttribute('points'));
-      const sectionOutline = outlines.find((points) =>
+      const sectionOutline = outlines().find((points) =>
         points?.startsWith('0,240 640,240 '),
       );
       expect(sectionOutline).toBeDefined();
@@ -286,9 +307,7 @@ it.each([1, 2, 3, 8])(
       const hasOutline = (id: string) => {
         const quad = readAgentCanvasGeometry(view.session, id)!;
         const points = quad.map((point) => `${point.x},${point.y}`).join(' ');
-        return [
-          ...root.querySelectorAll('g[data-agent-effect="edit"] > polygon'),
-        ].some((polygon) => polygon.getAttribute('points') === points);
+        return outlines().includes(points);
       };
       vi.advanceTimersByTime(350);
       expect(hasOutline('content')).toBe(true);
@@ -315,9 +334,7 @@ it.each([1, 2, 3, 8])(
         }
       }
       expect(paint).toEqual([]);
-      expect(root.querySelectorAll('g[data-agent-effect="edit"]')).toHaveLength(
-        count >= 3 ? 1 : 2 + count,
-      );
+      expect(outlines()).toHaveLength(count >= 3 ? 1 : 2 + count);
     } finally {
       dispose();
       off();

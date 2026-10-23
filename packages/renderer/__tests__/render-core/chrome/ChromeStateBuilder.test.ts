@@ -1,3 +1,4 @@
+import { CHROME_HEADER_SIZE } from '../../../src/render-core/generated/deltaLayoutV2';
 import { serializeChrome } from '../../../src/render-core/chrome/encodeChrome';
 import {
   readAutoLayoutMarks,
@@ -559,5 +560,5 @@ it('sends shared snap geometry once while preserving all source relationships', 
       { x: 40, y: line.value },
     ]);
   }
-  expect(serializeChrome(state).byteLength).toBe(136);
+  expect(serializeChrome(state).byteLength).toBe(CHROME_HEADER_SIZE + 96);
 });

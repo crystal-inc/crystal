@@ -221,6 +221,13 @@ impl RenderState {
         // order (paint reads decoded/laid-out/baked state) — the shared deadline is
         // what's new, the order is fixed by data deps.
         let frame_start_ms = clock.now_ms();
+        state.animation_frame_ms = frame_start_ms;
+        if state.animation_instances_pending {
+            state
+                .animation_player
+                .replace(&state.chrome.animations, frame_start_ms);
+            state.animation_instances_pending = false;
+        }
 
         // All modifier setters share one reverse-use closure before providers and
         // tile scheduling can consume cached variant pixels.

@@ -474,6 +474,10 @@ export class DeltaSerializerV2 {
    * role for fonts: external code (the engine's asset-push) drives this to stay
    * in lockstep with what the serializer writes on the wire.
    */
+  referencesAsset(src: string): boolean {
+    return this.registry.referencesAsset(src);
+  }
+
   async awaitReferencedAssets(): Promise<boolean> {
     return this.registry.awaitReferencedAssets();
   }

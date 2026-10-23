@@ -168,6 +168,7 @@ function installPublicHost() {
           cleanModifiers() {},
           registerFont() {},
           registerAsset() {},
+          registerAnimationClip() {},
           render: () => 0,
           isContextLost: () => false,
           layoutSnapshot: () => null,

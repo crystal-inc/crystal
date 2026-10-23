@@ -1,4 +1,5 @@
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
+import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -53,6 +54,7 @@ export default defineConfig({
     extensions: viteExtensions({ host: 'web' }),
   },
   plugins: [
+    benchWorkspaceFilesPlugin(),
     devClientCatalogEnvPlugin(),
     e2eBuildFlagPlugin(),
     tailwindcss(),

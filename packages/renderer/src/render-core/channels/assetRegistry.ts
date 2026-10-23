@@ -79,6 +79,10 @@ export class AssetRegistry {
     return out;
   }
 
+  get(src: string): Uint8Array | undefined {
+    return this.entries.get(src);
+  }
+
   has(src: string): boolean {
     return this.entries.has(src);
   }
