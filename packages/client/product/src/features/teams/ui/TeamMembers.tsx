@@ -34,9 +34,10 @@ export function TeamMembers({
         />
       </label>
       <p className='text-label text-foreground-muted'>
-        Role controls team administration. Content access controls editing.
-        Owners can edit; admins can view every team project, including private
-        projects, and need separate edit access. Personal Drafts stay private.
+        Owners and admins can edit all team projects and files, including
+        private content. Members use their default content access on projects
+        and files that inherit team access; separate grants can also allow
+        editing. Personal Drafts stay private.
       </p>
       {query.isPending ? (
         <p role='status'>Loading members…</p>
@@ -261,8 +262,8 @@ function MemberRow({
           )}
         </label>
         <label className='flex flex-col gap-1 text-caption'>
-          Content access
-          {commands.canSetContentAccess && role !== 'owner' ? (
+          Default content access
+          {commands.canSetContentAccess && role === 'member' ? (
             <select
               value={contentAccess}
               disabled={actions.isPending}
@@ -278,13 +279,15 @@ function MemberRow({
             <span className='py-1 text-label'>
               {role === 'owner'
                 ? 'Can edit (owner)'
-                : member.contentAccess === 'edit'
-                  ? 'Can edit'
-                  : 'Can view'}
+                : role === 'admin'
+                  ? 'Can edit (admin)'
+                  : member.contentAccess === 'edit'
+                    ? 'Can edit'
+                    : 'Can view'}
             </span>
           )}
         </label>
-        {(commands.canSetContentAccess && member.role !== 'owner') ||
+        {(commands.canSetContentAccess && role === 'member') ||
         commands.allowedRoles.length > 1 ? (
           <Button type='submit' disabled={!dirty || actions.isPending}>
             Save member

@@ -45,7 +45,11 @@ export function TeamInvitations({
         onSubmit={(event) => {
           event.preventDefault();
           void actions
-            .invite({ email: email.trim(), role, contentAccess })
+            .invite({
+              email: email.trim(),
+              role,
+              contentAccess: role === 'admin' ? 'edit' : contentAccess,
+            })
             .then((result) => {
               if (result) {
                 setEmail('');
@@ -86,17 +90,23 @@ export function TeamInvitations({
         ) : null}
         <label className='flex flex-col gap-1 text-caption'>
           Default content access
-          <select
-            value={contentAccess}
-            disabled={actions.isPending}
-            onChange={(event) =>
-              setContentAccess(event.target.value === 'edit' ? 'edit' : 'view')
-            }
-            className='h-9 rounded-lg bg-app-control px-2 text-label'
-          >
-            <option value='view'>Can view</option>
-            <option value='edit'>Can edit</option>
-          </select>
+          {role === 'admin' ? (
+            <span className='py-2 text-label'>Can edit all team content</span>
+          ) : (
+            <select
+              value={contentAccess}
+              disabled={actions.isPending}
+              onChange={(event) =>
+                setContentAccess(
+                  event.target.value === 'edit' ? 'edit' : 'view',
+                )
+              }
+              className='h-9 rounded-lg bg-app-control px-2 text-label'
+            >
+              <option value='view'>Can view</option>
+              <option value='edit'>Can edit</option>
+            </select>
+          )}
         </label>
         <Button
           type='submit'
@@ -133,7 +143,12 @@ export function TeamInvitations({
                   <div className='min-w-48 flex-1'>
                     <p>{invite.email}</p>
                     <p className='text-caption text-foreground-muted'>
-                      {invite.teamRole} · {invite.level} · {invite.status}
+                      {invite.teamRole} ·{' '}
+                      {invite.teamRole === 'admin' ||
+                      invite.teamRole === 'owner'
+                        ? 'edit'
+                        : invite.level}{' '}
+                      · {invite.status}
                     </p>
                     <p className='text-caption text-foreground-muted'>
                       Expires {new Date(invite.expiresAt).toLocaleString()}
