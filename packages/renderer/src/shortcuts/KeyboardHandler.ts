@@ -1,3 +1,4 @@
+import { resolveSelectionEditDecision } from '../selection/projectSceneSelection';
 /**
  * Handles global keyboard shortcuts while the canvas is active.
  *
@@ -59,16 +60,31 @@ export class KeyboardHandler extends BaseInputHandler {
             : context.state;
           if (!state) return;
           const actionContext = { ...context, state };
+          const run = () => {
+            if (
+              !resolveSelectionEditDecision(
+                state.getSelection(),
+                {
+                  pageId: state.getActivePageId(),
+                  graph: state.getGraph(),
+                  components: state.getComponentIndex(),
+                },
+                !state.isEditable(),
+              ).enabled
+            )
+              return;
+            return shortcut.action(actionContext, matchedKey);
+          };
           // A release can still be committing its history item when this key
           // arrives. Capture the current tasks before tracking this shortcut,
           // so the shortcut never waits on itself.
           const result = shortcut.immediate
-            ? shortcut.action(actionContext, matchedKey)
+            ? run()
             : (() => {
                 const generation = context.interactionTasks.capture();
                 return context.interactionTasks.awaitCurrentTasks().then(() => {
                   if (!context.interactionTasks.isCurrent(generation)) return;
-                  return shortcut.action(actionContext, matchedKey);
+                  return run();
                 });
               })();
           if (result) {

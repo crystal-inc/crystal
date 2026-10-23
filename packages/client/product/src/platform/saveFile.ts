@@ -19,5 +19,5 @@ export async function saveFile(
 }
 
 function notifySaveFailed(filename: string): void {
-  notify(`Couldn't save ${filename}`, { error: true });
+  notify(`Couldn't save ${filename}`, { severity: 'error' });
 }

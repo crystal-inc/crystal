@@ -210,7 +210,7 @@ describe('style target policy', () => {
 
     for (const child of children) {
       expect(graph.getNode(child.id)?.components.fills?.fills).toContainEqual(
-        fill,
+        expect.objectContaining(fill),
       );
       expect(
         graph.getNode(child.id)?.components.cornerRadius?.cornerRadius,

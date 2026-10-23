@@ -47,9 +47,8 @@ export function AccessSources({
         >
           <p className='font-medium'>Team administrators</p>
           <p className='text-foreground-muted'>
-            Owners and admins can always view this team’s private projects and
-            files. Admins need separate edit access. This access cannot be
-            removed here.
+            Owners and admins can always edit this team’s projects and files,
+            including private content. This access cannot be removed here.
           </p>
         </div>
       ) : (

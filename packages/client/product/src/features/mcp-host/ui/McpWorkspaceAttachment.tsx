@@ -22,22 +22,25 @@ export function McpWorkspaceAttachment({
 }: {
   document: WorkspaceDoc;
 }) {
-  const relayOrigin =
-    getClientHost().mcp?.relayOrigin ?? env.VITE_MCP_RELAY_ORIGIN;
+  const mcp = getClientHost().mcp;
+  const relayOrigin = mcp?.relayOrigin ?? env.VITE_MCP_RELAY_ORIGIN;
   return relayOrigin ? (
     <ConnectedWorkspace
       key={document.id + relayOrigin}
       document={document}
       relayOrigin={relayOrigin}
+      resolveRelayOrigin={mcp?.resolveRelayOrigin}
     />
   ) : null;
 }
 function ConnectedWorkspace({
   document,
   relayOrigin,
+  resolveRelayOrigin,
 }: {
   document: WorkspaceDoc;
   relayOrigin: string;
+  resolveRelayOrigin?: () => Promise<string>;
 }) {
   const { session } = useAuthServices();
   const originFetch = useWorkspaceResourceTransport(document);
@@ -119,6 +122,7 @@ function ConnectedWorkspace({
     };
     const close = startHostSession({
       relayOrigin,
+      resolveRelayOrigin,
       apiOrigin: env.VITE_API_URL,
       session,
       execution: {

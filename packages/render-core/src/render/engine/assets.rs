@@ -62,6 +62,11 @@ pub(crate) struct AssetEntry {
     /// sharper) size; within a power-of-two band the target is constant ⇒ no
     /// re-upload. `(0, 0)` when no texture is resident.
     pub(super) upload_px: (i32, i32),
+    /// The stepped upload size the most recent frame's footprint asked for. The
+    /// resident texture may be LARGER (a zoom-out keeps it — see
+    /// `resident_texture_serves`); VRAM pressure shrinks it back to this size.
+    /// `(0, 0)` until a frame has sized the asset.
+    pub(super) target_px: (u32, u32),
     /// Frame index this asset's GPU texture was last referenced by a visible
     /// node (the cold-asset LRU key).
     pub(super) last_used: u64,
@@ -75,6 +80,7 @@ impl AssetEntry {
             gpu_texture: None,
             mipmapped: false,
             upload_px: (0, 0),
+            target_px: (0, 0),
             last_used: 0,
         }
     }
@@ -684,6 +690,7 @@ mod rgba_asset_tests {
             gpu_texture: None,
             mipmapped: false,
             upload_px: (0, 0),
+            target_px: (0, 0),
             last_used: 0,
         };
         // cpu_source present → the `from_encoded` decode branch is unreachable.
@@ -817,6 +824,7 @@ mod cpu_budget_tests {
             gpu_texture: None,
             mipmapped: false,
             upload_px: (0, 0),
+            target_px: (0, 0),
             last_used,
         }
     }
@@ -829,6 +837,7 @@ mod cpu_budget_tests {
             gpu_texture: None,
             mipmapped: false,
             upload_px: (0, 0),
+            target_px: (0, 0),
             last_used,
         }
     }
@@ -931,6 +940,7 @@ mod cpu_budget_tests {
             gpu_texture: None,
             mipmapped: false,
             upload_px: (0, 0),
+            target_px: (0, 0),
             last_used: 1,
         };
         // Materialize once (the "first decode"), then budget-drop it.

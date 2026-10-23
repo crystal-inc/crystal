@@ -10,6 +10,7 @@ import {
   getPropertyDefinition,
   resolveEditDecision,
   resolvePropertyAvailability,
+  preparePropertyAvailability,
 } from '../../src/nodes/propertySchema/accessors';
 import { NODE_PROPERTY_SCHEMA } from '../../src/nodes/propertySchema/schema';
 import type { BaseNode } from '../../src/nodes/types';
@@ -348,27 +349,83 @@ describe('node property schema', () => {
     ).toEqual({ enabled: true });
   });
 
-  it('[AL-PROBE-093] allows exactly the six occurrence-owned layout scalars across all sixteen instance Flex leaves', () => {
-    const layoutNode = {
+  it.each(['layer', 'root'] as const)(
+    '[AL-PROBE-093] allows exactly the six occurrence-owned layout scalars across all sixteen instance Flex leaves (%s)',
+    (kind) => {
+      const layoutNode = {
+        ...node({
+          children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+          ...(kind === 'root'
+            ? { instance: { componentSetId: 'set', variantId: 'variant' } }
+            : {}),
+        }),
+        type: 'frame' as const,
+      };
+
+      for (const { property, enabled } of FLEX_LAYOUT_INSTANCE_AUTHORITY) {
+        expect(
+          resolveEditDecision({
+            property,
+            targets: [
+              {
+                target: kind === 'root' ? realTarget : instanceLayerTarget,
+                node: layoutNode,
+              },
+            ],
+          }),
+          property.path.join('.'),
+        ).toEqual(
+          enabled
+            ? { enabled: true }
+            : { enabled: false, reason: 'restricted-by-instance' },
+        );
+      }
+    },
+  );
+
+  it('keeps root layout authority in prepared mixed selections without restricting root transforms', () => {
+    const plain = {
       ...node({
         children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
       }),
       type: 'frame' as const,
     };
-
-    for (const { property, enabled } of FLEX_LAYOUT_INSTANCE_AUTHORITY) {
+    const instance = {
+      ...plain,
+      components: {
+        ...plain.components,
+        instance: { componentSetId: 'set', variantId: 'variant' },
+      },
+    };
+    const direction = componentFieldTarget('children', [
+      'flexLayout',
+      'direction',
+    ]);
+    const targets = [
+      { target: realTarget, node: plain },
+      { target: realTarget, node: instance },
+    ];
+    expect(preparePropertyAvailability(targets)(direction).decision).toEqual({
+      enabled: false,
+      reason: 'mixed-selection',
+    });
+    for (const property of [
+      componentFieldTarget('children', ['flexLayout']),
+      componentFieldTarget('children', ['clipContent']),
+    ]) {
       expect(
         resolveEditDecision({
           property,
-          targets: [{ target: instanceLayerTarget, node: layoutNode }],
+          targets: [{ target: realTarget, node: instance }],
         }),
-        property.path.join('.'),
-      ).toEqual(
-        enabled
-          ? { enabled: true }
-          : { enabled: false, reason: 'restricted-by-instance' },
-      );
+      ).toEqual({ enabled: false, reason: 'restricted-by-instance' });
     }
+    expect(
+      resolveEditDecision({
+        property: width,
+        targets: [{ target: realTarget, node: instance }],
+      }),
+    ).toEqual({ enabled: true });
   });
 
   it('binds a collection item nobody has stamped yet — a freshly drawn shape', () => {

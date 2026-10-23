@@ -51,6 +51,7 @@ export function useWorkSurfaceLayout(inset: number): WorkSurfaceLayout | null {
       workArea.height,
       panes,
       !!editor.side?.adapter.canvasSession,
+      editor.mainContent?.adapter.descriptor.resource.kind !== 'browser',
     ),
     main: mainPaneInsets(workArea.width, workArea.height, panes),
   };

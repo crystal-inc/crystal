@@ -3,6 +3,7 @@ import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { duplicateFromSelection } from '@/features/editor/core/operations/interactive/duplicateFromSelection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
+import { openSelectionInFocus } from '@/features/editor/core/operations/interactive/openSelectionInFocus';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import {
@@ -17,6 +18,8 @@ export interface Shortcut {
   subTool?: string;
   onSelect?: () => void;
   action?: boolean;
+  /** Actions edit the selection unless explicitly document-scoped (e.g. importing an image). */
+  scope?: 'document';
 }
 
 /**
@@ -30,6 +33,22 @@ export const DETACH_INSTANCE_SHORTCUT_ID = 'detach-instance';
 export const DUPLICATE_SHORTCUT_ID = 'duplicate';
 export const ADD_AUTO_LAYOUT_SHORTCUT_ID = 'add-auto-layout';
 export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
+export const FOCUS_SHORTCUT_ID = 'focus';
+
+/**
+ * Shift+F opens the selection's top-level frame in Focus. Inside Focus the
+ * same key leaves it — `useFocusKeyboardGuard` (and the twin, which forwards
+ * it) reads this entry, so the binding is stated once. `F` alone is the Frame
+ * tool; `matchesShortcut` requires an exact modifier match.
+ */
+export const FOCUS_SHORTCUT: Shortcut = {
+  key: 'f',
+  modifiers: ['shift'],
+  tool: 'move',
+  subTool: FOCUS_SHORTCUT_ID,
+  onSelect: () => void openSelectionInFocus(),
+  action: true,
+};
 
 export const SHORTCUTS: Shortcut[] = [
   { key: 'v', tool: 'move', subTool: 'move' },
@@ -53,39 +72,101 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'p', tool: 'pen', subTool: 'pen' },
   { key: 'p', modifiers: ['shift'], tool: 'pen', subTool: 'pencil' },
   { key: 'c', tool: 'comment' },
-  { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
+  {
+    key: 'k',
+    modifiers: ['ctrl', 'shift'],
+    tool: 'shapes',
+    subTool: 'image',
+    onSelect: openImagePicker,
+    action: true,
+    scope: 'document',
+  },
   { key: 's', modifiers: ['shift'], tool: 'frame', subTool: 'section' },
+  FOCUS_SHORTCUT,
   // Cmd/Ctrl+G WRAPS the selection in a new group (selection becomes children) —
   // NOT an in-place type flip. Cmd/Ctrl+Shift+G ungroups (group is `unwrappable`),
   // mirroring the existing Cmd/Ctrl+Backspace ungroup.
-  { key: 'g', modifiers: ['ctrl'], tool: 'move', subTool: 'group', onSelect: () => wrapInContainerFromSelection('group'), action: true },
+  {
+    key: 'g',
+    modifiers: ['ctrl'],
+    tool: 'move',
+    subTool: 'group',
+    onSelect: () => wrapInContainerFromSelection('group'),
+    action: true,
+  },
   // Cmd/Ctrl+Alt+G is the same WRAP verb with a frame as the container, so it
   // rides the identical path — one `wrapInContainerFromSelection` call, one
   // labeled workspace action, one undo entry. It indexes SHORTCUT_KEYS under
   // its own id rather than 'frame': that key belongs to the Frame TOOL (`F`),
   // and `SHORTCUT_KEYS` is built with last-wins `Object.fromEntries`, so
   // reusing it would silently relabel the toolbar's Frame badge.
-  { key: 'g', modifiers: ['ctrl', 'alt'], tool: 'move', subTool: 'wrap-in-frame', onSelect: () => wrapInContainerFromSelection('frame'), action: true },
-  { key: 'g', modifiers: ['ctrl', 'shift'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
-  { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
-  { key: 'd', modifiers: ['ctrl'], tool: 'move', subTool: DUPLICATE_SHORTCUT_ID, onSelect: duplicateFromSelection, action: true },
-  { key: 'a', modifiers: ['shift'], tool: 'move', subTool: ADD_AUTO_LAYOUT_SHORTCUT_ID, onSelect: addAutoLayoutFromSelection, action: true },
-  { key: 'a', modifiers: ['alt', 'shift'], tool: 'move', subTool: REMOVE_AUTO_LAYOUT_SHORTCUT_ID, onSelect: removeAutoLayoutFromSelection, action: true },
+  {
+    key: 'g',
+    modifiers: ['ctrl', 'alt'],
+    tool: 'move',
+    subTool: 'wrap-in-frame',
+    onSelect: () => wrapInContainerFromSelection('frame'),
+    action: true,
+  },
+  {
+    key: 'g',
+    modifiers: ['ctrl', 'shift'],
+    tool: 'move',
+    subTool: 'ungroup',
+    onSelect: unwrapContainerFromSelection,
+    action: true,
+  },
+  {
+    key: 'backspace',
+    modifiers: ['ctrl'],
+    tool: 'move',
+    subTool: 'ungroup',
+    onSelect: unwrapContainerFromSelection,
+    action: true,
+  },
+  {
+    key: 'd',
+    modifiers: ['ctrl'],
+    tool: 'move',
+    subTool: DUPLICATE_SHORTCUT_ID,
+    onSelect: duplicateFromSelection,
+    action: true,
+  },
+  {
+    key: 'a',
+    modifiers: ['shift'],
+    tool: 'move',
+    subTool: ADD_AUTO_LAYOUT_SHORTCUT_ID,
+    onSelect: addAutoLayoutFromSelection,
+    action: true,
+  },
+  {
+    key: 'a',
+    modifiers: ['alt', 'shift'],
+    tool: 'move',
+    subTool: REMOVE_AUTO_LAYOUT_SHORTCUT_ID,
+    onSelect: removeAutoLayoutFromSelection,
+    action: true,
+  },
   // Detach is a selection action, like wrap/unwrap above — it needs no engine
   // context, so it belongs in this table rather than the renderer's.
   // `subTool` is the key SHORTCUT_KEYS indexes by; the instance menu reads its
   // hint from there so the shortcut and its label have one source.
-  { key: 'b', modifiers: ['ctrl', 'alt'], tool: 'move', subTool: DETACH_INSTANCE_SHORTCUT_ID, onSelect: detachInstanceFromSelection, action: true },
+  {
+    key: 'b',
+    modifiers: ['ctrl', 'alt'],
+    tool: 'move',
+    subTool: DETACH_INSTANCE_SHORTCUT_ID,
+    onSelect: detachInstanceFromSelection,
+    action: true,
+  },
 ];
 
 /** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rect'] → ['R'] */
 export const SHORTCUT_KEYS: Record<string, string[]> = Object.fromEntries(
   SHORTCUTS.map((s) => {
     const id = s.subTool ?? s.tool;
-    const keys: string[] = [
-      ...(s.modifiers ?? []),
-      s.key.toUpperCase(),
-    ];
+    const keys: string[] = [...(s.modifiers ?? []), s.key.toUpperCase()];
     return [id, keys];
   }),
 );

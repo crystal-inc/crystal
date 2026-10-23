@@ -4,6 +4,7 @@ export {
   type ContainerLabelPresentation,
   type ContainerLabelSource,
 } from './rendering/helpers/containerLabelPresentation';
+export { nodeUsesComponentAccent } from './rendering/helpers/componentAccent';
 // Types
 export type {
   CanvasStateProvider,
@@ -55,6 +56,11 @@ export {
 } from './core/effectiveTransform';
 // Read-only projection of committed graph + LocalScene overlay.
 export { effectiveSceneGraph } from './rendering/helpers/effectiveSceneGraph';
+// The one owner of canvas wheel math, shared with the Focus twin's input routing.
+export {
+  wheelToViewport,
+  type WheelInput,
+} from './interactions/helpers/wheelToViewport';
 export type {
   InputHandler,
   InteractionCancelReason,
@@ -366,3 +372,9 @@ export * from './render-core/resource-budget/SharedResourceBudget';
 export { projectPlannedEditIntents } from './interactions/projectPlannedEditIntents';
 
 export type { SceneReveal, SceneRevealPort } from './render-core/SceneReveal';
+export {
+  resolveBoxLabelPlacementFromCorners,
+  projectBoxLabelPlacement,
+  boxLabelBounds,
+  type ScreenBoxLabelPlacement,
+} from './rendering/helpers/boxLabelPlacement';

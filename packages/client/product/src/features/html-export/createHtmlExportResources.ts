@@ -10,11 +10,37 @@ import { createRegisteredFontSources } from './createRegisteredFontSources';
 import { findDocumentFont } from '../editor/core/fonts/findDocumentFont';
 import { fontTupleKey } from '@repo/engine/nodes';
 
-/** Export-call-owned buffers; exact document fonts take precedence over the catalog. */
+/**
+ * Encoded resources a caller keeps ACROSS serializations (the Focus twin
+ * re-serializes on every edit). Only successful resolutions are stored, with
+ * the bytes they cost, so a hit is still charged against the call's ceiling.
+ */
+export interface HtmlExportAssetCache {
+  readonly images: Map<
+    string,
+    { readonly dataUrl: string; readonly byteLength: number }
+  >;
+  readonly fonts: Map<
+    string,
+    { readonly sources: readonly HtmlFontSource[]; readonly byteLength: number }
+  >;
+}
+
+/**
+ * Export-call-owned buffers; exact document fonts take precedence over the
+ * catalog. `cache`, when given, is a second level the caller owns: read before
+ * resolving, written only with non-empty results.
+ */
 export function createHtmlExportResources(
   doc: WorkspaceDoc | null,
-  options: { maxResourceBytes?: number } = {},
+  options: {
+    maxResourceBytes?: number;
+    /** Bytes read ahead of a synchronous serialization (some live outside the document). */
+    images?: ReadonlyMap<string, Uint8Array>;
+    cache?: HtmlExportAssetCache;
+  } = {},
 ): HtmlExportResources {
+  const cache = options.cache;
   const max = options.maxResourceBytes ?? 24 * 1024 * 1024;
   let usedBytes = 0;
   const charge = (size: number): void => {
@@ -43,13 +69,23 @@ export function createHtmlExportResources(
   return {
     image(source) {
       if (!imageUrls.has(source)) {
+        const cached = cache?.images.get(source);
+        if (cached) {
+          charge(cached.byteLength);
+          imageUrls.set(source, cached.dataUrl);
+          return cached.dataUrl;
+        }
         const inline = source.startsWith('data:')
           ? decodeDataUrl(source)
           : null;
-        const bytes = inline?.ok ? inline.bytes : doc?.getImage(source);
+        const bytes = inline?.ok
+          ? inline.bytes
+          : (options.images?.get(source) ?? doc?.getImage(source));
         if (bytes) {
           charge(bytes.byteLength);
-          imageUrls.set(source, encodeImageDataUrl(bytes));
+          const dataUrl = encodeImageDataUrl(bytes);
+          imageUrls.set(source, dataUrl);
+          cache?.images.set(source, { dataUrl, byteLength: bytes.byteLength });
         } else imageUrls.set(source, null);
       }
       return imageUrls.get(source) ?? null;
@@ -57,6 +93,13 @@ export function createHtmlExportResources(
     font(tuple) {
       const key = fontTupleKey(tuple.family, tuple.weight, tuple.italic);
       if (!fontSources.has(key)) {
+        const cached = cache?.fonts.get(key);
+        if (cached) {
+          charge(cached.byteLength);
+          fontSources.set(key, cached.sources);
+          return cached.sources;
+        }
+        const before = usedBytes;
         documentFonts ??= doc?.getFonts() ?? [];
         const source = findDocumentFont(
           documentFonts,
@@ -80,6 +123,9 @@ export function createHtmlExportResources(
             createRegisteredFontSources(registered, fontDataUrl),
           );
         }
+        const sources = fontSources.get(key)!;
+        if (sources.length > 0)
+          cache?.fonts.set(key, { sources, byteLength: usedBytes - before });
       }
       return fontSources.get(key) ?? [];
     },

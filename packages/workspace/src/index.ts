@@ -71,6 +71,7 @@ export type {
 export {
   WorkspaceAuthoritativeStateEmptyError,
   WorkspaceDoc,
+  type CompactWorkspaceOptions,
   type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,
   type WorkspaceFreshDocumentDecision,
@@ -90,6 +91,29 @@ export {
   WorkspaceSchemaVersionError,
 } from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
+export {
+  configureWorkspaceBackend,
+  defaultWorkspaceBackend,
+  type WorkspaceBackend,
+} from './doc/workspaceBackend';
+export {
+  CompactLoopbackServer,
+  type CompactLoopbackServerOptions,
+  type CompactTransport,
+  type CompactTransportLink,
+} from './compact/CompactLoopback';
+export {
+  CompactPersistence,
+  compactResourcesDbName,
+  compactWorkspaceDbName,
+  type CompactStoredCursor,
+} from './persistence/CompactPersistence';
+export {
+  installWorkspaceImageStoreProvider,
+  loadWorkspaceImage,
+  type WorkspaceImageStore,
+  type WorkspaceImageStoreProvider,
+} from './doc/workspaceImageStore';
 export {
   parsePageCanvasBackground,
   type PageCanvasBackground,
@@ -126,6 +150,7 @@ export {
   type UndoEvent,
   type UndoEventHandler,
   type UndoEventType,
+  type UndoEventSource,
   type UndoStackItem,
   type HistoryAmendment,
   type HistoryReceipt,
@@ -206,3 +231,10 @@ export {
   planValueSourcePreviews,
   type ValueSourcePreviewOptions,
 } from './operations/values/planValueSourcePreviews';
+export {
+  COMPACT_META_ID,
+  compactFromWorkspaceDoc,
+  CompactConversionError,
+  type CompactConversion,
+  type CompactConversionDiagnostic,
+} from './compact/compactFromWorkspace';

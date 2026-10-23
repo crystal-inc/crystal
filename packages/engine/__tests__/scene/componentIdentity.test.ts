@@ -64,12 +64,8 @@ describe('persistent component identity', () => {
         variantId: variant.id,
       },
       instanceOverrides: {
+        // Canonical address order: stored overrides read back sorted.
         properties: [
-          {
-            layerPath: [labelLayerId],
-            property: { kind: 'node-field', field: 'name' },
-            value: { kind: 'value', value: 'Custom label' },
-          },
           {
             layerPath: [],
             property: {
@@ -84,6 +80,11 @@ describe('persistent component identity', () => {
                 distribution: { mode: 'packed', gap: 24 },
               },
             },
+          },
+          {
+            layerPath: [labelLayerId],
+            property: { kind: 'node-field', field: 'name' },
+            value: { kind: 'value', value: 'Custom label' },
           },
         ],
       },

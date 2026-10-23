@@ -1,10 +1,17 @@
 export type {
-  SceneGraphTransactionSource,
-  SceneGraphWriteFact,
-} from './observerBatch';
+  SceneChangeFact,
+  SceneChangeSource,
+  SceneChangeSourceKind,
+  SceneChangeSourceClassifier,
+  SceneCollectionKey,
+  SceneTransactionProvenance,
+} from './changeFacts';
 export type { RecentNodeChange } from './RecentChanges';
 export {
   SceneGraph,
+  readNativeTransformWriteToken,
+  matchesNativeTransformWriteToken,
+  type NativeTransformWriteToken,
   type NodeListener,
   type ChildrenListener,
   type StructureListener,
@@ -22,6 +29,27 @@ export {
   type CollectionKey,
   type CollectionItem,
 } from './SceneGraphLike';
+export {
+  nodeTextBody,
+  textBodyAccess,
+  type SceneTextBodyAccess,
+} from './textBodyAccess';
+export {
+  TEXT_BODY_FRAGMENT,
+  TEXT_BODY_MIGRATION_ORIGIN,
+  TextBodyStore,
+  convertLegacyTextBody,
+  copyTextBodyCarrier,
+  createTextBodyCarrier,
+  isTextBodyCarrier,
+  isTextBodyEntry,
+  nodeMapTextBody,
+  nodeTextBodyCarrier,
+  textBodyChangeOfUpdate,
+  textBodyStoreFor,
+  type TextBodyCarrier,
+  type TextBodyChange,
+} from './textBodyStore';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export {
   componentIndexChangeInstances,
@@ -74,6 +102,14 @@ export { SceneSchemaError, type SceneSchemaIssue } from './errors';
 // conventions without reaching into engine internals via relative paths.
 export * from './keys';
 export {
+  readHierarchyIndex,
+  readHierarchyParent,
+  readHierarchyPlacement,
+  writeHierarchyPlacement,
+  type RawHierarchyPlacement,
+  type StoredHierarchyPlacement,
+} from './hierarchyPlacement';
+export {
   indexAfter,
   indexBefore,
   indexBetween,
@@ -86,6 +122,7 @@ export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { collectionItemIndexByIdentity } from './collectionItemIdentity';
+export { mintCollectionItemId } from './collectionItems';
 export { hitTest, nodeHitDistance, type EffectiveNodeBox } from './traversal';
 export {
   distanceToPlacedBox,
@@ -98,7 +135,11 @@ export {
   type NodeHitContour,
 } from './shapeHit';
 export { getVisibleContentBounds } from './contentBounds';
-export { findClickTarget } from './findClickTarget';
+export {
+  findClickTarget,
+  resolveClickTarget,
+  type ClickTarget,
+} from './findClickTarget';
 export {
   findFrameAtPoint,
   findDropTargetContainer,

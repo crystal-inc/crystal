@@ -1,0 +1,308 @@
+import { detectBrowserUrl } from '../browser/detectBrowserUrl';
+import { palettePreview } from '../editor-tabs/palettePreview';
+import { useOpenEditorPages } from './useOpenEditorPages';
+import { useState, useSyncExternalStore } from 'react';
+import type { WorkspaceSummary } from '@repo/workspace';
+import { useTabWorkspaceOptions } from '@/features/workspace-catalog';
+import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import { useEditorTabs } from './useEditorTabs';
+import { getClientHost } from '@/platform';
+import {
+  isWorkspaceEditable,
+  getWorkspaceEditAuthority,
+} from '../workspace/workspaceEditAuthority';
+import type { useEditorTabActions } from './useEditorTabActions';
+import type { TabPaletteTarget } from '../editor-tabs/tabPalette';
+
+export type TabPaletteMode =
+  | { kind: 'start' }
+  | { kind: 'workspaces' }
+  | { kind: 'pages'; workspace?: WorkspaceSummary };
+export interface TabPaletteItem {
+  id: string;
+  kind:
+    | 'new-page'
+    | 'more-pages'
+    | 'new-browser'
+    | 'workspace'
+    | 'page'
+    | 'other-workspaces';
+  title: string;
+  detail: string;
+  section: string;
+  disabled?: boolean;
+  url?: string;
+  workspaceId?: string;
+  workspaceName?: string;
+  pageId?: string;
+  workspace?: WorkspaceSummary;
+}
+const noSubscribe = () => () => {};
+export function useTabPalette({
+  target,
+  mode,
+  onMode,
+  onClose,
+  actions,
+  currentWorkspaceId,
+}: {
+  target: TabPaletteTarget;
+  mode: TabPaletteMode;
+  onMode(mode: TabPaletteMode): void;
+  onClose(): void;
+  actions: ReturnType<typeof useEditorTabActions>;
+  currentWorkspaceId: string;
+}) {
+  const doc = useWorkspaceDoc();
+  const { tabs } = useEditorTabs();
+  const openedPages = useOpenEditorPages();
+  const catalog = useTabWorkspaceOptions();
+  const pages = useSyncExternalStore(doc.subscribePages.bind(doc), () =>
+    doc.getPages(),
+  );
+  const authority = getWorkspaceEditAuthority(doc);
+  const editable = useSyncExternalStore(
+    authority?.subscribe ?? noSubscribe,
+    () => isWorkspaceEditable(doc),
+  );
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(0);
+  const [expanded, setExpanded] = useState({ pages: false, workspaces: false });
+  const [error, setError] = useState<string | null>(null);
+  const needle = query.trim().toLocaleLowerCase();
+  const workspaces = catalog.data ?? [];
+  const currentName =
+    workspaces.find((workspace) => workspace.id === currentWorkspaceId)?.name ??
+    'current workspace';
+  const browserUrl = mode.kind === 'start' ? detectBrowserUrl(query) : null;
+  const items: TabPaletteItem[] = [];
+  if (browserUrl)
+    items.push({
+      id: 'open-browser-url',
+      kind: 'new-browser',
+      title: 'Open in browser',
+      detail: browserUrl,
+      url: browserUrl,
+      section: 'Browser',
+      disabled: !getClientHost().browser,
+    });
+  if (mode.kind === 'start' && !needle) {
+    items.push(
+      {
+        id: 'new-page',
+        kind: 'new-page',
+        title: 'New page',
+        detail: `In ${currentName}`,
+        section: 'Open or create',
+        disabled: !editable,
+      },
+      {
+        id: 'new-browser',
+        kind: 'new-browser',
+        title: 'New browser',
+        detail: getClientHost().browser ? 'Open a browser tab' : 'Desktop only',
+        section: 'Open or create',
+        disabled: !getClientHost().browser,
+      },
+    );
+    const pagePreview = palettePreview(pages, expanded.pages);
+    for (const page of pagePreview.items)
+      items.push({
+        id: JSON.stringify([doc.id, page.id]),
+        kind: 'page',
+        title: page.name,
+        detail: currentName,
+        section: 'Existing pages',
+        workspaceId: doc.id,
+        workspaceName: currentName,
+        pageId: page.id,
+      });
+    if (pagePreview.remaining)
+      items.push({
+        id: 'more-pages',
+        kind: 'more-pages',
+        title: 'More pages…',
+        detail: `Show ${pagePreview.remaining} more`,
+        section: 'Existing pages',
+      });
+    const recentWorkspaces = workspaces.filter(
+      (workspace) =>
+        workspace.id !== currentWorkspaceId && workspace.lastOpenedAt !== null,
+    );
+    const workspacePreview = palettePreview(
+      recentWorkspaces,
+      expanded.workspaces,
+    );
+    for (const workspace of workspacePreview.items)
+      items.push({
+        id: workspace.id,
+        kind: 'workspace',
+        title: workspace.name,
+        detail: 'Workspace',
+        section: 'Recent workspaces',
+        workspace,
+      });
+    if (workspacePreview.remaining)
+      items.push({
+        id: 'other-workspaces',
+        kind: 'other-workspaces',
+        title: 'More workspaces…',
+        detail: `Show ${workspacePreview.remaining} more`,
+        section: 'Recent workspaces',
+      });
+  } else {
+    if (mode.kind !== 'workspaces') {
+      const found = new Set<string>();
+      for (const page of pages) {
+        const name =
+          mode.kind === 'pages' && mode.workspace
+            ? mode.workspace.name
+            : (workspaces.find((workspace) => workspace.id === doc.id)?.name ??
+              'Current workspace');
+        const id = JSON.stringify([doc.id, page.id]);
+        if (!needle || page.name.toLocaleLowerCase().includes(needle)) {
+          found.add(id);
+          items.push({
+            id,
+            kind: 'page',
+            title: page.name,
+            detail: `${name} · Page`,
+            section: 'Pages',
+            workspaceId: doc.id,
+            workspaceName: name,
+            pageId: page.id,
+          });
+        }
+      }
+      if (mode.kind === 'start')
+        for (const page of openedPages) {
+          const id = JSON.stringify([page.workspaceId, page.pageId]);
+          if (found.has(id) || !page.name.toLocaleLowerCase().includes(needle))
+            continue;
+          found.add(id);
+          const workspaceName =
+            workspaces.find((workspace) => workspace.id === page.workspaceId)
+              ?.name ?? 'Workspace';
+          items.push({
+            id,
+            kind: 'page',
+            title: page.name,
+            detail: workspaceName + ' · Page',
+            section: 'Pages',
+            workspaceId: page.workspaceId,
+            workspaceName,
+            pageId: page.pageId,
+          });
+        }
+      if (mode.kind === 'start')
+        for (const tab of tabs) {
+          if (tab.resource.kind !== 'canvas') continue;
+          const id = JSON.stringify([
+            tab.resource.workspaceId,
+            tab.resource.pageId,
+          ]);
+          if (
+            !found.has(id) &&
+            tab.title.toLocaleLowerCase().includes(needle)
+          ) {
+            found.add(id);
+            items.push({
+              id,
+              kind: 'page',
+              title: tab.title,
+              detail: `${tab.workspaceName ?? 'Workspace'} · Page`,
+              section: 'Pages',
+              workspaceId: tab.resource.workspaceId,
+              workspaceName: tab.workspaceName,
+              pageId: tab.resource.pageId,
+            });
+          }
+        }
+    }
+    if (mode.kind !== 'pages')
+      for (const workspace of workspaces) {
+        if (!needle || workspace.name.toLocaleLowerCase().includes(needle))
+          items.push({
+            id: workspace.id,
+            kind: 'workspace',
+            title: workspace.name,
+            detail: 'Workspace',
+            section: 'Workspaces',
+            workspace,
+          });
+      }
+    if (mode.kind === 'start')
+      items.push({
+        id: 'new-page',
+        kind: 'new-page',
+        title: query.trim() ? `New page “${query.trim()}”` : 'New page',
+        detail: `In ${currentName}`,
+        section: 'Create',
+        disabled: !editable,
+      });
+  }
+  const available = items.filter((item) => !item.disabled);
+  const active = available[Math.min(selected, available.length - 1)];
+  const select = (item: TabPaletteItem) => {
+    if (item.disabled) return;
+    setError(null);
+    if (item.kind === 'workspace' && item.workspace) {
+      onMode({ kind: 'pages', workspace: item.workspace });
+      return;
+    }
+    if (item.kind === 'other-workspaces') {
+      setExpanded((previous) => ({ ...previous, workspaces: true }));
+      return;
+    }
+    if (item.kind === 'more-pages') {
+      setExpanded((previous) => ({ ...previous, pages: true }));
+      return;
+    }
+    if (item.kind === 'page' && item.workspaceId && item.pageId) {
+      actions.openPage(
+        item.workspaceId,
+        item.pageId,
+        item.title,
+        item.workspaceName,
+        target,
+      );
+      onClose();
+      return;
+    }
+    if (item.kind === 'new-browser') {
+      if (actions.openBrowser(target, item.url ?? null)) onClose();
+      return;
+    }
+    if (item.kind === 'new-page') {
+      // Admission happens only after confirmation. Dismissing the palette cannot
+      // create a page; this existing document action owns any admitted mutation.
+      onClose();
+      void actions
+        .createPage(target, query.trim() || undefined)
+        .catch((cause) => {
+          // The action layer reports failures; do not reopen an obsolete palette.
+          console.error('Create page failed:', cause);
+        });
+    }
+  };
+  return {
+    query,
+    items,
+    active,
+    error,
+    loading: catalog.isPending,
+    failed: catalog.isError,
+    changeQuery: (value: string) => {
+      setQuery(value);
+      setSelected(0);
+    },
+    move: (delta: number) =>
+      setSelected((index) =>
+        available.length
+          ? (index + delta + available.length) % available.length
+          : 0,
+      ),
+    select,
+    onClose,
+  };
+}

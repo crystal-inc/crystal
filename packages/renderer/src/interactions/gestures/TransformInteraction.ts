@@ -1,3 +1,4 @@
+import { canonicalTransformWriteFacts } from '../../systems/sceneGeometry/causalGeometry';
 import { buildSelectionSummaryHitGeometry } from '../helpers/selectionHitGeometry';
 import {
   resizeControlDistance,
@@ -54,6 +55,7 @@ import {
 import {
   nodeSceneTargets,
   type SceneGraphLike,
+  type SceneChangeFact,
   type SceneTarget,
 } from '@repo/engine/scene';
 import {
@@ -102,6 +104,7 @@ import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   SceneGeometryProjection,
   projectCommitGeometry,
+  materializeSceneGeometry,
   type GeometrySize,
   type SceneGeometryPlan,
 } from '../../systems/SceneGeometryProjection';
@@ -1501,6 +1504,7 @@ export class TransformInteraction implements CanvasInteraction {
     // overlay whether the commit landed, threw, or was a no-op (no preview →
     // bare handle-click, no undo entry).
     let rotationCommitReceipt: RotationCommitReceipt | null = null;
+    const committedConstraintSizes = new Map(lastConstraintSizes);
     try {
       const committedGraph = this.context.state.getGraph();
       const baselineGraph = effectiveSceneGraph(
@@ -1537,9 +1541,25 @@ export class TransformInteraction implements CanvasInteraction {
           );
         }
         const writeUpdates = () => {
+          const previousContainerSizes = new Map(lastConstraintSizes);
+          const authoredFacts: SceneChangeFact[] = [];
+          const recordTransform = (node: BaseNode) => {
+            if (mode !== 'resize') return;
+            authoredFacts.push(
+              ...canonicalTransformWriteFacts(node, graph.getNode(node.id)),
+            );
+          };
           for (const [id, partial] of lastUpdates) {
             const node = graph.getNode(id);
             if (!node) continue;
+            if (
+              mode === 'resize' &&
+              getParentingConfig(node).constrainsChildren &&
+              !previousContainerSizes.has(id)
+            ) {
+              const { width, height } = node.components.transform;
+              previousContainerSizes.set(id, { width, height });
+            }
 
             // EVERY patch is already parent-local: the scope pipeline composes its
             // matrix in the scope's parent space and decomposes the result there,
@@ -1590,6 +1610,7 @@ export class TransformInteraction implements CanvasInteraction {
               fillExtents,
             );
             graph.updateComponent(id, 'transform', localPartial);
+            recordTransform(node);
             clearValueSourceEntries(graph, id, changedBindingKeys);
             const points = lastPointUpdates.get(id);
             if (points) graph.updateComponent(id, 'points', points);
@@ -1609,10 +1630,33 @@ export class TransformInteraction implements CanvasInteraction {
           // as the frame. This preserves one gesture = one undo item. The system
           // baseline marker prevents its next poll from resolving them twice.
           for (const [id, patch] of lastConstraintPatches) {
-            if (!graph.getNode(id)) continue;
+            const node = graph.getNode(id);
+            if (!node) continue;
             graph.updateComponent(id, 'transform', patch);
+            recordTransform(node);
             const points = lastPointUpdates.get(id);
             if (points) graph.updateComponent(id, 'points', points);
+          }
+          if (mode === 'resize') {
+            // Only consequences of this admitted resize may join its atomic.
+            // View text metrics and their dependents retain private ownership.
+            const result = materializeSceneGeometry(
+              graph,
+              [...lastUpdates.keys()],
+              this.geometry,
+              previousContainerSizes,
+              authoredFacts,
+            );
+            for (const id of new Set([
+              ...previousContainerSizes.keys(),
+              ...result.patches.keys(),
+            ])) {
+              const node = graph.getNode(id);
+              if (!node || !getParentingConfig(node).constrainsChildren)
+                continue;
+              const { width, height } = node.components.transform;
+              committedConstraintSizes.set(id, { width, height });
+            }
           }
         };
         if (rotationCommitReceipt) {
@@ -1631,7 +1675,7 @@ export class TransformInteraction implements CanvasInteraction {
       // Publish coordination only AFTER the atomic succeeded. Publishing inside
       // finalize would leave a stale marker if WorkspaceDoc rolled the action
       // back, causing a later resize to the same dimensions to skip reflow.
-      markConstraintSizesCommitted(committedGraph, lastConstraintSizes);
+      markConstraintSizesCommitted(committedGraph, committedConstraintSizes);
       if (
         mode === 'rotate' &&
         lastUpdates.size > 0 &&

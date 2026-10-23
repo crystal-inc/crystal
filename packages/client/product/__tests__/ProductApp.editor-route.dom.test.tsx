@@ -3,9 +3,19 @@ import {
   WorkspaceViewRevokedError,
   type WorkspaceRealtimeProviderProps,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
-import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
+import {
+  WorkspaceAccessDeniedError,
+  WorkspaceUpdateRejectedError,
+} from '@/features/editor/core/workspace/hydrateFromAuthority';
 import './features/onboarding/_existingAccountRpc';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceCatalog, WorkspaceSummary } from '@repo/workspace';
@@ -153,7 +163,11 @@ describe('ProductApp editor route composition', () => {
   it('places the square Home control directly after the traffic lights', async () => {
     renderWithCatalog();
 
-    const home = await screen.findByRole('button', {
+    // The editor's own Home, not the loading surface's that precedes it.
+    const titlebar = await screen.findByRole('banner', {
+      name: 'Editor titlebar',
+    });
+    const home = within(titlebar).getByRole('button', {
       name: 'Go to dashboard',
     });
     const cluster = home.parentElement;
@@ -175,8 +189,11 @@ describe('ProductApp editor route composition', () => {
     const user = userEvent.setup();
     renderWithCatalog();
 
+    const titlebar = await screen.findByRole('banner', {
+      name: 'Editor titlebar',
+    });
     await user.click(
-      await screen.findByRole('button', { name: 'Go to dashboard' }),
+      within(titlebar).getByRole('button', { name: 'Go to dashboard' }),
     );
 
     await waitFor(() => expect(window.location.pathname).toBe('/'));
@@ -349,9 +366,26 @@ describe('ProductApp sanitized editor access failures', () => {
       expect(
         screen.getByRole('button', { name: 'Try opening again' }),
       ).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Back to home' })).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: 'Go to dashboard' }),
+      ).toBeTruthy();
     },
   );
+
+  it('presents refused local changes as out of sync rather than an access screen', async () => {
+    editorAuthority.failure = new WorkspaceUpdateRejectedError();
+    renderWithCatalog();
+    expect(
+      await screen.findByText(
+        "Your recent changes to this file couldn't be saved",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: 'This file could not be opened' }),
+    ).toBeNull();
+    expect(screen.queryByText(/you may need permission/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry sync' })).toBeTruthy();
+  });
 });
 
 it('routes actual catalog stream authority events globally while metadata advances the reconnect cursor', async () => {
@@ -414,6 +448,7 @@ it('routes actual catalog stream authority events globally while metadata advanc
     );
   try {
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(refresh).toHaveBeenNthCalledWith(1, 'reconnect');
     expect(feeds[0]?.sinceSeq).toBe(0);
     await act(async () => {
       send(0, {
@@ -430,6 +465,7 @@ it('routes actual catalog stream authority events globally while metadata advanc
     });
     await waitFor(() => expect(feeds).toHaveLength(2), { timeout: 3000 });
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    expect(refresh).toHaveBeenNthCalledWith(2, 'reconnect');
     // Both metadata events were consumed, but only stream establishment refreshed access.
     expect(feeds[1]?.sinceSeq).toBe(12);
     for (const [event, count] of [
@@ -453,6 +489,7 @@ it('routes actual catalog stream authority events globally while metadata advanc
     ] satisfies readonly (readonly [ResourceCatalogEvent, number])[]) {
       await act(async () => send(1, event));
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(count));
+      expect(refresh).toHaveBeenNthCalledWith(count);
     }
   } finally {
     unsubscribe();

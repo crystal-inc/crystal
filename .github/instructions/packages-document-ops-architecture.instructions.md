@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-document-ops-architecture.md

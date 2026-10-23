@@ -351,3 +351,66 @@ fn retained_program_byte_cap_rejects_once_and_preserves_ordinary_rendering() {
     );
     assert_eq!(plan.retained_builds_for_test(), builds);
 }
+
+#[test]
+fn retained_program_records_new_text_layouts_without_rebuilding_the_plan() {
+    use crate::render::text::{layout_text, CachedText, TextLayoutProvider};
+    use crate::text::fonts::FontStore;
+    struct Text(Option<CachedText>);
+    impl TextLayoutProvider for Text {
+        fn layout(&self, id: u32) -> Option<&CachedText> {
+            self.0.as_ref().filter(|_| id == 3)
+        }
+    }
+    let fonts = FontStore::with_bundled();
+    let doc = single_text("Laid out later", 0, "inter-400-normal", 18., 0x112266ff);
+    let mut pool = ShapesPool::new();
+    pool.upsert(rect(1, 0, 0., 0., 180., 180., 0xeeeeeeff));
+    pool.upsert(rect(2, 0, 20., 20., 40., 40., 0xcc3311ff));
+    let mut node = rect(3, 0, 12., 90., 150., 40., 0x00000000);
+    node.kind = Kind::Text;
+    node.fills.clear();
+    node.text = Some(doc.clone());
+    pool.upsert(node);
+    let plan = ViewportPaintPlan::new(&[1, 2, 3].into_iter().collect(), &pool);
+    let vp = Viewport {
+        surface_w: 192.,
+        surface_h: 192.,
+        ..Default::default()
+    };
+    let mut mods = Modifiers::new();
+    mods.set_translation_group(&[2], 3., 2.);
+    // Recorded while the text has no layout yet (a budgeted catch-up frame).
+    let pending = Text(None);
+    pixels_with(
+        &pool,
+        &mods,
+        &vp,
+        &plan,
+        false,
+        &EmptyImageProvider,
+        &pending,
+    );
+    let builds = plan.retained_builds_for_test();
+
+    let ready = Text(Some(layout_text(&fonts, &doc, 150., 40., 1, None)));
+    let oracle = pixels_with(&pool, &mods, &vp, &plan, true, &EmptyImageProvider, &ready);
+    assert_ne!(
+        pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &ready),
+        oracle,
+        "the recorded body must be stale until it is invalidated, or this test proves nothing"
+    );
+    plan.invalidate_bodies([3]);
+    mods.update_translation_group(4.5, -1.25);
+    equal_pixels(
+        pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &ready),
+        pixels_with(&pool, &mods, &vp, &plan, true, &EmptyImageProvider, &ready),
+        "re-recorded text body",
+    );
+    assert_eq!(
+        plan.retained_builds_for_test(),
+        builds,
+        "the program is not compiled again"
+    );
+    assert_eq!(plan.retained_body_recompiles_for_test(), 1);
+}

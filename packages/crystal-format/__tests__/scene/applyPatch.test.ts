@@ -3,7 +3,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { diff } from '../../src/diff/diff';
 import { childrenOf, documentEquals, emptyDocument, withNode } from '../../src/model/document';
-import type { CrystalDocument, CrystalNode } from '../../src/model/types';
+import type { CrystalAttrValue, CrystalDocument, CrystalNode } from '../../src/model/types';
 import { applyPatch } from '../../src/scene/applyPatch';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 import { parse } from '../../src/text/parse';
@@ -567,5 +567,34 @@ describe('applyPatch', () => {
     expect(result.rejected).toEqual([]);
     expect(result.createdRootIds).toEqual(['hero']);
     expect(doc.getPage(page)?.sceneGraph.getNode('title')?.components.transform.x).toBe(5);
+  });
+});
+
+describe('collection item identity through the text', () => {
+  it('prints no id for an unbound item, prints a bound one, and keeps both ids across a text edit', async () => {
+    const { page, model } = await open('ap-item-identity');
+    const fills = JSON.parse('[{"paint":{"type":"solid","color":{"r":1,"g":0,"b":0,"a":1}},"opacity":1,"visible":true},{"paint":{"type":"solid","color":{"r":0,"g":0,"b":1,"a":1}},"opacity":0.5,"visible":true}]');
+    await applyPatch(doc, diff(model, withNode(model, node('box', page, null, 'rect', { fill: fills }))), { label: 'seed' });
+    const graph = doc.getPage(page)!.sceneGraph;
+    const stored = graph.getNode('box')!.components.fills!.fills.map((f) => f.referenceId!);
+    expect(stored.every((id) => typeof id === 'string')).toBe(true);
+    // The text shows what it showed before ids were mandatory: no ids.
+    expect(JSON.stringify(fromWorkspace(doc).nodes.get('box')!.attrs.fill)).not.toContain('referenceId');
+
+    // Bind the second fill: its id is now printed.
+    const bound = fromWorkspace(doc);
+    const bind = { [`fill:${stored[1]}:paint`]: { source: '{brand}' } };
+    await applyPatch(doc, diff(bound, withNode(bound, { ...bound.nodes.get('box')!, attrs: { ...bound.nodes.get('box')!.attrs, bind } })), { label: 'bind' });
+    expect(JSON.stringify(fromWorkspace(doc).nodes.get('box')!.attrs.fill)).toContain(stored[1]);
+
+    // An agent edits the first fill's opacity through the text: both items keep their ids.
+    const before = fromWorkspace(doc);
+    const box = before.nodes.get('box')!;
+    const edited = (box.attrs.fill as Array<Record<string, unknown>>).map((f, i) => (i === 0 ? { ...f, opacity: 0.25 } : f));
+    const result = await applyPatch(doc, diff(before, withNode(before, { ...box, attrs: { ...box.attrs, fill: edited as unknown as CrystalAttrValue } })), { label: 'Agent', authority: { kind: 'agent' } });
+    expect(result.rejected).toEqual([]);
+    const after = graph.getNode('box')!.components.fills!.fills;
+    expect(after.map((f) => f.referenceId)).toEqual(stored);
+    expect(after[0]!.opacity).toBe(0.25);
   });
 });

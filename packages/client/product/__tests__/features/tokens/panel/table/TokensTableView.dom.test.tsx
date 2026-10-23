@@ -83,6 +83,8 @@ describe('Tokens comparison Table', () => {
     );
     await user.click(screen.getByRole('combobox', { name: 'New token type' }));
     await user.click(screen.getByRole('option', { name: 'Spacing' }));
+    expect(screen.getByRole('textbox', { name: 'New token name' }).hasAttribute('aria-invalid')).toBe(false);
+    expect(screen.getByRole('textbox', { name: 'New token value', description: 'Value cannot be empty' }).getAttribute('aria-invalid')).toBe('true');
     await user.type(
       screen.getByRole('textbox', { name: 'New token value' }),
       '16',

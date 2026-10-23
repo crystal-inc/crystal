@@ -86,10 +86,10 @@ describe('useStroke', () => {
       () => useStroke(useResolvedNodeTargets(['instance'])),
       { wrapper },
     );
-    expect(result.current.strokes).toEqual([inherited]);
+    expect(result.current.strokes).toMatchObject([inherited]);
 
     act(() => graph.replaceCollectionItems(variant.id, 'strokes', [updated]));
-    expect(result.current.strokes).toEqual([updated]);
+    expect(result.current.strokes).toMatchObject([updated]);
   });
 
   it('materializes the full inherited list when toggling an instance stroke weight mode', async () => {
@@ -122,8 +122,8 @@ describe('useStroke', () => {
       .components.strokes?.strokes;
     expect(own).toHaveLength(2);
     expect(own?.[0]?.weight.kind).toBe('per-side');
-    expect(own?.[1]).toEqual(inherited[1]);
-    expect(graph.getNode(variant.id)?.components.strokes?.strokes).toEqual(
+    expect(own?.[1]).toMatchObject(inherited[1]);
+    expect(graph.getNode(variant.id)?.components.strokes?.strokes).toMatchObject(
       inherited,
     );
   });

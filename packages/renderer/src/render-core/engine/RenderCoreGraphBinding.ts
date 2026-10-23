@@ -1,4 +1,5 @@
 import type { SceneReveal, SceneRevealPort } from '../SceneReveal';
+import { screenToWorld } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
@@ -38,11 +39,18 @@ export interface RenderCoreGraphBindingHost {
   isDestroyed(): boolean;
   isReloadRequired(): boolean;
   markDirty(): void;
+  /**
+   * Paint again without invalidating the scene: the core already invalidated
+   * the users of the resource it just received.
+   */
+  requestRender(): void;
   /** `source` attributes the wake; omitted, it is a font arriving. */
   markNodesDirty(nodeIds: readonly string[], source?: WakeSource): void;
+  /** Run another frame for a page still streaming in, invalidating nothing. */
+  requestSceneStreamFrame(): void;
   resetPushMemory(): void;
   signalReloadRequired(code: number, reason: string): void;
-  resolveAssetBytes(key: string): Uint8Array | null;
+  resolveAssetBytes(key: string): Uint8Array | null | Promise<Uint8Array | null>;
 }
 
 function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
@@ -211,7 +219,10 @@ export class RenderCoreGraphBinding {
       getCore: () => this.host.getCore(),
       getSerializer: () => this.serializer,
       isDestroyed: () => this.host.isDestroyed(),
-      markDirty: () => this.host.markDirty(),
+      // Image bytes change pixels, never geometry or scene structure, and the
+      // core invalidates the asset's users itself. A whole-scene resync here
+      // re-projected every node once per decoded image.
+      markDirty: () => this.host.requestRender(),
     });
   }
 
@@ -253,6 +264,7 @@ export class RenderCoreGraphBinding {
       this.assetRegistry,
       () => this.textLayoutMetrics,
     );
+    serializer.setSceneStreamFocus(() => this.nodesNearView());
     this.serializer = serializer;
     this.graph = graph;
     this.needsBulk = true;
@@ -277,7 +289,9 @@ export class RenderCoreGraphBinding {
     );
 
     const core = this.host.getCore();
-    const resolvers = createPresenceModifierResolvers(graph, localScene);
+    const resolvers = createPresenceModifierResolvers(graph, localScene, (id) =>
+      serializer.projectedTransform(id),
+    );
     this.bridge = core
       ? createPresenceModifierBridge(
           core,
@@ -294,12 +308,46 @@ export class RenderCoreGraphBinding {
       : null;
   }
 
-  pushDelta(changedNodeIds?: ReadonlySet<string>, dirty?: DirtyFlags): void {
+  /**
+   * Ids of nodes whose painted bounds meet the canvas, widened by half a view
+   * on every side — what a streamed page brings in first (`sceneStream.ts`).
+   * `null` while the canvas has no size: nothing is then deferred.
+   */
+  private nodesNearView(): readonly string[] | null {
+    const context = this.context;
+    if (!context) return null;
+    const { width, height } = context.canvas.getBoundingClientRect();
+    if (!(width > 0 && height > 0)) return null;
+    const viewport = context.state.getViewport();
+    const topLeft = screenToWorld(-width / 2, -height / 2, viewport);
+    const bottomRight = screenToWorld(width * 1.5, height * 1.5, viewport);
+    return context.spatialIndex.search({
+      x: topLeft.x,
+      y: topLeft.y,
+      width: bottomRight.x - topLeft.x,
+      height: bottomRight.y - topLeft.y,
+    });
+  }
+
+  /** Page roots are still owed to render-core. */
+  hasDeferredScene(): boolean {
+    return this.serializer?.hasDeferredScene() === true;
+  }
+
+  /**
+   * `streamRoots`: whether this frame may stream more of a large page in
+   * (see `DeltaSerializerV2.serializeIncremental`).
+   */
+  pushDelta(
+    changedNodeIds?: ReadonlySet<string>,
+    dirty?: DirtyFlags,
+    streamRoots: boolean | 'all' = true,
+  ): void {
     const core = this.host.getCore();
     const serializer = this.serializer;
     if (!core || !serializer || this.host.isReloadRequired()) return;
     try {
-      this.pushDeltaOnce(core, serializer, changedNodeIds, dirty);
+      this.pushDeltaOnce(core, serializer, changedNodeIds, dirty, streamRoots);
     } finally {
       // Instance occurrence text past one batch's measurement budget went out
       // with source boxes. Marking those instances dirty wakes the next frame
@@ -307,6 +355,8 @@ export class RenderCoreGraphBinding {
       // until every occurrence is measured.
       const owed = serializer.pendingInstanceTextIds();
       if (owed.length > 0) this.host.markNodesDirty(owed, 'request-render');
+      // A page streaming in owes its remaining roots: the next frame streams more.
+      if (serializer.hasDeferredScene()) this.host.requestSceneStreamFrame();
     }
   }
 
@@ -314,7 +364,8 @@ export class RenderCoreGraphBinding {
     core: RenderCoreHost,
     serializer: DeltaSerializerV2,
     changedNodeIds: ReadonlySet<string> | undefined,
-    dirty?: DirtyFlags,
+    dirty: DirtyFlags | undefined,
+    streamRoots: boolean | 'all',
   ): void {
     if (this.needsBulk) {
       const status = applyDeltaWithRecovery(
@@ -328,7 +379,11 @@ export class RenderCoreGraphBinding {
     }
 
     const precision = this.canUsePositionDelta() ? dirty : undefined;
-    const buffer = serializer.serializeIncremental(changedNodeIds, precision);
+    const buffer = serializer.serializeIncremental(
+      changedNodeIds,
+      precision,
+      streamRoots,
+    );
     if (isEmptyIncrementalDelta(buffer)) return;
     const status = applyDeltaWithRecovery(
       this.recoveryHost,
@@ -373,9 +428,20 @@ export class RenderCoreGraphBinding {
     return this.serializer?.internedId(id);
   }
 
+  /**
+   * Bring the rest of a page still streaming in into render-core now: what
+   * reads the mirror beyond the visible canvas (an export) needs all of it.
+   */
+  completeSceneStream(): void {
+    // A pending bulk re-seeds first; the next call completes what it defers.
+    if (this.needsBulk || this.serializer?.hasDeferredScene() !== true) return;
+    this.pushDelta(new Set(), undefined, 'all');
+  }
+
   resolvedExportNode(
     id: string,
   ): { id: number; generation: object } | undefined {
+    this.completeSceneStream();
     const internedId = this.internedId(id);
     return internedId === undefined
       ? undefined

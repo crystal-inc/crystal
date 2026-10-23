@@ -7,13 +7,35 @@ function inferredDirection(
   preferredDirection?: FlexDirection,
 ): FlexDirection {
   if (preferredDirection) return preferredDirection;
-  const spreadX =
-    Math.max(...bounds.map((b) => b.x + b.width)) -
-    Math.min(...bounds.map((b) => b.x));
-  const spreadY =
-    Math.max(...bounds.map((b) => b.y + b.height)) -
-    Math.min(...bounds.map((b) => b.y));
-  return spreadX >= spreadY ? 'horizontal' : 'vertical';
+  if (bounds.length < 2) return 'horizontal';
+  const row = commonAlignment(bounds, 'vertical') !== null;
+  const column = commonAlignment(bounds, 'horizontal') !== null;
+  return column && !row ? 'vertical' : 'horizontal';
+}
+
+/** Recognize a shared edge or center without changing structural child order. */
+function commonAlignment(
+  bounds: readonly Bounds[],
+  axis: FlexDirection,
+): 'start' | 'center' | 'end' | null {
+  if (bounds.length < 2) return 'start';
+  const coordinate = axis === 'horizontal' ? 'x' : 'y';
+  const extent = axis === 'horizontal' ? 'width' : 'height';
+  for (const [alignment, fraction] of [
+    ['start', 0],
+    ['center', 0.5],
+    ['end', 1],
+  ] as const) {
+    const anchor = bounds[0]![coordinate] + bounds[0]![extent] * fraction;
+    if (
+      bounds.every(
+        (box) =>
+          Math.abs(box[coordinate] + box[extent] * fraction - anchor) < 1e-6,
+      )
+    )
+      return alignment;
+  }
+  return null;
 }
 
 /** Infer the sole current Flex configuration for create/re-enable operations. */
@@ -71,10 +93,19 @@ export function inferCurrentLayoutFromBounds(
     ...DEFAULT_FLEX_LAYOUT,
     direction,
     sizing: { horizontal: 'hug', vertical: 'hug' },
-    alignment: { horizontal: 'start', vertical: 'start' },
+    alignment: {
+      horizontal:
+        direction === 'vertical'
+          ? (commonAlignment(bounds, 'horizontal') ?? 'start')
+          : 'start',
+      vertical:
+        direction === 'horizontal'
+          ? (commonAlignment(bounds, 'vertical') ?? 'start')
+          : 'start',
+    },
     distribution: {
       mode: 'packed',
-      gap: gapCount === 0 ? 0 : Math.round(totalGap / gapCount),
+      gap: bounds.length === 1 ? 10 : gapCount === 0 ? 0 : totalGap / gapCount,
     },
     counterAxis: { mode: 'auto' },
     padding: {

@@ -162,7 +162,7 @@ describe('WorkspaceActionRunner', () => {
     expect(result.origin.actionId).toEqual(expect.any(String));
     expect(doc.undo.undoStackLength).toBe(1);
     expect(doc.undo.peekUndoLabel()).toBe('Add pair');
-    expect(doc.undo.manager.undoStack.at(-1)?.meta.get('origin')).toBe(
+    expect(doc.undo.undoEntries().at(-1)?.meta.get('origin')).toBe(
       result.origin,
     );
 

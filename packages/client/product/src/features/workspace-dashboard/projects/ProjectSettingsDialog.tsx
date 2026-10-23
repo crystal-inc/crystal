@@ -153,7 +153,7 @@ function SettingsForm({
         </select>
       </label>
       <p className='text-caption text-foreground-muted'>
-        Team owners and administrators retain automatic viewing access.
+        Team owners and administrators retain editing access, including to private projects.
       </p>
       {mutation.isError ? (
         <p role='alert'>

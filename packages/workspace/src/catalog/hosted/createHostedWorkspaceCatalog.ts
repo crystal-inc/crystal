@@ -1,7 +1,11 @@
+import {
+  createHostedCatalogEvents,
+  type HostedCatalogEventListener,
+  type HostedCatalogSubscribeOptions,
+} from './createHostedCatalogEvents';
 import type {
   ApiContractClient,
   Page,
-  ResourceCatalogEvent,
   WorkspaceRecord,
   ProjectRecord,
   WorkspaceQuery as WireQuery,
@@ -56,6 +60,11 @@ export async function createHostedWorkspaceCatalog(input: {
   session: HostedCatalogSession;
   previews: WorkspacePreviewRepository;
   signal?: AbortSignal;
+  /** Release only this catalog subscription when the actor feed is shared. */
+  subscribeEvents?: (
+    listener: HostedCatalogEventListener,
+    options?: HostedCatalogSubscribeOptions,
+  ) => () => void;
 }): Promise<WorkspaceCatalog> {
   const identity = input.session.getSnapshot();
   if (!identity) throw new Error('Sign in before opening the hosted catalog.');
@@ -65,57 +74,62 @@ export async function createHostedWorkspaceCatalog(input: {
     assertActive();
     for (const listener of listeners) listener();
   };
+  // Listeners only learn that something changed, so a burst of stream events
+  // needs one notification, not one each. Events delivered together are
+  // processed within one task; the notification follows that task.
+  let batchScheduled = false;
+  const emitAfterBatch = () => {
+    if (batchScheduled) return;
+    batchScheduled = true;
+    setTimeout(() => {
+      batchScheduled = false;
+      if (!retired) emit();
+    }, 0);
+  };
   const options = { signal: controller.signal };
   let retired = false;
-  let streamController: AbortController | null = null;
-  let stream: AsyncIterator<ResourceCatalogEvent> | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopStream: (() => void) | null = null;
+  let startingStream = false;
+  let ownedEvents: ReturnType<typeof createHostedCatalogEvents> | undefined;
+  // Set from the bootstrap: everything the catalog reads afterwards is newer
+  // than that position, so the feed resumes there. From 0 it replayed the
+  // tenant's whole history on every open — the server walked every event,
+  // and each one of this account's refetched the whole catalog again.
   let sinceSeq = 0;
   const closeStream = () => {
-    streamController?.abort();
-    streamController = null;
-    if (retryTimer) clearTimeout(retryTimer);
-    retryTimer = undefined;
-    void stream?.return?.().catch(() => undefined);
-    stream = null;
+    const stop = stopStream;
+    stopStream = null;
+    stop?.();
   };
   const retire = () => {
     retired = true;
     controller.abort();
     closeStream();
+    ownedEvents?.destroy();
   };
   const startStream = () => {
-    if (streamController || retired || !listeners.size) return;
-    const connection = new AbortController();
-    streamController = connection;
-    void (async () => {
-      const iterator = await input.api.catalog.events(
+    if (stopStream || startingStream || retired || !listeners.size) return;
+    const subscribe =
+      input.subscribeEvents ??
+      (ownedEvents ??= createHostedCatalogEvents({
+        open: (sinceSeq, signal) =>
+          input.api.catalog.events({ sinceSeq }, { signal }),
+        assertActive,
+        signal: controller.signal,
+      })).subscribe;
+    startingStream = true;
+    try {
+      const stop = subscribe(
+        (event) => {
+          if (event !== null) emitAfterBatch();
+        },
         { sinceSeq },
-        { signal: AbortSignal.any([controller.signal, connection.signal]) },
       );
-      if (connection.signal.aborted) {
-        void iterator.return?.();
-        return;
-      }
-      stream = iterator;
-      for await (const event of iterator) {
-        assertActive();
-        if (connection.signal.aborted) return;
-        if (event.kind !== 'resync-required' && event.seq <= sinceSeq) continue;
-        sinceSeq = event.seq;
-        emit();
-      }
-    })()
-      .catch(() => {
-        /* A transport loss reconnects from the last delivered sequence. */
-      })
-      .finally(() => {
-        if (streamController !== connection) return;
-        streamController = null;
-        stream = null;
-        if (!retired && listeners.size)
-          retryTimer = setTimeout(startStream, 1000);
-      });
+      if (retired || !listeners.size) stop();
+      else stopStream = stop;
+    } finally {
+      startingStream = false;
+    }
   };
   const assertActive = () => {
     const current = input.session.getSnapshot();
@@ -156,6 +170,8 @@ export async function createHostedWorkspaceCatalog(input: {
     );
     if (bootstrap.userId !== identity.userId)
       throw new Error('The hosted catalog account changed.');
+    // A server that predates the field replays from the start, as before.
+    sinceSeq = bootstrap.eventSeq ?? 0;
     const api = input.api.catalog;
     const pages = async <T>(
       fetch: (page: {
@@ -327,7 +343,12 @@ export async function createHostedWorkspaceCatalog(input: {
       subscribe: (listener) => {
         assertActive();
         listeners.add(listener);
-        startStream();
+        try {
+          startStream();
+        } catch (error) {
+          listeners.delete(listener);
+          throw error;
+        }
         return () => {
           listeners.delete(listener);
           if (!listeners.size) closeStream();

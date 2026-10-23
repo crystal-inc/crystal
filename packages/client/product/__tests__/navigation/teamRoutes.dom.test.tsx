@@ -15,7 +15,10 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
-import { useWorkspaceSummary } from '@/features/workspace-catalog';
+import {
+  RequireWorkspaceCatalog,
+  useWorkspaceSummary,
+} from '@/features/workspace-catalog';
 import { signedInProductAuth } from '../features/auth/_testProductRuntime';
 import { createFakeWorkspaceCatalog } from '../features/workspace-catalog/_fakeCatalog';
 import { createHostedCatalogScope } from '@/features/workspace-catalog/hostedCatalogTransport';
@@ -32,20 +35,25 @@ import type {
   ProjectId,
 } from '@repo/workspace';
 
-vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/editor/core/workspace/WorkspaceRealtimeProvider')>()),
-  WorkspaceRealtimeProvider: ({
-    children,
-    endpoint,
-  }: {
-    children: React.ReactNode;
-    endpoint: string;
-  }) => (
-    <div data-testid='realtime' data-endpoint={endpoint}>
-      {children}
-    </div>
-  ),
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceRealtimeProvider',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceRealtimeProvider')
+    >()),
+    WorkspaceRealtimeProvider: ({
+      children,
+      endpoint,
+    }: {
+      children: React.ReactNode;
+      endpoint: string;
+    }) => (
+      <div data-testid='realtime' data-endpoint={endpoint}>
+        {children}
+      </div>
+    ),
+  }),
+);
 vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: () => null,
 }));
@@ -103,7 +111,16 @@ function mutableAuth(
     },
   };
 }
+// The real editor reads the catalog only under its own gate (it opens without
+// one); the stand-in does the same, so it never races the catalog opening.
 function Editor({ workspaceId }: { workspaceId: string }) {
+  return (
+    <RequireWorkspaceCatalog>
+      <EditorContent workspaceId={workspaceId} />
+    </RequireWorkspaceCatalog>
+  );
+}
+function EditorContent({ workspaceId }: { workspaceId: string }) {
   const { route } = useNavigation();
   const summary = useWorkspaceSummary(workspaceId);
   return (
@@ -731,7 +748,7 @@ it.each(['home', 'replacement token'] as const)(
     );
     if (destination === 'home') {
       await userEvent.click(
-        screen.getByRole('button', { name: 'Back to home' }),
+        screen.getByRole('button', { name: 'Go to dashboard' }),
       );
       await screen.findByRole('heading', { name: 'Recents' });
     } else {
@@ -1004,7 +1021,9 @@ it('does not navigate from invitation acceptance after leaving during catalog in
     await screen.findByRole('button', { name: 'Accept invitation' }),
   );
   await waitFor(() => expect(invalidate).toHaveBeenCalled());
-  await userEvent.click(screen.getByRole('button', { name: 'Back to home' }));
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Go to dashboard' }),
+  );
   await screen.findByRole('heading', { name: 'Recents' });
   await act(async () => {
     pending.resolve();

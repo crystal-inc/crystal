@@ -424,6 +424,8 @@ describe('TokenEditorPopover — edit', () => {
     ).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     expect(name.value).toBe('size.other');
+    expect(screen.getByRole('combobox', { name: 'Name', description: 'A Token with this name already exists' })).toBe(name);
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByLabelText<HTMLInputElement>('Value').value).toBe('120');
     // Fixing the name then commits both edits.
     await user.clear(name);
@@ -517,4 +519,30 @@ describe('TokenEditorPopover — edit', () => {
         .disabled,
     ).toBe(true);
   });
+});
+
+it('describes invalid value text at its field without a live alert', async () => {
+  const { user } = await renderTokenEditor(createTarget({ type: 'spacing' }));
+  await user.type(screen.getByLabelText('Name'), 'space.bad');
+  const value = screen.getByLabelText('Value');
+  await user.type(value, '16');
+  await user.clear(value);
+  expect(value.getAttribute('aria-invalid')).toBe('true');
+  const errorId = value.getAttribute('aria-describedby');
+  expect(errorId).toBeTruthy();
+  const error = document.getElementById(errorId!);
+  expect(error?.textContent).toBeTruthy();
+  expect(error?.getAttribute('aria-live')).toBe('off');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('associates name validation with Name instead of Value', async () => {
+  const { user } = await renderTokenEditor(createTarget({ type: 'spacing' }));
+  await user.type(screen.getByLabelText('Value'), '16');
+  const name = screen.getByLabelText('Name');
+  await user.type(name, 'bad/name');
+  expect(name.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(name.getAttribute('aria-describedby')!)?.textContent).toContain('Name cannot contain');
+  expect(screen.getByLabelText('Value').hasAttribute('aria-invalid')).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
 });

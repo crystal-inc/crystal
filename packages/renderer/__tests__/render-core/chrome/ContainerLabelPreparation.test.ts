@@ -401,10 +401,12 @@ describe('label source/pose prototype', () => {
       const initial = f.owner.read();
       expect(boxSpy).toHaveBeenCalledTimes(depth + 4);
       const ownerGraph = graphs[0]!;
-      // One eligibility parent read and one unique forest ascent read per label,
-      // plus the existing nested-frame eligibility check. Never sum(label depth).
-      expect(ownerGraph.getParent).toHaveBeenCalledTimes(2 * (depth + 4) + 1);
-      expect(ownerGraph.getAllNodes).toHaveBeenCalledTimes(1);
+      // One eligibility parent read and one unique forest ascent read per label.
+      // Never sum(label depth). The scan reads the concrete effective graph and
+      // resolves only the nodes their type admits, so the nested frame the
+      // type check refuses costs the resolved graph nothing.
+      expect(ownerGraph.getParent).toHaveBeenCalledTimes(2 * (depth + 4));
+      expect(ownerGraph.getAllNodes).not.toHaveBeenCalled();
       expect(initial.labels).toEqual(f.oracle().labels);
       boxSpy.mockClear();
       vi.mocked(ownerGraph.getParent).mockClear();

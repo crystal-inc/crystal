@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ProductApp } from '@repo/product/ProductApp';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
-import { installClientHost } from '@repo/product/platform';
+import { installClientHost, type ClientHost } from '@repo/product/platform';
 import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
@@ -18,23 +18,33 @@ import { nativeProductComposition } from './productComposition';
 import { subscribeAppUpdateNotice } from './host/appUpdateNotice';
 import { env } from '@repo/product/env';
 
-async function startLocalMcp(): Promise<{ relayOrigin: string } | undefined> {
+async function startLocalMcp(): Promise<ClientHost['mcp']> {
+  const parameters = {
+    apiOrigin: env.VITE_API_URL,
+    hostOrigin: window.location.origin,
+    webOrigin: import.meta.env.VITE_MCP_WEB_ORIGIN,
+  };
   try {
     const result = await invoke<{
       origin: string;
       clients: { client: string; status: string }[];
-    }>('local_mcp_start', {
-      apiOrigin: env.VITE_API_URL,
-      hostOrigin: window.location.origin,
-      webOrigin: import.meta.env.VITE_MCP_WEB_ORIGIN,
-    });
+    }>('local_mcp_start', parameters);
     for (const client of result.clients) {
       if (client.status === 'failed' || client.status === 'conflict')
         console.warn(
           `[crystal-native] MCP configuration ${client.status}: ${client.client}`,
         );
     }
-    return { relayOrigin: result.origin };
+    return {
+      relayOrigin: result.origin,
+      async resolveRelayOrigin() {
+        const current = await invoke<{ origin: string }>(
+          'local_mcp_start',
+          parameters,
+        );
+        return current.origin;
+      },
+    };
   } catch (error: unknown) {
     console.warn('[crystal-native] Local MCP unavailable', error);
     return undefined;
@@ -57,8 +67,7 @@ async function startNativeApp(): Promise<void> {
         })
       : undefined;
   const platform = await invoke<string>('host_platform');
-  const enableLocalAi =
-    platform === 'macos' && import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false';
+  const enableLocalAi = platform === 'macos';
   const mcp = enableLocalAi ? await startLocalMcp() : undefined;
   const host = createNativeHost({
     providerSignInPorts,

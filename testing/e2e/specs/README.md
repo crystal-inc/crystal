@@ -251,10 +251,16 @@ Background and failure-reading:
 
 ### Entry — how far one click goes
 
+Selecting a container keeps its descendants closed. A completed double click
+enters one direct child; siblings in the entered branch remain available with
+one click. Cmd/Ctrl deep selection and explicit Layers selection bypass that
+scope. This is an intentional canvas interaction rule, not a harness fallback:
+`click()` still delivers one click and never retries as a double click.
+
 | test                                                                                      | what it checks                                                                                                                                                 |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CMP-ENTER-001 — a completed double click enters a logical child that fills its instance` | the positive half of the contract: two complete press/release pairs hand over the layer that covers its instance                                               |
-| `CMP-ENTER-002 — an open instance still does not give up its covering layer to one click` | the half an ordinary drill gets wrong, and the one that tells the guard apart: with the instance already open, a single click must leave the instance selected |
+| `CMP-ENTER-002 — a selected instance does not give up its covering layer to one click` | selection alone does not enter a container: a single click on its covering child leaves the instance selected |
 
 ### Rendering — what is actually on the canvas
 
@@ -277,7 +283,9 @@ pixels, because a node can be entirely correct in the model and absent on screen
 
 `selection-transforms` owns two public lifecycle journeys: modifier resize from
 one exact baseline with undo/redo, and multi-parent horizontal flip around one
-shared selection frame with one-step undo/redo. Both use only public node names,
+shared selection frame with one-step undo/redo. The cross-parent fixture is
+selected explicitly through Layers: Shift-click on the canvas does not enter
+another closed branch. Both use only public node names,
 published handle accessibility names, panel fields, and final document bounds.
 
 These journeys run unchanged on `web-chromium` and `macos-embedded`. Embedded
@@ -352,6 +360,10 @@ holds the fifteen places the model can bend; six of its cases are themselves
 about writing or editing a Token, so they keep driving the real editor, and one —
 switching Theme — needs two Sets sharing one path, which the library
 deliberately has none of, so it founds its own.
+
+`instance-ownership` enters each selected instance with a double click before
+binding its child. The former Alt-single-click entry was replaced deliberately;
+the binding must still affect only that occurrence, not the source or sibling.
 
 `inspector` proves a property can be bound from the property itself: the Token
 trigger beside its label (the label itself stays the scrub handle) opens the
@@ -538,7 +550,7 @@ Chrome profiles; the primary UI runs on web-chromium and macos-embedded.
 | `teams/live-collaboration-native.e2e.ts` | COLLAB-NATIVE-001 (macos-embedded): packaged native bearer author and independent web peer exchange held previews, settlement and Undo; incoming native paint is sampled from Metal RGBA rather than the WebView snapshot. Sharing is prepared and reopened through the same owner's ordinary web UI because embedded OPTION.click does not perform the native select default action; native creation, physical held input and Cmd+Z remain under test. |
 | `teams/membership-journey.e2e.ts`        | A member opens the shared file, a file guest sees only that file, live revoke closes the open editor, and Drafts remain personal.                                                                                                                                                                                                                                                                                                                       |
 | `teams/guest-file-access.e2e.ts`         | Editor Share and nested invite keyboard focus; a real edit link creates exactly the returned child while a view link cannot create.                                                                                                                                                                                                                                                                                                                     |
-| `teams/private-projects.e2e.ts`          | Private project discovery, automatic admin viewing and separately granted editing.                                                                                                                                                                                                                                                                                                                                                                      |
+| `teams/private-projects.e2e.ts`          | Private project discovery, automatic admin editing and ordinary member privacy.                                                                                                                                                                                                                                                                                                                                                                      |
 | `teams/transfer-and-revoke.e2e.ts`       | Stable actual file ID, canonical content/history, inherited-access loss and surviving independent grants.                                                                                                                                                                                                                                                                                                                                               |
 | `teams/trash-recovery.e2e.ts`            | Actual original 720-hour UTC expiry, owner recovery, admin limits and no renewal of revoked grants/canceled invitations.                                                                                                                                                                                                                                                                                                                                |
 | `teams/native-links.e2e.ts`              | macos-mac2 only: actual native account/Share/clipboard and authenticated paired browser entry.                                                                                                                                                                                                                                                                                                                                                          |

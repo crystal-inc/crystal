@@ -83,6 +83,7 @@ objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCom
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tempfile = "3"
 base64 = "0.22"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
@@ -137,4 +138,11 @@ wry = { path = "vendor/wry" }
 # Managed provider binaries are hundreds of MB. Keep full integrity checks fast
 # in native dev without optimizing away debugging in the application itself.
 [profile.dev.package.sha2]
+opt-level = 3
+
+# The canvas renderer runs every frame. Unoptimized, its paint walk, indexes and
+# hashing are far slower than the shipped build: native dev panned modern-100k at
+# a few updates per second while the web build (optimized WASM) did not. Optimize
+# the renderer alone; the app itself stays debuggable.
+[profile.dev.package.render-core]
 opt-level = 3

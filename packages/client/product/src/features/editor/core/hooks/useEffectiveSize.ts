@@ -65,12 +65,19 @@ export function useEffectiveSize(targets: readonly ResolvedSceneTarget[]) {
             ids,
             notify,
           );
+          const releaseComponents = targets.some(
+            ({ target, rootInstance }) =>
+              target.kind === 'instance-layer' || rootInstance !== undefined,
+          )
+            ? document.componentRegistry.subscribeComponentIndex(notify)
+            : () => {};
           const releasePresence = subscribeActiveAuthoredEditProjection(
             presence,
             notify,
           );
           return () => {
             releasePresence();
+            releaseComponents();
             releaseScene();
           };
         },
@@ -95,13 +102,18 @@ export function useEffectiveSize(targets: readonly ResolvedSceneTarget[]) {
                     graph?.getNode(target.nodeId) ??
                     resolved.node)
                   : resolved.node;
-              if (target.kind === 'instance-layer' && graph && compatible) {
+              if (
+                graph &&
+                (target.kind === 'instance-layer' || node.components.instance)
+              ) {
                 const page = findScenePage(document, graph);
                 if (page)
                   node =
                     resolveSceneTarget({
                       pageId: page.id,
-                      graph: effectiveSceneGraph(graph, compatible),
+                      graph: compatible
+                        ? effectiveSceneGraph(graph, compatible)
+                        : graph,
                       components: document.componentIndex,
                       target,
                     })?.node ?? node;

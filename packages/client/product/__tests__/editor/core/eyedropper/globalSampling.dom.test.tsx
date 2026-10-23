@@ -147,12 +147,11 @@ describe('global sampled color workflow', () => {
           },
         });
         const graph = doc.getPages()[0]!.sceneGraph;
-        graph.updateCollectionItem('source', 'fills', 0, {
-          referenceId: 'source-fill',
-        });
+        const fillId =
+          graph.getNode('source')!.components.fills!.fills[0]!.referenceId!;
         graph.updateComponent('source', 'valueSources', {
           sources: {
-            'fill:source-fill:paint': { source: '{brand.green}' },
+            [`fill:${fillId}:paint`]: { source: '{brand.green}' },
           },
         });
       },
@@ -221,10 +220,15 @@ describe('global sampled color workflow', () => {
     await user.keyboard('i');
     const graph = doc.getPages()[0]!.sceneGraph;
     act(() =>
-      graph.updateCollectionItem('selected', 'fills', 0, {
-        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.8 } },
-        opacity: 0.2,
-      }),
+      graph.updateCollectionItem(
+        'selected',
+        'fills',
+        graph.getNode('selected')!.components.fills!.fills[0]!.referenceId!,
+        {
+          paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.8 } },
+          opacity: 0.2,
+        },
+      ),
     );
     port.pick(sample());
     await awaitWorkspaceActionsIdle(doc);
@@ -247,10 +251,12 @@ describe('global sampled color workflow', () => {
     const name = await screen.findByRole('combobox', { name: 'Name' });
     const graph = doc.getPages()[0]!.sceneGraph;
     act(() =>
-      graph.updateCollectionItem('selected', 'fills', 0, {
-        referenceId: 'updated-primary',
-        opacity: 0.25,
-      }),
+      graph.updateCollectionItem(
+        'selected',
+        'fills',
+        graph.getNode('selected')!.components.fills!.fills[0]!.referenceId!,
+        { opacity: 0.25 },
+      ),
     );
     await user.clear(name);
     await user.type(name, 'brand.sampled');
@@ -260,7 +266,7 @@ describe('global sampled color workflow', () => {
       expect(
         graph.getNode('selected')!.components.valueSources?.sources,
       ).toEqual({
-        'fill:updated-primary:paint': { source: '{brand.sampled}' },
+        'fill:primary:paint': { source: '{brand.sampled}' },
       }),
     );
     expect(doc.tokenStore.resolve('brand.sampled')).toMatchObject({

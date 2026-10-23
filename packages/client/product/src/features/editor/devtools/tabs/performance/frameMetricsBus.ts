@@ -3,9 +3,10 @@
  * to the React perf overlay. The engine is created INSIDE `useCanvasEngine` and
  * isn't exposed to the component tree, so rather than thread an engine ref through
  * context we publish each frame's sample onto this bus and let the overlay
- * subscribe. Production builds strip the overlay (its `import.meta.env.DEV` gate),
- * and nothing publishes when the overlay never subscribes — so this is dev-tooling
- * plumbing only.
+ * subscribe. Production builds strip the overlay (its `import.meta.env.DEV` gate).
+ * The engine measures only while a subscriber exists: its sink arms per-frame
+ * sampling, interaction-cost counting and a latency probe that reads the drawing
+ * buffer, so the bus tells it when somebody starts and stops watching.
  *
  * The bus also tracks whether the render-core backend has come up yet
  * (`render-core` vs `loading`) so the overlay shows "render-core not active"
@@ -63,10 +64,37 @@ export function publishFrameMetrics(frame: ProfilerFrame): void {
   for (const cb of frameListeners) cb(frame);
 }
 
+type FrameMetricsHandler = (watching: boolean) => void;
+let frameMetricsHandler: FrameMetricsHandler | null = null;
+let watching = false;
+
+function updateWatching(): void {
+  const next = frameListeners.size > 0;
+  if (next === watching) return;
+  watching = next;
+  frameMetricsHandler?.(watching);
+}
+
+/**
+ * The engine registers (or clears with `null`) the switch that installs its
+ * metrics sink. It is called with the current state on registration and again
+ * whenever the first subscriber arrives or the last one leaves.
+ */
+export function registerFrameMetricsHandler(
+  handler: FrameMetricsHandler | null,
+): void {
+  frameMetricsHandler = handler;
+  handler?.(watching);
+}
+
 /** Subscribe to per-frame metrics. Returns an unsubscribe. */
 export function subscribeFrameMetrics(cb: FrameListener): () => void {
   frameListeners.add(cb);
-  return () => frameListeners.delete(cb);
+  updateWatching();
+  return () => {
+    frameListeners.delete(cb);
+    updateWatching();
+  };
 }
 
 /** Record which backend is live; notifies backend subscribers on a change. */

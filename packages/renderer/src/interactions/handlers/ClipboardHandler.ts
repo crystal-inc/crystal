@@ -1,3 +1,4 @@
+import { resolveSelectionEditDecision } from '../../selection/projectSceneSelection';
 import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -159,6 +160,11 @@ export interface ClipboardTransferPort {
 export interface ClipboardHandlerOptions {
   clipboardTransfer?: ClipboardTransferPort;
   stageImagePaint?: (file: File) => Promise<ImagePaint>;
+  /**
+   * Keep a pasted or dropped image's bytes with the document and answer the
+   * key a new image node points at. Without it the node carries a data URL.
+   */
+  stageImage?: (file: File) => Promise<string>;
 }
 
 export class ClipboardHandler extends BaseInputHandler {
@@ -234,6 +240,18 @@ export class ClipboardHandler extends BaseInputHandler {
       const selection = selectedNodeIdsEligibility(state.getSelection());
       if (!selection.eligible || selection.values.length === 0) return;
 
+      if (
+        !resolveSelectionEditDecision(
+          state.getSelection(),
+          {
+            pageId: state.getActivePageId(),
+            graph: state.getGraph(),
+            components: state.getComponentIndex(),
+          },
+          !state.isEditable(),
+        ).enabled
+      )
+        return;
       if (!this.capture(state, selection.values)) return;
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');
@@ -407,8 +425,11 @@ export class ClipboardHandler extends BaseInputHandler {
         return tree;
       }
       case 'image-file': {
+        const stageImage = this.options.stageImage;
         const [src, { width, height }] = await Promise.all([
-          readFileAsDataURL(payload.file),
+          stageImage
+            ? stageImage(payload.file)
+            : readFileAsDataURL(payload.file),
           getImageDimensions(payload.file),
         ]);
         const viewport = state.getViewport();

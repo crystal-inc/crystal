@@ -1,3 +1,4 @@
+import type { TransformComponent } from '@repo/engine/nodes';
 import type { AssetRegistry } from '../channels/assetRegistry';
 import { createCacheScope } from '@repo/shared';
 
@@ -42,9 +43,10 @@ export class DeltaWireRegistry {
   private nextInternId = 1;
 
   /**
-   * `src → assetId` intern map for image sections (monotonic from 1). The
-   * actual bytes transfer is task C.5 — only the id crosses the wire here.
-   * NOT reset by a bulk: asset identity outlives the node id space.
+   * `src → assetId` intern map for image sections. With an engine asset
+   * registry the id is the registry's, shared by every page's serializer;
+   * standalone it is monotonic from 1. NOT reset by a bulk: asset identity
+   * outlives the node id space.
    */
   private readonly assetIds = this.cacheScope.map<string, number>();
   private nextAssetId = 1;
@@ -121,6 +123,32 @@ export class DeltaWireRegistry {
    *  Cleared on a bulk. */
   readonly parentOf = this.cacheScope.map<string, string | null>();
 
+  /** Wire-owned layout geometry that differs from the effective authored box.
+   * Valid until that node's next record; bounded by live layout-projected ids.
+   * Bulk/reset, subtree retirement and disposal clear it with the id space.
+   * Ordinary roots retain no extra box and need no layout work on drag frames. */
+  private readonly projectedTransforms = this.cacheScope.map<
+    string,
+    Readonly<TransformComponent>
+  >();
+
+  recordProjectedTransform(
+    id: string,
+    authored: Readonly<TransformComponent>,
+    emitted: Readonly<TransformComponent>,
+  ): void {
+    if (authored === emitted) {
+      if (this.projectedTransforms.size > 0)
+        this.projectedTransforms.delete(id);
+    } else {
+      this.projectedTransforms.set(id, emitted);
+    }
+  }
+
+  projectedTransform(id: string): Readonly<TransformComponent> | undefined {
+    return this.projectedTransforms.get(id);
+  }
+
   /** Ids a REMOVE retired, so a later intern can tell a RETURN from a debut. */
   private readonly retired = this.cacheScope.set<string>();
 
@@ -174,7 +202,7 @@ export class DeltaWireRegistry {
     this.writingAssetSources?.add(src);
     const existing = this.assetIds.get(src);
     if (existing !== undefined) return existing;
-    const id = this.nextAssetId++;
+    const id = this.assets?.assetIdFor(src) ?? this.nextAssetId++;
     this.assetIds.set(src, id);
     void this.assets?.ensureLoaded(src);
     return id;
@@ -236,6 +264,7 @@ export class DeltaWireRegistry {
    */
   resetIdSpace(): void {
     this.nodeAssetSources.clear();
+    this.projectedTransforms.clear();
     this.interned.clear();
     this.nextInternId = 1;
     this.childOrder.clear();
@@ -250,12 +279,26 @@ export class DeltaWireRegistry {
     this.cacheScope.dispose();
   }
 
-  /** Recursively retire a removed subtree's intern entries + order mirror. */
+  /**
+   * Recursively retire a removed subtree's intern entries + order mirror —
+   * exactly the nodes the reader's REMOVE cascades over.
+   *
+   * The reader removes the children it holds WHEN the REMOVE arrives, and an
+   * UPSERT earlier in the same batch may already have moved one of them to
+   * another parent. `childOrder` is the order as of the last reconcile, so it
+   * still lists that child; `parentOf` is updated as each record is emitted.
+   * A listed child whose recorded parent is no longer this node has left the
+   * subtree on the reader and survives the REMOVE, so it keeps its id.
+   */
   retireSubtree(nodeId: string): void {
     this.nodeAssetSources.delete(nodeId);
+    this.projectedTransforms.delete(nodeId);
     const children = this.childOrder.get(nodeId);
     if (children !== undefined) {
-      for (const childId of [...children]) this.retireSubtree(childId);
+      for (const childId of [...children]) {
+        if (this.parentOf.get(childId) !== nodeId) continue;
+        this.retireSubtree(childId);
+      }
     }
     this.childOrder.delete(nodeId);
     if (this.interned.delete(nodeId)) {

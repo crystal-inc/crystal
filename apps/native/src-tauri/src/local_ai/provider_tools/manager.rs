@@ -17,7 +17,7 @@ use std::{
 struct Upcoming {
     // A restored revision may belong to a conversation before its startup
     // update completes. Keep it for this process, even between CLI turns.
-    process_pins: Vec<Artifact>,
+    process_pins: HashMap<String, Arc<Installation>>,
     active: HashMap<Provider, Arc<Installation>>,
     targets: HashMap<Provider, Arc<Installation>>,
     installations: HashMap<String, Arc<Installation>>,
@@ -119,12 +119,24 @@ impl ProviderTools {
             {
                 continue;
             }
+            let selected = state.active.get(&artifact.provider).unwrap_or(baseline);
+            if !releases::eligible(&selected.artifact, &artifact.version).unwrap_or(false) {
+                continue;
+            }
             let tool = self.installation(artifact);
             // Full integrity and signature checks still precede helper execution.
-            if tool.executable().is_file() {
-                state.process_pins.push(tool.artifact.clone());
-                state.active.insert(tool.artifact.provider, tool.clone());
-                state.targets.insert(tool.artifact.provider, tool);
+            if tool.pin().is_ok() && tool.executable().is_file() {
+                state
+                    .process_pins
+                    .insert(tool.artifact.identity(), tool.clone());
+                let target = state
+                    .targets
+                    .get(&tool.artifact.provider)
+                    .unwrap_or(baseline);
+                if !releases::eligible(&tool.artifact, &target.artifact.version).unwrap_or(false) {
+                    state.targets.insert(tool.artifact.provider, tool.clone());
+                }
+                state.active.insert(tool.artifact.provider, tool);
             }
         }
     }
@@ -195,8 +207,9 @@ impl ProviderTools {
             })
     }
     pub fn executable_for_helper(&self, provider: Provider) -> PathBuf {
+        self.restore_current();
         let tool = self.active(provider);
-        if !self.meets_minimum(&tool.artifact).unwrap_or(false) {
+        if tool.pin().is_err() || !self.meets_minimum(&tool.artifact).unwrap_or(false) {
             return tool.installation();
         }
         super::executable_for_helper(&tool.artifact, &tool.executable())
@@ -228,6 +241,7 @@ impl ProviderTools {
             .clone()
     }
     pub async fn prepare(&self, provider: Provider, listener: Listener) -> Result<PathBuf, String> {
+        self.restore_current();
         let active = self.active(provider);
         // A working copy never waits for its optional background replacement.
         let tool = if self.meets_minimum(&active.artifact)? && active.executable().is_file() {
@@ -283,6 +297,9 @@ impl ProviderTools {
                     }
                 }
                 retention::record_current(&self.data, &current)?;
+                state
+                    .process_pins
+                    .insert(tool.artifact.identity(), tool.clone());
                 state.active.insert(tool.artifact.provider, tool);
             }
         }
@@ -323,12 +340,17 @@ impl ProviderTools {
                 return;
             }
         }
-        let _ = futures_util::future::join_all(
+        for result in futures_util::future::join_all(
             targets
                 .into_iter()
                 .map(|tool| self.prepare_selected(tool, listener.clone(), true)),
         )
-        .await;
+        .await
+        {
+            if let Err(error) = result {
+                eprintln!("[crystal-native] provider startup preparation deferred: {error}");
+            }
+        }
     }
     pub(super) async fn startup(&self, listener: Listener) {
         if self.startup_checked.swap(true, Ordering::AcqRel) {
@@ -454,7 +476,12 @@ impl ProviderTools {
             .chain(upcoming.active.values())
             .chain(upcoming.targets.values())
             .map(|t| t.artifact.clone())
-            .chain(upcoming.process_pins.iter().cloned())
+            .chain(
+                upcoming
+                    .process_pins
+                    .values()
+                    .map(|tool| tool.artifact.clone()),
+            )
             .collect::<Vec<_>>();
         let _ = retention::cleanup(&self.data, &self.cache, &in_flight);
         result?;

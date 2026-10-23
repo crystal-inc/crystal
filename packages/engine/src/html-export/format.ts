@@ -1,6 +1,20 @@
 import type { Affine2D } from '../geometry/affine';
 import type { RGBA } from '@repo/paint';
 
+/**
+ * Custom property behavior CSS sets on a node's `.crystal-body` to recolour
+ * that node's topmost solid box fill. Every `.crystal-node` resets it, so it
+ * reaches only the node's own paint, never a descendant's.
+ */
+export const FILL_COLOR_VARIABLE = '--crystal-fill';
+
+/**
+ * Custom property behavior CSS sets on a node's `.crystal-body` to recolour a
+ * text node's glyphs — its fill colour, every run's colour mark, and the
+ * default black. Reset on every `.crystal-node`, like `FILL_COLOR_VARIABLE`.
+ */
+export const TEXT_COLOR_VARIABLE = '--crystal-text-color';
+
 export function escapeHtml(value: string): string {
   return value.replace(
     /[&<>"']/g,
@@ -20,6 +34,23 @@ export function cssString(value: string): string {
       : char;
   }).join('');
   return `"${escaped}"`;
+}
+
+/** Script-safe JSON: no `</script>` and no line terminators JavaScript rejects. */
+export function scriptJson(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+/**
+ * Authored CSS made safe as `<style>` element text. `<` is only meaningful in
+ * CSS inside a string or a comment, where the `\3c ` escape keeps its value,
+ * so no `</style` (or any other tag) can survive.
+ */
+export function styleText(css: string): string {
+  return css.replace(/</g, '\\3c ');
 }
 
 export function number(value: number): string {

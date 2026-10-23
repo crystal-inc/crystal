@@ -91,6 +91,7 @@ describe('WorkspaceDoc', () => {
       expect([...doc.ydoc.share.keys()]).toEqual(
         expect.arrayContaining([
           'tokenSets',
+          'tokens',
           'themes',
           'themeGroups',
           'activeThemes',
@@ -110,9 +111,10 @@ describe('WorkspaceDoc', () => {
       const tokenSet = doc.ydoc
         .getMap<Y.Map<unknown>>('tokenSets')
         .get('brand')!;
-      const token = (tokenSet.get('tokens') as Y.Map<Y.Map<unknown>>).get(
-        tokenId,
-      )!;
+      // Tokens are flat records keyed by id; membership is their `setId`.
+      const token = doc.ydoc.getMap<Y.Map<unknown>>('tokens').get(tokenId)!;
+      expect(token.get('setId')).toBe('brand');
+      expect((tokenSet.get('tokens') as Y.Map<unknown>).size).toBe(0);
       expect(tokenSet.has('variables')).toBe(false);
       expect(token.has('scopes')).toBe(false);
 
@@ -192,7 +194,6 @@ describe('WorkspaceDoc', () => {
     expect(diagnostic.hasPersistence).toBe(false);
     expect(diagnostic.attachments).toEqual({
       pageObserverAttached: false,
-      editingObserverAttached: false,
       undoInitialized: false,
       tokenStoreInitialized: false,
     });
@@ -626,7 +627,9 @@ describe('WorkspaceDoc', () => {
       expect(copyNodeId).not.toBe(text.id);
       expect(copied).toBeInstanceOf(Y.XmlFragment);
       expect(copied).not.toBe(original);
-      expect(copied.doc).toBe(doc.ydoc);
+      // Each text node's body is a document of its own.
+      expect(copied.doc).not.toBe(original.doc);
+      expect(copied.doc).not.toBe(doc.ydoc);
       expect(textFragmentToPmJson(copied)).toEqual(expected);
 
       const reopened = await WorkspaceTesting.openFromUpdate(
@@ -638,7 +641,7 @@ describe('WorkspaceDoc', () => {
           .getPage(copyId)!
           .sceneGraph.getNode(copyNodeId)!.components.text!.doc;
         expect(restored).toBeInstanceOf(Y.XmlFragment);
-        expect(restored.doc).toBe(reopened.ydoc);
+        expect(restored.doc).not.toBe(reopened.ydoc);
         expect(textFragmentToPmJson(restored)).toEqual(expected);
         await reopened.atomic('Edit reopened copy', () =>
           setPlainTextOnYFragment(restored, 'Independent copy'),
@@ -713,25 +716,5 @@ describe('WorkspaceDoc', () => {
     expect(page.sceneGraph.getNode('b')).toBeUndefined();
     expect(page.sceneGraph.getNode('a')).toBeDefined();
     await doc.destroy();
-  });
-
-  it('destroy() clears the local editing-session slot to prevent unbounded accumulation', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: `w-edit-${crypto.randomUUID()}`,
-    });
-    const clientID = String(doc.ydoc.clientID);
-
-    await doc.atomic('Enter editing', () => {
-      doc.setLocalEditingNodeId('node-1');
-    });
-    // Slot present, populated.
-    expect(doc.getLocalEditingNodeId()).toBe('node-1');
-    const yEditingSessions = doc.ydoc.getMap<string | null>('editingSessions');
-    expect(yEditingSessions.has(clientID)).toBe(true);
-
-    await doc.destroy();
-    // Teardown deleted the local slot. The Y.Map itself still exists on the
-    // Y.Doc — checking via the same handle — but our clientID's key is gone.
-    expect(yEditingSessions.has(clientID)).toBe(false);
   });
 });

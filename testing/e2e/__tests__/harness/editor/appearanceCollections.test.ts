@@ -20,6 +20,7 @@ import {
 } from '../../../harness/core/runtime/target.ts';
 import {
   createAppearanceCollectionControl,
+  observeAppearanceProperty,
   type AppearanceCollectionControl,
 } from '../../../harness/editor/appearanceCollections.ts';
 import type { Input } from '../../../harness/core/input/input.ts';
@@ -393,4 +394,310 @@ test('Mac2 uses the same indexed names through native title selectors', async ()
     "-ios predicate string:title == 'Inspector'",
     "-ios predicate string:title == 'Add fill'",
   ]);
+});
+
+function observationSurface(
+  options: {
+    picker?: 'matching' | 'foreign';
+    focus?: boolean;
+    duplicate?: boolean;
+    solid?: boolean;
+    dialog?: boolean;
+    opacityReadouts?: 0 | 2;
+    freshReferences?: boolean;
+  } = {},
+) {
+  let chosen = 2;
+  let reference = 0;
+  let pickerNode = {};
+  let picker = options.picker;
+  let focus = options.focus ? 'foreign draft' : '';
+  const calls: string[] = [];
+  const input = noopInput();
+  const element = (name: string, value: string, scope = '') => ({
+    elementId: `${options.freshReferences ? ++reference : ''}:${scope}:${name}`,
+    nodeIdentity: name === 'Color picker' ? pickerNode : undefined,
+    async getValue() {
+      return value;
+    },
+    async getTagName() {
+      return name.startsWith('Stroke ') && name.endsWith('opacity')
+        ? 'input'
+        : 'button';
+    },
+    async getAttribute(attribute: string) {
+      if (attribute === 'aria-label') return name;
+      if (attribute === 'role' && name === 'Color picker') return 'dialog';
+      if (attribute === 'role' && /^Stroke [12]$/.test(name)) return 'group';
+      if (attribute === 'aria-current')
+        return name === `Stroke ${chosen}` ? 'true' : null;
+      return null;
+    },
+    async isFocused() {
+      return focus === name;
+    },
+    async $$(selector: string) {
+      return query(selector, name);
+    },
+  });
+  const query = (selector: string, scope = ''): object[] => {
+    if (isLabelledControlQuery(selector)) return [];
+    if (selector === '[role="dialog"]')
+      return picker
+        ? [element('Color picker', '', 'dialog')]
+        : options.dialog
+          ? [element('Token picker', '', 'dialog')]
+          : [];
+    const name = nameFromSelector(selector);
+    if (name === null) return [];
+    if (scope === 'Color picker') {
+      if (name === 'Token binding: Fill 1 opacity' && picker === 'matching')
+        return Array.from({ length: options.opacityReadouts ?? 1 }, (_, i) =>
+          element(name, 'unbound', `${scope}:${i}`),
+        );
+      return [];
+    }
+    if (scope === 'Fill 1') {
+      if (name === 'Fill 1 color')
+        return [element(name, options.solid === false ? '' : '#FFFFFF')];
+      return [];
+    }
+    if (scope) return [];
+    if (name === 'Fill 1' || name === 'Stroke 1' || name === 'Stroke 2')
+      return [element(name, '', 'row')];
+    if (name === 'Color picker' && picker) return [element(name, '', 'dialog')];
+    if (name === 'Fill 1 color')
+      return [element(name, options.solid === false ? '' : '#FFFFFF')];
+    if (name === 'Stroke 1 opacity' || name === 'Stroke 2 opacity')
+      return [element(name, '100')];
+    if (name === `Stroke ${chosen} width`) return [element(name, '12')];
+    if (name === `Token binding: Stroke ${chosen} width`) {
+      const result = [element(name, 'stroke.width.thick')];
+      if (options.duplicate) result.push(element(name, 'other', 'duplicate'));
+      return result;
+    }
+    return [];
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        return query(selector);
+      },
+      async execute(_callback: unknown, ...args: { nodeIdentity?: object }[]) {
+        if (args.length === 2)
+          return (
+            args[0]?.nodeIdentity !== undefined &&
+            args[0]?.nodeIdentity === args[1]?.nodeIdentity
+          );
+        return focus !== '';
+      },
+      async waitUntil(
+        condition: () => Promise<boolean>,
+        options: { timeoutMsg?: string },
+      ) {
+        for (let i = 0; i < 3; i += 1) if (await condition()) return true;
+        throw new Error(options.timeoutMsg);
+      },
+    },
+    false,
+  );
+  input.clickControl = async (control) => {
+    const name = control.elementId.split(':').at(-1)!;
+    calls.push(`click:${name}`);
+    if (name === 'Fill 1 color') {
+      picker = 'matching';
+      pickerNode = {};
+    }
+    if (name === 'Stroke 1 opacity' || name === 'Stroke 2 opacity') {
+      chosen = name === 'Stroke 1 opacity' ? 1 : 2;
+      focus = name;
+    }
+  };
+  input.keyboard.press = async (key) => {
+    calls.push(`press:${key}`);
+    assert.equal(key, 'Escape');
+    if (picker) picker = undefined;
+    else focus = '';
+  };
+  return {
+    context: {
+      target: WEB_TARGET,
+      automationProfile: WEB_CHROMIUM_PROFILE,
+      input,
+    },
+    calls,
+    replacePicker: () => {
+      pickerNode = {};
+    },
+    chosen: () => chosen,
+    picker: () => picker,
+    focus: () => focus,
+  };
+}
+
+test('appearance observations choose and restore the stroke once around the complete wait', async () => {
+  const surface = observationSurface();
+  await observeAppearanceProperty(
+    surface.context,
+    'Token binding: Stroke 1 width',
+    async (control) => {
+      await control.waitForValue('stroke.width.thick');
+      assert.equal(await control.value(), 'stroke.width.thick');
+    },
+  );
+  assert.equal(surface.chosen(), 2);
+  assert.equal(surface.focus(), '');
+  assert.deepEqual(surface.calls, [
+    'click:Stroke 1 opacity',
+    'press:Escape',
+    'click:Stroke 2 opacity',
+    'press:Escape',
+  ]);
+});
+
+test('opacity observations open once, read actual unbound, and close on success or callback error', async () => {
+  const surface = observationSurface();
+  assert.equal(
+    await observeAppearanceProperty(
+      surface.context,
+      'Token binding: Fill 1 opacity',
+      (control) => control.value(),
+    ),
+    'unbound',
+  );
+  assert.equal(surface.picker(), undefined);
+  await assert.rejects(
+    observeAppearanceProperty(
+      surface.context,
+      'Token binding: Fill 1 opacity',
+      async () => {
+        throw new Error('read failed');
+      },
+    ),
+    /read failed/,
+  );
+  assert.equal(surface.picker(), undefined);
+  assert.deepEqual(surface.calls, [
+    'click:Fill 1 color',
+    'press:Escape',
+    'click:Fill 1 color',
+    'press:Escape',
+  ]);
+});
+
+test('observations preserve matching open pickers and refuse foreign surfaces or drafts', async () => {
+  const existing = observationSurface({ picker: 'matching' });
+  assert.equal(
+    await observeAppearanceProperty(
+      existing.context,
+      'Token binding: Fill 1 opacity',
+      (control) => control.value(),
+    ),
+    'unbound',
+  );
+  assert.equal(existing.picker(), 'matching');
+  assert.deepEqual(existing.calls, []);
+  for (const options of [
+    { picker: 'foreign' } as const,
+    { focus: true },
+    { dialog: true },
+  ]) {
+    const surface = observationSurface(options);
+    await assert.rejects(
+      observeAppearanceProperty(
+        surface.context,
+        'Token binding: Fill 1 opacity',
+        (control) => control.value(),
+      ),
+      /another picker state|existing text field|another dialog/,
+    );
+    assert.deepEqual(surface.calls, []);
+  }
+});
+
+test('observations never infer unbound from a missing control or change a non-solid paint', async () => {
+  const nonSolid = observationSurface({ solid: false });
+  await assert.rejects(
+    observeAppearanceProperty(
+      nonSolid.context,
+      'Token binding: Fill 1 opacity',
+      (control) => control.value(),
+    ),
+    /non-solid/,
+  );
+  assert.deepEqual(nonSolid.calls, []);
+  const duplicate = observationSurface({ duplicate: true });
+  await assert.rejects(
+    observeAppearanceProperty(
+      duplicate.context,
+      'Token binding: Stroke 1 width',
+      (control) => control.value(),
+    ),
+    /Expected one property control/,
+  );
+  assert.equal(duplicate.chosen(), 2);
+  assert.equal(duplicate.focus(), '');
+});
+
+test('missing and duplicate opacity readouts fail instead of reporting inferred unbound', async () => {
+  for (const opacityReadouts of [0, 2] as const) {
+    const surface = observationSurface({ opacityReadouts });
+    await assert.rejects(
+      observeAppearanceProperty(
+        surface.context,
+        'Token binding: Fill 1 opacity',
+        (control) => control.value(),
+      ),
+      /property control|Ambiguous appearance property/,
+    );
+    assert.equal(surface.picker(), undefined);
+  }
+});
+
+test('a missing stroke setting retires only the untouched input focus it entered before failure', async () => {
+  const surface = observationSurface();
+  await assert.rejects(
+    observeAppearanceProperty(
+      surface.context,
+      'Token binding: Stroke 2 dash gap',
+      (control) => control.value(),
+    ),
+    /property control/,
+  );
+  assert.equal(surface.chosen(), 2);
+  assert.equal(surface.focus(), '');
+  assert.deepEqual(surface.calls, ['click:Stroke 2 opacity', 'press:Escape']);
+});
+
+test('fresh embedded driver references still identify the same owned DOM picker', async () => {
+  const surface = observationSurface({ freshReferences: true });
+  assert.equal(
+    await observeAppearanceProperty(
+      surface.context,
+      'Token binding: Fill 1 opacity',
+      (control) => control.value(),
+    ),
+    'unbound',
+  );
+  assert.equal(surface.picker(), undefined);
+  assert.deepEqual(surface.calls, ['click:Fill 1 color', 'press:Escape']);
+});
+
+test('a genuinely replaced picker is never dismissed as our old picker', async () => {
+  const surface = observationSurface({ freshReferences: true });
+  await assert.rejects(
+    observeAppearanceProperty(
+      surface.context,
+      'Token binding: Fill 1 opacity',
+      async (control) => {
+        const value = await control.value();
+        surface.replacePicker();
+        return value;
+      },
+    ),
+    /helper-owned Color picker was replaced/,
+  );
+  assert.equal(surface.picker(), 'matching');
+  assert.deepEqual(surface.calls, ['click:Fill 1 color']);
 });

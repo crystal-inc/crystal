@@ -53,8 +53,14 @@ pub(super) struct RetainedProgramCache {
     key: Option<Key>,
     program: Option<Program>,
     byte_limit: usize,
+    /// Nodes whose recorded body no longer matches what they paint — a text
+    /// node whose paragraphs were laid out since it was recorded. Their bodies
+    /// are recorded again before the next paint; nothing else is.
+    stale_bodies: HashSet<u32>,
     #[cfg(test)]
     builds: usize,
+    #[cfg(test)]
+    body_recompiles: usize,
 }
 impl Default for RetainedProgramCache {
     fn default() -> Self {
@@ -62,8 +68,11 @@ impl Default for RetainedProgramCache {
             key: None,
             program: None,
             byte_limit: MAX_RETAINED_BYTES,
+            stale_bodies: HashSet::new(),
             #[cfg(test)]
             builds: 0,
+            #[cfg(test)]
+            body_recompiles: 0,
         }
     }
 }
@@ -89,9 +98,25 @@ impl RetainedProgramCache {
         if self.key != Some(key) {
             self.program = Program::compile(pass, tree, self.byte_limit);
             self.key = Some(key);
+            self.stale_bodies.clear();
             #[cfg(test)]
             {
                 self.builds += 1;
+            }
+        } else if !self.stale_bodies.is_empty() {
+            let stale = std::mem::take(&mut self.stale_bodies);
+            if let Some(program) = self.program.as_mut() {
+                #[cfg(test)]
+                {
+                    self.body_recompiles += 1;
+                }
+                if program
+                    .recompile_bodies(pass, &stale, self.byte_limit)
+                    .is_none()
+                {
+                    // Over the cap or unrecordable: the ordinary walk paints it.
+                    self.program = None;
+                }
             }
         }
         let Some(program) = self.program.as_mut() else {
@@ -102,6 +127,18 @@ impl RetainedProgramCache {
         };
         program.paint(canvas, pass, delta);
         true
+    }
+    /// Record these nodes' bodies again before the next paint. Only a node's
+    /// own body is affected: its geometry, scope and place in the order are
+    /// unchanged, so the rest of the program stands.
+    pub(super) fn invalidate_bodies(&mut self, ids: impl IntoIterator<Item = u32>) {
+        if self.program.is_some() {
+            self.stale_bodies.extend(ids);
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn body_recompiles(&self) -> usize {
+        self.body_recompiles
     }
     #[cfg(test)]
     pub(super) fn bytes(&self) -> usize {
@@ -326,6 +363,31 @@ impl Program {
         }
         self.nodes[index].end = self.nodes.len() - 1;
         active.leave(id);
+        Some(())
+    }
+    /// Record the bodies of `ids` again, in place. A node keeps its geometry,
+    /// scope and order; only what its body draws is replaced.
+    fn recompile_bodies(&mut self, pass: &PaintPass, ids: &HashSet<u32>, cap: usize) -> Option<()> {
+        for index in 0..self.nodes.len() {
+            let node = &self.nodes[index];
+            if node.fallback || !ids.contains(&node.id) {
+                continue;
+            }
+            let Some(scope) = self.nodes[index].scope.take() else {
+                continue;
+            };
+            let s = pass.pool.get(self.nodes[index].id)?;
+            let eff = self.nodes[index].eff;
+            if let Body::Picture(picture, _) = &self.nodes[index].body {
+                self.bytes = self.bytes.saturating_sub(picture.approximate_bytes_used());
+            }
+            let body = self.compile_body(pass, s, eff, &scope, cap);
+            self.nodes[index].scope = Some(scope);
+            self.nodes[index].body = body?;
+            if self.bytes > cap {
+                return None;
+            }
+        }
         Some(())
     }
     fn compile_body(

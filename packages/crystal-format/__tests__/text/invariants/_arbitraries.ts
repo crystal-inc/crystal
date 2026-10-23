@@ -1,5 +1,5 @@
 import { fc } from '@fast-check/vitest';
-import { createNode, normalizeTransformForWrite, type NodeComponents, type NodeType } from '@repo/engine/nodes';
+import { BEHAVIOR_KINDS, createNode, normalizeTransformForWrite, type BehaviorEntry, type BehaviorParam, type BehaviorParamUnit, type NodeComponents, type NodeType } from '@repo/engine/nodes';
 import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createDefaultStroke, solidFill, type Effect, type RGBA } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
@@ -9,6 +9,13 @@ import { attrsFromComponents, componentsFromAttrs } from '../../../src/model/att
 import { childrenOf, emptyDocument, parentKey, withNode } from '../../../src/model/document';
 import type { CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../../../src/model/types';
 import { canonicalizeTextDoc } from '../../../src/text/richText';
+
+/**
+ * Vitest timeout for a document-level property: a full run of generated documents
+ * takes seconds and runs alongside every other test file, so vitest's 5 s default is
+ * not a budget these properties can be held to.
+ */
+export const PROPERTY_TIMEOUT_MS = 20_000;
 
 const finite = (min: number, max: number) => fc.double({ min, max, noNaN: true, noDefaultInfinity: true });
 const hex = fc.integer({ min: 0, max: 0xffffff }).map((n) => `#${n.toString(16).padStart(6, '0')}`);
@@ -86,6 +93,79 @@ const subPathArb = fc
     })),
   );
 
+/**
+ * Behavior code is markup, so it is drawn mostly from the characters that could
+ * break the text format if printed raw — `<`, `>`, `/`, quotes, backslashes,
+ * braces — plus a few ordinary letters, so `</Text>`, `</Crystal>` and `{…}`
+ * sequences appear routinely.
+ */
+const codeArb = fc.oneof(
+  { weight: 4, arbitrary: fc.string({ unit: fc.constantFrom('<', '>', '/', '"', "'", '\\', '{', '}', ' ', '\n', 'a', 'T', 'e', 'x', 't', '=', ';', '&'), maxLength: 40 }) },
+  { weight: 1, arbitrary: fc.constantFrom('</Text>', '<div class="a">b</div>', 'a\n"b"\\c', '</Crystal>', '&lt;') },
+);
+/** A finite number the format prints exactly (at most 4 decimals). */
+const paramNumberArb = fc.integer({ min: -1_000_000, max: 1_000_000 }).map((n) => n / 100);
+const paramKeyArb = fc.stringMatching(/^[a-z][a-z0-9-]{0,6}$/);
+const paramLabelArb = codeArb.filter((label) => label.trim().length > 0 && label.length <= 40);
+const selectOptionArb = fc.constantFrom('ease-out', 'linear', 'cubic-bezier(0.2, 0, 0, 1)', 'spring', '50%');
+const behaviorParamArb = (key: string): fc.Arbitrary<BehaviorParam> =>
+  fc.oneof(
+    fc
+      .record(
+        {
+          label: paramLabelArb,
+          bounds: fc.tuple(paramNumberArb, paramNumberArb, paramNumberArb).map((n) => [...n].sort((x, y) => x - y)),
+          unit: fc.constantFrom('px', 'ms', 's', '%', 'deg', ''),
+          bounded: fc.boolean(),
+          step: fc.integer({ min: 1, max: 100 }).map((n) => n / 10),
+        },
+        { requiredKeys: ['label', 'bounds', 'bounded'] },
+      )
+      .map(({ label, bounds, unit, bounded, step }): BehaviorParam => ({
+        key,
+        label,
+        type: 'number',
+        value: bounds[1]!,
+        ...(unit === undefined ? {} : { unit: unit as BehaviorParamUnit }),
+        ...(bounded ? { min: bounds[0]!, max: bounds[2]! } : {}),
+        ...(step === undefined ? {} : { step }),
+      })),
+    fc.record({ label: paramLabelArb, value: fc.constantFrom('#FF8800', '#00000080', '#abcdef') }).map(
+      ({ label, value }): BehaviorParam => ({ key, label, type: 'color', value }),
+    ),
+    fc
+      .record({ label: paramLabelArb, options: fc.uniqueArray(selectOptionArb, { minLength: 1, maxLength: 4 }) })
+      .chain(({ label, options }) =>
+        fc.constantFrom(...options).map((value): BehaviorParam => ({ key, label, type: 'select', value, options })),
+      ),
+    fc.record({ label: paramLabelArb, value: fc.boolean() }).map(
+      ({ label, value }): BehaviorParam => ({ key, label, type: 'toggle', value }),
+    ),
+  );
+const behaviorParamsArb: fc.Arbitrary<readonly BehaviorParam[]> = fc
+  .uniqueArray(paramKeyArb, { maxLength: 3 })
+  .chain((keys) => fc.tuple(...keys.map(behaviorParamArb)));
+const descriptionArb = codeArb.filter((text) => text.length > 0 && text.trim() === text);
+
+const behaviorEntryArb: fc.Arbitrary<Omit<BehaviorEntry, 'id'>> = fc.record(
+  {
+    kind: fc.constantFrom(...BEHAVIOR_KINDS),
+    title: codeArb,
+    enabled: fc.boolean(),
+    description: descriptionArb,
+    params: behaviorParamsArb,
+    css: codeArb,
+    js: codeArb,
+    html: codeArb,
+    navigate: idArb.map((frameId) => ({ frameId })),
+  },
+  { requiredKeys: ['kind', 'title', 'enabled'] },
+);
+/** At least one entry: an empty list prints nothing and reads back as no component. */
+const behaviorArb: fc.Arbitrary<readonly BehaviorEntry[]> = fc
+  .uniqueArray(idArb, { minLength: 1, maxLength: 3 })
+  .chain((ids) => fc.tuple(...ids.map(() => behaviorEntryArb)).map((entries) => entries.map((entry, index) => ({ ...entry, id: ids[index]! }))));
+
 /** Attributes are derived from a real engine node so every generated value is one the engine accepts. */
 const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
   const type = KIND_TYPE[kind];
@@ -107,8 +187,11 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
       subPaths: fc.array(subPathArb, { minLength: 1, maxLength: 2 }),
       fillRule: fc.constantFrom('nonzero', 'evenodd') as fc.Arbitrary<'nonzero' | 'evenodd'>,
       ref: idArb,
+      // Rarer than the other options (1 in 5): behavior entries carry the longest
+      // strings in a node, and the diff / merge3 / applyPatch properties pay for them per run.
+      behavior: fc.option(behaviorArb, { nil: undefined, freq: 4 }),
     })
-    .map(({ x, y, width, height, rotation, opacity, fills, strokes, effects, radius, layoutChild, flexLayout, fit, subPaths, fillRule, ref }) => {
+    .map(({ x, y, width, height, rotation, opacity, fills, strokes, effects, radius, layoutChild, flexLayout, fit, subPaths, fillRule, ref, behavior }) => {
       const extra: Partial<NodeComponents> = {};
       if (fills !== undefined) extra.fills = { fills: fills.map((c) => solidFill(c)) };
       if (strokes !== undefined) {
@@ -143,6 +226,7 @@ const attrsArb = (kind: NodeKind, name: string): fc.Arbitrary<CrystalAttrs> => {
           },
         };
       }
+      if (behavior !== undefined) extra.behavior = { entries: behavior };
       if (kind === 'image') extra.image = { src: `https://img.test/${ref}.png`, fit };
       if (kind === 'path') extra.path = { subPaths, fillRule };
       if (kind === 'instance') extra.instance = { componentSetId: `set-${ref}`, variantId: `variant-${ref}` };
@@ -382,7 +466,7 @@ function editAttrs(node: CrystalNode, edit: Edit): CrystalAttrs {
   const { components, name } = componentsFromAttrs(node.type, node.attrs, node.text);
   const draft = components as { -readonly [K in keyof NodeComponents]: NodeComponents[K] };
   const transform = draft.transform;
-  switch (edit.pick2 % 4) {
+  switch (edit.pick2 % 5) {
     case 0:
       draft.transform = normalizeTransformForWrite(node.type, { ...transform, x: transform.x + edit.shift, y: transform.y - edit.shift });
       break;
@@ -392,8 +476,16 @@ function editAttrs(node: CrystalNode, edit: Edit): CrystalAttrs {
     case 2:
       draft.fills = { fills: [solidFill(edit.colour)] };
       break;
-    default:
+    case 3:
       draft.appearance = { ...draft.appearance, opacity: (Math.abs(edit.shift) % 100) / 100, visible: edit.shift % 2 === 0 };
+      break;
+    default: {
+      // Append a behavior entry, or replace the one with the same id in place.
+      const entry: BehaviorEntry = { id: `b${Math.abs(edit.shift) % 7}`, kind: 'hover', title: edit.name.slice(0, 20), enabled: edit.shift % 2 === 0 };
+      const entries = draft.behavior?.entries ?? [];
+      const index = entries.findIndex((e) => e.id === entry.id);
+      draft.behavior = { entries: index === -1 ? [...entries, entry] : entries.map((e, i) => (i === index ? entry : e)) };
+    }
   }
   return attrsFromComponents(node.type, edit.pick3 % 3 === 0 ? edit.name : name, draft);
 }

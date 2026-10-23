@@ -247,6 +247,67 @@
   }
 }
 
+/* The editor chrome's entrance, played once when an opening file becomes the
+   editor (`useEditorChromeEntrance`). The shell carries the phase; each piece
+   of chrome names the edge it enters from. Only opacity and transform move, on
+   the chrome itself — never on an ancestor of the canvas pane or of anything
+   the shell measures — so the canvas keeps its box and nothing reflows. The
+   titlebar only fades: its active tab is measured to draw the tab's bridge. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-editor-chrome-entrance] [data-editor-chrome-enter] {
+    transition:
+      opacity 260ms cubic-bezier(0.2, 0, 0, 1),
+      transform 360ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  [data-editor-chrome-entrance] [data-editor-chrome-enter='left'],
+  [data-editor-chrome-entrance] [data-editor-chrome-enter='right'] {
+    transition-delay: 30ms;
+  }
+
+  [data-editor-chrome-entrance] [data-editor-chrome-enter='bottom'] {
+    transition-delay: 60ms;
+  }
+
+  [data-editor-chrome-entrance='pending'] [data-editor-chrome-enter] {
+    opacity: 0;
+  }
+
+  [data-editor-chrome-entrance='pending'] [data-editor-chrome-enter='left'] {
+    transform: translateX(-20px);
+  }
+
+  [data-editor-chrome-entrance='pending'] [data-editor-chrome-enter='right'] {
+    transform: translateX(20px);
+  }
+
+  [data-editor-chrome-entrance='pending'] [data-editor-chrome-enter='bottom'] {
+    transform: translateY(16px);
+  }
+}
+
+/* The opening bar's track: a soft band sweeping across the part not yet
+   filled, so a bar standing still between milestones still reads as working. */
+@keyframes editor-opening-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(200%);
+  }
+}
+
+.editor-opening-shimmer {
+  animation: editor-opening-shimmer 1.4s cubic-bezier(0.45, 0, 0.55, 1)
+    infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-opening-shimmer {
+    display: none;
+  }
+}
+
 .macos-titlebar-drag-region {
   position: absolute;
   top: 0;
@@ -313,6 +374,7 @@
 
   /* Danger / error (toasts, destructive affordances) */
   --danger: #ef4444;
+  --success: #15803d;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #d97706;
 
@@ -336,15 +398,15 @@
     inset 0 0 16px var(--app-work-surface-shadow-ambient);
   --app-toolbar-active-bg: #f1f1f1;
   --page-group-bg: var(--panel-input-bg);
-  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
-  --page-tab-active-bg: var(--panel-bg);
-  --page-tab-active-edge: var(--panel-border);
-  --page-tab-selected-bg: color-mix(in srgb, var(--foreground) 7%, transparent);
-  --page-tab-selected-edge: color-mix(
+  --workspace-tab-group-bg: var(--app-surface-bg);
+  --page-tab-hover-bg: color-mix(
     in srgb,
-    var(--foreground) 18%,
-    transparent
+    var(--foreground) 4%,
+    var(--app-surface-bg)
   );
+  --page-tab-active-bg: var(--app-split-tray-bg);
+  --page-tab-active-edge: var(--panel-border);
+  --page-tab-resource-icon: #848488;
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   /* Stored page-group palette for document/menu choices. The page strip stays
@@ -535,6 +597,7 @@
 
   /* Danger / error (toasts, destructive affordances) */
   --danger: #f87171;
+  --success: #4ade80;
   /* Warning (degraded or blocked-but-recoverable states) */
   --warning: #fbbf24;
 
@@ -554,15 +617,15 @@
     inset 0 0 16px var(--app-work-surface-shadow-ambient);
   --app-toolbar-active-bg: rgba(255, 255, 255, 0.08);
   --page-group-bg: var(--panel-input-bg);
-  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
-  --page-tab-active-bg: var(--panel-bg);
-  --page-tab-active-edge: var(--panel-border);
-  --page-tab-selected-bg: color-mix(in srgb, var(--foreground) 7%, transparent);
-  --page-tab-selected-edge: color-mix(
+  --workspace-tab-group-bg: var(--app-surface-bg);
+  --page-tab-hover-bg: color-mix(
     in srgb,
-    var(--foreground) 18%,
-    transparent
+    var(--foreground) 4%,
+    var(--app-surface-bg)
   );
+  --page-tab-active-bg: var(--app-split-tray-bg);
+  --page-tab-active-edge: var(--panel-border);
+  --page-tab-resource-icon: #797979;
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   --page-group-gray: #a1a1a6;

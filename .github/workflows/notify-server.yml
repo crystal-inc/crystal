@@ -25,8 +25,11 @@ on:
 permissions:
   contents: read
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   notify:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (history needed for diff)

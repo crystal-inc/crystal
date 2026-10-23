@@ -20,6 +20,7 @@ import type { CanvasViewSnapshot } from './canvasViewSnapshot';
 import type { EditorViewDescriptor } from '../editor-space/editorSpace';
 import { acquireTextHistoryOrigin } from './textHistoryOrigin';
 import { attachFontLoadObserver } from '@repo/renderer';
+import { scanDocFontUsages } from '@repo/engine/nodes';
 import {
   ensureDocumentFontsResident,
   getSharedFontLoader,
@@ -125,12 +126,17 @@ export function createPageCanvasSession(
         structuralVersion: page.sceneGraph.getStructuralVersion(),
       });
       const releaseTextHistory = acquireTextHistoryOrigin(document);
+      // One scan of the page's text serves the observer's attach-time probe
+      // and the warm-up, which ask it the same question of the same scene.
+      const fontUsages = scanDocFontUsages(page.sceneGraph);
       const releaseFonts = attachFontLoadObserver({
         scene: page.sceneGraph,
         loader: getSharedFontLoader(),
+        initialUsages: fontUsages,
       });
-      void ensureDocumentFontsResident(page).catch((error: unknown) =>
-        console.warn('[side canvas] document font load failed', error),
+      void ensureDocumentFontsResident(page, undefined, fontUsages).catch(
+        (error: unknown) =>
+          console.warn('[side canvas] document font load failed', error),
       );
 
       const releaseEditing = document.subscribeEditingSessions(() => {

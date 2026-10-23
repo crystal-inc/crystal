@@ -16,6 +16,7 @@ import { createAuthorizedFetch } from '../../auth/authorizedFetch';
 /** Owns the transport, never the native document or the model's reasoning. */
 export function startHostSession(options: {
   relayOrigin: string;
+  resolveRelayOrigin?(): Promise<string>;
   apiOrigin: string;
   session: BrowserAuthSession;
   execution: McpExecutionPort;
@@ -33,6 +34,7 @@ export function startHostSession(options: {
   >();
   const callers = new Set<string>();
   let hostToken: string | undefined;
+  let relayOrigin = options.relayOrigin;
   const hostId = crypto.randomUUID();
   let closed = false;
   const active = () => {
@@ -50,7 +52,7 @@ export function startHostSession(options: {
     },
   });
   const relay = (path: string, init: RequestInit = {}) =>
-    fetch(new URL(path, options.relayOrigin), {
+    fetch(new URL(path, relayOrigin), {
       ...init,
       signal: controller.signal,
       credentials: 'omit',
@@ -60,6 +62,13 @@ export function startHostSession(options: {
       },
     });
   async function register(renew = false) {
+    if (!renew) {
+      const discovered = await options.resolveRelayOrigin?.();
+      if (!active()) throw new Error('Crystal MCP account changed.');
+      if (discovered) relayOrigin = discovered;
+      // Host tokens belong to a registration on a particular relay lifetime.
+      hostToken = undefined;
+    }
     options.onStatus?.('challenge');
     const challenge = await relay('/host/challenge');
     if (!challenge.ok) throw new Error('Crystal MCP relay is unavailable.');
@@ -67,7 +76,7 @@ export function startHostSession(options: {
     if (!isJsonObject(value))
       throw new Error('Invalid Crystal MCP relay challenge.');
     const binding = mcpHostBindingSchema.parse({ ...value, hostId });
-    if (binding.relayOrigin !== options.relayOrigin)
+    if (binding.relayOrigin !== relayOrigin)
       throw new Error('Crystal MCP relay origin mismatch.');
     options.onStatus?.('authorize');
     const issued = await backend(
@@ -229,7 +238,7 @@ export function startHostSession(options: {
     for (const call of running.values()) call.controller.abort();
     void releaseOwnedConnections();
     if (hostToken)
-      void fetch(new URL('/host/disconnect', options.relayOrigin), {
+      void fetch(new URL('/host/disconnect', relayOrigin), {
         method: 'POST',
         credentials: 'omit',
         headers: { Authorization: 'Bearer ' + hostToken },

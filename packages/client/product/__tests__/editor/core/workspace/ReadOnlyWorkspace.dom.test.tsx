@@ -10,7 +10,10 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import {
+  WorkspaceRealtimeProvider,
+  type WorkspaceAccessReadResult,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import type { WorkspaceRealtimeClientOptions } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useUndo } from '@/features/editor/core/workspace/useUndo';
@@ -145,6 +148,30 @@ it('refreshes actual current edit rights on the existing permissionChanged and r
     );
   });
   expect(getWorkspaceEditAuthority(doc)?.getSnapshot().status).toBe('edit');
+  const authority = getWorkspaceEditAuthority(doc)!;
+  const transitions: string[] = [];
+  const stopObserving = authority.subscribe(() =>
+    transitions.push(authority.getSnapshot().status),
+  );
+  try {
+    // A cap2 room role cannot replace granular current resource capabilities.
+    readAccess.mockResolvedValueOnce({
+      ...access(true, true),
+      authorizationVersion: 'same-role-new-capabilities',
+    });
+    await act(async () => {
+      await options.refreshAccess?.({
+        kind: 'room-permission',
+        access: 'editor',
+      });
+    });
+    expect(transitions).toEqual(['view', 'edit']);
+    expect(authority.getSnapshot().authorizationVersion).toBe(
+      'same-role-new-capabilities',
+    );
+  } finally {
+    stopObserving();
+  }
   readAccess.mockResolvedValue(access(true, false));
   await act(async () => {
     await options.refreshAccess?.();
@@ -156,20 +183,31 @@ it('an explicit legacy capability still waits for authenticated room access befo
   const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
   docs.push(doc);
   let options!: WorkspaceRealtimeClientOptions;
+  let refresh!: () => void;
+  const retryConnection = vi.fn(async () => undefined);
   const openDocument = vi.fn(async () => doc);
-  render(
+  const readAccess = vi.fn(
+    async (): Promise<WorkspaceAccessReadResult> => ({
+      kind: 'legacy-realtime',
+    }),
+  );
+  const mounted = render(
     <WorkspaceRealtimeProvider
       documentId={doc.id}
       cacheKey='unused-v2-cache'
       endpoint='wss://crystal.test/realtime/workspace'
       webSocketProtocols={['crystal-workspace-v2', 'proof']}
       openDocument={openDocument}
-      readAccess={async () => ({ kind: 'legacy-realtime' })}
+      readAccess={readAccess}
+      subscribeAccessChanges={(listener) => {
+        refresh = listener;
+        return () => undefined;
+      }}
       createClient={(input) => {
         options = input;
         return {
           start: async () => undefined,
-          retryConnection: async () => undefined,
+          retryConnection,
           dispose: async () => undefined,
         };
       }}
@@ -182,6 +220,7 @@ it('an explicit legacy capability still waits for authenticated room access befo
   expect(openDocument).toHaveBeenCalledWith({
     workspaceId: doc.id,
     onFreshDocument: undefined,
+    backend: 'yjs',
   });
   expect(screen.queryByText('Private document contents')).toBeNull();
   const { getWorkspaceEditAuthority } =
@@ -201,6 +240,94 @@ it('an explicit legacy capability still waits for authenticated room access befo
     options.onRoomAccess?.('editor');
   });
   expect(getWorkspaceEditAuthority(doc)?.getSnapshot().status).toBe('edit');
+  const authority = getWorkspaceEditAuthority(doc)!;
+  const transitions: string[] = [];
+  const stopObserving = authority.subscribe(() =>
+    transitions.push(authority.getSnapshot().status),
+  );
+  try {
+    const reads = readAccess.mock.calls.length;
+    await act(async () => {
+      await options.refreshAccess?.({
+        kind: 'room-permission',
+        access: 'editor',
+      });
+      options.onRoomAccess?.('editor');
+    });
+    expect(transitions).toEqual([]);
+    expect(readAccess).toHaveBeenCalledTimes(reads);
+    const downgrade = options.refreshAccess?.({
+      kind: 'room-permission',
+      access: 'viewer',
+    });
+    expect(authority.getSnapshot().status).toBe('view');
+    await act(async () => {
+      await downgrade;
+      options.onRoomAccess?.('viewer');
+    });
+    expect(authority.getSnapshot().status).toBe('view');
+    let finishRead!: (value: WorkspaceAccessReadResult) => void;
+    readAccess.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = resolve;
+        }),
+    );
+    const checking = options.refreshAccess?.('reconnect');
+    await act(async () => {
+      await options.refreshAccess?.({
+        kind: 'room-permission',
+        access: 'viewer',
+      });
+      options.onRoomAccess?.('viewer');
+      finishRead(access(true, true));
+      await checking;
+    });
+    // A resource read begun before the newer room downgrade cannot regrant edit.
+    expect(authority.getSnapshot().status).toBe('view');
+    await act(async () => options.onRoomAccess?.('editor'));
+    expect(authority.getSnapshot().status).toBe('edit');
+  } finally {
+    stopObserving();
+  }
+  await act(async () => refresh());
+  expect(getWorkspaceEditAuthority(doc)?.getSnapshot().status).toBe('view');
+  expect(retryConnection).toHaveBeenCalledExactlyOnceWith({
+    refreshAdmission: true,
+  });
+  // The capability marker cannot restore edit; only fresh room authority can.
+  await act(async () => options.onRoomAccess?.('viewer'));
+  expect(getWorkspaceEditAuthority(doc)?.getSnapshot().status).toBe('view');
+  await act(async () => refresh());
+  expect(retryConnection).toHaveBeenCalledTimes(2);
+  await act(async () => options.onRoomAccess?.('editor'));
+  expect(getWorkspaceEditAuthority(doc)?.getSnapshot().status).toBe('edit');
+  let rejectRead!: (error: Error) => void;
+  readAccess.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectRead = reject;
+      }),
+  );
+  const checking = options.refreshAccess?.('reconnect');
+  await act(async () => {
+    await options.refreshAccess?.({
+      kind: 'room-permission',
+      access: 'editor',
+    });
+    options.onRoomAccess?.('editor');
+    rejectRead(Object.assign(new Error('Access denied'), { status: 403 }));
+    await checking;
+  });
+  // The unchanged room hint cannot discard an independent resource denial.
+  expect(authority.getSnapshot().status).toBe('revoked');
+  mounted.unmount();
+  await waitFor(() => expect(authority.getSnapshot().status).toBe('revoked'));
+  const reads = readAccess.mock.calls.length;
+  await options.refreshAccess?.({ kind: 'room-permission', access: 'editor' });
+  options.onRoomAccess?.('editor');
+  expect(authority.getSnapshot().status).toBe('revoked');
+  expect(readAccess).toHaveBeenCalledTimes(reads);
 });
 
 it('viewer alignment shortcuts preserve the revision while select-all still works', async () => {

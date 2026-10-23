@@ -303,6 +303,7 @@ export function createHostBridge(options: {
     },
   };
   return {
+    relayId,
     execution,
     releaseConnection,
     async handle(

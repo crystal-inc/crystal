@@ -209,6 +209,16 @@ async function findPropertyControls(
   );
 }
 
+interface NativeSelectControl {
+  selectByAttribute: OmitThisParameter<
+    WebdriverIO.Element['selectByAttribute']
+  >;
+  getValue: OmitThisParameter<WebdriverIO.Element['getValue']>;
+}
+interface NativeSelectDriver {
+  execute: OmitThisParameter<WebdriverIO.Browser['execute']>;
+}
+
 /**
  * Choose an option on a NATIVE `<select>`, and make sure it took.
  *
@@ -229,13 +239,16 @@ async function findPropertyControls(
  * assignment that skips it leaves React's copy of the value behind.
  */
 export async function selectOptionByValue(
-  control: WebdriverIO.Element,
+  control: NativeSelectControl,
   value: string,
+  driver: NativeSelectDriver = browser,
 ): Promise<void> {
   await control.selectByAttribute('value', value).catch(() => undefined);
   if ((await control.getValue()) === value) return;
-  await browser.execute(
-    (node: unknown, next: string) => {
+  await driver.execute(
+    (node: unknown, next: unknown) => {
+      if (typeof next !== 'string')
+        throw new Error('Native select value must be a string');
       const select = node as HTMLSelectElement;
       const setter = Object.getOwnPropertyDescriptor(
         HTMLSelectElement.prototype,
@@ -255,6 +268,36 @@ export async function selectOptionByValue(
       `Select did not take the value ${JSON.stringify(value)}; it is showing ${JSON.stringify(settled)}`,
     );
   }
+}
+
+/** Resolve the visible native option label, then use the shared verified selection. */
+export async function selectOptionByVisibleText(
+  control: NativeSelectControl,
+  text: string,
+  driver: NativeSelectDriver = browser,
+): Promise<void> {
+  const value = await driver.execute(
+    (node: unknown, label: unknown) => {
+      if (typeof label !== 'string')
+        throw new Error('Native select label must be a string');
+      if (!(node instanceof HTMLSelectElement))
+        throw new Error('Expected a native select control');
+      const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
+      const options = Array.from(node.options).filter(
+        (option) => normalize(option.textContent ?? '') === normalize(label),
+      );
+      if (options.length !== 1 || !options[0])
+        throw new Error(
+          `Expected one native option named ${JSON.stringify(label)}, found ${options.length}`,
+        );
+      return options[0].value;
+    },
+    control,
+    text,
+  );
+  if (typeof value !== 'string')
+    throw new Error('Native option did not expose a string value');
+  await selectOptionByValue(control, value, driver);
 }
 
 /**
@@ -329,16 +372,23 @@ async function observeValue(
       const result = await browser.crystalReadAccessibleControlValue(name);
       return observedValue(result.value);
     }
+    if (
+      typeof control.getAttribute === 'function' &&
+      (await control.getAttribute('type')) === 'checkbox'
+    ) {
+      return observedValue(String(await control.isSelected()));
+    }
+    // Explicit live values carry the UI's readable state (e.g. selected or an
+    // effect kind). Only value-less toggles fall back to their pressed state.
+    const value = await control.getValue();
+    if (value !== '') return observedValue(value);
     if (typeof control.getAttribute === 'function') {
-      if ((await control.getAttribute('type')) === 'checkbox') {
-        return observedValue(String(await control.isSelected()));
-      }
       const pressed = await control.getAttribute('aria-pressed');
       if (pressed === 'true' || pressed === 'false') {
         return observedValue(pressed);
       }
     }
-    return observedValue(await control.getValue());
+    return observedValue(value);
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);
@@ -684,12 +734,8 @@ export async function createPropertyControl(
         try {
           await browser.waitUntil(
             async () =>
-              (await readValue(
-                target,
-                automationProfile,
-                name,
-                scope,
-              )) !== initialValue,
+              (await readValue(target, automationProfile, name, scope)) !==
+              initialValue,
             { timeout: 500, interval: 50 },
           );
           return true;

@@ -1,4 +1,8 @@
-import { placementOfNode } from '@repo/engine/scene';
+import {
+  nodeTextBody,
+  placementOfNode,
+  textBodyAccess,
+} from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
@@ -63,6 +67,9 @@ export function projectedSceneGraph(
 
   return Object.assign(Object.create(graph) as SceneGraphLike, {
     ...reads,
+    // A projected node's body is the one the projection hands out, so text
+    // bodies are projected exactly like every other node read.
+    ...textBodyAccess((id) => nodeTextBody(project(id))),
     getNode: project,
     getNodePlacement: (id: string) => placementOfNode(project(id)),
     getNodeLive: project,

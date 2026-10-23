@@ -412,9 +412,13 @@ pub fn run() {
                 app.manage(platform::macos::sandbox::PlatformSandboxState::new(
                     &resource_dir,
                 ));
+                let (provider_data, provider_cache) = local_ai::provider_tools::shared_store::roots(
+                    app.path().data_dir()?,
+                    app.path().cache_dir()?,
+                );
                 let provider_tools = local_ai::provider_tools::ProviderTools::new(
-                    app_data_dir.join("provider-tools"),
-                    app.path().app_cache_dir()?.join("provider-tools"),
+                    provider_data,
+                    provider_cache,
                 );
                 app.manage(provider_tools.clone());
                 app.manage(local_ai::LocalAiProcessState::new(
@@ -425,6 +429,8 @@ pub fn run() {
                 app.manage(local_mcp::LocalMcpState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("mcp"),
+                    app.config().identifier.clone(),
+                    app.config().main_binary_name.clone(),
                 ));
                 startup::start(app.handle());
             }

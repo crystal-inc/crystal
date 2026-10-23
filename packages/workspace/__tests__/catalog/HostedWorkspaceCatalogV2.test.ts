@@ -185,4 +185,123 @@ describe('HostedWorkspaceCatalogV2', () => {
     await workspace.destroy();
     expect(close).toHaveBeenCalledOnce();
   });
+
+  it('follows the event feed from the position its bootstrap read, not from the start', async () => {
+    const f = fixture();
+    f.bootstrap.mockResolvedValue({
+      userId,
+      selectedTeamId: null,
+      capabilities: { catalog: 2 as const, teamsEnabled: true },
+      eventSeq: 1031,
+    } as Awaited<ReturnType<typeof f.bootstrap>>);
+    const events = vi.fn(async function* (_input: { sinceSeq?: number }) {
+      yield* [];
+      await new Promise(() => {});
+    });
+    f.api.catalog.events = events as unknown as typeof f.api.catalog.events;
+    const workspace = await catalog.createHostedWorkspaceCatalog(f);
+    workspace.subscribe(() => {});
+    await vi.waitFor(() => expect(events).toHaveBeenCalled());
+    expect(events.mock.calls[0]![0]).toEqual({ sinceSeq: 1031 });
+    await workspace.destroy();
+  });
+
+  it('replays from the start when the server reports no feed position', async () => {
+    const f = fixture();
+    const events = vi.fn(async function* (_input: { sinceSeq?: number }) {
+      yield* [];
+      await new Promise(() => {});
+    });
+    f.api.catalog.events = events as unknown as typeof f.api.catalog.events;
+    const workspace = await catalog.createHostedWorkspaceCatalog(f);
+    workspace.subscribe(() => {});
+    await vi.waitFor(() => expect(events).toHaveBeenCalled());
+    expect(events.mock.calls[0]![0]).toEqual({ sinceSeq: 0 });
+    await workspace.destroy();
+  });
+
+  it('notifies once for a burst of stream events, not once per event', async () => {
+    const f = fixture();
+    const burst = Array.from({ length: 50 }, (_, index) => ({
+      seq: index + 1,
+      kind: 'changed' as const,
+      resource: { kind: 'workspace' as const, id: 'w1' },
+    }));
+    f.api.catalog.events = vi.fn(async function* () {
+      yield* burst;
+      await new Promise(() => {});
+    }) as unknown as typeof f.api.catalog.events;
+    const workspace = await catalog.createHostedWorkspaceCatalog(f);
+    const listener = vi.fn();
+    workspace.subscribe(listener);
+    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(listener).toHaveBeenCalledTimes(1);
+    await workspace.destroy();
+  });
+});
+
+it('releases a shared feed when its synchronous first event retires the catalog', async () => {
+  const f = fixture();
+  const stop = vi.fn();
+  const workspace = await catalog.createHostedWorkspaceCatalog({
+    ...f,
+    subscribeEvents: (listener) => {
+      listener({ seq: 1, kind: 'resync-required' });
+      return stop;
+    },
+  });
+  const unsubscribe = workspace.subscribe(() => {
+    void workspace.destroy();
+  });
+  // Stream events notify once per burst, after the task that delivered them.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(stop).toHaveBeenCalledOnce();
+  unsubscribe();
+  await workspace.destroy();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it('rolls back a failed shared-feed subscription without retaining its reader', async () => {
+  const f = fixture();
+  f.api.catalog.preferences = {
+    setCurrentTeam: vi.fn(async () => ({ ok: true as const })),
+  };
+  const workspace = await catalog.createHostedWorkspaceCatalog({
+    ...f,
+    subscribeEvents: () => {
+      throw Error('feed failed');
+    },
+  });
+  const listener = vi.fn();
+  try {
+    expect(() => workspace.subscribe(listener)).toThrow('feed failed');
+    await workspace.setCurrentTeam(null);
+    expect(listener).not.toHaveBeenCalled();
+  } finally {
+    await workspace.destroy();
+  }
+});
+
+it('keeps a replacement feed subscribed when teardown synchronously adds a new reader', async () => {
+  const f = fixture();
+  let subscribeAgain = () => {};
+  const subscribeEvents = vi.fn(() => () => subscribeAgain());
+  const workspace = await catalog.createHostedWorkspaceCatalog({
+    ...f,
+    subscribeEvents,
+  });
+  let stopReplacement = () => {};
+  subscribeAgain = () => {
+    subscribeAgain = () => {};
+    stopReplacement = workspace.subscribe(() => {});
+  };
+  const stopFirst = workspace.subscribe(() => {});
+  try {
+    stopFirst();
+    expect(subscribeEvents).toHaveBeenCalledTimes(2);
+  } finally {
+    stopReplacement();
+    await workspace.destroy();
+  }
 });

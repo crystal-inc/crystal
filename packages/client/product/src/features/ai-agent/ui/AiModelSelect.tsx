@@ -63,7 +63,9 @@ export function AiModelSelect({
   ];
   const selected = models.find((model) => model.id === value);
   return (
-    <div className='min-w-0'>
+    // A flex row, so the trigger is a shrinkable flex item: in a plain block it
+    // keeps its content width and overflows its neighbours instead of truncating.
+    <div className='flex min-w-0'>
       <Select
         aria-label='AI model'
         value={value}

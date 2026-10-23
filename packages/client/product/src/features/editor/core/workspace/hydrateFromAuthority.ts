@@ -8,6 +8,7 @@ const SERVER_LOAD_FAILURE = 'Could not load this workspace from the server.';
 
 /** Terminal for this build: retrying the same client cannot succeed. */
 export class WorkspaceProtocolRetiredError extends Error {
+  readonly code = 'protocol-retired';
   constructor() {
     super(
       'Update required: this version of Crystal can no longer sync with the server. Reload or update the app.',
@@ -16,16 +17,37 @@ export class WorkspaceProtocolRetiredError extends Error {
   }
 }
 
+/**
+ * The server refused this document's local changes themselves. The account may
+ * well own the file: this is an out-of-sync document, never an access denial,
+ * and reopening resends the same refused changes.
+ */
+export class WorkspaceUpdateRejectedError extends Error {
+  constructor() {
+    super(
+      "The server rejected them. They're kept on this device, but this file can't sync until they're resolved.",
+    );
+    this.name = 'WorkspaceUpdateRejectedError';
+  }
+}
+
 /** The server refused this session or account the document before its first head. */
 export class WorkspaceAccessDeniedError extends Error {
+  readonly code = 'access-denied';
   constructor() {
     super("You don't have access to this workspace.");
     this.name = 'WorkspaceAccessDeniedError';
   }
 }
 
-const serverLoadFailure = (cause?: unknown) =>
-  new Error(SERVER_LOAD_FAILURE, { cause });
+export class WorkspaceServerLoadError extends Error {
+  readonly code = 'server-load';
+  constructor(cause?: unknown) {
+    super(SERVER_LOAD_FAILURE, { cause });
+    this.name = 'WorkspaceServerLoadError';
+  }
+}
+const serverLoadFailure = (cause?: unknown) => new WorkspaceServerLoadError(cause);
 
 /**
  * Completes a document that is awaiting authority once the realtime client
@@ -51,7 +73,9 @@ export function hydrateFromAuthority(
       onFailure(
         snapshot.syncFailure === 'protocol-retired'
           ? new WorkspaceProtocolRetiredError()
-          : serverLoadFailure(),
+          : snapshot.syncFailure === 'update-rejected'
+            ? new WorkspaceUpdateRejectedError()
+            : serverLoadFailure(),
       );
       return;
     }

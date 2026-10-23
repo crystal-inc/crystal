@@ -19,6 +19,7 @@ import { getClientHost, type LocalAiHost } from '@/platform';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from './features/auth/_testProductRuntime';
+import { benchWorkspaceId } from '@/features/editor/bench/workspaces/benchWorkspaces';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -201,7 +202,7 @@ describe('ProductApp dashboard routing', () => {
     expect(editorScreen).not.toHaveBeenCalled();
   });
 
-  it('opens the profiler and navigates to a benchmark through the product router', async () => {
+  it('opens the profiler and opens a benchmark workspace through the product router', async () => {
     renderProduct('/');
     await screen.findByRole('region', { name: 'Workspace dashboard' });
 
@@ -219,11 +220,13 @@ describe('ProductApp dashboard routing', () => {
       screen.getByRole('dialog', { name: 'Editor devtools' }),
     ).toBeTruthy();
     expect(screen.getByText(/canvas inactive/)).toBeTruthy();
+    // The scenes are the signed-in account's Performance workspaces.
     fireEvent.click(screen.getByRole('button', { name: 'Modern · 1k' }));
-    expect(
-      await screen.findByRole('heading', { name: 'Benchmark modern-1k' }),
-    ).toBeTruthy();
-    expect(window.location.pathname).toBe('/bench/modern-1k');
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(
+        `/editor/${benchWorkspaceId('test-user', 'modern-1k')}`,
+      ),
+    );
     expect(
       screen.getByRole('dialog', { name: 'Editor devtools' }),
     ).toBeTruthy();

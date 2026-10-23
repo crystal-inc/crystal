@@ -38,7 +38,7 @@ describe('pickFilesWithFeedback', () => {
       pickFilesWithFeedback({ selection: 'single' }),
     ).resolves.toBeNull();
     expect(notify).toHaveBeenCalledWith('Could not open the file picker.', {
-      error: true,
+      severity: 'error',
     });
   });
 });

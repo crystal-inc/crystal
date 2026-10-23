@@ -13,11 +13,20 @@ export { canonicalNumber, canonicalizeValue } from './model/numbers';
 export {
   ATTR_SPECS,
   ATTR_BY_NAME,
+  SUMMARY_ATTRS,
   attrsFromComponents,
   componentsFromAttrs,
   type AttrSpec,
   type AttrDiagnostic,
 } from './model/attrs';
+export {
+  MAX_VERBATIM_DATA_URL_CHARS,
+  elideInlineData,
+  elideDocumentInlineData,
+  isInlineDataHandle,
+  resolveInlineData,
+  type InlineDataResolution,
+} from './model/inlineData';
 export { NODE_TAGS, tagForNode, nodeTypeForTag } from './model/tags';
 export { parse, type ParseOptions, type ParseResult, type ParseDiagnostic } from './text/parse';
 export { print, printSubtree, printOpenTag, type PrintOptions } from './text/print';

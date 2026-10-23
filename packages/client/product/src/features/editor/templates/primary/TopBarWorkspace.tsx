@@ -1,6 +1,4 @@
-import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
-import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
 import { Fragment, useState } from 'react';
 import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
 import {
@@ -31,6 +29,7 @@ import {
   EDITOR_BACK_BUTTON_LEADING_OFFSET,
   EditorBackButton,
 } from '@/features/editor/ui/status/EditorBackButton';
+import { WorkspaceNamePlaceholder } from './shell/WorkspaceNamePlaceholder';
 
 /**
  * The name shares the page tabs' quiet metrics but one step up in weight —
@@ -79,14 +78,20 @@ export function TopBarWorkspace({
 
   return (
     <div
-      className='pointer-events-auto flex h-full min-w-0 items-center gap-1'
+      className='pointer-events-auto flex h-full min-w-0 shrink-0 items-center gap-1'
       style={{
         marginLeft: panelCloseVisible ? 0 : EDITOR_BACK_BUTTON_LEADING_OFFSET,
       }}
     >
       <EditorBackButton onClick={() => navigate({ screen: 'dashboard' })} />
-      <WorkspaceName />
-      <WorkspaceShare />
+      {/* The back button was already here on the loading surface; only what
+          follows it enters with the rest of the chrome. */}
+      <div
+        className='flex h-full min-w-0 items-center gap-1'
+        data-editor-chrome-enter='top'
+      >
+        <WorkspaceName />
+      </div>
     </div>
   );
 }
@@ -94,29 +99,32 @@ export function TopBarWorkspace({
 /**
  * The catalog names the workspace, lists its siblings and performs the rename,
  * and the editor deliberately opens without one (private browsing, storage
- * exhausted). Until it is ready there is nothing true to write here — a wrong
- * name flashing right before the real one is worse than a beat of quiet bar —
- * and if it never becomes ready there is nothing to offer, so both states
- * render nothing rather than a dead control.
+ * exhausted). Until it has answered there is nothing true to write here — a
+ * wrong name ("Untitled") flashing right before the real one is worse than a
+ * placeholder — so the bar holds the same placeholder the loading surface
+ * showed. If the catalog never becomes ready there is nothing to offer, and
+ * the bar renders nothing rather than a dead control.
  */
 function WorkspaceName() {
   const availability = useWorkspaceNameAvailability();
   const doc = useOptionalWorkspaceDoc();
   // No open document — a bar rendered outside the booted editor tree — means
   // there is no workspace to name; degrade to quiet bar, don't throw.
-  if (availability !== 'ready' || !doc) return null;
+  if (!doc || availability === 'unavailable') return null;
+  if (availability === 'loading') return <WorkspaceNamePlaceholder />;
   return <WorkspaceCrumbs doc={doc} />;
 }
 
 function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const { navigate } = useNavigation();
   const docId = doc.id;
-  const { name, rename, project } = useWorkspaceName(docId);
+  const { name, rename, project, pending } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
   const openBeside = useOpenWorkspaceBeside();
   const [renaming, setRenaming] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
+  if (pending) return <WorkspaceNamePlaceholder />;
   return (
     <div className='flex min-w-0 items-center'>
       {renaming ? (
@@ -214,6 +222,17 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
               className={MENU_ROW_CLASS_NAME}
               onClick={() => {
                 setOpen(false);
+                requestDocumentPages();
+              }}
+            >
+              Pages…
+            </button>
+            <button
+              type='button'
+              role='menuitem'
+              className={MENU_ROW_CLASS_NAME}
+              onClick={() => {
+                setOpen(false);
                 setRenaming(true);
               }}
             >
@@ -232,7 +251,7 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                   (error: unknown) => {
                     console.error('.crystal export error:', error);
                     notify("Couldn't export workspace. Try again.", {
-                      error: true,
+                      severity: 'error',
                     });
                   },
                 );
@@ -341,25 +360,6 @@ function ProjectWorkspaceOptions({
           </div>
         );
       })}
-    </>
-  );
-}
-
-function WorkspaceShare() {
-  const doc = useOptionalWorkspaceDoc();
-  const context = useOptionalWorkspaceCatalog();
-  const [open, setOpen] = useState(false);
-  if (!doc || context?.hosted?.version !== 2) return null;
-  return (
-    <>
-      <Button onClick={() => setOpen(true)}>Share</Button>
-      {open ? (
-        <ShareDialog
-          key={`${context.hosted.scope.key}:${doc.id}`}
-          resource={{ kind: 'workspace', id: doc.id }}
-          onClose={() => setOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

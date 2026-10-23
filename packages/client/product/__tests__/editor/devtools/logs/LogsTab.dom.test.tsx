@@ -1,4 +1,4 @@
-import { renderWithRouter as render } from '@test/_helpers/renderWithRouter';
+import { renderSignedInWithRouter as render } from '@test/_helpers/renderSignedInWithRouter';
 import {
   act,
   cleanup,

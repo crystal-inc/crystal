@@ -1,0 +1,97 @@
+import { createCacheScope } from '@repo/shared';
+import type { BrowserViewOcclusion } from '@/platform/BrowserHost';
+
+const OVERLAYS =
+  '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [data-popover-content], [data-context-menu-portal]';
+// Module-owned: computed CSS color strings are immutable parse results.
+// At most 32 entries survive; CSS/theme changes use their new computed string.
+const colors = createCacheScope().boundedMap<
+  string,
+  readonly [number, number, number, number]
+>(32);
+
+function backdropColor(css: string): readonly [number, number, number, number] {
+  const cached = colors.get(css);
+  if (cached) return cached;
+  // Let the browser parse its computed color, including color()/color-mix(),
+  // instead of duplicating CSS color syntax in the native adapter.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext('2d');
+  if (!context) return [0, 0, 0, 0];
+  context.fillStyle = css;
+  context.fillRect(0, 0, 1, 1);
+  const data = context.getImageData(0, 0, 1, 1).data;
+  const color: readonly [number, number, number, number] = [
+    (data[0] ?? 0) / 255,
+    (data[1] ?? 0) / 255,
+    (data[2] ?? 0) / 255,
+    (data[3] ?? 0) / 255,
+  ];
+  colors.set(css, color);
+  return color;
+}
+
+/** One composition policy for every browser pane and shared overlay.
+ * Full-screen modal backdrops are not opaque holes: only their actual panel
+ * cuts through the guest. The native backdrop preserves the live page beneath. */
+export function browserOverlayRegions(
+  browser: DOMRect,
+  observe: (element: HTMLElement) => void,
+): BrowserViewOcclusion[] {
+  const regions: BrowserViewOcclusion[] = [];
+  const surfaces = new Set<HTMLElement>();
+  const add = (element: HTMLElement, kind: 'cutout' | 'backdrop') => {
+    observe(element);
+    const style = getComputedStyle(element);
+    if (style.visibility === 'hidden' || style.display === 'none') return;
+    const bounds = element.getBoundingClientRect();
+    if (
+      bounds.width <= 0 ||
+      bounds.height <= 0 ||
+      bounds.left >= browser.right ||
+      bounds.right <= browser.left ||
+      bounds.top >= browser.bottom ||
+      bounds.bottom <= browser.top
+    )
+      return;
+    const radius =
+      Number.parseFloat(style.borderRadius) ||
+      Number.parseFloat(
+        getComputedStyle(element.firstElementChild ?? element).borderRadius,
+      ) ||
+      0;
+    regions.push({
+      kind,
+      interactive: kind === 'backdrop' || style.pointerEvents !== 'none',
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      radius,
+      ...(kind === 'backdrop'
+        ? { color: backdropColor(style.backgroundColor) }
+        : {}),
+    });
+  };
+  for (const overlay of document.querySelectorAll<HTMLElement>(OVERLAYS)) {
+    if (overlay.hasAttribute('data-dialog-backdrop')) {
+      add(overlay, 'backdrop');
+      const panel = overlay.querySelector<HTMLElement>(
+        ':scope > [data-dialog-surface]',
+      );
+      if (panel) surfaces.add(panel);
+    } else surfaces.add(overlay);
+  }
+  // A listbox inside a dialog is already covered by its panel. Deduplication
+  // keeps native masks bounded while portals outside the panel remain separate.
+  for (const surface of surfaces) {
+    if (
+      ![...surfaces].some(
+        (other) => other !== surface && other.contains(surface),
+      )
+    )
+      add(surface, 'cutout');
+  }
+  return regions;
+}

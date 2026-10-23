@@ -272,10 +272,17 @@ export async function finishNativeTeamsOnboarding(): Promise<void> {
     await browser.waitUntil(
       async () =>
         (await nativeTeamsVisible('Dashboard navigation')) ||
-        (await nativeTeamsVisible('Get started with Crystal')),
+        (await nativeTeamsVisible('Get started with Crystal')) ||
+        (await nativeTeamsVisible('Go to dashboard')),
       { timeout: TEAMS_TIMEOUT },
     );
     if (await nativeTeamsVisible('Dashboard navigation')) return;
+    // A preceding editor scenario is already onboarded. Return through the
+    // actual navigation control instead of waiting for a questionnaire again.
+    if (await nativeTeamsVisible('Go to dashboard')) {
+      await nativeTeamsClick('Go to dashboard');
+      continue;
+    }
     await nativeTeamsClick('Skip');
   }
   throw new Error('Visible native onboarding must finish');

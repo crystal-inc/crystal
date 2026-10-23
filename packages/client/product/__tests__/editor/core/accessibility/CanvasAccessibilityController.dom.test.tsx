@@ -12,7 +12,29 @@ import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
 } from '@repo/engine/testing';
-import type { CanvasStateProvider } from '@repo/renderer';
+import {
+  SceneGeometrySystem,
+  type CanvasStateProvider,
+  type PresenceProvider,
+  type SharedEngineContext,
+} from '@repo/renderer';
+import { LocalScene } from '@repo/engine/scene';
+import {
+  DEFAULT_FLEX_LAYOUT,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+} from '@repo/engine/layout';
+import { componentLayerId, resolveSceneTarget } from '@repo/engine/scene';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { testCanvasStateProvider } from '../../../../../../renderer/__tests__/interactions/_testCanvasStateProvider';
+import { addComponentProperty } from '@/features/editor/core/operations/component-nodes/componentPropertyDefs';
+import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef';
+import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
+import {
+  getCurrentLocalScene,
+  publishCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
+import { createLocalPresenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
@@ -120,6 +142,7 @@ function componentInstanceScene() {
 function makeProvider(
   initialGraph: SceneGraph,
   componentIndex: ComponentIndexReader = EMPTY_COMPONENT_INDEX,
+  pageId = 'page',
 ) {
   let graph = initialGraph;
   let viewport = { x: 0, y: 0, scale: 1 };
@@ -138,7 +161,7 @@ function makeProvider(
   });
   const provider: Provider = {
     getGraph: () => graph,
-    getActivePageId: () => 'page',
+    getActivePageId: () => pageId,
     getComponentIndex: () => componentIndex,
     getViewport: () => viewport,
     getSelection: () => ({
@@ -183,6 +206,14 @@ function makeProvider(
     setActiveTool: (next: string) => {
       activeTool = next;
     },
+  };
+}
+
+function localSource(presence: PresenceProvider) {
+  return {
+    getLocalScene: () => getCurrentLocalScene(presence),
+    subscribeLocalScene: (changed: () => void) =>
+      subscribeCurrentLocalScene(changed, presence),
   };
 }
 
@@ -262,6 +293,505 @@ describe('CanvasAccessibilityController', () => {
     let t = 0;
     vi.mocked(performance.now).mockImplementation(() => (t += stepMs));
   }
+
+  it('mirrors the effective Hug parent after final creation geometry stays view-local', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame', {
+      transform: { x: 430, y: 20, width: 26, height: 23, rotation: 0 },
+      children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    parent.id = 'parent';
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 6, height: 3, rotation: 0 },
+    });
+    child.id = 'child';
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const localScene = new LocalScene(graph);
+    const state = makeProvider(graph);
+    state.setSelection(new Set([parent.id]));
+    const presence = createLocalPresenceProvider();
+    const release = publishCurrentLocalScene(localScene, presence);
+    const geometry = new SceneGeometrySystem();
+    const geometryContext = {
+      localScene,
+      state: testCanvasStateProvider(graph, {
+        ...state.provider,
+        commitEphemeral: (write: () => void) => graph.batchUpdate(write),
+      } satisfies Partial<CanvasStateProvider>),
+    } satisfies Pick<SharedEngineContext, 'localScene' | 'state'>;
+    // Test-only omitted ports stay absent; every supplied port is type checked.
+    geometry.init(
+      geometryContext as typeof geometryContext & SharedEngineContext,
+    );
+    geometry.update();
+    const host = document.createElement('div');
+    const controller = new CanvasAccessibilityController(
+      host,
+      state.provider,
+      localSource(presence),
+    );
+    controller.start();
+    graph.updateComponent(child.id, 'transform', { width: 50, height: 30 });
+    flushAllFrames();
+    geometry.update();
+    flushAllFrames();
+    expect(
+      localScene.getEffectiveNode(parent.id)!.components.transform,
+    ).toMatchObject({ width: 70, height: 50 });
+    expect(graph.getNode(parent.id)!.components.transform).toMatchObject({
+      width: 26,
+      height: 23,
+    });
+    expect(
+      host.querySelector<HTMLElement>('[aria-label="' + parent.name + '"]')
+        ?.style.width,
+    ).toBe('70px');
+    expect(
+      host.querySelector<HTMLElement>('[aria-label="' + parent.name + '"]')
+        ?.style.height,
+    ).toBe('50px');
+    const corner = host.querySelector<HTMLElement>(
+      '[aria-label="' + parent.name + ' — bottom right resize handle"]',
+    )!;
+    expect(
+      parseFloat(corner.style.left) + parseFloat(corner.style.width) / 2,
+    ).toBe(500);
+    expect(
+      parseFloat(corner.style.top) + parseFloat(corner.style.height) / 2,
+    ).toBe(70);
+    const rightPadding = host.querySelector<HTMLElement>(
+      '[aria-label="' + parent.name + ' — right padding handle"]',
+    )!;
+    expect(
+      parseFloat(rightPadding.style.left) +
+        parseFloat(rightPadding.style.width) / 2,
+    ).toBe(495);
+    controller.destroy();
+    release();
+    geometry.destroy();
+  });
+
+  it('retains resolved Boolean instance geometry with an empty or translating LocalScene', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'accessibility-boolean-instance',
+    });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const add = (id: string, node: BaseNode, parentId?: string) => {
+      node.id = id;
+      graph.addNode(node, parentId);
+    };
+    add(
+      'set',
+      createNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+    );
+    add(
+      'variant',
+      createNode('frame', {
+        transform: { width: 174, height: 100 },
+        componentVariant: { coordinates: {} },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'hug', vertical: 'fixed' },
+            distribution: { mode: 'packed', gap: 24 },
+          },
+        },
+      }),
+      'set',
+    );
+    add(
+      'label',
+      createNode('rect', {
+        transform: { x: 10, y: 10, width: 50, height: 40 },
+        layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+        componentLayer: { id: componentLayerId('label') },
+      }),
+      'variant',
+    );
+    add(
+      'box',
+      createNode('rect', {
+        transform: { x: 84, y: 10, width: 80, height: 80 },
+        layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+        componentLayer: { id: componentLayerId('box') },
+      }),
+      'variant',
+    );
+    add(
+      'instance',
+      createInstanceNode({
+        componentSetId: 'set',
+        variantId: 'variant',
+        transform: { x: 250, y: 0, width: 174, height: 100, rotation: 0 },
+      }),
+    );
+    const context = { doc, graph, page };
+    const property = await addComponentProperty(
+      { setId: 'set', name: 'Show label', type: 'boolean', defaultValue: true },
+      context,
+    );
+    expect(property.ok).toBe(true);
+    const defId = property.data!.defId;
+    expect(
+      (
+        await setComponentPropertyRef(
+          { nodeId: 'label', field: 'visible', defId },
+          context,
+        )
+      ).ok,
+    ).toBe(true);
+    expect(
+      (
+        await setInstanceProperty(
+          { instanceId: 'instance', defId, value: false },
+          context,
+        )
+      ).ok,
+    ).toBe(true);
+    expect(graph.getNode('instance')!.components.transform.width).toBe(174);
+    expect(
+      resolveSceneTarget({
+        graph,
+        pageId: page.id,
+        components: doc.componentIndex,
+        target: nodeSceneTarget('instance'),
+      })!.node.components.transform.width,
+    ).toBe(100);
+    const local = new LocalScene(graph);
+    const presence = createLocalPresenceProvider();
+    const release = publishCurrentLocalScene(local, presence);
+    const state = makeProvider(graph, doc.componentIndex, page.id);
+    state.setSelection(new Set(['instance']));
+    const host = document.createElement('div');
+    const controller = new CanvasAccessibilityController(
+      host,
+      state.provider,
+      localSource(presence),
+    );
+    const width = () =>
+      host.querySelector<HTMLElement>('[data-node-id="instance"]')!.style.width;
+    const right = () => {
+      const controls = host.querySelectorAll<HTMLElement>(
+        '[aria-label$=" — right resize handle"]',
+      );
+      expect(controls).toHaveLength(1);
+      return (
+        parseFloat(controls[0]!.style.left) +
+        parseFloat(controls[0]!.style.width) / 2
+      );
+    };
+    try {
+      controller.start();
+      expect(local.isEmpty()).toBe(true);
+      expect(width()).toBe('100px');
+      expect(right()).toBe(350);
+      const drag = local.forOwner('translation');
+      drag.overrideNode('instance', { transform: { x: 400 } });
+      flushAllFrames();
+      expect(width()).toBe('100px');
+      expect(right()).toBe(500);
+      drag.clear();
+      expect(
+        (
+          await setInstanceProperty(
+            { instanceId: 'instance', defId, value: true },
+            context,
+          )
+        ).ok,
+      ).toBe(true);
+      flushAllFrames();
+      expect(width()).toBe('174px');
+      expect(right()).toBe(424);
+      expect(
+        (
+          await setInstanceProperty(
+            { instanceId: 'instance', defId, value: false },
+            context,
+          )
+        ).ok,
+      ).toBe(true);
+      flushAllFrames();
+      expect(width()).toBe('100px');
+      expect(right()).toBe(350);
+      graph.batchUpdate(() => {
+        for (let index = 0; index < 6; index++)
+          graph.addNode(sceneNode(`filler-${index}`));
+      });
+      flushAllFrames();
+      const geometry = local.forOwner('chunk-geometry');
+      geometry.batch(() => {
+        geometry.overrideNode('instance', { transform: { x: 400 } });
+        for (let index = 0; index < 6; index++)
+          geometry.overrideNode(`filler-${index}`, {
+            transform: { width: 130 },
+          });
+      });
+      flushFrame();
+      expect(
+        (
+          await setInstanceProperty(
+            { instanceId: 'instance', defId, value: true },
+            context,
+          )
+        ).ok,
+      ).toBe(true);
+      geometry.overrideNode('box', { transform: { width: 90 } });
+      geometry.overrideNode('instance', { transform: { x: 600 } });
+      graph.updateNode('set', { name: 'Updated component' });
+      state.setSelection(new Set(['filler-5']));
+      state.setEditing('filler-5');
+      state.notify();
+      flushAllFrames();
+      expect(width()).toBe('184px');
+      const instance = host.querySelector<HTMLElement>(
+        '[data-node-id="instance"]',
+      )!;
+      expect(instance.getAttribute('aria-label')).toBe('Updated component');
+      expect(instance.getAttribute('aria-selected')).toBe('false');
+      const editing = host.querySelector<HTMLElement>(
+        '[data-node-id="filler-5"]',
+      )!;
+      expect(editing.getAttribute('aria-selected')).toBe('true');
+      expect(editing.getAttribute('aria-description')).toBe('Editing');
+      state.setEditing(null);
+      state.setSelection(new Set(['instance']));
+      state.notify();
+      flushAllFrames();
+      expect(right()).toBe(784);
+    } finally {
+      controller.destroy();
+      release();
+      await doc.destroy();
+    }
+  });
+
+  it('resolves every instance root independently beyond one aggregate tree budget', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    });
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          componentVariant: { coordinates: {} },
+          transform: { width: 200, height: 10 },
+          children: {
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              sizing: { horizontal: 'hug', vertical: 'fixed' },
+              distribution: { mode: 'packed', gap: 0 },
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            },
+          },
+        }),
+        id: 'variant',
+      },
+      'set',
+    );
+    for (let index = 0; index < 100; index++) {
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { width: 1, height: 1 },
+            layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+            componentLayer: { id: componentLayerId(`layer-${index}`) },
+          }),
+          id: `layer-${index}`,
+        },
+        'variant',
+      );
+      graph.addNode({
+        ...createInstanceNode({
+          componentSetId: 'set',
+          variantId: 'variant',
+          transform: {
+            x: index * 250,
+            y: 0,
+            width: 200,
+            height: 10,
+            rotation: 0,
+          },
+        }),
+        id: `instance-${index}`,
+      });
+    }
+    const state = makeProvider(graph, createTestComponentIndex(graph, 'page'));
+    const host = document.createElement('div');
+    const controller = new CanvasAccessibilityController(host, state.provider);
+    try {
+      controller.start();
+      flushAllFrames();
+      for (let index = 0; index < 100; index++) {
+        expect(
+          host.querySelector<HTMLElement>(`[data-node-id="instance-${index}"]`)!
+            .style.width,
+        ).toBe('100px');
+      }
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('does not install a reparent preview transform beneath the committed parent', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('old-parent', 'frame', { x: 100 }));
+    graph.addNode(sceneNode('new-parent', 'frame', { x: 500 }));
+    graph.addNode(sceneNode('child', 'rect', { x: 10 }), 'old-parent');
+    const local = new LocalScene(graph);
+    const presence = createLocalPresenceProvider();
+    const release = publishCurrentLocalScene(local, presence);
+    const state = makeProvider(graph);
+    state.setSelection(new Set(['child']));
+    const host = document.createElement('div');
+    const controller = new CanvasAccessibilityController(
+      host,
+      state.provider,
+      localSource(presence),
+    );
+    try {
+      controller.start();
+      const before = host.querySelector<HTMLElement>('[data-node-id="child"]')!
+        .style.transform;
+      const preview = local.forOwner('reparent');
+      preview.batch(() => {
+        preview.reparent('child', 'new-parent');
+        preview.overrideNode('child', { transform: { x: 40 } });
+      });
+      flushAllFrames();
+      const child = host.querySelector<HTMLElement>('[data-node-id="child"]')!;
+      expect(child.closest('[data-node-id="old-parent"]')).not.toBeNull();
+      expect(child.style.transform).toBe(before);
+      const right = host.querySelector<HTMLElement>(
+        '[aria-label$=" — right resize handle"]',
+      )!;
+      expect(
+        parseFloat(right.style.left) + parseFloat(right.style.width) / 2,
+      ).toBe(640);
+      preview.clear();
+      flushAllFrames();
+      expect(child.style.transform).toBe(before);
+    } finally {
+      controller.destroy();
+      release();
+    }
+  });
+
+  it('retains canonical order and names when local geometry and canonical changes share a frame', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('second'), 'frame');
+    const local = new LocalScene(graph);
+    const presence = createLocalPresenceProvider();
+    const release = publishCurrentLocalScene(local, presence);
+    const state = makeProvider(graph);
+    const host = document.createElement('div');
+    const controller = new CanvasAccessibilityController(
+      host,
+      state.provider,
+      localSource(presence),
+    );
+    try {
+      controller.start();
+      local
+        .forOwner('geometry', { role: 'derived-background' })
+        .overrideNode('first', { transform: { width: 140 } });
+      graph.reorderChildren('frame', ['second', 'first']);
+      graph.updateNode('first', { name: 'Renamed' });
+      flushAllFrames();
+      expect(childOrder(host, 'frame')).toEqual(['second', 'first']);
+      const first = host.querySelector<HTMLElement>('[data-node-id="first"]')!;
+      expect(first.getAttribute('aria-label')).toBe('Renamed');
+      expect(first.style.width).toBe('140px');
+    } finally {
+      controller.destroy();
+      release();
+    }
+  });
+
+  it('follows late view-local publication, replacement and page rebinding without observing another view', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('rect'));
+    const nextGraph = createStandaloneSceneGraph();
+    nextGraph.addNode(sceneNode('rect'));
+    nextGraph.updateComponent('rect', 'transform', { width: 400 });
+    const main = createLocalPresenceProvider();
+    const side = createLocalPresenceProvider();
+    const state = makeProvider(graph);
+    const host = document.createElement('div');
+    const controller = new CanvasAccessibilityController(
+      host,
+      state.provider,
+      localSource(main),
+    );
+    const width = () =>
+      host.querySelector<HTMLElement>('[data-node-id="rect"]')!.style.width;
+    controller.start();
+    expect(width()).toBe('100px');
+    const sideScene = new LocalScene(graph);
+    sideScene
+      .forOwner('side')
+      .overrideNode('rect', { transform: { width: 999 } });
+    const releaseSide = publishCurrentLocalScene(sideScene, side);
+    expect(width()).toBe('100px');
+    const first = new LocalScene(graph);
+    const firstOwner = first.forOwner('first');
+    firstOwner.overrideNode('rect', { transform: { width: 150 } });
+    const releaseFirst = publishCurrentLocalScene(first, main);
+    expect(width()).toBe('150px');
+    const handle = host.querySelector('[data-node-id="rect"]');
+    firstOwner.batch(() => {
+      firstOwner.overrideNode('rect', { transform: { width: 160 } });
+      firstOwner.overrideNode('rect', { transform: { height: 90 } });
+    });
+    expect(frameCallbacks.size).toBe(1);
+    flushAllFrames();
+    expect(width()).toBe('160px');
+    expect(host.querySelector('[data-node-id="rect"]')).toBe(handle);
+    // Newly inserted identities also receive later local-only geometry changes.
+    graph.addNode(sceneNode('later'));
+    flushAllFrames();
+    firstOwner.overrideNode('later', { transform: { width: 75 } });
+    flushAllFrames();
+    expect(
+      host.querySelector<HTMLElement>('[data-node-id="later"]')!.style.width,
+    ).toBe('75px');
+    const second = new LocalScene(graph);
+    second
+      .forOwner('second')
+      .overrideNode('rect', { transform: { width: 180 } });
+    const releaseSecond = publishCurrentLocalScene(second, main);
+    releaseFirst();
+    firstOwner.overrideNode('rect', { transform: { width: 190 } });
+    flushAllFrames();
+    expect(width()).toBe('180px');
+    state.setGraph(nextGraph);
+    state.notify();
+    expect(
+      width(),
+      'old-page overlay cannot supply geometry for the same new-page ID',
+    ).toBe('400px');
+    const next = new LocalScene(nextGraph);
+    next.forOwner('next').overrideNode('rect', { transform: { width: 420 } });
+    const releaseNext = publishCurrentLocalScene(next, main);
+    expect(width()).toBe('420px');
+    controller.destroy();
+    releaseNext();
+    releaseSecond();
+    releaseSide();
+    next
+      .forOwner('after-destroy')
+      .overrideNode('rect', { transform: { width: 430 } });
+    flushAllFrames();
+    expect(host.querySelector('[data-canvas-accessibility-root]')).toBeNull();
+  });
 
   function canvasRoot(host: ParentNode): HTMLElement {
     const root = host.querySelector<HTMLElement>(

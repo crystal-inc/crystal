@@ -3,6 +3,7 @@ export type { InstanceOverridesComponent } from '../scene/componentIdentity';
 export * from './aliases';
 export * from './radialShape';
 export * from './guards';
+export * from './behavior';
 export * from './presets';
 export * from './shapeDefaults';
 export * from './typeConfig';
@@ -14,6 +15,7 @@ export {
   propertyTargetKey,
   materializePropertyValueOnNode,
   resolveEditDecision,
+  resolveTargetEditDecision,
   resolvePropertyAvailability,
   preparePropertyAvailability,
 } from './propertySchema/accessors';
@@ -87,6 +89,7 @@ export {
   resolvePinnedTextColorRange,
   readTextRangeColor,
   readTextRangeOpacity,
+  textColorRangeId,
   textColorRangeIdentity,
 } from './text/textColorRange';
 export type { TextColorRange } from './text/textColorRange';
@@ -102,7 +105,7 @@ export {
   toggleStrike,
   setTextAlign,
 } from './text/commands';
-export type { ParagraphAlign } from './text/commands';
+export type { ParagraphAlign, TextBodyCommandTarget } from './text/commands';
 export {
   findActiveMark,
   findParagraphRangeAt,
@@ -111,6 +114,12 @@ export {
   applyListKindToYFragment,
   type ListKind,
 } from './text/markOps';
+export {
+  editDetachedTextBody,
+  textBodyRevision,
+  type TextBodyEditor,
+  type TextBodyHandle,
+} from './text/textBody';
 export {
   setPlainTextOnYFragment,
   readPlainText,
@@ -122,10 +131,12 @@ export {
   scanDocFontUsages,
   scanTextNodeFonts,
   scanTextNodeFontUsages,
+  scanNodesFontUsages,
   type UsedFont,
   type UsedFontUsage,
 } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
+export { textGlyphColor } from './text/textGlyphColor';
 export { MAX_TEXT_LINES, normalizeTextMaxLines } from './text/maxLines';
 export {
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -154,3 +165,4 @@ export {
   DEFAULT_FONT_STYLE,
   DEFAULT_ITALIC,
 } from './text/fontDefaults';
+export { nodeImageKeys } from './imageKeys';

@@ -6,14 +6,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createMcpServer, type DesignMcpRuntime } from './registerServer.js';
-import { ensureLocalRelay } from './ensureLocalRelay.js';
-import { localClientCredential } from './clientConfiguration.js';
-import {
-  readCatalog,
-  readLocalConfiguration,
-  writeCatalog,
-} from './localConfiguration.js';
+import { acquireLocalRelay } from './localRelayConnection.js';
+import { readCatalog, writeCatalog } from './localConfiguration.js';
 import { parseHostResult } from '@repo/api-contracts/mcp-host/relay';
+import { createRelayFetch } from './relayAuthentication.js';
 
 async function openApplication(path: string): Promise<void> {
   if (path.endsWith('.app')) {
@@ -68,13 +64,11 @@ function run(paths) {
 }
 
 export async function startStdio(connectionPath: string): Promise<void> {
-  const config = await readLocalConfiguration(connectionPath);
   const directory = dirname(connectionPath);
-  const credential = await localClientCredential(directory);
   const saveCatalog = (
     catalog: Awaited<ReturnType<DesignMcpRuntime['describe']>>,
   ) => writeCatalog(directory, catalog);
-  let relay = await ensureLocalRelay(config, credential, saveCatalog);
+  let relay = await acquireLocalRelay(connectionPath, saveCatalog);
   const lifetime = new AbortController();
   // One live connection and one in-flight initialization belong to this stdio
   // session. They are released when stdin closes; no shared client state.
@@ -82,6 +76,29 @@ export async function startStdio(connectionPath: string): Promise<void> {
     | { client: Client; transport: StreamableHTTPClientTransport }
     | undefined;
   let opening: Promise<NonNullable<typeof connected>> | undefined;
+  let discovering: Promise<void> | undefined;
+  async function discoverRelay() {
+    if (relay.owned) return;
+    if (!discovering) {
+      discovering = (async () => {
+        // Another helper can move after this stdio process was initialized.
+        // Authenticate current discovery before sending any bearer credential.
+        const next = await acquireLocalRelay(connectionPath, saveCatalog);
+        if (
+          next.origin !== relay.origin ||
+          next.credential !== relay.credential
+        ) {
+          const current = connected;
+          connected = undefined;
+          await current?.client.close();
+        }
+        relay = next;
+      })().finally(() => {
+        discovering = undefined;
+      });
+    }
+    return discovering;
+  }
   async function connect(signal: AbortSignal) {
     if (connected) {
       const current = connected;
@@ -102,9 +119,9 @@ export async function startStdio(connectionPath: string): Promise<void> {
         version: '0.1.0',
       });
       const transport = new StreamableHTTPClientTransport(
-        new URL(config.origin + '/mcp'),
+        new URL(relay.origin + '/mcp'),
         {
-          requestInit: { headers: { Authorization: 'Bearer ' + credential } },
+          fetch: createRelayFetch(relay.config, relay.credential, relay.origin),
         },
       );
       client.onclose = () => {
@@ -129,6 +146,7 @@ export async function startStdio(connectionPath: string): Promise<void> {
   }
   async function ready(signal: AbortSignal) {
     try {
+      await discoverRelay();
       return await connect(signal);
     } catch {
       signal.throwIfAborted();
@@ -140,15 +158,14 @@ export async function startStdio(connectionPath: string): Promise<void> {
     while (Date.now() < deadline) {
       signal.throwIfAborted();
       if (!launched && Date.now() >= reconnectUntil) {
-        if (!config.applicationPath)
+        if (!relay.config.applicationPath)
           throw new Error('Open Crystal and a workspace, then retry.');
         launched = true;
-        await openApplication(config.applicationPath);
+        await openApplication(relay.config.applicationPath);
       }
       await delay(250, undefined, { signal });
       try {
-        if (!relay.owned)
-          relay = await ensureLocalRelay(config, credential, saveCatalog);
+        await discoverRelay();
         return await connect(signal);
       } catch {
         signal.throwIfAborted();
@@ -158,10 +175,17 @@ export async function startStdio(connectionPath: string): Promise<void> {
       'Crystal is not ready. Open a workspace in the configured application, then retry.',
     );
   }
+  /** What discovery answers before an editor has ever described its tools. */
+  const EDITOR_CLOSED_CATALOG = {
+    tools: [],
+    instructions:
+      'Crystal is not open. Open Crystal and a workspace, then reload this MCP server to see its tools.',
+  };
   const runtime: DesignMcpRuntime = {
     async describe(context) {
       const signal = AbortSignal.any([lifetime.signal, context.signal]);
       try {
+        await discoverRelay();
         const { client } = await connect(signal);
         const listed = await client.listTools(undefined, { signal });
         const catalog = {
@@ -175,16 +199,11 @@ export async function startStdio(connectionPath: string): Promise<void> {
         const current = connected;
         connected = undefined;
         await current?.client.close();
-        const cached = await readCatalog(directory);
-        if (cached) return cached;
-        const { client } = await ready(signal);
-        const listed = await client.listTools(undefined, { signal });
-        const catalog = {
-          tools: listed.tools,
-          instructions: client.getInstructions() ?? '',
-        };
-        await saveCatalog(catalog);
-        return catalog;
+        // Discovery never opens the application. Every agent session lists
+        // tools as it starts, so launching here reopened Crystal once per
+        // session, whether or not anyone meant to use it. Only a tool call
+        // — someone asking Crystal to do something — opens it (`ready`).
+        return (await readCatalog(directory)) ?? EDITOR_CLOSED_CATALOG;
       }
     },
     async call(name, input, context) {
@@ -221,6 +240,7 @@ export async function startStdio(connectionPath: string): Promise<void> {
     if (closing) return;
     closing = true;
     lifetime.abort();
+    await discovering?.catch(() => undefined);
     await opening?.catch(() => undefined);
     const current = connected;
     connected = undefined;

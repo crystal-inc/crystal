@@ -1,4 +1,7 @@
-import { Button } from '@repo/ui-kit/buttons/Button';
+import {
+  InlineNotice,
+  type InlineNoticeSeverity,
+} from '@repo/ui-kit/feedback/InlineNotice';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { EditorStatusFrame } from './EditorStatusFrame';
 
@@ -14,6 +17,7 @@ interface EditorFailureScreenProps {
   readonly onBack: () => void;
   readonly action?: EditorFailureAction;
   readonly placement?: 'screen' | 'overlay';
+  readonly severity?: InlineNoticeSeverity;
 }
 
 /**
@@ -29,33 +33,27 @@ export function EditorFailureScreen({
   onBack,
   action,
   placement = 'screen',
+  severity = 'error',
 }: EditorFailureScreenProps) {
   const overlay = placement === 'overlay';
 
   return (
     <EditorStatusFrame onBack={onBack} placement={placement}>
       <div className='absolute inset-0 flex items-center justify-center px-6'>
-        <div
-          role='alert'
+        <InlineNotice
+          appearance='surface'
+          severity={severity}
+          action={action}
           className={cn(
-            'max-w-lg text-center',
+            'w-full max-w-lg',
             overlay &&
-              'rounded-lg border border-[var(--panel-separator)] bg-[var(--color-surface-tertiary)] px-6 py-5 shadow-lg',
+              'rounded-xl bg-[var(--color-surface-elevated)] p-6 shadow-lg',
           )}
         >
-          <p className='text-title font-semibold text-foreground'>{title}</p>
-          <p className='mt-2 text-section-label text-foreground-muted'>
-            {message}
-          </p>
-          {detail ? (
-            <p className='mt-3 text-caption text-foreground-subtle'>{detail}</p>
-          ) : null}
-          {action ? (
-            <Button className='mt-4' onClick={action.onClick}>
-              {action.label}
-            </Button>
-          ) : null}
-        </div>
+          <p className='font-medium'>{title}</p>
+          <p className='mt-1'>{message}</p>
+          {detail ? <p className='mt-2'>{detail}</p> : null}
+        </InlineNotice>
       </div>
     </EditorStatusFrame>
   );

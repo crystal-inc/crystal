@@ -129,6 +129,108 @@ fn concurrent_requests_activate_one_verified_installation() {
 }
 
 #[test]
+fn independent_app_owners_share_one_download_and_activation() {
+    const CHILD: &str = "CRYSTAL_PROVIDER_INSTALL_TEST";
+    if let Some(directory) = std::env::var_os(CHILD) {
+        let root = std::path::PathBuf::from(directory);
+        let artifact: Artifact =
+            serde_json::from_slice(&fs::read(root.join("artifact.json")).unwrap()).unwrap();
+        let owner = Installation::for_test(&root, artifact, u64::MAX);
+        for _ in 0..3 {
+            let executable =
+                tauri::async_runtime::block_on(owner.prepare(Arc::new(|_| {}))).unwrap();
+            assert!(executable.is_file());
+        }
+        fs::write(root.join(format!("ready-{}", std::process::id())), b"ready").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !root.join("release").exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "parent did not release test app"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let (mut artifact, bytes) =
+        super::package_tests::package_version("0.163.0", Some("codex-resources/zsh/bin/zsh"));
+    let (url, requests, server) = serve(bytes, false, None);
+    artifact.url = url;
+    fs::write(
+        root.path().join("artifact.json"),
+        serde_json::to_vec(&artifact).unwrap(),
+    )
+    .unwrap();
+    let child = || {
+        std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "local_ai::provider_tools::tests::independent_app_owners_share_one_download_and_activation", "--nocapture"])
+        .env(CHILD, root.path())
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap()
+    };
+    let first = child();
+    let second = child();
+    let ready = [first.id(), second.id()].map(|id| root.path().join(format!("ready-{id}")));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !ready.iter().all(|path| path.is_file()) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "test apps did not become ready"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let data = root.path().join("data");
+    let cache = root.path().join("cache");
+    let installed =
+        storage::installation_directory(&data, &artifact).join(artifact.executable_relative_path());
+    retention::cleanup(&data, &cache, &[]).unwrap();
+    assert!(installed.is_file(), "another idle app still owns its CLI");
+    fs::write(root.path().join("release"), b"release").unwrap();
+    for process in [first, second] {
+        let result = process.wait_with_output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    server.join().unwrap();
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+    retention::cleanup(&data, &cache, &[]).unwrap();
+    assert!(
+        !installed.exists(),
+        "unused versions remain eligible for cleanup"
+    );
+}
+
+#[test]
+fn a_running_app_adopts_a_shared_update_without_redownloading_or_downgrading_it() {
+    let (root, base, _) = fixture();
+    let (current, _) = codex_version_fixture(base.clone(), "0.161.0");
+    let (mut latest, bytes) = codex_version_fixture(base, "0.163.0");
+    let other = raw_claude_fixture(b"unused");
+    let first = ProviderTools::for_test_artifacts(root.path(), [current.clone(), other.clone()]);
+    let second = ProviderTools::for_test_artifacts(root.path(), [current.clone(), other.clone()]);
+    let (url, requests, server) = serve(bytes, false, None);
+    latest.url = url;
+    first.select_startup_update(latest).unwrap();
+    let installed =
+        tauri::async_runtime::block_on(first.prepare(Provider::Codex, Arc::new(|_| {}))).unwrap();
+    server.join().unwrap();
+    // Starting another build must preserve the newer shared selection.
+    let third = ProviderTools::for_test_artifacts(root.path(), [current, other]);
+    for owner in [&second, &third] {
+        assert_eq!(
+            tauri::async_runtime::block_on(owner.prepare(Provider::Codex, Arc::new(|_| {})))
+                .unwrap(),
+            installed
+        );
+    }
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn failed_downloads_and_admission_never_activate_an_executable() {
     for failure in ["digest", "unsafe-archive", "interrupted", "space"] {
         let (root, mut artifact, bytes) = fixture();

@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, type CSSProperties, type ReactNode } from 'react';
 import {
   workSurfacePanes,
   type PaneRect,
@@ -15,19 +15,52 @@ import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surfac
 import { EditorSideTools } from './EditorSideTools';
 
 /**
+ * The window-pinned surface behind the Main opening, offset back by the
+ * opening's origin. It also publishes where the opening sits on it
+ * (`--canvas-opening-*`), so content drawn on the surface that belongs to the
+ * PANE rather than the window — the loading bar, centred in the canvas — can
+ * place itself without measuring anything.
+ */
+function canvasSurfaceStyle(
+  left: number,
+  top: number,
+  pane: PaneRect,
+): CSSProperties {
+  return {
+    left: -left,
+    top: -top,
+    '--canvas-opening-x': `${left}px`,
+    '--canvas-opening-y': `${top}px`,
+    '--canvas-opening-width': `${pane.width}px`,
+    '--canvas-opening-height': `${pane.height}px`,
+  } as CSSProperties;
+}
+
+/**
  * The canvases, each in its own rounded pane NESTED in the work area — one
  * pane while Main is alone, two while split, the side's alone while it is
  * maximized (see `workSurfacePanes`). Around them, the tray: the page's own
  * container, painted over the full-window canvas layer everywhere but the
  * panes, with each pane's shadow cast onto it.
  */
-export function EditorCanvases({ main }: { main: ReactNode }) {
+export function EditorCanvases({
+  main,
+  paneNavigation,
+}: {
+  main: ReactNode;
+  paneNavigation?: ReactNode;
+}) {
   const editor = useEditorSpace();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
+  const mainContent = editor?.mainContent;
   const publishOutlet = editor?.publishOutlet;
   const outlet = useCallback(
     (element: HTMLDivElement | null) => publishOutlet?.('side', element),
+    [publishOutlet],
+  );
+  const mainOutlet = useCallback(
+    (element: HTMLDivElement | null) => publishOutlet?.('main', element),
     [publishOutlet],
   );
   const rect =
@@ -82,10 +115,23 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
         <div
           data-canvas-surface='window'
           className='absolute left-0 top-0 h-screen w-screen'
-          style={{ left: -mainLeft, top: -mainTop }}
+          inert={!!mainContent}
+          aria-hidden={!!mainContent || undefined}
+          style={{
+            ...canvasSurfaceStyle(mainLeft, mainTop, panes.main),
+            visibility: mainContent ? 'hidden' : undefined,
+          }}
         >
           {main}
         </div>
+        <div
+          ref={mainOutlet}
+          className='absolute inset-0 overflow-hidden'
+          style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
+        />
+        {editor?.sidePaneVisible && editor.layout.maximizedPaneId === 'main'
+          ? paneNavigation
+          : null}
       </div>
       {panes.side && editor ? (
         <div
@@ -100,6 +146,7 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
               <EditorSideTools />
             ) : null}
           </div>
+          {paneNavigation}
         </div>
       ) : null}
       {/* The tray: the page's own container, painted opaque over the canvases

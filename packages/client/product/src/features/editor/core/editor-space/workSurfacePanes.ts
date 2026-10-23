@@ -164,12 +164,17 @@ export function canvasChromeInsets(
   workHeight: number,
   panes: WorkSurfacePanes,
   spansSide: boolean,
+  mainIsCanvas = true,
 ): PaneInsets {
+  const first =
+    panes.side && spansSide && (!panes.mainVisible || !mainIsCanvas)
+      ? panes.side
+      : panes.main;
   return insetsOf(
     workWidth,
     workHeight,
-    panes.main,
-    spansSide && panes.side && panes.mainVisible ? panes.side : panes.main,
+    first,
+    spansSide && panes.side ? panes.side : first,
   );
 }
 

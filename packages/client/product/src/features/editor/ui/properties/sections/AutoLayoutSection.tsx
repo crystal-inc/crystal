@@ -3,6 +3,7 @@ import { PropertyInput } from '../inputs';
 import { PaddingPairInputs } from '../inputs/PaddingPairInputs';
 import { PanelToggleButton } from '../components/PanelToggleButton';
 import { useAutoLayout } from '../hooks/useAutoLayout';
+import { autoLayoutCreationAvailability } from '@/features/editor/core/operations/autoLayoutSelectionAction';
 import { type FlexDistribution, type FlexStacking } from '@repo/engine/layout';
 import { Select, type SelectOption } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
@@ -150,36 +151,47 @@ export function AutoLayoutModeSelector({
     ? valueOrFallback<boolean>(layout!.wrap, false)
     : false;
 
+  const modeAvailability = selection.property(
+    PROPERTY_TARGET.children.flexLayout,
+  );
   return (
-    <Properties.Field
-      gutter={
-        showWrap ? (
-          <ToolIconButton
-            icon={<WrapText size={12} />}
-            active={wrapActive}
-            showIndicator={false}
-            aria-label='Wrap'
-            aria-pressed={isMixed(layout!.wrap) ? 'mixed' : wrapActive}
-            title={wrapActive ? 'Disable wrap' : 'Enable wrap'}
-            className={cn(
-              'h-5 w-5 rounded-md',
-              wrapActive && PANEL_TOGGLE_ACTIVE_CLASS,
-            )}
-            onClick={() => setWrap(isMixed(layout!.wrap) || !layout!.wrap)}
-          />
-        ) : undefined
+    <PropertyDecisionBoundary
+      availability={
+        !hasAutoLayout && !modeAvailability.decision.enabled
+          ? autoLayoutCreationAvailability(selection.targets)
+          : modeAvailability
       }
     >
-      <SegmentedControl<ModeOption>
-        value={currentMode}
-        onChange={handleModeClick}
-        options={MODE_BUTTONS.map(({ value, title, Icon }) => ({
-          value,
-          title,
-          content: <Icon size={14} />,
-        }))}
-      />
-    </Properties.Field>
+      <Properties.Field
+        gutter={
+          showWrap ? (
+            <ToolIconButton
+              icon={<WrapText size={12} />}
+              active={wrapActive}
+              showIndicator={false}
+              aria-label='Wrap'
+              aria-pressed={isMixed(layout!.wrap) ? 'mixed' : wrapActive}
+              title={wrapActive ? 'Disable wrap' : 'Enable wrap'}
+              className={cn(
+                'h-5 w-5 rounded-md',
+                wrapActive && PANEL_TOGGLE_ACTIVE_CLASS,
+              )}
+              onClick={() => setWrap(isMixed(layout!.wrap) || !layout!.wrap)}
+            />
+          ) : undefined
+        }
+      >
+        <SegmentedControl<ModeOption>
+          value={currentMode}
+          onChange={handleModeClick}
+          options={MODE_BUTTONS.map(({ value, title, Icon }) => ({
+            value,
+            title,
+            content: <Icon size={14} />,
+          }))}
+        />
+      </Properties.Field>
+    </PropertyDecisionBoundary>
   );
 }
 

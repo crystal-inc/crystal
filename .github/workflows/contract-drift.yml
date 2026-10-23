@@ -112,9 +112,11 @@ concurrency:
 permissions:
   contents: read
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   pinned-server-typecheck:
-    if: github.event.pull_request.draft == false
+    if: false && (github.event.pull_request.draft == false)
     name: Pinned server typechecks against these contracts
     runs-on: ubuntu-latest
     steps:

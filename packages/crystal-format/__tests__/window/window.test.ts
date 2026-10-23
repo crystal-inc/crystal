@@ -220,5 +220,71 @@ describe('readWindow', () => {
       for (const id of short.includedIds) expect(short.text).toContain(`id="${id}"`);
     });
   });
-});
 
+  describe('behavior on collapsed lines', () => {
+    const code = {
+      id: 'e',
+      kind: 'load',
+      title: 'Fade',
+      enabled: true,
+      js: '(el)=>{el.animate([{opacity:0},{opacity:1}],300)}',
+      description: 'Fades the card in',
+      params: [{ key: 'duration', label: 'Duration', type: 'number', value: 300, unit: 'ms' }],
+    };
+
+    it('summarizes behavior on collapsed nodes and never prints their code', () => {
+      let doc = build();
+      doc = withNode(doc, node('f2', 'p1', null, 5000, 5000, { behavior: [code, { ...code, id: 'e2' }] }));
+      doc = withNode(doc, node('far', 'p1', 'f1', 1000, 0, { behavior: [code] }));
+      const { text, collapsedIds } = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
+      expect(collapsedIds.has('f2')).toBe(true);
+      const f2Line = text.split('\n').find((l) => l.includes('id="f2"'))!;
+      expect(f2Line).toContain('behaviors="2"');
+      expect(text).not.toContain('el.animate');
+      expect(f2Line).not.toContain('Fades the card in');
+      expect(f2Line).not.toContain('duration');
+      const parsed = parse(text, { mode: 'strict' });
+      expect(parsed.diagnostics).toEqual([]);
+      expect(parsed.doc.nodes.get('f2')?.attrs).not.toHaveProperty('behaviors');
+      expect(parsed.doc.nodes.get('f2')?.attrs).not.toHaveProperty('behavior');
+    });
+
+    it('prints the full behavior array on included nodes', () => {
+      const doc = withNode(build(), node('focus', 'p1', 'f1', 0, 0, { behavior: [code] }));
+      expect(readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 }).text).toContain('el.animate');
+    });
+
+    it('accepts behaviors in lenient parse without a diagnostic', () => {
+      const { diagnostics } = parse('<Crystal version="1" baseFontSize={16}>\n  <Page id="p" name="P">\n    <Rect id="r" x={0} y={0} w={1} h={1} behaviors="3" />\n  </Page>\n</Crystal>\n', { mode: 'lenient' });
+      expect(diagnostics).toEqual([]);
+    });
+  });
+
+  describe('inline data', () => {
+    // 3 MB of base64, the size of the photo that once made one read 3.9 MB of text.
+    const PHOTO = `data:image/png;base64,${'A'.repeat(3_000_000)}`;
+    const withPhoto = (): CrystalDocument => {
+      let doc = build();
+      doc = withNode(doc, { ...node('photo', 'p1', 'focus', 0, 0), type: 'image', attrs: { name: 'photo', x: 0, y: 0, w: 10, h: 10, src: PHOTO } });
+      doc = withNode(doc, { ...node('nearPhoto', 'p1', 'f1', 20, 0), type: 'image', attrs: { name: 'nearPhoto', x: 20, y: 0, w: 10, h: 10, src: PHOTO } });
+      return doc;
+    };
+
+    it("'keep' (the default) prints a data URL verbatim", () => {
+      const result = readWindow(withPhoto(), { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
+      expect(result.text).toContain(PHOTO);
+    });
+
+    it("'elide' prints a multi-MB image as a short handle and budgets on that text", () => {
+      const doc = withPhoto();
+      const result = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000, inlineData: 'elide' });
+      expect(result.text).not.toContain('data:');
+      expect(result.text).toMatch(/src="asset:image\/png;sha256=[0-9a-f]{24};bytes=2250000"/);
+      expect(result.text.length).toBeLessThan(5_000);
+      // The sibling photo is admitted because it is charged as its handle, not its bytes.
+      expect(result.includedIds.has('nearPhoto')).toBe(true);
+      // The document itself still holds the real value.
+      expect(doc.nodes.get('photo')!.attrs.src).toBe(PHOTO);
+    });
+  });
+});

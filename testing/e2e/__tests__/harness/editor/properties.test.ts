@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { _setGlobal } from '@wdio/globals';
+import { _setGlobal, browser } from '@wdio/globals';
 
 import {
   isLabelledControlQuery,
@@ -19,6 +19,7 @@ import {
 } from '../../../harness/core/runtime/automationProfile.ts';
 import {
   createPropertyControl,
+  selectOptionByVisibleText,
   type PropertyControlInput,
 } from '../../../harness/editor/properties.ts';
 
@@ -104,6 +105,52 @@ test('property reads the visible value through its accessible name', async () =>
     webNameSelector('Opacity'),
     webNameSelector('Opacity'),
   ]);
+});
+
+test('property keeps live readable values when a control also reports its pressed state', async () => {
+  for (const [name, before, after, pressed] of [
+    ['Horizontal alignment: left', 'selected', 'not-selected', 'true'],
+    ['Effect 1 details', 'Drop Shadow', 'Inner Shadow', 'false'],
+    ['Size', '0', 'false', null],
+  ] as const) {
+    let value: string = before;
+    _setGlobal(
+      'browser',
+      {
+        async $$(selector: string) {
+          if (isLabelledControlQuery(selector)) return [];
+          assert.equal(selector, webNameSelector(name));
+          return [
+            {
+              async getAttribute(attribute: string) {
+                if (attribute === 'aria-pressed') return pressed;
+                if (attribute === 'value') return 'stale HTML attribute';
+                return null;
+              },
+              async getValue() {
+                return value;
+              },
+            },
+          ];
+        },
+      },
+      false,
+    );
+
+    const control = await createPropertyControl(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      recordingInput(),
+      name,
+    );
+    assert.equal(await control.value(), before, name);
+    value = after;
+    assert.equal(
+      await control.value(),
+      after,
+      `${name} after a live value update`,
+    );
+  }
 });
 
 test('property reads a checkbox through its selected state, not its constant value', async () => {
@@ -1620,4 +1667,79 @@ test('setNumber rejects non-finite values before activating the control', async 
 
   await assert.rejects(size.setNumber(Number.NaN), /finite/i);
   assert.deepEqual(calls, []);
+});
+
+test('visible native select labels reuse verified selection without dispatching a change when it took', async () => {
+  const calls: string[] = [];
+  let value = 'view';
+  _setGlobal(
+    'browser',
+    {
+      async execute() {
+        calls.push('read-option');
+        return 'edit';
+      },
+    },
+    false,
+  );
+  await selectOptionByVisibleText(
+    {
+      async getValue() {
+        return value;
+      },
+      async selectByAttribute(attribute, next) {
+        calls.push(`select:${attribute}:${next}`);
+        value = String(next);
+      },
+    },
+    'Can edit',
+  );
+  assert.equal(value, 'edit');
+  assert.deepEqual(calls, ['read-option', 'select:value:edit']);
+});
+
+test('ineffective native option clicks use the supplied driver for readback fallback, never another browser', async () => {
+  const calls: string[] = [];
+  let value = 'view';
+  _setGlobal(
+    'browser',
+    {
+      async execute(_script: unknown, ...args: unknown[]) {
+        if (args[1] === 'Can edit') {
+          calls.push('read-option');
+          return 'edit';
+        }
+        assert.equal(args[1], 'edit');
+        calls.push('change');
+        value = 'edit';
+      },
+    },
+    false,
+  );
+  // Capture this driver's bound command, then replace the global browser with
+  // a different actor. Secondary Teams Chrome sessions must retain their owner.
+  const driver = { execute: browser.execute };
+  _setGlobal(
+    'browser',
+    {
+      async execute() {
+        throw new Error('Wrong actor browser');
+      },
+    },
+    false,
+  );
+  await selectOptionByVisibleText(
+    {
+      async getValue() {
+        return value;
+      },
+      async selectByAttribute(attribute, next) {
+        calls.push(`select:${attribute}:${next}`);
+      },
+    },
+    'Can edit',
+    driver,
+  );
+  assert.equal(value, 'edit');
+  assert.deepEqual(calls, ['read-option', 'select:value:edit', 'change']);
 });

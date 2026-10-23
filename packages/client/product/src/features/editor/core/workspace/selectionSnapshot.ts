@@ -2,7 +2,7 @@ import type { SceneTarget } from '@repo/engine/scene';
 import type { SceneSelectionSnapshot } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Shape and meta keys for the selection sidecar that rides on Y.UndoManager
+ * Shape and meta keys for the selection sidecar that rides on history
  * stack items. Owned by `useUndoSelectionSidecar` (the global capture +
  * restore loop) but shared with surfaces that need to hijack a specific
  * stack item's snapshot — e.g. the "exit editing + delete empty text"
@@ -10,9 +10,9 @@ import type { SceneSelectionSnapshot } from '@/features/editor/core/selection/sc
  * the restored node.
  *
  * Scope is intentionally narrow: canvas selection state ONLY. The editing
- * `nodeId` lives in the Y.Doc's `editingSessions` slot and rides yjs undo
- * directly (the product editingSessionsBridge fans Y.Map changes into
- * Zustand). The PM cursor / selection range lives in PM and is restored by
+ * `nodeId` is the doc's local editing session, which rides the same history
+ * entry as a local effect (the product editingSessionsBridge fans its
+ * changes into Zustand). The PM cursor / selection range lives in PM and is restored by
  * the `yUndoBridge` plugin via its own `prevSel` meta on the same stack
  * item — separate key, no collision.
  */

@@ -2,6 +2,7 @@ import type { CausalAllListener } from './SceneGraph';
 import type { RecentNodeChange } from './RecentChanges';
 import type { NodePlacement } from './nodePlacement';
 import type { SceneChangeReader } from './SceneChangeReader';
+import type { SceneTextBodyAccess } from './textBodyAccess';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type {
   BaseNode,
@@ -75,7 +76,21 @@ export interface SceneGraphCausalSubscription {
  * helpers invoke. Callers that need the richer subscription API should
  * use the concrete `SceneGraph` type.
  */
-export interface SceneGraphLike {
+export interface SceneGraphLike extends SceneTextBodyAccess {
+  // --- Text bodies (declared on `SceneTextBodyAccess`) ---
+  //
+  // A text node's rich-text body is reached ONLY through these four verbs:
+  //   editTextBody(nodeId, edit) — edit the body in place through a
+  //     `TextBodyHandle`. Runs inside the caller's open transaction and marks
+  //     the node changed with a `textBody` fact, exactly as any nested body
+  //     write does. `false` when the node has no body.
+  //   readTextBody(nodeId) — the body's content as PM JSON.
+  //   getTextBodyRevision(nodeId) — changes with every body change from any
+  //     writer; caches key on `(nodeId, revision)`, never fragment identity.
+  //   textBodyFragment(nodeId) — the live fragment, for binding an editor
+  //     (ySyncPlugin) and for read-only position helpers. Never write to it.
+  // `node.components.text.doc` on a node VALUE is for reading only.
+
   // --- Reads ---
   getNode(id: string): BaseNode | undefined;
   /** Authoritative parent and transform, including earlier same-batch writes.
@@ -156,70 +171,88 @@ export interface SceneGraphLike {
   /** Delete one key from the existing componentProperties Y.Map. */
   removeComponentPropertyValue(id: string, defId: string): void;
 
+  /*
+   * Collection items (fills, strokes, effects) are addressed by IDENTITY —
+   * their `referenceId` — never by sorted position: a position is one
+   * replica's view and names a neighbour once a peer inserts or removes a
+   * sibling. Every stored item carries an id; see `collectionItems.ts` for
+   * minting and for legacy rows persisted without one.
+   */
+
   /**
-   * Patch a single item inside an array-backed component (fills, strokes,
-   * effects). `index` refers to the item's position in sort order.
-   * Individual-field updates preserve CRDT semantics — concurrent peer
-   * edits to other items / other fields of the same item merge cleanly.
+   * Patch the item `itemId` inside an array-backed component. Individual-field
+   * updates preserve CRDT semantics — concurrent peer edits to other items /
+   * other fields of the same item merge cleanly. `undefined` values are
+   * skipped; the id itself is immutable (a `referenceId` in the patch is
+   * ignored). No-op when no item carries the id.
    */
   updateCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
     partial: Partial<CollectionItem<K>>,
   ): void;
-  /** Replace the complete ordered collection in one CRDT transaction. */
+  /** Replace the complete ordered collection in one CRDT transaction. Items
+   *  keep their own ids; an item without one (or repeating an earlier item's)
+   *  is minted a fresh one. */
   replaceCollectionItems<K extends CollectionKey>(
     nodeId: string,
     collection: K,
     items: readonly CollectionItem<K>[],
   ): void;
-  /** Insert a new item into an array-backed component. When `index` is
-   *  omitted, the item is appended at the end. */
+  /** Insert a new item at sort-order `index` (appended when omitted) and
+   *  return the id it was stored under — its own `referenceId` unless absent
+   *  or already used by a sibling, in which case a fresh one is minted.
+   *  `undefined` when the node does not exist. */
   insertCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
     item: CollectionItem<K>,
     index?: number,
-  ): void;
-  /** Remove an item from an array-backed component by sort-order index. */
+  ): string | undefined;
+  /** Remove the item `itemId`. No-op when no item carries the id. */
   removeCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
   ): void;
-  /** Delete a single optional field from a collection item (the field
-   *  disappears rather than being set to `undefined`). */
+  /** Delete a single optional field from the item `itemId` (the field
+   *  disappears rather than being set to `undefined`). `referenceId` is not
+   *  clearable. */
   clearCollectionItemField<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
     field: keyof CollectionItem<K> & string,
   ): void;
   /**
-   * Find a collection item's sort-order index by its `referenceId`. Reads
-   * directly from the CRDT state — safe to call within a nested Yjs
-   * transaction before the shadow has rebuilt (where shadow-based lookups
-   * would miss items just-stamped in the same transaction). Returns `-1`
-   * when the collection is absent or no item carries that key.
+   * Resolve the item at sort-order `index` — the position a caller's VIEW
+   * shows it at — to its id, reading the live CRDT state. A legacy row stored
+   * without an id is stamped first: with `preferredId` when given and unused
+   * by a sibling, otherwise with an id every replica derives identically.
+   * Returns the row's id (which differs from `preferredId` when the row was
+   * already stamped), or `undefined` when there is no item at `index`.
+   *
+   * The ONE positional entry point: translate once, at the moment a view
+   * position becomes an intent, then address the item by the returned id.
    */
-  findCollectionItemIndex<K extends CollectionKey>(
+  ensureCollectionItemId<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    itemKey: string,
-  ): number;
+    index: number,
+    preferredId?: string,
+  ): string | undefined;
   /**
-   * Read one collection item at its sort-order `index` from the live CRDT
-   * state — so it reflects writes queued earlier in the SAME Yjs transaction
-   * (the shadow hasn't rebuilt yet). The read companion to
-   * `updateCollectionItem`; use it when a write must compose on top of an
-   * earlier same-transaction write. Returns `undefined` when the collection or
-   * index is absent.
+   * Read the item `itemId` from the live CRDT state — so it reflects writes
+   * queued earlier in the SAME transaction (the shadow hasn't rebuilt yet).
+   * Use it when a write must compose on top of an earlier same-transaction
+   * write, or to ask whether an item exists right now. `undefined` when no
+   * item carries the id.
    */
   getCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
   ): CollectionItem<K> | undefined;
 
   // --- Batching ---

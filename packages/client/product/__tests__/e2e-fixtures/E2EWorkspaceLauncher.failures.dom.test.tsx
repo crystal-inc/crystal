@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   openWorkspaceDoc: vi.fn(),
   buildScenario: vi.fn(),
+  getWorkspace: vi.fn(),
   getCurrentTeam: vi.fn(),
   listWorkspaces: vi.fn(),
   listProjects: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('@/navigation/RouterProvider', () => ({
 vi.mock('@/features/workspace-catalog', () => ({
   useWorkspaceCatalog: () => ({
     catalog: {
+      getWorkspace: mocks.getWorkspace,
       getCurrentTeam: mocks.getCurrentTeam,
       listWorkspaces: mocks.listWorkspaces,
       listProjects: mocks.listProjects,
@@ -162,6 +164,7 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
     deleteThemes = [];
     deleteRequests = [];
     for (const mock of Object.values(mocks)) mock.mockReset();
+    mocks.getWorkspace.mockResolvedValue(null);
     mocks.getCurrentTeam.mockResolvedValue({
       id: 'e2e-team',
       name: 'E2E',
@@ -181,6 +184,110 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it('preserves storage when the existing metadata lookup fails', async () => {
+    mocks.listWorkspaces.mockRejectedValueOnce(
+      new Error('metadata unavailable'),
+    );
+    renderLauncher().click();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'metadata unavailable',
+    );
+    expect(deleteRequests).toHaveLength(0);
+    expect(mocks.openWorkspaceDoc).not.toHaveBeenCalled();
+    expect(mocks.createWorkspace).not.toHaveBeenCalled();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(['existing', 'failed'] as const)(
+    'does not compensate untouched storage when an unmounted metadata lookup settles as %s',
+    async (outcome) => {
+      let settleMetadata!: () => void;
+      mocks.listWorkspaces.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settleMetadata = () => {
+              if (outcome === 'existing') resolve([{ id: 'e2e-workspace' }]);
+              else reject(new Error('metadata unavailable after unmount'));
+            };
+          }),
+      );
+      const mounted = render(<E2EWorkspaceLauncher />);
+      screen.getByRole('button', { name: 'Open E2E workspace' }).click();
+      await waitFor(() => expect(mocks.listWorkspaces).toHaveBeenCalledOnce());
+      mounted.unmount();
+      render(<E2EWorkspaceLauncher />);
+      const currentButton = screen.getByRole('button', {
+        name: 'Open E2E workspace',
+      });
+      expect(currentButton).toHaveProperty('disabled', true);
+      await act(async () => {
+        settleMetadata();
+      });
+      await waitFor(() =>
+        expect(currentButton).toHaveProperty('disabled', false),
+      );
+      expect(deleteRequests).toHaveLength(0);
+      expect(mocks.openWorkspaceDoc).not.toHaveBeenCalled();
+      expect(mocks.createWorkspace).not.toHaveBeenCalled();
+      expect(mocks.navigate).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
+  it.each(['draft', 'project', 'new-project'] as const)(
+    'creates an absent %s fixture through accessible listings without probing its denied metadata ID',
+    async (location) => {
+      mocks.getWorkspace.mockRejectedValue(
+        new Error('Resource access denied (403)'),
+      );
+      mocks.openWorkspaceDoc.mockResolvedValueOnce(makeDoc());
+      if (location === 'draft') mocks.getCurrentTeam.mockResolvedValue(null);
+      if (location === 'project')
+        mocks.listProjects.mockResolvedValue([{ id: 'e2e-project' }]);
+      renderLauncher().click();
+
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledOnce());
+      expect(mocks.getWorkspace).not.toHaveBeenCalled();
+      expect(mocks.createWorkspace).toHaveBeenCalledOnce();
+      expect(mocks.listWorkspaces).toHaveBeenNthCalledWith(1, {
+        kind: 'drafts',
+        userId: 'e2e-user',
+      });
+      if (location === 'project') {
+        expect(mocks.listWorkspaces).toHaveBeenNthCalledWith(2, {
+          kind: 'project',
+          teamId: 'e2e-team',
+          projectId: 'e2e-project',
+        });
+      } else {
+        expect(mocks.listWorkspaces).toHaveBeenCalledOnce();
+      }
+      expect(mocks.createProject).toHaveBeenCalledTimes(
+        location === 'new-project' ? 1 : 0,
+      );
+      expect(deleteRequests).toHaveLength(1);
+      expect(mocks.buildScenario).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('opens an existing project fixture without reseeding its history', async () => {
+    mocks.getWorkspace.mockRejectedValue(
+      new Error('Resource access denied (403)'),
+    );
+    mocks.listProjects.mockResolvedValue([{ id: 'e2e-project' }]);
+    mocks.listWorkspaces
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'e2e-workspace' }]);
+    renderLauncher().click();
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledOnce());
+    expect(mocks.getWorkspace).not.toHaveBeenCalled();
+    expect(deleteRequests).toHaveLength(0);
+    expect(mocks.openWorkspaceDoc).not.toHaveBeenCalled();
+    expect(mocks.createProject).not.toHaveBeenCalled();
+    expect(mocks.createWorkspace).not.toHaveBeenCalled();
   });
 
   it('single-flights repeated activation through one reset, seed, catalog registration, and navigation', async () => {
@@ -203,6 +310,27 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
     expect(scenarioDoc.atomic).toHaveBeenCalledTimes(1);
     expect(mocks.buildScenario).toHaveBeenCalledTimes(1);
     expect(mocks.createWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a personal draft fixture without requiring or creating a team', async () => {
+    mocks.getCurrentTeam.mockResolvedValue(null);
+    mocks.openWorkspaceDoc.mockResolvedValueOnce(makeDoc());
+    renderLauncher().click();
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
+    expect(mocks.listProjects).not.toHaveBeenCalled();
+    expect(mocks.createProject).not.toHaveBeenCalled();
+    expect(mocks.listWorkspaces).toHaveBeenCalledWith({
+      kind: 'drafts',
+      userId: 'e2e-user',
+    });
+    expect(mocks.createWorkspace).toHaveBeenCalledWith({
+      id: 'e2e-workspace',
+      name: 'E2E workspace',
+      location: { kind: 'draft', userId: 'e2e-user' },
+      actorId: 'e2e-user',
+      at: expect.any(Number),
+    });
   });
 
   it('deletes an incompatible persisted fixture before opening the replacement document', async () => {

@@ -137,7 +137,7 @@ describe('Open in browser', () => {
     });
     expect(notify).toHaveBeenCalledWith(
       expect.stringContaining('built-in browser'),
-      { error: true },
+      { severity: 'error' },
     );
     expect(save).not.toHaveBeenCalled();
   });

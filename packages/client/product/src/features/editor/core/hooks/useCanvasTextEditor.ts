@@ -4,6 +4,7 @@ import { getCurrentDoc } from '../engine/currentDoc';
 import { withCanvasHistoryOwner } from '../workspace/useUndo';
 import { captureActiveTextCreationProperties } from '../text-creation-properties/captureCurrentTextCreationProperties';
 import { useState, useSyncExternalStore } from 'react';
+import type { XmlFragment } from 'yjs';
 import { useStore } from 'zustand';
 import { useOptionalCanvasSession } from '../workspace/CanvasSessionContext';
 import { mainCanvasViewState } from '../engine/canvasStateBinding';
@@ -69,7 +70,7 @@ export function useCanvasTextEditingActions() {
           );
       };
       return {
-        undoManager: doc?.undo.manager ?? null,
+        undoManager: doc?.undo ?? null,
         onUndo: () =>
           runHistory(() => doc?.undo.undoAsync() ?? Promise.resolve()),
         onRedo: () =>
@@ -82,6 +83,10 @@ export function useCanvasTextEditingActions() {
       ports.editing.getState().consumeTextCreationProperties(nodeId),
     consumeTextEntrySelection: (nodeId: string) =>
       ports.editing.getState().consumeTextEntrySelection(nodeId),
+    getTextEditingSession: (nodeId: string, fragment: XmlFragment) =>
+      ports.editing
+        .getState()
+        .getTextEditingSession(nodeId, fragment, session?.binding),
     getEntrySource(): 'yjs' | 'user' {
       return ports.editing.getState().lastEntrySource === 'yjs'
         ? 'yjs'

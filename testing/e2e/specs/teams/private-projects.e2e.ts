@@ -15,14 +15,10 @@ import {
   TEAMS_TIMEOUT,
   type TeamsBrowser,
 } from '../../harness/teams/catalog.ts';
-import {
-  inviteToTeam,
-  inviteToProject,
-  acceptInvitation,
-} from '../../harness/teams/sharing.ts';
+import { inviteToTeam, acceptInvitation } from '../../harness/teams/sharing.ts';
 
 describe('Teams private projects', () => {
-  it('member cannot discover private project; admin sees it with view and receives editing only through an explicit project invitation', async () => {
+  it('member cannot discover private projects; admin edits their existing files without an invitation', async () => {
     const id = randomUUID();
     await createTeamsOwner();
     const owner = teamsUi();
@@ -113,32 +109,18 @@ describe('Teams private projects', () => {
         workspaceId,
       );
       await drawTeamsRectangle(admin);
-      expect(
-        await waitForCanonicalWorkspace(
-          owner.driver,
-          readE2EAccount().apiOrigin,
-          workspaceId,
-        ),
-      ).toEqual(before);
-      await adminUi.navigate(privateProjectPath);
-      await adminUi.click('Share project');
-      await adminUi.screen('Share');
-      expect(await adminUi.text()).toContain('administrators');
-      await adminUi.click('Close');
-      await owner.navigate(privateProjectPath);
-      const editInvitation = await inviteToProject(adminEmail, 'Can edit');
-      await acceptInvitation(adminEmail, admin, editInvitation);
-      await adminUi.navigate(privateFile);
-      await adminUi
-        .control('Share')
-        .waitForDisplayed({ timeout: TEAMS_TIMEOUT });
-      await drawTeamsRectangle(admin);
       await waitForCanonicalWorkspace(
         owner.driver,
         readE2EAccount().apiOrigin,
         workspaceId,
         (head) => head.headSeq > before.headSeq,
       );
+      await adminUi.navigate(privateProjectPath);
+      await adminUi.click('Share project');
+      await adminUi.screen('Share');
+      expect(await adminUi.text()).toContain('Your access: Can edit');
+      expect(await adminUi.text()).toContain('Team administrator access');
+      await adminUi.click('Close');
     } finally {
       await Promise.allSettled(
         sessions.map((session) => session.deleteSession()),

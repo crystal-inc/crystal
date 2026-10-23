@@ -90,3 +90,38 @@ describe('serializeNodeToSvg — headless text fallback preserves mixed runs', (
     expect(svg).toContain('text-decoration="underline"');
   });
 });
+
+describe('serializeNodeToSvg — headless text fallback paints the node fill on glyphs', () => {
+  it('overrides every run colour with the first visible solid fill', () => {
+    const graph = createStandaloneSceneGraph();
+    const textNode = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+      fills: {
+        fills: [
+          {
+            paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+            opacity: 0.5,
+            visible: true,
+          },
+        ],
+      },
+    });
+    textNode.components.text!.doc = buildTextDocFragment([
+      {
+        runs: [
+          {
+            text: 'Save',
+            marks: [{ type: 'color', attrs: { value: '#ff0000' } }],
+          },
+        ],
+      },
+    ]);
+    graph.addNode(textNode);
+
+    const { svg } = serializeNodeToSvg(graph, textNode.id);
+
+    expect(svg).toContain('fill="#ffffff" fill-opacity="0.5"');
+    expect(svg).not.toContain('#ff0000');
+    expect(svg).not.toContain('<rect');
+  });
+});

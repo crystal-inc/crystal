@@ -15,7 +15,82 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::ImageFit;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
-use crate::tiles::grid::{tile_baked_world_rect, Bounds, TileRange};
+use crate::tiles::grid::{
+    tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
+};
+
+/// How far past the interest range the cached spatial query reaches per side:
+/// this fraction of the range, never less than one tile. A pan crosses tile
+/// boundaries for a while before it leaves that region.
+const QUERY_SLACK: f32 = 0.25;
+
+/// A region query kept across tile-range changes. The query itself (candidates,
+/// their ancestor closure and the bleed walk over them) costs per node in the
+/// region, which is most of the page when zoomed out; filtering what it found
+/// down to the current range costs one index lookup per candidate.
+struct SpatialQuery {
+    scene: u64,
+    grid: u64,
+    modifiers: u64,
+    factor: f32,
+    /// The world region queried and the candidates it held.
+    world: Bounds,
+    candidates: HashSet<u32>,
+    /// World units the bleed padded the query by.
+    bleed: f32,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SPATIAL_QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Region queries run on this thread (tests only).
+#[cfg(test)]
+pub(super) fn test_spatial_queries() -> usize {
+    SPATIAL_QUERIES.with(|count| count.get())
+}
+
+fn grown(world: Bounds, dx: f32, dy: f32) -> Bounds {
+    Bounds {
+        x: world.x - dx,
+        y: world.y - dy,
+        w: world.w + 2.0 * dx,
+        h: world.h + 2.0 * dy,
+    }
+}
+
+fn covers(outer: Bounds, inner: Bounds) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.x + inner.w <= outer.x + outer.w
+        && inner.y + inner.h <= outer.y + outer.h
+}
+
+/// The candidates `query_paint_region(world)` would return, taken from a cached
+/// query over a region containing `world`: the ids the grid indexes inside
+/// `world` grown by the cached bleed, by the same cell test `ids_in_world` uses.
+/// The cached bleed was measured over the larger region, so it is never smaller.
+fn candidates_within(grid: &TileGrid, query: &SpatialQuery, world: Bounds) -> HashSet<u32> {
+    let range = world_to_tiles(
+        &grown(world, query.bleed, query.bleed),
+        CANONICAL_INDEX_FACTOR,
+        1.0,
+    );
+    query
+        .candidates
+        .iter()
+        .copied()
+        .filter(|id| {
+            grid.tiles_of(*id).is_some_and(|tiles| {
+                tiles.min_col <= range.max_col
+                    && tiles.max_col >= range.min_col
+                    && tiles.min_row <= range.max_row
+                    && tiles.max_row >= range.min_row
+            })
+        })
+        .collect()
+}
 
 #[path = "resource_priority.rs"]
 mod priority;
@@ -61,6 +136,8 @@ pub(super) struct TextCandidates {
 #[derive(Default)]
 pub(super) struct ResourceNeeds {
     key: Option<Key>,
+    /// The spatial query `candidates` was last filtered from.
+    query: Option<SpatialQuery>,
     /// Spatially admitted resource consumers (text, images, instances), including
     /// neighbors needed by effects. Geometry-only nodes still paint normally.
     pub candidates: HashSet<u32>,
@@ -185,14 +262,45 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         needs.candidates = if interest.is_empty() {
             HashSet::new()
         } else {
-            super::compose::query_paint_region(
+            let world = range_world(interest, vp.factor());
+            let current = needs.query.as_ref().is_some_and(|query| {
+                query.scene == key.scene
+                    && query.grid == key.grid
+                    && query.modifiers == key.modifiers
+                    && query.factor == key.factor
+                    && covers(query.world, world)
+            });
+            if !current {
+                let tile = tile_baked_world_rect((0, 0), vp.factor());
+                let region = grown(
+                    world,
+                    (world.w * QUERY_SLACK).max(tile.w),
+                    (world.h * QUERY_SLACK).max(tile.h),
+                );
+                #[cfg(test)]
+                SPATIAL_QUERIES.with(|count| count.set(count.get() + 1));
+                let found = super::compose::query_paint_region(
+                    &state.grid,
+                    &state.pool,
+                    region,
+                    vp.factor(),
+                    &state.modifiers,
+                );
+                needs.query = Some(SpatialQuery {
+                    scene: key.scene,
+                    grid: key.grid,
+                    modifiers: key.modifiers,
+                    factor: key.factor,
+                    world: region,
+                    bleed: found.bucket() as f32 / vp.factor(),
+                    candidates: found.candidates,
+                });
+            }
+            candidates_within(
                 &state.grid,
-                &state.pool,
-                range_world(interest, vp.factor()),
-                vp.factor(),
-                &state.modifiers,
+                needs.query.as_ref().expect("queried above"),
+                world,
             )
-            .candidates
         };
         if state.direct_modifier_paint {
             // The grid stores committed geometry, while the direct gesture pass

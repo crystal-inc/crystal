@@ -232,12 +232,10 @@ describe('setValueSource', () => {
 /**
  * Stroke width is a COLLECTION target (`{ kind:'stroke', strokeKey, field:'width' }`).
  * Unlike transform (which writes straight to the component), the write-back must
- * locate the stroke inside `strokes[]` by its `referenceId`. A freshly-added
- * stroke has NO `referenceId`, and the property panel addresses it with a
- * fabricated stable key (`useStableTargetKey`). The trivial plain-number commit
- * path used to skip the `referenceId`-stamping step (`writeValueSourceEntries`),
- * so `findCollectionItemIndex` returned -1 and the typed width was silently
- * dropped — the field reverted to 1. These lock the collection-target commit.
+ * locate the stroke inside `strokes[]` by its `referenceId`, which every
+ * stored stroke carries. The trivial plain-number commit path once skipped the
+ * identity step and the typed width was silently dropped — the field reverted
+ * to 1. These lock the collection-target commit.
  */
 const strokeWidth = (key: string) =>
   ({ kind: 'stroke', strokeKey: key, field: 'width' }) as const;
@@ -252,7 +250,7 @@ async function addRectWithStroke(
 ): Promise<BaseNode> {
   const node = createNode('rect', {
     transform: { width: 100, x: 0, y: 0, height: 100, rotation: 0 },
-    strokes: { strokes: [createDefaultStroke()] }, // width 1, NO referenceId
+    strokes: { strokes: [createDefaultStroke()] }, // width 1; minted an id on add
   });
   await addNode(doc, graph, node);
   return node;
@@ -263,11 +261,9 @@ describe('setValueSource — stroke width (collection target)', () => {
     const { doc, graph } = await setup();
     const node = await addRectWithStroke(doc, graph);
 
-    // Fabricated key — the stroke has no referenceId, exactly like a fresh
-    // stroke addressed by `useStableTargetKey`.
     const res = await setValueSource({
       nodeId: node.id,
-      target: strokeWidth('sk-fallback'),
+      target: strokeWidth(firstStroke(graph, node.id).referenceId!),
       text: '8',
     });
 
@@ -282,7 +278,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     const node = await addRectWithStroke(doc, graph);
     const res = await setValueSource({
       nodeId: node.id,
-      target: strokeWidth('sk-fallback'),
+      target: strokeWidth(firstStroke(graph, node.id).referenceId!),
       text: '12',
     });
     expect(res.ok).toBe(true);
@@ -294,7 +290,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     const node = await addRectWithStroke(doc, graph);
     const res = await setValueSource({
       nodeId: node.id,
-      target: strokeWidth('sk-fallback'),
+      target: strokeWidth(firstStroke(graph, node.id).referenceId!),
       text: '8px',
     });
 
@@ -311,7 +307,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     // Prime a non-trivial source (stamps a referenceId + stores the entry).
     await setValueSource({
       nodeId: node.id,
-      target: strokeWidth('sk-fallback'),
+      target: strokeWidth(firstStroke(graph, node.id).referenceId!),
       text: '1rem',
     });
     expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(16));
@@ -320,7 +316,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     // the entry strips the stroke's (now-orphan) referenceId.
     const res = await setValueSource({
       nodeId: node.id,
-      target: strokeWidth('sk-fallback'),
+      target: strokeWidth(firstStroke(graph, node.id).referenceId!),
       text: '8',
     });
     expect(res.ok).toBe(true);
@@ -339,7 +335,7 @@ describe('setValueSource — stroke width (collection target)', () => {
 
     const res = await setValueSource({
       nodeId: node.id,
-      target: strokeWidth('sk-fallback'),
+      target: strokeWidth(firstStroke(graph, node.id).referenceId!),
       text: '{border.w}',
     });
 
@@ -359,12 +355,13 @@ describe('setValueSource — inherited instance collection target', () => {
         effects: [
           {
             type: 'dropShadow',
+            referenceId: 'effect-1',
             visible: true,
             radius: 4,
             spread: 0,
             offset: { x: 0, y: 4 },
           },
-          { type: 'blur', visible: true, radius: 7 },
+          { type: 'blur', visible: true, radius: 7, referenceId: 'effect-2' },
         ],
       },
     });
@@ -413,7 +410,11 @@ describe('setValueSource — inherited instance collection target', () => {
     const { doc, graph } = await setup();
     const main = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+      effects: {
+        effects: [
+          { type: 'blur', visible: true, radius: 7, referenceId: 'effect-1' },
+        ],
+      },
     });
     const instance = createInstanceNode({
       componentSetId: main.id,
@@ -442,7 +443,12 @@ describe('setValueSource — inherited instance collection target', () => {
     // Proven the only way override presence can be: change the component and
     // see whether this instance still follows.
     await doc.atomic('edit main', () => {
-      graph.updateCollectionItem(main.id, 'effects', 0, { radius: 21 });
+      graph.updateCollectionItem(
+        main.id,
+        'effects',
+        graph.getNode(main.id)!.components.effects!.effects[0]!.referenceId!,
+        { radius: 21 },
+      );
     });
     const node = graph.getNode(instance.id)!;
     expect(
@@ -455,7 +461,11 @@ describe('setValueSource — inherited instance collection target', () => {
     const { doc, graph } = await setup();
     const main = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+      effects: {
+        effects: [
+          { type: 'blur', visible: true, radius: 7, referenceId: 'effect-1' },
+        ],
+      },
     });
     const instance = createInstanceNode({
       componentSetId: main.id,
@@ -493,7 +503,11 @@ describe('setValueSource — inherited instance collection target', () => {
     const { doc, graph } = await setup();
     const main = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+      effects: {
+        effects: [
+          { type: 'blur', visible: true, radius: 7, referenceId: 'effect-1' },
+        ],
+      },
     });
     const instance = createInstanceNode({
       componentSetId: main.id,
@@ -527,7 +541,11 @@ it.each([false, true])(
   async (inherited) => {
     const { doc, graph } = await setup();
     const template = createNode('frame', {
-      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+      effects: {
+        effects: [
+          { type: 'blur', visible: true, radius: 7, referenceId: 'effect-1' },
+        ],
+      },
     });
     const node = inherited
       ? createInstanceNode({
@@ -576,7 +594,7 @@ it.each([false, true])(
       await pending;
       expect(await completed).toMatchObject({ ok: true });
       expect(
-        doc.undo.manager.undoStack.at(-1)?.meta.get(SELECTION_KEY),
+        doc.undo.undoEntries().at(-1)?.meta.get(SELECTION_KEY),
       ).toEqual(snapshot);
       if (inherited)
         expect(

@@ -19,6 +19,7 @@ import {
   drawnScene,
   presenceSceneGraph,
 } from '../../../src/rendering/helpers/presenceSceneGraph';
+import { LocalScene } from '@repo/engine/scene';
 import { dragPresence } from '../../_gesturePresence';
 import { frameWithChild } from './_drawnSceneFixture';
 
@@ -148,5 +149,26 @@ describe('drawnScene', () => {
     expect(nodeWorldAffine(live, 'f').tx).toBeCloseTo(300, 9);
     expect(unindexed!({ x: 320, y: 60, width: 1, height: 1 })).toEqual(['f']);
     expect(unindexed!({ x: 20, y: 60, width: 1, height: 1 })).toEqual([]);
+  });
+
+  /**
+   * Derived geometry is indexed at its settled bounds, so it must not turn
+   * every pointer move into a linear scan: a large imported file holds such a
+   * patch on thousands of nodes, and hover cost ~65 ms a move.
+   */
+  it('searches only previews, never the derived background geometry', () => {
+    const graph = frameWithChild();
+    const local = new LocalScene(graph);
+    local
+      .forOwner('geometry', { role: 'derived-background' })
+      .overrideNode('f', { transform: { width: 300 } });
+    const settled = drawnScene(graph, new WorldTransformCache(), null, local);
+    expect(settled.unindexed).toBeUndefined();
+
+    local.forOwner('remote').overrideNode('c', { transform: { x: 400 } });
+    const previewed = drawnScene(graph, new WorldTransformCache(), null, local);
+    expect(previewed.unindexed!({ x: 460, y: 60, width: 1, height: 1 })).toEqual(
+      ['c'],
+    );
   });
 });

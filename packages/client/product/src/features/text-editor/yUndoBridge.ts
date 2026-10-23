@@ -1,17 +1,11 @@
 /**
  * Tiny ProseMirror plugin that stamps PM relative-position selection meta
- * onto stack items of an externally-owned `Y.UndoManager`. Conceptually
- * a forked-down version of `y-prosemirror/src/plugins/undo-plugin.js` with
- * two material changes:
+ * onto the entries of the workspace's undo history (`doc.undo`). Conceptually
+ * a forked-down version of `y-prosemirror/src/plugins/undo-plugin.js`:
  *
- *   1. Accepts the `Y.UndoManager` as a constructor argument and does NOT
- *      create or own one. Critical: the upstream `yUndoPlugin` calls
- *      `undoManager.destroy()` in its plugin view destroy hook (verified in
- *      `node_modules/y-prosemirror/src/plugins/undo-plugin.js`). For our
- *      shared `doc.undo.manager`, that would also clear `trackedOrigins`,
- *      detach the `afterTransaction` listener, and wipe every observer —
- *      catastrophic for the rest of the app. We unsubscribe ONLY our own
- *      listeners on destroy.
+ *   1. It owns no undo manager. History belongs to the `WorkspaceDoc`; the
+ *      plugin only subscribes to its entry events and unsubscribes ONLY its
+ *      own listeners on destroy.
  *
  *   2. No `undoCommand` / `redoCommand` exports. The text-editor keymap
  *      already routes `Mod-z` / `Mod-Shift-z` through `doc.undo.undo()` /
@@ -22,9 +16,9 @@
  *     as a Yjs `RelativePosition` (resolves to the correct absolute pos
  *     even after concurrent edits land via collab sync).
  *   - On `stack-item-added`, stamps that captured relative position onto
- *     the new stack item under the ySyncPlugin binding key.
+ *     the new entry under the ySyncPlugin binding key.
  *   - On `stack-item-popped`, reads the stamped position off the popped
- *     item and writes it back to `binding.beforeTransactionSelection` —
+ *     entry and writes it back to `binding.beforeTransactionSelection` —
  *     the ySyncPlugin's reverse-sync consumes that field to restore the PM
  *     caret to where it was before the typing happened.
  *
@@ -33,7 +27,8 @@
  * than letting PM guess.
  */
 
-import * as Y from 'yjs';
+import type * as Y from 'yjs';
+import type { UndoEventSource } from '@repo/workspace';
 import { Plugin, PluginKey, type EditorState } from 'prosemirror-state';
 import { ySyncPluginKey, getRelativeSelection } from 'y-prosemirror';
 
@@ -68,7 +63,7 @@ function readBinding(state: EditorState): MinimalBinding | null {
   return ystate?.binding ?? null;
 }
 
-export function yUndoBridge(undoManager: Y.UndoManager): Plugin<RelativeSelection | null> {
+export function yUndoBridge(history: UndoEventSource): Plugin<RelativeSelection | null> {
   return new Plugin<RelativeSelection | null>({
     key: yUndoBridgeKey,
     state: {
@@ -106,17 +101,14 @@ export function yUndoBridge(undoManager: Y.UndoManager): Plugin<RelativeSelectio
         if (stamped) binding.beforeTransactionSelection = stamped;
       };
 
-      undoManager.on('stack-item-added', onAdded);
-      undoManager.on('stack-item-popped', onPopped);
+      const offAdded = history.on('stack-item-added', onAdded);
+      const offPopped = history.on('stack-item-popped', onPopped);
 
       return {
         destroy: () => {
-          // CRITICAL: only unsubscribe OUR listeners. Do NOT call
-          // `undoManager.destroy()` — it would clear trackedOrigins and
-          // detach the underlying `afterTransaction` observer, killing the
-          // whole app-level undo system.
-          undoManager.off('stack-item-added', onAdded);
-          undoManager.off('stack-item-popped', onPopped);
+          // Only OUR listeners: history belongs to the document.
+          offAdded();
+          offPopped();
         },
       };
     },

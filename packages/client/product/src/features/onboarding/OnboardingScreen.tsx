@@ -1,3 +1,4 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { useRef, useState, type FormEvent } from 'react';
 import {
   AnimatePresence,
@@ -185,9 +186,7 @@ export function OnboardingScreen({
               className='flex flex-col gap-4'
             >
               {error ? (
-                <p role='alert' className='text-center text-sm text-app-menu'>
-                  {error}
-                </p>
+                <InlineNotice appearance='surface' severity='error'>{error}</InlineNotice>
               ) : null}
               <button
                 type='submit'

@@ -27,14 +27,11 @@ const api = {
   AUTH_OIDC_STATE_SIGNING_KEY: 'f'.repeat(64),
   SMTP_URL: 'smtps://fixture@smtp.crystal.test:465',
   EMAIL_FROM: 'sender@crystal.test',
-  CORS_ORIGINS: 'https://api.crystal.test',
+  API_PUBLIC_ORIGIN: 'https://api.crystal.test',
   HOSTED_DOCUMENT_PROVISIONING_TENANT_ID: 'crystal-hosted',
   AUTH_NATIVE_ORIGINS: 'tauri://localhost',
   AUTH_NATIVE_REDIRECT_URI: 'crystal-auth://callback',
   INVITATION_NATIVE_REDIRECT_URI: 'crystal-auth://invitations',
-  AUTH_ACCOUNT_ACTION_URL: 'https://api.crystal.test',
-  AUTH_APP_CONFIRM_URL: 'https://api.crystal.test/auth/confirm',
-  AUTH_APP_RESET_URL: 'https://api.crystal.test/auth/reset',
 };
 function check(changes = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'crystal-env-'));
@@ -74,9 +71,7 @@ for (const key of [
   'SMTP_URL',
   'EMAIL_FROM',
   'AUTH_OIDC_STATE_SIGNING_KEY',
-  'AUTH_ACCOUNT_ACTION_URL',
-  'AUTH_APP_CONFIRM_URL',
-  'AUTH_APP_RESET_URL',
+  'API_PUBLIC_ORIGIN',
   'HOSTED_DOCUMENT_PROVISIONING_TENANT_ID',
   'INVITATION_NATIVE_REDIRECT_URI',
 ])
@@ -89,8 +84,9 @@ for (const changes of [
   { SMTP_URL: 'https://smtp.crystal.test' },
   { EMAIL_FROM: 'invalid' },
   { AUTH_REGISTRATION_ALLOWED_EMAILS: 'bad-address' },
-  { AUTH_ACCOUNT_ACTION_URL: 'https://foreign.crystal.test' },
-  { AUTH_APP_RESET_URL: 'http://api.crystal.test/auth/reset' },
+  { API_PUBLIC_ORIGIN: 'https://api.crystal.test/path' },
+  { API_PUBLIC_ORIGIN: 'https://user:pass@api.crystal.test' },
+  { API_PUBLIC_ORIGIN: 'http://api.crystal.test' },
   { INVITATION_NATIVE_REDIRECT_URI: 'https://api.crystal.test/invitations' },
   { INVITATION_NATIVE_REDIRECT_URI: 'other-app://invitations' },
   { INVITATION_NATIVE_REDIRECT_URI: 'crystal-auth://invitations/' },
