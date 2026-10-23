@@ -107,7 +107,7 @@ interface ViewBox {
  * per-node in the returned {@link ExportReport} (never-silent) in SCENE-TRAVERSAL
  * (pre-order depth-first) order: a faithfully-drawn node is a `vector` outcome; a
  * node with one or more genuinely-dropped features (angular/diamond gradient,
- * backdrop blur, an unapplied blend mode, arrowheads, dropped image attributes,
+ * backdrop blur, an unapplied blend mode, endpoints, dropped image attributes,
  * unpositioned text) is one `omitted` outcome PER dropped feature. Still-drawn
  * approximations the pure engine can't bake but CAN draw as a representative
  * substitute — an inside/outside stroke as a centered stroke, corner smoothing as

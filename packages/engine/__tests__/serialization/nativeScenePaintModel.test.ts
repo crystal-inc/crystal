@@ -51,6 +51,24 @@ function gradientFills(stops: readonly unknown[]): unknown {
 }
 
 describe('native scene snapshot — current paint model', () => {
+  it.each(['line', 'arrow'] as const)(
+    'round %s endpoints survive the document snapshot',
+    (type) => {
+      const graph = createStandaloneSceneGraph();
+      const line = createNode(type, {
+        endpoints: { start: 'round', end: 'none' },
+      });
+      graph.addNode(line);
+      const snapshot = encodeNativeSceneSnapshot(graph, [line.id]);
+      expect(
+        parseNativeSceneSnapshot(snapshot).nodes[0]!.components.endpoints,
+      ).toEqual({
+        start: 'round',
+        end: 'none',
+      });
+    },
+  );
+
   it('carries a uniform stroke weight', () => {
     const { graph, id } = rectWith({
       strokes: strokeComponent({ kind: 'uniform', value: 2 }),

@@ -66,9 +66,9 @@ export const PROPERTY_TARGET = {
     opacity: componentFieldTarget('appearance', ['opacity']),
     blendMode: componentFieldTarget('appearance', ['blendMode']),
   },
-  arrowheads: {
-    start: componentFieldTarget('arrowheads', ['startArrowhead']),
-    end: componentFieldTarget('arrowheads', ['endArrowhead']),
+  endpoints: {
+    start: componentFieldTarget('endpoints', ['start']),
+    end: componentFieldTarget('endpoints', ['end']),
   },
   image: {
     src: componentFieldTarget('image', ['src']),

@@ -405,6 +405,8 @@ describe('shared current world summary', () => {
     expect(actual).toEqual({
       handles: expected.handles,
       corners: expected.corners,
+      outline: expected.outline,
+      ...(expected.segment ? { segment: expected.segment } : {}),
     });
     const points = [
       ...expected.handles.map((h) => ({ x: h.screenX, y: h.screenY })),
@@ -729,4 +731,60 @@ describe('selected chrome terminal cleanup with foreign unsubscribe failures', (
       });
     },
   );
+});
+
+describe('prepared line endpoints', () => {
+  it('invalidates endpoint-dependent geometry after point edits and after translation', () => {
+    const f = fixture(1);
+    try {
+      const id = f.ids[0]!;
+      f.graph.updateNode(id, { type: 'line' });
+      f.graph.updateComponent(id, 'transform', {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 40,
+        rotation: 0,
+      });
+      f.graph.updateComponent(id, 'points', {
+        points: [
+          [0, 20],
+          [100, 20],
+        ],
+      });
+      f.owner.read();
+      const original = f.owner.readWorldSummary();
+      expect(original?.segment).toEqual([
+        { x: 0, y: 20 },
+        { x: 100, y: 20 },
+      ]);
+      f.graph.updateComponent(id, 'points', {
+        points: [
+          [0, 0],
+          [100, 40],
+        ],
+      });
+      f.owner.read();
+      expect(f.owner.readWorldSummary()?.segment).toEqual([
+        { x: 0, y: 0 },
+        { x: 100, y: 40 },
+      ]);
+      f.graph.updateComponent(id, 'transform', { x: 30, y: 25 });
+      const result = f.owner.read();
+      expect(f.owner.readWorldSummary()?.segment).toEqual([
+        { x: 30, y: 25 },
+        { x: 130, y: 65 },
+      ]);
+      expect(result.selectionChrome?.selection).toHaveLength(1);
+      expect(result.selectionChrome?.selection[0]!.handleMask).toBe(3);
+      expect(original?.segment).toEqual([
+        { x: 0, y: 20 },
+        { x: 100, y: 20 },
+      ]);
+    } finally {
+      f.owner.dispose();
+      f.localScene.clearAll();
+      f.graph.destroy();
+    }
+  });
 });

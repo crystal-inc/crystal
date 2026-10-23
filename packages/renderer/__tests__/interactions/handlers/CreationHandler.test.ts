@@ -1678,9 +1678,9 @@ describe('CreationHandler — point-to-point (line)', () => {
       expect(nodes).toHaveLength(1);
       expectCanonicalSegment(nodes[0]!, start, laterEnd);
       if (subTool === 'arrow') {
-        expect(nodes[0]!.components.arrowheads).toEqual({
-          startArrowhead: 'none',
-          endArrowhead: 'arrow',
+        expect(nodes[0]!.components.endpoints).toEqual({
+          start: 'none',
+          end: 'arrow',
         });
       }
       expect(h.setActiveTool).toHaveBeenCalledWith('move');

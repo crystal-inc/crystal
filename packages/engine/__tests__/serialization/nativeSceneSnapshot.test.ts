@@ -449,9 +449,9 @@ describe('NativeSceneSnapshotV4', () => {
             [10, 20],
           ],
         },
-        arrowheads: {
-          startArrowhead: 'circle',
-          endArrowhead: 'arrow',
+        endpoints: {
+          start: 'circle',
+          end: 'arrow',
         },
         path: {
           fillRule: 'evenodd',

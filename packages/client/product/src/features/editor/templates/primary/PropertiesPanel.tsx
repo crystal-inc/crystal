@@ -26,7 +26,6 @@ import {
   TextInputs,
   EffectsInputs,
   AppearanceInputs,
-  ArrowheadInputs,
   BehaviorSection,
   ImageInputs,
   PageSection,
@@ -265,13 +264,6 @@ function SelectionInspector({
         <ReactProfilerBoundary id='inspector-behavior'>
           <BehaviorSection selection={selection} />
         </ReactProfilerBoundary>
-      )}
-      {has('arrowheads') && (
-        <PropertyDecisionBoundary
-          availability={selection.property(PROPERTY_TARGET.arrowheads.start)}
-        >
-          <ArrowheadInputs selection={selection} />
-        </PropertyDecisionBoundary>
       )}
       {has('image') && (
         <PropertyDecisionBoundary

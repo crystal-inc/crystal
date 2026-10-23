@@ -522,3 +522,31 @@ fn same_scene_emits_deterministic_bytes() {
     let (b, _) = emit(&pool, 1).expect("emit b");
     assert_eq!(a, b, "the same scene must emit byte-identical PDFs");
 }
+
+#[test]
+fn round_endpoint_survives_vector_pdf_without_changing_the_flat_end() {
+    use std::sync::Arc;
+    use hayro::hayro_interpret::hayro_syntax::Pdf;
+    use hayro::hayro_interpret::InterpreterSettings;
+    use hayro::{render, RenderCache, RenderSettings};
+    use crate::scene::paint_data::{EndpointKind, PointsData, Stroke};
+
+    let mut pool = ShapesPool::new();
+    pool.upsert(base_shape(1, Kind::Frame, 0.0, 0.0, 200.0, 100.0));
+    let mut line = base_shape(2, Kind::Line, 50.0, 50.0, 100.0, 0.0);
+    line.parent = 1;
+    line.points = Some(PointsData { start_endpoint: EndpointKind::Round, end_endpoint: EndpointKind::None,
+        points: vec![(0.0, 0.0), (100.0, 0.0)] });
+    line.strokes = vec![Stroke { paint: ScenePaint::Solid { rgba: RED }, width: 20.0,
+        opacity: 0.5, position: StrokePosition::Center, visible: true, blend_mode: BlendMode::Normal,
+        dash: vec![], cap: StrokeCap::Butt, dash_phase: 0.0, border_contour: None }];
+    pool.upsert(line);
+    let (bytes, report) = emit(&pool, 1).expect("emit round line PDF");
+    assert!(report.degradations.is_empty(), "rounded solid stroke remains vector");
+    let pdf = Pdf::new(Arc::new(bytes)).expect("parse PDF");
+    let image = render(&pdf.pages()[0], &RenderCache::new(), &InterpreterSettings::default(), &RenderSettings::default());
+    let alpha = |x: usize, y: usize| image.data_as_u8_slice()[(y * image.width() as usize + x) * 4 + 3];
+    assert!((125..=130).contains(&alpha(44, 49)), "round end geometry is present in exported PDF");
+    assert!((125..=130).contains(&alpha(50, 49)), "join paints once in exported PDF");
+    assert_eq!(alpha(151, 49), 0, "other end stays flat in exported PDF");
+}

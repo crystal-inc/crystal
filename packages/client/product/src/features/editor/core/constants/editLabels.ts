@@ -84,8 +84,8 @@ export const EDIT_LABEL = {
   imageTileScale: field('Image tile scale'),
 
   // Arrowheads
-  startArrowhead: field('Start arrowhead'),
-  endArrowhead: field('End arrowhead'),
+  start: field('Start point'),
+  end: field('End point'),
 
   // Auto-layout
   autoLayout: field('Auto-layout'),

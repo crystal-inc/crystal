@@ -36,7 +36,7 @@ import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../../src/render-core/delta/DeltaSerializerV2';
 import {
-  ARROWHEADS,
+  ENDPOINTS,
   AUTO_RESIZE_MODES,
   BLEND_MODES,
   EFFECT_TYPES,
@@ -300,8 +300,8 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const points =
       pointsComp !== undefined && pointsComp.points.length > 0
         ? {
-            startArrowhead: ARROWHEADS[node.components.arrowheads?.startArrowhead ?? 'none'],
-            endArrowhead: ARROWHEADS[node.components.arrowheads?.endArrowhead ?? 'none'],
+            start: ENDPOINTS[node.components.endpoints?.start ?? 'none'],
+            end: ENDPOINTS[node.components.endpoints?.end ?? 'none'],
             points: pointsComp.points.map(([x, y]) => [x, y] as [number, number]),
           }
         : null;

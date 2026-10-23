@@ -186,12 +186,12 @@ function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
   const geom = geometry(node, ctx);
   if (!geom) return '';
 
-  if (hasComponent(node, 'arrowheads')) {
-    const a = node.components.arrowheads;
-    if (a.startArrowhead !== 'none' || a.endArrowhead !== 'none') {
+  if (hasComponent(node, 'endpoints')) {
+    const a = node.components.endpoints;
+    if (a.start !== 'none' || a.end !== 'none') {
       ctx.addDegradation(
         'arrowhead-unsupported',
-        'line/arrow arrowheads not emitted as geometry',
+        'line/arrow endpoints not emitted as geometry',
       );
     }
   }

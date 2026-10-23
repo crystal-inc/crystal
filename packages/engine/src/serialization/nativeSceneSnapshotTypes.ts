@@ -1,7 +1,7 @@
 import type { FlexItemLayout } from '../layout/types';
 import type {
   AppearanceComponent,
-  ArrowheadComponent,
+  EndpointComponent,
   ChildrenComponent,
   ComponentLayerComponent,
   ComponentPropertiesComponent,
@@ -109,7 +109,7 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly layoutGrids?: NativeSceneReadonly<LayoutGridComponent>;
   readonly text?: NativeTextComponentSnapshot;
   readonly points?: NativeSceneReadonly<PointsComponent>;
-  readonly arrowheads?: NativeSceneReadonly<ArrowheadComponent>;
+  readonly endpoints?: NativeSceneReadonly<EndpointComponent>;
   readonly image?: NativeSceneReadonly<ImageComponent>;
   readonly path?: NativeSceneReadonly<PathComponent>;
   readonly exportSettings?: NativeSceneReadonly<ExportSettingsComponent>;

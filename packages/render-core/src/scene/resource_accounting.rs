@@ -414,7 +414,7 @@ pub(crate) fn shape_payload_bytes(shape: &Shape) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::scene::paint_data::{
-        ArrowheadKind, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop, Paint,
+        EndpointKind, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop, Paint,
         PathData, PathVertex, PointsData, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
     };
     use crate::scene::shape::{InstanceOverrides, PropValue};
@@ -527,8 +527,8 @@ mod tests {
                 spread: 0.0,
             }],
             points: Some(PointsData {
-                start_arrowhead: ArrowheadKind::None,
-                end_arrowhead: ArrowheadKind::Arrow,
+                start_endpoint: EndpointKind::None,
+                end_endpoint: EndpointKind::Arrow,
                 points: vec![(1.0, 2.0), (3.0, 4.0)],
             }),
             path: Some(path()),

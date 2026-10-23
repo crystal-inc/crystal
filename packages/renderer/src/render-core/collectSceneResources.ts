@@ -75,7 +75,7 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   layoutGrids: 'none',
   text: 'font-token',
   points: 'none',
-  arrowheads: 'none',
+  endpoints: 'none',
   image: 'image',
   path: 'none',
   exportSettings: 'none',

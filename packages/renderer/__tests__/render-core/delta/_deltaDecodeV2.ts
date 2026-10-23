@@ -34,7 +34,7 @@ import {
   DELTA_MAGIC_LE,
   STROKE_POSITIONS,
   STROKE_CAPS,
-  ARROWHEADS,
+  ENDPOINTS,
   VERTEX_TYPES,
   FILL_RULES,
   IMAGE_FITS,
@@ -70,7 +70,7 @@ const KNOWN_BLEND_BYTES = new Set<number>(Object.values(BLEND_MODES));
 const KNOWN_EFFECT_BYTES = new Set<number>(Object.values(EFFECT_TYPES));
 const KNOWN_POSITION_BYTES = new Set<number>(Object.values(STROKE_POSITIONS));
 const KNOWN_CAP_BYTES = new Set<number>(Object.values(STROKE_CAPS));
-const KNOWN_ARROWHEAD_BYTES = new Set<number>(Object.values(ARROWHEADS));
+const KNOWN_ARROWHEAD_BYTES = new Set<number>(Object.values(ENDPOINTS));
 const KNOWN_VERTEX_BYTES = new Set<number>(Object.values(VERTEX_TYPES));
 const KNOWN_FILL_RULE_BYTES = new Set<number>(Object.values(FILL_RULES));
 // The generated IMAGE_FITS enum front-loads fill/contain/cover (0/1/2); the wire
@@ -200,8 +200,8 @@ export interface DecodedEffectV2 {
 }
 
 export interface DecodedPointsV2 {
-  startArrowhead: number;
-  endArrowhead: number;
+  start: number;
+  end: number;
   points: [number, number][];
 }
 
@@ -648,17 +648,17 @@ function parseComponentProps(
 
 function parsePoints(c: Cursor): DecodedPointsV2 {
   const count = c.u16();
-  const startArrowhead = assertKnown(
+  const start = assertKnown(
     c.u8(),
     KNOWN_ARROWHEAD_BYTES,
     'arrowhead',
   );
-  const endArrowhead = assertKnown(c.u8(), KNOWN_ARROWHEAD_BYTES, 'arrowhead');
+  const end = assertKnown(c.u8(), KNOWN_ARROWHEAD_BYTES, 'arrowhead');
   const points: [number, number][] = [];
   for (let i = 0; i < count; i++) {
     points.push([c.f32(), c.f32()]);
   }
-  return { startArrowhead, endArrowhead, points };
+  return { start, end, points };
 }
 
 function parsePath(c: Cursor): DecodedPathV2 {
@@ -1225,7 +1225,7 @@ function effectJson(effect: DecodedEffectV2): string {
 
 function pointsJson(points: DecodedPointsV2): string {
   return (
-    `{"start_arrowhead":${points.startArrowhead},"end_arrowhead":${points.endArrowhead}` +
+    `{"start_endpoint":${points.start},"end_endpoint":${points.end}` +
     `,"points_bits":[${points.points.map(pairBitsJson).join(',')}]}`
   );
 }

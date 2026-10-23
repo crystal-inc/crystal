@@ -5,10 +5,9 @@ import type { SelectionWorldSummary } from '../../core/SelectionWorldSummary';
  * is the geometry `hitTestHandles` (in `chromeHitTest.ts`) consumes to pick a
  * resize/rotate gesture.
  *
- * It is not merely computed from the same inputs as the drawn chrome: it rides
- * the SAME derivation. `selectionScopeBoxes` measures the boxes once, and both
- * `collectSelectionChrome` and this module read its output, so what the user can
- * grab follows the exact outline the user sees.
+ * `selectionScopeBoxes` supplies the same outline used by drawn chrome.
+ * Capability masks control which resize gestures are available; hiding corner
+ * squares that overlap at low zoom is visual only and must not remove hit targets.
  *
  * Geometry stays separate from DRAWING so `TransformInteraction` can hit-test
  * handles without reading renderer-owned state.
@@ -28,7 +27,6 @@ import type { PresenceProvider } from '../../core/PresenceProvider';
 import {
   HANDLE_BIT,
   handlePointsFromCorners,
-  maskOverlappingCornerHandles,
   rotatedScreenCorners,
   screenBoxFromWorld,
 } from '../../rendering/helpers/selectionGeometry';
@@ -50,6 +48,48 @@ import {
   type SelectionHitGeometry,
 } from './chromeHitTest';
 
+/** Fixed-size endpoint controls, shared by scene-derived and prepared geometry. */
+function segmentControls(
+  points: readonly [Point, Point],
+  viewport: { x: number; y: number; scale: number },
+  endpointsEnabled: boolean,
+  rotationEnabled: boolean,
+): Pick<SelectionHitGeometry, 'handles' | 'corners' | 'outline' | 'segment'> {
+  const project = (p: Point): Point => ({
+    x: p.x * viewport.scale + viewport.x,
+    y: p.y * viewport.scale + viewport.y,
+  });
+  const start = project(points[0]);
+  const end = project(points[1]);
+  const dx = end.x - start.x,
+    dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  return {
+    outline: null,
+    handles: [],
+    segment: { points: [start, end], endpointsEnabled },
+    corners:
+      rotationEnabled && length > 0
+        ? [
+            {
+              position: 'nw',
+              pos: start,
+              outX: -dx / length,
+              outY: -dy / length,
+              scopeIndex: 0,
+            },
+            {
+              position: 'ne',
+              pos: end,
+              outX: dx / length,
+              outY: dy / length,
+              scopeIndex: 0,
+            },
+          ]
+        : [],
+  };
+}
+
 export interface BuildSelectionHitGeometryInputs {
   selectedIds: Set<string>;
   graph: SceneGraphLike;
@@ -67,7 +107,12 @@ export interface BuildSelectionHitGeometryInputs {
 }
 
 /** Empty geometry (no selection, or a degenerate / zero-size single selection). */
-const EMPTY: SelectionHitGeometry = { handles: [], corners: [], scopes: [] };
+const EMPTY: SelectionHitGeometry = {
+  outline: null,
+  handles: [],
+  corners: [],
+  scopes: [],
+};
 
 /** All eight named handle positions, in the renderer's draw order. */
 const ALL_HANDLE_POSITIONS: readonly HandlePosition[] = [
@@ -141,17 +186,21 @@ export function buildSelectionHitGeometry(
   if (scopes.length === 0) return EMPTY;
 
   const single = selectedIds.size === 1;
+  let outline: SelectionHitGeometry['outline'] = null;
   const handles: HandleHitInfo[] = [];
   const corners: CornerHitInfo[] = [];
 
-  for (const [scopeIndex, { scope, box }] of scopes.slice(0, 1).entries()) {
-    if (single && (box.width === 0 || box.height === 0)) continue;
+  for (const [scopeIndex, { scope, box, segment }] of scopes
+    .slice(0, 1)
+    .entries()) {
+    if (single && !segment && (box.width === 0 || box.height === 0)) continue;
 
     const screenBox = screenBoxFromWorld(box, viewport);
     const worldCentre = affineBoxCenter(box);
     const cx = worldCentre.x * viewport.scale + viewport.x;
     const cy = worldCentre.y * viewport.scale + viewport.y;
     const boxCorners = rotatedScreenCorners(screenBox);
+    outline = boxCorners;
     const soleNode = single ? graph.getNode(scope.members[0]!.id) : null;
     const visibility = soleNode
       ? selectionVisibilityFromCapabilities(
@@ -170,15 +219,22 @@ export function buildSelectionHitGeometry(
       targetContexts,
     );
 
+    if (segment)
+      return {
+        ...segmentControls(
+          segment,
+          viewport,
+          affordances.resize.visible,
+          affordances.rotation.visible,
+        ),
+        scopes,
+      };
     if (affordances.rotation.visible) {
       corners.push(...cornersFrom(boxCorners, cx, cy, scopeIndex));
     }
     if (!affordances.resize.visible) continue;
 
-    const mask = maskOverlappingCornerHandles(
-      affordances.resize.handleMask,
-      boxCorners,
-    );
+    const mask = affordances.resize.handleMask;
     const pts = handlePointsFromCorners(boxCorners);
     const [nw, ne, se, sw] = boxCorners;
     const edges: Partial<Record<HandlePosition, readonly [Point, Point]>> = {
@@ -200,14 +256,21 @@ export function buildSelectionHitGeometry(
     }
   }
 
-  return { handles, corners, scopes };
+  return { outline, handles, corners, scopes };
 }
 
 /** Derive only the constant-size screen controls; no scene/selection walks. */
 export function buildSelectionSummaryHitGeometry(
   summary: SelectionWorldSummary,
   viewport: { x: number; y: number; scale: number },
-): Pick<SelectionHitGeometry, 'handles' | 'corners'> {
+): Pick<SelectionHitGeometry, 'handles' | 'corners' | 'outline' | 'segment'> {
+  if (summary.segment)
+    return segmentControls(
+      summary.segment,
+      viewport,
+      summary.resize.visible,
+      summary.rotation.visible,
+    );
   const screenBox = screenBoxFromWorld(summary.box, viewport);
   const worldCentre = affineBoxCenter(summary.box);
   const cx = worldCentre.x * viewport.scale + viewport.x;
@@ -218,10 +281,7 @@ export function buildSelectionSummaryHitGeometry(
     : [];
   const handles: HandleHitInfo[] = [];
   if (summary.resize.visible) {
-    const mask = maskOverlappingCornerHandles(
-      summary.resize.handleMask,
-      boxCorners,
-    );
+    const mask = summary.resize.handleMask;
     const pts = handlePointsFromCorners(boxCorners);
     const [nw, ne, se, sw] = boxCorners;
     const edges: Partial<Record<HandlePosition, readonly [Point, Point]>> = {
@@ -242,7 +302,7 @@ export function buildSelectionSummaryHitGeometry(
       });
     }
   }
-  return { handles, corners };
+  return { outline: boxCorners, handles, corners };
 }
 
 export interface BuildCornerRadiusHitHandlesInputs {

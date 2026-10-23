@@ -10,7 +10,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { useArrowheads } from '@/features/editor/ui/properties/hooks/useArrowheads';
+import { useEndpoints } from '@/features/editor/ui/properties/hooks/useEndpoints';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createTestNode } from '@repo/engine/testing';
 
@@ -37,23 +37,55 @@ async function setup(): Promise<{
   return { doc, wrapper };
 }
 
-describe('useArrowheads', () => {
+describe('useEndpoints', () => {
+  it('offers independent line endpoints and commits round through the existing undo action', async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    graph.addNode({ ...createTestNode('line'), id: 'line' });
+    const { result } = renderHook(
+      () => useEndpoints(useResolvedNodeTargets(['line'])),
+      { wrapper },
+    );
+    expect(result.current.exists).toBe(true);
+    expect(result.current.start).toBe('none');
+    expect(result.current.end).toBe('none');
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    await act(async () => {
+      result.current.setStart('round');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(graph.getNode('line')!.components.endpoints).toEqual({
+      start: 'round',
+      end: 'none',
+    });
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    await act(async () => {
+      doc.undo.undo();
+    });
+    expect(graph.getNode('line')!.components.endpoints).toEqual({
+      start: 'none',
+      end: 'none',
+    });
+  });
+
   it('returns the single value for 1-id selection', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
       ...createTestNode('arrow', {
-        arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' },
+        endpoints: { start: 'arrow', end: 'circle' },
       }),
       id: 'a',
     });
 
     const { result } = renderHook(
-      () => useArrowheads(useResolvedNodeTargets(['a'])),
+      () => useEndpoints(useResolvedNodeTargets(['a'])),
       { wrapper },
     );
-    expect(result.current.startArrowhead).toBe('arrow');
-    expect(result.current.endArrowhead).toBe('circle');
+    expect(result.current.start).toBe('arrow');
+    expect(result.current.end).toBe('circle');
   });
 
   it('returns common value across matched selection', async () => {
@@ -61,22 +93,22 @@ describe('useArrowheads', () => {
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
       ...createTestNode('arrow', {
-        arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' },
+        endpoints: { start: 'arrow', end: 'none' },
       }),
       id: 'a',
     });
     page.sceneGraph.addNode({
       ...createTestNode('arrow', {
-        arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' },
+        endpoints: { start: 'arrow', end: 'none' },
       }),
       id: 'b',
     });
 
     const { result } = renderHook(
-      () => useArrowheads(useResolvedNodeTargets(['a', 'b'])),
+      () => useEndpoints(useResolvedNodeTargets(['a', 'b'])),
       { wrapper },
     );
-    expect(result.current.startArrowhead).toBe('arrow');
+    expect(result.current.start).toBe('arrow');
   });
 
   it('returns MIXED when values differ', async () => {
@@ -84,23 +116,23 @@ describe('useArrowheads', () => {
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
       ...createTestNode('arrow', {
-        arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' },
+        endpoints: { start: 'arrow', end: 'none' },
       }),
       id: 'a',
     });
     page.sceneGraph.addNode({
       ...createTestNode('arrow', {
-        arrowheads: { startArrowhead: 'circle', endArrowhead: 'none' },
+        endpoints: { start: 'circle', end: 'none' },
       }),
       id: 'b',
     });
 
     const { result } = renderHook(
-      () => useArrowheads(useResolvedNodeTargets(['a', 'b'])),
+      () => useEndpoints(useResolvedNodeTargets(['a', 'b'])),
       { wrapper },
     );
-    expect(result.current.startArrowhead).toBe(MIXED);
-    expect(result.current.endArrowhead).toBe('none');
+    expect(result.current.start).toBe(MIXED);
+    expect(result.current.end).toBe('none');
   });
 
   it('multi-id setter applies to all ids in one undo entry', async () => {
@@ -108,13 +140,13 @@ describe('useArrowheads', () => {
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
       ...createTestNode('arrow', {
-        arrowheads: { startArrowhead: 'none', endArrowhead: 'none' },
+        endpoints: { start: 'none', end: 'none' },
       }),
       id: 'a',
     });
     page.sceneGraph.addNode({
       ...createTestNode('arrow', {
-        arrowheads: { startArrowhead: 'none', endArrowhead: 'none' },
+        endpoints: { start: 'none', end: 'none' },
       }),
       id: 'b',
     });
@@ -124,31 +156,31 @@ describe('useArrowheads', () => {
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(
-      () => useArrowheads(useResolvedNodeTargets(['a', 'b'])),
+      () => useEndpoints(useResolvedNodeTargets(['a', 'b'])),
       { wrapper },
     );
     await act(async () => {
-      result.current.setStartArrowhead('arrow');
+      result.current.setStart('arrow');
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(
-      page.sceneGraph.getNode('a')?.components.arrowheads?.startArrowhead,
-    ).toBe('arrow');
-    expect(
-      page.sceneGraph.getNode('b')?.components.arrowheads?.startArrowhead,
-    ).toBe('arrow');
+    expect(page.sceneGraph.getNode('a')?.components.endpoints?.start).toBe(
+      'arrow',
+    );
+    expect(page.sceneGraph.getNode('b')?.components.endpoints?.start).toBe(
+      'arrow',
+    );
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     await act(async () => {
       doc.undo.undo();
     });
-    expect(
-      page.sceneGraph.getNode('a')?.components.arrowheads?.startArrowhead,
-    ).toBe('none');
-    expect(
-      page.sceneGraph.getNode('b')?.components.arrowheads?.startArrowhead,
-    ).toBe('none');
+    expect(page.sceneGraph.getNode('a')?.components.endpoints?.start).toBe(
+      'none',
+    );
+    expect(page.sceneGraph.getNode('b')?.components.endpoints?.start).toBe(
+      'none',
+    );
   });
 });

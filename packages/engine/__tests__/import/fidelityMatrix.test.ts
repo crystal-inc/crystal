@@ -208,7 +208,7 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
       const arrow = createNode('arrow', {
         transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
         points: { points: [[0, 0], [100, 0]] },
-        arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
+        endpoints: { start: 'none', end: 'arrow' },
         strokes: { strokes: [{ paint: { type: 'solid', color: black }, weight: uniformValue(2), opacity: 1, position: 'center', visible: true }] },
       });
       graph.addNode(arrow);

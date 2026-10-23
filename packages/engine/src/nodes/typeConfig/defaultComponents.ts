@@ -8,7 +8,10 @@ import {
 } from '../radialShape';
 import { DEFAULT_TEXT_PRESET } from '../presets';
 import { createInitialTextDoc } from '../text/createInitialTextDoc';
-import { createDefaultShapeFill } from '../shapeDefaults';
+import {
+  createDefaultShapeFill,
+  createDefaultEndpoints,
+} from '../shapeDefaults';
 import type {
   NodeCreationContentByType,
   NodeCreationContentDefinition,
@@ -211,6 +214,7 @@ function createLinearComponents(
   return {
     strokes: { strokes: [makeStandardStroke()] },
     effects: makeEmptyEffects(),
+    endpoints: createDefaultEndpoints(),
     points: {
       points: [
         [0, transform.height / 2],
@@ -230,7 +234,7 @@ export const ARROW_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'arrow'>(
     name: 'Arrow',
     createComponents: ({ transform }) => ({
       ...createLinearComponents(transform),
-      arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
+      endpoints: { start: 'none', end: 'arrow' },
     }),
   },
 );

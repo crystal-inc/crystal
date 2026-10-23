@@ -754,7 +754,7 @@ describe('DeltaSerializerV2', () => {
     expect(new Uint8Array(second)).toEqual(new Uint8Array(first)); // byte-identical
   });
 
-  it('arrow: points section carries count, arrowheads and coordinates', () => {
+  it('arrow: points section carries count, endpoints and coordinates', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
       createTestNode('arrow', {
@@ -765,7 +765,7 @@ describe('DeltaSerializerV2', () => {
             [100, 50],
           ],
         },
-        arrowheads: { startArrowhead: 'circle', endArrowhead: 'arrow' },
+        endpoints: { start: 'circle', end: 'arrow' },
       }),
       null,
     );
@@ -784,15 +784,27 @@ describe('DeltaSerializerV2', () => {
 
     const sec = FIRST_BODY_OFF + UPSERT_CORE_SIZE;
     expect(view.getUint16(sec, true)).toBe(2); // point count
-    expect(view.getUint8(sec + 2)).toBe(2); // startArrowhead: circle
-    expect(view.getUint8(sec + 3)).toBe(1); // endArrowhead: arrow
+    expect(view.getUint8(sec + 2)).toBe(2); // start: circle
+    expect(view.getUint8(sec + 3)).toBe(1); // end: arrow
     expect(view.getFloat32(sec + 4, true)).toBe(0);
     expect(view.getFloat32(sec + 8, true)).toBe(0);
     expect(view.getFloat32(sec + 12, true)).toBe(100);
     expect(view.getFloat32(sec + 16, true)).toBe(50);
   });
 
-  it('line without arrowheads encodes 0,0 arrowhead bytes', () => {
+  it('round endpoints travel independently in the existing POINTS section', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(createTestNode('line', {
+      strokes: { strokes: [] },
+      endpoints: { start: 'round', end: 'none' },
+    }), null);
+    const view = new DataView(new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk());
+    const sec = FIRST_BODY_OFF + UPSERT_CORE_SIZE;
+    expect(view.getUint8(sec + 2)).toBe(3);
+    expect(view.getUint8(sec + 3)).toBe(0);
+  });
+
+  it('line without endpoints encodes 0,0 arrowhead bytes', () => {
     const g = createStandaloneSceneGraph();
     g.addNode(
       createTestNode('line', {
@@ -810,8 +822,8 @@ describe('DeltaSerializerV2', () => {
       new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk(),
     );
     const sec = FIRST_BODY_OFF + UPSERT_CORE_SIZE;
-    expect(view.getUint8(sec + 2)).toBe(0); // startArrowhead: none
-    expect(view.getUint8(sec + 3)).toBe(0); // endArrowhead: none
+    expect(view.getUint8(sec + 2)).toBe(0); // start: none
+    expect(view.getUint8(sec + 3)).toBe(0); // end: none
   });
 
   it('path section: vertices, vertex types and a null handle clearing its flag bit', () => {

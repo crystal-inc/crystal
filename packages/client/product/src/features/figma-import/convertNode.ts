@@ -30,7 +30,7 @@ import { convertConstraints } from './convertConstraints';
 import { convertLayoutGrids } from './convertLayoutGrids';
 import { convertVectorPath } from './convertPath';
 import { decodeVectorCommands } from './decodeVectorCommands';
-import { convertArrowheads } from './convertArrowheads';
+import { convertEndpoints } from './convertEndpoints';
 import { convertExportSettings } from './convertExportSettings';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import {
@@ -441,9 +441,9 @@ function mapNodeType(
   if (figmaType === 'ELLIPSE') return isArcEllipse(nc) ? 'path' : 'ellipse';
   if (figmaType === 'TEXT') return 'text';
   // Arrowheads render only on `arrow` nodes.
-  // convertArrowheads is the single source of truth: non-null = there is
+  // convertEndpoints is the single source of truth: non-null = there is
   // something visible to render.
-  if (figmaType === 'LINE') return convertArrowheads(nc) ? 'arrow' : 'line';
+  if (figmaType === 'LINE') return convertEndpoints(nc) ? 'arrow' : 'line';
 
   if (figmaType === 'VECTOR') return 'path';
 
@@ -778,9 +778,9 @@ function processNode(
   // Arrowheads (arrow nodes — mapNodeType promotes LINE to 'arrow' when there
   // is anything to render).
   if (nodeType === 'arrow') {
-    const arrowheads = convertArrowheads(nc, pushForNode);
-    if (arrowheads) {
-      node.components.arrowheads = arrowheads;
+    const endpoints = convertEndpoints(nc, pushForNode);
+    if (endpoints) {
+      node.components.endpoints = endpoints;
     }
   }
 

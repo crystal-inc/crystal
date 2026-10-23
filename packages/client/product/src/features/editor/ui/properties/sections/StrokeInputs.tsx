@@ -1,3 +1,4 @@
+import { StrokeEndpointInputs } from './StrokeEndpointInputs';
 import { sideValueAt, uniformValue, type Side } from '@repo/shared';
 import { useState, type JSX } from 'react';
 import {
@@ -130,61 +131,64 @@ export function StrokeInputs({
         ) : null
       }
     >
-      {showMixed ? (
-        <MixedPaintRow
-          onCollapse={collapseTo}
-          onClearAll={clearAll}
-          onPickerOpenChange={setCollapsing}
-        />
-      ) : (
-        <Properties.Stack gap='2'>
-          <Properties.Stack gap='1'>
-            {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning
+      <Properties.Stack gap='2'>
+        {showMixed ? (
+          <MixedPaintRow
+            onCollapse={collapseTo}
+            onClearAll={clearAll}
+            onPickerOpenChange={setCollapsing}
+          />
+        ) : (
+          <Properties.Stack gap='2'>
+            <Properties.Stack gap='1'>
+              {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning
                 as FillInputs: a stroke gains a `referenceId` mid-session on the
                 first bind / colour modifier from the OPEN picker, and a
                 referenceId-derived key would flip there → remount → close the
                 popover. */}
-            {strokes.map((stroke, i) => (
-              <StrokePaintRow
-                key={i}
-                index={i}
+              {strokes.map((stroke, i) => (
+                <StrokePaintRow
+                  key={i}
+                  index={i}
+                  nodeId={nodeId}
+                  stroke={stroke}
+                  selectable={strokes.length > 1}
+                  active={i === activeIndex}
+                  onActivate={() => setChosenIndex(i)}
+                  onPaintChange={(paint, opacity) =>
+                    updateStroke(i, { paint, opacity })
+                  }
+                  onOpacityChange={(opacity) => updateStroke(i, { opacity })}
+                  onToggleVisibility={() => toggleStrokeVisibility(i)}
+                  onRemove={() => removeStroke(i)}
+                />
+              ))}
+            </Properties.Stack>
+            {active && (
+              <StrokeSettings
+                key={activeIndex}
+                index={activeIndex}
                 nodeId={nodeId}
-                stroke={stroke}
-                selectable={strokes.length > 1}
-                active={i === activeIndex}
-                onActivate={() => setChosenIndex(i)}
-                onPaintChange={(paint, opacity) =>
-                  updateStroke(i, { paint, opacity })
+                stroke={active}
+                supportsPerSide={supportsPerSide}
+                onWidthChange={(width) =>
+                  updateStroke(activeIndex, { weight: uniformValue(width) })
                 }
-                onOpacityChange={(opacity) => updateStroke(i, { opacity })}
-                onToggleVisibility={() => toggleStrokeVisibility(i)}
-                onRemove={() => removeStroke(i)}
+                onSideChange={(side, v) => setStrokeSide(activeIndex, side, v)}
+                onToggleWeightMode={() => toggleStrokeWeightMode(activeIndex)}
+                onPositionChange={(position) =>
+                  updateStroke(activeIndex, { position })
+                }
+                onBlendModeChange={(blendMode) =>
+                  updateStroke(activeIndex, { blendMode })
+                }
+                onPatch={(patch) => updateStroke(activeIndex, patch)}
               />
-            ))}
+            )}
           </Properties.Stack>
-          {active && (
-            <StrokeSettings
-              key={activeIndex}
-              index={activeIndex}
-              nodeId={nodeId}
-              stroke={active}
-              supportsPerSide={supportsPerSide}
-              onWidthChange={(width) =>
-                updateStroke(activeIndex, { weight: uniformValue(width) })
-              }
-              onSideChange={(side, v) => setStrokeSide(activeIndex, side, v)}
-              onToggleWeightMode={() => toggleStrokeWeightMode(activeIndex)}
-              onPositionChange={(position) =>
-                updateStroke(activeIndex, { position })
-              }
-              onBlendModeChange={(blendMode) =>
-                updateStroke(activeIndex, { blendMode })
-              }
-              onPatch={(patch) => updateStroke(activeIndex, patch)}
-            />
-          )}
-        </Properties.Stack>
-      )}
+        )}
+        <StrokeEndpointInputs selection={selection} />
+      </Properties.Stack>
     </Properties.Section>
   );
 }

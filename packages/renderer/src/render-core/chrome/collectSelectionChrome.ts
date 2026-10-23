@@ -23,6 +23,7 @@ import {
 } from '../../rendering/helpers/containerLabelLayout';
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
 import {
+  SEGMENT_ENDPOINT_MASK,
   maskOverlappingCornerHandles,
   rotatedScreenCorners,
   screenBoxFromWorld,
@@ -203,6 +204,7 @@ function collectSelectionChromeCore(
           });
         });
   qualification &&=
+    !scopeBoxes.some(({ segment }) => segment !== undefined) &&
     allMembers.length === selectedIds.size &&
     (resolvedNodeTargets?.size ?? 0) === 0;
   const combinedAccent = scopeUsesComponentAccent(graph, allMembers);
@@ -314,10 +316,10 @@ function collectSelectionChromeCore(
 
   // -- one shared primary box and one set of handles ------------------------
   const single = selectedIds.size === 1;
-  for (const { scope, box } of scopeBoxes.slice(0, 1)) {
+  for (const { scope, box, segment } of scopeBoxes.slice(0, 1)) {
     // A zero-dimension single selection has no meaningful outline; the
     // interaction's hit geometry drops it for the same reason.
-    if (single && (box.width === 0 || box.height === 0)) continue;
+    if (single && !segment && (box.width === 0 || box.height === 0)) continue;
 
     // The handle SET is a node's own only when the selection IS that node — a
     // text node's auto-resize restricts which edges it may be dragged by, and
@@ -341,19 +343,22 @@ function collectSelectionChromeCore(
     );
     inputs.captureWorldSummary?.({
       box,
+      ...(segment ? { segment } : {}),
       resize: affordances.resize,
       rotation: affordances.rotation,
     });
     captureQualification?.(qualification);
     if (affordances.outline.visible) {
-      const handleMask = affordances.resize.visible
-        ? maskOverlappingCornerHandles(
-            affordances.resize.handleMask,
-            rotatedScreenCorners(
-              screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale }),
-            ),
-          )
-        : affordances.resize.handleMask;
+      const handleMask = segment
+        ? SEGMENT_ENDPOINT_MASK
+        : affordances.resize.visible
+          ? maskOverlappingCornerHandles(
+              affordances.resize.handleMask,
+              rotatedScreenCorners(
+                screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale }),
+              ),
+            )
+          : affordances.resize.handleMask;
       const primary: FlatChromeSelection = {
         bbox: {
           x: box.x,
@@ -370,7 +375,7 @@ function collectSelectionChromeCore(
         handleMask,
       };
       selection.push(primary);
-      if (single) {
+      if (single && !segment) {
         const id = scope.members[0]!.id;
         const resolved = resolvedNodeTargets?.get(id);
         const outline = resolved
@@ -413,14 +418,16 @@ export function collectAggregateSelectionChromeFromSummary(
 ): CollectedSelectionChrome {
   const box = summary.box;
   const resize = summary.resize;
-  const handleMask = resize.visible
-    ? maskOverlappingCornerHandles(
-        resize.handleMask,
-        rotatedScreenCorners(
-          screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale }),
-        ),
-      )
-    : resize.handleMask;
+  const handleMask = summary.segment
+    ? SEGMENT_ENDPOINT_MASK
+    : resize.visible
+      ? maskOverlappingCornerHandles(
+          resize.handleMask,
+          rotatedScreenCorners(
+            screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale }),
+          ),
+        )
+      : resize.handleMask;
   const selection: FlatChromeSelection[] = [
     {
       bbox: {

@@ -176,11 +176,11 @@ export const ROUND_TRIP_FIDELITY_MATRIX: RoundTripFidelityMatrix = Object.freeze
   },
   'node-line-arrow': {
     'svg-import': degraded(
-      'SVG <line>/<polyline> imports as a path; SVG <marker> is skipped so no arrowheads are recovered',
-      'TODO(engine): import a <line> as a line node and map <marker> ends to arrowheads',
+      'SVG <line>/<polyline> imports as a path; SVG <marker> is skipped so no endpoints are recovered',
+      'TODO(engine): import a <line> as a line node and map <marker> ends to endpoints',
     ),
     'svg-export': degraded(
-      'line/arrow geometry draws; arrowheads are dropped (arrowhead-unsupported)',
+      'line/arrow geometry draws; endpoints are dropped (arrowhead-unsupported)',
       'TODO(svg-export): emit arrowhead geometry (or <marker> defs) for line/arrow ends',
     ),
   },

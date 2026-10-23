@@ -162,12 +162,12 @@ describe('SVG fidelity — omitted (dropped) features', () => {
     expect(omittedReasons(report)).toEqual(['blend-mode-unsupported']);
   });
 
-  it('arrowheads are OMITTED + arrowhead-unsupported', () => {
+  it('endpoints are OMITTED + arrowhead-unsupported', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
       transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
       points: { points: [[0, 0], [100, 0]] },
-      arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
+      endpoints: { start: 'none', end: 'arrow' },
       strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(2), opacity: 1, position: 'center', visible: true }] },
     });
     graph.addNode(arrow);

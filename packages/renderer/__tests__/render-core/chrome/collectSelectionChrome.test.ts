@@ -1,5 +1,6 @@
-import { createTestNode } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
+import { createTestNode } from '@repo/engine/testing';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { collectHoverChrome } from '../../../src/render-core/chrome/collectHoverChrome';
 import { buildSelectionHitGeometry } from '../../../src/interactions/helpers/selectionHitGeometry';
@@ -1048,4 +1049,36 @@ describe('collectSelectionChrome', () => {
       bbox: { x: 0, y: 0, w: 400, h: 400 },
     });
   });
+});
+
+describe('linear segment selection chrome', () => {
+  it.each(['line', 'arrow'] as const)(
+    'draws only one centerline and two endpoint squares for a thick %s',
+    (type) => {
+      const node = {
+        ...createNode(type, {
+          transform: { x: 10, y: 20, width: 100, height: 40, rotation: 0 },
+        }),
+        id: 'a',
+      };
+      const graph = makeGraph({ a: node });
+      for (const weight of [1, 24, 80]) {
+        node.components.strokes!.strokes[0]!.weight = uniformValue(weight);
+        const result = collectSelectionChrome({
+          selectedIds: new Set(['a']),
+          graph,
+          presence: noPresence,
+          worldTransformCache: new WorldTransformCache(),
+          dropTargetFrameId: null,
+        });
+        expect(result.selection).toHaveLength(1);
+        expect(result.selection[0]).toMatchObject({
+          bbox: { x: 10, y: 40, w: 100, h: 0, rotation: 0, skew: 0 },
+          showHandles: true,
+          handleMask: 3,
+        });
+        expect(result.selection[0]!.contour).toBeUndefined();
+      }
+    },
+  );
 });

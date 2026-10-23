@@ -1,7 +1,7 @@
 import type { SceneGraph, ResolveInstanceTreeResult } from '@repo/engine/scene';
 import {
   getGeometryConfig,
-  type ArrowheadComponent,
+  type EndpointComponent,
   type BaseNode,
   type ImageComponent,
   type PathComponent,
@@ -35,7 +35,7 @@ export interface NodeSections {
   strokes?: readonly StrokeWireItem[];
   effects?: readonly Effect[];
   points?: PointsComponent;
-  arrowheads?: ArrowheadComponent;
+  endpoints?: EndpointComponent;
   path?: PathComponent;
   radial?: RadialWireData;
   image?: ImageComponent;
@@ -120,7 +120,7 @@ export function sectionsOf(
   const points = node.components.points;
   if (points !== undefined && points.points.length > 0) {
     sections.points = points;
-    sections.arrowheads = node.components.arrowheads;
+    sections.endpoints = node.components.endpoints;
     sections.mask |= SECTION_BITS.points;
   }
   const geometry = geometryWireSectionFor(node);

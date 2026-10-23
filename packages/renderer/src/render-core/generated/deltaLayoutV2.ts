@@ -145,7 +145,7 @@ export const SECTION_BITS = {
   instanceOverrides: 512,
 } as const;
 
-// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the Rust reader through this one schema.
 export const STROKE_POSITIONS = {
   center: 0,
@@ -159,10 +159,11 @@ export const STROKE_CAPS = {
   square: 2,
 } as const;
 
-export const ARROWHEADS = {
+export const ENDPOINTS = {
   none: 0,
   arrow: 1,
   circle: 2,
+  round: 3,
 } as const;
 
 export const VERTEX_TYPES = {

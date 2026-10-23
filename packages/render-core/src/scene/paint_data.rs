@@ -11,7 +11,7 @@
 // layout — one schema (`delta-v2.json`) feeds both the TS writer and this
 // reader, so the two sides can't drift.
 use crate::delta::generated_layout_v2::{
-    ARROWHEAD_ARROW, ARROWHEAD_CIRCLE, ARROWHEAD_NONE, AUTO_RESIZE_AUTO_BOTH,
+    ENDPOINT_ARROW, ENDPOINT_CIRCLE, ENDPOINT_NONE, ENDPOINT_ROUND, AUTO_RESIZE_AUTO_BOTH,
     AUTO_RESIZE_AUTO_HEIGHT, AUTO_RESIZE_AUTO_WIDTH, AUTO_RESIZE_FIXED, BLEND_COLOR,
     BLEND_COLOR_BURN, BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE, BLEND_EXCLUSION,
     BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LINEAR_BURN, BLEND_LINEAR_DODGE, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
@@ -325,20 +325,22 @@ pub struct Effect {
     pub spread: f32,
 }
 
-/// Arrowhead style at one end of a line/arrow.
+/// Stroke termination at one end of a line/arrow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArrowheadKind {
+pub enum EndpointKind {
     None,
     Arrow,
     Circle,
+    Round,
 }
 
-impl ArrowheadKind {
+impl EndpointKind {
     pub fn from_byte(value: u8) -> Option<Self> {
         match value {
-            ARROWHEAD_NONE => Some(ArrowheadKind::None),
-            ARROWHEAD_ARROW => Some(ArrowheadKind::Arrow),
-            ARROWHEAD_CIRCLE => Some(ArrowheadKind::Circle),
+            ENDPOINT_NONE => Some(EndpointKind::None),
+            ENDPOINT_ARROW => Some(EndpointKind::Arrow),
+            ENDPOINT_CIRCLE => Some(EndpointKind::Circle),
+            ENDPOINT_ROUND => Some(EndpointKind::Round),
             _ => None,
         }
     }
@@ -346,9 +348,10 @@ impl ArrowheadKind {
     /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
     pub fn to_byte(self) -> u8 {
         match self {
-            ArrowheadKind::None => ARROWHEAD_NONE,
-            ArrowheadKind::Arrow => ARROWHEAD_ARROW,
-            ArrowheadKind::Circle => ARROWHEAD_CIRCLE,
+            EndpointKind::None => ENDPOINT_NONE,
+            EndpointKind::Arrow => ENDPOINT_ARROW,
+            EndpointKind::Circle => ENDPOINT_CIRCLE,
+            EndpointKind::Round => ENDPOINT_ROUND,
         }
     }
 }
@@ -356,8 +359,8 @@ impl ArrowheadKind {
 /// Polyline data for line/arrow kinds: ordered points + per-end arrowheads.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointsData {
-    pub start_arrowhead: ArrowheadKind,
-    pub end_arrowhead: ArrowheadKind,
+    pub start_endpoint: EndpointKind,
+    pub end_endpoint: EndpointKind,
     pub points: Vec<(f32, f32)>,
 }
 
@@ -865,8 +868,9 @@ mod tests {
         assert_eq!(StrokePosition::from_byte(3), None);
         assert_eq!(EffectKind::from_byte(4), Some(EffectKind::BackgroundBlur));
         assert_eq!(EffectKind::from_byte(5), None);
-        assert_eq!(ArrowheadKind::from_byte(2), Some(ArrowheadKind::Circle));
-        assert_eq!(ArrowheadKind::from_byte(3), None);
+        assert_eq!(EndpointKind::from_byte(2), Some(EndpointKind::Circle));
+        assert_eq!(EndpointKind::from_byte(3), Some(EndpointKind::Round));
+        assert_eq!(EndpointKind::from_byte(4), None);
         assert_eq!(VertexType::from_byte(3), Some(VertexType::Disconnected));
         assert_eq!(VertexType::from_byte(4), None);
         assert_eq!(FillRule::from_byte(1), Some(FillRule::EvenOdd));

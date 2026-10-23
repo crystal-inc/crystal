@@ -86,7 +86,7 @@
   "sectionBits": { "fills": 1, "strokes": 2, "effects": 4, "points": 8, "path": 16, "image": 32, "text": 64, "componentProps": 128, "radial": 256, "instanceOverrides": 512 },
   "strokePositions": { "center": 0, "inside": 1, "outside": 2 },
   "strokeCaps": { "butt": 0, "round": 1, "square": 2 },
-  "arrowheads": { "none": 0, "arrow": 1, "circle": 2 },
+  "endpoints": { "none": 0, "arrow": 1, "circle": 2, "round": 3 },
   "vertexTypes": { "straight": 0, "mirrored": 1, "asymmetric": 2, "disconnected": 3 },
   "fillRules": { "nonzero": 0, "evenodd": 1 },
   "imageFits": { "fill": 0, "contain": 1, "cover": 2, "crop": 3, "tile": 4 },

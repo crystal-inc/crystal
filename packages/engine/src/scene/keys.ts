@@ -132,7 +132,7 @@ export const COMPONENT_PROPERTY_DEF_ORDER_PREFIX =
   'componentPropertyDefs:order:';
 export const componentPropertyDefKey = (id: string): string =>
   `${COMPONENT_PROPERTY_DEF_PREFIX}${encodeURIComponent(id)}`;
-/** Per-child references (each a def id) — 3 prefixed scalars, like `arrowheads:*`. */
+/** Per-child references (each a def id) — 3 prefixed scalars, like `endpoints:*`. */
 export const COMPONENT_PROPERTY_REF_VISIBLE = 'componentPropertyRefs:visible';
 export const COMPONENT_PROPERTY_REF_CHARACTERS =
   'componentPropertyRefs:characters';
@@ -145,8 +145,8 @@ export const COMPONENT_PROPERTIES = 'componentProperties';
 // --- Line / arrow ---
 
 export const POINTS = 'points';
-export const ARROWHEADS_START = 'arrowheads:startArrowhead';
-export const ARROWHEADS_END = 'arrowheads:endArrowhead';
+export const ENDPOINTS_START = 'endpoints:start';
+export const ENDPOINTS_END = 'endpoints:end';
 
 // --- Path ---
 
@@ -203,7 +203,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'children',
   'text',
   'points',
-  'arrowheads',
+  'endpoints',
   'image',
   'effects',
   'path',

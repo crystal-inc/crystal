@@ -12,7 +12,7 @@
 
 import * as Y from 'yjs';
 import type {
-  ArrowheadComponent,
+  EndpointComponent,
   BaseNode,
   ChildrenComponent,
   ComponentPropertiesComponent,
@@ -84,8 +84,8 @@ import {
   APPEARANCE_LOCKED,
   APPEARANCE_OPACITY,
   APPEARANCE_VISIBLE,
-  ARROWHEADS_END,
-  ARROWHEADS_START,
+  ENDPOINTS_END,
+  ENDPOINTS_START,
   CHILDREN_CLIP,
   CHILDREN_FLEX_LAYOUT,
   COMPONENT_LAYER_ID,
@@ -212,8 +212,8 @@ export function buildNodeYMap(
   if (node.components.image) writeImage(yNode, node.components.image);
   if (node.components.points)
     yNode.set(POINTS, deepClone(node.components.points.points));
-  if (node.components.arrowheads)
-    writeArrowheads(yNode, node.components.arrowheads);
+  if (node.components.endpoints)
+    writeEndpoints(yNode, node.components.endpoints);
   if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
   if (node.components.radialShape) {
     yNode.set(RADIAL_SHAPE_POINT_COUNT, node.components.radialShape.pointCount);
@@ -449,12 +449,12 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       if (p.points !== undefined) yNode.set(POINTS, deepClone(p.points));
       return;
     }
-    case 'arrowheads': {
-      const p = partial as Partial<ArrowheadComponent>;
-      if (p.startArrowhead !== undefined)
-        yNode.set(ARROWHEADS_START, p.startArrowhead);
-      if (p.endArrowhead !== undefined)
-        yNode.set(ARROWHEADS_END, p.endArrowhead);
+    case 'endpoints': {
+      const p = partial as Partial<EndpointComponent>;
+      if (p.start !== undefined)
+        yNode.set(ENDPOINTS_START, p.start);
+      if (p.end !== undefined)
+        yNode.set(ENDPOINTS_END, p.end);
       return;
     }
     case 'path': {
@@ -541,7 +541,7 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       return;
     }
     case 'componentPropertyRefs': {
-      // Per-scalar set (like `arrowheads`) — each field is an individual key.
+      // Per-scalar set (like `endpoints`) — each field is an individual key.
       writeComponentPropertyRefs(
         yNode,
         partial as Partial<ComponentPropertyRefsComponent>,
@@ -719,9 +719,9 @@ export function clearComponent(
     case 'points':
       yNode.delete(POINTS);
       return;
-    case 'arrowheads':
-      yNode.delete(ARROWHEADS_START);
-      yNode.delete(ARROWHEADS_END);
+    case 'endpoints':
+      yNode.delete(ENDPOINTS_START);
+      yNode.delete(ENDPOINTS_END);
       return;
     case 'path':
       yNode.delete(PATH);
@@ -868,9 +868,9 @@ function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {
   else yNode.delete(IMAGE_TILE_SCALE);
 }
 
-function writeArrowheads(yNode: Y.Map<unknown>, a: ArrowheadComponent): void {
-  yNode.set(ARROWHEADS_START, a.startArrowhead);
-  yNode.set(ARROWHEADS_END, a.endArrowhead);
+function writeEndpoints(yNode: Y.Map<unknown>, a: EndpointComponent): void {
+  yNode.set(ENDPOINTS_START, a.start);
+  yNode.set(ENDPOINTS_END, a.end);
 }
 
 function writeValueSources(
@@ -920,7 +920,7 @@ function writeModeOverrides(
   }
 }
 
-/** 3 prefixed scalars (like `writeArrowheads`) — set only the fields present. */
+/** 3 prefixed scalars (like `writeEndpoints`) — set only the fields present. */
 function writeComponentPropertyRefs(
   yNode: Y.Map<unknown>,
   r: Partial<ComponentPropertyRefsComponent>,

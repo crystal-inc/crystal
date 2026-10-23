@@ -1,3 +1,5 @@
+import { LinearSegmentEndpointInteraction } from './LinearSegmentEndpointInteraction';
+import type { CursorManager } from '../../systems/CursorManager';
 import { canonicalTransformWriteFacts } from '../../systems/sceneGeometry/causalGeometry';
 import { buildSelectionSummaryHitGeometry } from '../helpers/selectionHitGeometry';
 import {
@@ -74,6 +76,7 @@ import {
 } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import {
+  ENDPOINT_CURSOR,
   resizeCursorForWorldBox,
   rotateCursorAngleForWorldBox,
   rotateCursorForWorldBox,
@@ -99,7 +102,7 @@ import {
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
-import { DOUBLE_CLICK_THRESHOLD } from '../../config';
+import { DOUBLE_CLICK_THRESHOLD, SELECTION_HANDLE_SIZE } from '../../config';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   SceneGeometryProjection,
@@ -139,6 +142,7 @@ const FLEX_ITEM_BOUND_SCALE_BINDING_KEYS =
 
 /** Nothing selected: no boxes, no handles, no scopes to index into. */
 const EMPTY_HIT_GEOMETRY: SelectionHitGeometry = {
+  outline: null,
   handles: [],
   corners: [],
   scopes: [],
@@ -560,7 +564,10 @@ export class TransformInteraction implements CanvasInteraction {
   private lastWorldPoint: Point = { x: 0, y: 0 };
   private unsubKeyDown?: () => void;
   private unsubKeyUp?: () => void;
-  isActive = false;
+  private readonly endpointInteraction: LinearSegmentEndpointInteraction;
+  get isActive(): boolean {
+    return this.state !== null || this.endpointInteraction.isActive;
+  }
 
   private readonly onKeyChange = (e: KeyboardEvent) => {
     // Shift/Alt drive the transform math, physical Control bypasses snapping
@@ -582,6 +589,7 @@ export class TransformInteraction implements CanvasInteraction {
     sharedRotationSession?: SelectionRotationSession,
   ) {
     this.context = context;
+    this.endpointInteraction = new LinearSegmentEndpointInteraction(context);
     this.geometry = new SceneGeometryProjection({
       getTextLayoutMetrics: context.getTextLayoutMetricsProvider,
     });
@@ -635,6 +643,13 @@ export class TransformInteraction implements CanvasInteraction {
   hitDistance(screenX: number, screenY: number): number | null {
     const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return null;
+    if (hit.type === 'endpoint') {
+      const p = geometry.segment!.points[hit.index];
+      return Math.max(
+        0,
+        Math.hypot(screenX - p.x, screenY - p.y) - SELECTION_HANDLE_SIZE / 2,
+      );
+    }
     if (hit.type === 'handle') {
       const handle = geometry.handles.find(
         (item) =>
@@ -653,10 +668,7 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   private getCursorManager() {
-    return this.context.getPlugin<{
-      setTemporary(cursor: string): void;
-      resetTemporary(): void;
-    }>('cursorManager');
+    return this.context.getPlugin<CursorManager>('cursorManager');
   }
 
   /**
@@ -770,7 +782,7 @@ export class TransformInteraction implements CanvasInteraction {
     worldPoint: Point,
     canvasRect: DOMRect,
   ): boolean {
-    if (this.state !== null) return false;
+    if (this.isActive) return false;
     const selectedIds = new Set(
       selectedNodeIds(this.context.state.getSelection()),
     );
@@ -780,6 +792,12 @@ export class TransformInteraction implements CanvasInteraction {
     const screenY = e.clientY - canvasRect.top;
     const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return false;
+    if (hit.type === 'endpoint')
+      return this.endpointInteraction.begin(
+        hit.index,
+        geometry.scopes[0]!.segment!,
+        worldPoint,
+      );
 
     // This gesture publishes through presence, outside LocalScene. Reading the
     // effective scene therefore includes private layout but excludes our preview.
@@ -989,10 +1007,18 @@ export class TransformInteraction implements CanvasInteraction {
           : null,
     };
     this.lastWorldPoint = worldPoint;
-    this.isActive = true;
     if (rotationCursorStartAngle !== null) {
       this.getCursorManager()?.setTemporary(
         rotateCursorValue(rotationCursorStartAngle),
+      );
+      this.cursorSet = true;
+    } else if (handle !== null) {
+      this.getCursorManager()?.setTemporary(
+        resizeCursorForWorldBox(
+          handle,
+          geometry.scopes[hit.scopeIndex]!.box,
+          this.context.state.getViewport(),
+        ),
       );
       this.cursorSet = true;
     }
@@ -1006,6 +1032,10 @@ export class TransformInteraction implements CanvasInteraction {
     worldPoint: Point,
     _canvasRect: DOMRect,
   ): void {
+    if (this.endpointInteraction.isActive) {
+      this.endpointInteraction.move(worldPoint);
+      return;
+    }
     if (!this.state) return;
     this.lastWorldPoint = worldPoint;
     this.applyTransform(e);
@@ -1467,6 +1497,10 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   async onPointerUp(e: PointerEvent): Promise<void> {
+    if (this.endpointInteraction.isActive) {
+      await this.endpointInteraction.finish(e.type === 'pointercancel');
+      return;
+    }
     const terminalState = this.state;
     if (!terminalState) {
       this.cleanupListeners();
@@ -1713,7 +1747,6 @@ export class TransformInteraction implements CanvasInteraction {
     if (this.state !== expectedState) return;
     this.cleanupListeners();
     this.state = null;
-    this.isActive = false;
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {
@@ -1733,7 +1766,7 @@ export class TransformInteraction implements CanvasInteraction {
     }
     if (summary === null) {
       if (this.cursorSet) {
-        cursorManager?.resetTemporary();
+        cursorManager?.setHoverCursor(null);
         this.cursorSet = false;
       }
       return;
@@ -1745,18 +1778,21 @@ export class TransformInteraction implements CanvasInteraction {
       e.clientY - canvasRect.top,
       geometry,
     );
-    if (hit?.type === 'handle') {
-      cursorManager?.setTemporary(
+    if (hit?.type === 'endpoint') {
+      cursorManager?.setHoverCursor(ENDPOINT_CURSOR);
+      this.cursorSet = true;
+    } else if (hit?.type === 'handle') {
+      cursorManager?.setHoverCursor(
         resizeCursorForWorldBox(hit.position, summary.box, viewport),
       );
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
-      cursorManager?.setTemporary(
+      cursorManager?.setHoverCursor(
         rotateCursorForWorldBox(hit.position, summary.box, viewport),
       );
       this.cursorSet = true;
     } else if (this.cursorSet) {
-      cursorManager?.resetTemporary();
+      cursorManager?.setHoverCursor(null);
       this.cursorSet = false;
     }
   }
@@ -1764,10 +1800,7 @@ export class TransformInteraction implements CanvasInteraction {
   private onHoverLegacy(
     e: PointerEvent,
     canvasRect: DOMRect,
-    providedCursor?: {
-      setTemporary(value: string): void;
-      resetTemporary(): void;
-    },
+    providedCursor?: CursorManager,
     hasProvidedCursor = false,
   ): void {
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
@@ -1776,7 +1809,7 @@ export class TransformInteraction implements CanvasInteraction {
       : this.getCursorManager();
     if (selectedIds.size === 0) {
       if (this.cursorSet) {
-        cursorManager?.resetTemporary();
+        cursorManager?.setHoverCursor(null);
         this.cursorSet = false;
       }
       return;
@@ -1786,14 +1819,17 @@ export class TransformInteraction implements CanvasInteraction {
     const screenY = e.clientY - canvasRect.top;
     const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
 
-    if (hit?.type === 'handle') {
+    if (hit?.type === 'endpoint') {
+      cursorManager?.setHoverCursor(ENDPOINT_CURSOR);
+      this.cursorSet = true;
+    } else if (hit?.type === 'handle') {
       // The arrow points the way this handle actually pulls. The box it belongs
       // to is the one the hit was taken against — the handle carries the index
       // of the scope it was placed from, into the array built in that same pass —
       // so the cursor and the resize that follows read one measurement of one
       // box. `resizeCursorForWorldBox` owns the choice of frame within it.
       const { box } = geometry.scopes[hit.scopeIndex]!;
-      cursorManager?.setTemporary(
+      cursorManager?.setHoverCursor(
         resizeCursorForWorldBox(
           hit.position,
           box,
@@ -1803,7 +1839,7 @@ export class TransformInteraction implements CanvasInteraction {
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
       const { box } = geometry.scopes[hit.scopeIndex]!;
-      cursorManager?.setTemporary(
+      cursorManager?.setHoverCursor(
         rotateCursorForWorldBox(
           hit.position,
           box,
@@ -1812,12 +1848,13 @@ export class TransformInteraction implements CanvasInteraction {
       );
       this.cursorSet = true;
     } else if (this.cursorSet) {
-      cursorManager?.resetTemporary();
+      cursorManager?.setHoverCursor(null);
       this.cursorSet = false;
     }
   }
 
   destroy(): void {
+    this.endpointInteraction.cancel();
     const state = this.state;
     state?.gesture.cancel();
     this.cleanupState(state);

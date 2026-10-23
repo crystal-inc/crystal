@@ -1,4 +1,4 @@
-import type { NodeType } from '../nodes/types';
+import { ENDPOINT_STYLES, type NodeType } from '../nodes/types';
 import { getPropertyDefinition } from '../nodes/propertySchema/accessors';
 import type { PropertyTarget } from '../nodes/propertySchema/types';
 import {
@@ -255,7 +255,7 @@ const COMPONENT_FIELD_KEYS: Record<
   constraints: new Set(['horizontal', 'vertical']),
   layoutGrids: new Set(['grids']),
   points: new Set(['points']),
-  arrowheads: new Set(['startArrowhead', 'endArrowhead']),
+  endpoints: new Set(['start', 'end']),
   image: new Set(['src', 'fit', 'adjustments', 'cropTransform', 'tileScale']),
   path: new Set(['subPaths', 'fillRule']),
   exportSettings: new Set(['settings']),
@@ -1039,16 +1039,16 @@ function validateComponentPayload(
         validateNumberTuple(point, 2, `${label}.points[${index}]`),
       );
       return;
-    case 'arrowheads':
+    case 'endpoints':
       assertEnum(
-        value.startArrowhead,
-        ['none', 'arrow', 'circle'],
-        `${label}.startArrowhead`,
+        value.start,
+        ENDPOINT_STYLES,
+        `${label}.start`,
       );
       assertEnum(
-        value.endArrowhead,
-        ['none', 'arrow', 'circle'],
-        `${label}.endArrowhead`,
+        value.end,
+        ENDPOINT_STYLES,
+        `${label}.end`,
       );
       return;
     case 'image':

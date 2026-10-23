@@ -1498,7 +1498,7 @@ describe('collectSceneResources', () => {
       layoutGrids: 'none',
       text: 'font-token',
       points: 'none',
-      arrowheads: 'none',
+      endpoints: 'none',
       image: 'image',
       path: 'none',
       exportSettings: 'none',

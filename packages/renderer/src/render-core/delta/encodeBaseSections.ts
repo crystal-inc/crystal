@@ -85,7 +85,7 @@ export function encodeBaseSections(
       off = encodeEffect(view, off, effect);
   }
   if (sections.points !== undefined)
-    off = encodePoints(view, off, sections.points, sections.arrowheads);
+    off = encodePoints(view, off, sections.points, sections.endpoints);
   if (sections.path !== undefined)
     off = encodePath(view, off, sections.path);
   if (sections.image !== undefined)

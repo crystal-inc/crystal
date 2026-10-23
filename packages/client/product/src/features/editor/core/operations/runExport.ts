@@ -158,7 +158,7 @@ async function runExportUnsafe(
       };
     }
     // Every non-`vector` outcome is a genuinely dropped feature (angular/diamond
-    // gradient, backdrop blur, an unapplied blend mode, arrowheads, dropped image
+    // gradient, backdrop blur, an unapplied blend mode, endpoints, dropped image
     // attributes, unpositioned text) — surface the count; the file still
     // downloads.
     notifyApproximations(filename, report);

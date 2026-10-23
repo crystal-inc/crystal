@@ -1,3 +1,4 @@
+import type { EditIntent } from '@repo/engine/operations';
 /**
  * TransformInteraction — the COMMIT path (onPointerUp), driven end-to-end.
  *
@@ -34,7 +35,10 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
-import { testCanvasStateProvider } from './_testCanvasStateProvider';
+import {
+  testCanvasStateProvider,
+  applyEditIntentsToGraph,
+} from './_testCanvasStateProvider';
 
 function makeCtx(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
@@ -58,6 +62,13 @@ function makeCtx(
     ): Promise<void> => {
       commits.push(label);
       fn(graph);
+    },
+    commitEditIntents: async (
+      label: string,
+      intents: readonly EditIntent[],
+    ) => {
+      commits.push(label);
+      applyEditIntentsToGraph(graph, intents, 'page-1');
     },
     createCreationPropertyCapture: () => (targets: readonly SceneTarget[]) => {
       captures.push(targets);
@@ -424,7 +435,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
 
 describe('TransformInteraction commit — transform write precision policy', () => {
   it.each(['line', 'arrow'] as const)(
-    'preserves exact canonical %s geometry through a diagonal resize',
+    'preserves exact canonical %s geometry through an endpoint drag',
     async (type) => {
       const graph = createStandaloneSceneGraph();
       const start = { x: 10.25, y: 20.75 };
@@ -457,7 +468,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
       // `canonicalLinearSegment` lays the segment's local points on its
       // horizontal centre line, at x = 0 and x = width, so the WEST-edge
       // midpoint of the element's box is exactly `start` — and that is the point
-      // an east-handle drag holds still. A lone element's box is drawn turned
+      // an end-point drag holds still. A lone element's box is drawn turned
       // with it, so a drag ALONG the segment lengthens it by exactly that much
       // and leaves its angle and its 1px height alone:
       //
@@ -497,7 +508,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
 
       await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
-      expect(commits).toEqual(['Resize']);
+      expect(commits).toEqual(['Move endpoint']);
       const updated = graph.getNode('linear')!;
       expect(updated.components.transform.x).toBeCloseTo(expected.x, 12);
       expect(updated.components.transform.y).toBeCloseTo(expected.y, 12);
@@ -552,12 +563,15 @@ describe('TransformInteraction commit — transform write precision policy', () 
         x: geometry.transform.width / 2,
         y: geometry.transform.height / 2,
       });
-      const nw = mapAffinePoint(affine, { x: 0, y: 0 });
+      const nw = mapAffinePoint(affine, {
+        x: 0,
+        y: geometry.transform.height / 2,
+      });
       const outward = { x: nw.x - center.x, y: nw.y - center.y };
       const outwardLength = Math.hypot(outward.x, outward.y);
       const startCursor = {
-        x: nw.x + (outward.x / outwardLength) * 8.5,
-        y: nw.y + (outward.y / outwardLength) * 8.5,
+        x: nw.x + (outward.x / outwardLength) * 17,
+        y: nw.y + (outward.y / outwardLength) * 17,
       };
       const startAngle = Math.atan2(
         startCursor.y - center.y,
@@ -675,26 +689,53 @@ describe('TransformInteraction commit — transform write precision policy', () 
   });
 });
 
-
 describe('TransformInteraction commit — entire selection edges', () => {
   it.each([
-    { grab: [200, 70], end: [250, 70], want: { x: 100, y: 50, width: 150, height: 80 } },
-    { grab: [100, 70], end: [50, 70], want: { x: 50, y: 50, width: 150, height: 80 } },
-    { grab: [130, 50], end: [130, 20], want: { x: 100, y: 20, width: 100, height: 110 } },
-    { grab: [170, 130], end: [170, 170], want: { x: 100, y: 50, width: 100, height: 120 } },
-  ])('commits edge resize away from a midpoint at $grab', async ({ grab, end, want }) => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('rect', {
-      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
-    }), id: 'a' });
-    const { ctx, commits } = makeCtx(graph, new Set(['a']));
-    const interaction = new TransformInteraction(ctx);
-    const from = { x: grab[0]!, y: grab[1]! };
-    const to = { x: end[0]!, y: end[1]! };
-    expect(interaction.onPointerDown(ptr('pointerdown', from.x, from.y), from, RECT)).toBe(true);
-    interaction.onPointerMove(ptr('pointermove', to.x, to.y), to, RECT);
-    await interaction.onPointerUp(ptr('pointerup', to.x, to.y));
-    expect(graph.getNode('a')!.components.transform).toMatchObject(want);
-    expect(commits).toEqual(['Resize']);
-  });
+    {
+      grab: [200, 70],
+      end: [250, 70],
+      want: { x: 100, y: 50, width: 150, height: 80 },
+    },
+    {
+      grab: [100, 70],
+      end: [50, 70],
+      want: { x: 50, y: 50, width: 150, height: 80 },
+    },
+    {
+      grab: [130, 50],
+      end: [130, 20],
+      want: { x: 100, y: 20, width: 100, height: 110 },
+    },
+    {
+      grab: [170, 130],
+      end: [170, 170],
+      want: { x: 100, y: 50, width: 100, height: 120 },
+    },
+  ])(
+    'commits edge resize away from a midpoint at $grab',
+    async ({ grab, end, want }) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+        }),
+        id: 'a',
+      });
+      const { ctx, commits } = makeCtx(graph, new Set(['a']));
+      const interaction = new TransformInteraction(ctx);
+      const from = { x: grab[0]!, y: grab[1]! };
+      const to = { x: end[0]!, y: end[1]! };
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', from.x, from.y),
+          from,
+          RECT,
+        ),
+      ).toBe(true);
+      interaction.onPointerMove(ptr('pointermove', to.x, to.y), to, RECT);
+      await interaction.onPointerUp(ptr('pointerup', to.x, to.y));
+      expect(graph.getNode('a')!.components.transform).toMatchObject(want);
+      expect(commits).toEqual(['Resize']);
+    },
+  );
 });

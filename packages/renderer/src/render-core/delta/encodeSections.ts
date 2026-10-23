@@ -1,7 +1,7 @@
 import {
   cropTransformIsIdentity,
   normalizeTextMaxLines,
-  type ArrowheadComponent,
+  type EndpointComponent,
   type ImageComponent,
   type PathComponent,
   type PointsComponent,
@@ -24,7 +24,7 @@ import type {
   Stroke,
 } from '@repo/paint';
 import {
-  ARROWHEADS,
+  ENDPOINTS,
   AUTO_RESIZE_MODES,
   BLEND_MODES,
   EFFECT_TYPES,
@@ -65,7 +65,7 @@ import { setWireF32 } from './wireF32';
  * needs no alignment, so the layout adds no padding beyond what the wire
  * design declares.
  *
- * Every wire enum (stroke position, arrowheads, vertex types, fill rules,
+ * Every wire enum (stroke position, endpoints, vertex types, fill rules,
  * image fits, handle flags) comes from the generated `deltaLayoutV2` module —
  * one schema (`delta-v2.json`) feeds both this writer and the Rust reader, so
  * the two sides can't drift.
@@ -429,22 +429,22 @@ export function encodeEffect(
 }
 
 // ---------------------------------------------------------------------------
-// POINTS (line / arrow) — whole section incl. count + arrowheads
+// POINTS (line / arrow) — whole section incl. count + endpoints
 // ---------------------------------------------------------------------------
 
 export function measurePoints(points: PointsComponent): number {
-  return 4 + points.points.length * 8; // count u16 + arrowheads u8×2 + (x,y) f32 pairs
+  return 4 + points.points.length * 8; // count u16 + endpoints u8×2 + (x,y) f32 pairs
 }
 
 export function encodePoints(
   view: DataView,
   off: number,
   points: PointsComponent,
-  arrowheads: ArrowheadComponent | undefined,
+  endpoints: EndpointComponent | undefined,
 ): number {
   view.setUint16(off, assertU16Count(points.points.length, 'point'), true);
-  view.setUint8(off + 2, ARROWHEADS[arrowheads?.startArrowhead ?? 'none']);
-  view.setUint8(off + 3, ARROWHEADS[arrowheads?.endArrowhead ?? 'none']);
+  view.setUint8(off + 2, ENDPOINTS[endpoints?.start ?? 'none']);
+  view.setUint8(off + 3, ENDPOINTS[endpoints?.end ?? 'none']);
   off += 4;
   for (const [x, y] of points.points) {
     setWireF32(view, off, x, true);

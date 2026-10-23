@@ -6,7 +6,7 @@
  * can never drift because they share one computed table.
  *
  * Emission scope: CORE offsets + wire enums (kinds, paints, effects, blends,
- * stroke positions, arrowheads, vertex types, fill rules, image fits, handle
+ * stroke positions, endpoints, vertex types, fill rules, image fits, handle
  * flags) + view constants. No read/write functions are emitted: the
  * variable-section writer (TS `encodeSections.ts`) and reader (Rust
  * `apply_delta_v2.rs`) are hand-written against these constants.
@@ -199,7 +199,7 @@ interface SchemaV2 {
   sectionBits: Record<string, number>;
   strokePositions: Record<string, number>;
   strokeCaps: Record<string, number>;
-  arrowheads: Record<string, number>;
+  endpoints: Record<string, number>;
   vertexTypes: Record<string, number>;
   fillRules: Record<string, number>;
   imageFits: Record<string, number>;
@@ -529,7 +529,7 @@ export const SECTION_BITS = {
 ${tsDictEntries(schemaV2.sectionBits)}
 } as const;
 
-// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the Rust reader through this one schema.
 export const STROKE_POSITIONS = {
 ${tsDictEntries(schemaV2.strokePositions)}
@@ -539,8 +539,8 @@ export const STROKE_CAPS = {
 ${tsDictEntries(schemaV2.strokeCaps)}
 } as const;
 
-export const ARROWHEADS = {
-${tsDictEntries(schemaV2.arrowheads)}
+export const ENDPOINTS = {
+${tsDictEntries(schemaV2.endpoints)}
 } as const;
 
 export const VERTEX_TYPES = {
@@ -960,13 +960,13 @@ ${rustDictConsts("BLEND", schemaV2.blendModes, "u8")}
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
 ${rustDictConsts("SECTION_BIT", schemaV2.sectionBits, "u16")}
 
-// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
 ${rustDictConsts("STROKE_POSITION", schemaV2.strokePositions, "u8")}
 
 ${rustDictConsts("STROKE_CAP", schemaV2.strokeCaps, "u8")}
 
-${rustDictConsts("ARROWHEAD", schemaV2.arrowheads, "u8")}
+${rustDictConsts("ENDPOINT", schemaV2.endpoints, "u8")}
 
 ${rustDictConsts("VERTEX", schemaV2.vertexTypes, "u8")}
 
@@ -1273,9 +1273,10 @@ mod tests {
         assert_eq!(STROKE_CAP_BUTT, 0);
         assert_eq!(STROKE_CAP_ROUND, 1);
         assert_eq!(STROKE_CAP_SQUARE, 2);
-        assert_eq!(ARROWHEAD_NONE, 0);
-        assert_eq!(ARROWHEAD_ARROW, 1);
-        assert_eq!(ARROWHEAD_CIRCLE, 2);
+        assert_eq!(ENDPOINT_NONE, 0);
+        assert_eq!(ENDPOINT_ARROW, 1);
+        assert_eq!(ENDPOINT_CIRCLE, 2);
+        assert_eq!(ENDPOINT_ROUND, 3);
         assert_eq!(VERTEX_STRAIGHT, 0);
         assert_eq!(VERTEX_MIRRORED, 1);
         assert_eq!(VERTEX_ASYMMETRIC, 2);

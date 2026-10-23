@@ -2,6 +2,11 @@
 
 // Selection
 export const SELECTION_HANDLE_SIZE = 8;
+/** Screen-space reach (px) outside the selection boundary for resizing. */
+export const SELECTION_RESIZE_HIT_RADIUS = 10;
+/** Maximum inward resize reach, while preserving a central move surface (screen px). */
+export const SELECTION_RESIZE_INSET = 6;
+export const SELECTION_MOVE_MIN_SIZE = 20;
 export const SELECTION_ROTATE_ZONE = 20;
 
 /** Screen-space tolerance (px) for hit-testing a slice's dashed outline. */
@@ -16,7 +21,7 @@ export const SLICE_OUTLINE_HIT_PX = 6;
  * (÷ scale); the label resolver (`hitTestLabel`) in screen px (labels are
  * screen-space). One constant, every surface.
  */
-export const GRAB_HIT_PADDING = 5;
+export const GRAB_HIT_PADDING = 10;
 
 // Corner radius
 export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
