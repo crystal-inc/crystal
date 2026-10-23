@@ -10,6 +10,7 @@ import {
   type ComponentIndexReader,
 } from '@repo/engine/scene';
 import { createInstanceNode, createNode } from '@repo/engine/nodes';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
@@ -285,11 +286,9 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
       componentLayer: { id: componentLayerId('source-ghost') },
     });
     sourceGhost.id = 'source-ghost';
-    overlay.forOwner('source-ghost').addGhost(
-      sourceGhost,
-      variant.id,
-      'source-ghost',
-    );
+    overlay
+      .forOwner('source-ghost')
+      .addGhost(sourceGhost, variant.id, 'source-ghost');
     const ghostDelta = serializer.serializeIncremental();
     expect(
       coreFloat(
@@ -299,11 +298,9 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
       ),
     ).toBe(65);
 
-    overlay.forOwner('source-reparent').reparent(
-      sourceChild.id,
-      parking.id,
-      'source-child',
-    );
+    overlay
+      .forOwner('source-reparent')
+      .reparent(sourceChild.id, parking.id, 'source-child');
     const reparentDelta = serializer.serializeIncremental();
     expect(
       coreFloat(
@@ -830,5 +827,58 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     const count = new DataView(buf).getUint32(6, true);
     // 1 ghost UPSERT (+ at most 1 root REORDER). Definitely not 51+ records.
     expect(count).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('wire-projected modifier baseline lifetime', () => {
+  it('replaces geometry on upsert and clears it on bulk, removal and disposal', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 200, y: 300, width: 100, height: 100 },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+      }),
+      id: 'parent',
+    });
+    const child = {
+      ...createNode('rect', {
+        transform: { x: 900, y: 800, width: 20, height: 20 },
+      }),
+      id: 'child',
+    };
+    graph.addNode(child, 'parent');
+    const serializer = new DeltaSerializerV2(graph, local);
+    try {
+      serializer.serializeBulk();
+      expect(serializer.projectedTransform('child')).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+      graph.updateComponent('child', 'transform', { x: 10, y: 10 });
+      serializer.serializeIncremental();
+      expect(serializer.projectedTransform('child')).toBeUndefined();
+      graph.updateComponent('child', 'transform', { x: 900, y: 800 });
+      serializer.serializeIncremental();
+      expect(serializer.projectedTransform('child')).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+      graph.moveNode('child', null);
+      serializer.serializeBulk();
+      expect(serializer.projectedTransform('child')).toBeUndefined();
+      graph.moveNode('child', 'parent');
+      serializer.serializeIncremental();
+      expect(serializer.projectedTransform('child')).toBeDefined();
+      graph.removeNode('child');
+      serializer.serializeIncremental();
+      expect(serializer.projectedTransform('child')).toBeUndefined();
+      graph.addNode(child, 'parent');
+      serializer.serializeBulk();
+      expect(serializer.projectedTransform('child')).toBeDefined();
+    } finally {
+      serializer.dispose();
+    }
+    expect(serializer.projectedTransform('child')).toBeUndefined();
   });
 });

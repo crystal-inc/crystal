@@ -5,7 +5,8 @@ import {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,
 } from '../nodes/text/fontDefaults';
-import { strokeScalarWidth } from '@repo/paint';
+import { rgbaToHex, strokeScalarWidth } from '@repo/paint';
+import { textGlyphColor } from '../nodes/text/textGlyphColor';
 import { fmt } from './format';
 import { escapeXmlAttr, escapeXmlText } from './escapeXml';
 import { strokeToAttrs } from './emitPaint';
@@ -111,6 +112,13 @@ function emitFallback(
   const p = ctx.precision;
   const firstSize = firstFontSize(paragraphs);
   const lineHeight = firstSize * FALLBACK_LINE_HEIGHT_MULTIPLIER;
+  // The node's own solid fill paints the glyphs over every run colour, as on
+  // the canvas (the positioned path receives it already resolved).
+  const glyph = textGlyphColor(node);
+  const glyphAttrs =
+    glyph === undefined
+      ? null
+      : `fill="${rgbaToHex(glyph)}"${glyph.a < 1 ? ` fill-opacity="${fmt(glyph.a, p)}"` : ''}`;
 
   const spans: string[] = [];
   paragraphs.forEach((runs, lineIdx) => {
@@ -132,7 +140,7 @@ function emitFallback(
       attrs.push(`font-size="${fmt(run.style.fontSize, p)}"`);
       attrs.push(`font-weight="${run.style.fontWeight}"`);
       if (run.style.fontStyle === 'italic') attrs.push('font-style="italic"');
-      attrs.push(`fill="${escapeXmlAttr(run.style.fill)}"`);
+      attrs.push(glyphAttrs ?? `fill="${escapeXmlAttr(run.style.fill)}"`);
       if (run.style.textDecoration && run.style.textDecoration !== 'none') {
         attrs.push(
           `text-decoration="${escapeXmlAttr(run.style.textDecoration)}"`,

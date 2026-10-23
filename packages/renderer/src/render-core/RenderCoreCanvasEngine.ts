@@ -18,7 +18,11 @@ import {
 import type { DirtyFlags } from '../types';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
-import type { LocalScene, SceneGraph } from '@repo/engine/scene';
+import type {
+  LocalScene,
+  LocalSceneChange,
+  SceneGraph,
+} from '@repo/engine/scene';
 import { devTrace } from '@repo/shared';
 import {
   createExportChannel,
@@ -152,8 +156,29 @@ const RENDER_FULL = 0;
 /** The wasm `Partial` render code: 1 = the frame timesliced and needs draining. */
 const RENDER_PARTIAL = 1;
 
-/** Per-frame render budget (ms) handed to the timesliced core render. */
+/**
+ * Render budget (ms) for a drive that has no frame to share: `settleToFull`'s
+ * capture loop, which renders back to back until the schedule drains.
+ */
 const RENDER_BUDGET_MS = 16;
+
+/**
+ * The live frame's budget (ms) for everything this engine does in one tick:
+ * dirty poll, systems, delta, chrome AND the timesliced render. Rendering takes
+ * what the earlier phases left. Handing render the whole 16.7 ms display
+ * interval on top of them made every frame with pending tiles (pan, zoom, a
+ * drag over artwork) run 20-33 ms; what remains of the interval belongs to
+ * input handlers, React and the browser's compositor.
+ */
+export const LIVE_FRAME_BUDGET_MS = 10;
+
+/** The least a live frame renders, so pending tiles always advance. */
+export const MIN_RENDER_SLICE_MS = 2;
+
+/** What the timesliced render may spend after `elapsedMs` of this frame's work. */
+export function liveRenderBudgetMs(elapsedMs: number): number {
+  return Math.max(MIN_RENDER_SLICE_MS, LIVE_FRAME_BUDGET_MS - elapsedMs);
+}
 
 /**
  * Default cap on `settleToFull`'s bounded drive loop. Comfortably larger than the
@@ -203,6 +228,53 @@ export class RenderCoreCanvasEngine {
   private presentationEpoch = 0;
   private presentationResetting = false;
   private readonly presentationListeners = new Set<() => void>();
+
+  /**
+   * Whether the current scene binding still owes its FIRST PAINTED FRAME. Armed
+   * by every graph binding — `init` and each page switch — and spent by the
+   * first frame whose `core.render` reports Full (the tile schedule for the
+   * visible scene drained) with that binding's bulk seed applied. Until then
+   * the canvas shows no document content, however ready the engine is.
+   */
+  private firstFramePending = true;
+  private readonly firstFrameListeners = new Set<() => void>();
+
+  /**
+   * Subscribe to the first painted frame of each scene binding: called once
+   * after `init` binds the active page's graph, and once more after every
+   * rebind (a page switch), on the first frame whose render code is Full —
+   * never on a Partial, and never while the binding's bulk seed is still
+   * unapplied. A host that answers `render` at its frame boundary instead of
+   * painting (an IPC host, see `RenderCoreHost.render`) reports Full there, so
+   * there the signal means "the first complete frame was shipped".
+   */
+  public subscribeFirstFrame(listener: () => void): () => void {
+    this.firstFrameListeners.add(listener);
+    return () => {
+      this.firstFrameListeners.delete(listener);
+    };
+  }
+
+  private notifyFirstFrameIfPainted(code: number): void {
+    if (
+      !this.firstFramePending ||
+      code !== RENDER_FULL ||
+      this.graphBinding.hasPendingBulk()
+    ) {
+      return;
+    }
+    this.firstFramePending = false;
+    for (const listener of [...this.firstFrameListeners]) {
+      try {
+        listener();
+      } catch (error) {
+        console.error(
+          '[RenderCoreCanvasEngine] first-frame listener threw',
+          error,
+        );
+      }
+    }
+  }
 
   public subscribePresentationInvalidation(listener: () => void): () => void {
     this.presentationListeners.add(listener);
@@ -322,13 +394,16 @@ export class RenderCoreCanvasEngine {
     publishLegacyTextSources: () => this.publishLegacyTextSources,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
-    // One literal for the binding's four `markDirty` call sites — the font push,
-    // the asset push, the delta-apply recovery wake and the serializer's own.
-    // They share this single dep, so splitting them further is a change in
+    // One literal for the binding's `markDirty` call sites — the delta-apply
+    // recovery wake, the serializer's own and scene reveals — and for the asset
+    // push's render-only wake. Splitting the attribution further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
+    requestRender: () => this.frameDriver.signalStateChange('resource-push'),
     markNodesDirty: (nodeIds, source) =>
       this.markNodesDirty(nodeIds, source ?? 'fonts'),
+    requestSceneStreamFrame: () =>
+      this.frameDriver.signalStateChange('scene-stream'),
     resetPushMemory: () => this.viewportPublisher.reset(),
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
@@ -644,6 +719,8 @@ export class RenderCoreCanvasEngine {
     const timing = this.frameDriver.isMetricsEnabled();
     const mark = (): number => (timing ? performance.now() : 0);
     const tFrameStart = mark();
+    // Unconditional: the render budget is what this frame's work leaves.
+    const frameStartedAt = performance.now();
 
     // PAGE-SWITCH HANDSHAKE: the active graph reference changed (the scene-store
     // shim re-pointed). Rebind the serializer/bridge to the new graph + arm a
@@ -651,6 +728,7 @@ export class RenderCoreCanvasEngine {
     // on the new graph lands against a fresh, correctly-bound serializer.
     const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
     const graphChanged = this.graphBinding.ensureGraph(liveGraph);
+    if (graphChanged) this.firstFramePending = true;
     const tGraphBound = mark();
 
     // WAKE-LOOP IN THE JS SHELL (7f.2): the wake sources push a change signal,
@@ -726,6 +804,7 @@ export class RenderCoreCanvasEngine {
       changedNodeIds,
       dirty,
       prelude,
+      frameStartedAt,
     );
     const partial = result.code === RENDER_PARTIAL;
     if (partial) {
@@ -874,6 +953,8 @@ export class RenderCoreCanvasEngine {
     changedNodeIds?: ReadonlySet<string>,
     dirty?: DirtyFlags,
     prelude?: TsFramePrelude,
+    /** The live frame's start; absent on a drive with no display frame. */
+    frameStartedAt?: number,
   ): { code: number; tsEngine?: TsEngineTiming } {
     const core = this.core;
     if (!core || !this.graphBinding.isReady() || !this.context) {
@@ -903,7 +984,13 @@ export class RenderCoreCanvasEngine {
     // FINAL status so a still-unresolved failure retries naturally next frame
     // instead of silently reverting to (possibly stale) incremental pushes.
     const t0 = mark();
-    this.graphBinding.pushDelta(changedNodeIds, dirty);
+    // While render-core is still painting what it holds (the last render was
+    // partial), a page streaming in waits: the visible canvas finishes first.
+    this.graphBinding.pushDelta(
+      changedNodeIds,
+      dirty,
+      !this.pixelFrameInProgress,
+    );
     const t1 = mark();
 
     // ── Viewport ─────────────────────────────────────────────────────────────
@@ -982,7 +1069,12 @@ export class RenderCoreCanvasEngine {
     }
 
     // ── Render ───────────────────────────────────────────────────────────────
-    const code = core.render(now, RENDER_BUDGET_MS);
+    const budgetMs =
+      frameStartedAt === undefined
+        ? RENDER_BUDGET_MS
+        : liveRenderBudgetMs(performance.now() - frameStartedAt);
+    const code = core.render(now, budgetMs);
+    this.notifyFirstFrameIfPainted(code);
     if (code >= 0 && core.textLayoutSnapshotAvailability !== 'async-cache') {
       notifyTextLayoutSnapshotGeneration();
     }
@@ -1065,9 +1157,12 @@ export class RenderCoreCanvasEngine {
 
     let now = performance.now();
     for (let i = 0; i < maxFrames; i++) {
+      // A settled frame shows the whole page: finish a page still streaming in.
+      this.graphBinding.completeSceneStream();
       const { code } = this.pushAndRender(now);
       now += RENDER_BUDGET_MS;
-      if (code === RENDER_FULL) return true;
+      if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())
+        return true;
       // A negative (uninit) code can never become Full by re-driving — bail.
       if (code < 0) return false;
     }
@@ -1222,6 +1317,21 @@ export class RenderCoreCanvasEngine {
   }
 
   /**
+   * Invalidate what a LocalScene change touched. Scene Geometry's own
+   * derived-background writes are skipped: they land inside a frame that
+   * already carries their exact touches to every later consumer, and echoing
+   * them as full node updates made each projection re-invalidate the previous
+   * one's output.
+   */
+  public invalidateLocalSceneChange(change: LocalSceneChange): void {
+    if (this.geometrySystem()?.refeedsLocalSceneChange(change)) return;
+    if (change.affectedIds.length > 0 && this.dirtyTracker) {
+      for (const id of change.affectedIds) this.dirtyTracker.markOverlayNode(id);
+      this.frameDriver.signalStateChange('local-scene');
+    } else this.markDirty('local-scene');
+  }
+
+  /**
    * Re-seed render-core after a context restore (the fresh `RenderState` has
    * empty pools). Arms a bulk on the next frame + wakes. The host's
    * `onContextRestored` calls this; the renderer never re-acquires GL itself.
@@ -1267,6 +1377,7 @@ export class RenderCoreCanvasEngine {
     this.destroyed = true;
     this.invalidatePresentation();
     this.presentationListeners.clear();
+    this.firstFrameListeners.clear();
 
     // Hand the latency seam back before anything else tears down: a pointer
     // event arriving mid-teardown must not reach a probe whose canvas is gone.

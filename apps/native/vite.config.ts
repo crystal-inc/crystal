@@ -1,3 +1,4 @@
+import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -14,13 +15,13 @@ import {
 } from '../../packages/tooling/platform-resolution/src/index';
 import {
   currentDevStack,
+  DEV_CLIENT_CATALOG_ENV,
   nativeDevAuthScheme,
 } from '../../scripts/dev-stack.ts';
 
 const devStack = currentDevStack();
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
 export { nativeDevServer };
-const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 const workspaceRoot = resolve(__dirname, '../..');
 // The harfbuzzjs build `@repo/web-capture` instances fonts with (its Node loaders read the same
 // `harfbuzz-subset.wasm`). harfbuzzjs exports no subpath for the wasm, so the font normalizer
@@ -31,11 +32,17 @@ export const harfbuzzjsDist = dirname(
   ).resolve('harfbuzzjs'),
 );
 
-/** Browser preview talks to its own origin (the proxy below) and to local documents. */
+/**
+ * Browser preview talks to its own origin (the proxy below) and to server
+ * documents through the server's catalog. A Teams (catalog v2) account can
+ * open only files that catalog owns, so the device-local catalog would leave
+ * every new or imported file unopenable — the hosted release pairs the same
+ * two settings.
+ */
 export const browserPreviewEnv = {
   VITE_API_URL: devStack.nativeOrigin,
   VITE_PUBLIC_APP_URL: devStack.webOrigin,
-  VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+  ...DEV_CLIENT_CATALOG_ENV,
 } as const;
 
 // Defaults only for `vite` dev serving: process env and .env files still win,
@@ -88,37 +95,7 @@ export default defineConfig({
       ],
     },
     // Keep auth on the app origin, including the callback's relative redirect.
-    proxy: {
-      '/auth': {
-        target: devStack.apiOrigin,
-        configure(proxy) {
-          proxy.on('proxyReq', (proxyRequest, request) => {
-            // Same-origin GET fetches omit Origin. Supply it only with the browser's
-            // same-origin fetch metadata; keep missing/cross-site origins untrusted.
-            if (
-              request.headers.host === nativeDevAuthority &&
-              !request.headers.origin &&
-              request.headers['sec-fetch-site'] === 'same-origin'
-            ) {
-              proxyRequest.setHeader('Origin', `http://${nativeDevAuthority}`);
-            }
-          });
-          proxy.on('proxyRes', (response, request) => {
-            // Older macOS WebKit rejects Secure cookies on HTTP localhost. This
-            // loopback-only dev proxy keeps HttpOnly/SameSite; the API stays Secure.
-            const cookies = response.headers['set-cookie'];
-            if (request.headers.host === nativeDevAuthority && cookies) {
-              response.headers['set-cookie'] = cookies.map((cookie) =>
-                cookie.replace(/;\s*Secure(?=;|$)/gi, ''),
-              );
-            }
-          });
-        },
-      },
-      '/rpc': { target: devStack.apiOrigin },
-      '/mcp': { target: devStack.apiOrigin },
-      '/realtime': { target: devStack.apiOrigin, ws: true },
-    },
+    proxy: devApiProxy(devStack.apiOrigin, devStack.nativeOrigin),
   },
   resolve: {
     dedupe: ['react', 'react-dom'],

@@ -305,8 +305,11 @@ describe('HTML paint contracts', () => {
     graph.addNode(rect, root.id);
     const result = serializeNodesToHtml(graph, [root.id]);
     if (!result.ok) throw new Error(result.error.kind);
-    expect(result.html).toContain(
-      'border-radius:50px 50px 9.090909px 9.090909px',
+    const look = result.html.match(
+      /<style data-crystal-look>([^]*?)<\/style>/,
+    )![1]!;
+    expect(look).toContain(
+      'border-radius:var(--crystal-radius,50px 50px 9.090909px 9.090909px)',
     );
   });
 
@@ -354,7 +357,9 @@ describe('HTML paint contracts', () => {
     const body = result.html.slice(
       result.html.indexOf(`data-crystal-id="${image.id}"`),
     );
-    expect(body.indexOf('<img ')).toBeLessThan(body.indexOf('background:rgba'));
+    expect(body.indexOf('<img ')).toBeLessThan(
+      body.indexOf('background:var(--crystal-fill,rgba'),
+    );
     expect(result.html.indexOf('box-shadow:inset')).toBeGreaterThan(
       result.html.indexOf('<img '),
     );

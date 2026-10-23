@@ -23,6 +23,7 @@ import {
   SYS_VERSION,
   TOKEN_DESCRIPTION,
   TOKEN_PATH,
+  TOKEN_SET_ID,
   TOKEN_TYPE,
   TOKEN_VALUE,
 } from './keys';
@@ -34,6 +35,26 @@ export function buildTokenYMap(token: PreparedPersistedTokenRecord): Y.Map<unkno
   if (token.description !== undefined) yVar.set(TOKEN_DESCRIPTION, token.description);
   yVar.set(TOKEN_VALUE, token.value);
   return yVar;
+}
+
+/** A flat (`TOKENS_ROOT`) record: the token body plus its set membership. */
+export function buildFlatTokenYMap(token: PreparedPersistedTokenRecord): Y.Map<unknown> {
+  const yToken = buildTokenYMap(token);
+  yToken.set(TOKEN_SET_ID, token.setId);
+  return yToken;
+}
+
+/**
+ * Move a flat record: membership and path are two property writes on the
+ * same record, each written only when it changes — never a delete + insert.
+ */
+export function patchFlatTokenLocation(
+  yToken: Y.Map<unknown>,
+  setId: string,
+  path: string,
+): void {
+  if (yToken.get(TOKEN_SET_ID) !== setId) yToken.set(TOKEN_SET_ID, setId);
+  if (yToken.get(TOKEN_PATH) !== path) yToken.set(TOKEN_PATH, path);
 }
 
 /**

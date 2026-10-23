@@ -23,6 +23,8 @@ import {
 import * as Y from 'yjs';
 import {
   textSchema,
+  type TextBodyEditor,
+  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
   type TextCreationProperties,
   type TextPreset,
 } from '@repo/engine/nodes';
@@ -43,6 +45,7 @@ import {
   type SelectionDecorationPluginContext,
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
+import type { UndoEventSource } from '@repo/workspace';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import {
   getCurrentEffectiveNode,
@@ -50,8 +53,14 @@ import {
 } from '@/features/editor/core/engine/currentLocalScene';
 import { captureActiveTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
 import { notifyActiveTextEditingContextChanged } from './activeContext';
+import { resolveActiveTextEditorMarks } from '@/features/editor/core/text-creation-properties/textValueReader';
+import {
+  TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META,
+  type TextEditingSession,
+} from './TextEditingSession';
 
 export interface MountedEditor {
+  readonly resumed: boolean;
   view: EditorView;
   destroy: () => void;
 }
@@ -74,7 +83,11 @@ export interface MountTextEditorOptions {
     >;
     captureProperties(): void;
   };
+  /** The live body this editor binds to (`SceneGraphLike.textBodyFragment`). */
   fragment: Y.XmlFragment;
+  /** Edits that same body through its graph (`SceneGraphLike.editTextBody`). */
+  editTextBody: TextBodyEditor;
+  editingSession?: TextEditingSession;
   preset: TextPreset;
   /**
    * One-shot snapshot sampled when a new text gesture began. Existing text
@@ -87,18 +100,18 @@ export interface MountTextEditorOptions {
   autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   hostElement: HTMLElement;
   onExit: () => void;
-  /** Cmd+Z handler. Routes to workspace undo (Yjs UndoManager). */
+  /** Cmd+Z handler. Routes to workspace undo (`doc.undo`). */
   onUndo: () => void;
   /** Cmd+Shift+Z / Cmd+Y handler. */
   onRedo: () => void;
   /**
-   * Shared workspace `Y.UndoManager`. When provided, `yUndoBridge` attaches
-   * PM cursor-restore meta to the manager's stack items so cmd+z after a
-   * typing burst lands the caret at the start of the burst. `null` only in
-   * edge cases where the editor mounts before a `WorkspaceDoc` is available
-   * — typing still works but cmd+z doesn't restore the pre-burst caret.
+   * The workspace's undo history (`doc.undo`). When provided, `yUndoBridge`
+   * attaches PM cursor-restore meta to its entries so cmd+z after a typing
+   * burst lands the caret at the start of the burst. `null` only in edge
+   * cases where the editor mounts before a `WorkspaceDoc` is available —
+   * typing still works but cmd+z doesn't restore the pre-burst caret.
    */
-  undoManager: Y.UndoManager | null;
+  undoManager: UndoEventSource | null;
   /**
    * User entry selects the whole document and chooses a new sticky-property
    * source. A Yjs-driven mount restores editing/history context without
@@ -112,9 +125,6 @@ function isPassiveYjsTransaction(transaction: Transaction): boolean {
   if (typeof metadata !== 'object' || metadata === null) return false;
   return 'isChangeOrigin' in metadata && metadata.isChangeOrigin === true;
 }
-
-const TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META =
-  'crystalTextEditorBootstrapTransaction';
 
 /**
  * Pointer down/move transactions are intermediate states of one selection
@@ -328,6 +338,7 @@ export function mountTextEditor(
   const {
     nodeId,
     fragment,
+    editTextBody,
     preset,
     initialTextCreationProperties,
     autoResize,
@@ -392,7 +403,7 @@ export function mountTextEditor(
       options.canvasContext?.getLayoutSnapshot ??
         resolveLayoutSnapshotFromSource,
     ),
-    ...buildTextKeymap(fragment, onUndo, onRedo),
+    ...buildTextKeymap(editTextBody, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {
         // Capture and leave while the live PM range still describes what the
@@ -531,6 +542,8 @@ export function mountTextEditor(
     },
   });
 
+  const presentation = options.editingSession?.mount(view);
+
   // The contenteditable inside is transparent — the render-core canvas is the
   // visible surface. We keep it in the DOM so the browser handles IME,
   // selection, and keyboard events natively.
@@ -580,7 +593,31 @@ export function mountTextEditor(
   // in-thread APPROXIMATION, not the document's line height. Real Auto line
   // height is per-font and comes from the canonical layout, so the shim drifts
   // from the canvas by that difference (Inter at 100px: 121 vs 120).
-  const runs = initialTextCreationProperties ?? preset.runs;
+  const initialRuns = initialTextCreationProperties ?? preset.runs;
+  const marks = presentation?.resumed
+    ? resolveActiveTextEditorMarks(view.state)
+    : [];
+  const value = (name: string) =>
+    marks.find((mark) => mark.type.name === name)?.attrs.value;
+  const fields = TEXT_CREATION_PROPERTY_FIELD_CONFIG;
+  const runs = presentation?.resumed
+    ? {
+        fontFamily:
+          fields.fontFamily.parse(value('fontFamily')) ??
+          preset.runs.fontFamily,
+        fontSize:
+          fields.fontSize.parse(value('fontSize')) ?? preset.runs.fontSize,
+        fontWeight:
+          fields.fontWeight.parse(value('fontWeight')) ??
+          preset.runs.fontWeight,
+        lineHeight:
+          fields.lineHeight.parse(value('lineHeight')) ??
+          preset.runs.lineHeight,
+        letterSpacing:
+          fields.letterSpacing.parse(value('letterSpacing')) ??
+          preset.runs.letterSpacing,
+      }
+    : initialRuns;
   // Mirror the EXACT fallback chain `buildCanvasFontString` uses for canvas
   // measurement (see `shapes/text/fontString.ts`). Without this, PM's DOM
   // measurement falls back to system serif when the font isn't loaded yet,
@@ -603,13 +640,14 @@ export function mountTextEditor(
 
   // Set initial stored marks immediately so the very first character inherits
   // preset attrs even before the focus event fires.
-  view.dispatch(
-    view.state.tr
-      .setStoredMarks(
-        buildTextStoredMarks(preset, initialTextCreationProperties),
-      )
-      .setMeta(TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META, true),
-  );
+  if (!presentation?.resumed)
+    view.dispatch(
+      view.state.tr
+        .setStoredMarks(
+          buildTextStoredMarks(preset, initialTextCreationProperties),
+        )
+        .setMeta(TEXT_EDITOR_BOOTSTRAP_TRANSACTION_META, true),
+    );
 
   // User-driven entry: select the whole doc so the first keystroke replaces
   // existing content. Skipped for empty docs — there's nothing to select,
@@ -623,7 +661,11 @@ export function mountTextEditor(
   // ending up with `AllSelection(0, 2)` over the empty paragraph, which
   // `buildSelectionRects` then renders as an empty-paragraph marker
   // instead of a caret).
-  if (options.entrySource === 'user' && view.state.doc.textContent.length > 0) {
+  if (
+    !presentation?.resumed &&
+    options.entrySource === 'user' &&
+    view.state.doc.textContent.length > 0
+  ) {
     const entryHit =
       options.entrySelection?.kind === 'screen-point'
         ? resolveTextHitAtScreenPoint(
@@ -647,11 +689,19 @@ export function mountTextEditor(
       })
     : undefined;
   return {
+    resumed: presentation?.resumed ?? false,
     view,
     destroy: () => {
-      releaseAuthority?.();
-      collaborationPresence?.publishLocalTextSelection?.(null);
-      view.destroy();
+      try {
+        presentation?.release(view);
+      } finally {
+        releaseAuthority?.();
+        try {
+          collaborationPresence?.publishLocalTextSelection?.(null);
+        } finally {
+          view.destroy();
+        }
+      }
     },
   };
 }

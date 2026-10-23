@@ -55,6 +55,7 @@ import {
   RADIAL_FLAG_HAS_INNER_RATIO,
 } from '../generated/deltaLayoutV2';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
+import { setWireF32 } from './wireF32';
 
 /**
  * Pure per-section encoders for the v2 delta wire format. Each section item is
@@ -181,7 +182,7 @@ function writeGradientTransform(
   view.setUint8(off, 1);
   off += 1;
   for (let i = 0; i < 6; i++) {
-    view.setFloat32(off, transform[i]!, true);
+    setWireF32(view, off, transform[i]!, true);
     off += 4;
   }
   return off;
@@ -228,7 +229,7 @@ function writeStops(
   stops: readonly ColorStop[],
 ): number {
   for (const stop of stops) {
-    view.setFloat32(off, stop.position, true);
+    setWireF32(view, off, stop.position, true);
     view.setUint32(off + 4, packRgbaStraight(stop.color), true);
     off += 8;
   }
@@ -262,7 +263,7 @@ function writePaint(
         true,
       );
       off = writeStops(view, off + 3, paint.stops);
-      view.setFloat32(off, paint.angle, true);
+      setWireF32(view, off, paint.angle, true);
       return writeGradientTransform(view, off + 4, paint.transform);
     }
     case 'radial-gradient':
@@ -279,10 +280,10 @@ function writePaint(
         true,
       );
       off = writeStops(view, off + 3, paint.stops);
-      view.setFloat32(off, paint.center.x, true);
-      view.setFloat32(off + 4, paint.center.y, true);
-      view.setFloat32(off + 8, paint.radius.x, true);
-      view.setFloat32(off + 12, paint.radius.y, true);
+      setWireF32(view, off, paint.center.x, true);
+      setWireF32(view, off + 4, paint.center.y, true);
+      setWireF32(view, off + 8, paint.radius.x, true);
+      setWireF32(view, off + 12, paint.radius.y, true);
       return writeGradientTransform(view, off + 16, paint.transform);
     }
     case 'angular-gradient': {
@@ -293,9 +294,9 @@ function writePaint(
         true,
       );
       off = writeStops(view, off + 3, paint.stops);
-      view.setFloat32(off, paint.center.x, true);
-      view.setFloat32(off + 4, paint.center.y, true);
-      view.setFloat32(off + 8, paint.angle, true);
+      setWireF32(view, off, paint.center.x, true);
+      setWireF32(view, off + 4, paint.center.y, true);
+      setWireF32(view, off + 8, paint.angle, true);
       return writeGradientTransform(view, off + 12, paint.transform);
     }
   }
@@ -318,7 +319,7 @@ export function encodeFill(
   view.setUint8(off, fill.visible ? 1 : 0);
   view.setUint8(off + 1, paintBlendByte(fill.blendMode));
   // _pad u16 @2 stays zero (fresh buffer).
-  view.setFloat32(off + 4, fill.opacity, true);
+  setWireF32(view, off + 4, fill.opacity, true);
   return writePaint(view, off + FILL_HEADER_SIZE, fill.paint, registry);
 }
 
@@ -365,14 +366,14 @@ export function encodeStroke(
   view.setUint8(off + 2, STROKE_POSITIONS[stroke.position]);
   // cap @3 (reuses the old _pad byte). Absent → butt.
   view.setUint8(off + 3, STROKE_CAPS[stroke.dashCap ?? 'butt']);
-  view.setFloat32(off + 4, stroke.opacity, true);
+  setWireF32(view, off + 4, stroke.opacity, true);
   // Scalar width @8 — the effective single width for ANY scalar consumer (a
   // per-side stroke reduces to its max reach). A per-side stroke ADDITIONALLY
   // carries its border contour after the paint (gated by the flag @18).
-  view.setFloat32(off + 8, strokeScalarWidth(stroke.weight), true);
+  setWireF32(view, off + 8, strokeScalarWidth(stroke.weight), true);
   // Dash: phase f32 @12, dashCount u16 @16, then dashCount×f32 intervals. An
   // absent/empty pattern writes dashCount 0 (solid on the reader).
-  view.setFloat32(off + 12, stroke.dashOffset ?? 0, true);
+  setWireF32(view, off + 12, stroke.dashOffset ?? 0, true);
   const dash = stroke.dashPattern ?? [];
   view.setUint16(off + 16, assertU16Count(dash.length, 'dash interval'), true);
   // Per-side flag @18 (the former _pad byte → a uniform stroke stays
@@ -383,7 +384,7 @@ export function encodeStroke(
   );
   let intervalOff = off + STROKE_HEADER_SIZE;
   for (const iv of dash) {
-    view.setFloat32(intervalOff, iv, true);
+    setWireF32(view, intervalOff, iv, true);
     intervalOff += 4;
   }
   let next = writePaint(view, intervalOff, stroke.paint, registry);
@@ -420,10 +421,10 @@ export function encodeEffect(
     effect.color !== undefined ? packRgbaStraight(effect.color) : 0,
     true,
   );
-  view.setFloat32(off + 8, effect.offset?.x ?? 0, true);
-  view.setFloat32(off + 12, effect.offset?.y ?? 0, true);
-  view.setFloat32(off + 16, effect.radius, true);
-  view.setFloat32(off + 20, effect.spread ?? 0, true);
+  setWireF32(view, off + 8, effect.offset?.x ?? 0, true);
+  setWireF32(view, off + 12, effect.offset?.y ?? 0, true);
+  setWireF32(view, off + 16, effect.radius, true);
+  setWireF32(view, off + 20, effect.spread ?? 0, true);
   return off + EFFECT_SIZE;
 }
 
@@ -446,8 +447,8 @@ export function encodePoints(
   view.setUint8(off + 3, ARROWHEADS[arrowheads?.endArrowhead ?? 'none']);
   off += 4;
   for (const [x, y] of points.points) {
-    view.setFloat32(off, x, true);
-    view.setFloat32(off + 4, y, true);
+    setWireF32(view, off, x, true);
+    setWireF32(view, off + 4, y, true);
     off += 8;
   }
   return off;
@@ -488,12 +489,12 @@ export function encodePath(
     );
     off += 4;
     for (const v of sub.vertices) {
-      view.setFloat32(off, v.x, true);
-      view.setFloat32(off + 4, v.y, true);
-      view.setFloat32(off + 8, v.handleIn?.x ?? 0, true);
-      view.setFloat32(off + 12, v.handleIn?.y ?? 0, true);
-      view.setFloat32(off + 16, v.handleOut?.x ?? 0, true);
-      view.setFloat32(off + 20, v.handleOut?.y ?? 0, true);
+      setWireF32(view, off, v.x, true);
+      setWireF32(view, off + 4, v.y, true);
+      setWireF32(view, off + 8, v.handleIn?.x ?? 0, true);
+      setWireF32(view, off + 12, v.handleIn?.y ?? 0, true);
+      setWireF32(view, off + 16, v.handleOut?.x ?? 0, true);
+      setWireF32(view, off + 20, v.handleOut?.y ?? 0, true);
       view.setUint8(off + 24, VERTEX_TYPES[v.vertexType]);
       let handleFlags = 0;
       if (v.handleIn !== null) handleFlags |= HANDLE_FLAG_IN;
@@ -522,7 +523,7 @@ export function encodeRadial(
   view.setUint16(off + RADIAL_OFFSETS.pointCount, radial.pointCount, true);
   if (radial.innerRatio !== undefined) {
     view.setUint8(off + RADIAL_OFFSETS.flags, RADIAL_FLAG_HAS_INNER_RATIO);
-    view.setFloat32(off + RADIAL_OFFSETS.innerRatio, radial.innerRatio, true);
+    setWireF32(view, off + RADIAL_OFFSETS.innerRatio, radial.innerRatio, true);
   }
   return off + RADIAL_RECORD_SIZE;
 }
@@ -612,22 +613,22 @@ export function encodeImageRef(
     // adjustments is present + non-neutral when the flag is set.
     const a = image.adjustments!;
     for (const k of IMAGE_ADJUSTMENT_ORDER) {
-      view.setFloat32(p, a[k], true);
+      setWireF32(view, p, a[k], true);
       p += 4;
     }
   }
   if (flags & IMAGE_FLAG_CROP) {
     const [a, b, tx, c, d, ty] = image.cropTransform!;
-    view.setFloat32(p, a, true);
-    view.setFloat32(p + 4, b, true);
-    view.setFloat32(p + 8, tx, true);
-    view.setFloat32(p + 12, c, true);
-    view.setFloat32(p + 16, d, true);
-    view.setFloat32(p + 20, ty, true);
+    setWireF32(view, p, a, true);
+    setWireF32(view, p + 4, b, true);
+    setWireF32(view, p + 8, tx, true);
+    setWireF32(view, p + 12, c, true);
+    setWireF32(view, p + 16, d, true);
+    setWireF32(view, p + 20, ty, true);
     p += IMAGE_CROP_BLOCK_SIZE;
   }
   if (flags & IMAGE_FLAG_TILE) {
-    view.setFloat32(p, image.tileScale!, true);
+    setWireF32(view, p, image.tileScale!, true);
     p += IMAGE_TILE_BLOCK_SIZE;
   }
   return p;
@@ -779,12 +780,14 @@ export function encodeText(
       off + TEXT_PARAGRAPH_OFFSETS.listStyle,
       LIST_STYLES[paragraph.listStyle],
     );
-    view.setFloat32(
+    setWireF32(
+      view,
       off + TEXT_PARAGRAPH_OFFSETS.paragraphSpacing,
       paragraph.paragraphSpacing,
       true,
     );
-    view.setFloat32(
+    setWireF32(
+      view,
       off + TEXT_PARAGRAPH_OFFSETS.paragraphIndent,
       paragraph.paragraphIndent,
       true,
@@ -810,15 +813,17 @@ export function encodeText(
       view.setUint32(off + TEXT_SPAN_OFFSETS.fontId, span.fontId, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.pmStart, span.pmStart, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.byteLen, bytes.length, true);
-      view.setFloat32(off + TEXT_SPAN_OFFSETS.fontSize, span.fontSize, true);
+      setWireF32(view, off + TEXT_SPAN_OFFSETS.fontSize, span.fontSize, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.fontWeight, span.fontWeight, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.color, span.color >>> 0, true);
-      view.setFloat32(
+      setWireF32(
+        view,
         off + TEXT_SPAN_OFFSETS.letterSpacing,
         span.letterSpacing,
         true,
       );
-      view.setFloat32(
+      setWireF32(
+        view,
         off + TEXT_SPAN_OFFSETS.lineHeight,
         span.lineHeight,
         true,
@@ -855,12 +860,14 @@ export function encodeText(
         span.decorationColor !== null ? span.decorationColor >>> 0 : 0,
         true,
       );
-      view.setFloat32(
+      setWireF32(
+        view,
         off + TEXT_SPAN_OFFSETS.decorationThickness,
         span.decorationThickness ?? 0,
         true,
       );
-      view.setFloat32(
+      setWireF32(
+        view,
         off + TEXT_SPAN_OFFSETS.decorationOffset,
         span.decorationOffset ?? 0,
         true,

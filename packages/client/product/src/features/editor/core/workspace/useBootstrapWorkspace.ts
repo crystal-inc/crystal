@@ -25,6 +25,7 @@
  * by this mount effect, which would capture the `null`.
  */
 
+import { installFocusModeDocumentScope } from '@/features/focus-mode/core/stores/focusMode';
 import { useState } from 'react';
 import { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
@@ -44,6 +45,7 @@ import {
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import { pageFontUsages } from '../fonts/pageFontUsages';
 import { seedManyNodes } from './devSeed';
 import { seedTokenLibrary } from './devTokenLibrary';
 import { installDevDebug } from './devDebug';
@@ -247,10 +249,18 @@ async function bootstrapWorkspace(
     // The handle is scoped to this bootstrap: dispose tears down only its own
     // observer, and shared font-count writes are identity-guarded. Concurrent
     // StrictMode bootstraps cannot detach the winning scene's observer.
+    //
+    // One scan of the page's text serves both: reading every text document is
+    // the expensive part of this step on a large page (~0.2-0.5 s on
+    // modern-100k), and the observer's probe and the warm-up ask it the same
+    // question of the same, unchanged scene. A reopen of an unchanged document
+    // reads no text at all: `pageFontUsages` keeps the answer per revision.
+    const fontUsages = pageFontUsages(doc, firstPage);
     const docObserverHandle = createDocObserverHandle(
       firstPage.sceneGraph,
       undefined,
       () => doc.getFonts(),
+      fontUsages,
     );
     setupCleanups.push(() => docObserverHandle.dispose());
 
@@ -267,6 +277,7 @@ async function bootstrapWorkspace(
       undefined,
       docObserverHandle,
       doc.getFonts(),
+      fontUsages,
     ).catch((err: unknown) => {
       console.warn('[useBootstrapWorkspace] document font prescan failed', err);
     });
@@ -288,6 +299,9 @@ async function bootstrapWorkspace(
         isCurrentDocScope(signal),
       );
       setupCleanups.push(activePageGuard);
+      // Focus mode belongs to this document: switching away, or this editor
+      // unmounting, ends it.
+      setupCleanups.push(installFocusModeDocumentScope(doc));
       devTrace('bootstrap.runtime-attached', () => ({
         bootAttemptId,
         doc: devTraceObjectId(doc, 'doc'),

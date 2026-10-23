@@ -12,7 +12,10 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
+  LIVE_FRAME_BUDGET_MS,
+  MIN_RENDER_SLICE_MS,
   RenderCoreCanvasEngine,
+  liveRenderBudgetMs,
   type FrameMetricsSample,
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
@@ -470,8 +473,16 @@ describe('text editor presentation frames', () => {
     };
     sp.provider.getEditingState = () => editing;
     const authoredOrigin = {};
+    // The document layer's role: classify the authored origin it owns.
+    graph.setChangeSourceClassifier(({ local, origin }) => ({
+      kind: !local
+        ? 'remote'
+        : origin === authoredOrigin
+          ? 'local-authored'
+          : 'local-derived',
+    }));
     sp.provider.getGeometryPublicationPermit = (source) =>
-      source.local && source.origin === authoredOrigin ? () => true : null;
+      source.kind === 'local-authored' ? () => true : null;
     const creationProperties = canvasStateFixture().getCreationProperties;
     sp.provider.getCreationProperties = (type) => {
       const properties = creationProperties(type);
@@ -1115,6 +1126,46 @@ describe('RenderCoreCanvasEngine', () => {
     expect(calls).toContainEqual(expect.objectContaining({ kind: 'render' }));
     expect(rafQueue).toHaveLength(0);
     engine.destroy();
+  });
+
+  it('renders with what the live frame left of its budget', () => {
+    let clock = 1_000;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    let systemMs = 0;
+    const { core, calls } = recordingCore();
+    const state = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    // Stands for this frame's geometry/index work before the render.
+    const slowSystem: EngineSystem = {
+      name: 'slow-test-system',
+      init: () => {},
+      update: () => {
+        clock += systemMs;
+      },
+      destroy: () => {},
+    };
+    engine.systems.register(slowSystem);
+    try {
+      engine.init(document.createElement('div'), state.provider, makePresence());
+      flushFrames(2);
+      const budgets = () =>
+        calls.flatMap((call) => (call.kind === 'render' ? [call.budget] : []));
+      for (const [ms, expected] of [
+        [7, LIVE_FRAME_BUDGET_MS - 7],
+        [20, MIN_RENDER_SLICE_MS],
+      ] as const) {
+        calls.length = 0;
+        systemMs = ms;
+        state.provider.setViewport({ scale: 1 + ms / 100 });
+        state.fire();
+        flushFrames(1);
+        expect(budgets()).toEqual([expected]);
+      }
+      expect(liveRenderBudgetMs(0)).toBe(LIVE_FRAME_BUDGET_MS);
+    } finally {
+      engine.destroy();
+      now.mockRestore();
+    }
   });
 
   it('page-switch handshake: a new graph reference triggers a BULK re-seed', () => {
@@ -1818,6 +1869,85 @@ describe('RenderCoreCanvasEngine', () => {
       expect(assets.length).toBeGreaterThan(before);
       // The registration re-painted (markDirty wakes the loop).
       expect(rafQueue.length).toBeGreaterThan(0);
+
+      engine.destroy();
+    });
+
+    it('does not echo geometry-refed LocalScene writes into the next frame', () => {
+      const { core } = pushRecordingCore();
+      const sp = makeStateProvider(imageGraph('echo-probe'));
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      const geometry = new SceneGeometrySystem();
+      const refeeds = vi.spyOn(geometry, 'refeedsLocalSceneChange');
+      engine.systems.register(geometry);
+      const seen: string[][] = [];
+      const probe: EngineSystem = {
+        name: 'dirty-probe',
+        init() {},
+        destroy() {},
+        update(dirty) {
+          if (dirty?.nodes.size) seen.push([...dirty.nodes]);
+        },
+      };
+      engine.systems.register(probe);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(5);
+      seen.length = 0;
+      const change = {
+        revision: 1,
+        owner: 'derived',
+        kind: 'batch' as const,
+        affectedIds: ['echoed'],
+      };
+
+      refeeds.mockReturnValue(true);
+      engine.invalidateLocalSceneChange(change);
+      flushFrames(2);
+      expect(seen.flat()).not.toContain('echoed');
+
+      refeeds.mockReturnValue(false);
+      engine.invalidateLocalSceneChange(change);
+      flushFrames(2);
+      expect(seen.flat()).toContain('echoed');
+
+      engine.destroy();
+    });
+
+    it('repaints a late asset without resyncing the whole scene', () => {
+      const src = 'img-lands-late-no-resync';
+      const { core } = pushRecordingCore();
+      let renders = 0;
+      const countingCore: RenderCoreHost = {
+        ...core,
+        render: () => {
+          renders += 1;
+          return 0;
+        },
+      };
+      const sp = makeStateProvider(imageGraph(src));
+      const engine = new RenderCoreCanvasEngine(countingCore, makeCanvas());
+      const wholeSceneFrames: boolean[] = [];
+      const probe: EngineSystem = {
+        name: 'whole-scene-probe',
+        init() {},
+        destroy() {},
+        update(dirty) {
+          wholeSceneFrames.push(dirty?.nodes.has('__all__') ?? false);
+        },
+      };
+      engine.systems.register(probe);
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(5);
+      wholeSceneFrames.length = 0;
+      const rendersBefore = renders;
+
+      // The core invalidates the asset's own users; nothing in the scene, its
+      // geometry or its derived state changed when the bytes arrived.
+      engine.registerAsset(src, new Uint8Array([7, 7, 7]));
+      flushFrames(2);
+
+      expect(renders).toBeGreaterThan(rendersBefore);
+      expect(wholeSceneFrames).not.toContain(true);
 
       engine.destroy();
     });
@@ -3286,5 +3416,74 @@ describe('acknowledged canonical position updates', () => {
     } finally {
       engine.destroy();
     }
+  });
+});
+
+describe('first painted frame of a scene binding', () => {
+  function mount(codes?: number[]) {
+    const { core } = recordingCore(codes);
+    const sp = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const painted = vi.fn();
+    const unsubscribe = engine.subscribeFirstFrame(painted);
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    return { engine, sp, painted, unsubscribe };
+  }
+
+  it('fires once, on the first Full frame after the graph is bound', () => {
+    const { engine, painted } = mount();
+    expect(painted).not.toHaveBeenCalled();
+
+    flushFrames(1);
+    expect(painted).toHaveBeenCalledTimes(1);
+
+    engine.markDirty();
+    flushFrames(3);
+    expect(painted).toHaveBeenCalledTimes(1);
+    engine.destroy();
+  });
+
+  it('does not fire while the visible tile schedule is still Partial', () => {
+    const { engine, painted } = mount([RENDER_PARTIAL, RENDER_PARTIAL]);
+
+    flushFrames(2);
+    expect(painted).not.toHaveBeenCalled();
+
+    flushFrames(1);
+    expect(painted).toHaveBeenCalledTimes(1);
+    engine.destroy();
+  });
+
+  it('does not fire while the bulk seed was rejected', () => {
+    const { core } = recordingCore(undefined, [1, 1]);
+    const sp = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const painted = vi.fn();
+    engine.subscribeFirstFrame(painted);
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+
+    flushFrames(1);
+    expect(painted).not.toHaveBeenCalled();
+    engine.destroy();
+  });
+
+  it('re-arms when the engine binds a new graph', () => {
+    const { engine, sp, painted } = mount();
+    flushFrames(1);
+    expect(painted).toHaveBeenCalledTimes(1);
+
+    sp.setGraph(seedGraph());
+    engine.markDirty();
+    flushFrames(1);
+    expect(painted).toHaveBeenCalledTimes(2);
+    engine.destroy();
+  });
+
+  it('stops notifying an unsubscribed listener', () => {
+    const { engine, painted, unsubscribe } = mount();
+    unsubscribe();
+    flushFrames(1);
+    expect(painted).not.toHaveBeenCalled();
+    engine.destroy();
   });
 });

@@ -20,11 +20,11 @@ import {
   invalidNameFailure,
   tokenNameConflictFailure,
 } from '../tokenStoreHelpers';
-import { SET_TOKENS, TOKEN_PATH } from '../keys';
+import { TOKEN_PATH } from '../keys';
 import { transact } from '../../crdt/transact';
 import type * as Y from 'yjs';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
-import { getTokenAtPath, getTokenLocation, getTokenYMap } from '../queries';
+import { getTokenAtPath, getTokenLocation, getTokenRecord } from '../queries';
 
 /**
  * Minimal rename — moves the Y.Map entry to a new key. Consumer rewriting
@@ -43,11 +43,9 @@ export function renameToken(
   if (!preflight.ok) return preflight;
   const location = getTokenLocation(internals, tokenId);
   if (location.kind !== 'Found') return freezeResult({ ok: false, reason: 'StaleSource' });
+  const handle = getTokenRecord(internals, tokenId, location.location.setId);
   transact(internals.ydoc, internals.origin, () => {
-    const ySet = internals.ySets.get(location.location.setId);
-    const yVars = ySet?.get(SET_TOKENS) as Y.Map<Y.Map<unknown>> | undefined;
-    if (!yVars) return;
-    yVars.get(tokenId)?.set(TOKEN_PATH, newPath);
+    handle?.record.set(TOKEN_PATH, newPath);
   });
   return freezeResult({ ok: true });
 }
@@ -83,8 +81,7 @@ function renameTokensBatchInternal(
   assertValidIdentityString(setId, 'sets.id');
   for (const move of moves) assertValidIdentityString(move.tokenId, 'token.id');
   if (moves.length === 0) return freezeResult({ ok: true });
-  const yTokens = getTokenYMap(internals, setId);
-  if (!yTokens) return freezeResult({ ok: false, reason: 'DestinationMissing' });
+  if (!internals.ySets.has(setId)) return freezeResult({ ok: false, reason: 'DestinationMissing' });
   const sortedMoves = [...moves].sort((a, b) => compareCodeUnits(a.tokenId, b.tokenId));
   const byId = new Map<TokenId, (typeof sortedMoves)[number]>();
   const byDestination = new Map<string, TokenId>();
@@ -141,9 +138,9 @@ function renameTokensBatchInternal(
         return tokenNameConflictFailure([destination.tokenId]);
       }
     }
-    const record = yTokens.get(move.tokenId);
-    if (!record) return freezeResult({ ok: false, reason: 'StaleSource' });
-    records.push({ record, newPath: move.newPath });
+    const handle = getTokenRecord(internals, move.tokenId, setId);
+    if (!handle) return freezeResult({ ok: false, reason: 'StaleSource' });
+    records.push({ record: handle.record, newPath: move.newPath });
   }
 
   if (apply) {

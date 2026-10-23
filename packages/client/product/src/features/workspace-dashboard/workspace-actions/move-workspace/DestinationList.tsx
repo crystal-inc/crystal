@@ -1,4 +1,4 @@
-import { Button } from '@repo/ui-kit/buttons/Button';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import type { MoveWorkspaceDestination } from './destinations';
 
 interface DestinationListProps {
@@ -31,18 +31,17 @@ export function DestinationList({
         Destination
       </legend>
       {loading ? (
-        <p role='status' className='text-section-label text-foreground-muted'>
+        <InlineNotice appearance='plain' severity='info'>
           Loading destinations…
-        </p>
+        </InlineNotice>
       ) : loadError ? (
-        <div className='flex items-center justify-between gap-3'>
-          <p role='alert' className='text-section-label text-foreground-muted'>
-            Couldn&apos;t load destinations.
-          </p>
-          <Button type='button' onClick={onRetry}>
-            Retry
-          </Button>
-        </div>
+        <InlineNotice
+          appearance='surface'
+          severity='error'
+          action={{ label: 'Retry', onClick: onRetry }}
+        >
+          Couldn&apos;t load destinations.
+        </InlineNotice>
       ) : destinations.length === 0 ? (
         <p className='text-section-label text-foreground-muted'>
           No other destinations are available.
@@ -71,12 +70,9 @@ export function DestinationList({
         ))
       )}
       {moveError ? (
-        <p
-          role='alert'
-          className='mt-2 text-section-label text-foreground-muted'
-        >
+        <InlineNotice appearance='surface' severity='error' className='mt-2'>
           Couldn&apos;t move file. Try again.
-        </p>
+        </InlineNotice>
       ) : null}
     </fieldset>
   );

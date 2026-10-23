@@ -21,11 +21,19 @@
  * + `hasAutoLayout(node)`, never `node.type ===`.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
+import {
+  createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
+import { LocalScene, SceneGraph } from '@repo/engine/scene';
+import * as Y from 'yjs';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
-import { DEFAULT_FLEX_LAYOUT, resolveConstraints } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_LAYOUT,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  resolveConstraints,
+} from '@repo/engine/layout';
 import type { ConstraintsComponent } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
@@ -597,4 +605,238 @@ describe('TransformInteraction — the primary modifier ignores constraints (Fig
     expect(getPresence()!.overrides.get('f')!.transform!.width).toBe(200);
     expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(60);
   });
+});
+
+describe('absolute constraint commits inside Auto Layout', () => {
+  it.each([
+    'owned-gesture',
+    'received-resize',
+    'owned-nested-gesture',
+    'received-nested-resize',
+  ] as const)(
+    'keeps flow layout and received geometry ownership during %s',
+    async (mode) => {
+      const nested = mode.includes('nested');
+      const owned = mode.startsWith('owned');
+      const beforeX = nested ? 40 : 60;
+      const afterX = beforeX + 40;
+      const doc = new Y.Doc();
+      const authoredOrigin = {};
+      const graph = new SceneGraph(doc, doc.getMap('nodes'), authoredOrigin);
+      const { ctx } = makeCtx(graph, new Set(['f']));
+      const commit = vi.fn<typeof ctx.state.commit>(async (_label, action) => {
+        await doc.transact(
+          () => action(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+          authoredOrigin,
+        );
+      });
+      ctx.state.commit = commit;
+      ctx.state.commitEphemeral = (write) => graph.batchUpdate(write);
+      ctx.state.canProjectDerivedGeometry = () => true;
+      ctx.state.getGeometryPublicationPermit = (source) =>
+        source.kind === 'local-authored' ? () => true : null;
+      const system = new SceneGeometrySystem();
+      // A frame reports the nodes the graph changed since the last one, as the
+      // engine's DirtyTracker does; container sizes are tracked from them.
+      let seenVersion = graph.getVersion();
+      const settle = () => {
+        for (let frame = 0; frame < 3; frame += 1) {
+          const changed = graph.getVersion() !== seenVersion;
+          seenVersion = graph.getVersion();
+          system.update(
+            changed
+              ? {
+                  ...emptyDirty(),
+                  isEmpty: false,
+                  nodes: new Set(graph.getAllNodes().keys()),
+                }
+              : emptyDirty(),
+          );
+        }
+      };
+      system.init(ctx);
+      settle();
+      // The view observes received scene data before the authored gesture.
+      doc.transact(() => {
+        seedFrame(graph);
+        graph.updateComponent('f', 'children', {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          },
+        });
+        if (nested) {
+          graph.addNode(
+            {
+              ...createNode('frame', {
+                transform: { x: 10, y: 10, width: 80, height: 80 },
+                children: {
+                  clipContent: false,
+                  flexLayout: {
+                    ...DEFAULT_FLEX_LAYOUT,
+                    sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                    padding: { top: 10, right: 10, bottom: 10, left: 10 },
+                  },
+                },
+                layoutChild: {
+                  ...DEFAULT_FLEX_ITEM_LAYOUT,
+                  sizing: { horizontal: 'fill', vertical: 'fill' },
+                },
+              }),
+              id: 'flow',
+            },
+            'f',
+          );
+          addChild(
+            graph,
+            'absolute',
+            'flow',
+            { x: 40, y: 10, width: 20, height: 20 },
+            { horizontal: 'max', vertical: 'max' },
+          );
+          graph.updateComponent('absolute', 'layoutChild', {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            participation: 'absolute',
+          });
+        } else {
+          for (const [id, x, participation] of [
+            ['flow', 10, 'flow'],
+            ['absolute', 60, 'absolute'],
+          ] as const) {
+            addChild(
+              graph,
+              id,
+              'f',
+              { x, y: 10, width: 20, height: 20 },
+              { horizontal: 'max', vertical: 'max' },
+            );
+            graph.updateComponent(id, 'layoutChild', {
+              ...DEFAULT_FLEX_ITEM_LAYOUT,
+              participation,
+            });
+          }
+        }
+        // An unrelated received island must keep its derived box private.
+        graph.addNode({
+          ...createNode('frame', {
+            transform: { x: 300, y: 0, width: 100, height: 100 },
+            children: {
+              clipContent: false,
+              flexLayout: {
+                ...DEFAULT_FLEX_LAYOUT,
+                sizing: { horizontal: 'hug', vertical: 'hug' },
+                padding: { top: 10, right: 10, bottom: 10, left: 10 },
+              },
+            },
+          }),
+          id: 'unrelated',
+        });
+        graph.addNode(
+          {
+            ...createNode('rect', {
+              transform: { x: 10, y: 10, width: 40, height: 20 },
+            }),
+            id: 'unrelated-child',
+          },
+          'unrelated',
+        );
+      }, {});
+      settle();
+      const undo = new Y.UndoManager(doc.getMap('nodes'), {
+        trackedOrigins: new Set([authoredOrigin]),
+      });
+      try {
+        if (owned) {
+          const gesture = new TransformInteraction(ctx);
+          expect(
+            gesture.onPointerDown(
+              ptr('pointerdown', 100, 100),
+              { x: 100, y: 100 },
+              RECT,
+            ),
+          ).toBe(true);
+          gesture.onPointerMove(
+            ptr('pointermove', 140, 130),
+            { x: 140, y: 130 },
+            RECT,
+          );
+          await gesture.onPointerUp(ptr('pointerup', 140, 130));
+          // Child constraints commit in the gesture, before a background pass.
+          expect(graph.getNode('absolute')!.components.transform).toMatchObject(
+            {
+              x: afterX,
+              y: 40,
+            },
+          );
+          expect(commit).toHaveBeenCalledTimes(1);
+        } else {
+          doc.transact(
+            () =>
+              graph.updateComponent('f', 'transform', {
+                width: 140,
+                height: 130,
+              }),
+            {},
+          );
+        }
+        settle();
+        expect(graph.getNode('f')!.components.transform).toMatchObject({
+          width: 140,
+          height: 130,
+        });
+        expect(graph.getNode('absolute')!.components.transform).toMatchObject({
+          x: owned ? afterX : beforeX,
+          y: owned ? 40 : 10,
+        });
+        expect(
+          ctx.localScene.getEffectiveNode('absolute')!.components.transform,
+        ).toMatchObject({ x: afterX, y: 40 });
+        // Even max/max flow children remain owned by Auto Layout placement.
+        expect(graph.getNode('flow')!.components.transform).toMatchObject({
+          x: 10,
+          y: 10,
+        });
+        if (nested)
+          expect(graph.getNode('flow')!.components.transform).toMatchObject({
+            width: owned ? 120 : 80,
+            height: owned ? 110 : 80,
+          });
+        expect(graph.getNode('unrelated')!.components.transform).toMatchObject({
+          width: 100,
+          height: 100,
+        });
+        expect(
+          ctx.localScene.getEffectiveNode('unrelated')!.components.transform,
+        ).toMatchObject({ width: 60, height: 40 });
+        expect(undo.undoStack).toHaveLength(owned ? 1 : 0);
+        if (owned) {
+          undo.undo();
+          expect(graph.getNode('f')!.components.transform).toMatchObject({
+            width: 100,
+            height: 100,
+          });
+          expect(graph.getNode('absolute')!.components.transform).toMatchObject(
+            {
+              x: beforeX,
+              y: 10,
+            },
+          );
+          settle();
+          expect(graph.getNode('absolute')!.components.transform).toMatchObject(
+            { x: beforeX, y: 10 },
+          );
+          expect(
+            ctx.localScene.getEffectiveNode('absolute')!.components.transform,
+          ).toMatchObject({ x: beforeX, y: 10 });
+        }
+      } finally {
+        undo.destroy();
+        system.destroy();
+        ctx.worldTransformCache.dispose();
+        graph.destroy();
+        doc.destroy();
+      }
+    },
+  );
 });

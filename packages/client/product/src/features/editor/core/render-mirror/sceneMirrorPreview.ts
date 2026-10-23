@@ -1,0 +1,224 @@
+import { replaySceneMirror } from '@repo/renderer/render-core/mirror';
+import {
+  loadSceneMirrorViewer,
+  type SceneMirrorViewer,
+} from '@/features/editor/core/render-core/loadSceneMirrorViewer';
+import {
+  whenSceneMirrorStore,
+  type SceneMirrorFrame,
+} from './sceneMirrorStore';
+
+/**
+ * How long a picture outlives the last placeholder showing it. The loading
+ * surface and the editor's own canvas placeholder are separate trees, so one
+ * unmounts just before the other mounts; the picture moves between them.
+ */
+const RELEASE_AFTER_MS = 3000;
+/** How soft the picture is while the file loads, in CSS px. */
+const PICTURE_BLUR_PX = 10;
+/** How long opening waits for the account's store before showing the placeholder. */
+const STORE_WAIT_MS = 2000;
+
+interface Preview {
+  readonly workspaceId: string;
+  readonly canvas: HTMLCanvasElement;
+  viewer: SceneMirrorViewer | null;
+  camera: { x: number; y: number; scale: number } | null;
+  frame: SceneMirrorFrame | null;
+  container: HTMLElement | null;
+  resize: ResizeObserver | null;
+  releaseTimer: ReturnType<typeof setTimeout> | null;
+  disposed: boolean;
+}
+
+let current: Preview | null = null;
+
+/**
+ * Per file: settles once its picture is on screen, or known to be absent. The
+ * document's own loading holds the thread for seconds; it lets the picture
+ * reach the screen first (`sceneMirrorHeadStart`).
+ */
+const readiness = new Map<
+  string,
+  { promise: Promise<void>; resolve: () => void }
+>();
+
+function readinessFor(workspaceId: string) {
+  let entry = readiness.get(workspaceId);
+  if (!entry) {
+    let resolve!: () => void;
+    const promise = new Promise<void>((settle) => {
+      resolve = settle;
+    });
+    entry = { promise, resolve };
+    readiness.set(workspaceId, entry);
+  }
+  return entry;
+}
+
+/**
+ * Settles once the frame drawn now has been presented: a frame's animation
+ * callbacks run BEFORE it is painted, so the second one — and a task after
+ * it — is the first point at which the previous frame is on screen.
+ */
+const presented = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setTimeout(resolve, 0)),
+    ),
+  );
+
+/**
+ * Wait, at most `budgetMs`, for this device's picture of `workspaceId` to be
+ * on screen (or known absent) before the document starts loading.
+ */
+export function sceneMirrorHeadStart(
+  workspaceId: string,
+  budgetMs = 1500,
+): Promise<void> {
+  // Nothing is being shown for this file: nothing to wait for.
+  if (current?.workspaceId !== workspaceId) return Promise.resolve();
+  return Promise.race([
+    readinessFor(workspaceId).promise,
+    new Promise<void>((resolve) => setTimeout(resolve, budgetMs)),
+  ]);
+}
+
+function dispose(preview: Preview): void {
+  if (preview.disposed) return;
+  preview.disposed = true;
+  readinessFor(preview.workspaceId).resolve();
+  readiness.delete(preview.workspaceId);
+  if (preview.releaseTimer !== null) clearTimeout(preview.releaseTimer);
+  preview.resize?.disconnect();
+  preview.viewer?.teardown();
+  preview.canvas.remove();
+  if (current === preview) current = null;
+}
+
+/**
+ * Lay the picture over the box its camera was recorded through, wherever the
+ * placeholder holding it sits: the loading surface's canvas pane is inset from
+ * the editor's canvas, and the container clips what falls outside it.
+ */
+function place(preview: Preview): void {
+  const { canvas, container, frame } = preview;
+  if (!container || !frame) return;
+  const box = container.getBoundingClientRect();
+  canvas.style.left = `${frame.x - box.x}px`;
+  canvas.style.top = `${frame.y - box.y}px`;
+  canvas.style.width = `${frame.width}px`;
+  canvas.style.height = `${frame.height}px`;
+}
+
+function show(preview: Preview): void {
+  if (preview.viewer && preview.camera && preview.container) {
+    place(preview);
+    preview.viewer.show(preview.camera);
+    preview.canvas.style.opacity = '1';
+  }
+}
+
+async function load(preview: Preview): Promise<void> {
+  const ready = readinessFor(preview.workspaceId);
+  try {
+    const store = await whenSceneMirrorStore(STORE_WAIT_MS);
+    const stored = store ? await store.read(preview.workspaceId) : null;
+    if (
+      preview.disposed ||
+      stored === null ||
+      stored.recording.viewport === null
+    )
+      return;
+    let viewer: SceneMirrorViewer;
+    try {
+      // Sized to its frame before the viewer reads its backing size from it.
+      preview.frame = stored.frame ?? null;
+      place(preview);
+      viewer = await loadSceneMirrorViewer(preview.canvas);
+    } catch {
+      // No picture: the placeholder underneath stays, as it always did.
+      return;
+    }
+    if (preview.disposed) {
+      viewer.teardown();
+      return;
+    }
+    const status = await replaySceneMirror(viewer, stored.recording).catch(
+      () => -1,
+    );
+    if (preview.disposed || status !== 0) {
+      viewer.teardown();
+      return;
+    }
+    preview.viewer = viewer;
+    preview.camera = stored.recording.viewport;
+    preview.frame = stored.frame ?? null;
+    show(preview);
+    await presented();
+  } finally {
+    ready.resolve();
+  }
+}
+
+/**
+ * Show, inside `container`, this device's last picture of `workspaceId` while
+ * the file opens. Nothing appears when there is no picture; the caller's own
+ * placeholder shows through. Returns the detach.
+ */
+export function attachSceneMirrorPreview(
+  workspaceId: string,
+  container: HTMLElement,
+): () => void {
+  if (current && current.workspaceId !== workspaceId) dispose(current);
+  let preview = current;
+  if (preview === null) {
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    // Hidden until it holds the picture, so it never flashes an empty surface.
+    // Blurred for as long as it is shown: it is the file as it last looked,
+    // standing in until the file itself is open — not something to read or
+    // reach for while the loading bar is still filling.
+    canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;filter:blur(${PICTURE_BLUR_PX}px)`;
+    preview = {
+      workspaceId,
+      canvas,
+      viewer: null,
+      camera: null,
+      frame: null,
+      container: null,
+      resize: null,
+      releaseTimer: null,
+      disposed: false,
+    };
+    current = preview;
+    container.appendChild(canvas);
+    preview.container = container;
+    void load(preview);
+  } else {
+    if (preview.releaseTimer !== null) clearTimeout(preview.releaseTimer);
+    preview.releaseTimer = null;
+    container.appendChild(preview.canvas);
+    preview.container = container;
+  }
+  const attached = preview;
+  attached.resize?.disconnect();
+  attached.resize = new ResizeObserver(() => show(attached));
+  attached.resize.observe(container);
+  show(attached);
+  return () => {
+    if (attached.container !== container) return;
+    attached.container = null;
+    attached.resize?.disconnect();
+    attached.resize = null;
+    attached.releaseTimer = setTimeout(
+      () => dispose(attached),
+      RELEASE_AFTER_MS,
+    );
+  };
+}
+
+/** The editor's canvas has painted the document: the picture is no longer needed. */
+export function releaseSceneMirrorPreview(workspaceId: string): void {
+  if (current?.workspaceId === workspaceId) dispose(current);
+}

@@ -16,6 +16,14 @@ export const SYS_TYPE = 'sys:type';
 export const SYS_NAME = 'sys:name';
 export const SYS_PARENT_ID = 'sys:parentId';
 export const SYS_INDEX = 'sys:index';
+/**
+ * A node's hierarchy placement — `{ parentId, index }` — as ONE value, so a
+ * concurrent move resolves as a whole (last writer wins) and can never pair
+ * one writer's parent with another's index. Written together with the legacy
+ * `SYS_PARENT_ID` / `SYS_INDEX` pair during the transition; read only through
+ * `./hierarchyPlacement` (see the rule there).
+ */
+export const SYS_PLACEMENT = 'sys:placement';
 export const SYS_VERSION = 'sys:version';
 export const EXT = 'ext';
 
@@ -30,6 +38,13 @@ export const TRANSFORM_WIDTH = 'transform:width';
 export const TRANSFORM_HEIGHT = 'transform:height';
 export const TRANSFORM_BASIS = 'transform:basis';
 export const TRANSFORM_FLIP_HORIZONTAL = 'transform:flipHorizontal';
+/** The four transform scalars a native write token can certify. */
+export const TRANSFORM_SCALAR_KEYS: ReadonlySet<string> = new Set([
+  TRANSFORM_X,
+  TRANSFORM_Y,
+  TRANSFORM_WIDTH,
+  TRANSFORM_HEIGHT,
+]);
 
 // --- Appearance (required) ---
 
@@ -75,7 +90,12 @@ export const TEXT_MAX_LINES = 'text:maxLines';
 export const TEXT_LEADING_TRIM = 'text:leadingTrim';
 export const TEXT_HANGING_PUNCTUATION = 'text:hangingPunctuation';
 export const TEXT_HANGING_LIST = 'text:hangingList';
+/** Legacy body: a `Y.XmlFragment` nested in the node map. Read in place and
+ * converted to {@link TEXT_BODY} on the first write (`textBodyStore.ts`). */
 export const TEXT_DOC = 'text:doc';
+/** The node's text body document, carried as its ordered log of Yjs updates
+ * (`Y.Array<Uint8Array>`). See `textBodyStore.ts`. */
+export const TEXT_BODY = 'text:body';
 
 // --- Image ---
 
@@ -93,7 +113,16 @@ export const COMPONENT_VARIANT_COORDINATES = 'componentVariant:coordinates';
 export const COMPONENT_LAYER_ID = 'componentLayer:id';
 export const INSTANCE_COMPONENT_SET_ID = 'instance:componentSetId';
 export const INSTANCE_VARIANT_ID = 'instance:variantId';
+/** Legacy: every override in one JSON array. Read (merged under the entries)
+ *  until the next write migrates it; never written. */
 export const INSTANCE_OVERRIDES_PROPERTIES = 'instanceOverrides:properties';
+/** The component is present (possibly with zero overrides). */
+export const INSTANCE_OVERRIDES_PRESENT = 'instanceOverrides:present';
+/** One override per key: `<prefix><instanceOverrideKey(layerPath, property)>`. */
+export const INSTANCE_OVERRIDE_ENTRY_PREFIX = 'instanceOverrides:entry:';
+/** Text-colour range anchors of override ranges, keyed by range id. */
+export const INSTANCE_OVERRIDES_RANGE_ANCHOR_PREFIX =
+  'instanceOverrides:rangeAnchor:';
 
 // --- Component properties ---
 
@@ -134,6 +163,16 @@ export const EXPORT_SETTINGS_PRESENT = 'exportSettings:present';
 export const EXPORT_SETTING_ROW_PREFIX = 'exportSettings:row:';
 export const EXPORT_SETTING_ORDER_PREFIX = 'exportSettings:order:';
 
+// --- Behavior (keyed rows: one row + one fractional order key per entry id) ---
+
+export const BEHAVIOR_PRESENT = 'behavior:present';
+export const BEHAVIOR_ROW_PREFIX = 'behavior:row:';
+export const BEHAVIOR_ORDER_PREFIX = 'behavior:order:';
+export const behaviorRowKey = (entryId: string): string =>
+  `${BEHAVIOR_ROW_PREFIX}${encodeURIComponent(entryId)}`;
+export const behaviorOrderKey = (entryId: string): string =>
+  `${BEHAVIOR_ORDER_PREFIX}${encodeURIComponent(entryId)}`;
+
 // --- Collections ---
 
 export const FILLS = 'fills';
@@ -143,6 +182,8 @@ export const EFFECTS = 'effects';
 // --- Token bindings / mode overrides ---
 
 export const VALUE_SOURCES = 'valueSources';
+/** Text-colour range anchors of ranged valueSources keys, keyed by range id. */
+export const VALUE_SOURCES_RANGE_ANCHOR_PREFIX = 'valueSources:rangeAnchor:';
 export const TOKEN_THEME_OVERRIDES = 'themeOverrides';
 
 // --- Helpers ---
@@ -168,6 +209,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'path',
   'radialShape',
   'exportSettings',
+  'behavior',
   'componentSet',
   'componentVariant',
   'componentLayer',

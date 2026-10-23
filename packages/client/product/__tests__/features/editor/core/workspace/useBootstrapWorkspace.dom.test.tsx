@@ -40,9 +40,8 @@ class FakeDoc {
     return [
       {
         id: `${this.id}/page1`,
-        sceneGraph: {
-          /* opaque */
-        },
+        // Opaque apart from the node map the bootstrap's one font scan reads.
+        sceneGraph: { getAllNodes: () => new Map() },
       },
     ];
   }
@@ -54,6 +53,9 @@ class FakeDoc {
   }
   subscribeRevision(_cb: () => void): () => void {
     return () => {};
+  }
+  getRevision(): string {
+    return `${this.id}/revision`;
   }
   captureSnapshot() {
     return {
@@ -145,6 +147,10 @@ vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
 // add corresponding mocks here.)
 
 import { createWorkspaceSurface } from '@/features/workspace-surface';
+import {
+  createDocObserverHandle,
+  loadDocumentFonts,
+} from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
@@ -226,6 +232,32 @@ describe('useBootstrapWorkspace', () => {
     expect(window.__seedTokens).toBeUndefined();
     expect(window.__designerDebug).toBeUndefined();
     expect(doc.destroyed).toBe(true);
+  });
+
+  it("scans the first page's text once for both the font observer and the warm-up", async () => {
+    // Each scan reads every text document of the page (~0.2-0.5 s on
+    // modern-100k). The observer's attach-time probe and the warm-up ask the
+    // same question of the same scene, so they share one answer.
+    const document = new FakeDoc('one-font-scan');
+    const page = document.getPages()[0]!;
+    const getAllNodes = vi.fn(() => new Map());
+    page.sceneGraph.getAllNodes = getAllNodes;
+    document.getPages = () => [page];
+    renderHook(() =>
+      useBootstrapWorkspace(
+        'one-font-scan',
+        document as unknown as WorkspaceDoc,
+      ),
+    );
+    await act(async () => {
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    expect(getAllNodes).toHaveBeenCalledTimes(1);
+    const handed = vi.mocked(createDocObserverHandle).mock.calls[0]?.[3];
+    expect(handed).toBeDefined();
+    expect(vi.mocked(loadDocumentFonts).mock.calls[0]?.[4]).toBe(handed);
   });
 
   it('publishes the doc to currentDoc once bootstrap resolves', async () => {

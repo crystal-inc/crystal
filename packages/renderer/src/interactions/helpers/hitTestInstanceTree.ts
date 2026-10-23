@@ -10,6 +10,7 @@ import {
   type ResolvedSceneTarget,
   type SceneTarget,
   type SceneTargetKey,
+  type ClickTarget,
 } from '@repo/engine/scene';
 
 /**
@@ -125,24 +126,44 @@ export function hitTestInstanceTree(
   return nearest;
 }
 
-/** Preserve root-first drill navigation for a virtual instance hierarchy. */
+/** Pointing stays on selected containers; double-click enters their direct child. */
 export function resolveInstanceClickTarget(
   tree: ResolvedInstanceTree,
   hit: ResolvedSceneTarget,
   selectedKeys: ReadonlySet<SceneTargetKey>,
-): SceneTarget {
-  if (selectedKeys.has(sceneTargetKey(hit.target))) return hit.target;
-
+): ClickTarget<SceneTarget> {
+  if (selectedKeys.has(sceneTargetKey(hit.target))) {
+    return { target: hit.target, childEntry: null };
+  }
   const byKey = new Map(
     tree.layers.map((layer) => [sceneTargetKey(layer.target), layer]),
   );
+  const entered = new Set<SceneTargetKey>();
+  for (const key of selectedKeys) {
+    let parent = byKey.get(key)?.parentTarget ?? null;
+    while (parent !== null && !entered.has(sceneTargetKey(parent))) {
+      const parentKey = sceneTargetKey(parent);
+      entered.add(parentKey);
+      parent = byKey.get(parentKey)?.parentTarget ?? null;
+    }
+  }
   let current = hit;
-  while (current.parentTarget !== null) {
+  let childEntry: SceneTarget | null = null;
+  while (true) {
+    if (selectedKeys.has(sceneTargetKey(current.target))) {
+      return { target: current.target, childEntry };
+    }
     const parent = current.parentTarget;
-    if (selectedKeys.has(sceneTargetKey(parent))) return current.target;
-    const resolvedParent = byKey.get(sceneTargetKey(parent));
-    if (resolvedParent === undefined) return tree.root.target;
+    if (parent === null) return { target: current.target, childEntry };
+    const parentKey = sceneTargetKey(parent);
+    if (selectedKeys.has(parentKey)) {
+      return { target: parent, childEntry: current.target };
+    }
+    if (entered.has(parentKey)) return { target: current.target, childEntry };
+    const resolvedParent = byKey.get(parentKey);
+    if (resolvedParent === undefined)
+      return { target: tree.root.target, childEntry: current.target };
+    childEntry = current.target;
     current = resolvedParent;
   }
-  return tree.root.target;
 }

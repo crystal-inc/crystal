@@ -37,7 +37,7 @@ import {
   SYS_VERSION,
 } from '../keys';
 import {
-  buildTokenYMap,
+  buildFlatTokenYMap,
   encodeTokenSetStatuses,
   writeSetStatuses,
 } from '../setState';
@@ -49,7 +49,7 @@ import { isTokenSetStatus } from '../preparedEntities';
 import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
-import { getTokenSetStatus, getTokenLocation } from '../queries';
+import { deleteFlatMembersOf, getTokenSetStatus, getTokenLocation } from '../queries';
 
 export function lastSetIndex(ySets: Y.Map<Y.Map<unknown>>): string | null {
   const entries = sortedEntriesBySysIndex(ySets);
@@ -151,13 +151,17 @@ export function addSet(
   yMap.set(SYS_NAME, set.name);
   yMap.set(SYS_VERSION, 1);
   yMap.set(SYS_INDEX, indexAfter(lastSetIndex(internals.ySets)));
-  const yVars = new Y.Map<Y.Map<unknown>>();
-  for (const [tokenId, token] of preparedTokens) {
-    yVars.set(tokenId, buildTokenYMap(token));
-  }
-  yMap.set(SET_TOKENS, yVars);
+  // The Set record keeps its (now always empty) nested `tokens` map so its
+  // shape stays exactly what every reader of the record requires; the tokens
+  // themselves are flat records naming the Set.
+  yMap.set(SET_TOKENS, new Y.Map<Y.Map<unknown>>());
+  const yTokens = preparedTokens.map(
+    ([tokenId, token]) => [tokenId, buildFlatTokenYMap(token)] as const,
+  );
   transact(internals.ydoc, internals.origin, () => {
+    deleteFlatMembersOf(internals, set.id);
     internals.ySets.set(set.id, yMap);
+    for (const [tokenId, yToken] of yTokens) internals.yTokens.set(tokenId, yToken);
     if (options.status !== undefined) {
       internals.ySetStatuses.set(set.id, options.status);
     }
@@ -204,6 +208,7 @@ export function removeSet(internals: TokenStoreInternals, id: string): void {
         );
     }
     internals.ySets.delete(id);
+    deleteFlatMembersOf(internals, id);
     internals.ySetStatuses.delete(id);
   });
 }

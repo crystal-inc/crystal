@@ -6,9 +6,8 @@ import {
   type EscapeContext,
   type EscapeResolution,
 } from '../InteractionLayer';
-import { ZOOM_WHEEL_COEFF, MAX_WHEEL_DELTA, WHEEL_LINE_HEIGHT_PX, PAN_SPEED } from '../../config';
+import { wheelToViewport } from '../helpers/wheelToViewport';
 import { hasMod } from '@repo/shared';
-import { zoomViewportToPoint } from '@repo/engine/geometry';
 import { isKey } from '../../shortcuts/matching';
 
 interface CursorManager {
@@ -76,51 +75,20 @@ export class NavigationHandler extends BaseInputHandler {
 
     this.handleWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const viewport = context.state.getViewport();
-
-      // Normalize line-mode (deltaMode === 1) deltas to px ONCE — both zoom and
-      // pan below consume these, so line-reporting mice/browsers don't crawl.
-      // deltaMode === 2 (page) is left as-is: no real browser emits it for wheel,
-      // so handling it would be speculative.
-      const unit = e.deltaMode === 1 ? WHEEL_LINE_HEIGHT_PX : 1;
-      const deltaX = e.deltaX * unit;
-      const deltaY = e.deltaY * unit;
-
-      if (hasMod(e)) {
-        // Zoom — ONE path for every device. Trackpad pinch (Mac + Win) and
-        // Ctrl/Cmd+wheel all arrive here (browsers set ctrlKey on pinch). The
-        // magnitude of deltaY carries intent: pinch streams tiny deltas (smooth),
-        // a mouse notch sends a big one. Clamp so a chunky notch can't overshoot
-        // while pinch stays continuous, then map to an exponential factor.
-        // Anchored under the pointer.
-        const clamped = Math.max(-MAX_WHEEL_DELTA, Math.min(MAX_WHEEL_DELTA, deltaY));
-        const factor = Math.pow(2, -clamped * ZOOM_WHEEL_COEFF);
-
-        const rect = context.canvas.getBoundingClientRect();
-        const pointerX = e.clientX - rect.left;
-        const pointerY = e.clientY - rect.top;
-
-        context.state.setViewport(
-          zoomViewportToPoint(viewport, pointerX, pointerY, viewport.scale * factor),
-        );
-      } else if (e.shiftKey) {
-        // Shift + scroll → horizontal pan. A mouse wheel only reports deltaY, so
-        // route the active axis to X — the standard "lock to horizontal" modifier
-        // (matches the reference design tool). Firefox pre-swaps the axes under
-        // Shift so the delta arrives in deltaX, Chrome leaves it in deltaY;
-        // `deltaX || deltaY` covers both without double-counting.
-        const amount = deltaX !== 0 ? deltaX : deltaY;
-        context.state.setViewport({
-          x: viewport.x - amount * PAN_SPEED,
-          y: viewport.y,
-        });
-      } else {
-        // Two-finger scroll or scroll wheel → pan, scaled to keep up with the gesture.
-        context.state.setViewport({
-          x: viewport.x - deltaX * PAN_SPEED,
-          y: viewport.y - deltaY * PAN_SPEED,
-        });
-      }
+      const rect = context.canvas.getBoundingClientRect();
+      context.state.setViewport(
+        wheelToViewport(
+          context.state.getViewport(),
+          {
+            deltaX: e.deltaX,
+            deltaY: e.deltaY,
+            deltaMode: e.deltaMode,
+            zoom: hasMod(e),
+            horizontal: e.shiftKey,
+          },
+          { x: e.clientX - rect.left, y: e.clientY - rect.top },
+        ),
+      );
     };
 
     window.addEventListener('blur', this.handleBlur);

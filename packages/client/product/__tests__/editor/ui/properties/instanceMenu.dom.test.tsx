@@ -277,7 +277,7 @@ describe('InstanceMenu', () => {
     );
 
     await waitFor(() =>
-      expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]),
+      expect(getToastsSnapshot().map((t) => t.severity)).toEqual(['error']),
     );
     write.mockRestore();
     // And the failed action was rolled back, so nothing half-reset is left.

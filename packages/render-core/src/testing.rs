@@ -1348,6 +1348,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         auto_layout_marks: vec![],
         scene_reveals: vec![],
         // A marquee in the lower-right quadrant.
+        focus_dim: None,
         marquee: Some(ChromeBox {
             x: 70.0,
             y: 8.0,
@@ -1417,6 +1418,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             SnapLine { axis: 0, value: 96.0, from: 0.0, to: 1000.0, contacts: vec![] },
             SnapLine { axis: 1, value: 70.0, from: 0.0, to: 1000.0, contacts: vec![] },
         ],
+        focus_dim: None,
         marquee: None,
         hover: vec![],
         hover_uses_component_accent: false,
@@ -1533,6 +1535,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         auto_layout_marks: vec![],
         scene_reveals: vec![],
         snap_lines: vec![],
+        focus_dim: None,
         marquee: None,
         hover: vec![],
         hover_uses_component_accent: false,
@@ -1593,6 +1596,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let upright = ChromeState {
         selection: vec![],
         snap_lines: vec![],
+        focus_dim: None,
         marquee: None,
         hover: hover_box_contour(16.0, 16.0, 64.0, 40.0, 0.0),
         hover_uses_component_accent: false,
@@ -1616,6 +1620,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let rotated = ChromeState {
         selection: vec![],
         snap_lines: vec![],
+        focus_dim: None,
         marquee: None,
         hover: hover_box_contour(60.0, 70.0, 56.0, 34.0, 0.52),
         hover_uses_component_accent: false,

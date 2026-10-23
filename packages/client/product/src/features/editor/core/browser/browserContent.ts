@@ -1,3 +1,8 @@
+import { requestTabPalette } from '../editor-tabs/tabPalette';
+import {
+  requestTabShortcut,
+  reportCommandModifier,
+} from '../editor-tabs/tabShortcuts';
 import { z } from 'zod';
 import type { ReactNode } from 'react';
 import {
@@ -122,6 +127,9 @@ function ownBrowserContent(
       onOpenUrl: (value) => {
         if (!controller.signal.aborted) popup?.(value);
       },
+      onNewTab: () => requestTabPalette(),
+      onSelectTab: requestTabShortcut,
+      onCommandModifier: reportCommandModifier,
       onFocusAddress: () => {
         for (const listener of addressListeners) listener();
       },
@@ -217,13 +225,14 @@ export function createBrowserContent(
   host: BrowserHost | undefined,
   render: (request: BrowserContentRequest) => ReactNode,
   initialUrl: string | null = null,
+  paneId = 'side',
 ): EditorPaneContent | null {
   const viewId = crypto.randomUUID();
   return restoreBrowserContent(
     {
       descriptor: {
         viewId,
-        paneId: 'side',
+        paneId,
         resource: { kind: 'browser', key: viewId },
       },
       title: 'Browser',

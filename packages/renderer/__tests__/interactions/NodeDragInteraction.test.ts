@@ -41,6 +41,7 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { DUPLICATE_CURSOR } from '../../src/interactions/cursors';
 import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
+import { ContainerLabelPreparation } from '../../src/render-core/chrome/ContainerLabelPreparation';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import {
@@ -200,7 +201,7 @@ function setup(
     autoLayout?: boolean;
     componentSet?: boolean;
     insideInstance?: boolean;
-    nodeType?: 'rect' | 'text' | 'section';
+    nodeType?: 'rect' | 'text' | 'section' | 'frame';
     select: string[];
   } = { select: ['r1'] },
 ): Setup {
@@ -1128,6 +1129,39 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
     setInteractionCostRecording(false);
   });
 
+  it('keeps a frame label on its live top edge when dragging it out after nesting', async () => {
+    const { drag, graph, context, localScene, canvasRect } = setup({
+      withFrame: true,
+      nodeType: 'frame',
+      select: ['r1'],
+    });
+    const labels = new ContainerLabelPreparation(context);
+    try {
+      labels.read();
+      press(drag, 'r1', 50, 50);
+      drag.onPointerMove(pmove(500, 150), { x: 500, y: 150 }, canvasRect);
+      vi.advanceTimersByTime(50);
+      await drag.onPointerUp(pup());
+      expect(graph.getNode('r1')!.parentId).toBe('f1');
+      expect(labels.read().labels.map((label) => label.id)).not.toContain('r1');
+
+      press(drag, 'r1', 500, 150);
+      drag.onPointerMove(pmove(50, 350), { x: 50, y: 350 }, canvasRect);
+      expect(localScene.getEffectiveParentId('r1')).toBeNull();
+      expect(graph.getNode('r1')!.parentId).toBe('f1');
+      // The held frame is at (10,310), before pointerup commits its new parent.
+      const held = labels.read().labels.find((label) => label.id === 'r1');
+      expect(held?.placement.anchor).toEqual({ x: 10, y: 310 });
+      await drag.onPointerUp(pup());
+      expect(
+        labels.read().labels.find((label) => label.id === 'r1')?.placement
+          .anchor,
+      ).toEqual({ x: 10, y: 310 });
+    } finally {
+      labels.dispose();
+    }
+  });
+
   it('reuses the sample projection while finding and entering a frame', () => {
     const { drag, localScene, graph, presence, canvasRect } = setup({
       withFrame: true,
@@ -1771,6 +1805,76 @@ describe('CanvasNodeDragSession — Move', () => {
     });
     expect(s.localScene.isEmpty()).toBe(true);
     expect(s.presence.current).toBeNull();
+  });
+
+  it.each([false, true])(
+    'does not turn a click into Move when the parent is already projected (twitch=%s)',
+    async (twitch) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      const preview = s.localScene.forOwner(Symbol('external-layout'));
+      preview.overrideNode('al', { transform: { x: 40 } });
+      const session = startSession(s, 'c1', { x: 90, y: 50 });
+      if (twitch) session.sample(at(90.5, 50.5));
+      try {
+        expect(await session.finish()).toEqual({ kind: 'click' });
+        expect(s.rec.commits).toEqual([]);
+        expect(s.graph.getNode('c1')!.components.transform).toMatchObject({
+          x: 0,
+          y: 0,
+        });
+        expect(
+          s.localScene.getEffectiveNode('al')!.components.transform.x,
+        ).toBe(40);
+        expect(s.presence.current).toBeNull();
+      } finally {
+        session.cancel('pointer-cancel');
+        preview.clear();
+      }
+    },
+  );
+
+  it('does not undo an external placement update when a press never starts dragging', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    s.graph.updateComponent('r1', 'transform', { x: 70 });
+    expect(await session.finish()).toEqual({ kind: 'click' });
+    expect(s.rec.commits).toEqual([]);
+    expect(s.graph.getNode('r1')!.components.transform.x).toBe(70);
+  });
+
+  it('starts a real drag at the drawn placement when another owner projects the parent', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    s.graph.updateComponent('c1', 'layoutChild', {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      participation: 'absolute',
+    });
+    const preview = s.localScene.forOwner(Symbol('external-layout'));
+    preview.overrideNode('al', { transform: { x: 40 } });
+    const session = startSession(s, 'c1', { x: 90, y: 50 });
+    try {
+      session.sample({
+        pointerWorld: { x: 130, y: 90 },
+        modifiers: normalizeCanvasModifiers({
+          ...EMPTY_MODIFIERS,
+          ctrlKey: true,
+        }),
+      });
+      expect(await session.finish()).toEqual({
+        kind: 'committed',
+        operation: 'Move',
+        rootIds: ['c1'],
+      });
+      expect(s.graph.getNode('c1')!.components.transform).toMatchObject({
+        x: 40,
+        y: 40,
+      });
+      expect(s.localScene.getEffectiveNode('al')!.components.transform.x).toBe(
+        40,
+      );
+    } finally {
+      session.cancel('pointer-cancel');
+      preview.clear();
+    }
   });
 
   it('moves nothing below the drag threshold and settles as a click', async () => {

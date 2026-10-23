@@ -1,3 +1,18 @@
+import {
+  parseCanvasPointerReceiptRequest,
+  parseCanvasPointerReceiptResult,
+  type CanvasPointerReceiptResult,
+} from './canvasPointerReceipt.ts';
+import {
+  parseSceneNodeSizeRequest,
+  parseSceneNodeSizeResult,
+  type SceneNodeSizeResult,
+} from './sceneNodeSize.ts';
+import {
+  parseLayerWindowRequest,
+  parseLayerWindowResult,
+  type LayerWindowResult,
+} from './layerWindow.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -811,6 +826,53 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
           },
           'activate_accessible_control',
         );
+      },
+    );
+    browser.addCommand(
+      'crystalCanvasPointerReceipt',
+      async (rawRequest: unknown): Promise<CanvasPointerReceiptResult> => {
+        const request = parseCanvasPointerReceiptRequest(rawRequest);
+        const result = parseCanvasPointerReceiptResult(
+          await invoker.executePage('canvas-pointer-receipt', request),
+        );
+        const expected =
+          request.phase === 'begin'
+            ? ['armed', 'skipped']
+            : request.phase === 'wait'
+              ? ['complete']
+              : ['cancelled'];
+        if (
+          !expected.includes(result.status) ||
+          (request.phase !== 'begin' && result.token !== request.token)
+        )
+          throw new Error(
+            'Native canvas pointer receipt lost operation identity',
+          );
+        return result;
+      },
+    );
+    browser.addCommand(
+      'crystalSceneNodeLocalSize',
+      async (value: unknown): Promise<SceneNodeSizeResult> => {
+        const request = parseSceneNodeSizeRequest(value);
+        const result = parseSceneNodeSizeResult(
+          await invoker.executePage('scene-node-local-size', request),
+        );
+        if (result.nodeName !== request.nodeName)
+          throw new Error('Native scene node size lost node identity');
+        return result;
+      },
+    );
+    browser.addCommand(
+      'crystalLayerWindow',
+      async (value: unknown): Promise<LayerWindowResult> => {
+        const request = parseLayerWindowRequest(value);
+        const result = parseLayerWindowResult(
+          await invoker.executePage('layer-window', request),
+        );
+        if (result.treeName !== request.treeName)
+          throw new Error('Native layer window lost tree identity');
+        return result;
       },
     );
     browser.addCommand(

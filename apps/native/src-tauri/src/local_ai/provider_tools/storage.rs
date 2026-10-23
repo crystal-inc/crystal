@@ -257,19 +257,20 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
         }
     }
     // --version runs with empty app-owned homes and no inherited credentials.
-    let home = executable
-        .parent()
-        .ok_or("PROVIDER_UNSAFE_STORAGE")?
-        .join("qualification-home");
-    private_directory(&home)?;
+    // Several apps can qualify the same immutable package concurrently. Keep
+    // probe state outside its inventory, with a private home for every probe.
+    let home = tempfile::Builder::new()
+        .prefix("crystal-provider-probe-")
+        .tempdir()
+        .map_err(io_error)?;
     let mut command = Command::new(executable);
     command
         .arg("--version")
         .env_clear()
-        .env("HOME", &home)
-        .env("CODEX_HOME", &home)
-        .env("CLAUDE_CONFIG_DIR", &home)
-        .env("CLAUDE_SECURESTORAGE_CONFIG_DIR", &home)
+        .env("HOME", home.path())
+        .env("CODEX_HOME", home.path())
+        .env("CLAUDE_CONFIG_DIR", home.path())
+        .env("CLAUDE_SECURESTORAGE_CONFIG_DIR", home.path())
         .env("DISABLE_UPDATES", "1")
         .env("DISABLE_AUTOUPDATER", "1")
         .env("PATH", "/usr/bin:/bin");
@@ -282,7 +283,6 @@ pub fn validate(executable: &Path, artifact: &Artifact, verify_signer: bool) -> 
         Duration::from_secs(15)
     };
     let result = bounded_output_with_timeout(&mut command, timeout);
-    let _ = fs::remove_dir_all(home);
     let result = result?;
     if !result.status.success()
         || String::from_utf8_lossy(&result.stdout).trim()

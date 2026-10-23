@@ -194,6 +194,9 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
             EvictPool::ColdImages => {
                 freed += evict_cold_images(state, warm, need - freed, &mut report);
             }
+            EvictPool::OversizedImages => {
+                freed += shrink_oversized_images(state, need - freed, &mut report);
+            }
             EvictPool::Level2Layers => {
                 // 8d.1: shed cold EFFECT-LEAF snapshots from the unified
                 // SnapshotPool (the variant snapshots shed at the ColdInstances /
@@ -250,24 +253,27 @@ fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut Evicti
         return 0;
     }
     let live = state.content_viewport();
-    let mut entries: Vec<(Tile, usize, bool)> = state
+    let mut entries: Vec<(f32, Tile, usize, bool)> = state
         .retained_prev
-        .iter()
-        .map(|(&tile, rt)| {
-            let px = (rt.image.width() as usize) * (rt.image.height() as usize) * 4;
-            (tile, px, tile_on_screen(tile, rt.factor, &live))
+        .entries()
+        .map(|(factor, tile, image)| {
+            let px = (image.width() as usize) * (image.height() as usize) * 4;
+            (factor, tile, px, tile_on_screen(tile, factor, &live))
         })
         .collect();
     // Off-screen first (zero visible cost), on-screen after (momentary blank at
     // the settle periphery — acceptable under genuine pressure). `false < true`.
-    entries.sort_by_key(|&(_, _, on_screen)| on_screen);
+    // Within each, the OLDEST generation goes first (`entries` is oldest first and
+    // the sort is stable): it is the one newer generations are most likely to
+    // cover already.
+    entries.sort_by_key(|&(_, _, _, on_screen)| on_screen);
 
     let mut freed = 0;
-    for (tile, px, _) in entries {
+    for (factor, tile, px, _) in entries {
         if freed >= need {
             break;
         }
-        state.retained_prev.remove(&tile);
+        state.retained_prev.remove(factor, tile);
         freed += px;
         report.retained += 1;
         crate::metrics::bump_evictions();
@@ -422,6 +428,59 @@ fn evict_cold_images(
                 // stays on the entry for a cheap re-upload.
             }
         }
+    }
+    freed
+}
+
+impl RenderState {
+    /// TEST PROBE: run the VRAM tier that shrinks on-screen image textures held
+    /// above their current target, as if every byte were needed. Returns how
+    /// many textures were shrunk.
+    pub fn shrink_oversized_images_for_test(&mut self) -> u32 {
+        let mut report = EvictionReport::default();
+        shrink_oversized_images(self, usize::MAX, &mut report);
+        report.oversized_images
+    }
+}
+
+/// (3b) Shrink on-screen image textures held above their current target (a
+/// zoom-out kept them), largest surplus first, until `need` is freed. Each
+/// shrink changes the pixels its users sampled, so their cached tiles and
+/// snapshots are invalidated exactly as for any other upload.
+fn shrink_oversized_images(state: &mut RenderState, need: usize, report: &mut EvictionReport) -> usize {
+    let mut oversized: Vec<(u32, usize)> = state
+        .assets
+        .iter()
+        .filter(|(_, e)| {
+            e.gpu_texture.is_some()
+                && e.target_px != (0, 0)
+                && (e.upload_px.0.max(0) as u32 > e.target_px.0
+                    || e.upload_px.1.max(0) as u32 > e.target_px.1)
+        })
+        .map(|(id, e)| {
+            let held = (e.upload_px.0.max(0) as usize) * (e.upload_px.1.max(0) as usize);
+            let wanted = (e.target_px.0 as usize) * (e.target_px.1 as usize);
+            (*id, held.saturating_sub(wanted))
+        })
+        .collect();
+    oversized.sort_by_key(|&(id, surplus)| (std::cmp::Reverse(surplus), id));
+    let mut freed = 0;
+    let mut shrunk = Vec::new();
+    for (id, _) in oversized {
+        if freed >= need {
+            break;
+        }
+        let RenderState { assets, ctx, .. } = &mut *state;
+        let Some(entry) = assets.get_mut(&id) else { continue };
+        if let Some(bytes) = super::raster::shrink_to_target(entry, ctx) {
+            freed += bytes;
+            report.oversized_images += 1;
+            crate::metrics::bump_evictions();
+            shrunk.push(id);
+        }
+    }
+    for id in shrunk {
+        super::resource_needs::invalidate_resource_users(state, id);
     }
     freed
 }

@@ -16,6 +16,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   findClickTarget,
+  resolveClickTarget,
   nodeHitDistance,
   nodeSceneTarget,
   resolveInstanceTree,
@@ -58,7 +59,7 @@ import {
   instanceLayerHitDistance,
   resolveInstanceClickTarget,
 } from '../helpers/hitTestInstanceTree';
-import { resolveGuardedBodyTarget } from '../helpers/parentEntryGuard';
+import { resolvePointingBodyTarget } from '../helpers/parentEntryGuard';
 import {
   hitTestSelectionScopeBoxes,
   selectionScopeBoxes,
@@ -103,6 +104,20 @@ interface InstanceBodyHit {
   readonly tree: ResolvedInstanceTree;
   readonly raw: ResolvedSceneTarget;
   readonly target: SceneTarget;
+  readonly childEntry: SceneTarget | null;
+}
+
+/** Logical selections enter their concrete instance branch without selecting its root. */
+function pointingScopeIds(
+  selection: ReturnType<SharedEngineContext['state']['getSelection']>,
+): ReadonlySet<string> {
+  const ids = selectedNodeIds(selection);
+  if (ids.size === selection.targets.size) return ids;
+  const scope = new Set(ids);
+  for (const target of selection.targets.values()) {
+    if (target.kind === 'instance-layer') scope.add(target.instanceId);
+  }
+  return scope;
 }
 
 /** How long the pointer rests in one spacing band before its chrome reveals. */
@@ -562,7 +577,7 @@ export class SelectionHandler extends BaseInputHandler {
     return {
       tree,
       raw,
-      target: resolveInstanceClickTarget(
+      ...resolveInstanceClickTarget(
         tree,
         raw,
         new Set(state.getSelection().targets.keys()),
@@ -838,9 +853,14 @@ export class SelectionHandler extends BaseInputHandler {
 
     // 4. Step-by-step drill: ordinary nodes use the concrete graph hierarchy;
     //    an instance broad-phase hit resolves only that instance's virtual tree.
-    const ordinaryHitId = rawHitId
-      ? findClickTarget(graph, rawHitId, selectedIds)
+    const ordinaryHit = rawHitId
+      ? resolveClickTarget(
+          graph,
+          rawHitId,
+          pointingScopeIds(this.context.state.getSelection()),
+        )
       : null;
+    const ordinaryHitId = ordinaryHit?.target ?? null;
     const instanceHit =
       rawHitId !== null &&
       (modifiers.primary ||
@@ -852,19 +872,25 @@ export class SelectionHandler extends BaseInputHandler {
       instanceHit?.target ??
       (ordinaryHitId === null ? null : nodeSceneTarget(ordinaryHitId));
 
-    // 5. Parent-coverage entry guard, resolved ONCE for this press and shared
-    //    by every path it can still take — the ordinary body click, the
-    //    deferred selection-box click, and the logical instance target. A
-    //    second resolution in any of those branches is a second chance for
-    //    them to disagree about what the pointer is on.
+    // 5. Keep initial coincident-box entry protection. The hierarchy resolver
+    // also supplies a direct child for any closed container, irrespective of
+    // child type or size. Both use the same completed-click settlement below.
+    // Once a child establishes a scope, siblings must stay reachable even if
+    // their boxes coincide. The size-based guard only governs initial pointing.
+    const childEntry = instanceHit
+      ? instanceHit.childEntry
+      : ordinaryHit?.childEntry
+        ? nodeSceneTarget(ordinaryHit.childEntry)
+        : null;
     const guarded =
       drilledTarget === null
         ? null
-        : resolveGuardedBodyTarget(
-            drilledTarget,
+        : resolvePointingBodyTarget(
+            { target: drilledTarget, childEntry },
             drawnSceneRead(this.context),
             this.context.state.getSelection().targets,
           );
+    const pendingChild = guarded?.guardedChild ?? null;
     const hitTarget = guarded?.target ?? null;
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
@@ -910,7 +936,7 @@ export class SelectionHandler extends BaseInputHandler {
     if (
       event.shiftKey &&
       hitTarget &&
-      (this.clickCount === 1 || guarded?.guardedChild != null)
+      (this.clickCount === 1 || pendingChild != null)
     ) {
       this.pendingShiftToggleTarget = hitTarget;
       this.pendingShiftStartPoint = worldPoint;
@@ -959,11 +985,11 @@ export class SelectionHandler extends BaseInputHandler {
     // subsequent ordinary clicks on that child instead of returning its parent.
     if (
       this.clickCount >= 2 &&
-      guarded?.guardedChild != null &&
+      pendingChild != null &&
       hitKey !== null &&
       this.context.state.getSelection().targets.has(hitKey)
     ) {
-      this.pendingGuardedEntry = guarded.guardedChild;
+      this.pendingGuardedEntry = pendingChild;
     } else if (this.clickCount === 2 && hitTarget) {
       // Double-click: select the inner node (enters component) + handle text/path editing
       this.context.state.select([hitTarget], 'preview');
@@ -1008,7 +1034,7 @@ export class SelectionHandler extends BaseInputHandler {
     // selects AND what any drag out of it must move, so both are settled here
     // rather than left to the body grab below, which would drill straight back
     // into the child the guard exists to keep behind a double click.
-    if (guarded?.guardedChild != null && hitTarget !== null) {
+    if (pendingChild != null && hitTarget !== null) {
       this.context.state.select([hitTarget], 'preview');
       if (
         hitNodeId !== null &&
@@ -1066,7 +1092,11 @@ export class SelectionHandler extends BaseInputHandler {
     // claimed by the selection-box grab; what arrives here is the forgiven reach.
     const nodeId = selectedIds.has(rawHitId)
       ? rawHitId
-      : findClickTarget(graph, rawHitId, selectedIds);
+      : findClickTarget(
+          graph,
+          rawHitId,
+          pointingScopeIds(state.getSelection()),
+        );
     if (nodeId === null) return false;
 
     // Shift only reaches here for a hit the guarded branch above left unclaimed
@@ -1188,6 +1218,22 @@ export class SelectionHandler extends BaseInputHandler {
     const canvasX = event.clientX - canvasRect.left;
     const canvasY = event.clientY - canvasRect.top;
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
+
+    if (this.activeInteraction === this.nodeDrag) {
+      // Let the gesture classify this sample first. A plain press keeps its
+      // contour without re-hit-testing; the first real movement clears hover
+      // immediately and takes the same cheap suppression path as later samples.
+      this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
+      if (this.nodeDrag.isDragging) {
+        this.updateHover(
+          canvasX,
+          canvasY,
+          worldPoint,
+          normalizeCanvasModifiers(event).primary,
+        );
+      }
+      return;
+    }
 
     this.updateHover(
       canvasX,
@@ -1319,7 +1365,7 @@ export class SelectionHandler extends BaseInputHandler {
       unindexed,
     );
     const ordinaryId = rawId
-      ? findClickTarget(graph, rawId, selectedIds)
+      ? findClickTarget(graph, rawId, pointingScopeIds(state.getSelection()))
       : null;
     const instanceHit =
       rawId !== null &&
@@ -1343,8 +1389,8 @@ export class SelectionHandler extends BaseInputHandler {
     const next =
       drilled === null
         ? null
-        : resolveGuardedBodyTarget(
-            drilled,
+        : resolvePointingBodyTarget(
+            { target: drilled, childEntry: null },
             drawnSceneRead(this.context),
             state.getSelection().targets,
           ).target;
@@ -1420,8 +1466,7 @@ export class SelectionHandler extends BaseInputHandler {
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
 
-    // Whether a drag release was a click is the gesture's own answer (see
-    // `releasedAsClick`); a sub-threshold nudge still commits a Move yet is a click.
+    // The gesture owns the movement threshold and tells whether this was a click.
     if (interaction === this.nodeDrag) {
       return this.refreshAfterRelease(
         this.settleNodeDragRelease(event, deferred, guardedEntry),
@@ -1689,10 +1734,12 @@ export class SelectionHandler extends BaseInputHandler {
     return this.marqueeInteraction?.getState() ?? null;
   }
 
-  /** A captured edit owns pointing until its commit or cancellation settles. */
+  /** Active edits hide idle hover; an armed click keeps its existing contour. */
   get isHoverSuppressed(): boolean {
     return (
-      this.activeInteraction !== null ||
+      (this.activeInteraction === this.nodeDrag
+        ? this.nodeDrag.isDragging
+        : this.activeInteraction !== null) ||
       this.terminalTask !== null ||
       this.pendingShiftToggleTarget !== null ||
       this.spacingInteraction?.activeHit != null

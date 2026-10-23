@@ -38,6 +38,10 @@ import { serializeChrome } from './encodeChrome';
 import { buildChromeState, type MarqueeDragWorld } from './ChromeStateBuilder';
 import { collectSelectionChrome } from './collectSelectionChrome';
 import { collectHoverChrome } from './collectHoverChrome';
+import {
+  collectFocusDimChrome,
+  type FocusDimChrome,
+} from './collectFocusDimChrome';
 import { selectionUsesAggregateOutline } from './selectionOutlinePolicy';
 import {
   resolvedTargetHoverChrome,
@@ -274,6 +278,12 @@ export class ChromeProducer {
    */
   private lastScale = Number.NaN;
   /**
+   * The Focus mode frame the cached labels were laid out for. A change re-runs
+   * the layout (the label filter runs before it); the label SOURCES are the
+   * same with or without focus, so `labelPreparation` is not invalidated.
+   */
+  private lastLabelFocusFrameId: string | null = null;
+  /**
    * Cached output of the SECOND O(scene) collector (`collectLayoutGridsChrome`).
    * Recomputed only when a grid-relevant input changed (see `build`); reused by
    * reference otherwise, so a pan / zoom / non-grid edit — and any drag in a
@@ -319,6 +329,7 @@ export class ChromeProducer {
       this.laidOutLabels.current = [];
       this.cachedLabelSource = null;
       this.lastScale = Number.NaN;
+      this.lastLabelFocusFrameId = null;
       this.cachedGrids = null;
       this.cachedComponentSetOutlines = null;
     });
@@ -428,11 +439,24 @@ export class ChromeProducer {
       ? new WorldTransformCache()
       : wtc;
 
+    // Focus mode's clear region: one node read per frame, the same cost class
+    // as hover, so it is not cached. Same geometry inputs as hover. While a
+    // focus resolves, the canvas shows the focused frame's content only: no
+    // selection chrome (frame, handles, size badge, corner knobs, instance-layer
+    // frame, and the drop-target destination that travels in the same array —
+    // no drag runs in Focus mode) and no hover chrome. A focus id naming a
+    // missing node resolves to null and changes nothing.
+    const focus = this.resolveFocus(
+      useLocalGeometry ? resolvedGraph : graph,
+      chromeTransformCache,
+    );
+    const focused = focus !== null;
+
     // The destination is transient and independent of the held geometry. A
     // pointer-only wake must not remeasure an unchanged large selection merely
     // because its hover or destination changed.
     const destination =
-      dropTargetFrameId === null
+      focused || dropTargetFrameId === null
         ? null
         : collectSelectionChrome({
             contourCache: this.contourCache,
@@ -443,7 +467,7 @@ export class ChromeProducer {
             presence,
             worldTransformCache: chromeTransformCache,
           });
-    const heldSelection = preparedSelection.selectionChrome;
+    const heldSelection = focused ? null : preparedSelection.selectionChrome;
     const selection =
       heldSelection !== null || destination !== null
         ? {
@@ -463,6 +487,7 @@ export class ChromeProducer {
     // Hover cannot reintroduce a selected member's outline when the selection
     // policy has deliberately reduced those members to the shared box.
     const suppressHover =
+      focused ||
       hoverSuppressed ||
       (selectionUsesAggregateOutline(selectedIds.size) &&
         hoveredTarget !== null &&
@@ -510,7 +535,7 @@ export class ChromeProducer {
     // the knobs too, further down the chain through `transformActive`, which the
     // concrete collector also reads for itself.
     const cornerHandlesHiddenOutright =
-      selectionVisibility?.cornerRadius === false;
+      focused || selectionVisibility?.cornerRadius === false;
     const cornerHandle = cornerHandlesHiddenOutright
       ? null
       : !transformActive &&
@@ -531,12 +556,16 @@ export class ChromeProducer {
             })
           : null;
 
-    const pathEditVertices = collectPathEditChrome({
-      editingPathId,
-      graph: resolvedGraph,
-      presence,
-      worldTransformCache: wtc,
-    });
+    // Focus mode hides the path-edit overlay with the rest of the editing
+    // chrome, through the same `focused` gate.
+    const pathEditVertices = focused
+      ? []
+      : collectPathEditChrome({
+          editingPathId,
+          graph: resolvedGraph,
+          presence,
+          worldTransformCache: wtc,
+        });
 
     // Layout-grid overlay bands (L2b) — the SECOND O(scene) collector (#6). EVERY
     // frame-with-grids in the scene, not just the selection (the reference tool
@@ -625,13 +654,16 @@ export class ChromeProducer {
       ? this.labelPreparation.read()
       : null;
     const scaleChanged = viewport.scale !== this.lastScale;
+    const labelFocusFrameId = focus?.frameId ?? null;
     let rebuildLabels =
       this.cachedLabels === null ||
       scaleChanged ||
-      labelSource !== this.cachedLabelSource;
+      labelSource !== this.cachedLabelSource ||
+      labelFocusFrameId !== this.lastLabelFocusFrameId;
     if (!rebuildLabels) {
       rebuildLabels =
         dirty === undefined ||
+        dirty.focus === true ||
         dirty.selection ||
         dirty.background ||
         nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
@@ -641,12 +673,13 @@ export class ChromeProducer {
         labelSource === null
           ? []
           : laidOutContainerLabels(
-              this.labelInputs(labelSource.graph),
+              this.labelInputs(labelSource.graph, labelFocusFrameId),
               labelSource.labels,
             );
       this.cachedLabels = this.laidOutLabels.current.map(containerLabelChrome);
       this.cachedLabelSource = labelSource;
       this.lastScale = viewport.scale;
+      this.lastLabelFocusFrameId = labelFocusFrameId;
     }
 
     const spacingPointer =
@@ -660,6 +693,7 @@ export class ChromeProducer {
       hoverHit:
         visualTarget === undefined ? spacingPointer?.target : visualTarget,
       pointer: spacingPointer?.worldPoint ?? null,
+      focused,
       occupiedLabels: [
         ...(selection?.sizeBadges ?? []),
         ...(this.cachedLabels ?? []),
@@ -749,6 +783,7 @@ export class ChromeProducer {
       componentSetOutlines,
       containerLabels: this.cachedLabels ?? [],
       marquee,
+      focusDim: focus?.dim ?? null,
       snapLines,
       theme,
       selectionColor,
@@ -763,11 +798,18 @@ export class ChromeProducer {
    */
   private labelInputs(
     preparedGraph?: CollectContainerLabelsChromeInputs['graph'],
+    focusFrameId: string | null = this.resolveFocus()?.frameId ?? null,
   ): CollectContainerLabelsChromeInputs {
     const ctx = this.context;
     const selection = ctx.state.getSelection();
-    const selectedIds = selectedNodeIds(selection);
-    const hoveredId = hoveredNodeId(selection);
+    // While focused, the focused frame's name is the only label and it reads
+    // in the default colour: it is neither selected nor hovered for colour,
+    // just as no selection or hover chrome is drawn for it.
+    const focused = focusFrameId !== null;
+    const selectedIds = focused
+      ? new Set<string>()
+      : selectedNodeIds(selection);
+    const hoveredId = focused ? null : hoveredNodeId(selection);
     const { theme } = ctx.state.getTheme();
     const graph =
       preparedGraph ??
@@ -786,7 +828,26 @@ export class ChromeProducer {
       theme,
       lodFlags: ctx.lodFlags,
       measure: this.measure,
+      focusFrameId,
     };
+  }
+
+  /**
+   * The resolved Focus mode frame, or null when focus is off or names a node
+   * that is not there. Shared by `build` and the label hit test so a hidden
+   * label is never clickable. Defaults to the committed geometry; `build`
+   * passes the LocalScene-resolved graph it draws with.
+   */
+  private resolveFocus(
+    graph: CollectContainerLabelsChromeInputs['graph'] = this.context.state.getGraph(),
+    worldTransformCache: WorldTransformCache = this.context.worldTransformCache,
+  ): FocusDimChrome | null {
+    return collectFocusDimChrome({
+      focusFrameId: this.context.state.getFocusFrameId?.() ?? null,
+      graph,
+      presence: this.context.presence,
+      worldTransformCache,
+    });
   }
 
   /**

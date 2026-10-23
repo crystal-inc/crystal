@@ -1,3 +1,4 @@
+import { canonicalTransformWriteFacts } from '../../systems/sceneGeometry/causalGeometry';
 import {
   canonicalLinearSegment,
   screenToWorld,
@@ -7,6 +8,7 @@ import {
   nodeHitDistance,
   nodeSceneTarget,
   type SceneGraphLike,
+  type SceneChangeFact,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
@@ -61,6 +63,7 @@ import {
 } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import { materializeEngineGeometry } from '../../systems/SceneGeometryProjection';
+import { CreationGeometryHistory } from '../helpers/CreationGeometryHistory';
 import {
   captureCreationPropertySession,
   type CreationPropertySession,
@@ -113,6 +116,7 @@ interface AuthoredCreationLifecycle {
   readonly nodeId: string;
   readonly graph: SceneGraphLike;
   readonly gesture: NodeLiveEditSession;
+  readonly geometryHistory: CreationGeometryHistory;
   readonly selectionKeysBeforeInsertion: ReadonlySet<SceneTargetKey>;
   insertion: Promise<CanvasHistoryReceipt> | null;
   gestureReady: boolean;
@@ -520,6 +524,7 @@ export class CreationHandler extends BaseInputHandler {
       nodeId,
       graph,
       gesture,
+      geometryHistory: new CreationGeometryHistory(graph),
       selectionKeysBeforeInsertion: new Set(
         selectionBeforeInsertion.targets.keys(),
       ),
@@ -541,6 +546,11 @@ export class CreationHandler extends BaseInputHandler {
           parentId ?? undefined,
           insertionPreview?.structuralIndex,
         );
+        materializeEngineGeometry(this.context, mutationGraph, [nodeId], {
+          facts: [{ kind: 'node', nodeId, change: 'added' }],
+          beforeWrite: lifecycle.geometryHistory.capture,
+        });
+        lifecycle.geometryHistory.complete(graph);
         // The node now occupies its slot; the pre-placement line would sit at
         // a stale offset under center/end, space-between or wrap.
         if (this.authoredCreation === lifecycle)
@@ -664,34 +674,83 @@ export class CreationHandler extends BaseInputHandler {
 
     try {
       const receipt = await task;
+      let firstApplication = true;
       let reparentPrepared = false;
       let reversibleSiblingReparent: ReversibleSiblingReparent | null = null;
       gesture.runAuthoredCommit(() =>
         receipt.amend({
           apply: () => {
+            const includesBirth = firstApplication;
+            firstApplication = false;
             if (!graph.getNode(nodeId)) return;
-            graph.updateComponent(nodeId, 'transform', patch.transform);
-            if (patch.points) {
-              graph.updateComponent(nodeId, 'points', patch.points);
-            }
-            if (!reparentPrepared) {
-              const prepared = lifecycle.containedSiblingCaptureActivation
-                ? prepareContainedSiblingCapture(
-                    graph,
-                    nodeId,
-                    lifecycle.containedSiblingCaptureActivation,
-                  )
-                : prepareSiblingAbsorption(graph, nodeId);
-              reversibleSiblingReparent = prepared
-                ? prepareReversibleSiblingReparent(graph, prepared)
-                : null;
-              reparentPrepared = true;
-            }
-            if (reversibleSiblingReparent) {
-              applyReversibleSiblingReparent(graph, reversibleSiblingReparent);
+            const before = graph.getNode(nodeId)!;
+            const geometry = new CreationGeometryHistory(
+              graph,
+              lifecycle.geometryHistory,
+            );
+            try {
+              graph.updateComponent(nodeId, 'transform', patch.transform);
+              if (patch.points)
+                graph.updateComponent(nodeId, 'points', patch.points);
+              if (!reparentPrepared) {
+                const prepared = lifecycle.containedSiblingCaptureActivation
+                  ? prepareContainedSiblingCapture(
+                      graph,
+                      nodeId,
+                      lifecycle.containedSiblingCaptureActivation,
+                    )
+                  : prepareSiblingAbsorption(graph, nodeId);
+                reversibleSiblingReparent = prepared
+                  ? prepareReversibleSiblingReparent(graph, prepared)
+                  : null;
+                reparentPrepared = true;
+              }
+              if (reversibleSiblingReparent) {
+                applyReversibleSiblingReparent(
+                  graph,
+                  reversibleSiblingReparent,
+                );
+              }
+              // The exact receipt also owns this node's birth. Native redo may
+              // already restore the final scalars, but still replays that membership.
+              const facts: SceneChangeFact[] = [
+                { kind: 'node', nodeId, change: 'added' },
+                ...canonicalTransformWriteFacts(before, graph.getNode(nodeId)),
+              ];
+              materializeEngineGeometry(this.context, graph, [nodeId], {
+                facts,
+                beforeWrite: geometry.capture,
+              });
+              geometry.complete(graph);
+              if (includesBirth) lifecycle.geometryHistory.merge(geometry);
+              else lifecycle.geometryHistory.replace(geometry);
+            } catch (error) {
+              geometry.rollback(graph, lifecycle.geometryHistory);
+              if (graph.getNode(nodeId))
+                graph.updateComponent(
+                  nodeId,
+                  'transform',
+                  before.components.transform,
+                  {
+                    preserveFractionalTransform: true,
+                  },
+                );
+              if (reversibleSiblingReparent)
+                revertReversibleSiblingReparent(
+                  graph,
+                  reversibleSiblingReparent,
+                );
+              if (patch.points && before.components.points)
+                graph.updateComponent(
+                  nodeId,
+                  'points',
+                  before.components.points,
+                );
+              throw error;
             }
           },
           revert: () => {
+            lifecycle.geometryHistory.revert(graph);
             if (reversibleSiblingReparent) {
               revertReversibleSiblingReparent(graph, reversibleSiblingReparent);
             }

@@ -108,13 +108,7 @@ export function LayoutSection({
           // More room above the mode, setting it apart from the size; the
           // wrapper collapses when the selector renders nothing.
           <div className='pt-1.5 empty:hidden'>
-            <PropertyDecisionBoundary
-              availability={selection.property(
-                PROPERTY_TARGET.children.flexLayout,
-              )}
-            >
-              <AutoLayoutModeSelector selection={selection} />
-            </PropertyDecisionBoundary>
+            <AutoLayoutModeSelector selection={selection} />
           </div>
         )}
 

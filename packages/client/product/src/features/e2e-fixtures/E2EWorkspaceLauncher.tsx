@@ -1,5 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   WorkspaceDoc,
   workspaceDbName,
@@ -7,6 +8,7 @@ import {
   type ProjectId,
   type WorkspaceCatalog,
   type WorkspaceId,
+  type WorkspaceLocation,
 } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
@@ -130,9 +132,7 @@ function deleteWorkspaceDatabase(operation: WorkspaceOperation): Promise<void> {
   });
 }
 
-async function releaseDoc(
-  resources: WorkspaceResources,
-): Promise<void> {
+async function releaseDoc(resources: WorkspaceResources): Promise<void> {
   const doc = resources.doc;
   resources.doc = null;
   await doc?.destroy();
@@ -163,41 +163,74 @@ function errorMessage(error: unknown): string {
     : 'Failed to prepare E2E workspace';
 }
 
-async function ensureCatalogEntry(
+interface FixtureCatalogEntry {
+  readonly location: WorkspaceLocation;
+  readonly exists: boolean;
+  readonly missingProject: boolean;
+}
+
+async function resolveCatalogEntry(
   operation: WorkspaceOperation,
-): Promise<void> {
-  const team = await operation.catalog.getCurrentTeam();
-  if (!team) throw new Error('E2E fixture requires a selected team');
+): Promise<FixtureCatalogEntry> {
+  // Hosted metadata reads intentionally deny unknown IDs. Discover the fixture
+  // through accessible collections instead of probing a private resource ID.
+  const draftLocation: WorkspaceLocation = {
+    kind: 'draft',
+    userId: operation.userId,
+  };
+  const drafts = await operation.catalog.listWorkspaces({
+    kind: 'drafts',
+    userId: operation.userId,
+  });
   assertActiveOwner(operation);
+  if (drafts.some((workspace) => workspace.id === E2E_WORKSPACE.id)) {
+    return { location: draftLocation, exists: true, missingProject: false };
+  }
+
+  const team = await operation.catalog.getCurrentTeam();
+  assertActiveOwner(operation);
+  if (!team) {
+    return { location: draftLocation, exists: false, missingProject: false };
+  }
+
+  const location: WorkspaceLocation = {
+    kind: 'project',
+    teamId: team.id,
+    projectId: E2E_PROJECT.id as ProjectId,
+  };
   const projects = await operation.catalog.listProjects(team.id);
   assertActiveOwner(operation);
   if (!projects.some((project) => project.id === E2E_PROJECT.id)) {
+    return { location, exists: false, missingProject: true };
+  }
+
+  const existing = await operation.catalog.listWorkspaces(location);
+  assertActiveOwner(operation);
+  return {
+    location,
+    exists: existing.some((workspace) => workspace.id === E2E_WORKSPACE.id),
+    missingProject: false,
+  };
+}
+
+async function ensureCatalogEntry(
+  operation: WorkspaceOperation,
+  entry: FixtureCatalogEntry,
+): Promise<void> {
+  if (entry.missingProject && entry.location.kind === 'project') {
     await operation.catalog.createProject({
       id: E2E_PROJECT.id as ProjectId,
-      teamId: team.id,
+      teamId: entry.location.teamId,
       name: E2E_PROJECT.name,
       actorId: operation.userId,
       at: Date.now(),
     });
     assertActiveOwner(operation);
   }
-
-  const existing = await operation.catalog.listWorkspaces({
-    kind: 'project',
-    teamId: team.id,
-    projectId: E2E_PROJECT.id as ProjectId,
-  });
-  assertActiveOwner(operation);
-  if (existing.some((workspace) => workspace.id === E2E_WORKSPACE.id)) return;
-
   await operation.catalog.createWorkspace({
     id: E2E_WORKSPACE.id as WorkspaceId,
     name: E2E_WORKSPACE.name,
-    location: {
-      kind: 'project',
-      teamId: team.id,
-      projectId: E2E_PROJECT.id as ProjectId,
-    },
+    location: entry.location,
     actorId: operation.userId,
     at: Date.now(),
   });
@@ -214,6 +247,17 @@ async function runWorkspaceOperation(
   let destructiveWorkStarted = false;
 
   try {
+    const entry = await resolveCatalogEntry(operation);
+    if (entry.exists) {
+      // Metadata identifies the server-owned history. The editor must hydrate
+      // it before its ordinary scenario reset; a new local seed would fork it.
+      const owner = owners.get(operation.owner);
+      if (!owner) throw OPERATION_CANCELLED;
+      useViewportStore.getState().setViewport(scenario.viewport);
+      owner.navigate(E2E_WORKSPACE.id);
+      return;
+    }
+
     destructiveWorkStarted = true;
     await deleteWorkspaceDatabase(operation);
     assertActiveOwner(operation);
@@ -232,7 +276,7 @@ async function runWorkspaceOperation(
     );
     assertActiveOwner(operation);
 
-    await ensureCatalogEntry(operation);
+    await ensureCatalogEntry(operation, entry);
     await releaseDoc(resources);
     assertActiveOwner(operation);
 
@@ -243,10 +287,9 @@ async function runWorkspaceOperation(
   } catch (primaryError) {
     const cancelled =
       primaryError === OPERATION_CANCELLED || !isActiveOwner(operation);
-    const cleanupErrors =
-      destructiveWorkStarted || cancelled
-        ? await compensate(operation, resources)
-        : [];
+    const cleanupErrors = destructiveWorkStarted
+      ? await compensate(operation, resources)
+      : [];
     if (cleanupErrors.length > 0) {
       console.error(
         '[E2EWorkspaceLauncher] cleanup failed after workspace preparation error',
@@ -346,11 +389,11 @@ export function E2EWorkspaceLauncher() {
         className='sr-only'
       />
       {launcher.blocked && (
-        <p role='status'>
+        <InlineNotice appearance='plain' severity='info'>
           Waiting for E2E workspace database deletion to finish…
-        </p>
+        </InlineNotice>
       )}
-      {error && <p role='alert'>{error}</p>}
+      {error && <InlineNotice appearance='surface' severity='error'>{error}</InlineNotice>}
     </>
   );
 }

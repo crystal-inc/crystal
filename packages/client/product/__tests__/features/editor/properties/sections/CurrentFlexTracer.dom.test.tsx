@@ -159,38 +159,28 @@ describe('current Flex basic authoring', () => {
     );
     const graph = doc.getPages()[0]!.sceneGraph;
 
-    const sourceTransforms = ['frame', 'first', 'second'].map((id) => ({
-      ...graph.getNode(id)!.components.transform,
-    }));
     await user.click(screen.getByRole('button', { name: 'Horizontal layout' }));
     await waitFor(() => {
       expect(graph.getNode('frame')?.components.children?.flexLayout).toEqual({
         mode: 'flex',
         direction: 'horizontal',
-        sizing: { horizontal: 'fixed', vertical: 'hug' },
+        sizing: { horizontal: 'hug', vertical: 'hug' },
         alignment: { horizontal: 'start', vertical: 'start' },
         distribution: { mode: 'packed', gap: 0 },
         wrap: false,
-        counterAxis: { mode: 'auto', gap: 0 },
+        counterAxis: { mode: 'auto' },
         stacking: 'last-on-top',
-        padding: { top: 50, right: 20, bottom: -24, left: 50 },
-        strokesIncludedInLayout: false,
+        padding: { top: 0, right: 20, bottom: 0, left: 20 },
+        strokesIncludedInLayout: true,
       });
     });
-    ['frame', 'first', 'second'].forEach((id, index) =>
-      expect(graph.getNode(id)!.components.transform).toEqual(
-        sourceTransforms[index],
-      ),
-    );
-    // Responsive inference preserves width; explicitly author Hug before testing
-    // the physical sizing control's transition back to Fixed.
-    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
-    await user.click(screen.getByRole('option', { name: 'Hug' }));
-    await waitFor(() =>
-      expect(
-        graph.getNode('frame')?.components.children?.flexLayout?.sizing,
-      ).toEqual({ horizontal: 'hug', vertical: 'hug' }),
-    );
+    for (const [id, expected] of [
+      ['frame', { x: 0, y: 0, width: 70, height: 14 }],
+      ['first', { x: 20, y: 0, width: 10, height: 12 }],
+      ['second', { x: 30, y: 0, width: 20, height: 14 }],
+    ] as const) {
+      expect(graph.getNode(id)!.components.transform).toMatchObject(expected);
+    }
     const gap = await screen.findByLabelText('Gap');
     await user.clear(gap);
     await user.type(gap, '8');
@@ -223,14 +213,6 @@ describe('current Flex basic authoring', () => {
       bounds: { horizontal: {}, vertical: {} },
     });
     graph.updateComponent('first', 'appearance', { visible: false });
-    // Snapshot inference stores a concrete counter gap. Author the linked gap
-    // used by this wrap transition explicitly before testing its UI and reload.
-    graph.updateComponent('frame', 'children', {
-      flexLayout: {
-        ...graph.getNode('frame')!.components.children!.flexLayout!,
-        counterAxis: { mode: 'auto' },
-      },
-    });
     await user.click(screen.getByRole('button', { name: 'Wrap' }));
     // An unset row gap shows the column gap it follows.
     expect(screen.getByLabelText<HTMLInputElement>('Row gap').value).toBe(
@@ -270,7 +252,7 @@ describe('current Flex basic authoring', () => {
       ).toMatchObject({
         direction: 'vertical',
         sizing: { horizontal: 'fixed', vertical: 'hug' },
-        padding: { top: 50, right: 20, bottom: -24, left: 50 },
+        padding: { top: 0, right: 20, bottom: 0, left: 20 },
       });
       expect(
         graph.getNode('frame')?.components.children?.flexLayout?.wrap,

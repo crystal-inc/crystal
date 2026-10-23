@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
@@ -8,10 +9,35 @@ import {
   e2eBuildFlagPlugin,
   viteExtensions,
 } from '../../packages/tooling/platform-resolution/src/index';
-import { currentDevStack } from '../../scripts/dev-stack.ts';
+import {
+  currentDevStack,
+  DEV_CLIENT_CATALOG_ENV,
+} from '../../scripts/dev-stack.ts';
+
+// Defaults only for `vite` dev serving: process env and .env files still win,
+// and builds (E2E, release) keep the env they are given.
+function devClientCatalogEnvPlugin(): Plugin {
+  return {
+    name: 'crystal-web-dev-client-catalog-env',
+    config(config, { command, mode }) {
+      if (command !== 'serve' || mode !== 'development') return;
+      const loaded = loadEnv(mode, config.envDir || __dirname, 'VITE_');
+      for (const [key, value] of Object.entries({
+        VITE_API_URL: currentDevStack().webOrigin,
+        ...DEV_CLIENT_CATALOG_ENV,
+      })) {
+        if (loaded[key] === undefined) process.env[key] = value;
+      }
+    },
+  };
+}
 
 export default defineConfig({
   server: {
+    proxy: devApiProxy(
+      currentDevStack().apiOrigin,
+      currentDevStack().webOrigin,
+    ),
     host: 'localhost',
     port: currentDevStack().webPort,
     strictPort: true,
@@ -27,6 +53,7 @@ export default defineConfig({
     extensions: viteExtensions({ host: 'web' }),
   },
   plugins: [
+    devClientCatalogEnvPlugin(),
     e2eBuildFlagPlugin(),
     tailwindcss(),
     react(),

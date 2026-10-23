@@ -7,6 +7,16 @@ export function printAttrValue(value: CrystalAttrValue): string {
   return `{${canonicalString(canonicalizeValue(value))}}`;
 }
 
+/**
+ * Printed text ends a section or tag at the first literal `</…>`, so JSON carrying
+ * markup — a token's value, a behavior entry's code — must never contain one.
+ * Escaping every `<` as the JSON escape `\u003c` keeps the text inert there while
+ * `JSON.parse` still reads the identical string back.
+ */
+export function inertJson(json: string): string {
+  return json.replace(/</g, '\\u003c');
+}
+
 export type ReadValueResult = { value: CrystalAttrValue; end: number } | { error: string; end: number };
 
 /** Reads one attribute value at `pos`: `"json string"`, `{json}` or, leniently, a bare literal. */

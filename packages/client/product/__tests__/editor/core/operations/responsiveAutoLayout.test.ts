@@ -94,58 +94,78 @@ describe('responsive native auto-layout', () => {
       'middle',
     );
   });
-  it('keeps the source appearance, reflows text, moves the next item, and returns to the original layout', async () => {
-    const ctx = context();
-    const frame = createNode('frame', {
-      transform: { width: 640, height: 112 },
-    });
-    const text = createNode('text', {
-      transform: { x: 20, y: 20, width: 600, height: 24 },
-    });
-    text.components.text!.autoResize = 'fixed';
-    text.components.text!.doc = buildTextDocFragment([
-      {
-        runs: [
-          {
-            text: 'A paragraph that changes its number of lines as the frame becomes narrower.',
-            marks: [],
-          },
-        ],
-      },
-    ]);
-    const next = createNode('rect', {
-      transform: { x: 20, y: 60, width: 600, height: 32 },
-    });
-    ctx.graph.addNode(frame);
-    ctx.graph.addNode(text, frame.id);
-    ctx.graph.addNode(next, frame.id);
-    const baseline = [frame, text, next].map((node) => ({
-      ...ctx.graph.getNode(node.id)!.components.transform,
-    }));
-    expect((await applyAutoLayout({ nodeIds: [frame.id] }, ctx)).ok).toBe(true);
-    [frame, text, next].forEach((node, i) =>
-      expect(ctx.graph.getNode(node.id)!.components.transform).toEqual(
-        baseline[i],
-      ),
-    );
-    resize(frame.id, 340);
-    expect(ctx.graph.getNode(text.id)!.components.transform).toMatchObject({
-      width: 300,
-      height: 48,
-    });
-    expect(ctx.graph.getNode(next.id)!.components.transform).toMatchObject({
-      width: 300,
-      y: 84,
-    });
-    expect(ctx.graph.getNode(frame.id)!.components.transform.height).toBe(136);
-    resize(frame.id, 640);
-    [frame, text, next].forEach((node, i) =>
-      expect(ctx.graph.getNode(node.id)!.components.transform).toEqual(
-        baseline[i],
-      ),
-    );
-  });
-  it('infers nested frame content before the outer cards so resizing propagates through every level', async () => {
+  it.each(['fixed', 'auto-height', 'auto-width'] as const)(
+    'preserves authored %s text resizing and never infers Fill during creation',
+    async (mode) => {
+      const geometryProjection = new SceneGeometryProjection({
+        textLayoutMetrics: {
+          internFont: () => 0,
+          measureText: (request) => ({
+            revision: request.revision,
+            logicalSize: { width: 600, height: 24 },
+            firstLine: { blockSize: 24, baselineFromTop: 18 },
+          }),
+        },
+      });
+      const ctx = { ...context(), geometryProjection };
+      const frame = createNode('frame', {
+        transform: { width: 640, height: 112 },
+      });
+      const text = createNode('text', {
+        transform: { x: 20, y: 20, width: 600, height: 24 },
+      });
+      text.components.text!.autoResize = mode;
+      text.components.text!.doc = buildTextDocFragment([
+        {
+          runs: [
+            {
+              text: 'A paragraph that changes its number of lines as the frame becomes narrower.',
+              marks: [],
+            },
+          ],
+        },
+      ]);
+      const next = createNode('rect', {
+        transform: { x: 20, y: 60, width: 600, height: 32 },
+      });
+      ctx.graph.addNode(frame);
+      ctx.graph.addNode(text, frame.id);
+      ctx.graph.addNode(next, frame.id);
+      const baseline = [frame, text, next].map((node) => ({
+        ...ctx.graph.getNode(node.id)!.components.transform,
+      }));
+      expect((await applyAutoLayout({ nodeIds: [frame.id] }, ctx)).ok).toBe(
+        true,
+      );
+      [frame, text, next].forEach((node, i) =>
+        expect(ctx.graph.getNode(node.id)!.components.transform).toEqual(
+          baseline[i],
+        ),
+      );
+      expect(ctx.graph.getNode(text.id)!.components.text!.autoResize).toBe(
+        mode,
+      );
+      expect(
+        ctx.graph.getNode(text.id)!.components.layoutChild?.sizing.horizontal ??
+          'fixed',
+      ).toBe('fixed');
+      ctx.graph.updateComponent(frame.id, 'transform', { width: 340 });
+      materializeSceneGeometry(ctx.graph, [frame.id], geometryProjection);
+      [frame, text, next].forEach((node, i) =>
+        expect(ctx.graph.getNode(node.id)!.components.transform).toEqual(
+          baseline[i],
+        ),
+      );
+      ctx.graph.updateComponent(frame.id, 'transform', { width: 640 });
+      materializeSceneGeometry(ctx.graph, [frame.id], geometryProjection);
+      [frame, text, next].forEach((node, i) =>
+        expect(ctx.graph.getNode(node.id)!.components.transform).toEqual(
+          baseline[i],
+        ),
+      );
+    },
+  );
+  it('leaves unselected nested frames and their text semantics untouched', async () => {
     const ctx = context();
     const root = createNode('frame', {
       transform: { width: 768, height: 132 },
@@ -182,22 +202,20 @@ describe('responsive native auto-layout', () => {
         baseline[i],
       ),
     );
+    for (const card of cards)
+      expect(
+        ctx.graph.getNode(card.id)!.components.children?.flexLayout,
+      ).toBeUndefined();
+    for (const text of texts)
+      expect(ctx.graph.getNode(text.id)!.components.text!.autoResize).toBe(
+        'auto-height',
+      );
     resize(root.id, 375);
-    expect(
-      cards.map(
-        (card) => ctx.graph.getNode(card.id)!.components.transform.width,
+    [root, ...cards, ...texts].forEach((node, i) =>
+      expect(ctx.graph.getNode(node.id)!.components.transform).toEqual(
+        baseline[i],
       ),
-    ).toEqual([335, 335, 335]);
-    expect(
-      texts.map((text) => ctx.graph.getNode(text.id)!.components.transform),
-    ).toEqual(
-      texts.map(() => expect.objectContaining({ width: 315, height: 48 })),
     );
-    expect(
-      cards.map(
-        (card) => ctx.graph.getNode(card.id)!.components.transform.height,
-      ),
-    ).toEqual([68, 68, 68]);
     resize(root.id, 768);
     [root, ...cards, ...texts].forEach((node, i) =>
       expect(ctx.graph.getNode(node.id)!.components.transform).toEqual(

@@ -1,7 +1,11 @@
+import { PenpotImportError } from './PenpotImportError';
 import type { ImportWarning } from '@repo/engine/import';
 import type { GeometryProjectionEnvironment } from '@repo/renderer/geometry-projection';
 import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
-import { finalizeSourceImport } from '@repo/workspace/operations';
+import {
+  SourceImportValidationError,
+  finalizeSourceImport,
+} from '@repo/workspace/operations';
 import {
   registerImportedWorkspace,
   type RegisterImportedWorkspaceOptions,
@@ -56,7 +60,15 @@ export async function importPenpotFile(
     ...options,
     workspaceName,
     populate: async (doc) => {
-      await finalizeSourceImport(doc, ir, { label: 'Import Penpot file' });
+      try {
+        await finalizeSourceImport(doc, ir, { label: 'Import Penpot file' });
+      } catch (error) {
+        if (error instanceof SourceImportValidationError)
+          throw new PenpotImportError('invalid-design', error.message, {
+            cause: error,
+          });
+        throw error;
+      }
     },
   });
   return { workspaceId, warnings: [...ir.warnings], dispose, committed };

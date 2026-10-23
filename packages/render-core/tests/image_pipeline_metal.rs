@@ -681,3 +681,45 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
         "{{\"event\":\"decode_budget\",\"decodes_frame1\":{decodes_frame1},\"total_assets\":{N}}}"
     );
 }
+
+/// ZOOM-OUT KEEPS THE RESIDENT TEXTURE. Zooming out shrinks an image's footprint
+/// one power-of-two step after another; re-uploading at each step (a CPU
+/// resample of the native raster plus a GPU upload) made an image-heavy page
+/// spend hundreds of uploads per zoom gesture, throttled into the frames after
+/// it. The resident mipmapped texture already draws the smaller footprint, and
+/// zooming back in finds it still resident — neither direction uploads again.
+#[test]
+fn zooming_out_and_back_keeps_the_resident_image_texture() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("zoom_out_keeps_texture: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
+    state.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
+    // 200px native drawn into a 160×160 box at scale 1: a downscale, so the
+    // texture is uploaded mipmapped at native size.
+    state.apply_deltas(&one_image_scene(10, 0.0, 0.0, 160.0, 160.0, 1));
+    for _ in 0..4 {
+        render_once(&mut state);
+    }
+    let resident = state.asset_upload_px(1);
+    assert!(state.asset_mipmapped(1), "the downscaled draw uploads a mip chain");
+
+    let mut uploads = 0;
+    for scale in [0.5_f32, 0.25, 0.125, 0.25, 0.5, 1.0] {
+        state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+        for _ in 0..4 {
+            render_once(&mut state);
+            uploads += frame_metrics().image_uploads;
+        }
+        let edge = (160.0 * scale) as i32;
+        let px = state.screen_pixel(edge / 2, edge / 2);
+        assert!(
+            px[1] > 150 && px[0] < 90 && px[2] < 90,
+            "the image still draws at scale {scale}, got {px:?}"
+        );
+    }
+    assert_eq!(uploads, 0, "a zoom out and back re-uploaded the image {uploads} time(s)");
+    assert_eq!(state.asset_upload_px(1), resident);
+}

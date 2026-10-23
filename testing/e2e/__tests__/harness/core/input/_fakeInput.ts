@@ -335,4 +335,14 @@ export function isPointerAimQuestion(question: unknown): boolean {
 }
 
 /** What a fake DOM answers when nothing is between the pointer and the control. */
-export const UNOBSTRUCTED_AIM = 'null';
+export function unobstructedAim(
+  bounds: Rect,
+  at: RelativePoint = { x: 0.5, y: 0.5 },
+): string {
+  return JSON.stringify({
+    point: {
+      x: bounds.x + bounds.width * at.x,
+      y: bounds.y + bounds.height * at.y,
+    },
+  });
+}

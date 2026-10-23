@@ -31,7 +31,7 @@ export async function runNotifiedActionForValue<T>(
   try {
     return { ok: true, value: await action() };
   } catch {
-    notify(`Could not ${label}`, { error: true });
+    notify(`Could not ${label}`, { severity: 'error' });
     return { ok: false };
   }
 }

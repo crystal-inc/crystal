@@ -39,7 +39,12 @@ Attachments use `prepareAttachmentUpload` (a staged tus upload ticket),
 uploads are limited to 10 MiB each and to the declared media types.
 
 `workspace-realtime` exports socket subprotocols, close codes and update-author
-vocabulary. It is not an RPC namespace. `plugin-network` exports shared broker
+vocabulary. It is not an RPC namespace. `workspace-realtime/compact` is protocol
+v4, the socket of a compact document (`@repo/document-ops`): a cursor hello,
+`batch` frames, `batchAccepted` / `batchRejected` / `headAdvanced` answers, the
+`CDR1` snapshot envelope, and the closes that keep one protocol family per
+document (`4426` + `document format compact` for a v2/v3 client, `4427` for a v4
+client on a Yjs document). `plugin-network` exports shared broker
 vocabulary and is not mounted in `apiContract`.
 
 ## Structure
@@ -51,7 +56,7 @@ src/
 ├── capture/             — capture contract and diagnostics
 ├── profile/             — account profile contract
 ├── canvas-autocomplete/ — bounded completion and decision reports
-├── workspace-realtime/  — socket protocol and update author
+├── workspace-realtime/  — socket protocol (v3 Yjs, v4 compact) and update author
 ├── web-import/          — normalized editable layer tree
 ├── plugin-network/      — broker vocabulary
 └── index.ts             — public exports and RPC registry

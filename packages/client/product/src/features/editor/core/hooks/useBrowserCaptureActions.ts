@@ -87,7 +87,7 @@ export function useBrowserCaptureActions(
     // Closing the tab cancels its capture; nobody is left to tell.
     if (gone.current) return null;
     if (out.ok) return out;
-    notify(out.message, { error: true });
+    notify(out.message, { severity: 'error' });
     return null;
   };
 
@@ -105,7 +105,7 @@ export function useBrowserCaptureActions(
     } catch (error) {
       if (!gone.current)
         notify(error instanceof Error ? error.message : FAILED, {
-          error: true,
+          severity: 'error',
         });
     } finally {
       running.current = false;
@@ -119,7 +119,7 @@ export function useBrowserCaptureActions(
     return run(target, async () => {
       const canvas = browserCaptureTarget(editor);
       if (!canvas) {
-        notify(NO_CANVAS, { error: true });
+        notify(NO_CANVAS, { severity: 'error' });
         return;
       }
       const out = await capture(target);

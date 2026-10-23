@@ -396,6 +396,12 @@ describe('setPropertySource', () => {
       first.id = 'first';
       const second = createTestNode('rect');
       second.id = 'second';
+      // Both fills carry the same item id, so the two bindings share a key.
+      for (const node of [first, second]) {
+        node.components.fills = {
+          fills: [{ ...node.components.fills!.fills[0]!, referenceId: 'fill-1' }],
+        };
+      }
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       const tokenId = parseTokenId('brand-token');
       const token = (source: string) => ({

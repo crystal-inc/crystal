@@ -1,4 +1,5 @@
 import {
+  canNodeTypeCarryComponent,
   createNode,
   createInstanceNode,
   createStandaloneTextFragment,
@@ -24,15 +25,26 @@ import {
   type Stroke,
 } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
+import { behaviorSpec } from './behaviorAttr';
 import { canonicalString } from './canonical';
 import { BLEND_MODE_NAMES, effectError, fillError, listError, strokeError } from './paintShape';
 import { canonicalNumber, canonicalizeValue } from './numbers';
+import { NODE_TAGS } from './tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
 
 export interface AttrDiagnostic {
   readonly code: 'unknown-attr' | 'invalid-attr';
   readonly attr: string;
   readonly message: string;
+  /** Which part of the value the diagnostic is about (e.g. `entry 2 "id"`), when the attribute has parts. */
+  readonly detail?: string;
+  /**
+   * Set when a lenient repair removed a whole part of the value (`'part'`,
+   * e.g. one behavior entry) or the whole value (`'value'`), rather than
+   * adjusting it. `partId` names the removed part when it carried an id.
+   */
+  readonly loss?: 'part' | 'value';
+  readonly partId?: string;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -52,6 +64,32 @@ export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents>
    * (a singleton group), so ungrouped specs keep their independent decision.
    */
   readonly group?: string;
+  /** The value carries markup: print every `<` as `\u003c` so it can never close a tag or section. */
+  readonly printInert?: boolean;
+  /**
+   * How a collapsed window line prints this attribute: under `attr` (a name of its
+   * own, so the summary can never be mistaken for the value) as `summarize(value)`.
+   * Parsing accepts and ignores every summary name — a collapsed line still parses.
+   */
+  readonly collapsedSummary?: {
+    readonly attr: string;
+    summarize(value: CrystalAttrValue): CrystalAttrValue;
+  };
+  /**
+   * A value the format treats as no attribute at all: parsing (strict and lenient)
+   * drops it silently before validation, so the parsed model matches what `read`
+   * prints and what `fromWorkspace` produces for the same component.
+   */
+  readonly absentWhen?: (value: CrystalAttrValue) => boolean;
+  /**
+   * Lenient-only repair, run before validation: returns the value with its
+   * invalid parts dropped or fixed (`undefined` drops the whole attribute) and
+   * one problem per change. Strict parsing never calls it.
+   */
+  readonly repair?: (value: CrystalAttrValue) => {
+    readonly value: CrystalAttrValue | undefined;
+    readonly problems: readonly AttrDiagnostic[];
+  };
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
   /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
@@ -177,6 +215,33 @@ const seeds = {
 
 // ── fill / stroke shorthand ─────────────────────────────────────
 
+/**
+ * The collection items as the text shows them. Every stored item carries a
+ * `referenceId`, but the text prints only the ids something on THIS node binds
+ * to (its `bind={…}` value sources) — exactly the items that carried an id
+ * before ids were mandatory, so the printed text is unchanged and a plain
+ * solid still prints as hex. An id the text leaves out is not lost:
+ * `applyPatch` hands it back to the item replacing it at the same position
+ * (see `withCarriedItemIds`).
+ */
+function printedItems<T extends { readonly referenceId?: string }>(
+  components: NodeComponents,
+  kind: 'fill' | 'stroke' | 'effect',
+  items: readonly T[],
+): readonly T[] {
+  const bound = new Set<string>();
+  for (const key of Object.keys(components.valueSources?.sources ?? {})) {
+    const [keyKind, id] = key.split(':');
+    if (keyKind === kind && id) bound.add(id);
+  }
+  if (items.every((item) => item.referenceId === undefined || bound.has(item.referenceId))) return items;
+  return items.map((item) => {
+    if (item.referenceId === undefined || bound.has(item.referenceId)) return item;
+    const { referenceId: _referenceId, ...rest } = item;
+    return rest as unknown as T;
+  });
+}
+
 function isPlainSolid(item: { paint: { type: string; color?: { a: number } }; opacity: number; visible: boolean; blendMode?: string; referenceId?: string }): boolean {
   return item.paint.type === 'solid' && item.opacity === 1 && item.visible && item.blendMode === undefined && item.referenceId === undefined;
 }
@@ -225,8 +290,9 @@ const fillSpec: AttrSpec<'fills'> = {
   attr: 'fill',
   component: 'fills',
   read(components) {
-    const fills = components.fills?.fills;
-    if (fills === undefined) return undefined;
+    const stored = components.fills?.fills;
+    if (stored === undefined) return undefined;
+    const fills = printedItems(components, 'fill', stored);
     const only = fills.length === 1 ? fills[0]! : null;
     if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
       const canonical = canonicalColor(only.paint.color);
@@ -266,8 +332,9 @@ const strokeSpec: AttrSpec<'strokes'> = {
   component: 'strokes',
   group: 'stroke',
   read(components) {
-    const strokes = components.strokes?.strokes;
-    if (strokes === undefined) return undefined;
+    const stored = components.strokes?.strokes;
+    if (stored === undefined) return undefined;
+    const strokes = printedItems(components, 'stroke', stored);
     const only = strokes.length === 1 ? strokes[0]! : null;
     if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
       const canonical = canonicalColor(only.paint.color);
@@ -316,7 +383,8 @@ function strokeCompanion(
     component: 'strokes',
     group: 'stroke',
     read(components) {
-      const strokes = components.strokes?.strokes;
+      const stored = components.strokes?.strokes;
+      const strokes = stored && printedItems(components, 'stroke', stored);
       const only = strokes?.length === 1 ? strokes[0]! : null;
       if (!only || only.paint.type !== 'solid' || !isPlainStroke(only) || !hexRoundTrips(canonicalColor(only.paint.color))) return undefined;
       const value = pick(only);
@@ -594,7 +662,10 @@ export const ATTR_SPECS = [
   {
     attr: 'effects',
     component: 'effects',
-    read: (components) => components.effects?.effects as CrystalAttrValue | undefined,
+    read: (components) => {
+      const stored = components.effects?.effects;
+      return stored && (printedItems(components, 'effect', stored) as unknown as CrystalAttrValue);
+    },
     write(value, draft) {
       if (!isArr(value)) return 'effects: expected an array of effects';
       const error = listError(value, 'effects', effectError);
@@ -678,6 +749,7 @@ export const ATTR_SPECS = [
   } satisfies AttrSpec<'componentPropertyRefs'>,
   field('props', 'componentProperties', 'values', isObj, seeds.componentProperties),
   field('bind', 'valueSources', 'sources', isObj, seeds.valueSources),
+  behaviorSpec,
   field('themes', 'themeOverrides', 'overrides', isObj, seeds.themeOverrides),
 ] as const satisfies readonly AttrSpec[];
 
@@ -687,6 +759,25 @@ function textSeed(): never {
 }
 
 export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(ATTR_SPECS.map((spec) => [spec.attr, spec as AttrSpec]));
+
+/**
+ * Summary attribute names printed on collapsed lines; parsing accepts and ignores them.
+ * A summary name must never shadow a real attribute, or parsing would discard that attribute.
+ */
+export const SUMMARY_ATTRS: ReadonlySet<string> = summaryAttrs(ATTR_SPECS as readonly AttrSpec[], ATTR_BY_NAME);
+
+/** The `collapsedSummary` names of `specs`; throws when one collides with a key of `attrByName`. */
+export function summaryAttrs(specs: readonly AttrSpec[], attrByName: ReadonlyMap<string, AttrSpec>): ReadonlySet<string> {
+  const names = specs.flatMap((spec) => (spec.collapsedSummary ? [spec.collapsedSummary.attr] : []));
+  for (const name of names) if (attrByName.has(name)) throw new Error(`collapsed summary "${name}" collides with an attribute name`);
+  return new Set(names);
+}
+
+/** Specs with an `absentWhen` normalization. */
+export const ABSENT_WHEN_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).absentWhen !== undefined) as readonly AttrSpec[];
+
+/** Specs whose values lenient parsing repairs part by part instead of dropping whole. */
+export const REPAIRABLE_SPECS: readonly AttrSpec[] = ATTR_SPECS.filter((spec) => (spec as AttrSpec).repair !== undefined) as readonly AttrSpec[];
 
 // ── defaults ────────────────────────────────────────────────────
 
@@ -753,6 +844,9 @@ export function attrsFromComponents(type: NodeType, name: string, components: No
   return out;
 }
 
+/** Components whose attributes are refused up front on a node type that cannot carry them. */
+const SUPPORT_CHECKED = new Set<keyof NodeComponents>(['text', 'behavior']);
+
 export function componentsFromAttrs(
   type: NodeType,
   attrs: CrystalAttrs,
@@ -767,15 +861,19 @@ export function componentsFromAttrs(
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const value = attrs[spec.attr];
     if (value === undefined) continue;
-    if (spec.component === 'text' && type !== 'text') {
-      diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: `${spec.attr}: only valid on Text nodes` });
+    if (SUPPORT_CHECKED.has(spec.component) && !canNodeTypeCarryComponent(type, spec.component)) {
+      const message =
+        spec.component === 'text'
+          ? `${spec.attr}: only valid on Text nodes`
+          : `${spec.attr}: not supported on ${NODE_TAGS[type]} nodes`;
+      diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message });
       continue;
     }
     const error = spec.write(value, draft, attrs);
     if (error) diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: error });
   }
   for (const key of Object.keys(attrs)) {
-    if (key !== 'name' && !ATTR_BY_NAME.has(key)) {
+    if (key !== 'name' && !ATTR_BY_NAME.has(key) && !SUMMARY_ATTRS.has(key)) {
       diagnostics.push({ code: 'unknown-attr', attr: key, message: `unknown attribute "${key}"` });
     }
   }

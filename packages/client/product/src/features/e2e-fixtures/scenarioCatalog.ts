@@ -1192,11 +1192,92 @@ function buildAutoLayoutConformanceScenario(
     );
   }
 
+  // Bare document data for creation-contract actions in the existing F1/F9.
+  // These nodes deliberately have no inferred layout installed by the fixture.
+  add(
+    createNode('frame', {
+      transform: { x: 1200, y: 20, width: 500, height: 300, rotation: 0 },
+    }),
+    'e2e-al-inferred-host',
+    'AL Inferred Host',
+  );
+  add(
+    createNode('frame', {
+      transform: { x: 99, y: 126, width: 100, height: 40, rotation: 0 },
+    }),
+    'e2e-al-inferred-inner',
+    'AL Inferred Inner',
+    'e2e-al-inferred-host',
+  );
+  add(
+    createNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 10, rotation: 0 },
+    }),
+    'e2e-al-inferred-leaf',
+    'AL Inferred Leaf',
+    'e2e-al-inferred-inner',
+  );
+  for (const direction of ['Row', 'Column'] as const) {
+    for (const [index, offset] of [0, 40, 140].entries()) {
+      add(
+        createNode('rect', {
+          transform: {
+            x: direction === 'Row' ? 1200 + offset : 1450,
+            y: direction === 'Row' ? 400 : 400 + offset,
+            width: 20,
+            height: 20,
+            rotation: 0,
+          },
+        }),
+        `e2e-al-contract-${direction.toLowerCase()}-${index}`,
+        `AL Contract ${direction} ${index + 1}`,
+      );
+    }
+  }
+  for (const scope of ['A', 'B'] as const) {
+    const parentId = `e2e-al-scope-${scope.toLowerCase()}`;
+    add(
+      createNode('frame', {
+        transform: {
+          x: scope === 'A' ? 1200 : 1550,
+          y: 700,
+          width: 300,
+          height: 100,
+          rotation: 0,
+        },
+      }),
+      parentId,
+      `AL Scope ${scope}`,
+    );
+    if (scope === 'A') {
+      for (const [index, x] of [10, 80].entries()) {
+        add(
+          createNode('rect', {
+            transform: { x, y: 10, width: 20, height: 20, rotation: 0 },
+          }),
+          `${parentId}-child-${index}`,
+          `AL Scope A Child ${index + 1}`,
+          parentId,
+        );
+      }
+    } else {
+      add(
+        createNode('frame', {
+          transform: { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
+        }),
+        `${parentId}-child`,
+        'AL Scope B Child',
+        parentId,
+      );
+    }
+  }
+
   const addLayoutFrame = (
     id: string,
     name: string,
     transform: { x: number; y: number; width: number; height: number },
     flexLayout: FlexLayout = AUTO_LAYOUT_FIXED,
+    parentId?: string,
   ) =>
     add(
       createNode('frame', {
@@ -1205,6 +1286,7 @@ function buildAutoLayoutConformanceScenario(
       }),
       id,
       name,
+      parentId,
     );
 
   const addFlowRect = (
@@ -1222,6 +1304,99 @@ function buildAutoLayoutConformanceScenario(
       name,
       parentId,
     );
+
+  addLayoutFrame('e2e-al-controls', 'AL Controls', {
+    x: 1200,
+    y: 100,
+    width: 300,
+    height: 300,
+  });
+  for (const [index, name] of [
+    'AL Control A',
+    'AL Control B',
+    'AL Control C',
+  ].entries()) {
+    addFlowRect('e2e-al-controls', `e2e-al-control-${index}`, name, {
+      x: 10 + index * 50,
+      y: 10,
+      width: 40,
+      height: 40,
+    });
+  }
+  const lifecycleLayout = {
+    ...AUTO_LAYOUT_FIXED,
+    sizing: { horizontal: 'hug', vertical: 'hug' },
+  } as const;
+  addLayoutFrame(
+    'e2e-al-drop-host',
+    'AL Drop Host',
+    { x: 2390, y: 1090, width: 100, height: 90 },
+    { ...lifecycleLayout, direction: 'vertical' },
+  );
+  for (const [suffix, direction, x, width, height] of [
+    ['a', 'horizontal', 2100, 100, 60],
+    ['b', 'vertical', 2400, 80, 70],
+  ] as const) {
+    addLayoutFrame(
+      `e2e-al-drop-${suffix}`,
+      `AL Drop ${suffix.toUpperCase()}`,
+      {
+        x: suffix === 'b' ? 10 : x,
+        y: suffix === 'b' ? 10 : 1100,
+        width,
+        height,
+      },
+      { ...lifecycleLayout, direction },
+      suffix === 'b' ? 'e2e-al-drop-host' : undefined,
+    );
+    addFlowRect(
+      `e2e-al-drop-${suffix}`,
+      `e2e-al-drop-${suffix}-anchor`,
+      `AL Drop ${suffix.toUpperCase()} Anchor`,
+      { x: 10, y: 10, width: width - 20, height: height - 20 },
+    );
+  }
+  add(
+    createNode('rect', {
+      transform: { x: 2280, y: 1250, width: 40, height: 30, rotation: 0 },
+    }),
+    'e2e-al-drop-child',
+    'AL Drop Child',
+  );
+
+  addLayoutFrame(
+    'e2e-al-lifecycle',
+    'AL Lifecycle',
+    {
+      x: 1200,
+      y: 600,
+      width: 70,
+      height: 50,
+    },
+    lifecycleLayout,
+  );
+  addFlowRect(
+    'e2e-al-lifecycle',
+    'e2e-al-lifecycle-child',
+    'AL Lifecycle Child',
+    {
+      x: 10,
+      y: 10,
+      width: 50,
+      height: 30,
+    },
+  );
+  addLayoutFrame(
+    'e2e-al-empty-insets',
+    'AL Empty Insets',
+    {
+      x: 1400,
+      y: 600,
+      width: 70,
+      height: 50,
+    },
+    lifecycleLayout,
+  );
 
   addLayoutFrame('e2e-al-horizontal', 'AL Horizontal', {
     x: 430,

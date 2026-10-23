@@ -37,6 +37,13 @@ impl ViewportPaintPlan {
             retained: Default::default(),
         }
     }
+
+    /// What these nodes draw changed — new paragraphs for a text node — while
+    /// their place in the scene did not. The traversal plan stands; only their
+    /// recorded bodies are recorded again.
+    pub(crate) fn invalidate_bodies(&self, ids: impl IntoIterator<Item = u32>) {
+        self.retained.borrow_mut().invalidate_bodies(ids);
+    }
 }
 
 /// The immutable, authored-order traversal plan for one tile region. Building
@@ -1203,5 +1210,8 @@ impl ViewportPaintPlan {
     }
     pub(crate) fn retained_builds_for_test(&self) -> usize {
         self.retained.borrow().builds()
+    }
+    pub(crate) fn retained_body_recompiles_for_test(&self) -> usize {
+        self.retained.borrow().body_recompiles()
     }
 }

@@ -20,8 +20,11 @@ on:
   repository_dispatch:
     types: [crystal-server-updated]
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   bump:
+    if: false
     runs-on: ubuntu-latest
     # This job is the ONLY sanctioned submodule-pointer bumper — locally the
     # pre-commit guard drops the pointer from commits, so devs never bump by

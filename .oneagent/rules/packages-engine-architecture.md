@@ -28,7 +28,16 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/layout      — current Flex auto-layout contract, canonicalizer, solver, and layout-box helpers
 @repo/engine/tokens      — TokenStore + Token type registry + Property contracts +
                             types + resolver + binding + import/export
+@repo/engine/html-export — HTML documents of a node subtree: serializeNodesToHtml, serializeTwin (live twin + patch),
+                            twin bridge message parsers, collectNavigateClosure
+@repo/engine/html-export/behavior — the export's pure behavior checks on their own (admitNodeBehavior,
+                            behaviorCssRule, behaviorParamsRule, behaviorHtmlIsSafe), for a writer that
+                            reports what the export would refuse without serializing a document
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
+@repo/engine/history     — store-agnostic history steps (property / lifecycle / text) + the
+                            HistoryTarget port, and the Yjs recorder / target implementing them
+@repo/engine/compact     — the compact store's client core (S4, behind a flag): CompactDocument
+                            (committed + pending), CompactSceneGraph, native history, token mirror
 @repo/engine/testing     — factories for standalone scene graph / token store (tests only)
 ```
 
@@ -41,6 +50,7 @@ src/
 ├── crdt/                  — Yjs plumbing shared by scene + tokens (internal)
 │   ├── transact.ts        — transact() helper + LocalOrigin types
 │   ├── FractionalIndex.ts — jittered-fractional-indexing wrapper
+│   ├── yjsHistory.ts      — Yjs transaction → history steps; inverting them on a Y.Doc
 │   └── observerDispatch.ts — safeCall/safeEmit helpers for observer fan-out
 ├── nodes/                 — BaseNode + components + factory + per-type behavior
 │   ├── types.ts               — NodeType union, component interfaces, BaseNode
@@ -49,6 +59,7 @@ src/
 │   ├── clone.ts               — cloneNode, clonePaint
 │   ├── guards.ts              — hasComponent (the only generic runtime guard)
 │   ├── radialShape.ts          — polygon/star component and authoring validation
+│   ├── behavior.ts            — BehaviorComponent/BehaviorEntry, entry validation, createBehaviorEntry, per-node limits
 │   └── typeConfig/            — declarative per-type + per-component behavior
 │       ├── types.ts               — NodeTypeDefinition behavior groups + ComponentConfig
 │       ├── baseDefinition.ts      — inherited behavior and component-config baselines
@@ -136,6 +147,15 @@ src/
 │   │                            after its anchor (z-order above, next in a flow)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
+├── compact/               — the compact document model's client core (see "Compact store")
+│   ├── CompactDocument.ts      — committed CompactDocumentState + pending overlay, transactions,
+│   │                             outbox, acknowledge / reject / applyRemote, page index, publication
+│   ├── CompactSceneGraph.ts    — the SceneGraph contract for one page over a CompactDocument
+│   ├── CompactTextBodies.ts    — one Y.Doc per text node; its updates are the node's `text` ops
+│   ├── compactHistory.ts       — DocumentChange → HistoryStep[], and the native HistoryTarget
+│   ├── CompactTokenMirror.ts   — the unchanged TokenStore over the compact token entities
+│   ├── nodeCodec.ts            — compact property schema of a node; Y.Map → props (migration codec)
+│   └── nodeViews.ts            — Y.Map-shaped read / recording-write views for the engine's node codec
 ├── serialization/         — portable, content-hashed projections of a scene
 │   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV4 (+ canonicalize + hash)
 │   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
@@ -143,6 +163,11 @@ src/
 │   └── nativeScene*Validation.ts   — total validators: components, text, tokens, references, limits
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
+├── html-export/           — HTML documents of a subtree (see "HTML export" below)
+│   ├── serialize.ts, emitLook.ts, emitBehavior.ts — markup, look rules, behavior admission + guards
+│   ├── navigateClosure.ts      — collectNavigateClosure
+│   ├── twin/                   — serializeTwin, TwinPatch, bridge message parsers
+│   └── runtime/                — in-page runtime: behavior bindings, crystal API, keyed morph, host adapters
 ├── geometry/, layout/, paths/, snapping/
 │   └── cornerKernel.ts    — the ONE rounded / smoothed corner construction,
 │                            at any interior angle, shared by rectangles and
@@ -194,6 +219,9 @@ interface NodeComponents {
 
   // auto-layout
   layoutChild?: LayoutChildComponent; // per-child overrides when the parent has layout
+
+  // behavior
+  behavior?: BehaviorComponent; // per-node HTML behavior entries (css/js/html/navigate), inert data carrier
 }
 ```
 
@@ -223,6 +251,59 @@ Tests whose geometry is irrelevant may instead import `createTestNode` from
 `@repo/engine/testing`; it supplies the same neutral 100×100 transform and must
 not be used by production code. `createImageNode(src, naturalW, naturalH, x, y,
 maxSize)` handles async image creation.
+
+### Behavior
+
+`behavior` (`nodes/behavior.ts`) holds a node's HTML behavior entries — each a
+`BehaviorEntry { id, kind, title, enabled, description?, params?, css?, js?, html?, navigate? }` that an
+agent authors and the HTML twin renders. It is pure data: the canvas never
+executes any of it, and `COMPONENT_CONFIG.behavior` is a plain data carrier (no
+`inertContainer`, parenting, hit-test or hover effect). Every node type may carry it except
+`slice`. `validateBehaviorEntry` checks one entry (`MAX_BEHAVIOR_CODE_BYTES` =
+16 384 UTF-8 bytes per `css` / `js` / `html` field, `MAX_BEHAVIOR_TITLE_LENGTH` =
+120). For the list, the component writer (`nodeWrites`) refuses more than 32
+entries (`MAX_BEHAVIOR_ENTRIES_PER_NODE`) and the row helpers refuse duplicate
+ids; the native snapshot validator enforces both again at its boundary. The
+cap holds for one writer only: concurrent peers each adding entries under it
+can merge into a node with more than 32 rows. Reads do not cap; HTML export
+emits the first 32 and warns `behavior-limit-exceeded`.
+`createBehaviorEntry` mints an entry with a fresh id.
+
+An entry may also carry a plain-language `description` (trimmed, 1..500
+characters, `MAX_BEHAVIOR_DESCRIPTION_LENGTH`) and up to 8 agent-authored
+`params` (`MAX_BEHAVIOR_PARAMS`), each a `BehaviorParam` `{ key, label, type,
+value, … }` of type `number` (`unit` one of `px ms s % deg ''`, optional
+`min` / `max` / `step`), `color` (`#RRGGBB` / `#RRGGBBAA`), `select`
+(`options`, 1..12, `value` one of them) or `toggle`. A `key` is a lowercase
+slug (`BEHAVIOR_PARAM_KEY_PATTERN`, at most 32 characters) so it is safe as the
+CSS custom property `--<key>`; a select option matches
+`BEHAVIOR_SELECT_OPTION_PATTERN` and its parentheses must balance, so it can be
+emitted verbatim as a CSS value. Neither field ever costs the entry: an invalid
+description and each invalid param are dropped on their own, a repeated key or
+a param past the cap is dropped, and a number outside its `min` / `max` is
+clamped. `repairBehaviorEntry` returns the entry together with every such
+repair — what a strict boundary refuses (the native snapshot validator, strict
+`.crystal` parse) and a lenient one reports — and `validateBehaviorEntry` is its
+entry alone. `diagnoseBehaviorEntry` is the same check answering WHY an entry
+must be dropped (`unknown key "trigger"`, `enabled must be true or false`,
+`css is 17210 bytes (max 16384)`, …), so a lenient reader can say it.
+`validateBehaviorParam` checks one param; `behaviorParamCssValue`
+and `behaviorParamValues` are the CSS value and the typed script value a param
+exports.
+
+In Yjs each entry is its OWN keyed row — `behavior:row:<id>` plus a fractional
+`behavior:order:<id>`, ids `encodeURIComponent`-encoded, under a
+`behavior:present` marker — rather than one array value, so concurrent edits to
+DIFFERENT entries merge instead of one overwriting the other. An entry's
+`description` and `params` live inside its row, so a param edit rewrites that
+one row. An empty list
+(`{ entries: [] }`) means no component: it is stored as absent, and a client
+older than the component reads the keys as absent too. `cloneNode` gives every
+copied entry a fresh id (and its own copy of every param); an instance occurrence keeps the source's entries and
+their ids. The property target is `componentFieldTarget('behavior', ['entries'])`
+behind the `'behavior'` edit capability, which is read-only on instance layers.
+`navigate.frameId` is a SOFT reference: nothing removes or rewrites it when the
+target frame goes away, so a reader must tolerate a missing frame.
 
 `CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural
 corner operations are owned by `@repo/shared`; the engine stores the value and
@@ -263,10 +344,13 @@ graph.updateNode(id, { name })
 graph.updateComponent(id, 'transform', { x: 50 })
 graph.removeComponent(id, key)               // only OptionalComponentKey
 
-// Collection items (fills / strokes / effects) — CRDT-friendly reordering
-graph.insertCollectionItem(id, 'fills', item, index?)
-graph.updateCollectionItem(id, 'fills', index, partial)
-graph.removeCollectionItem(id, 'fills', index)
+// Collection items (fills / strokes / effects) — addressed by referenceId
+graph.insertCollectionItem(id, 'fills', item, index?)   // → the id it was stored under
+graph.updateCollectionItem(id, 'fills', itemId, partial)
+graph.removeCollectionItem(id, 'fills', itemId)
+graph.clearCollectionItemField(id, 'fills', itemId, field)
+graph.getCollectionItem(id, 'fills', itemId)           // live (same-transaction) read
+graph.ensureCollectionItemId(id, 'fills', index, preferredId?) // view position → id
 
 // Reads
 graph.getNode(id)             // BaseNode | undefined
@@ -290,11 +374,40 @@ graph.setHooks(hooks)              // NodeLifecycleHooks — index maintenance
 graph.destroy()
 ```
 
+**Collection item identity.** A fill, stroke or effect is addressed by its
+`referenceId`, never by its sorted position: a position is one replica's view,
+and names a neighbour once a peer inserts or removes a sibling. Every item the
+graph writes carries an id — node creation, insert and replace keep an item's
+own id and name the item when it has none or repeats a sibling's. A new node's
+items are named by position (`fill-0`, `stroke-1`, …), so building the same
+node twice builds the same document; insert and replace into an existing
+collection mint a fresh `generateId`, so a newcomer never inherits the identity
+of the item that used to sit at its position. No write changes or clears an id. Documents persisted before ids
+were mandatory hold rows without one; they read exactly as stored (no id is
+invented on read) and are stamped on their first write, through
+`ensureCollectionItemId`, the one positional entry point: it resolves the
+position a caller's view shows to an id, stamping a legacy row with the
+caller's `preferredId` or, without one, an id derived from the row's own CRDT
+identity, so replicas that first touch the same row concurrently agree.
+
 Concurrent parent intent is projected into a rooted forest without CRDT repair
 writes: missing, self and invalid parents become roots, and the lexically smallest
 node's outgoing edge is cut in each cycle. Fresh additions under an existing
 canonical parent skip full-forest projection; orphan arrivals, cycles, deletion,
 recreation and reparenting still reproject the affected forest deterministically.
+
+**Reads inside a transaction.** Every write through the `SceneGraph` API is
+recorded in the open transaction's `SceneTransaction` (`scene/SceneTransaction.ts`):
+created/removed nodes, written components, raw placements and collection rows by
+id. A read in the same transaction answers from the committed shadow plus that
+overlay, re-decoding only pending nodes; untouched nodes are the committed
+objects themselves. A transaction the engine did not open (Undo/Redo, an applied
+update, a ProseMirror binding), one queued behind an unpublished transaction, or
+an incomplete shadow falls back to decoding the store directly. A writer that
+changes a node outside the API inside an engine transaction declares it with
+`noteComponentWrite(nodeId, component)`; an in-place text body edit needs no
+note. `crdt/yjsTransactions.ts` is the only module that reads Yjs's private
+transaction state.
 
 `SceneGraphLike` in `scene/SceneGraphLike.ts` is a structural interface — geometry/snapping/hit-testing functions accept any object that satisfies it. `getRecentNodeChanges()` is its polling journal boundary.
 
@@ -314,14 +427,120 @@ recreation and reparenting still reproject the affected forest deterministically
 
 Re-entrance is asserted in dev — hooks must not synchronously mutate the graph. Defer with `queueMicrotask()` if you must.
 
-`subscribeAll(cb, { causal: true })` opts into immutable copied transaction facts:
-exact source identity, `local`, and node-relative map/sequence actions, including
-XmlText delta formatting keys. Collection is synchronous and retains no Yjs
-events, mutable types or inserted content. Ordinary callbacks and recent-change
-drain contracts remain unchanged. Renderer consumers retain only bounded current
-parent/inset snapshots to attribute surviving-container changes; deleted-node
-facts do not require retaining Yjs history. Collection presence, sequence and
-item facts remain distinct at this source boundary.
+`subscribeAll(cb, { causal: true })` opts into the engine's semantic change
+vocabulary (`scene/changeFacts.ts`), so no consumer interprets a Yjs key, event
+path or transaction origin:
+
+- **facts** name what changed, in write order: `node` (added / replaced /
+  removed), `placement` (`parent` and/or `order` — one fact for the composite
+  placement and the legacy parent/index pair written beside it), `field`
+  (`component` + `field`, or `field: null` for a component stored as one value;
+  `replaced` = set as a whole vs. edited in place), `collection` (fills /
+  strokes / effects; `replaced` vs. items edited), `textBody` (`replaced`, or
+  `content` inserted/removed plus the changed mark / block-attribute `formats`)
+  and `meta` (name / type / other identity).
+- **source** is a `SceneChangeSource` — `local-authored`, `local-undo`,
+  `local-derived`, `remote`, `agent` or `bootstrap` — produced by the
+  classifier the owning document installs with `setChangeSourceClassifier`. A
+  standalone graph classifies its own writes (its constructor origin) as
+  `local-authored`, other local writes as `local-derived` and received updates
+  as `remote`. The source object is handed back to the document that
+  classified it (e.g. for a publication permit), never inspected.
+
+Facts carry no values or content and are copied synchronously, before shadow
+rebuild or any subscriber, so they are safe to retain. Ordinary callbacks and
+recent-change drain contracts remain unchanged. Renderer consumers retain only
+bounded current parent/inset snapshots to attribute surviving-container
+changes; deleted-node facts do not require retaining Yjs history.
+
+## Compact store (`@repo/engine/compact`)
+
+The client side of the compact document model (`@repo/document-ops`, plan
+stage S4). `WorkspaceDoc` runs on it behind a flag (`backend: 'compact'`, see
+the `@repo/workspace` README); production defaults to the Yjs `SceneGraph`.
+
+**`CompactDocument`** holds the committed, server-ordered `CompactDocumentState`
+plus a PENDING overlay of this client's unacknowledged batches; every read
+answers the effective state (committed + pending + the open transaction).
+`transact(origin, fn)` groups writes (`create` / `set` / `tombstone` /
+`untombstone` / `text`); each write is applied to the overlay at once, and the
+outermost transaction becomes ONE `ClientBatch` for the `CompactOutbox`. Server
+answers: `acknowledge(opId, seq)` replays the batch into the committed state;
+`reject(opId, rejection)` drops it, re-derives the overlay from the batches that
+remain and publishes what that changed (a body whose pending update was
+refused is rebuilt — its fragment identity changes); `applyRemote(batch)` replays
+another client's batch (its own echo is an acknowledgement), and keys this
+client still has pending stay masked, because its own write will be sequenced
+later and win. Every committed change — local, acknowledged, rejected, remote —
+is published as one `DocumentChange` to scene listeners (graphs, the token
+mirror) and then to after-listeners (history recorders).
+`CompactDocument.fromSnapshot(bytes)` opens a CDS2 snapshot LAZILY: pages are
+decoded by `loadPage` (a page graph loads its own page).
+
+Liveness is the entity's OWN tombstone: a node whose parent is tombstoned stays
+live and reads as a root of its page, exactly as the Yjs graph projects an
+orphan (the server's owner-chain rule refuses writes into it).
+
+**`CompactSceneGraph`** is one page's graph: the `SceneGraphLike` surface plus
+everything `SceneGraph` offers its consumers — subscriptions (node / nodes /
+children / structure / all, causal facts with `SceneChangeSource`), the
+recent-change journal and change readers, lifecycle hooks, version counters,
+read-your-own-writes inside a batch (the graph replays the document's write
+journal: incremental child lists for valid writes, a full projection otherwise)
+and the rooted-forest projection of hierarchy. It owns no codec of its own:
+reads run `rebuildShadow` over a Y.Map-shaped view of the effective properties
+(nested members as plain stand-ins, the body as an `ExternalTextBody`), writes
+run `nodeWrites.ts` / `collectionItems.ts` against a recording view that
+materializes a touched nested member into a scratch Y.Doc and diffs it back,
+and `addNode` builds the node with `buildNodeYMap` and converts it with the
+migration codec (`compactPropsOfYNode`). A page membership is the placement
+chain: one write moves a root and its subtree to another page's graph.
+
+**Host integration** (used by `@repo/workspace`'s compact-backed
+`WorkspaceDoc`): `setLocalWriteGuard(fn)` runs a permission check before an
+outermost LOCAL transaction (never for server answers or a body document's own
+change); `holdOutbound()` keeps local batches back until released and then
+sends them coalesced in order (one user action, one batch, split only at the op
+limit); `subscribeLedger` reports the pending list after every change and every
+batch that entered the committed state, for a durable copy;
+`restorePending(batches)` / `replayCommitted(entries)` rebuild a document from
+such a copy before anything reads it; `revision` is a fold of the committed
+batches' op ids continued over the pending ones (an acknowledgement does not
+move it); `loadAllPages()` decodes a lazily opened snapshot entirely.
+
+**Text bodies** (`CompactTextBodies`) are one Y.Doc per text node with the same
+semantics as `TextBodyStore`, minus the carrier: the body's updates ARE the
+node's `text` ops; local edits (verbs, the editor binding, history reverts)
+become ops in the open document transaction; remote ops integrate into an open
+body. `text:body = true` marks the component's presence.
+
+**History** (`compactHistory.ts`) reports the same entity shape the Yjs
+recorder does, so `HistoryManager` drives undo with the same granularity:
+`[kind, id]` with its compact properties, a collection row as the child entity
+`[kind, id, '<c>:item:<id>']` whose properties are its fields, and a body as
+`[kind, id, 'text:body']` with text steps. An incarnation is the store's
+incarnation number; removing sets the tombstone, restoring clears it and writes
+back the properties the entity had when it was removed (parents first, placed
+before untombstoning, because the server restores only under a live owner).
+
+**Tokens** (`CompactTokenMirror`) keep the existing `TokenStore` unchanged over a
+private Yjs mirror of the token entities: its local writes become compact ops
+under the TokenStore's origin, and compact changes (remote, rejected, undo) are
+applied back, diffed. Porting the TokenStore onto entity reads is the follow-up.
+
+**Differential coverage** (`@repo/workspace`
+`__tests__/compact/invariants/`): random sequences — structure, components,
+collections, value sources, text bodies, batches, remote edits from a second
+peer with partial and full syncs through an in-memory server, undo / redo
+through `HistoryManager` — run against the Yjs `SceneGraph` and this graph;
+after every action both agree on every read of both peers (reads inside
+batches too), the journal, every subscription and hook, the change facts and
+their source, the version counters and the history depths. Documented
+differences: a text body edited and removed in one entry is restored WITHOUT
+the edit (Yjs restores the removed carrier with it); a receiving peer's body
+facts are compared as "an edit" only, because a Yjs receiver reports an
+unknown edit once a restore re-created the carrier while the compact body
+still knows its content / formats; see the test header.
 
 ## LocalScene (overlay primitive)
 
@@ -351,7 +570,11 @@ layer for private derived geometry. Registration survives empty-state pruning
 until the capability is released; omitted options preserve its role and an
 explicit conflicting role rejects. Normal owners retain first state-creating
 write order. Excluding reads support `{ normalOnly: true }` so remote preview
-conflict detection ignores background derivation. `replaceOverride(id, patch)`
+conflict detection ignores background derivation. `overriddenIds` / `reparentedIds` take the
+same option. `getSettledNode(id)` is the committed node with only
+derived-background overrides applied — where derived geometry settles it,
+without any preview — and is what the renderer's spatial index measures, so
+pointing searches derived geometry through the index rather than linearly. `replaceOverride(id, patch)`
 replaces one owner's complete sparse patch, removes it when empty, and avoids
 notifications for equal patches; canonical catch-up can retain only unresolved
 fields without clearing and reapplying the owner.
@@ -362,7 +585,7 @@ The interpreter that walks a typed `Operation` and applies it to a `LocalScene` 
 
 ## TokenStore
 
-CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Persisted keys use the Token / Token Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
+CRDT-backed Token store adapter in `tokens/TokenStore.ts`. Mirrors the `SceneGraph` approach — six canonical top-level Y.Maps (`tokenSets`, `tokens`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. A Token is a flat entity in `tokens` (`TokenId → { setId, path, type, value, description? }`): Set membership is the `setId` property, so a move is one property write and concurrent moves converge on one Set. Documents written before that layout keep tokens nested in `tokenSets[setId].tokens`; they are read in place (never migrated on open), patched in place, and converted to a flat record on their first move. A flat record naming a removed Set is an invisible orphan; re-creating a Set under that id deletes it. Persisted keys use the Token / Token Theme vocabulary, and so does the status API: `TokenSetStatus` (`'enabled' | 'reference-only' | 'disabled'`) is the ONE spelling in memory, in the Y.Doc and on the wire, so no encode/decode pair sits between them.
 
 ```ts
 // Tests:
@@ -457,7 +680,7 @@ Releasing an owner removes its revision state with the overlay.
 Direct executable Property sources use `tokens/preparePropertySource.ts` as the canonical target-aware policy and materialization boundary. It resolves the authored source, validates Property compatibility and live collection/effect shape, and emits edit intents; Workspace plans and applies those intents atomically. `tokens/binding/writeBack.ts` remains the scalar writer for legacy/composite and inherited-instance paths that do not yet have direct Property-source ownership. Its `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, tokenPath?)` dispatches on `target.kind`:
 
 - `transform` / `appearance` / `cornerRadius` / `cornerSmoothing` — `graph.updateComponent` with the narrowed scalar (`narrowNumber` / `narrowBoolean`).
-- `fill` / `stroke` / `effect` — `graph.findCollectionItemIndex` + `updateCollectionItem` so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
+- `fill` / `stroke` / `effect` — `graph.getCollectionItem` + `updateCollectionItem` by the target's item key (the item's `referenceId`), so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).
 - `text` — dispatches further on `TEXT_FIELD_SCHEMA[target.field].storage` (`mark` / `paragraph-attr` / `container` / `content`).
 
 **Tagged-unit text fields.** `lineHeight` and `letterSpacing` marks store `{ unit, value? }` tagged unions (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } | { unit: 'percent', value }`, same shape for `LetterSpacingValue`). The text-mark write path checks `TEXT_FIELD_SCHEMA[field].units` — if present, the literal goes through `narrowToTaggedDimension(literal, baseFontSize, units)` which builds the union from the literal's unit tag and the field's supported units; otherwise the scalar narrowing path runs (`narrowNumber`, string/boolean pass-through). The schema is the single source of truth — letterSpacing's `units: ['px', 'percent']` means a bound token can never produce `{ unit: 'auto' }` for it, even when the source string is the literal `'auto'`.
@@ -1320,12 +1543,32 @@ against the original it was made from.
 
 ProseMirror schema + headless commands shared by every editing surface — the in-canvas PM keymap, the property-panel buttons, and any future scripted call. Editing surfaces converge on these primitives so behavior stays in lockstep across keyboard shortcuts and panel UI.
 
+**Text bodies — one capability (`scene/textBodyAccess.ts`, `nodes/text/textBody.ts`).** A text node's rich-text body is reached ONLY through four verbs on `SceneGraphLike`:
+
+- `editTextBody(nodeId, edit)` — edit the body in place through a `TextBodyHandle` (`applyMark`, `applyParagraphAttr`, `applyListKind`, `setPlainText`, `materializeTextOverride`, `replaceContent`; `fragment` is exposed for READ helpers such as range resolution). It runs inside the caller's open transaction with no `transact()` of its own, so the node is reported changed with a `textBody` fact exactly as any nested body write. Returns `false` when the node has no body.
+- `readTextBody(nodeId)` — the body as PM JSON.
+- `getTextBodyRevision(nodeId)` — a revision that changes with every body change from ANY writer (the capability, the editor's `ySyncPlugin`, undo, remote updates) and is never reused across nodes, replaced bodies or graphs (`textBodyRevision(fragment)` is the value-level form). Caches over a body key on `(nodeId, revision)`, never on fragment identity — e.g. the renderer's `textIntrinsicSize` caches.
+- `textBodyFragment(nodeId)` — the live fragment, for binding the text editor (`EditorMount`'s `ySyncPlugin`) and read-only position helpers. Never write to it.
+
+A body VALUE no graph owns — a clone being materialized, a LocalScene overlay patch, an import draft — is edited with `editDetachedTextBody(fragment, edit)`, the same handle vocabulary. `node.components.text.doc` on a node value is for reading only. `SceneGraph` implements the verbs over `storedTextBody` (the node's body document, below, or a legacy nested `text:doc` fragment); projections (`projectedSceneGraph`, the value-preview graph) build them with `textBodyAccess(id => nodeTextBody(project(id)))`. PM commands take a `TextBodyCommandTarget` — `{ editTextBody }` (the keymap) or an explicit fragment resolver.
+
+`__tests__/scene/textBodyBoundary.architecture.test.ts` enforces this: production code outside `nodes/text/`, `scene/nodeWrites.ts`, `scene/textBodyStore.ts` and `typeConfig/defaultComponents.ts` may not call a fragment write op (`applyMarkToYFragment`, `hydrateTextFragment`, `prosemirrorJSONToYXmlFragment`, …) or mutate `components.text.doc`, and only `text-editor/EditorMount.ts` may call `ySyncPlugin`.
+
+**Body documents (`scene/textBodyStore.ts`).** Each text node's body is a `Y.XmlFragment` (`text-doc`) in a Y.Doc of its own; everything else about the node stays in the workspace document. The body's TRANSPORT stays there too: the node map holds, under `text:body`, the body's ordered log of Yjs updates (`Y.Array<Uint8Array>`, the carrier). Persistence, the realtime channel, snapshots, `captureSnapshot` / `createEphemeralFromSnapshot` and the server's op-log therefore carry bodies with no protocol change, and every peer rebuilds the same body document from the same log. (Yjs subdocuments were rejected: a subdocument's content is not part of its parent's updates, so neither y-indexeddb, the update channel nor a snapshot would carry it.) Under the compact store each log entry is one `text(nodeId, update)` op as it stands.
+
+- `TextBodyStore` — one per workspace Y.Doc (`textBodyStoreFor(ydoc)`; `WorkspaceDoc` disposes it). Bodies are LAZY: a body document is built from its carrier the first time anything reads `components.text.doc` (a getter) or uses a verb, then follows entries peers, undo or a page clone append. Every local change to a body document — a verb, the editor's `ySyncPlugin`, a history revert — is appended to its carrier inside the open workspace transaction, or one opened with the body transaction's own origin, so undo grouping, edit authority and change classification see the origin a nested body write always carried. A body document writes under the workspace document's client id.
+- Facts: what each body change did (content, formats, element attributes; `scene/textBodyEvents.ts`, the one reading shared with nested bodies) is kept per body until the graph publishes the carrier change, so a body edit reports the same `textBody` fact a nested body edit did.
+- Lifecycle follows the carrier, which lives in the node map: deleting a node deletes it, undoing restores a copy of the same log, a page clone copies the bytes (`pageClone.ts`), and `copyTextBodyCarrier` copies one — the rebuilt document has the same item ids, so presence, colour-range anchors and recorded text history keep resolving. New nodes, duplicates and pastes get a fresh body (`createTextBodyCarrier`) from the node value's content, as before.
+- History: `crdt/yjsHistory.ts` reports a carrier append as a `text` step whose `TextChange` is in the body document's own clock space; `YjsHistoryTarget.revertText` / `textChangeIsLive` act on the body through the store.
+- Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic — the first entry is written under a client id derived from the node id — so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
+
+
 **Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, tokenRef }` so any run can bind to a token.
 
 **Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
 
 - `toggleBold` / `toggleItalic` / `toggleUnderline` / `toggleStrike` — all four read the active mark via `findActiveMark` and dispatch `toggleMark` with the next state. Underline / strike compose so each shortcut flips its own bit of `'none' | 'underline' | 'strike' | 'underline-strike'` independently.
-- `setTextAlign(fragmentResolver, align)` — closes over a `() => Y.XmlFragment` resolver and writes `textAlign` to every paragraph touched by the current PM selection via `applyParagraphAttrToYFragment`. The keymap binds it directly (`Mod-l/e/r/Shift-j`); the property-panel alignment button calls the same factory with a resolver that points at the active editor's fragment. One write path through the CRDT, no dual-source races.
+- `setTextAlign(target, align)` — closes over a `TextBodyCommandTarget` and writes `textAlign` to every paragraph touched by the current PM selection through the body's `applyParagraphAttr`. The keymap binds it directly (`Mod-l/e/r/Shift-j`); the property-panel alignment button calls the same factory with a resolver that points at the active editor's fragment. One write path through the CRDT, no dual-source races.
 
 **`markOps.ts`.** Y-fragment write helpers shared by commands and binding code:
 
@@ -1342,6 +1585,229 @@ ProseMirror schema + headless commands shared by every editing surface — the i
 
 **Document font scanners.** `scanDocFonts(scene) → UsedFont[]` walks text-node ProseMirror documents and returns the deduplicated `(family, weight, italic)` tuples used by the workspace, which drives font prewarming at open. `fontTupleKey(family, weight, italic)` is the shared tuple-key builder used by engine, renderer, and web font registries. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner that emits one `(family, weight, size, color, charCount)` sample per run rather than deduplicating, so consumers can weight typography reuse by character count. Both scanners are pure document-model readers with no rendering dependency.
 
+## HTML export (`@repo/engine/html-export`)
+
+`serializeNodesToHtml(graph, rootIds, options)` writes one self-contained HTML
+document for a subtree: `layout: 'snapshot'` keeps the captured geometry,
+`'responsive'` ships a layout model and runtime that re-solve it in the page.
+Resources are injected readers that may return only `data:` URLs, the document
+CSP is `default-src 'none'` (inline scripts only when a runtime or behavior is
+present), and `maxBytes` / `maxNodes` fail the whole export with a
+`resource-limit` error rather than truncate it.
+
+**Markup splits geometry from look.** Every occurrence is a `.crystal-node`
+(`data-crystal-id`, `data-crystal-name`, `data-crystal-key`, and
+`data-crystal-behavior-owner` when it runs another node's behavior — see below)
+carrying only its size and transform inline. This is the occurrence DOM
+contract behavior code is written against:
+
+```text
+.crystal-node[data-crystal-id][data-crystal-key]
+└── .crystal-body                 ← behavior CSS `&` and the script's `el`
+    └── (.crystal-variant)        ← an instance's active variant only
+        ├── .crystal-paint …      ← fills, strokes, image, shadows (one layer each)
+        ├── .crystal-text         ← a text node's content
+        └── .crystal-children     ← child occurrences, then each enabled entry's
+            └── [data-crystal-behavior="<entry id>"]   behavior `html` wrapper
+```
+
+`.crystal-children` ignores the pointer (`pointer-events:none`), so anything
+clickable inside a behavior `html` wrapper needs `pointer-events:auto`.
+Opacity, radius, effects and blend live as rules keyed by occurrence key in
+`<style data-crystal-look>`, so a colour edit rewrites a rule rather than an
+element.
+
+**Colour variables.** Paint sits in layers ABOVE the body, so a `background` or
+`color` set on the body is hidden or never reaches the glyphs. Instead, two
+custom properties are read with the authored colour as the fallback:
+
+- `--crystal-fill` — the topmost visible solid fill of a box-painted node
+  (rect, frame, section, group, image) is `background:var(--crystal-fill,<colour>)`.
+  Vector shapes (ellipse, polygon, star, path, line) paint through SVG and do
+  not read it; gradient and image fills do not either.
+- `--crystal-text-color` — a text node's glyph colour (its fill, every run's
+  colour mark, and the default black) is `color:var(--crystal-text-color,<colour>)`.
+
+Every `.crystal-node` resets both to `initial`, so a value set on a node's
+`.crystal-body` (`&:hover{--crystal-fill:#222}`) recolours only that node's own
+paint and glyphs, never a descendant's; reach a child by its own body,
+`&:hover [data-crystal-id="<child>"]>.crystal-body{--crystal-text-color:#fff}`.
+The override replaces the colour, alpha included (`FILL_COLOR_VARIABLE` /
+`TEXT_COLOR_VARIABLE` in `format.ts`).
+
+**Behavior emission** (`emitBehavior.ts`). Entries are admitted once per
+OWNER node id — shape-validated (`behavior-invalid`), each code field held to
+`MAX_BEHAVIOR_CODE_BYTES` and the list to 32 (`behavior-limit-exceeded`), an
+entry id owned by another node dropped (`behavior-entry-duplicate`). Disabled
+entries ride the manifest with their flag and emit nothing. `css` becomes one
+`[data-crystal-id=…]>.crystal-body{…}` rule in `<style data-crystal-behavior>`
+only if a CSS-tokenizer pass proves it cannot close or escape that block
+(`behavior-css-rejected`); `html` is emitted as a `data-crystal-behavior`
+wrapper inside every occurrence's `.crystal-children`, after its child nodes,
+only when it is a balanced fragment with no comment, raw-text or document-level
+tag and no svg/math breakout (`behavior-html-rejected`). The manifest
+(`#crystal-behavior`) lists every admitted entry, the page root keys and,
+parallel to them, the node id each page stands for.
+
+**Inherited variant behavior.** An instance occurrence keeps its own id but
+draws its body from the active variant, so a variant ROOT's entries are
+inherited by every instance that carries no `behavior` of its own (one that
+does keeps its own entries instead). Those entries are admitted once, under the
+variant, whichever occurrence is seen first — the variant itself, exported
+alongside, included — and every inheriting occurrence carries
+`data-crystal-behavior-owner="<variant id>"` (`BEHAVIOR_OWNER_ATTRIBUTE`). The
+variant's rules then scope to
+`[data-crystal-id=V]>.crystal-body,[data-crystal-behavior-owner=V]>.crystal-body`,
+the runtime's body index lists each such body under the variant too, so the
+entry (whose manifest `nodeId` is the variant) runs and cleans up once per
+instance with that instance's body as `el`, and `crystal.el(V)` from inside an
+instance resolves to that instance's own root. Layers inside a variant need
+none of this: they keep their source id in every instance.
+
+**Keyframes.** A browser drops an `@keyframes` nested in a style rule, so each
+`@keyframes` (or vendor-prefixed `@-webkit-keyframes`) block at the TOP LEVEL of
+an entry's `css` is hoisted out of the scope rule to the top of the behavior
+sheet, renamed `crystal-<digest of owner and entry>-<name>`
+(`behaviorKeyframesName`, stable across exports), and every reference to it in
+that entry's `animation` / `animation-name` / `-webkit-animation(-name)`
+declarations is renamed to match. An entry sees only its own keyframes; a name
+reached through `var()` is not renamed. The whole `css` is refused
+(`behavior-css-rejected`) when a keyframes block cannot be hoisted safely: one
+nested in a rule, a condition or another keyframes block, a name that is not a
+plain identifier (a string, two names, a comment), a reserved name (`none`, a
+CSS-wide keyword or any `animation` shorthand keyword such as `ease`,
+`infinite` or `forwards`), or no block. The hoisted block passed the same
+tokenizer scope check, so it is balanced and cannot escape.
+
+An enabled entry's `params` become one more rule on the same body scope,
+emitted just before the entry's own CSS: `--<key>:<value>` per param (number +
+unit, the color hex, the select option, a toggle as `1` / `0`). Param values
+are document data, so only a validated entry's params reach it, and the
+declarations pass the same scope admission as authored CSS
+(`behavior-params-rejected`). Rules land in entry order, so when two enabled
+entries of one node declare the same key the later entry wins by the cascade.
+The manifest carries each entry's typed values as `params` (absent when it has
+none).
+
+**Runtime contract.** An entry's `js` is compiled through a one-shot inline
+`<script>` (the CSP forbids `eval`) as the body of
+`(el, crystal) => void | cleanup` and runs once per occurrence body; the
+returned cleanup runs before the entry re-runs or its element leaves. Listeners,
+timers, frames and microtasks it registers are attributed to that binding and
+released with it, and a throw, a compile error or a missing target is reported
+on that entry without stopping the others. `crystal.el(id)` returns the nearest
+occurrence body of a node (same instance first), `crystal.els(id)` all of them;
+`crystal.navigate(frameId)`, `crystal.back()` and `crystal.report(entryId,
+message)` go to the host adapter, which decides what they mean.
+`crystal.params` is the calling entry's own `{ key: number | string | boolean }`
+values, a frozen copy (empty on the unbound `window.crystal`), so CSS reads a
+param as `var(--lift)` and script as `crystal.params.lift`.
+
+**What behavior code cannot reach.** The CSP's `default-src 'none'` refuses
+`fetch`, XHR, WebSocket, EventSource and every remote resource, and the runtime
+deletes `RTCPeerConnection` (with its `webkit` / `moz` aliases) and
+`RTCDataChannel` from the page window before the first entry runs, since no
+shipped CSP directive governs WebRTC. A same-origin child frame an entry
+creates still carries its own WebRTC globals. Navigation is the limit that
+remains: a page can navigate its own frame (`location.href = …`), and that
+request cannot be prevented from inside an iframe — a sandbox stops only
+top-level navigation and CSP has no directive for a frame's own navigation.
+Focus restores the twin when its frame loads something it did not ask for.
+
+**Standalone pages.** With `behavior: { host: 'standalone', additionalRoots }`
+and one selected root, each additional root (an existing node-subtree frame,
+not selected, not an ancestor of the selection, not nested in another page)
+renders as a further hidden `<main>`; anything else warns
+`behavior-root-unavailable`. Pages are addressed by NODE id, which differs from
+the root key only for an instance root. The standalone adapter shows one page at
+a time and keeps a 50-page `back` history. `collectNavigateClosure(graph,
+rootIds)` supplies those roots: frames reachable through enabled `navigate`
+entries, transitively, skipping missing targets, slices and anything already
+inside an included frame, bounded by `maxNodes` visited.
+
+**The live twin.** `serializeTwin(graph, rootId, { viewport, … })` forces the
+responsive layout and the twin host, renders the frame alone, sizes `<main>` to
+the viewport, and returns the document plus the `TwinPatch` (`bodyHtml`,
+`lookCss`, `behaviorCss`, `model`, `entries`) read from the same build — so
+applying a fresh patch to a document of the same state changes nothing. A twin
+always carries its runtime and a manifest, even with behavior off, so it can
+take patches.
+
+Bridge messages cross a trust boundary in both directions and are read only
+through the total parsers `parseTwinToHostMessage` / `parseHostToTwinMessage`,
+which never throw and return a fresh object of known fields or `null`.
+Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
+`crystal:back`, `crystal:diagnostic { entryId, nodeId, message }`,
+`crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
+`crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`,
+`crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input` — a
+forwarded key (Escape, Shift+F and the editor's zoom shortcuts; none of them
+while a text field has focus, except the Cmd/Ctrl zoom keys) or wheel.
+`crystal:pan-hold` reports the canvas's pan modifier, Space, held or released
+with focus in the twin (released too on blur, hiding or uninstall); Space typed
+into a field, pressed on a control Space activates (buttons, non-text inputs,
+`summary`, their ARIA roles) or chorded with Cmd/Ctrl stays with the page, and
+a claimed Space is prevented so it does not scroll the page. A middle-button
+press is kept from the page entirely; while it is held each pointer move posts
+`crystal:pan` with its `screenX`/`screenY` delta, so the twin moving under a
+still pointer reads as no movement. A wheel carries a delta on its DOMINANT axis only, the other always 0,
+plus `canScrollX/Y` for the page's capacity on both axes, so the host never
+pans sideways while the page scrolls; the twin keeps a wheel it can scroll and
+prevents one it cannot (or a zoom wheel or pinch). A click with the canvas's
+primary modifier (`normalizeCanvasModifiers`: Cmd on Apple platforms, Ctrl
+elsewhere) is the canvas's deep select: every pointer, mouse and click event of
+it is stopped in the capture phase on the page window, so neither behavior code
+nor a link sees it, and its primary-button press posts `crystal:select` with
+the nearest `.crystal-node`'s `data-crystal-key` and `data-crystal-id`. A
+plain click goes to the page as before. Host → twin: `crystal:patch`,
+`crystal:viewport` and `crystal:inspect { on, keys }`.
+
+**Inspect mode** (`runtime/twinInspect.ts`, twin host adapter only — never in a
+standalone export). The twin posts `crystal:modifier` whenever its view of that
+same select modifier changes: a key pressed or released with focus in the twin,
+a pointer move carrying it, or the twin losing focus or being hidden
+(released). While the host says `crystal:inspect { on: true, keys }`, the twin
+shows the default arrow cursor everywhere and, at most once per animation
+frame, measures the nearest `.crystal-node` under the pointer and every
+occurrence whose `data-crystal-key` is in `keys`, posting
+`crystal:inspect-geometry` only when that changed — so scrolling, a resize, a
+patch or an animation are followed without a listener for each. Each entry is
+an occurrence's key, node id and `quad`: the four corners, in twin CSS px, of
+what it PAINTS — its `.crystal-body`, whose own transform carries a behavior's
+hover lift or press scale — with every ancestor's transform applied, so the
+outline follows the lifted element rather than the box it left. `getBoxQuads` is
+Firefox-only, so the quad is built from the bounding rect: the linear part of a
+chain of 2D transforms is the product of each element's own (origins, offsets
+and scrolling only translate), which carries the untransformed `offsetWidth ×
+offsetHeight` box, and the bounding rect fixes the translation — exact in every
+engine for 2D transforms (a 3D transform contributes its 2D part; the separate
+`rotate` / `scale` properties are not read). Off, the twin measures nothing and
+the page is untouched; the page's own hover styling is never suppressed.
+
+Strings are capped (`TWIN_MESSAGE_LIMITS`, `MAX_TWIN_PATCH_CHARS`), inspect
+keys and quads to `TWIN_MESSAGE_LIMITS.inspect` (256), viewport sides to
+`MAX_TWIN_VIEWPORT`. The twin adapter never navigates itself away: a link click
+is kept unless it is an in-page `#` anchor.
+
+**Patch apply** (`twinRuntime.ts`), in order: parse the body inertly and refuse
+an unmorphable one before anything changes; clean up entries whose code, node,
+enabled flag or params changed or vanished (`sameTwinBehaviorEntry`, the one
+identity the twin and the behavior runtime diff by); morph `<main>` by occurrence key
+(`morphByKey`) — a kept key keeps its element and page-script state, a key that
+moves to another parent is re-created; swap the look and behavior style sheets
+only when their text changed; then lay out; and finally re-bind entries against
+the DOM as it now is. A param edit is therefore a style-sheet swap plus a
+re-run of that entry alone, with no reload. Replacing a paint layer (a colour edit) is Crystal's look
+and keeps the node's entries running; replacing a behavior wrapper or text
+block releases them so they run again on the new markup. Layout takes one of
+three tiers: changed paint layers, or a model that differs only in paint
+(corners, borders), are re-sized from the geometry already solved (`repaint`);
+added, removed or rebuilt nodes or replaced text re-solve with the current
+model (`relayout`); any other model change — or one alongside structural
+change — replaces the model and re-solves (`replaceModel`). A patch
+that throws is reported as `crystal:patch-failed`; a patch arriving mid-apply is
+queued, newest wins.
+
 ## Writes (CRDT plumbing)
 
 All writes route through `transact(ydoc, origin, fn)` from `crdt/transact.ts`. `origin` is how `Y.UndoManager` decides what to track:
@@ -1352,6 +1818,36 @@ All writes route through `transact(ydoc, origin, fn)` from `crdt/transact.ts`. `
 - **`{ kind: 'ephemeral', host }`** — NOT tracked by undo. Used for live-preview gesture writes that get rolled back and committed as a single labeled transaction on release.
 
 Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers event paths relative to the outermost observed ancestor, which poisons SceneGraph's path semantics. Shallow `observe` on the parent map + per-entity observers is the correct split.
+
+## History steps (`@repo/engine/history`)
+
+The store-agnostic record of a committed change, consumed by
+`@repo/workspace`'s `HistoryManager`. An entity is a path (`['pages', pageId,
+'nodes', nodeId]`, a collection row `[..., 'fills', '#' + referenceId]`, a text
+body `[..., 'text:body']`, or `[..., 'text:doc']` for a legacy nested one) holding a flat property map. A transaction reports
+ordered steps: `property` (`key`, `before` → `after`, either may be `ABSENT`),
+`lifecycle` (an entity's incarnation appeared, disappeared or was replaced;
+the incarnation is an opaque `EntityInstance`) and `text` (an opaque per-body
+`TextChange`). `HistoryTarget` is the port that inverts them: read / write a
+property, compare / remove / restore an incarnation, revert a text change.
+
+`crdt/yjsHistory.ts` implements both sides for the current Yjs storage:
+`attachYjsHistoryRecorder` reads each accepted transaction in its
+`afterTransaction` handler (before deleted content is collected) — every
+`Y.Map` is an entity, a nested type is a child entity, an XML/text type is a
+body — and `YjsHistoryTarget` restores an incarnation by a Yjs redo of exactly
+the original items (so it is the same entity, and text changes recorded before
+its removal still apply) and reverts a text change by a Yjs undo scoped to its
+body. `textChangeIsLive` answers whether content a text change inserted still
+exists (an atomic rollback keeps a body a peer typed into). The compact property
+store implements the same port natively, with tombstones.
+
+A batch may carry a `HistoryRetention`: with `retainDeletions`, the recorder
+keeps from garbage collection what an undo could bring back — removed entities,
+everything removed with them, deleted text (not values overwritten in a live map;
+those are restored from the step) — plus, ref-counted, their live ancestors.
+History releases it once the action leaves history; the released content is then
+collected (never inside a transaction), which is what bounds memory.
 
 ## House rules
 

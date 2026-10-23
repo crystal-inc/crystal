@@ -1,16 +1,13 @@
 import * as Y from 'yjs';
 import {
-  applyListKindToYFragment,
-  applyMarkToYFragment,
-  applyParagraphAttrToYFragment,
   cloneNode,
   createInstanceNode,
   createNode,
+  editDetachedTextBody,
   getAutoLayoutConfig,
   hasComponent,
   parseFinitePoint,
   parseNodeTransformGeometry,
-  setPlainTextOnYFragment,
   type BaseNode,
   type NodeType,
 } from '@repo/engine/nodes';
@@ -343,13 +340,15 @@ export function applyOpToLocalScene(
       if (op.kind === 'insertCollectionItem') {
         const at = op.input.index ?? next.length;
         next.splice(Math.max(0, Math.min(at, next.length)), 0, op.input.item);
-      } else if (op.kind === 'updateCollectionItem') {
-        const existing = next[op.input.index];
-        if (!existing) return;
-        next[op.input.index] = { ...existing, ...op.input.patch };
       } else {
-        if (op.input.index < 0 || op.input.index >= next.length) return;
-        next.splice(op.input.index, 1);
+        const itemId = op.input.itemId;
+        const at = next.findIndex((item) => item.referenceId === itemId);
+        if (at < 0) return;
+        if (op.kind === 'updateCollectionItem') {
+          next[at] = { ...next[at]!, ...op.input.patch, referenceId: itemId };
+        } else {
+          next.splice(at, 1);
+        }
       }
       localScene.overrideNode(op.input.nodeId, {
         [collection]: { [collection]: next },
@@ -436,13 +435,15 @@ export function applyOpToLocalScene(
     case 'setTextContent': {
       // Build a FRESH Y.XmlFragment from the plain text and override the
       // node's `text` component with it. The real node's `text.doc` fragment
-      // is never touched — `setPlainTextOnYFragment` writes into our throwaway
+      // is never touched — the plain-text edit writes into our throwaway
       // doc, and the override merge swaps the slot's `doc` reference only.
       const node = getEffectiveNode(localScene, mainScene, op.input.nodeId);
       if (!node?.components.text) return;
       const tempDoc = new Y.Doc();
       const fragment = tempDoc.get('text-doc', Y.XmlFragment);
-      setPlainTextOnYFragment(fragment, op.input.text);
+      editDetachedTextBody(fragment, (body) =>
+        body.setPlainText(op.input.text),
+      );
       localScene.overrideNode(op.input.nodeId, { text: { doc: fragment } });
       return;
     }
@@ -610,25 +611,20 @@ export function applyOpToLocalScene(
         if (!node?.components.text) continue;
         const clone = cloneNode(node, 'variant');
         const fragment = clone.components.text!.doc;
-        if (op.kind === 'applyTextMark') {
-          applyMarkToYFragment(fragment, op.input.markName, op.input.value, {
-            tokenRef: op.input.tokenRef ?? null,
-            range: op.input.range,
-          });
-        } else if (op.kind === 'applyParagraphAttr') {
-          applyParagraphAttrToYFragment(
-            fragment,
-            op.input.attrName,
-            op.input.value,
-            {
+        editDetachedTextBody(fragment, (body) => {
+          if (op.kind === 'applyTextMark') {
+            body.applyMark(op.input.markName, op.input.value, {
+              tokenRef: op.input.tokenRef ?? null,
               range: op.input.range,
-            },
-          );
-        } else {
-          applyListKindToYFragment(fragment, op.input.kind, {
-            range: op.input.range,
-          });
-        }
+            });
+          } else if (op.kind === 'applyParagraphAttr') {
+            body.applyParagraphAttr(op.input.attrName, op.input.value, {
+              range: op.input.range,
+            });
+          } else {
+            body.applyListKind(op.input.kind, { range: op.input.range });
+          }
+        });
         localScene.overrideNode(id, { text: { doc: fragment } });
       }
       return;

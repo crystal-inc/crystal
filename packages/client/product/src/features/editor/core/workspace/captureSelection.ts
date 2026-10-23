@@ -14,9 +14,9 @@ import { captureSceneSelection } from '@/features/editor/core/selection/sceneSel
  *      so undoing "exit editing + delete empty text" lands selection back
  *      on the restored node.
  *
- * Editing-mode `nodeId` is NOT captured here — it lives in the Y.Doc's
- * `editingSessions` slot and rides yjs undo directly via the editing
- * bridge. PM cursor / selection range are NOT captured here either —
+ * Editing-mode `nodeId` is NOT captured here — it is the doc's local
+ * editing session, which rides the same history entry as a local effect
+ * and reaches Zustand through the editing bridge. PM cursor / selection range are NOT captured here either —
  * `yUndoBridge` stamps PM's `RelativePosition` onto a separate stack-item
  * meta key so PM's reverse-sync can restore the cursor naturally.
  */

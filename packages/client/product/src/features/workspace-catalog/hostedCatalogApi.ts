@@ -1,3 +1,4 @@
+import { subscribeSharedHostedCatalogEvents } from './sharedHostedCatalogEvents';
 import {
   createResourceLinkContext,
   createResourceOriginTransport,
@@ -17,6 +18,9 @@ import {
   decodeHostedCatalogBootstrap,
   HostedWorkspacePreviewRepository,
   type WorkspaceCatalog,
+  type HostedCatalogEventListener,
+  type HostedCatalogSubscribeOptions,
+  type OpenHostedCatalogEvents,
 } from '@repo/workspace/catalog';
 import {
   createHostedCatalogScope,
@@ -31,6 +35,27 @@ export interface HostedCatalogRuntime {
   /** Team creation is unavailable unless the server explicitly enables it. */
   teamsEnabled?: boolean;
   links: ReturnType<typeof createResourceLinkContext>;
+}
+
+const openActorCatalogEvents = (
+  scope: HostedCatalogScope,
+): OpenHostedCatalogEvents => {
+  const api = createHostedCatalogApi(scope);
+  return (sinceSeq, signal) => api.catalog.events({ sinceSeq }, { signal });
+};
+
+/** Actor-wide invalidations share transport; document/link reads keep their own capture. */
+export function subscribeHostedCatalogEvents(
+  input: Parameters<typeof createHostedCatalogScope>[0],
+  listener: HostedCatalogEventListener,
+  options?: HostedCatalogSubscribeOptions,
+): () => void {
+  return subscribeSharedHostedCatalogEvents(
+    input,
+    listener,
+    openActorCatalogEvents,
+    options,
+  );
 }
 
 /** Full typed API for one authenticated lifetime. Raw compatibility bootstrap is normalized here. */
@@ -258,6 +283,12 @@ export async function openHostedWorkspaceCatalog(
         api,
         previews,
         signal: scope.signal,
+        subscribeEvents: (listener, options) =>
+          subscribeHostedCatalogEvents(
+            { ...input, signal: scope.signal },
+            listener,
+            options,
+          ),
         session: {
           getSnapshot: () => {
             const snapshot = input.session.getSnapshot();

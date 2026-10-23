@@ -9,22 +9,30 @@ import {
 } from '@repo/api-contracts';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
+  inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
+  type RawWorkspaceUpdateProtectionResultV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import {
   RealtimeAuthorSchema,
   WORKSPACE_REALTIME_CLOSE_CODE,
+  isCompactDocumentClose,
   type RealtimeAuthor,
 } from '@repo/api-contracts';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
-import { sha256, sha256Async } from '@repo/shared';
+import { devTrace, sha256, sha256Async } from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import type {
+  CoveredState,
   LargeUpdateInput,
   LargeUpdateReceipt,
 } from './documentSync/documentSyncRuntime';
+import {
+  DocumentUpdateRejectedError,
+  mayLackServerHistory,
+} from './documentSync/documentUpdateRejected';
 import {
   CanonicalDocumentIntegrityError,
   CanonicalUpdateHttpError,
@@ -38,12 +46,23 @@ import {
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
 import { MAX_RETRY_AFTER_MS, parseRetryAfter } from './documentSync/retryAfter';
+import { updateCoversServerStateVector } from './documentSync/bootstrapCoverage';
+import {
+  captureAttachedState,
+  encodeAttachedStateMissingFrom,
+  type AttachedStateCapture,
+} from './attachedStateCapture';
+import {
+  deleteSetCovers,
+  type CatchUpBasis,
+} from './documentSync/updateCoverage';
 import {
   agentOriginFor,
   isAgentOrigin,
   releaseAgentOrigins,
 } from './agentOrigins';
 import { rememberPreApplySelection } from './useUndo';
+import { MAX_DOCUMENT_BYTES_CEILING } from './documentSync/documentByteCeiling';
 import type {
   AppliedWorkspaceAuthorityV1,
   WorkspaceConnectivityV1,
@@ -52,8 +71,8 @@ import type {
 
 const SHA_256 = /^sha256:[0-9a-f]{64}$/;
 // Canonical server commits include embedded resources, and bootstrap frames can
-// carry the complete snapshot. Match the server snapshot store's 128 MiB budget.
-const MAX_DOCUMENT_FRAME_BYTES = 128 * 1024 * 1024;
+// carry the complete snapshot.
+const MAX_DOCUMENT_FRAME_BYTES = MAX_DOCUMENT_BYTES_CEILING;
 const MAX_STATE_VECTOR_BYTES = 2_000_000;
 const MAX_WEBSOCKET_UPDATE_CHARACTERS = 2_000_000;
 const MAX_INLINE_HEAD_UPDATE_BYTES = 1_000_000;
@@ -118,7 +137,12 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
       generation: sequenceSchema,
       currentServerSeq: sequenceSchema,
       stateHash: digestSchema,
-      snapshotUpdateDigest: digestSchema,
+      /**
+       * Nothing reads it: an accepted frame carries the missing diff, not a
+       * snapshot to verify. Servers stopped computing it (a full encode and
+       * hash of the document per hello); older ones still send one.
+       */
+      snapshotUpdateDigest: digestSchema.optional(),
       stateVector: stateVectorSchema,
       sync: documentBinarySchema,
     })
@@ -263,9 +287,16 @@ export interface WorkspaceRealtimeSocket {
 
 export interface WorkspaceRealtimeClient {
   start(): Promise<void>;
-  retryConnection(): Promise<void>;
+  /** Normal retries join a pending connection; authority invalidation requires a fresh admission. */
+  retryConnection(options?: {
+    readonly refreshAdmission?: boolean;
+  }): Promise<void>;
   dispose(): Promise<void>;
 }
+
+export type WorkspaceAccessRefreshReason =
+  | 'reconnect'
+  | Readonly<{ kind: 'room-permission'; access: RoomAccess }>;
 
 export interface WorkspaceRealtimeClientOptions {
   readonly document: WorkspaceDoc;
@@ -277,7 +308,9 @@ export interface WorkspaceRealtimeClientOptions {
     | (() => Promise<readonly [string, ...string[]]>);
   readonly head: WorkspaceHeadController;
   /** Refresh actual current resource capabilities before resuming local publication. */
-  readonly refreshAccess?: (reason?: 'reconnect') => Promise<void>;
+  readonly refreshAccess?: (
+    reason?: WorkspaceAccessRefreshReason,
+  ) => Promise<void>;
   /** Compatibility host consumes only authenticated room access; V2 uses current resource reads. */
   readonly onRoomAccess?: (access: RoomAccess) => void;
   readonly webSocketFactory?: (
@@ -298,8 +331,21 @@ export interface WorkspaceRealtimeClientOptions {
   readonly enqueueLargeUpdate?: (
     input: LargeUpdateInput,
   ) => Promise<LargeUpdateReceipt>;
+  /**
+   * Resolves when every image the document had pending is on the server. An
+   * update is held until the call made when it was queued resolves, so it
+   * never names an image the server cannot yet serve.
+   */
+  readonly whenImagesPublished?: () => Promise<void>;
   /** Receive while application-owned operations settle before diffing cached state. */
   readonly waitForPendingUpdates?: (signal: AbortSignal) => Promise<void>;
+  /**
+   * Retire queued durable updates that `state` covers. Called when a catch-up
+   * owed to the server turns out to carry nothing it lacks: the server then
+   * already holds this document's state, and with it every update the
+   * document produced.
+   */
+  readonly retireCoveredUpdates?: (state: CoveredState) => Promise<void>;
   /**
    * The server refused the credential in `rejected` as unauthenticated. Resolves to the
    * protocols to reconnect with, or `null` when the session is over — it has then already
@@ -318,6 +364,13 @@ export interface WorkspaceRealtimeClientOptions {
    * for tracks its updates in undo. Absent or `null`, every update applies as remote.
    */
   readonly currentUserId?: () => string | null;
+  /**
+   * The server holds this document in the compact format (a v3 hello closed
+   * `4426 'document format compact'`). Present: the host reopens the document
+   * on the compact store with the v4 client, and this client stops quietly.
+   * Absent: the close is terminal, as for every shipped v3 client.
+   */
+  readonly onCompactDocument?: () => void;
 }
 
 export class WorkspaceRealtimeProtocolError extends Error {
@@ -334,6 +387,9 @@ type PendingUpdate = Readonly<{
   update: Uint8Array;
   generation: number | null;
   durable: { ready: boolean };
+  images: { ready: boolean };
+  /** Set on a catch-up computed from the live document. */
+  catchUp?: CatchUpBasis;
 }>;
 
 type ReconcileTarget = Readonly<{
@@ -500,38 +556,9 @@ function hasUpdateContent(
     const decoded = Y.decodeUpdate(update);
     if (decoded.structs.length > 0) return true;
     if (decoded.ds.clients.size === 0) return false;
-    const known = Y.decodeUpdate(serverUpdate).ds.clients;
-    for (const [clientId, ranges] of decoded.ds.clients) {
-      const serverRanges = [...(known.get(clientId) ?? [])].sort(
-        (a, b) => a.clock - b.clock,
-      );
-      for (const range of ranges) {
-        let covered = range.clock;
-        const end = range.clock + range.len;
-        if (
-          !Number.isSafeInteger(covered) ||
-          !Number.isSafeInteger(end) ||
-          range.len <= 0
-        )
-          return true;
-        for (const serverRange of serverRanges) {
-          const serverEnd = serverRange.clock + serverRange.len;
-          if (
-            !Number.isSafeInteger(serverRange.clock) ||
-            !Number.isSafeInteger(serverEnd) ||
-            serverRange.len <= 0
-          )
-            return true;
-          if (serverRange.clock > covered) break;
-          covered = Math.max(covered, serverEnd);
-          if (covered >= end) break;
-        }
-        if (covered < end) return true;
-      }
-    }
     // Durable rows and live producer updates are outside this cache-only
     // predicate and retain their original bytes and identities.
-    return false;
+    return !deleteSetCovers(Y.decodeUpdate(serverUpdate).ds, decoded.ds);
   } catch (error) {
     throw new WorkspaceRealtimeProtocolError(
       error instanceof Error ? error.message : 'INVALID_YJS_UPDATE',
@@ -567,6 +594,20 @@ function assertBootstrapUpdateCoversServerStateVector(
   update: Uint8Array,
   encodedServerStateVector: Uint8Array,
 ): void {
+  // Proven from the update alone, the check needs no copy of the document —
+  // which for a large file is a full encode and re-integration on every connect.
+  try {
+    if (
+      updateCoversServerStateVector(
+        Y.decodeStateVector(Y.encodeStateVector(document.ydoc)),
+        update,
+        Y.decodeStateVector(encodedServerStateVector),
+      )
+    )
+      return;
+  } catch {
+    // Malformed input is the exact check's to reject.
+  }
   const verificationDocument = new Y.Doc();
   try {
     Y.applyUpdate(verificationDocument, Y.encodeStateAsUpdate(document.ydoc));
@@ -590,6 +631,15 @@ function socketMessageData(event: unknown): string {
     throw new WorkspaceRealtimeProtocolError('NON_TEXT_REALTIME_FRAME');
   }
   return event.data;
+}
+
+function socketCloseReason(event: unknown): string {
+  return event !== null &&
+    typeof event === 'object' &&
+    'reason' in event &&
+    typeof event.reason === 'string'
+    ? event.reason
+    : '';
 }
 
 function socketCloseCode(event: unknown): number {
@@ -634,6 +684,12 @@ export function createWorkspaceRealtimeClient(
 ): WorkspaceRealtimeClient {
   const documentId = options.document.id;
   const roomId = options.roomId ?? documentId;
+  // This client speaks the Yjs update protocol over `document.ydoc`. On the
+  // compact store that Y.Doc holds only resources, so syncing it would publish
+  // a document without its pages: refuse rather than corrupt the server copy.
+  if (options.document.backend === 'compact') {
+    throw new WorkspaceRealtimeProtocolError('COMPACT_DOCUMENT_NEEDS_BATCH_TRANSPORT');
+  }
   if (options.head.store.getSnapshot().documentId !== documentId) {
     throw new WorkspaceRealtimeProtocolError('HEAD_DOCUMENT_IDENTITY_MISMATCH');
   }
@@ -749,8 +805,22 @@ export function createWorkspaceRealtimeClient(
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
   let rejectConnection: ((error: unknown) => void) | null = null;
-  let cachedStateAtAttach: Uint8Array | null = null;
+  let cachedStateAtAttach: AttachedStateCapture | null = null;
   let cachedPendingUpdateId: string | null = null;
+  /**
+   * The server lacks local state no queued update carries — a queued update
+   * was refused for building on it, or a local write never became durable.
+   * The next state-vector bootstrap sends everything the LIVE document holds
+   * that the server does not, as one update ahead of the queue.
+   */
+  let catchUpOwed = false;
+  let catchUpUpdateId: string | null = null;
+  /**
+   * Each refusal earns at most one catch-up: the same update refused again
+   * after one is not missing history, and retrying it would only loop.
+   */
+  const catchUpTriggers = new Set<string>();
+  let laneCatchUpAttempted = false;
   let outgoingReady = options.waitForPendingUpdates === undefined;
   const outgoingReadinessController = new AbortController();
   let readinessPending = false;
@@ -879,7 +949,30 @@ export function createWorkspaceRealtimeClient(
     connectionPromise = null;
   };
 
+  // The server (or the same check run here) refused the content of a local
+  // update. Not a protocol violation and not an access decision: sync stops
+  // with a named reason, local edits stay in IndexedDB, and resending the
+  // same bytes would only be refused again.
+  const stopForRejectedUpdate = (cause: DocumentUpdateRejectedError): void => {
+    options.head.setConnectivity('failed', 'update-rejected');
+    rejectHandshake(
+      new WorkspaceRealtimeProtocolError(
+        `UPDATE_REJECTED:${cause.reason ?? 'unspecified'}`,
+      ),
+    );
+    const stoppedSocket = socket;
+    socket = null;
+    socketProtocols = null;
+    clearSocketListeners();
+    releaseSocketInFlight();
+    stoppedSocket?.close(1000, 'update rejected');
+  };
+
   const failProtocol = (cause: unknown): void => {
+    if (cause instanceof DocumentUpdateRejectedError) {
+      stopForRejectedUpdate(cause);
+      return;
+    }
     const error =
       cause instanceof WorkspaceRealtimeProtocolError
         ? cause
@@ -931,16 +1024,20 @@ export function createWorkspaceRealtimeClient(
     update: Uint8Array,
     placement: 'front' | 'back' = 'back',
     capturedGeneration = options.head.store.getSnapshot().generation,
+    // A transaction this document committed is judged by its own changed
+    // types; bytes from anywhere else are inspected against a clone.
+    transaction?: Y.Transaction,
+    catchUp?: CatchUpBasis,
   ): string => {
-    const protection = inspectRawWorkspaceUpdateProtection(
-      options.document,
-      update,
-      MAX_DOCUMENT_FRAME_BYTES,
-    );
+    const protection: RawWorkspaceUpdateProtectionResultV1 = transaction
+      ? inspectLocalWorkspaceTransaction(transaction)
+      : inspectRawWorkspaceUpdateProtection(
+          options.document,
+          update,
+          MAX_DOCUMENT_FRAME_BYTES,
+        );
     if (!protection.ok) {
-      throw new WorkspaceRealtimeProtocolError(
-        `LOCAL_UPDATE_REJECTED:${protection.code}`,
-      );
+      throw new DocumentUpdateRejectedError('local', protection.code);
     }
     const updateId = createUpdateId();
     if (!idSchema.safeParse(updateId).success) {
@@ -953,24 +1050,40 @@ export function createWorkspaceRealtimeClient(
       throw new WorkspaceRealtimeProtocolError('UPDATE_ID_REUSED');
     }
     const generation = capturedGeneration;
-    const item = {
+    // Refuse before queueing: an item that is queued but never frozen would
+    // block every later send.
+    if (options.freezeRealtimeUpdate && generation === null)
+      throw new WorkspaceRealtimeProtocolError(
+        'AUTHORITATIVE_GENERATION_REQUIRED',
+      );
+    const item: PendingUpdate = {
       updateId,
       update: update.slice(),
       generation,
       durable: { ready: !options.freezeRealtimeUpdate },
+      images: { ready: !options.whenImagesPublished },
+      ...(catchUp ? { catchUp } : {}),
     };
     if (placement === 'front') pending.unshift(item);
     else pending.push(item);
-    if (options.freezeRealtimeUpdate) {
-      if (generation === null)
-        throw new WorkspaceRealtimeProtocolError(
-          'AUTHORITATIVE_GENERATION_REQUIRED',
-        );
+    if (options.whenImagesPublished) {
+      void options.whenImagesPublished().then(
+        () => {
+          item.images.ready = true;
+          if (!disposed) pump();
+        },
+        (error) => {
+          if (!disposed) failProtocol(error);
+        },
+      );
+    }
+    if (options.freezeRealtimeUpdate && generation !== null) {
       const frozen = options.freezeRealtimeUpdate({
         workspaceId: documentId,
         generation,
         updateId,
         bytes: item.update.slice(),
+        ...(catchUp ? { catchUp } : {}),
       });
       void frozen
         .then(() => {
@@ -978,7 +1091,15 @@ export function createWorkspaceRealtimeClient(
           if (!disposed) pump();
         })
         .catch((error) => {
-          if (!disposed) failProtocol(error);
+          if (disposed) return;
+          // Never durable, it cannot be sent; the live document still holds
+          // its change, so the next bootstrap's catch-up carries it instead.
+          const index = pending.indexOf(item);
+          if (index >= 0) pending.splice(index, 1);
+          if (catchUpUpdateId === updateId) catchUpUpdateId = null;
+          if (cachedPendingUpdateId === updateId) cachedPendingUpdateId = null;
+          catchUpOwed = true;
+          failProtocol(error);
         });
     }
     return updateId;
@@ -993,19 +1114,71 @@ export function createWorkspaceRealtimeClient(
       bootstrapWhileWaiting = true;
       return;
     }
-    if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
-    const cachedDocument = new Y.Doc();
-    try {
-      Y.applyUpdate(cachedDocument, cachedStateAtAttach);
-      const missing = Y.encodeStateAsUpdate(cachedDocument, serverStateVector);
-      if (!hasUpdateContent(missing, serverUpdate)) {
-        cachedStateAtAttach = null;
-        return;
-      }
-      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front', generation);
-    } finally {
-      cachedDocument.destroy();
+    if (catchUpOwed) {
+      queueCatchUp(serverStateVector, generation, serverUpdate);
+      return;
     }
+    if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
+    // Only what the attach-time state holds beyond the server's vector is
+    // encoded; integrating anything into a document first would cost a full
+    // decode and re-encode of every struct the server already has.
+    const missing = encodeAttachedStateMissingFrom(
+      cachedStateAtAttach,
+      serverStateVector,
+    );
+    if (!hasUpdateContent(missing, serverUpdate)) {
+      cachedStateAtAttach = null;
+      return;
+    }
+    cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front', generation);
+  };
+
+  /**
+   * Everything the live document holds that the server, at
+   * `serverStateVector`, lacks — sent as one update ahead of the queue, so the
+   * queued updates that build on that history can apply after it. The live
+   * document holds every queued update's change, so once the server accepts
+   * the catch-up the durable queue retires what it covers by proof.
+   */
+  const queueCatchUp = (
+    serverStateVector: Uint8Array,
+    generation: number,
+    serverUpdate: Uint8Array,
+  ): void => {
+    catchUpOwed = false;
+    // One already queued was computed from a live state this one only extends.
+    if (catchUpUpdateId !== null) return;
+    // The live state supersedes the snapshot taken at attach.
+    if (cachedPendingUpdateId === null) cachedStateAtAttach = null;
+    const stateVector = Y.encodeStateVector(options.document.ydoc);
+    const missing = Y.diffUpdate(
+      Y.encodeStateAsUpdate(options.document.ydoc),
+      serverStateVector,
+    );
+    devTrace('workspace.realtime-catch-up', () => ({
+      documentId,
+      bytes: missing.byteLength,
+    }));
+    if (!hasUpdateContent(missing, serverUpdate)) {
+      // The server already holds this whole document, so whatever it refused
+      // is covered too. `missing` still carries the document's delete set.
+      void options
+        .retireCoveredUpdates?.({ stateVector, deletions: missing })
+        .catch((error: unknown) =>
+          devTrace('workspace.realtime-catch-up-retire-failed', () => ({
+            documentId,
+            error: error instanceof Error ? error.message : String(error),
+          })),
+        );
+      return;
+    }
+    catchUpUpdateId = enqueueLocalUpdate(
+      missing,
+      'front',
+      generation,
+      undefined,
+      { stateVector },
+    );
   };
 
   /**
@@ -1025,7 +1198,7 @@ export function createWorkspaceRealtimeClient(
     // Default labels are immediate; no listener retains old Undo stack items.
     const origin = agentOriginFor(options.document, author.runId, 'Agent');
     rememberPreApplySelection(options.document);
-    // Close the capture window on both sides: within it Y.UndoManager merges any tracked
+    // Close the capture window on both sides: within it history merges any tracked
     // writes, which would fold a step into the user's own edit or the next step.
     options.document.undo.stopCapturing();
     Y.applyUpdate(options.document.ydoc, update, origin);
@@ -1145,6 +1318,7 @@ export function createWorkspaceRealtimeClient(
       cachedPendingUpdateId = null;
       cachedStateAtAttach = null;
     }
+    if (catchUpUpdateId === updateId) catchUpUpdateId = null;
     if (inFlightUpdateId === updateId) inFlightUpdateId = null;
   };
 
@@ -1429,7 +1603,7 @@ export function createWorkspaceRealtimeClient(
     }
     if (access !== 'owner' && access !== 'editor') return;
     const next = pending[0]!;
-    if (!next.durable.ready) return;
+    if (!next.durable.ready || !next.images.ready) return;
     if (next.generation !== null && next.generation !== head.generation) {
       failProtocol(
         new WorkspaceRealtimeProtocolError('DOCUMENT_GENERATION_MISMATCH'),
@@ -1559,12 +1733,17 @@ export function createWorkspaceRealtimeClient(
       );
     inFlightUpdateId = update.updateId;
     stagedUpdates.add(update.updateId);
+    devTrace('workspace.realtime-large-update', () => ({
+      documentId,
+      bytes: update.update.byteLength,
+    }));
     void options
       .enqueueLargeUpdate({
         workspaceId: documentId,
         generation,
         updateId: update.updateId,
         bytes: update.update.slice(),
+        ...(update.catchUp ? { catchUp: update.catchUp } : {}),
       })
       .then((receipt) => {
         if (
@@ -1606,6 +1785,11 @@ export function createWorkspaceRealtimeClient(
       { kind: 'accepted' | 'needsFullSnapshot' | 'missingUpdates' }
     >,
   ): void => {
+    devTrace('workspace.realtime-bootstrap', () => ({
+      documentId,
+      kind: frame.kind,
+      outgoingReady,
+    }));
     const existing = options.head.store.getSnapshot();
     if (!outgoingReady) bootstrapWhileWaiting = true;
     assertDocumentFence(frame, documentId, existing.generation);
@@ -1788,7 +1972,9 @@ export function createWorkspaceRealtimeClient(
     }, revoked);
   };
 
-  const retryFromServer = (): void => {
+  const retryFromServer = (): Promise<void> => {
+    devTrace('workspace.realtime-retry', () => ({ documentId }));
+    if (disposed) return connect();
     // Supersede even a still-pending bootstrap: it may describe the head from
     // before an application-owned update committed. Preserve the start caller.
     const resolve = resolveConnection;
@@ -1797,7 +1983,9 @@ export function createWorkspaceRealtimeClient(
     resolveConnection = null;
     rejectConnection = null;
     options.head.setConnectivity('reconnecting');
-    void connect().then(resolve ?? undefined, reject ?? (() => undefined));
+    const pending = connect();
+    void pending.then(resolve ?? undefined, reject ?? (() => undefined));
+    return pending;
   };
 
   const handleSnapshotPointer = async (
@@ -1958,12 +2146,42 @@ export function createWorkspaceRealtimeClient(
         inFlightUpdateId = null;
         if (frame.reason === 'forbidden') {
           access = 'viewer';
-          if (options.refreshAccess)
-            return options.refreshAccess().then(() => {
-              if (access !== null) options.onRoomAccess?.(access);
-            });
+          if (options.refreshAccess) {
+            const epoch = socketEpoch;
+            const activeSocket = socket;
+            return options
+              .refreshAccess({ kind: 'room-permission', access: 'viewer' })
+              .then(() => {
+                if (
+                  disposed ||
+                  epoch !== socketEpoch ||
+                  socket !== activeSocket
+                )
+                  return;
+                if (access !== null) options.onRoomAccess?.(access);
+              });
+          }
           if (access !== null) options.onRoomAccess?.(access);
         } else if (frame.reason === 'stale-permission') retryFromServer();
+        else if (
+          frame.reason === 'malformed' &&
+          frame.updateId !== catchUpUpdateId &&
+          frame.updateId !== cachedPendingUpdateId &&
+          !catchUpTriggers.has(frame.updateId)
+        ) {
+          // It may build on history the server never received: send that
+          // first (a fresh bootstrap names exactly what the server holds),
+          // then this update again.
+          catchUpTriggers.add(frame.updateId);
+          catchUpOwed = true;
+          retryFromServer();
+        } else if (
+          frame.reason === 'malformed' ||
+          frame.reason === 'protected-root' ||
+          frame.reason === 'too-large'
+        )
+          // The server refused this update's content; it is not an access answer.
+          failProtocol(new DocumentUpdateRejectedError('server', frame.reason));
         else
           failProtocol(
             new WorkspaceRealtimeProtocolError(
@@ -1978,11 +2196,18 @@ export function createWorkspaceRealtimeClient(
       case 'permissionChanged':
         assertDocumentFence(frame, documentId, currentGeneration());
         access = frame.access;
-        if (options.refreshAccess)
-          return options.refreshAccess().then(() => {
-            if (access !== null) options.onRoomAccess?.(access);
-            pump();
-          });
+        if (options.refreshAccess) {
+          const epoch = socketEpoch;
+          const activeSocket = socket;
+          return options
+            .refreshAccess({ kind: 'room-permission', access: frame.access })
+            .then(() => {
+              if (disposed || epoch !== socketEpoch || socket !== activeSocket)
+                return;
+              if (access !== null) options.onRoomAccess?.(access);
+              pump();
+            });
+        }
         if (access !== null) options.onRoomAccess?.(access);
         pump();
         return;
@@ -2044,6 +2269,7 @@ export function createWorkspaceRealtimeClient(
       return null;
     if (
       !outgoingReady ||
+      catchUpOwed ||
       (cachedStateAtAttach !== null && cachedPendingUpdateId === null)
     )
       return null;
@@ -2054,7 +2280,12 @@ export function createWorkspaceRealtimeClient(
     };
   };
 
-  const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
+  const onLocalUpdate = (
+    update: Uint8Array,
+    origin: unknown,
+    _doc: Y.Doc,
+    transaction: Y.Transaction,
+  ): void => {
     // A canonical row, agent-authored included, is already on the server.
     if (
       origin === REMOTE_WORKSPACE_ORIGIN ||
@@ -2063,8 +2294,20 @@ export function createWorkspaceRealtimeClient(
       (!outgoingReady && !options.freezeRealtimeUpdate)
     )
       return;
+    if (options.freezeRealtimeUpdate && currentGeneration() === null) {
+      // Before the first bootstrap names a generation nothing durable can
+      // carry the write. The live document holds it, and that bootstrap's
+      // catch-up sends it.
+      catchUpOwed = true;
+      return;
+    }
     try {
-      const updateId = enqueueLocalUpdate(update);
+      const updateId = enqueueLocalUpdate(
+        update,
+        'back',
+        undefined,
+        transaction,
+      );
       if (
         collaborationProtocol &&
         (origin === options.document ||
@@ -2078,15 +2321,20 @@ export function createWorkspaceRealtimeClient(
         collaboration.captureQueuedUpdate(updateId, origin);
       pump();
     } catch (error) {
+      // The write is in the live document but in no queued update; whatever
+      // carries it next must come from the live document.
+      catchUpOwed = true;
       failProtocol(error);
     }
   };
+
+  let connectionAttempts = 0;
 
   const attachDocument = (): void => {
     if (attached) return;
     cachedStateAtAttach =
       outgoingReady || options.freezeRealtimeUpdate
-        ? Y.encodeStateAsUpdate(options.document.ydoc)
+        ? captureAttachedState(options.document.ydoc)
         : null;
     options.document.ydoc.on('update', onLocalUpdate);
     attached = true;
@@ -2118,12 +2366,27 @@ export function createWorkspaceRealtimeClient(
           // Include edits made during the wait, then ask for the server's vector
           // after its original durable operation; never re-upload the old diff.
           if (!options.freezeRealtimeUpdate)
-            cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+            cachedStateAtAttach = captureAttachedState(options.document.ydoc);
           if (bootstrapWhileWaiting) retryFromServer();
         })
         .catch((error: unknown) => {
           readinessPending = false;
-          if (!disposed) failProtocol(error);
+          if (disposed) return;
+          if (
+            error instanceof DocumentUpdateRejectedError &&
+            mayLackServerHistory(error) &&
+            !laneCatchUpAttempted
+          ) {
+            // The queue cannot drain: its head builds on history the server
+            // never received, which only the live document still carries.
+            // Send that first instead of waiting on a queue that cannot move.
+            laneCatchUpAttempted = true;
+            outgoingReady = true;
+            catchUpOwed = true;
+            if (bootstrapWhileWaiting) retryFromServer();
+            return;
+          }
+          failProtocol(error);
         });
     }
     const prior = options.head.store.getSnapshot();
@@ -2250,6 +2513,11 @@ export function createWorkspaceRealtimeClient(
         clearSocketListeners();
         releaseSocketInFlight();
         const code = socketCloseCode(event);
+        devTrace('workspace.realtime-closed', () => ({
+          documentId,
+          code,
+          accepted: wasAccepted,
+        }));
         if (
           collaborationProtocol &&
           !legacyFallback &&
@@ -2260,6 +2528,19 @@ export function createWorkspaceRealtimeClient(
         ) {
           legacyFallback = true;
           scheduleReconnectAfterLoss();
+          return;
+        }
+        if (
+          options.onCompactDocument &&
+          isCompactDocumentClose(code, socketCloseReason(event))
+        ) {
+          // Not retired: the document moved to the compact format. The host
+          // reopens it with the v4 client; nothing here can reconnect.
+          options.head.setConnectivity('connecting');
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError('DOCUMENT_FORMAT_COMPACT'),
+          );
+          options.onCompactDocument();
           return;
         }
         if (code === CLOSE.protocolRetired) {
@@ -2305,24 +2586,30 @@ export function createWorkspaceRealtimeClient(
       rejectHandshake(
         error instanceof Error ? error : new Error(String(error)),
       );
+      // Access/credential lookups can fail before a socket exists to emit close.
+      // Keep the same reconnect backoff alive without replaying any tool write.
+      scheduleReconnectAfterLoss();
     };
+    // The first connection opens on the access the caller just read to open
+    // the document, and the server authorizes the hello and answers with the
+    // access it grants. Re-reading it first only put an HTTP round trip — and
+    // whatever the main thread was busy with when it returned — between the
+    // document load and the hello. A reconnect re-reads it: time has passed.
+    const refresh = connectionAttempts++ > 0 ? options.refreshAccess : undefined;
     try {
       if (typeof options.webSocketProtocols === 'function') {
         void options
           .webSocketProtocols()
           .then((protocols) =>
-            options.refreshAccess
-              ? options
-                  .refreshAccess('reconnect')
-                  .then(() => openSocket(protocols))
+            refresh
+              ? refresh('reconnect').then(() => openSocket(protocols))
               : openSocket(protocols),
           )
           .catch(failConnection);
       } else {
         const protocols = options.webSocketProtocols;
-        if (options.refreshAccess)
-          void options
-            .refreshAccess('reconnect')
+        if (refresh)
+          void refresh('reconnect')
             .then(() => openSocket(protocols))
             .catch(failConnection);
         else openSocket(protocols);
@@ -2335,7 +2622,8 @@ export function createWorkspaceRealtimeClient(
 
   return {
     start: connect,
-    retryConnection: connect,
+    retryConnection: (retry) =>
+      retry?.refreshAdmission ? retryFromServer() : connect(),
     async dispose() {
       if (disposed) return;
       disposed = true;

@@ -103,8 +103,8 @@ export function ValuePreview({ token }: ValuePreviewProps) {
 
 function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean } }) {
   return (
-    <span className={`font-mono shrink-0 flex items-center gap-1 ${resolved.error ? 'text-red-400/70' : 'opacity-60'}`}>
-      {resolved.error && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
+    <span className={`font-mono shrink-0 flex items-center gap-1 ${resolved.error ? 'text-danger/70' : 'opacity-60'}`}>
+      {resolved.error && <span className="w-1.5 h-1.5 rounded-full bg-danger shrink-0" />}
       = {resolved.text}
     </span>
   );
@@ -158,7 +158,7 @@ function ResolvedColorPreview({ value }: { value: TokenValue }) {
   const color = useResolvedColor(value);
   if (color?.kind !== 'color') {
     return (
-      <span className="text-caption text-red-400/70 truncate max-w-[180px]">
+      <span className="text-caption text-danger/70 truncate max-w-[180px]">
         unresolved
       </span>
     );

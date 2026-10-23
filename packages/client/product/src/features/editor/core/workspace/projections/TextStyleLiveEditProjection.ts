@@ -1,7 +1,7 @@
 import {
-  applyMarkToYFragment,
   captureTextRelativeRange,
   cloneTextDocFragment,
+  editDetachedTextBody,
   resolveTextRelativeRange,
   type BaseNode,
   type TextAbsoluteRange,
@@ -158,8 +158,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   ): TextStyleCommitPlan {
     this.requireTargets(latest, intent);
     if (intent.scope.kind === 'range') {
-      const canonical = latest.getNode(intent.scope.nodeId);
-      const fragment = canonical?.components.text?.doc;
+      const fragment = latest.textBodyFragment(intent.scope.nodeId);
       if (
         !fragment ||
         !this.relativeRange ||
@@ -180,25 +179,25 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   ): void {
     this.applyingCommit = true;
     try {
-      // Text editors are bound to the canonical Y.XmlFragment by identity.
-      // Keep that fragment in place, but route the batch through the mutation
-      // capability so every nested Yjs write uses the workspace's tracked
-      // origin and therefore forms one undoable action.
+      // Text editors are bound to the canonical body. Edit it in place, and
+      // route the batch through the mutation capability so every nested Yjs
+      // write uses the workspace's tracked origin and therefore forms one
+      // undoable action.
       const scene = mutation.scene(this.pageId);
       scene.batchUpdate(() => {
         this.requireTargets(scene, plan.intent);
         for (const nodeId of this.targetNodeIds(plan.intent)) {
-          const fragment = scene.getNode(nodeId)!.components.text!.doc;
-          const range = this.resolveRange(fragment, plan);
-          applyMarkToYFragment(
-            fragment,
-            plan.intent.markName,
-            structuredClone(plan.intent.value),
-            {
-              tokenRef: plan.intent.tokenRef ?? null,
-              ...(range ? { range } : {}),
-            },
-          );
+          scene.editTextBody(nodeId, (body) => {
+            const range = this.resolveRange(body.fragment, plan);
+            body.applyMark(
+              plan.intent.markName,
+              structuredClone(plan.intent.value),
+              {
+                tokenRef: plan.intent.tokenRef ?? null,
+                ...(range ? { range } : {}),
+              },
+            );
+          });
           const valueSources = this.detachPatch(
             scene.getNode(nodeId)!,
             nodeId,
@@ -235,8 +234,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
 
   private captureRange(intent: TextStyleLiveEditIntent): void {
     if (intent.scope.kind !== 'range' || this.relativeRange) return;
-    const fragment = this.graph.getNode(intent.scope.nodeId)?.components.text
-      ?.doc;
+    const fragment = this.graph.textBodyFragment(intent.scope.nodeId);
     if (!fragment)
       throw new TextStyleLiveEditTargetChangedError(intent.scope.nodeId);
     this.relativeRange = captureTextRelativeRange(fragment, intent.scope.range);
@@ -264,22 +262,16 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
         nodeId,
         this.owner,
       );
-      const canonical = this.graph.getNode(nodeId);
-      if (!base?.components.text || !canonical?.components.text)
+      const canonical = this.graph.textBodyFragment(nodeId);
+      if (!base?.components.text || !canonical)
         throw new TextStyleLiveEditTargetChangedError(nodeId);
       const fragment = cloneTextDocFragment(base.components.text.doc);
-      const range = this.resolvePreviewRange(
-        canonical.components.text.doc,
-        intent,
-      );
-      applyMarkToYFragment(
-        fragment,
-        intent.markName,
-        structuredClone(intent.value),
-        {
+      const range = this.resolvePreviewRange(canonical, intent);
+      editDetachedTextBody(fragment, (body) =>
+        body.applyMark(intent.markName, structuredClone(intent.value), {
           tokenRef: intent.tokenRef ?? null,
           ...(range ? { range } : {}),
-        },
+        }),
       );
       patches.set(nodeId, {
         text: { doc: fragment },

@@ -33,11 +33,14 @@ import type { TokenPreviewStore } from './preview/TokenPreviewStore';
 import type { ResolutionCache } from './ResolutionCache';
 import type { TokenStoreChangeInput } from './storeChanges';
 import type { TokenSetState } from './tokenSetState';
+import type { FlatTokenState } from './flatTokenState';
 
 export interface TokenStoreInternals {
   // --- Y.Doc backing ---
   readonly ydoc: Y.Doc;
   readonly ySets: Y.Map<Y.Map<unknown>>;
+  /** Flat tokens root (`TOKENS_ROOT`): TokenId → record carrying its `setId`. */
+  readonly yTokens: Y.Map<Y.Map<unknown>>;
   readonly yTokenThemes: Y.Map<Y.Map<unknown>>;
   readonly yTokenThemeGroups: Y.Map<Y.Map<unknown>>;
   readonly yActiveTokenThemes: Y.Map<string>;
@@ -54,6 +57,8 @@ export interface TokenStoreInternals {
 
   // --- canonical set-state map (mutated in place) ---
   readonly setStates: Map<string, TokenSetState>;
+  /** Decoded flat records + per-Set membership (mutated in place). */
+  readonly flatTokens: FlatTokenState;
 
   // --- reassignable shadow maps (get/set — the facade owns the field) ---
   getSetSnapshots(): PersistentOrderedMap<string, MaterializedTokenSet>;

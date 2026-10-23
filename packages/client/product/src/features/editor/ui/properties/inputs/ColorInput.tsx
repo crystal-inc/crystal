@@ -37,7 +37,7 @@ import { useFieldTokenBinding } from '@/features/editor/ui/values/binding/useFie
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
 import { EditorColorPickerPopover } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { TokenPickerBody } from '@/features/tokens/picker/components/TokenPickerBody';
-import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
+import { useImagePaintPreviewSrc } from '@/features/editor/core/hooks/useImagePaintPreviewSrc';
 
 const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {
   paintTypes: ['solid'],
@@ -140,7 +140,7 @@ export function ColorInput({
   const pickerPaint: Paint = baseRgba
     ? { type: 'solid', color: baseRgba }
     : paint;
-  const previewSrc = imagePaintPreviewSrc(doc, paint);
+  const previewSrc = useImagePaintPreviewSrc(doc, paint);
 
   const hexText =
     paint.type === 'solid'
@@ -185,12 +185,12 @@ export function ColorInput({
     )
       .then((result) => {
         if (!result.ok && result.error.code !== 'no-op')
-          notify(result.error.message, { error: true });
+          notify(result.error.message, { severity: 'error' });
       })
       .catch((error: unknown) =>
         notify(
           error instanceof Error ? error.message : 'Color binding failed',
-          { error: true },
+          { severity: 'error' },
         ),
       );
     return true;
@@ -505,7 +505,7 @@ export function ColorInput({
                         error instanceof Error
                           ? error.message
                           : 'Could not create a color token',
-                        { error: true },
+                        { severity: 'error' },
                       ),
                     );
                   return true;

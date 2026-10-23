@@ -70,9 +70,9 @@ function fireAndReportFailure(
 ): void {
   void operation
     .then((result) => {
-      if (!result.ok) notify(failureMessage, { error: true });
+      if (!result.ok) notify(failureMessage, { severity: 'error' });
     })
-    .catch(() => notify(failureMessage, { error: true }));
+    .catch(() => notify(failureMessage, { severity: 'error' }));
 }
 
 export function useInstanceMenu(): InstanceMenuValue {

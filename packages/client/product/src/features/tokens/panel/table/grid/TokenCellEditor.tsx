@@ -1,5 +1,7 @@
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   useRef,
+  useId,
   useState,
   type FocusEvent,
   type KeyboardEvent,
@@ -73,6 +75,7 @@ export function TokenCellEditor({
     editPath: token.path,
     defaultType: null,
   });
+  const errorId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const settled = useRef(false);
   const busy = useRef(false);
@@ -174,10 +177,20 @@ export function TokenCellEditor({
     else cancel();
   };
 
+  const error =
+    draft.resolutionError ??
+    (draft.isDuplicate ? DUPLICATE : null) ??
+    draft.validationError ??
+    draft.saveError;
+  const accessibility = {
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': error ? errorId : undefined,
+  };
   let field: ReactNode;
   if (column === 'name') {
     field = (
       <input
+        {...accessibility}
         aria-label={label}
         value={draft.name}
         onChange={(event) => draft.setName(event.target.value)}
@@ -187,6 +200,7 @@ export function TokenCellEditor({
   } else if (column === 'description') {
     field = (
       <input
+        {...accessibility}
         aria-label={label}
         value={draft.description}
         placeholder='Add a description'
@@ -197,6 +211,7 @@ export function TokenCellEditor({
   } else if (summary.authoring.kind === 'select') {
     field = (
       <Select
+        {...accessibility}
         value={valueSource(draft.value)}
         options={summary.authoring.options.map((option) => ({
           value: option,
@@ -214,6 +229,7 @@ export function TokenCellEditor({
     const numeric = summary.authoring.kind === 'number-source';
     field = (
       <ValueSourceInput
+        {...accessibility}
         ariaLabel={label}
         text={text}
         onTextChange={(next) => {
@@ -233,12 +249,6 @@ export function TokenCellEditor({
     );
   }
 
-  const error =
-    draft.resolutionError ??
-    (draft.isDuplicate ? DUPLICATE : null) ??
-    draft.validationError ??
-    draft.saveError;
-
   return (
     <div
       ref={wrapperRef}
@@ -257,9 +267,14 @@ export function TokenCellEditor({
         </span>
       ) : null}
       {error ? (
-        <span role='alert' className='text-caption text-danger'>
+        <InlineNotice
+          appearance='plain'
+          severity='error'
+          live={draft.saveError || draft.resolutionError ? 'assertive' : 'off'}
+          id={errorId}
+        >
           {error}
-        </span>
+        </InlineNotice>
       ) : null}
     </div>
   );

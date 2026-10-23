@@ -16,7 +16,6 @@ import type { ColorModifier } from '../types';
 import { findReferences } from '../source/references';
 import {
   bindingTargetKey,
-  parseBindingTargetKey,
   type BindingTarget,
 } from './targets';
 import { targetCollectionLocator, readCollection } from './collection';
@@ -93,8 +92,8 @@ export function writeValueSourceEntries(
 
 /**
  * Remove a value-source entry by its key. Drops the `valueSources` component
- * entirely when no sources remain, and clears the matching collection item's
- * `referenceId` when no other entry still references it.
+ * entirely when no sources remain. A collection item keeps its `referenceId`:
+ * it is the item's identity, not a marker of being bound.
  *
  * Single-entry convenience wrapper around `clearValueSourceEntries`.
  */
@@ -134,20 +133,19 @@ export function clearValueSourceEntries(
   } else {
     graph.updateComponent(nodeId, 'valueSources', { sources: rest });
   }
-
-  for (const key of targetKeys) {
-    clearOrphanReferenceId(graph, nodeId, key, rest);
-  }
 }
 
 // --- internals ---
 
 /**
- * Stamp `target.itemKey` onto the matching collection item's `referenceId` so
- * the item and its entry key share identity — the identity contract
- * `writeResolvedValue`'s `findCollectionItemIndex` lookup relies on. No-op if
- * the target addresses a non-collection field, the node has no items in that
- * collection, or some item already carries the requested id.
+ * Make the collection item a target addresses carry `target.itemKey` as its
+ * `referenceId`, so the item and its entry key share identity — the identity
+ * `writeResolvedValue` addresses the item by. Every item written today is
+ * minted an id, so this only does work for a LEGACY row persisted without
+ * one, whose first binding is also its first write (the compatibility path
+ * `ensureCollectionItemId` exists for). No-op if the target addresses a
+ * non-collection field, the node has no items in that collection, or an item
+ * already carries the requested id.
  *
  * Strategy when no item carries the id yet:
  *
@@ -156,29 +154,28 @@ export function clearValueSourceEntries(
  *     addresses its item with its own fabricated key, so without the index a
  *     node with several unstamped items would mis-target: the first-unstamped
  *     fallback below stamps `items[0]` regardless of which row was edited, and
- *     the subsequent `findCollectionItemIndex` write then lands on the WRONG
+ *     the subsequent write by that key then lands on the WRONG
  *     item. The index pins the stamp to the exact item being edited.
  *  2. Otherwise pick the first item that has no `referenceId` and stamp it —
  *     the correct behavior when there is a single unstamped item, or when the
  *     caller can't supply an index (token binding via the picker).
- *
- * Either way the item and the caller's key then share identity — the contract
- * `writeResolvedValue`'s `findCollectionItemIndex` lookup relies on. No-op if
- * the target addresses a non-collection field, the node has no items in that
- * collection, or some item already carries the requested id.
- *
+ * *
  * Exported so `writeResolvedValue` can self-heal a collection write whose
  * caller never stamped the id (the trivial plain-number `setValueSource`
  * path: a typed stroke width has no entry to hang identity off, yet must still
  * land on the item).
  */
 export function ensureCollectionReferenceId(
-  graph: Pick<SceneGraphLike, 'getNode' | 'updateCollectionItem'>,
+  graph: Pick<
+    SceneGraphLike,
+    'getNode' | 'getCollectionItem' | 'ensureCollectionItemId'
+  >,
   nodeId: string,
   target: BindingTarget,
 ): void {
   const loc = targetCollectionLocator(target);
   if (!loc) return;
+  if (graph.getCollectionItem(nodeId, loc.collection, loc.itemKey)) return;
 
   const node = graph.getNode(nodeId);
   if (!node) return;
@@ -199,45 +196,6 @@ export function ensureCollectionReferenceId(
       : items.findIndex((item) => !item.referenceId);
   if (idx < 0) return;
 
-  graph.updateCollectionItem(nodeId, loc.collection, idx, {
-    referenceId: loc.itemKey,
-  });
+  graph.ensureCollectionItemId(nodeId, loc.collection, idx, loc.itemKey);
 }
 
-/**
- * When the removed entry pointed at a collection item, strip the item's
- * `referenceId` unless another entry still references the same id.
- */
-function clearOrphanReferenceId(
-  graph: SceneGraphLike,
-  nodeId: string,
-  removedKey: string,
-  remaining: Record<string, unknown>,
-): void {
-  const target = safeParse(removedKey);
-  const loc = target ? targetCollectionLocator(target) : null;
-  if (!target || !loc) return;
-
-  // Another entry on the same item keeps the referenceId alive.
-  const prefix = `${target.kind}:${loc.itemKey}:`;
-  if (Object.keys(remaining).some((k) => k.startsWith(prefix))) return;
-
-  const idx = graph.findCollectionItemIndex(
-    nodeId,
-    loc.collection,
-    loc.itemKey,
-  );
-  if (idx < 0) return;
-
-  graph.clearCollectionItemField(nodeId, loc.collection, idx, 'referenceId');
-}
-
-function safeParse(
-  key: string,
-): ReturnType<typeof parseBindingTargetKey> | null {
-  try {
-    return parseBindingTargetKey(key);
-  } catch {
-    return null;
-  }
-}

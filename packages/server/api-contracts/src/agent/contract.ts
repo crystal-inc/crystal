@@ -36,6 +36,27 @@ const ToolCallId = z.string().min(1).max(512)
 const Subject = z.string().max(200).nullable()
 const Lint = z.object({ errorCount: Count, warningCount: Count }).strict()
 
+/** Validated canvas work, scoped to its real nodes rather than the model's raw tool input. */
+export const AgentCanvasTargetSchema = z.object({
+  operation: z.enum(['create', 'edit', 'read', 'remove']),
+  pageId: NodeIdSchema,
+  nodeIds: z.array(NodeIdSchema).max(4096),
+  removedGeometry: z.array(z.object({
+    nodeId: NodeIdSchema,
+    points: z.array(z.object({ x: z.number().finite(), y: z.number().finite() }).strict()).length(4),
+  }).strict()).max(4096).optional(),
+}).strict().superRefine((target, context) => {
+  if (target.removedGeometry === undefined) return
+  if (target.operation !== 'remove') context.addIssue({ code: z.ZodIssueCode.custom, message: 'Only removals carry retained geometry' })
+  if (target.removedGeometry.some((geometry) => !target.nodeIds.includes(geometry.nodeId))) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Retained geometry must belong to a target node' })
+})
+export interface AgentCanvasTarget {
+  readonly operation: z.infer<typeof AgentCanvasTargetSchema>['operation']
+  readonly pageId: string
+  readonly nodeIds: readonly string[]
+  readonly removedGeometry?: readonly Readonly<{ nodeId: string; points: readonly Readonly<{ x: number; y: number }>[] }>[]
+}
+
 /** The caller's connected device, as `localAi.connect` established it. */
 export const AgentDeviceRefSchema = z.object({ deviceId: LocalAiIdSchema, connectionId: LocalAiIdSchema }).strict()
 export type AgentDeviceRef = z.infer<typeof AgentDeviceRefSchema>
@@ -118,6 +139,7 @@ export const AGENT_TURN_FAILURE_CODES = [
   'deadline-exceeded',
   'step-limit',
   'token-budget',
+  'history-limit',
   'no-progress',
   'document-unavailable',
   'retries-exhausted',
@@ -155,6 +177,8 @@ export type AgentCanvasActivity = z.infer<typeof AgentCanvasActivitySchema>
 
 /** The closed event vocabulary (spec §8 + `turn.queued`, which carries the user's own message). */
 export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
+  /** Transient stream replay boundary; never appended to the durable journal. */
+  z.object({ kind: z.literal('stream.ready') }).strict(),
   AgentCanvasActivitySchema,
   z
     .object({
@@ -173,6 +197,13 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('message.completed'), step: Step, text: z.string().max(200_000) }).strict(),
   z.object({ kind: z.literal('message.retracted'), step: Step }).strict(),
   z.object({ kind: z.literal('tool.started'), step: Step, toolCallId: ToolCallId, name: ToolName, subject: Subject, count: Count }).strict(),
+  z.object({ kind: z.literal('tool.canvas-targets'), toolCallId: ToolCallId, targets: z.array(AgentCanvasTargetSchema).min(1).max(4096) }).strict(),
+  z.object({
+    kind: z.literal('tool.canvas-committed'), toolCallId: ToolCallId,
+    createdIds: z.array(NodeIdSchema).max(4096).optional(),
+    createdRootIds: z.array(NodeIdSchema).max(4096).optional(),
+    serverSequence: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  }).strict(),
   z
     .object({
       kind: z.literal('tool.completed'),
@@ -181,6 +212,9 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
       subject: Subject,
       count: Count,
       changedIds: z.array(NodeIdSchema).max(4096),
+      createdIds: z.array(NodeIdSchema).max(4096).optional(),
+      createdRootIds: z.array(NodeIdSchema).max(4096).optional(),
+      serverSequence: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
       lint: Lint.nullable(),
       photoAttribution: z.object({
         credit: z.string().min(1).max(200),
@@ -238,16 +272,21 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
 export type AgentSessionEventPayload = z.infer<typeof AgentSessionEventPayloadSchema>
 export type AgentSessionEventKind = AgentSessionEventPayload['kind']
 
-/** One entry of a root session's log: `seq` is gapless and monotonic; children log with `sessionPath`. */
+/** Durable seqs are positive; a transient ready marker repeats the replay cursor (possibly zero). */
 export const AgentSessionEventSchema = z
   .object({
-    seq: z.number().int().min(1),
+    seq: z.number().int().min(0),
     turnId: AgentTurnIdSchema.nullable(),
     sessionPath: z.array(AgentSessionIdSchema).max(4),
     payload: AgentSessionEventPayloadSchema,
     createdAt: z.string().min(1).max(64),
   })
   .strict()
+  .superRefine((event, context) => {
+    if (event.payload.kind === 'stream.ready') {
+      if (event.turnId !== null || event.sessionPath.length > 0) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Stream readiness is not a turn or child event' })
+    } else if (event.seq < 1) context.addIssue({ code: z.ZodIssueCode.custom, path: ['seq'], message: 'Durable events require a positive sequence' })
+  })
 export type AgentSessionEvent = z.infer<typeof AgentSessionEventSchema>
 
 /** Connection control, emitted once after journal history has drained; never persisted. */

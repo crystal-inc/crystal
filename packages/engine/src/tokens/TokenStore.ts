@@ -1,8 +1,10 @@
 /**
- * Yjs-backed TokenStore adapter. Backing: five top-level Y.Maps —
- * `tokenSets`, `themes`, `themeGroups`,
- * `activeThemes` (themeGroupId → themeId), and `tokenSetStatuses`
- * (setId → status).
+ * Yjs-backed TokenStore adapter. Backing: six top-level Y.Maps —
+ * `tokenSets`, `tokens` (flat TokenId → record carrying its `setId`),
+ * `themes`, `themeGroups`, `activeThemes` (themeGroupId → themeId), and
+ * `tokenSetStatuses` (setId → status). Tokens of documents written before the
+ * flat root still live nested in their Set's `tokens` map and are read from
+ * there; see `keys.ts`.
  * Each record is a shallow Y.Map with `sys:*` identity + one bare JSON body
  * field per domain concept (see §3.7 of the spec).
  *
@@ -85,6 +87,9 @@ import { hydrateTokenStoreState } from './hydrateTokenStore';
 import { UngroupedThemeGroups } from './ungroupedThemes';
 import { installPreviewSync } from './tokenStorePreviewSync';
 import { onSetsChanged } from './observers/onSetsChanged';
+import { onFlatTokensChanged } from './observers/onFlatTokensChanged';
+import { FlatTokenState } from './flatTokenState';
+import { TOKENS_ROOT } from './keys';
 import {
   onActiveTokenThemesChanged,
   onTokenThemeGroupsChanged,
@@ -157,6 +162,7 @@ export type {
 export class TokenStore {
   private readonly ydoc: Y.Doc;
   private readonly ySets: Y.Map<Y.Map<unknown>>;
+  private readonly yTokens: Y.Map<Y.Map<unknown>>;
   private readonly yTokenThemes: Y.Map<Y.Map<unknown>>;
   private readonly yTokenThemeGroups: Y.Map<Y.Map<unknown>>;
   private readonly yActiveTokenThemes: Y.Map<string>;
@@ -168,6 +174,9 @@ export class TokenStore {
   private readonly unsubscribePreviews: () => void;
 
   private readonly setStates = new Map<string, TokenSetState>();
+  private readonly flatTokens = new FlatTokenState();
+  /** Transactions whose observer phase is one notification batch (see constructor). */
+  private observerPhaseBatches = 0;
   private setSnapshots = emptyPersistentOrderedMap<
     string,
     MaterializedTokenSet
@@ -201,6 +210,11 @@ export class TokenStore {
   private readonly setsObserver: (
     events: Y.YEvent<Y.AbstractType<unknown>>[],
   ) => void;
+  private readonly flatTokensObserver: (
+    events: Y.YEvent<Y.AbstractType<unknown>>[],
+  ) => void;
+  private readonly beforeObserverCalls: (transaction: Y.Transaction) => void;
+  private readonly afterTransaction: () => void;
   private readonly tokenThemesObserver: (
     events: Y.YEvent<Y.AbstractType<unknown>>[],
   ) => void;
@@ -227,6 +241,8 @@ export class TokenStore {
   ) {
     this.ydoc = ydoc;
     this.ySets = ySets;
+    this.yTokens =
+      options.tokensRoot ?? ydoc.getMap<Y.Map<unknown>>(TOKENS_ROOT);
     this.yTokenThemes = yTokenThemes;
     this.yTokenThemeGroups = yTokenThemeGroups;
     this.yActiveTokenThemes = yActiveTokenThemes;
@@ -261,6 +277,8 @@ export class TokenStore {
     );
     const shadows = hydrateTokenStoreState({
       ySets: this.ySets,
+      yTokens: this.yTokens,
+      flatTokens: this.flatTokens,
       yTokenThemes: this.yTokenThemes,
       yTokenThemeGroups: this.yTokenThemeGroups,
       yActiveTokenThemes: this.yActiveTokenThemes,
@@ -277,6 +295,7 @@ export class TokenStore {
     this.internals = {
       ydoc: this.ydoc,
       ySets: this.ySets,
+      yTokens: this.yTokens,
       yTokenThemes: this.yTokenThemes,
       yTokenThemeGroups: this.yTokenThemeGroups,
       yActiveTokenThemes: this.yActiveTokenThemes,
@@ -289,6 +308,7 @@ export class TokenStore {
       tokenIdGenerator: this.tokenIdGenerator,
       onTokenStoreWork: this.onTokenStoreWork,
       setStates: this.setStates,
+      flatTokens: this.flatTokens,
       getSetSnapshots: () => this.setSnapshots,
       setSetSnapshots: (next) => void (this.setSnapshots = next),
       getTokenThemeShadow: () => this.tokenThemeShadow,
@@ -312,6 +332,32 @@ export class TokenStore {
     );
 
     this.setsObserver = (events) => onSetsChanged(this.internals, events);
+    this.flatTokensObserver = (events) =>
+      onFlatTokensChanged(this.internals, events);
+    // A transaction that touches BOTH the Set records and the flat tokens
+    // (create a Set with tokens, remove a Set, import, move a legacy nested
+    // token) fires two deep observers. Each reconciles its half immediately,
+    // but subscribers get ONE notification once both have run — never an
+    // intermediate state with a Set and its tokens out of step. Yjs emits
+    // `afterTransaction` after every observer, even when one throws.
+    this.beforeObserverCalls = (transaction) => {
+      if (
+        !transactionTouchesRoot(transaction, this.ySets) ||
+        !transactionTouchesRoot(transaction, this.yTokens)
+      ) {
+        return;
+      }
+      this.observerPhaseBatches += 1;
+      this.notificationBatchDepth += 1;
+    };
+    this.afterTransaction = () => {
+      if (this.observerPhaseBatches === 0) return;
+      this.observerPhaseBatches -= 1;
+      this.notificationBatchDepth -= 1;
+      if (this.notificationBatchDepth === 0 && this.pendingChange) {
+        this.emitChange(this.pendingChange);
+      }
+    };
     this.tokenThemesObserver = (events) =>
       onModesChanged(this.internals, events);
     this.tokenThemeGroupsObserver = (events) =>
@@ -321,7 +367,10 @@ export class TokenStore {
     this.setStatusesObserver = (event) =>
       onSetStatusesChanged(this.internals, event);
 
+    this.ydoc.on('beforeObserverCalls', this.beforeObserverCalls);
+    this.ydoc.on('afterTransaction', this.afterTransaction);
     this.ySets.observeDeep(this.setsObserver);
+    this.yTokens.observeDeep(this.flatTokensObserver);
     this.yTokenThemes.observeDeep(this.tokenThemesObserver);
     this.yTokenThemeGroups.observeDeep(this.tokenThemeGroupsObserver);
     this.yActiveTokenThemes.observe(this.activeTokenThemesObserver);
@@ -329,7 +378,10 @@ export class TokenStore {
   }
 
   destroy(): void {
+    this.ydoc.off('beforeObserverCalls', this.beforeObserverCalls);
+    this.ydoc.off('afterTransaction', this.afterTransaction);
     this.ySets.unobserveDeep(this.setsObserver);
+    this.yTokens.unobserveDeep(this.flatTokensObserver);
     this.yTokenThemes.unobserveDeep(this.tokenThemesObserver);
     this.yTokenThemeGroups.unobserveDeep(this.tokenThemeGroupsObserver);
     this.yActiveTokenThemes.unobserve(this.activeTokenThemesObserver);
@@ -780,4 +832,20 @@ export class TokenStore {
       }
     }
   }
+}
+
+/** Whether `transaction` changed `root` or anything nested under it. */
+function transactionTouchesRoot(transaction: Y.Transaction, root: object): boolean {
+  for (const type of transaction.changed.keys()) {
+    let current: object = type;
+    let item = type._item;
+    while (item !== null) {
+      const parent = item.parent;
+      if (!(parent instanceof Y.AbstractType)) break;
+      current = parent;
+      item = parent._item;
+    }
+    if (current === root) return true;
+  }
+  return false;
 }

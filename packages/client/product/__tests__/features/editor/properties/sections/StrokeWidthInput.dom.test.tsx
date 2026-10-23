@@ -226,7 +226,7 @@ describe('StrokeInputs — width commit', () => {
     await waitFor(() => expect(strokeWidth(doc, nodeId)).toBe(12));
   });
 
-  it('typing into the SECOND unstamped stroke targets strokes[1], leaving strokes[0] untouched', async () => {
+  it('typing into the SECOND stroke targets strokes[1], leaving strokes[0] untouched', async () => {
     const { doc, user, nodeId } = await setupTwoStrokes();
     expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
     expect(strokeWidthAt(doc, nodeId, 1)).toBe(3);
@@ -243,8 +243,9 @@ describe('StrokeInputs — width commit', () => {
     // used to write) is unchanged.
     await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(9));
     expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
-    // Only the addressed item adopted a referenceId — its sibling stays lazy.
-    expect(strokeRefAt(doc, nodeId, 0)).toBeUndefined();
+    // Each stroke keeps its own identity.
+    expect(strokeRefAt(doc, nodeId, 0)).toEqual(expect.any(String));
+    expect(strokeRefAt(doc, nodeId, 0)).not.toBe(strokeRefAt(doc, nodeId, 1));
   });
 
   it('typing into strokes[0] then strokes[1] lands each value on its own stroke', async () => {
@@ -328,9 +329,15 @@ describe('SourceablePropertyInput — stroke width scrub (onChange path)', () =>
             target={STROKE_WIDTH}
             value={width}
             onChange={(n) =>
-              page.sceneGraph.updateCollectionItem(nodeId, 'strokes', 0, {
-                weight: uniformValue(n),
-              })
+              page.sceneGraph.updateCollectionItem(
+                nodeId,
+                'strokes',
+                page.sceneGraph.getNode(nodeId)!.components.strokes!.strokes[0]!
+                  .referenceId!,
+                {
+                  weight: uniformValue(n),
+                },
+              )
             }
             label='SW'
             ariaLabel='Stroke width'

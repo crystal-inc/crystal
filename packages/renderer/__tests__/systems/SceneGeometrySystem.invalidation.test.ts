@@ -14,10 +14,20 @@ import {
   SceneGeometrySystem,
 } from '../../src/systems/SceneGeometryProjection';
 import {
+  allDirty,
   drain,
   projectConservatively,
   withGeometryPair,
 } from './invariants/_fixedFreeGeometryFixture';
+import {
+  departedContainerInvalidations,
+  geometryInvalidationsForDirty,
+  materializeSceneGeometry,
+} from '../../src/systems/SceneGeometryProjection';
+import {
+  buildGeometryDependencyIndex,
+  indexedFlowParent,
+} from '../../src/systems/sceneGeometry/dependencyGraph';
 
 import { geometryTestScene } from './_geometryTestScene';
 import { effectiveSceneGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
@@ -96,6 +106,239 @@ function geometry(graph: Graph) {
   ].map(([id, node]) => [id, node.parentId, node.components.transform]);
 }
 
+function hugRow() {
+  const graph = createStandaloneSceneGraph();
+  const row = createNode('frame', {
+    transform: { x: 0, y: 0, width: 10, height: 10 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+      },
+    },
+  });
+  row.id = 'row';
+  graph.addNode(row);
+  for (const id of ['a', 'b', 'c']) {
+    const item = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 20 },
+    });
+    item.id = id;
+    graph.addNode(item, row.id);
+  }
+  const lone = createNode('frame', {
+    transform: { x: 500, y: 0, width: 50, height: 50 },
+  });
+  lone.id = 'lone';
+  graph.addNode(lone);
+  const system = new SceneGeometrySystem();
+  system.init(context(graph));
+  system.update();
+  drain(graph);
+  return {
+    graph,
+    system,
+    close() {
+      system.destroy();
+      graph.destroy();
+    },
+  };
+}
+
+describe('SceneGeometrySystem private geometry', () => {
+  it('examines only the private patches an edit can change', () => {
+    // An imported page opens with its derived geometry private: every hugging
+    // row below settles in the derived-background layer, not the document.
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 300; i++) {
+      const row = createNode('frame', {
+        transform: { x: 0, y: i * 50, width: 10, height: 10 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+          },
+        },
+      });
+      row.id = `row-${i}`;
+      graph.addNode(row);
+      const item = createNode('rect', {
+        transform: { x: 0, y: 0, width: 40, height: 20 },
+      });
+      item.id = `item-${i}`;
+      graph.addNode(item, row.id);
+    }
+    const lone = createNode('rect', {
+      transform: { x: 900, y: 0, width: 50, height: 50 },
+    });
+    lone.id = 'lone';
+    graph.addNode(lone);
+    const system = new SceneGeometrySystem();
+    system.init(context(graph));
+    system.update();
+    drain(graph);
+    const scene = geometryTestScene(graph);
+    try {
+      expect([...scene.overriddenIds()].length).toBeGreaterThanOrEqual(300);
+      graph.updateComponent('lone', 'transform', { width: 60 });
+      const dirty = drain(graph);
+      const reads = vi.spyOn(graph, 'getNode');
+      system.update(dirty);
+      const readIds = new Set(reads.mock.calls.map(([id]) => id));
+      reads.mockRestore();
+      // Nothing about the rows changed, so none of their patches is revisited.
+      expect([...readIds].filter((id) => id.startsWith('row-'))).toEqual([]);
+      expect(
+        effectiveSceneGraph(graph, scene).getNode('row-7')?.components.transform
+          .width,
+      ).not.toBe(10);
+    } finally {
+      system.destroy();
+      graph.destroy();
+    }
+  });
+});
+
+describe('SceneGeometrySystem overlay changes', () => {
+  it('projects nothing for an id that only a preview changed', () => {
+    const { graph, system, close } = hugRow();
+    try {
+      const project = vi.spyOn(SceneGeometryProjection.prototype, 'project');
+      // A gesture lifted 'b' in the overlay; the committed scene is unchanged.
+      system.update({
+        ...drain(graph),
+        isEmpty: false,
+        nodes: new Set(['b']),
+        overlayOnlyNodes: new Set(['b']),
+      });
+      expect(project).not.toHaveBeenCalled();
+      project.mockRestore();
+    } finally {
+      close();
+    }
+  });
+});
+
+describe('SceneGeometrySystem deletion', () => {
+  it('commits no projection when a fixed frame loses a child', () => {
+    const { graph, close } = hugRow();
+    try {
+      const fixed = createNode('frame', {
+        transform: { x: 0, y: 300, width: 200, height: 200 },
+      });
+      fixed.id = 'fixed';
+      graph.addNode(fixed);
+      const leaf = createNode('rect', {
+        transform: { x: 10, y: 10, width: 20, height: 20 },
+      });
+      leaf.id = 'leaf';
+      graph.addNode(leaf, fixed.id);
+      const change = departedContainerInvalidations(graph, ['leaf']);
+      graph.removeNode('leaf');
+      const project = vi.spyOn(SceneGeometryProjection.prototype, 'project');
+      expect(materializeSceneGeometry(graph, change).passes).toBe(0);
+      expect(project).not.toHaveBeenCalled();
+      project.mockRestore();
+    } finally {
+      close();
+    }
+  });
+
+  it('commits a reflow of the Flex container a deleted child left', () => {
+    withGeometryPair(hugRow, (committed, reference) => {
+      const change = departedContainerInvalidations(committed.graph, ['b']);
+      committed.graph.batchUpdate(() => {
+        committed.graph.removeNode('b');
+        materializeSceneGeometry(committed.graph, change);
+      });
+      reference.graph.removeNode('b');
+      materializeSceneGeometry(reference.graph, ['row']);
+      expect(committed.graph.getNode('row')?.components.transform).toEqual(
+        reference.graph.getNode('row')?.components.transform,
+      );
+    });
+  });
+
+  it('defers text past the budget instead of failing the commit', () => {
+    const { graph, close } = hugRow();
+    const projection = new SceneGeometryProjection({ textLayoutMetrics: null });
+    vi.spyOn(projection, 'project').mockReturnValue({
+      patches: new Map([['row', { transform: { width: 77 } }]]),
+      passes: 1,
+      diagnostics: [
+        {
+          kind: 'text-measurement-limit',
+          passes: 1,
+          stages: ['text-intrinsic'],
+          affectedIds: ['a'],
+          deferredIds: ['a'],
+        } as never,
+      ],
+      stageDurations: [],
+    } as never);
+    const system = new SceneGeometrySystem(projection);
+    const marks: string[] = [];
+    system.init({
+      ...(context(graph) as object),
+      dirtyTracker: {
+        markNodeComponents: (id: string) => marks.push(id),
+        markNode: (id: string) => marks.push(id),
+      },
+    } as never);
+    try {
+      expect(() => system.materialize(graph, ['row'])).not.toThrow();
+      expect(graph.getNode('row')?.components.transform.width).toBe(77);
+      // The next frame is owed the deferred text.
+      expect(marks).toEqual(['a']);
+    } finally {
+      system.destroy();
+      close();
+    }
+  });
+
+  it('reflows only the container a deleted node left', () => {
+    const { graph, close } = hugRow();
+    try {
+      const index = buildGeometryDependencyIndex(graphGeometryRead(graph));
+      graph.removeNode('b');
+      graph.removeNode('lone');
+      const dirty = drain(graph);
+      const lookup = (id: string) => indexedFlowParent(index, id);
+      // Deleting used to be unclassified, which projected the whole page.
+      expect(geometryInvalidationsForDirty(graph, dirty)).toBeUndefined();
+      const facts = geometryInvalidationsForDirty(graph, dirty, false, lookup);
+      expect(new Set(facts?.map(({ nodeId }) => nodeId))).toEqual(
+        new Set(['row']),
+      );
+      expect(facts?.every(({ reason }) => reason === 'delete')).toBe(true);
+      expect(geometryInvalidationsForDirty(graph, {
+        ...dirty,
+        nodes: new Set(['never-indexed']),
+      }, false, lookup)).toBeUndefined();
+    } finally {
+      close();
+    }
+  });
+
+  it('settles a deletion exactly as a whole-scene projection does', () => {
+    withGeometryPair(hugRow, (optimized, reference) => {
+      const rowWidth = () =>
+        effectiveSceneGraph(optimized.graph, geometryTestScene(optimized.graph))
+          .getNode('row')!.components.transform.width;
+      const before = rowWidth();
+      for (const owner of [optimized, reference]) owner.graph.removeNode('b');
+      optimized.system.update(drain(optimized.graph));
+      drain(reference.graph);
+      reference.system.update(allDirty());
+      expect(geometry(optimized.graph)).toEqual(geometry(reference.graph));
+      // The hugging row lost one 40-wide item and the gap beside it.
+      expect(rowWidth()).toBeLessThan(before - 40);
+    });
+  });
+});
+
 describe('SceneGeometrySystem semantic invalidation', () => {
   it.each([
     'rect',
@@ -164,7 +407,9 @@ describe('SceneGeometrySystem semantic invalidation', () => {
         (graph: Graph) =>
           graph.batchUpdate(() => {
             graph.updateComponent('root', 'transform', { x: -50, y: 110 });
-            graph.updateComponent('child', 'transform', { width: 90 });
+            // A direct child: a fixed nested frame does not read its own
+            // children, so a grandchild's size reaches no container above it.
+            graph.updateComponent('nested', 'transform', { width: 90 });
           }),
         (graph: Graph) => graph.moveNode('child', 'root'),
       ];
@@ -260,3 +505,4 @@ describe('SceneGeometrySystem semantic invalidation', () => {
     }
   });
 });
+

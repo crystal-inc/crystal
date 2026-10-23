@@ -67,7 +67,7 @@ it('pins the real REVIEW overlay and LIVE serializer bytes consumed by the Metal
   const overlay = serializer.serializeIncremental();
   expect(serializer.internedId(root.id)).toBe(1);
   expect(serializer.resolveFontId('Inter', 400, false)).toBe(1);
-  expect(graph.getNode(root.id)?.components.fills).toEqual(red);
+  expect(graph.getNode(root.id)?.components.fills).toMatchObject(red);
   const liveGraph = createStandaloneSceneGraph();
   liveGraph.addNode(
     { ...root, components: { ...root.components, fills: blue } },

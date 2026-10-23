@@ -141,6 +141,8 @@ export type DragSubject =
     };
 
 export interface CanvasNodeDragSession {
+  /** The press has crossed the movement threshold; arming alone is not a drag. */
+  readonly isDragging: boolean;
   /** Feed one complete reading of the gesture's inputs. */
   sample(sample: DragSample): void;
   /**
@@ -334,6 +336,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.dropHighlight.set(active.previewParentId);
   }
 
+  get isDragging(): boolean {
+    return this.cursor.hasCrossedThreshold;
+  }
+
   sample(sample: DragSample): void {
     if (this.ended) return;
     if (!this.active) return;
@@ -417,6 +423,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       }
 
       const state = this.context.state;
+      // Sampling cannot move anything before the drag threshold. Settlement
+      // must use the same rule: layout/projection changes during a plain press
+      // are not user movement and must never become a Move or reset a click pair.
+      if (!this.cursor.hasCrossedThreshold) {
+        state.tryReleaseLock(active.nodeId);
+        return { kind: 'click' };
+      }
 
       // A pending dwell fires on release, so dropping inside a frame still enters it.
       const flushedFrame = this.dwell.flush();
@@ -467,9 +480,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         }
         return target.x !== world.x || target.y !== world.y;
       });
-      // Read before `release()` ends the tracker.
-      const travelled = this.cursor.hasCrossedThreshold;
-
       if (!reparented && !plan.reorder && !moved) {
         // No-op gesture: clear overlays without a commit. What a click selects is
         // `SelectionHandler`'s call, settled from the outcome.
@@ -479,7 +489,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
           () => this.release(),
           () => this.timingDetails(),
         );
-        return travelled ? { kind: 'no-change' } : { kind: 'click' };
+        return { kind: 'no-change' };
       }
 
       // Preflight outside the atomic so a refused gesture leaves no history entry.
@@ -1509,15 +1519,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private beginDrag(origin: NodeDragOrigin): void {
     const nodeId = origin.primaryId;
     const worldPoint = origin.anchorWorld;
-    const graph = this.context.state.getGraph();
     const effectiveGraph = this.effectiveGraph();
     const node = effectiveGraph.getNode(nodeId);
     if (!node) return;
-    // A press may land on another owner's projection, unknown to the cache.
-    const committed = graph.getNode(nodeId) !== undefined;
-    const worldPos = committed
-      ? this.context.worldTransformCache.get(graph, nodeId)
-      : getWorldTransform(effectiveGraph, nodeId);
+    // Capture the drawn placement, including another owner's parent projection.
+    // Mixing a canonical start with an effective finish invents movement and
+    // offsets the first real drag sample by the outstanding projection.
+    const worldPos = getWorldTransform(effectiveGraph, nodeId);
     this.multiSelect.init(
       nodeId,
       worldPoint,

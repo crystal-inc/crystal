@@ -36,12 +36,13 @@ const schema = z
     const panes = new Set<string>();
     const views = new Set<string>();
     for (const pane of value.panes) {
-      if (pane.id === 'main' || panes.has(pane.id))
+      const paneKey = JSON.stringify([pane.id, pane.anchor ?? null]);
+      if (panes.has(paneKey))
         context.addIssue({
           code: 'custom',
           message: 'Duplicate or reserved pane',
         });
-      panes.add(pane.id);
+      panes.add(paneKey);
       for (const content of pane.tabs) {
         const view = content.descriptor;
         if (

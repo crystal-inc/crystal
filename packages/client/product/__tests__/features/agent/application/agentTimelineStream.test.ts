@@ -1,4 +1,5 @@
 import { ORPCError } from '@orpc/client';
+import { installDevTrace } from '@repo/shared';
 import type {
   AgentSessionEvent,
   AgentSessionEventPayload,
@@ -30,6 +31,104 @@ async function* hangUntil(
 }
 
 describe('agent timeline stream', () => {
+  it('settles a physical canvas write before its host tool finishes other work', async () => {
+    const stream = createAgentTimelineStream({ open: async (_since, signal) => (async function* () {
+      yield event(1, { kind: 'tool.started', step: 0, toolCallId: 'spawn', name: 'spawn_agents', subject: null, count: 1 });
+      yield event(2, { kind: 'tool.canvas-targets', toolCallId: 'spawn', targets: [{ operation: 'create', pageId: 'p', nodeIds: ['frame'] }] });
+      yield event(3, { kind: 'tool.canvas-committed', toolCallId: 'spawn', createdIds: ['frame'], createdRootIds: ['frame'], serverSequence: 1 });
+      yield* hangUntil(signal);
+    })() });
+    await vi.waitFor(() => expect(stream.getSnapshot().timeline.lastSeq).toBe(3));
+    expect(stream.getSnapshot().activeCanvasTargets).toEqual([]);
+    expect(stream.getSnapshot().timeline.turns[0]?.items[0]).toMatchObject({ kind: 'tool', status: 'running' });
+    stream.dispose();
+  });
+
+  it('retains only working canvas scopes and clears child descendants at their terminal boundary', async () => {
+    const target = (seq: number, turnId: string, sessionPath: string[]): AgentSessionEvent => ({ ...event(seq, { kind: 'tool.canvas-targets', toolCallId: 'same-call', targets: [{ operation: 'edit', pageId: 'p', nodeIds: ['n'] }] }), turnId, sessionPath });
+    const events = [
+      target(1, 't1', []), target(2, 'ct1', ['child']), target(3, 'gt1', ['child', 'grandchild']), target(4, 'ct2', ['sibling']),
+      { ...event(5, { kind: 'tool.failed', toolCallId: 'same-call', name: 'edit', code: 'tool-error' }), turnId: 'ct1', sessionPath: ['child'] },
+      target(6, 'ct1', ['child']),
+      event(7, { kind: 'agent.completed', childSessionId: 'child', childTurnId: 'ct1', frameId: 'frame', status: 'cancelled', code: null, overall: null }),
+      event(8, { kind: 'turn.cancelled' }),
+    ];
+    const stream = createAgentTimelineStream({ open: async (_since, signal) => (async function* () { yield* events; yield* hangUntil(signal); })() });
+    const retained: number[] = [];
+    stream.subscribeEvents(() => { retained.push(stream.getSnapshot().activeCanvasTargets?.length ?? 0); });
+    await vi.waitFor(() => expect(stream.getSnapshot().timeline.lastSeq).toBe(8));
+    expect(retained).toEqual([1, 2, 3, 4, 3, 4, 2, 0]);
+    stream.dispose();
+  });
+
+  it('bounds working canvas scopes, traces truncation and releases them on dispose', async () => {
+    const trace = installDevTrace();
+    trace.clear();
+    const stream = createAgentTimelineStream({ open: async (_since, signal) => (async function* () {
+      for (let seq = 1; seq <= 65; seq += 1) yield event(seq, { kind: 'tool.canvas-targets', toolCallId: `c${seq}`, targets: [{ operation: 'read', pageId: 'p', nodeIds: ['n'] }] });
+      yield* hangUntil(signal);
+    })() });
+    await vi.waitFor(() => expect(stream.getSnapshot().timeline.lastSeq).toBe(65));
+    expect(stream.getSnapshot().activeCanvasTargets).toHaveLength(64);
+    expect(stream.getSnapshot().activeCanvasTargets?.[0]?.seq).toBe(2);
+    expect(trace.entries.filter((entry) => entry.event === 'design-agent.canvas-targets-truncated').map((entry) => entry.details)).toEqual([{ count: 65, capacity: 64 }]);
+    trace.dispose();
+    stream.dispose();
+    expect(stream.getSnapshot().activeCanvasTargets).toEqual([]);
+  });
+
+  it('delivers stream-ready markers without advancing or consuming a durable event seq', async () => {
+    const ready: AgentSessionEvent = { seq: 0, turnId: null, sessionPath: [], payload: { kind: 'stream.ready' }, createdAt: '2026-10-01T10:00:00.000Z' };
+    const stream = createAgentTimelineStream({ open: async (_since, signal) => (async function* () {
+      yield ready;
+      yield event(1, { kind: 'turn.started', ordinal: 1 });
+      yield { ...ready, seq: 1, createdAt: '2026-10-01T10:00:01.000Z' };
+      yield event(2, { kind: 'turn.completed' });
+      yield* hangUntil(signal);
+    })() });
+    const accepted: string[] = [];
+    stream.subscribeEvents((value) => {
+      accepted.push(`${value.payload.kind}:${value.seq}`);
+      if (value.payload.kind === 'stream.ready') expect(stream.getSnapshot().readyAtMs).toBe(Date.parse(value.createdAt));
+    });
+    await vi.waitFor(() => expect(stream.getSnapshot().timeline.lastSeq).toBe(2));
+    expect(accepted).toEqual(['stream.ready:0', 'turn.started:1', 'stream.ready:1', 'turn.completed:2']);
+    expect(stream.getSnapshot().timeline.turns).toHaveLength(1);
+    stream.dispose();
+  });
+
+  it('delivers only accepted raw events after the snapshot advances', async () => {
+    const events = [event(1, { kind: 'turn.started', ordinal: 1 }), event(1, { kind: 'turn.started', ordinal: 1 }), event(2, { kind: 'turn.completed' })];
+    const stream = createAgentTimelineStream({ open: async (_since, signal) => (async function* () { yield* events; yield* hangUntil(signal); })() });
+    const accepted: number[] = [];
+    const stop = stream.subscribeEvents((value) => {
+      expect(stream.getSnapshot().timeline.lastSeq).toBe(value.seq);
+      accepted.push(value.seq);
+    });
+    await vi.waitFor(() => expect(accepted).toEqual([1, 2]));
+    stop();
+    stream.dispose();
+  });
+
+  it('stops event delivery after unsubscribe while the snapshot stream continues', async () => {
+    const gate: { first?: (value: AgentSessionEvent) => void; second?: (value: AgentSessionEvent) => void } = {};
+    const stream = createAgentTimelineStream({ open: async (_since, signal) => (async function* () {
+      yield await new Promise<AgentSessionEvent>((resolve) => { gate.first = resolve; });
+      yield await new Promise<AgentSessionEvent>((resolve) => { gate.second = resolve; });
+      yield* hangUntil(signal);
+    })() });
+    const accepted: number[] = [];
+    const stop = stream.subscribeEvents((value) => { accepted.push(value.seq); });
+    await vi.waitFor(() => expect(gate.first).toBeDefined());
+    gate.first!(event(1, { kind: 'turn.started', ordinal: 1 }));
+    await vi.waitFor(() => expect(accepted).toEqual([1]));
+    stop();
+    gate.second!(event(2, { kind: 'turn.completed' }));
+    await vi.waitFor(() => expect(stream.getSnapshot().timeline.lastSeq).toBe(2));
+    expect(accepted).toEqual([1]);
+    stream.dispose();
+  });
+
   it('resumes from the last seq after the stream drops', async () => {
     const since: number[] = [];
     const open: OpenAgentEvents = async (sinceSeq, signal) => {
@@ -250,4 +349,59 @@ describe('agent timeline stream', () => {
     expect(seen).toHaveBeenCalled();
     stream.dispose();
   });
+});
+
+
+it('uses the local receive clock for a ready marker with an invalid server timestamp', async () => {
+  const stream = createAgentTimelineStream({
+    now: () => 42_000,
+    open: async (_since, signal) => (async function* () {
+      yield { ...event(0, { kind: 'stream.ready' }), createdAt: 'invalid' };
+      yield* hangUntil(signal);
+    })(),
+  });
+  await vi.waitFor(() => expect(stream.getSnapshot().readyAtMs).toBe(42_000));
+  stream.dispose();
+});
+
+it.each([0, 2])('reconnects from the folded cursor when ready seq %s drifts from it', async (readySeq) => {
+  const cursors: number[] = [];
+  const accepted: string[] = [];
+  const stream = createAgentTimelineStream({
+    sleep: immediately,
+    open: async (since, signal) => {
+      cursors.push(since);
+      return (async function* () {
+        if (cursors.length === 1) {
+          yield event(1, { kind: 'turn.started', ordinal: 1 });
+          yield event(readySeq, { kind: 'stream.ready' });
+        } else yield event(1, { kind: 'stream.ready' });
+        yield* hangUntil(signal);
+      })();
+    },
+  });
+  stream.subscribeEvents((value) => accepted.push(value.payload.kind));
+  await vi.waitFor(() => expect(cursors).toEqual([0, 1]));
+  expect(accepted).toEqual(['turn.started', 'stream.ready']);
+  expect(stream.getSnapshot().timeline.lastSeq).toBe(1);
+  expect(stream.getSnapshot().readyAtMs).toBeDefined();
+  stream.dispose();
+});
+
+
+it.each(['closed', 'reconnecting'] as const)('clears working scopes only for permanent closure, preserving them while %s', async (connection) => {
+  const stream = createAgentTimelineStream({
+    open: async () => (async function* () {
+      yield event(1, { kind: 'tool.canvas-targets', toolCallId: 'tool', targets: [{ operation: 'edit', pageId: 'page', nodeIds: ['hero'] }] });
+      yield event(1, { kind: 'stream.ready' });
+      if (connection === 'closed') throw new ORPCError('AGENT_ACCESS_DENIED', { status: 403 });
+      throw new TypeError('Dropped transport');
+    })(),
+    sleep: async (_ms, signal) => { await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true })); },
+  });
+  await vi.waitFor(() => expect(stream.getSnapshot().connection).toBe(connection));
+  expect(stream.getSnapshot().readyAtMs).toBeUndefined();
+  if (connection === 'closed') expect(stream.getSnapshot().activeCanvasTargets).toEqual([]);
+  else expect(stream.getSnapshot().activeCanvasTargets).toMatchObject([{ payload: { kind: 'tool.canvas-targets' } }]);
+  stream.dispose();
 });

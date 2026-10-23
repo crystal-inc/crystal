@@ -13,9 +13,11 @@ concurrency:
 permissions:
   contents: read
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   unit:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: false && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -113,7 +115,7 @@ jobs:
   # Skia effect paths and Gaussian planning on CPU; Metal pixel/perf checks
   # remain local until a GPU-capable macOS runner is available.
   effects:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: false && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

@@ -27,16 +27,15 @@ import {
   sameLocation,
   tokenNameConflictFailure,
 } from '../tokenStoreHelpers';
-import { SET_TOKENS } from '../keys';
-import { buildTokenYMap, patchTokenFields } from '../setState';
+import { buildFlatTokenYMap, patchTokenFields } from '../setState';
 import {
   preparePersistedTokenRecord,
   type PreparedPersistedTokenRecord,
 } from '../persistedToken';
 import { transact } from '../../crdt/transact';
-import * as Y from 'yjs';
+import type * as Y from 'yjs';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
-import { getTokenAtPath, getTokenLocation, getTokenYMap } from '../queries';
+import { getTokenAtPath, getTokenLocation, getTokenRecord } from '../queries';
 
 export function setToken(
   internals: TokenStoreInternals,
@@ -53,22 +52,14 @@ export function setToken(
   const prepared = preparePersistedTokenRecord({ ...token, id: tokenId }, setId);
   const preflight = preflightPreparedTokenWrite(internals, setId, tokenId, prepared);
   if (!preflight.ok) return preflight;
-  const ySet = internals.ySets.get(setId);
-  const currentTokens = ySet?.get(SET_TOKENS) as Y.Map<Y.Map<unknown>> | undefined;
-  const existing = currentTokens?.get(tokenId);
-  const replacement = existing ? undefined : buildTokenYMap(prepared);
+  // An existing token is patched in place, whichever layout holds it; a new
+  // one is always created as a flat record.
+  const existing = getTokenRecord(internals, tokenId, setId);
+  const replacement = existing ? undefined : buildFlatTokenYMap(prepared);
   transact(internals.ydoc, internals.origin, () => {
-    if (!ySet) return;
-    let yVars = currentTokens;
-    if (!yVars) {
-      yVars = new Y.Map<Y.Map<unknown>>();
-      ySet.set(SET_TOKENS, yVars);
-    }
-    if (existing) {
-      patchTokenFields(existing, prepared);
-    } else {
-      yVars.set(tokenId, replacement!);
-    }
+    if (!internals.ySets.has(setId)) return;
+    if (existing) patchTokenFields(existing.record, prepared);
+    else internals.yTokens.set(tokenId, replacement!);
   });
   return freezeResult({ ok: true });
 }
@@ -134,10 +125,9 @@ export function removeToken(
   assertValidIdentityString(tokenId, 'token.id');
   const location = getTokenLocation(internals, tokenId);
   if (location.kind !== 'Found') return location;
+  const handle = getTokenRecord(internals, tokenId, location.location.setId);
   transact(internals.ydoc, internals.origin, () => {
-    const ySet = internals.ySets.get(location.location.setId);
-    const yVars = ySet?.get(SET_TOKENS) as Y.Map<Y.Map<unknown>> | undefined;
-    yVars?.delete(tokenId);
+    handle?.container.delete(tokenId);
   });
   return location;
 }
@@ -165,9 +155,9 @@ export function removeTokensBatch(
     if (!sameLocation(located.location, input.expectedLocation)) {
       return freezeResult({ ok: false, reason: 'StaleSource' });
     }
-    const tokens = getTokenYMap(internals, located.location.setId);
-    if (!tokens?.has(input.tokenId))
-      return freezeResult({ ok: false, reason: 'StaleSource' });
+    const handle = getTokenRecord(internals, input.tokenId, located.location.setId);
+    if (!handle) return freezeResult({ ok: false, reason: 'StaleSource' });
+    const tokens = handle.container;
     plan.push({
       input: deepFreeze(structuredClone(input)),
       tokens,

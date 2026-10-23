@@ -10,10 +10,12 @@ import {
   resolveInstanceTreeResult,
   type ComponentIndexReader,
   type InstanceTreeWorkBudget,
+  LocalScene,
   type LocalSceneView,
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import { projectedSceneGraph } from './projectedSceneGraph';
+import { projectedComponentIndex } from './projectedComponentIndex';
 
 export type EffectiveTransformPatches = ReadonlyMap<
   string,
@@ -76,6 +78,13 @@ export function effectiveSceneGraph(
         .map(({ id, index }) => ({ id, index })),
     getRootIds: () => getChildIds(null),
     getAllNodes: () => {
+      // An empty overlay over this very graph projects every node to itself:
+      // the committed map IS the answer, without copying a large page.
+      if (
+        transformPatches.size === 0 &&
+        LocalScene.readNativeEmptyBase(localScene, graph)
+      )
+        return graph.getAllNodes();
       const nodes = new Map<string, BaseNode>();
       for (const node of localScene.getEffectiveNodes()) {
         const projected = project(node);
@@ -136,6 +145,11 @@ export function resolvedInstanceGeometryGraph(input: {
   /** Caller-owned aggregate guard for all instance roots projected by this view. */
   readonly workBudget?: InstanceTreeWorkBudget;
 }): ResolvedInstanceGeometryGraph {
+  const components = projectedComponentIndex(
+    input.pageId,
+    input.graph,
+    input.components,
+  );
   const projected = new Map<string, BaseNode | undefined>();
   const workBudget = input.workBudget ?? createInstanceTreeWorkBudget();
   let rejectedInstanceId: string | undefined;
@@ -149,7 +163,7 @@ export function resolvedInstanceGeometryGraph(input: {
     const result = resolveInstanceTreeResult({
       pageId: input.pageId,
       graph: input.graph,
-      components: input.components,
+      components,
       instanceId: id,
       workBudget,
     });
@@ -161,8 +175,16 @@ export function resolvedInstanceGeometryGraph(input: {
   return Object.assign(graph, {
     rejectedInstanceId: () => rejectedInstanceId,
     hasUnprovedGeometryInput: (id: string) =>
-      Boolean(input.graph.getNode(id)?.components.instance),
+      isInstanceGeometryInput(input.graph, id),
   });
+}
+
+/** Instance-root inputs also depend on overrides and component sources. */
+export function isInstanceGeometryInput(
+  graph: Pick<SceneGraphLike, 'getNode'>,
+  nodeId: string,
+): boolean {
+  return Boolean(graph.getNode(nodeId)?.components.instance);
 }
 
 /** Explicit adapter metadata; equality to a canonical box does not prove provenance. */

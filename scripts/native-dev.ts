@@ -11,6 +11,7 @@ import {
   parseSlotArgument,
   resolveLauncherStack,
 } from './dev-stack.ts';
+import { prepareBenchWorkspaces } from './bench-workspaces.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const children: ChildProcess[] = [];
@@ -134,9 +135,6 @@ async function main(): Promise<void> {
     parseSlotArgument(process.argv.slice(2)),
   );
   const stackEnv = devStackEnv(stack);
-  const childEnv = hosted
-    ? { ...stackEnv, VITE_NATIVE_LOCAL_AI: 'false' }
-    : stackEnv;
   const configPath = resolve(root, 'apps/native/src-tauri/tauri.conf.json');
   const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
     identifier?: unknown;
@@ -152,15 +150,16 @@ async function main(): Promise<void> {
   );
 
   if (hosted) {
-    start('pnpm', ['--filter', 'native', 'dev:macos'], childEnv);
+    start('pnpm', ['--filter', 'native', 'dev:macos'], stackEnv);
     await waitFor(stack.nativeOrigin);
     if (!stopping)
-      start('pnpm', ['--filter', 'native', 'dev:native'], childEnv);
+      start('pnpm', ['--filter', 'native', 'dev:native'], stackEnv);
     return;
   }
 
   const privateLauncher = 'apps/server/local/native-dev.sh';
   if (existsSync(resolve(root, privateLauncher))) {
+    prepareBenchWorkspaces((message) => console.warn(`[native:dev] ${message}`));
     start('bash', [privateLauncher, '--slot', String(stack.slot)], stackEnv);
     return;
   }
@@ -173,7 +172,7 @@ async function main(): Promise<void> {
   start('pnpm', ['--filter', 'server', 'dev:canvas-autocomplete'], {
     ...stackEnv,
     PORT: String(stack.apiPort),
-    CORS_ORIGINS: stack.nativeOrigin,
+    API_PUBLIC_ORIGIN: stack.nativeOrigin,
   });
   await waitFor(`${stack.apiOrigin}/health`);
   if (stopping) return;

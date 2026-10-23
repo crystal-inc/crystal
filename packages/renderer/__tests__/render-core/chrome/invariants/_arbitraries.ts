@@ -36,6 +36,7 @@ import type {
   FlatChromeSnapLine,
   FlatChromeState,
   FlatCornerHandles,
+  FlatFocusDim,
   FlatLayoutGrid,
   FlatMeasureLine,
   FlatPathVertex,
@@ -161,6 +162,16 @@ const chromeBox: fc.Arbitrary<FlatChromeBox> = fc.record({
   skew: radians,
 });
 
+const focusDim: fc.Arbitrary<FlatFocusDim> = fc.record({
+  x: coordinate,
+  y: coordinate,
+  w: extent,
+  h: extent,
+  rotation: radians,
+  skew: radians,
+  alpha: fc.double({ min: 0, max: 1, noNaN: true }),
+});
+
 const selection: fc.Arbitrary<FlatChromeSelection> = fc.record({
   bbox: chromeBox,
   usesComponentAccent: fc.boolean(),
@@ -277,7 +288,8 @@ const few = <T>(item: fc.Arbitrary<T>): fc.Arbitrary<T[]> =>
  *
  * Every OTHER record group is generated too, and non-empty often enough to
  * matter, because the label records do not sit at a fixed offset: they come
- * after the selections, the snap lines, an optional marquee and the hover
+ * after the selections, the snap lines, an optional marquee, an optional focus
+ * dim and the hover
  * contour, and their text sits in a blob that starts after every remaining
  * group. A reader that guessed one offset would pass on an empty frame and fail
  * on a real one.
@@ -286,6 +298,7 @@ export const chromeStateWithLabels: fc.Arbitrary<FlatChromeState> = fc.record({
   selection: few(selection),
   snapLines: few(snapLine),
   marquee: fc.option(rect, { nil: null }),
+  focusDim: fc.option(focusDim, { nil: null }),
   hover: fc.option(
     fc.record({
       contour: few(contourVertex),

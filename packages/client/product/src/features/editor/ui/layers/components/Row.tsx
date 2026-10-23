@@ -1,3 +1,4 @@
+import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOperation';
 import { useWorkspaceSceneContext } from '@/features/editor/core/hooks/useWorkspaceSceneContext';
 import { createSetPropertyIntent } from '@repo/engine/operations';
@@ -148,6 +149,10 @@ export function LayersRow({
       ports.selection.getState().setSelection(nodeSceneTargets(restore));
     }
     preClickSelectionRef.current = null;
+    if (
+      !isSceneSelectionEditable(ports.selection.getState().selection, context)
+    )
+      return;
     setLastInteractedRowId(nodeId);
     setRenamingNodeId(nodeId);
   };

@@ -1,12 +1,50 @@
+import type { TransformComponent } from '@repo/engine/nodes';
 import { createCacheScope } from '@repo/shared';
 import { resolveCurrentLayoutBox } from '@repo/engine/layout';
-import type { SceneGraphLike, SceneGraphWriteFact } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
+import type { SceneChangeFact, SceneGraphLike } from '@repo/engine/scene';
 import type { GeometryQuantity, GeometryQuantityRef } from './dependencyGraph';
 import type {
   GeometryOutputScope,
   GeometryOutputTracking,
   GeometryTransformField,
 } from './types';
+
+type TransformFactNode = {
+  readonly id: string;
+  readonly components: { readonly transform: Readonly<TransformComponent> };
+};
+
+/** Classify the actual canonical result, after the engine's write normalization. */
+export function canonicalTransformWriteFacts(
+  before: TransformFactNode,
+  after: TransformFactNode | undefined,
+): readonly SceneChangeFact[] {
+  if (!after) return [];
+  const fields = new Set<string>();
+  for (const [field, value] of Object.entries(after.components.transform)) {
+    if (
+      Object.is(
+        value,
+        before.components.transform[field as keyof TransformComponent],
+      )
+    )
+      continue;
+    // Rotation, skew and both flips are stored as one basis value.
+    fields.add(
+      ['rotation', 'skew', 'flipHorizontal', 'flipVertical'].includes(field)
+        ? 'basis'
+        : field,
+    );
+  }
+  return [...fields].map((field) => ({
+    kind: 'field' as const,
+    nodeId: before.id,
+    component: 'transform' as const,
+    field,
+    replaced: true,
+  }));
+}
 
 interface InputRevision {
   readonly nodeId: string;
@@ -67,14 +105,68 @@ const TEXT_GEOMETRY_KEYS = new Set([
   'textAlign',
 ]);
 
-function quantities(key: string): readonly GeometryQuantity[] {
-  if (key === 'transform:width')
+/*
+ * Ledger input labels. One label per named property a fact reports; a later
+ * input under the same label supersedes (or, for in-place edits, joins) the
+ * pending one. Labels are this ledger's own names for the engine's semantic
+ * facts — never storage keys.
+ */
+const TEXT_BODY = 'text.body';
+const TEXT_CONTENT = 'text.content';
+const TEXT_FORMAT = 'text.format.';
+const PLACEMENT_PARENT = 'placement.parent';
+const PLACEMENT_ORDER = 'placement.order';
+const STROKES = 'strokes';
+const NODE = 'node';
+/** Inputs whose change can move a container's flow membership. */
+const MEMBERSHIP_INPUTS = new Set([
+  NODE,
+  PLACEMENT_PARENT,
+  PLACEMENT_ORDER,
+  'appearance.visible',
+  'layoutChild',
+]);
+/** Inputs that request a text measurement (and so may own a baseline answer). */
+const TEXT_MEASUREMENT_INPUTS = new Set([
+  NODE,
+  TEXT_CONTENT,
+  TEXT_BODY,
+  'text.autoResize',
+  'text.verticalAlign',
+  'text.textTruncation',
+  'text.maxLines',
+]);
+const TEXT_INTRINSIC_INPUTS = new Set([
+  TEXT_CONTENT,
+  TEXT_BODY,
+  'text.autoResize',
+  'text.verticalAlign',
+  'text.textTruncation',
+  'text.maxLines',
+  'text.leadingTrim',
+  'text.hangingPunctuation',
+  'text.hangingList',
+]);
+const ALL_QUANTITY_INPUTS = new Set([
+  NODE,
+  PLACEMENT_PARENT,
+  PLACEMENT_ORDER,
+  'appearance.visible',
+  'children.flexLayout',
+  'layoutChild',
+  'constraints.present',
+  'constraints.horizontal',
+  'constraints.vertical',
+]);
+
+function quantities(label: string): readonly GeometryQuantity[] {
+  if (label === 'transform.width')
     return ['allocated-inline', 'reservation-inline'];
-  if (key === 'transform:height')
+  if (label === 'transform.height')
     return ['allocated-block', 'reservation-block'];
-  if (key === 'transform:x') return ['position-inline'];
-  if (key === 'transform:y') return ['position-block'];
-  if (key === 'transform:basis')
+  if (label === 'transform.x') return ['position-inline'];
+  if (label === 'transform.y') return ['position-block'];
+  if (label === 'transform.basis')
     return [
       'reservation-inline',
       'reservation-block',
@@ -82,59 +174,108 @@ function quantities(key: string): readonly GeometryQuantity[] {
       'position-block',
     ];
   if (
-    (key.startsWith('text:mark:') &&
-      TEXT_GEOMETRY_KEYS.has(key.slice('text:mark:'.length))) ||
-    [
-      'text:content',
-      'text:doc',
-      'text:autoResize',
-      'text:verticalAlign',
-      'text:textTruncation',
-      'text:maxLines',
-      'text:leadingTrim',
-      'text:hangingPunctuation',
-      'text:hangingList',
-    ].includes(key)
+    (label.startsWith(TEXT_FORMAT) &&
+      TEXT_GEOMETRY_KEYS.has(label.slice(TEXT_FORMAT.length))) ||
+    TEXT_INTRINSIC_INPUTS.has(label)
   )
     return INTRINSIC;
-  if (
-    key === 'appearance:visible' ||
-    key === 'children:flexLayout' ||
-    key === 'layoutChild' ||
-    [
-      'constraints:present',
-      'constraints:horizontal',
-      'constraints:vertical',
-    ].includes(key) ||
-    key === 'sys:parentId' ||
-    key === 'sys:index' ||
-    key === 'node'
-  )
-    return ALL;
-  if (key === 'stroke' || key === 'strokes')
-    return ['reservation-inline', 'reservation-block'];
+  if (ALL_QUANTITY_INPUTS.has(label)) return ALL;
+  if (label === STROKES) return ['reservation-inline', 'reservation-block'];
   return [];
 }
 
-function normalizedKeys(fact: SceneGraphWriteFact): readonly string[] {
-  if (fact.kind === 'node') return ['node'];
-  if (fact.kind === 'sequence') {
-    if (fact.path[0] === 'strokes') return ['stroke'];
-    if (fact.path[0] !== 'text:doc') return [];
-    if (fact.inserted || fact.deleted) return ['text:content'];
-    return fact.formatKeys
-      .filter((key) => TEXT_GEOMETRY_KEYS.has(key))
-      .map((key) => `text:mark:${key}`);
+/** The ledger label of one named component property. */
+function fieldLabel(component: string, field: string | null): string {
+  return field === null ? component : `${component}.${field}`;
+}
+
+/** What one change fact asks of the geometry ledger. */
+export interface GeometryFactInputs {
+  /** Ledger labels this fact revises, each with a non-empty quantity set. */
+  readonly labels: readonly string[];
+  /** In-place edit: joins a pending input's permits rather than replacing it. */
+  readonly partial: boolean;
+  /** The change can move a container's flow membership (its parent's inputs). */
+  readonly membership: boolean;
+}
+
+/**
+ * Map one semantic change fact to the geometry inputs it revises. Pure, and
+ * the single place this ledger interprets the change vocabulary.
+ */
+export function geometryFactInputs(fact: SceneChangeFact): GeometryFactInputs {
+  const { labels, partial } = factLabels(fact);
+  return {
+    labels,
+    partial,
+    membership: labels.some((label) => MEMBERSHIP_INPUTS.has(label)),
+  };
+}
+
+function factLabels(
+  fact: SceneChangeFact,
+): Omit<GeometryFactInputs, 'membership'> {
+  switch (fact.kind) {
+    case 'node':
+      return { labels: [NODE], partial: false };
+    case 'placement':
+      return {
+        labels: [
+          ...(fact.parent ? [PLACEMENT_PARENT] : []),
+          ...(fact.order ? [PLACEMENT_ORDER] : []),
+        ],
+        partial: false,
+      };
+    case 'field': {
+      // Only a whole stored value is a geometry input; in-place edits of a
+      // component's nested value (bindings, path cells, …) are not.
+      const label = fieldLabel(fact.component, fact.field);
+      return {
+        labels: fact.replaced && quantities(label).length > 0 ? [label] : [],
+        partial: false,
+      };
+    }
+    case 'collection':
+      return {
+        labels: fact.collection === 'strokes' ? [STROKES] : [],
+        partial: !fact.replaced,
+      };
+    case 'textBody':
+      if (fact.replaced) return { labels: [TEXT_BODY], partial: false };
+      // Inserted or removed content dominates: its formats are re-measured.
+      if (fact.content) return { labels: [TEXT_CONTENT], partial: true };
+      return {
+        labels: fact.formats
+          .filter((key) => TEXT_GEOMETRY_KEYS.has(key))
+          .map((key) => `${TEXT_FORMAT}${key}`),
+        partial: true,
+      };
+    case 'meta':
+      return { labels: [], partial: false };
   }
-  if (fact.path[0] === 'text:doc') {
-    return fact.keys
-      .filter(({ key }) => TEXT_GEOMETRY_KEYS.has(key))
-      .map(({ key }) => `text:mark:${key}`);
+}
+
+/**
+ * Per node, the component properties whose stored value was replaced as a
+ * whole in this batch — an explicit canonical write, as opposed to an edit
+ * inside a nested value.
+ */
+export function replacedComponentFields(
+  facts: readonly SceneChangeFact[],
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const touched = new Map<string, Set<string>>();
+  for (const fact of facts) {
+    if (fact.kind !== 'field' || !fact.replaced) continue;
+    const fields = touched.get(fact.nodeId) ?? new Set<string>();
+    fields.add(fieldLabel(fact.component, fact.field));
+    touched.set(fact.nodeId, fields);
   }
-  if (fact.path.length > 0) return fact.path[0] === 'strokes' ? ['stroke'] : [];
-  return fact.keys
-    .map(({ key }) => key)
-    .filter((key) => quantities(key).length > 0);
+  return touched;
+}
+
+/** Label of a replaced transform field, as `replacedComponentFields` reports it. */
+export function transformFieldLabel(field: string): string {
+  return fieldLabel('transform', field);
 }
 
 function refKey(ref: GeometryQuantityRef): string {
@@ -153,6 +294,14 @@ export function fieldQuantity(field: GeometryTransformField): GeometryQuantity {
         : 'position-block';
 }
 
+const NO_LAYOUT_STROKE = JSON.stringify(null);
+
+/** The layout stroke a node reserves, as a comparable key. */
+function layoutStrokeKey(node: BaseNode): string {
+  const box = resolveCurrentLayoutBox(node);
+  return box === null ? NO_LAYOUT_STROKE : JSON.stringify(box.layoutStroke);
+}
+
 /** Pending work, owned by one graph binding. Finite normalized keys/quantities per
  * live node; replacements supersede, removal/rebind/destroy release. No sources
  * or Yjs objects survive the synchronous observer. */
@@ -166,16 +315,15 @@ export class GeometryInputLedger {
   // causal changes refresh/prune only touched IDs; clear/dispose release all.
   // Never retain old Yjs content or transaction history.
   private readonly parents = this.cacheScope.map<string, string | null>();
+  /** Only Flex containers carry a layout stroke; every other node's is `NO_LAYOUT_STROKE`. */
   private readonly insets = this.cacheScope.map<string, string>();
   private readonly baselineResources = this.cacheScope.map<string, object>();
   bind(graph: Pick<SceneGraphLike, 'getAllNodes'>): void {
     this.clear();
     for (const [id, node] of graph.getAllNodes()) {
       this.parents.set(id, node.parentId);
-      this.insets.set(
-        id,
-        JSON.stringify(resolveCurrentLayoutBox(node)?.layoutStroke ?? null),
-      );
+      const insets = layoutStrokeKey(node);
+      if (insets !== NO_LAYOUT_STROKE) this.insets.set(id, insets);
     }
   }
   baselineResource(nodeId: string, version: object): void {
@@ -187,16 +335,8 @@ export class GeometryInputLedger {
     // but do not authorize first availability or a new resource generation.
     const pendingMeasurement = inputs.some(
       (input) =>
-        (input.key === 'node' ||
-          input.key.startsWith('text:mark:') ||
-          [
-            'text:content',
-            'text:doc',
-            'text:autoResize',
-            'text:verticalAlign',
-            'text:textTruncation',
-            'text:maxLines',
-          ].includes(input.key)) &&
+        (TEXT_MEASUREMENT_INPUTS.has(input.key) ||
+          input.key.startsWith(TEXT_FORMAT)) &&
         input.permit?.() === true &&
         input.completed.size === 0,
     );
@@ -245,24 +385,14 @@ export class GeometryInputLedger {
   }
   record(
     graph: Pick<SceneGraphLike, 'getNode'>,
-    facts: readonly SceneGraphWriteFact[],
+    facts: readonly SceneChangeFact[],
     permit: (() => boolean) | null,
   ): void {
     const changed = new Set<string>();
     for (const fact of facts) {
       const node = graph.getNode(fact.nodeId);
-      const keys = normalizedKeys(fact);
-      if (
-        keys.some((key) =>
-          [
-            'node',
-            'sys:parentId',
-            'sys:index',
-            'appearance:visible',
-            'layoutChild',
-          ].includes(key),
-        )
-      ) {
+      const { labels, partial, membership } = geometryFactInputs(fact);
+      if (membership) {
         for (const parentId of new Set([
           this.parents.get(fact.nodeId),
           node?.parentId,
@@ -283,37 +413,31 @@ export class GeometryInputLedger {
         }
       }
       changed.add(fact.nodeId);
-      if (!node || (fact.kind === 'node' && fact.action === 'delete')) {
+      if (!node || (fact.kind === 'node' && fact.change === 'removed')) {
         this.nodes.delete(fact.nodeId);
         this.baselineResources.delete(fact.nodeId);
         continue;
       }
       if (fact.kind === 'node') this.nodes.delete(fact.nodeId);
-      for (const key of keys) {
+      for (const label of labels) {
+        // A stroke edit is a geometry input only when it moves the layout
+        // stroke the container reserves.
         if (
-          (key === 'stroke' || key === 'strokes') &&
-          this.insets.get(fact.nodeId) ===
-            JSON.stringify(resolveCurrentLayoutBox(node)?.layoutStroke ?? null)
+          label === STROKES &&
+          (this.insets.get(fact.nodeId) ?? NO_LAYOUT_STROKE) ===
+            layoutStrokeKey(node)
         )
           continue;
-        this.add(
-          fact.nodeId,
-          key === 'strokes' ? 'stroke' : key,
-          quantities(key),
-          permit,
-          fact.kind === 'sequence' ||
-            (fact.kind === 'map' && fact.path.length > 0),
-        );
+        this.add(fact.nodeId, label, quantities(label), permit, partial);
       }
     }
     for (const id of changed) {
       const node = graph.getNode(id);
       if (node) {
         this.parents.set(id, node.parentId);
-        this.insets.set(
-          id,
-          JSON.stringify(resolveCurrentLayoutBox(node)?.layoutStroke ?? null),
-        );
+        const insets = layoutStrokeKey(node);
+        if (insets === NO_LAYOUT_STROKE) this.insets.delete(id);
+        else this.insets.set(id, insets);
       } else {
         this.parents.delete(id);
         this.insets.delete(id);
@@ -341,7 +465,7 @@ export class GeometryInputLedger {
   acknowledge(nodeId: string, field: GeometryTransformField): void {
     const inputs = this.nodes.get(nodeId);
     if (!inputs) return;
-    const relevant = quantities(`transform:${field}`);
+    const relevant = quantities(transformFieldLabel(field));
     for (const [key, input] of inputs)
       if (input.permit === null && relevant.includes(input.quantity))
         inputs.delete(key);
@@ -465,15 +589,22 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
     }
     return permitted;
   }
+  /**
+   * `isPrivate(key)` says whether an output field stays private after this
+   * projection. Only fields this projection evaluated are asked, so the cost
+   * follows the projection rather than every private field on the page.
+   */
   settle(
-    privateFields: ReadonlySet<string>,
+    isPrivate: (key: string) => boolean,
     deferredIds: ReadonlySet<string>,
   ): void {
     const retained = new Set<InputRevision>();
     const groups = new Set<ReadonlySet<InputRevision>>();
-    for (const key of privateFields) {
-      const causes = this.fields.get(key);
-      if (causes) groups.add(causes);
+    const privateKeys = new Set<string>();
+    for (const [key, causes] of this.fields) {
+      if (!isPrivate(key)) continue;
+      privateKeys.add(key);
+      groups.add(causes);
     }
     for (const causes of groups)
       for (const cause of causes) retained.add(cause);
@@ -481,7 +612,7 @@ export class GeometryOutputCollector implements GeometryOutputTracking {
       if (deferredIds.has(cause.nodeId) || this.deferred.has(cause.nodeId))
         retained.add(cause);
     for (const [key, causes] of this.fields) {
-      if (privateFields.has(key)) continue;
+      if (privateKeys.has(key)) continue;
       for (const cause of causes) {
         if (
           cause !== UNATTRIBUTED &&

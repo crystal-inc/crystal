@@ -25,8 +25,9 @@ import { SharedLayers } from '@/features/editor/templates/primary/SharedLayers';
 import { usePublishCanvasViewportRect } from '@/features/editor/templates/primary/shell/usePublishCanvasViewportRect';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
+import { DocumentPagesDialog } from '@/features/editor/templates/primary/page-tabs/DocumentPagesDialog';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
-import { TopBarSideTabs } from '@/features/editor/templates/primary/TopBarSideTabs';
+import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
 import { TopBarTools } from '@/features/editor/templates/primary/TopBarTools';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import {
@@ -169,6 +170,8 @@ export function setupProductCanvasHarness(
       }),
     );
     editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorSpace}:test-user`);
+    editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorTabs}:test-user`);
+    editorStorage.remove(`${EDITOR_STORAGE_KEYS.editorTabs}:standalone`);
     __resetForMeasurement();
     fixture.useProductionResourceBudget = false;
     nativeViewportCalls.length = 0;
@@ -324,11 +327,13 @@ export function setupProductCanvasHarness(
         },
       },
     });
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
-      return this.hasAttribute('data-canvas-view')
-        ? new DOMRect(0, 0, 800, 600)
-        : originalElementBounds.call(this);
-    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: HTMLElement) {
+        return this.hasAttribute('data-canvas-view')
+          ? new DOMRect(0, 0, 800, 600)
+          : originalElementBounds.call(this);
+      },
+    );
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
     const captures = new WeakMap<HTMLElement, number>();
@@ -394,23 +399,25 @@ export function DocumentEditor(props: {
 }) {
   const existing = useWorkspaceRealtimeConfiguration();
   // Isolated Main publication tests keep the provided document in their caller lifetime.
-  return props.canonical === false || existing ? (
-    <ReadyDocumentEditor {...props} />
-  ) : (
-    <WorkspaceRealtimeProvider
-      documentId={props.doc.id}
-      endpoint='wss://crystal.test/realtime/workspace'
-      webSocketProtocols={['crystal-workspace-v2']}
-      openDocument={async () => props.doc}
-      createClient={() => ({
-        start: async () => {},
-        dispose: async () => {},
-        retryConnection: async () => {},
-      })}
-    >
+  const content =
+    props.canonical === false || existing ? (
       <ReadyDocumentEditor {...props} />
-    </WorkspaceRealtimeProvider>
-  );
+    ) : (
+      <WorkspaceRealtimeProvider
+        documentId={props.doc.id}
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2']}
+        openDocument={async () => props.doc}
+        createClient={() => ({
+          start: async () => {},
+          dispose: async () => {},
+          retryConnection: async () => {},
+        })}
+      >
+        <ReadyDocumentEditor {...props} />
+      </WorkspaceRealtimeProvider>
+    );
+  return existing ? content : <RouterProvider>{content}</RouterProvider>;
 }
 function ReadyDocumentEditor({
   doc,
@@ -435,11 +442,14 @@ function ReadyDocumentEditor({
           {geometry ? <MeasuredCanvasWorkArea /> : null}
           <PageTabWorkSurfaceBridge canvasColor='#242424'>
             <TopBarPages />
-            <TopBarSideTabs />
             <TopBarTools />
           </PageTabWorkSurfaceBridge>
           <PrimaryToolbar />
-          <EditorCanvases main={<Editor.Canvas />} />
+          <DocumentPagesDialog />
+          <EditorCanvases
+            paneNavigation={<SideViewNavigation />}
+            main={<Editor.Canvas />}
+          />
           {layers}
           <InspectorContent />
         </Editor.Provider>
@@ -719,7 +729,8 @@ export function renderWorkspacePair(
       lastOpenedAt: 1,
     }),
   );
-  catalog.getWorkspace = async (id) => entries.find((entry) => entry.id === id) ?? null;
+  catalog.getWorkspace = async (id) =>
+    entries.find((entry) => entry.id === id) ?? null;
   catalog.listWorkspaces = async (query) =>
     query.kind === 'project'
       ? entries.filter(
@@ -797,23 +808,24 @@ export async function openWorkspaceMenu(
 export function persistedProduct(docs: readonly WorkspaceDoc[]) {
   const { catalog } = createFakeWorkspaceCatalog();
   const summaries: WorkspaceSummary[] = docs.map((doc, index) => ({
-      id: doc.id as WorkspaceId,
-      name: index === 0 ? 'Main document' : 'Side document',
-      location: {
-        kind: 'project' as const,
-        teamId: fakeTeamId,
-        projectId: fakeProjectId,
-      },
-      sortKey: doc.id,
-      thumbnail: null,
-      createdBy: fakeUserId,
-      updatedBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-      trashedAt: null,
-      lastOpenedAt: 1,
-    }));
-  catalog.getWorkspace = async (id) => summaries.find((entry) => entry.id === id) ?? null;
+    id: doc.id as WorkspaceId,
+    name: index === 0 ? 'Main document' : 'Side document',
+    location: {
+      kind: 'project' as const,
+      teamId: fakeTeamId,
+      projectId: fakeProjectId,
+    },
+    sortKey: doc.id,
+    thumbnail: null,
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    lastOpenedAt: 1,
+  }));
+  catalog.getWorkspace = async (id) =>
+    summaries.find((entry) => entry.id === id) ?? null;
   catalog.listWorkspaces = async () => summaries;
   catalog.listProjects = async () => [
     {
@@ -872,10 +884,9 @@ export async function openRestartPage(
 ) {
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Pages' })).getByRole(
-      'tab',
-      { name },
-    ),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name }),
   });
   await user.click(
     await screen.findByRole('menuitem', { name: 'Open beside main' }),
@@ -885,20 +896,57 @@ export async function openRestartPage(
   );
 }
 
-/**
- * The layers panel lists the FOCUSED canvas, so showing a canvas's layers is
- * focusing it — here through its half of the split tab, the control a person
- * would use without touching the canvas itself.
- */
+/** Select the focused canvas through the same controls used in the editor. */
 export async function showSideLayers(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('tab', { name: /^Side view: / }));
+  const menu = await sideViewMenu(user);
+  await user.click(menu.getByRole('button', { current: 'page' }));
   return screen.findByRole('tree', { name: 'Side layers' });
 }
 
 export async function showMainLayers(user: ReturnType<typeof userEvent.setup>) {
-  const split = (
-    await screen.findByRole('tab', { name: /^Side view: / })
-  ).closest<HTMLElement>('[data-split-tab]')!;
-  await user.click(within(split).getAllByRole('tab')[0]!);
+  const tabs = screen.getByRole('tablist', { name: 'Open views' });
+  await user.click(within(tabs).getByRole('tab', { selected: true }));
   return screen.findByRole('tree', { name: 'Main layers' });
+}
+
+/** Open the production floating list only when it is not already visible. */
+export async function sideViewMenu(user: ReturnType<typeof userEvent.setup>) {
+  if (!screen.queryByRole('dialog', { name: 'Side views' }))
+    await user.click(screen.getByRole('button', { name: 'Side views' }));
+  return within(await screen.findByRole('dialog', { name: 'Side views' }));
+}
+
+export async function selectSideView(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  index = 0,
+) {
+  const menu = await sideViewMenu(user);
+  await user.click(menu.getAllByRole('button', { name })[index]!);
+}
+
+export async function closeActiveSideView(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  const menu = await sideViewMenu(user);
+  const selected = menu.getByRole('button', { current: 'page' });
+  await user.click(
+    within(selected.parentElement!).getByRole('button', {
+      name: `Close ${selected.textContent}`,
+    }),
+  );
+}
+
+export async function manageDocumentPages(
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  const tabs = screen.getByRole('tablist', { name: 'Open views' });
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: within(tabs).getByRole('tab', { selected: true }),
+  });
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Manage pages…' }),
+  );
+  return within(await screen.findByRole('dialog', { name: 'Pages' }));
 }

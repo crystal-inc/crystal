@@ -30,6 +30,7 @@
     "vitest": "catalog:testing"
   },
   "dependencies": {
+    "@repo/document-ops": "workspace:*",
     "@crystal/plugin-runtime": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/shared": "workspace:*",

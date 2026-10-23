@@ -37,7 +37,7 @@ describe('Tokens file actions', () => {
     await user.click(screen.getByRole('button', { name: 'Import tokens' }));
     await waitFor(() =>
       expect(getToastsSnapshot().at(-1)).toMatchObject({
-        error: true,
+        severity: 'error',
         message: expect.stringContaining('broken.json'),
       }),
     );
@@ -85,7 +85,7 @@ describe('Tokens file actions', () => {
     await user.click(screen.getByRole('button', { name: 'Export tokens' }));
     await waitFor(() =>
       expect(getToastsSnapshot().at(-1)).toMatchObject({
-        error: true,
+        severity: 'error',
         message: 'Could not export tokens',
       }),
     );

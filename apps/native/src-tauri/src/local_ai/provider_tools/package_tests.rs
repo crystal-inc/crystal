@@ -104,9 +104,9 @@ fn complete_package_preserves_runtime_resources_and_rechecks_every_file() {
 #[test]
 fn package_rejects_missing_required_programs_before_ready() {
     for omitted in [
+        "bin/codex",
         "bin/codex-code-mode-host",
         "codex-path/rg",
-        "codex-resources/zsh/bin/zsh",
         "codex-package.json",
     ] {
         let root = tempfile::tempdir().unwrap();
@@ -122,6 +122,25 @@ fn package_rejects_missing_required_programs_before_ready() {
         .and_then(|exe| storage::validate(&exe, &artifact, false));
         assert!(result.is_err(), "missing {omitted} must not qualify");
     }
+}
+
+#[test]
+fn current_codex_package_without_bundled_zsh_is_accepted() {
+    // Official 0.163.0 retains code-mode and rg, but no longer ships zsh.
+    let root = tempfile::tempdir().unwrap();
+    let (artifact, bytes) = package_version("0.163.0", Some("codex-resources/zsh/bin/zsh"));
+    let archive = root.path().join("archive");
+    let staging = root.path().join("staging");
+    fs::write(&archive, bytes).unwrap();
+    fs::create_dir(&staging).unwrap();
+    let executable = storage::stage(&archive, &staging, &artifact, |f, b| {
+        use std::io::Write;
+        f.write_all(b).map_err(storage::io_error)
+    })
+    .unwrap();
+    storage::validate(&executable, &artifact, false).unwrap();
+    assert!(staging.join("bin/codex-code-mode-host").is_file());
+    assert!(staging.join("codex-path/rg").is_file());
 }
 
 #[test]
@@ -225,8 +244,15 @@ fn package_cleanup_retains_unknown_resources_and_removes_only_intact_managed_tre
     retention::cleanup(&root.path().join("data"), &root.path().join("cache"), &[]).unwrap();
     assert!(unknown.is_file());
     fs::remove_file(unknown).unwrap();
+    let installed = owner.installation();
     retention::cleanup(&root.path().join("data"), &root.path().join("cache"), &[]).unwrap();
-    assert!(!owner.installation().exists());
+    assert!(
+        installed.exists(),
+        "an idle app still owns its selected CLI"
+    );
+    drop(owner);
+    retention::cleanup(&root.path().join("data"), &root.path().join("cache"), &[]).unwrap();
+    assert!(!installed.exists());
 }
 
 #[test]
@@ -287,6 +313,42 @@ fn package_migrates_a_legacy_selection_without_reusing_or_deleting_its_cli() {
     assert_eq!(restarted.executable(Provider::Codex), installed);
 }
 
+fn qualify_official_package(mut artifact: Artifact, archive: &std::path::Path) {
+    artifact.validate_descriptor().unwrap();
+    assert_eq!(
+        storage::file_digest(archive).unwrap(),
+        artifact.download_sha256
+    );
+    let root = tempfile::tempdir().unwrap();
+    let (url, _, server) = super::tests::serve(fs::read(archive).unwrap(), false, None);
+    artifact.url = url;
+    let mut owner = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
+    owner.verify_signer = true;
+    let executable = tauri::async_runtime::block_on(owner.prepare(Arc::new(|_| {}))).unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        super::executable_for_helper(&artifact, &executable),
+        executable
+    );
+    let smoke = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(include_str!("fixtures/codex_package_smoke.py"))
+        .arg(&executable)
+        .output()
+        .unwrap();
+    assert!(
+        smoke.status.success(),
+        "{}: {}",
+        artifact.architecture,
+        String::from_utf8_lossy(&smoke.stderr)
+    );
+    println!(
+        "{}: {}",
+        artifact.architecture,
+        String::from_utf8_lossy(&smoke.stdout)
+    );
+}
+
 #[test]
 #[ignore = "official ARM/Intel archives and Rosetta; set CRYSTAL_CODEX_PACKAGE_FIXTURES"]
 fn official_complete_packages_execute_a_nested_tool() {
@@ -300,43 +362,24 @@ fn official_complete_packages_execute_a_nested_tool() {
         .iter()
         .filter(|a| a["provider"] == "codex")
     {
-        let mut artifact: Artifact = serde_json::from_value(value.clone()).unwrap();
-        artifact.validate_descriptor().unwrap();
-        let root = tempfile::tempdir().unwrap();
+        let artifact: Artifact = serde_json::from_value(value.clone()).unwrap();
         let archive = fixtures.join(format!(
             "codex-package-{}-apple-darwin.tar.gz",
             artifact.architecture
         ));
-        assert_eq!(
-            storage::file_digest(&archive).unwrap(),
-            artifact.download_sha256
-        );
-        let (url, _, server) = super::tests::serve(fs::read(&archive).unwrap(), false, None);
-        artifact.url = url;
-        let mut owner = Installation::for_test(root.path(), artifact.clone(), u64::MAX);
-        owner.verify_signer = true;
-        let executable = tauri::async_runtime::block_on(owner.prepare(Arc::new(|_| {}))).unwrap();
-        server.join().unwrap();
-        assert_eq!(
-            super::executable_for_helper(&artifact, &executable),
-            executable
-        );
-        let smoke = std::process::Command::new("python3")
-            .arg("-c")
-            .arg(include_str!("fixtures/codex_package_smoke.py"))
-            .arg(&executable)
-            .output()
-            .unwrap();
-        assert!(
-            smoke.status.success(),
-            "{}: {}",
-            artifact.architecture,
-            String::from_utf8_lossy(&smoke.stderr)
-        );
-        println!(
-            "{}: {}",
-            artifact.architecture,
-            String::from_utf8_lossy(&smoke.stdout)
-        );
+        qualify_official_package(artifact, &archive);
     }
+}
+
+#[test]
+#[ignore = "real signed cached artifact; set CRYSTAL_CODEX_PACKAGE_ARCHIVE"]
+fn official_current_package_installs_and_executes_without_credentials() {
+    let archive = std::path::PathBuf::from(
+        std::env::var_os("CRYSTAL_CODEX_PACKAGE_ARCHIVE").expect("archive"),
+    );
+    let artifact: Artifact = serde_json::from_slice(
+        &fs::read(archive.parent().unwrap().join(".managed-artifact.json")).unwrap(),
+    )
+    .unwrap();
+    qualify_official_package(artifact, &archive);
 }

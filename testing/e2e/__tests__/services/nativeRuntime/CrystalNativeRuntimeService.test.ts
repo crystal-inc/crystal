@@ -302,6 +302,9 @@ const RUNTIME_COMMAND_NAMES = [
   'crystalActivateMainWindow',
   'crystalReloadMainWebview',
   'crystalActivateAccessibleControl',
+  'crystalCanvasPointerReceipt',
+  'crystalSceneNodeLocalSize',
+  'crystalLayerWindow',
   'crystalScrollAccessibleControlIntoView',
   'crystalReadAccessibleControlValue',
   'crystalGetSessionStorageItem',
@@ -322,6 +325,42 @@ test('before registers the exact typed native runtime without invoking Tauri', a
 
   assert.deepEqual(browser.registeredNames, RUNTIME_COMMAND_NAMES);
   assert.deepEqual(browser.invokeCalls, []);
+});
+
+test('layer window command validates data before eval and correlates the named tree', async () => {
+  const browser = new FakeBrowser();
+  await register(browser);
+  const request = {
+    treeName: 'Main layers',
+    scrollTop: null,
+    alignPosition: null,
+  };
+  const result = {
+    kind: 'layer-window',
+    treeName: 'Main layers',
+    window: {
+      scrollTop: 0,
+      clientHeight: 120,
+      scrollHeight: 120,
+      nextScrollTop: null,
+      rows: [],
+    },
+  };
+  await assert.rejects(
+    () => browser.call('crystalLayerWindow', { ...request, scrollTop: NaN }),
+    /layer window protocol/,
+  );
+  assert.deepEqual(browser.invokeCalls, []);
+  browser.resolve(result);
+  assert.deepEqual(await browser.call('crystalLayerWindow', request), result);
+  assert.deepEqual(browser.invokeCalls, [
+    { command: 'page:layer-window', payload: request },
+  ]);
+  browser.resolve({ ...result, treeName: 'Side layers' });
+  await assert.rejects(
+    () => browser.call('crystalLayerWindow', request),
+    /lost tree identity/,
+  );
 });
 
 test('embedded service samples the native renderer instead of the transparent WebView', async () => {
@@ -1075,4 +1114,33 @@ test('native activation awaits the exact window before a control can observe lay
       payload: undefined,
     },
   ]);
+});
+
+test('scene local size command validates and correlates only public named UI reads', async () => {
+  const browser = new FakeBrowser();
+  await register(browser);
+  const request = { nodeName: 'Text' };
+  const result = {
+    kind: 'scene-node-local-size',
+    nodeName: 'Text',
+    size: { width: 0, height: 19 },
+  };
+  await assert.rejects(
+    () => browser.call('crystalSceneNodeLocalSize', { nodeName: '' }),
+    /accessible node name/,
+  );
+  assert.deepEqual(browser.invokeCalls, []);
+  browser.resolve(result);
+  assert.deepEqual(
+    await browser.call('crystalSceneNodeLocalSize', request),
+    result,
+  );
+  assert.deepEqual(browser.invokeCalls, [
+    { command: 'page:scene-node-local-size', payload: request },
+  ]);
+  browser.resolve({ ...result, nodeName: 'Other' });
+  await assert.rejects(
+    () => browser.call('crystalSceneNodeLocalSize', request),
+    /lost node identity/,
+  );
 });

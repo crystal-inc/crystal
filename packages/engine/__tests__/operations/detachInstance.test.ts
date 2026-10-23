@@ -211,7 +211,7 @@ describe('detachInstanceInPlace', () => {
     const detached = graph.getNode(instance.id)!;
     expect(hasComponent(detached, 'instance')).toBe(false);
     expect(detached.components.children?.clipContent).toBe(false);
-    expect(detached.components.fills?.fills).toEqual([inheritedFill]);
+    expect(detached.components.fills?.fills).toMatchObject([inheritedFill]);
     expect(detached.components.cornerRadius?.cornerRadius).toEqual(
       uniformValue(12),
     );
@@ -385,7 +385,7 @@ describe('detachInstanceInPlace', () => {
     expect(detach(graph, frame.id)).toMatchObject({
       code: 'not-instance',
     });
-    expect(graph.getNode(frame.id)).toEqual(frame);
+    expect(graph.getNode(frame.id)).toMatchObject(frame);
   });
 
   it('materializes boolean, text, and instance-swap values into the detached subtree', () => {

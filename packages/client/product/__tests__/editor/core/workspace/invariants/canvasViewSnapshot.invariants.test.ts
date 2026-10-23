@@ -24,6 +24,7 @@ it.prop([camera])(
     const page = doc.getPages()[0]!;
     const shape = createNode('rect');
     page.sceneGraph.addNode(shape);
+    const stored = page.sceneGraph.getNode(shape.id)!;
     const owned = createPageCanvasSession(
       doc,
       page,
@@ -54,7 +55,8 @@ it.prop([camera])(
       expect(decoded?.camera.x === viewport.x).toBe(true);
       expect(decoded?.camera.y === viewport.y).toBe(true);
       expect(decoded?.camera.scale === viewport.scale).toBe(true);
-      expect(page.sceneGraph.getNode(shape.id)).toEqual(shape);
+      expect(page.sceneGraph.getNode(shape.id)).toEqual(stored);
+      expect(stored).toMatchObject(shape);
       expect(
         decodeCanvasViewSnapshot(snapshot, `${doc.id}-different`, page.id),
       ).toBeUndefined();

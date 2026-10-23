@@ -94,6 +94,13 @@ export function scanDocFontUsages(scene: SceneLike): UsedFontUsage[] {
   return fontUsages(scanFontUsage(scene));
 }
 
+/** Font tuples plus codepoints used by these nodes — a changed subset of a document. */
+export function scanNodesFontUsages(
+  nodes: Iterable<BaseNode>,
+): UsedFontUsage[] {
+  return fontUsages(scanFontUsageNodes(nodes));
+}
+
 function fontUsages(usages: readonly MutableFontUsage[]): UsedFontUsage[] {
   return usages.map(({ family, weight, italic, codepoints }) => ({
     family,

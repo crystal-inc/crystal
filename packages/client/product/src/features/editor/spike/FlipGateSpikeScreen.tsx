@@ -69,8 +69,6 @@ import {
 import {
   createNode,
   buildTextDocFragment,
-  textFragmentToPmJson,
-  hydrateTextFragment,
   DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
 import type { TextComponent } from '@repo/engine/nodes';
@@ -328,29 +326,27 @@ export function FlipGateSpikeScreen() {
     const setText = (text: string): void => {
       if (!doc || !activeGraph) return;
       doc.ephemeralLive(() => {
-        const node = activeGraph!.getNode(textNodeId);
-        const frag = node?.components.text?.doc;
-        if (!frag) return;
-        // Replace the fragment's content with the new single-paragraph text.
-        hydrateTextFragment(frag, {
-          type: 'doc',
-          content: [
-            {
-              type: 'paragraph',
-              content: text
-                ? [{ type: 'text', text, marks: [FONT_SIZE_MARK] }]
-                : [],
-            },
-          ],
-        });
+        // Replace the body's content with the new single-paragraph text.
+        activeGraph!.editTextBody(textNodeId, (body) =>
+          body.replaceContent({
+            type: 'doc',
+            content: [
+              {
+                type: 'paragraph',
+                content: text
+                  ? [{ type: 'text', text, marks: [FONT_SIZE_MARK] }]
+                  : [],
+              },
+            ],
+          }),
+        );
       });
     };
 
     /** The current painted text (round-tripped from the live fragment). */
     const currentText = (): string => {
-      const frag = activeGraph?.getNode(textNodeId)?.components.text?.doc;
-      if (!frag) return '';
-      const json = textFragmentToPmJson(frag);
+      const json = activeGraph?.readTextBody(textNodeId);
+      if (!json) return '';
       const para = json.content?.[0];
       const run = para?.content?.[0];
       return run?.type === 'text' ? (run.text ?? '') : '';
@@ -759,7 +755,7 @@ export function FlipGateSpikeScreen() {
         // `attachSceneGraph` bumps `useSceneStore` on every `subscribeAll`
         // batch (see the product stateProvider). The minimal provider above
         // only `fire()`s on select / viewport pokes — so a `setText`
-        // (`ephemeralLive` → `hydrateTextFragment`) writes the
+        // (`ephemeralLive` → `editTextBody`) writes the
         // `Y.XmlFragment` and accumulates the dirty node in the SceneGraph,
         // but NOTHING wakes the engine's render-on-demand loop. The engine
         // therefore slept through every text edit, so its DirtyTracker never

@@ -7,9 +7,11 @@ import {
 } from '../../src/geometry';
 import { createTestNode, createStandaloneSceneGraph } from '../../src/testing';
 import {
+  cloneNode,
   readPlainText,
   setPlainTextOnYFragment,
   type BaseNode,
+  type BehaviorEntry,
 } from '../../src/nodes';
 import {
   componentLayerId,
@@ -1966,5 +1968,71 @@ describe('resolved instance tree', () => {
       }),
     ).toEqual({ status: 'rejected' });
     expect(workBudget.remaining).toBe(0);
+  });
+
+  function behaviorFixture() {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'card');
+    const layerId = componentLayerId('label');
+    const entries: BehaviorEntry[] = [
+      {
+        id: 'src-e1',
+        kind: 'hover',
+        title: 'Lift',
+        enabled: true,
+        css: '&:hover{scale:1.05}',
+      },
+    ];
+    const source = addNode(
+      graph,
+      createTestNode('rect', {
+        transform: { x: 10, y: 15, width: 30, height: 20 },
+        componentLayer: { id: layerId },
+        behavior: { entries },
+      }),
+      'source-label',
+      variant.id,
+    );
+    instance(graph, 'inst-a', set, variant, 100, 50);
+    instance(graph, 'inst-b', set, variant, 500, 80);
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        { setId: set.id, variantId: variant.id, path: [layerId], node: source },
+      ],
+    });
+    return { graph, components, entries };
+  }
+
+  it('keeps the source layer behavior, entry ids included, on every occurrence', () => {
+    const { graph, components, entries } = behaviorFixture();
+    for (const instanceId of ['inst-a', 'inst-b']) {
+      const tree = resolveInstanceTree({
+        pageId: PAGE_ID,
+        graph,
+        components,
+        instanceId,
+      });
+      const layer = tree!.layers.find(
+        (candidate) => candidate.sourceNode.id === 'source-label',
+      )!;
+      expect(layer.node.components.behavior).toEqual({ entries });
+      expect(layer.node.components.behavior).toEqual(
+        layer.sourceNode.components.behavior,
+      );
+      expect(layer.node.components.behavior!.entries[0]!.id).toBe('src-e1');
+    }
+  });
+
+  it('mints fresh entry ids only for a genuine duplicate', () => {
+    const { graph, entries } = behaviorFixture();
+    const source = graph.getNode('source-label')!;
+    const clone = cloneNode(source, 'independent');
+    const clonedEntry = clone.components.behavior!.entries[0]!;
+    expect(clonedEntry.id).not.toBe('src-e1');
+    const { id: _cloneId, ...clonedContent } = clonedEntry;
+    const { id: _sourceId, ...sourceContent } = entries[0]!;
+    expect(clonedContent).toEqual(sourceContent);
   });
 });

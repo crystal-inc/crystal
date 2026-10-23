@@ -24,11 +24,15 @@ describe('agent event vocabulary', () => {
     { kind: 'turn.completed' },
     { kind: 'turn.failed', code: 'model-rate-limited' },
     { kind: 'turn.cancelled' },
+    { kind: 'stream.ready' },
     { kind: 'message.delta', step: 0, attempt: 1, delta: 'Hel' },
     { kind: 'message.completed', step: 0, text: 'Hello' },
     { kind: 'message.retracted', step: 0 },
     { kind: 'tool.started', step: 1, toolCallId: 'c1', name: 'edit', subject: null, count: 3 },
+    { kind: 'tool.canvas-targets', toolCallId: 'c1', targets: [{ operation: 'create', pageId: 'p1', nodeIds: ['a', 'nested'] }] },
+    { kind: 'tool.canvas-committed', toolCallId: 'c1', createdIds: ['a', 'nested'], createdRootIds: ['a'], serverSequence: 4 },
     { kind: 'tool.completed', toolCallId: 'c1', name: 'edit', subject: 'Hero', count: 12, changedIds: ['a'], lint: { errorCount: 0, warningCount: 2 } },
+    { kind: 'tool.completed', toolCallId: 'c1', name: 'edit', subject: null, count: 2, changedIds: ['a', 'nested'], createdIds: ['a', 'nested'], createdRootIds: ['a'], serverSequence: 4, lint: null },
     { kind: 'tool.failed', toolCallId: 'c1', name: 'edit', code: 'document-moved' },
     { kind: 'look.image', toolCallId: 'c2', assetRef: asset },
     { kind: 'review.lint', round: 1, errorCount: 2, warningCount: 0 },
@@ -62,10 +66,38 @@ describe('agent event vocabulary', () => {
     expect(new Set(AGENT_TURN_FAILURE_CODES).size).toBe(AGENT_TURN_FAILURE_CODES.length)
   })
 
+  it('bounds semantic canvas targets without allowing tool arguments', () => {
+    const payload = { kind: 'tool.canvas-targets', toolCallId: 'c1', targets: [{ operation: 'read', pageId: 'p1', nodeIds: ['a'] }] }
+    expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, input: { text: 'private' } }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, targets: [{ operation: 'search', pageId: 'p1', nodeIds: ['a'] }] }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, targets: [{ operation: 'read', pageId: '', nodeIds: ['a'] }] }).success).toBe(false)
+    expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, targets: [{ operation: 'read', pageId: 'p1', nodeIds: Array(4097).fill('a') }] }).success).toBe(false)
+  })
+
+  it('carries four finite world corners only for a removed target', () => {
+    const target = { operation: 'remove', pageId: 'p1', nodeIds: ['gone'], removedGeometry: [{ nodeId: 'gone', points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }] }] }
+    const payload = { kind: 'tool.canvas-targets', toolCallId: 'c1', targets: [target] }
+    expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
+    for (const invalid of [
+      { ...target, operation: 'edit' },
+      { ...target, removedGeometry: [{ nodeId: 'other', points: target.removedGeometry[0]!.points }] },
+      { ...target, removedGeometry: [{ nodeId: 'gone', points: target.removedGeometry[0]!.points.slice(1) }] },
+      { ...target, removedGeometry: [{ nodeId: 'gone', points: [{ x: NaN, y: 0 }, ...target.removedGeometry[0]!.points.slice(1)] }] },
+    ]) expect(AgentSessionEventPayloadSchema.safeParse({ ...payload, targets: [invalid] }).success).toBe(false)
+  })
+
   it('wraps a payload in a sequenced record', () => {
     const record = { seq: 3, turnId: 't1', sessionPath: [], payload: { kind: 'turn.completed' }, createdAt: '2026-10-01T10:00:00.000Z' }
     expect(AgentSessionEventSchema.parse(record)).toEqual(record)
     expect(AgentSessionEventSchema.safeParse({ ...record, seq: 0 }).success).toBe(false)
+  })
+
+  it('allows a zero cursor only for a transient stream-ready marker', () => {
+    const ready = { seq: 0, turnId: null, sessionPath: [], payload: { kind: 'stream.ready' }, createdAt: '2026-10-01T10:00:00.000Z' }
+    expect(AgentSessionEventSchema.parse(ready)).toEqual(ready)
+    expect(AgentSessionEventSchema.safeParse({ ...ready, payload: { kind: 'turn.completed' } }).success).toBe(false)
+    expect(AgentSessionEventSchema.safeParse({ ...ready, turnId: 't1' }).success).toBe(false)
+    expect(AgentSessionEventSchema.safeParse({ ...ready, sessionPath: ['child'] }).success).toBe(false)
   })
 
   it('carries a photo credit and link on a completed tool card', () => {

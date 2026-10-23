@@ -1,0 +1,33 @@
+import { useState } from 'react';
+import { Share } from '@repo/ui-kit/icons';
+import { ShareDialog } from '@/features/sharing/ui/ShareDialog';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
+import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
+
+export function TopBarShare() {
+  const doc = useOptionalWorkspaceDoc();
+  const context = useOptionalWorkspaceCatalog();
+  const [open, setOpen] = useState(false);
+  if (!doc || context?.hosted?.version !== 2) return null;
+  return (
+    <>
+      <button
+        type='button'
+        aria-label='Share'
+        title='Share'
+        onClick={() => setOpen(true)}
+        className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
+      >
+        <Share aria-hidden='true' size={16} strokeWidth={1.75} />
+      </button>
+      {open ? (
+        <ShareDialog
+          key={`${context.hosted.scope.key}:${doc.id}`}
+          resource={{ kind: 'workspace', id: doc.id }}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </>
+  );
+}

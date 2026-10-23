@@ -74,6 +74,7 @@ mod resource_occurrence;
 mod resource_text;
 mod resource_walk;
 mod retained_text;
+mod retained_tiles;
 mod snapshot_variants;
 mod text_nodes;
 mod text_overrides;
@@ -200,19 +201,6 @@ type OverrideTextLayoutCache =
 /// FFI-singleton (a `thread_local` `Option<RenderState>`) so the `extern "C"`
 /// entry points can reach it without a handle; a native driver owns the value
 /// directly.
-/// A snapshot of a tile from the PREVIOUS bake generation, retained across a
-/// zoom-settle so the settle re-bake never blanks. Taken in `start_settle_retile`
-/// (Skia copy-on-write — the live surface is still overwritten in place; the
-/// snapshot holds the pre-overwrite pixels on a distinct texture), drawn UNDER the
-/// fresh tiles by `blit_visible`, and dropped per-frame by the coverage-drain once a
-/// current-factor tile covers its world region. `factor` is the device factor it was
-/// baked at, so its world rect re-projects to the current viewport exactly like a
-/// live tile.
-struct RetainedTile {
-    image: Image,
-    factor: f32,
-}
-
 pub struct RenderState {
     coverage: crate::render::coverage::CoverageRasterizer,
     ctx: gpu::DirectContext,
@@ -244,14 +232,14 @@ pub struct RenderState {
     /// was never re-baked → a trail / smear that lingers until something else dirties
     /// it). Kept in lockstep with `bake_factors` / `textures`.
     tile_content_versions: std::collections::HashMap<Tile, u64>,
-    /// PREVIOUS-GENERATION tile snapshots, retained across a zoom-settle so the
-    /// re-bake at the new bake factor is never blank (the coverage-aware retain — the
-    /// Chromium `cc` coverage model, one generation deep). Populated in
-    /// `start_settle_retile` BEFORE the `bake_scale` bump, blitted UNDER the fresh
-    /// tiles in `blit_visible`, and drained per-frame once each tile's world region is
-    /// covered by a current-factor tile. EMPTY at rest, so it never affects a static
-    /// (golden) frame.
-    retained_prev: std::collections::HashMap<Tile, RetainedTile>,
+    /// PREVIOUS bake generations' tile snapshots, retained across zoom settles so
+    /// the re-bake at the new bake factor is never blank (the coverage-aware retain,
+    /// see `retained_tiles`). Each generation is taken in `start_settle_retile`
+    /// BEFORE the `bake_scale` bump (Skia copy-on-write — the live surface is still
+    /// overwritten in place), blitted UNDER the fresh tiles in `blit_visible`, and
+    /// drained per-frame once a tile's world region is covered by something newer.
+    /// EMPTY at rest, so it never affects a static (golden) frame.
+    retained_prev: retained_tiles::RetainedTiles<Image>,
     viewport: Viewport,
     /// The current quantized zoom band of the LIVE viewport scale. Bumped every
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the
@@ -303,6 +291,11 @@ pub struct RenderState {
     /// A continuation `PendingTiles` carried across `Partial` frames. `None` when
     /// the last frame returned `Full` (the next frame rebuilds the schedule).
     pending: Option<PendingTiles>,
+    /// Cached BAKE tiles to re-bake in place, with the bake factor each was
+    /// marked under. Kept in bake space: routing a bake tile through the
+    /// canonical index dirtied every canonical cell it covers, which at a far
+    /// zoom is ~10k cells per tile, only for the schedule to map them back.
+    rebake_tiles: std::collections::HashMap<Tile, f32>,
     /// Registered image assets (C.5). Bytes arrive via `register_asset` on the
     /// separate asset channel; the `render()` pre-pass lazily decodes any
     /// referenced-but-undecoded entry before the tile walk.
@@ -612,7 +605,7 @@ impl RenderState {
             textures: TexturePool::with_budget_bytes(budget.tile_pool_bytes()),
             bake_factors: std::collections::HashMap::new(),
             tile_content_versions: std::collections::HashMap::new(),
-            retained_prev: std::collections::HashMap::new(),
+            retained_prev: Default::default(),
             zoom_step: zoom_step(viewport.scale),
             last_render_scale: viewport.scale,
             render_settle_frames: 0,
@@ -624,6 +617,7 @@ impl RenderState {
             tracked_ids: std::collections::HashSet::new(),
             viewport,
             pending: None,
+            rebake_tiles: std::collections::HashMap::new(),
             assets: AssetStore::with_pin_registry(pin_registry),
             snapshot_pool: SnapshotPool::new(),
             compositor_translation: None,

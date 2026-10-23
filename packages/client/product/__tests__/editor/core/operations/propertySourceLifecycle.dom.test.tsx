@@ -230,7 +230,7 @@ describe('Sizing Property-source public lifecycle', () => {
       page.sceneGraph.getNode(card.id)?.components.transform.rotation,
     ).toBe(15);
     expect(getToastsSnapshot()).toEqual([
-      expect.objectContaining({ error: true }),
+      expect.objectContaining({ severity: 'error' }),
     ]);
 
     detachGraph();
@@ -285,7 +285,7 @@ describe('Sizing Property-source public lifecycle', () => {
       page.sceneGraph.getNode(card.id)?.components.transform.rotation,
     ).toBe(15);
     expect(getToastsSnapshot()).toEqual([
-      expect.objectContaining({ error: true }),
+      expect.objectContaining({ severity: 'error' }),
     ]);
 
     clearAllToasts();
@@ -310,7 +310,7 @@ describe('Sizing Property-source public lifecycle', () => {
       page.sceneGraph.getNode(card.id)?.components.transform,
     ).toMatchObject({ width: 32, rotation: 15 });
     expect(getToastsSnapshot()).toEqual([
-      expect.objectContaining({ error: true }),
+      expect.objectContaining({ severity: 'error' }),
       expect.objectContaining({ message: expect.stringContaining('Applied') }),
     ]);
 
@@ -580,7 +580,7 @@ describe('Sizing Property-source public lifecycle', () => {
       // than claiming the Token they can see in the panel does not exist.
       expect(getToastsSnapshot(), status).toEqual([
         expect.objectContaining({
-          error: true,
+          severity: 'error',
           message: `Token '${path}' belongs to '${setName}', a ${status} Set`,
         }),
       ]);

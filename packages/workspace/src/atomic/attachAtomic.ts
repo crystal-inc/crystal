@@ -197,7 +197,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   // route through `transact(ydoc, workspaceDoc, …)` — i.e. the WorkspaceDoc
   // instance is the (single) tracked origin. To make an entire ASYNC body
   // untracked we can't keep one Yjs transaction open across `await`s; instead
-  // we drop the WorkspaceDoc from `Y.UndoManager.trackedOrigins` for the
+  // we drop the WorkspaceDoc from history's tracked origins for the
   // duration of the call, so every write inside (sync slice or post-await) is
   // ignored by the manager. A depth counter keeps overlapping ephemerals
   // (ephemeral bypasses the ActionQueue, so concurrency is possible) from

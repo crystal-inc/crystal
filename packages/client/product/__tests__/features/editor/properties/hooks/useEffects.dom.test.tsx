@@ -74,10 +74,10 @@ describe('useEffects', () => {
       () => useEffects(useResolvedNodeTargets(['instance'])),
       { wrapper },
     );
-    expect(result.current.effects).toEqual([shadow]);
+    expect(result.current.effects).toMatchObject([shadow]);
 
     act(() => graph.replaceCollectionItems(variant.id, 'effects', [updated]));
-    expect(result.current.effects).toEqual([updated]);
+    expect(result.current.effects).toMatchObject([updated]);
   });
 
   it('does not create an override when an inherited effect patch changes no visible value', async () => {

@@ -34,8 +34,13 @@ import {
 } from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { runWhenCanvasStylesReady } from '../engine/canvasStyles';
 import { getCurrentPresence } from '@/features/editor/core/engine/presenceProvider';
-import { publishCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import {
+  getCurrentLocalScene,
+  publishCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
 import {
   publishOwnedCanvasEngine,
   getCurrentCanvasEngine,
@@ -54,6 +59,7 @@ import {
   registerProfilerCanvasViewport,
   setProfilerBackend,
   registerDebugTilesHandler,
+  registerFrameMetricsHandler,
   registerPhantomCheckHandler,
 } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
@@ -64,6 +70,16 @@ import { createCanvasGeometryPublisher } from './canvasGeometry';
 import { isMainCanvasSession, type CanvasSession } from './canvasSession';
 import { createCanvasEyedropperPort } from '@/features/editor/core/eyedropper/createCanvasEyedropperPort';
 import { isTypingInInput } from '@/shared/utils/keyboard';
+import { recordSceneMirror } from '@repo/renderer/render-core/mirror';
+import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { getSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+import { persistSceneMirror } from '@/features/editor/core/render-mirror/persistSceneMirror';
+import {
+  markOpening,
+  type OpeningMilestone,
+} from '@/features/editor/core/opening/openingProgress';
+import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
@@ -80,6 +96,7 @@ interface LiveEngine {
   >;
   readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
   markDirty(source?: WakeSource): void;
+  invalidateLocalSceneChange: RenderCoreCanvasEngine['invalidateLocalSceneChange'];
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
   beginReset(): Promise<void>;
@@ -87,6 +104,7 @@ interface LiveEngine {
   settleToFullApplied(): Promise<boolean>;
   awaitPresentedScene(signal: AbortSignal): Promise<boolean>;
   subscribePresentationInvalidation(listener: () => void): () => void;
+  subscribeFirstFrame(listener: () => void): () => void;
   destroy(): void;
 }
 
@@ -143,6 +161,7 @@ export function useCanvasEngine(
     };
 
     let cancelled = false;
+    let releaseStyleReadiness: (() => void) | null = null;
 
     // Reset any prior fatal state (StrictMode remount / navigation) before we
     // attempt to bring the backend up.
@@ -180,7 +199,7 @@ export function useCanvasEngine(
     // Accessibility is a product service beside the renderer. It observes the
     // same production provider and survives renderer failures until the canvas
     // root itself unmounts.
-    const detachAccessibility = attachCanvasAccessibility(container, provider);
+    let detachAccessibility = (): void => {};
 
     const publishGeometry = createCanvasGeometryPublisher(state, !main);
     const publishOrigin = (): void => {
@@ -192,12 +211,10 @@ export function useCanvasEngine(
         height: rect.height,
       });
     };
-    publishOrigin();
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry || !canPublish()) return;
       publishOrigin();
     });
-    resizeObserver.observe(container);
 
     // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
@@ -250,7 +267,11 @@ export function useCanvasEngine(
       // renderer merges. Cleared on teardown below.
       const localScene = live.getLocalScene();
       const releaseLocalScene = publishCurrentLocalScene(localScene, presence);
-      const offLocalScene = localScene?.subscribe(() => live.markDirty());
+      // An overlay change invalidates only the nodes it names; the engine
+      // decides which changes its own systems already carried into the frame.
+      const offLocalScene = localScene?.subscribe((change) =>
+        live.invalidateLocalSceneChange(change),
+      );
 
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
@@ -265,6 +286,7 @@ export function useCanvasEngine(
           import.meta.env.DEV &&
           (!session || getCurrentCanvasEngine() === resetPort)
         ) {
+          registerFrameMetricsHandler(null);
           registerDebugTilesHandler(null);
           registerPhantomCheckHandler(null);
         }
@@ -277,6 +299,50 @@ export function useCanvasEngine(
      * and the shared ancillary. Shared by the unmount cleanup and the fatal path.
      * Each `?.` is a no-op for the backend that doesn't own that resource.
      */
+    let mirrorRelease: (() => void) | null = null;
+
+    /**
+     * The main canvas keeps its last picture of the file on this device, so
+     * opening it again can show that picture while the document loads. Only
+     * the engine sees the recording host; everything else keeps the real one.
+     */
+    /** A milestone of opening the file this main canvas shows. */
+    function markMainOpening(milestone: OpeningMilestone): void {
+      const workspaceId = session?.document.id ?? getCurrentDoc()?.id;
+      if (ownsMain() && workspaceId !== undefined)
+        markOpening(workspaceId, milestone);
+    }
+
+    function recordMirror<Host extends RenderCoreHost>(
+      host: Host,
+      canvas: HTMLCanvasElement,
+    ): Host {
+      const store = getSceneMirrorStore();
+      const workspaceId = session?.document.id ?? getCurrentDoc()?.id;
+      if (!ownsMain() || store === null || workspaceId === undefined)
+        return host;
+      const recorder = recordSceneMirror(host, {
+        maxBytes: SCENE_MIRROR_MAX_BYTES,
+      });
+      mirrorRelease?.();
+      mirrorRelease = persistSceneMirror({
+        recorder,
+        store,
+        workspaceId,
+        pageId: () => provider.getActivePageId() ?? null,
+        frame: () => {
+          const box = canvas.getBoundingClientRect();
+          return box.width > 0 && box.height > 0
+            ? { x: box.x, y: box.y, width: box.width, height: box.height }
+            : null;
+        },
+        isSettled: () =>
+          engine?.getLocalScene()?.isEmpty() !== false &&
+          presence.getLocalPresence() === null,
+      });
+      return recorder.host;
+    }
+
     function teardownCurrentEngine(): void {
       // The profiler backend is canvas activity, not a sticky capability flag.
       // Reset it for both normal route teardown and fatal backend teardown so a
@@ -287,6 +353,8 @@ export function useCanvasEngine(
       if (import.meta.env.DEV && ownsPublication) setProfilerBackend('loading');
       profilerViewportRelease?.();
       profilerViewportRelease = null;
+      mirrorRelease?.();
+      mirrorRelease = null;
       ancillaryTeardown?.();
       ancillaryTeardown = null;
       resetPublicationRelease?.();
@@ -317,6 +385,24 @@ export function useCanvasEngine(
       nativeHost = null;
       glCanvas?.remove();
       glCanvas = null;
+    }
+
+    /**
+     * Record the renderer's first painted frame of this mount. Subscribed
+     * before the first frame can run (frames are scheduled on animation
+     * frames, `init` paints nothing), so the signal cannot be missed. On the
+     * native host the engine reports its frame boundary rather than a drained
+     * tile schedule, so there the canvas counts as painted once that first
+     * frame is shipped AND `onReady` reports Rust applied the first scene.
+     */
+    function watchFirstFrame(live: LiveEngine): () => void {
+      const release = live.subscribeFirstFrame(() => {
+        release();
+        if (!canPublish()) return;
+        state.rendererStatus.getState().markFirstFramePainted();
+        markMainOpening('painted');
+      });
+      return release;
     }
 
     /** Mark render-core ready (clears the pending status). */
@@ -404,14 +490,22 @@ export function useCanvasEngine(
           renderCore = loaded;
           attachResourceBudget(loaded);
           try {
+            markMainOpening('engine');
+            const engineHost = recordMirror(loaded, canvas);
             const renderEngine = session
-              ? session.createRenderCoreEngine(loaded, canvas)
-              : createRenderCoreEngine(loaded, canvas);
+              ? session.createRenderCoreEngine(engineHost, canvas)
+              : createRenderCoreEngine(engineHost, canvas);
             engine = renderEngine;
             // Initialization is synchronous; it pushes fonts/background/text-layout
             // source internally (see RenderCoreCanvasEngine.init).
+            const releaseFirstFrame = watchFirstFrame(renderEngine);
             renderEngine.init(container!, provider, presence);
-            ancillaryTeardown = wireAncillary(renderEngine);
+            markMainOpening('engine-ready');
+            const releaseAncillary = wireAncillary(renderEngine);
+            ancillaryTeardown = () => {
+              releaseFirstFrame();
+              releaseAncillary();
+            };
             publishResetPort(renderEngine);
             // Register the render-core raster-export channel into the product export
             // seam so runExport's PNG/JPG path reaches a real channel. `null` when
@@ -438,8 +532,13 @@ export function useCanvasEngine(
               );
               setProfilerBackend('render-core');
               publishProfilerViewport(canvas);
-              renderEngine.setFrameMetricsSink((sample) =>
-                publishFrameMetrics(profilerFrameFromSample(sample)),
+              registerFrameMetricsHandler((watching) =>
+                renderEngine.setFrameMetricsSink(
+                  watching
+                    ? (sample) =>
+                        publishFrameMetrics(profilerFrameFromSample(sample))
+                    : null,
+                ),
               );
               registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
               registerPhantomCheckHandler((on) =>
@@ -540,14 +639,22 @@ export function useCanvasEngine(
         attachResourceBudget(host);
         container!.dataset.canvasOutput =
           host.outputId ?? session?.descriptor.viewId ?? 'main-canvas';
+        markMainOpening('engine');
+        const engineHost = recordMirror(host, canvas);
         const renderEngine = session
-          ? session.createRenderCoreEngine(host, canvas)
-          : createRenderCoreEngine(host, canvas);
+          ? session.createRenderCoreEngine(engineHost, canvas)
+          : createRenderCoreEngine(engineHost, canvas);
         engine = renderEngine;
         // Initialization is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).
+        const releaseFirstFrame = watchFirstFrame(renderEngine);
         renderEngine.init(container!, provider, presence);
-        ancillaryTeardown = wireAncillary(renderEngine);
+        markMainOpening('engine-ready');
+        const releaseAncillary = wireAncillary(renderEngine);
+        ancillaryTeardown = () => {
+          releaseFirstFrame();
+          releaseAncillary();
+        };
         publishResetPort(renderEngine);
         // Native supplies the same addressed, cancellable export channel as web.
         publishExportChannel(renderEngine);
@@ -604,8 +711,13 @@ export function useCanvasEngine(
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
           publishProfilerViewport(canvas);
-          renderEngine.setFrameMetricsSink((sample) =>
-            publishFrameMetrics(profilerFrameFromSample(sample)),
+          registerFrameMetricsHandler((watching) =>
+            renderEngine.setFrameMetricsSink(
+              watching
+                ? (sample) =>
+                    publishFrameMetrics(profilerFrameFromSample(sample))
+                : null,
+            ),
           );
           registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
           registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
@@ -620,6 +732,8 @@ export function useCanvasEngine(
     const dispose = (): void => {
       if (cancelled) return;
       cancelled = true;
+      releaseStyleReadiness?.();
+      releaseStyleReadiness = null;
       detachAccessibility();
       resizeObserver.disconnect();
       teardownCurrentEngine();
@@ -628,11 +742,26 @@ export function useCanvasEngine(
     const releaseRendererOwner = session?.ownRenderer(dispose);
     signal.addEventListener('abort', dispose, { once: true });
 
-    if (renderer.kind === 'native') {
-      mountNative();
-    } else {
-      mountRenderCore();
-    }
+    // Backend sizing and synchronous engine initialization both consume styles.
+    // A loaded native/WASM host alone does not establish that CSS is applied.
+    if (!cancelled && !signal.aborted)
+      releaseStyleReadiness = runWhenCanvasStylesReady(
+        container.ownerDocument,
+        signal,
+        () => {
+          if (cancelled || signal.aborted) return;
+          detachAccessibility = attachCanvasAccessibility(container, provider, {
+            getLocalScene: () => getCurrentLocalScene(presence),
+            subscribeLocalScene: (listener) =>
+              subscribeCurrentLocalScene(listener, presence),
+          });
+          publishOrigin();
+          resizeObserver.observe(container);
+          if (renderer.kind === 'native') mountNative();
+          else mountRenderCore();
+        },
+        (error) => fatal('Required canvas styles are unavailable', error),
+      );
 
     return () => {
       signal.removeEventListener('abort', dispose);

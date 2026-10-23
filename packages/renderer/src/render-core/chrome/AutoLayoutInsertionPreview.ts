@@ -163,8 +163,11 @@ export function findCanvasInsertionTarget(
     // Visit each source lazily. `visitLive` already deduplicates and excludes
     // subtrees, so materializing a union of thousands of drag overrides only
     // to discard those excluded ids repeats work on every pointer sample.
-    for (const id of context.localScene.overriddenIds()) visitLive(id);
-    for (const id of context.localScene.reparentedIds()) visitLive(id);
+    // Derived background geometry is already in the index (it holds settled
+    // bounds); only previews can move a container away from its entry.
+    const previews = { normalOnly: true } as const;
+    for (const id of context.localScene.overriddenIds(previews)) visitLive(id);
+    for (const id of context.localScene.reparentedIds(previews)) visitLive(id);
     for (const id of context.localScene.ghostIds()) visitLive(id);
     if (presence) for (const id of presence.overrides.keys()) visitLive(id);
   }

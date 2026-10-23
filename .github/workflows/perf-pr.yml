@@ -23,17 +23,21 @@ permissions:
   contents: read
   pull-requests: write
 
+# Temporarily paused to conserve GitHub Actions minutes.
+# To resume this workflow, change false to true in each job's if condition below.
 jobs:
   bench:
     # Label-only events normally must not repeat the full counters benchmark.
     # Removing the explicit opt-out is the exception: it should restore both
     # checks immediately, without requiring an unrelated commit.
     if: >-
+      false && (
       github.event.pull_request.draft == false &&
       !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
       (
         (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
         (github.event.action == 'unlabeled' && github.event.label.name == 'disable-perf-ci')
+      )
       )
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -221,9 +225,11 @@ jobs:
   # millisecond (see the @repo/perf README's "Why counters, not timings").
   timing:
     if: >-
+      false && (
       github.event.pull_request.draft == false &&
       !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
       contains(github.event.pull_request.labels.*.name, 'perf-timing')
+      )
     runs-on: ubuntu-latest
     env:
       PERF_TIMING_REPEAT: 200

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { deleteWorkspaceDatabaseIfUnused } from '../../src/persistence/databaseLock';
 import { Persistence } from '../../src/persistence/Persistence';
+import { compactResourcesDbName, compactWorkspaceDbName } from '../../src/persistence/CompactPersistence';
 import { parseAcquisitionDbName, workspaceDbName } from '../../src/persistence/types';
 
 const exists = async (name: string) =>
@@ -32,5 +33,15 @@ describe('workspace database ownership', () => {
     });
     expect(parseAcquisitionDbName(workspaceDbName('w1'))).toBeNull();
     expect(parseAcquisitionDbName('designer-acquisition-not json')).toBeNull();
+  });
+
+  // A compact copy of an ended session's document is collected like a Yjs one;
+  // unparsed, it was kept forever (two 100k-node copies in one profile).
+  it('reads back the workspace and cache key of an acquired compact store', () => {
+    const base = workspaceDbName('w1', 'abc');
+    for (const name of [compactWorkspaceDbName(base), compactResourcesDbName(base)])
+      expect(parseAcquisitionDbName(name)).toEqual({ workspaceId: 'w1', cacheKey: 'abc' });
+    expect(parseAcquisitionDbName(compactWorkspaceDbName(workspaceDbName('w1')))).toBeNull();
+    expect(parseAcquisitionDbName(`${base}:other`)).toBeNull();
   });
 });

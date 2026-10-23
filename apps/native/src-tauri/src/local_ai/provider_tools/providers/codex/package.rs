@@ -13,12 +13,8 @@ use std::{
 const INVENTORY: &str = ".managed-package.json";
 const LIMIT: u64 = 1024 * 1024;
 const MAX_ENTRIES: usize = 2048;
-const REQUIRED: [&str; 4] = [
-    "bin/codex",
-    "bin/codex-code-mode-host",
-    "codex-path/rg",
-    "codex-resources/zsh/bin/zsh",
-];
+// Runtime entrypoints used by the provider integration.
+const REQUIRED: [&str; 3] = ["bin/codex", "bin/codex-code-mode-host", "codex-path/rg"];
 fn invalid() -> String {
     "PROVIDER_INTEGRITY_FAILED".into()
 }

@@ -67,13 +67,19 @@ export interface GeometryProjectionOptions {
   /** Last private derived plan, relative to this same canonical read. Resume
    * measurement at its resolved boxes; this grants no publication authority. */
   readonly initialPatches?: SceneGeometryPlan;
-  /** System-only, opt-in causal output evaluation; absent for authored previews. */
+  /** Opt-in causal output evaluation; absent for authored previews. */
   readonly outputTracking?: GeometryOutputTracking;
   readonly invalidatedIds?: readonly string[];
   /** Quantity-level facts; permutations and duplicates are canonicalized. */
   readonly invalidations?: readonly GeometryInvalidationFact[];
   /** Deterministic scheduler work cap, independent from wall-clock time. */
   readonly maxTasks?: number;
+  /**
+   * This call's aggregate text budget, in place of the projection's default.
+   * A whole-scene projection costs the whole scene anyway; deferring its text
+   * only repeats that cost on every following frame.
+   */
+  readonly maxTextMeasurementBytes?: number;
   /**
    * Bracket each stage of the fixpoint and report the totals on the result.
    * Off by default: a clock reading per stage per PASS is exactly the kind of
@@ -133,6 +139,8 @@ export interface GeometryCoreProjectionDiagnostic {
    * could ever admit it.
    */
   readonly deferredIds?: readonly string[];
+  /** Every node the pass charged and measured, in code-unit order. */
+  readonly admittedIds?: readonly string[];
 }
 
 export type GeometryProjectionDiagnostic = GeometryCoreProjectionDiagnostic;
@@ -184,6 +192,11 @@ export interface GeometryStageContext {
   readonly baseRead: GeometryReadView;
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
+  /**
+   * `affectedIds` in hierarchy order (depth, then the environment's id order),
+   * computed once per projection. Read it through `orderedAffectedIds`.
+   */
+  readonly orderedAffectedIds?: (direction: 'top-down' | 'bottom-up') => readonly string[];
   readonly constraintBaselines?: ConstraintBaselines;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
   readonly environment?: GeometryProjectionEnvironment;

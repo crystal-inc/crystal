@@ -13,7 +13,7 @@ import type { EditIntent } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
   SceneGraphLike,
-  SceneGraphTransactionSource,
+  SceneChangeSource,
   SceneGraphsByPage,
   CollectionKey,
   CollectionItem,
@@ -119,6 +119,11 @@ export interface CanvasStateProvider {
     canvasColor: string;
   };
   getEditingPathId(): string | null;
+  /**
+   * Focus mode's frame; the renderer dims everything else and keeps only its
+   * container label. Optional: absent = no focus.
+   */
+  getFocusFrameId?(): string | null;
   // Page reads
   getPages(): readonly { id: string; name: string }[];
   getActivePageId(): string;
@@ -142,9 +147,10 @@ export interface CanvasStateProvider {
 
   /**
    * Patch a single item in an array-backed component (`fills`/`strokes`/
-   * `effects`) by its sort-order index. Preserves CRDT semantics: only
-   * the touched fields are mutated, concurrent peer edits to other items
-   * or other fields merge cleanly.
+   * `effects`), addressed by its `referenceId` — never by position, which
+   * names a neighbour once a peer inserts or removes a sibling. Preserves
+   * CRDT semantics: only the touched fields are mutated, concurrent peer
+   * edits to other items or other fields merge cleanly.
    *
    * `updateComponent(nodeId, 'fills'|'strokes'|'effects', ...)` is a NO-OP
    * in the Yjs-backed SceneGraph — callers must use these collection
@@ -153,7 +159,7 @@ export interface CanvasStateProvider {
   updateCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
     partial: Partial<CollectionItem<K>>,
   ): void;
   insertCollectionItem<K extends CollectionKey>(
@@ -165,7 +171,7 @@ export interface CanvasStateProvider {
   removeCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
-    index: number,
+    itemId: string,
   ): void;
 
   /**
@@ -209,9 +215,13 @@ export interface CanvasStateProvider {
   canCommitDerivedGeometry?(): boolean;
   /** Projection readiness is independent of document edit permission. */
   canProjectDerivedGeometry?(): boolean;
-  /** Capture exact local authorship now; retain only this revocable permission. */
+  /**
+   * Capture exact local authorship now; retain only this revocable permission.
+   * `source` is the document-classified source of one causal batch, handed
+   * back to the document that classified it.
+   */
   getGeometryPublicationPermit?(
-    source: SceneGraphTransactionSource,
+    source: SceneChangeSource,
   ): (() => boolean) | null;
 
   // Selection mutations
@@ -326,6 +336,13 @@ export interface DirtyFlags {
    * position witness when it adds size/basis fields later in the systems pass.
    */
   readonly transformPositionOnly?: Map<string, boolean>;
+  /**
+   * Dirty ids whose only change this flush was a LocalScene overlay (a
+   * gesture or edit preview): the committed node did not change. Consumers of
+   * the effective scene treat them like any dirty id; a consumer that reads
+   * only the committed scene has nothing to redo for them.
+   */
+  readonly overlayOnlyNodes?: ReadonlySet<string>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;
@@ -333,4 +350,10 @@ export interface DirtyFlags {
   readonly editing: boolean;
   readonly tokens: boolean;
   readonly presence: boolean;
+  /**
+   * The focused frame id changed (entered, switched or exited Focus mode).
+   * Chrome-only: marks no scene nodes. Optional so existing literals compile;
+   * `DirtyTracker.flush()` always sets it — read `dirty.focus === true`.
+   */
+  readonly focus?: boolean;
 }

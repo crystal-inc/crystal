@@ -104,7 +104,7 @@ export function useTokenPicker(
               message: 'Property source target is not in the active workspace',
             },
           };
-          notify(result.error.message, { error: true });
+          notify(result.error.message, { severity: 'error' });
           return result;
         }
         const result = await setNumericPropertySource({
@@ -117,7 +117,7 @@ export function useTokenPicker(
         });
         if (!result.ok) {
           notify(result.error?.message ?? 'Token binding failed', {
-            error: true,
+            severity: 'error',
           });
           return result;
         }
@@ -145,7 +145,7 @@ export function useTokenPicker(
               message: 'This token cannot be bound to the selected Property',
             },
           };
-          notify(result.error.message, { error: true });
+          notify(result.error.message, { severity: 'error' });
           return result;
         }
         setAnchorRect(null);
@@ -159,7 +159,7 @@ export function useTokenPicker(
               error instanceof Error ? error.message : 'Token binding failed',
           },
         };
-        notify(result.error.message, { error: true });
+        notify(result.error.message, { severity: 'error' });
         return result;
       }
     },
@@ -182,7 +182,7 @@ export function useTokenPicker(
             message: 'Property source target is not in the active workspace',
           },
         };
-        notify(result.error.message, { error: true });
+        notify(result.error.message, { severity: 'error' });
         return result;
       }
       const result = await setNumericPropertySource({
@@ -195,7 +195,7 @@ export function useTokenPicker(
       });
       if (!result.ok) {
         notify(result.error?.message ?? 'Unable to set Property source', {
-          error: true,
+          severity: 'error',
         });
         return result;
       }

@@ -18,6 +18,11 @@ import {
   RADIAL_MAX_INNER_RATIO,
   RADIAL_MIN_INNER_RATIO,
 } from '../nodes/radialShape';
+import {
+  MAX_BEHAVIOR_ENTRIES_PER_NODE,
+  repairBehaviorEntry,
+  type BehaviorEntry,
+} from '../nodes/behavior';
 import { BLEND_MODES, EFFECT_TYPES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
@@ -254,6 +259,7 @@ const COMPONENT_FIELD_KEYS: Record<
   image: new Set(['src', 'fit', 'adjustments', 'cropTransform', 'tileScale']),
   path: new Set(['subPaths', 'fillRule']),
   exportSettings: new Set(['settings']),
+  behavior: new Set(['entries']),
   componentSet: new Set(['defaultVariantId', 'variantAxes']),
   componentVariant: new Set(['coordinates']),
   componentLayer: new Set(['id']),
@@ -289,9 +295,9 @@ const COMPONENT_KEYS: ReadonlySet<keyof NativeSceneNodeComponentsSnapshot> =
 // snapshot's closed enumeration behind. Re-listing them here is what let
 // `linear-burn` become a document the codec rejected at runtime.
 
-// Workspace image registries use the engine's five-lane FNV-1a handle:
-// exactly 40 lowercase hexadecimal characters.
-const IMAGE_CONTENT_HASH_PATTERN = /^[a-f0-9]{40}$/;
+// Image handles are SHA-256 (64 lowercase hex). Documents written before that
+// carry the 40-hex FNV-1a handle, which stays a legal key.
+const IMAGE_CONTENT_HASH_PATTERN = /^(?:[a-f0-9]{64}|[a-f0-9]{40})$/;
 
 /**
  * Whether a value is a legal image handle for this codec.
@@ -596,6 +602,62 @@ function validateEffect(value: unknown, label: string): void {
   if (value.spread !== undefined) assertNumber(value.spread, `${label}.spread`);
   if (value.blendMode !== undefined)
     assertEnum(value.blendMode, BLEND_MODES, `${label}.blendMode`);
+}
+
+/**
+ * The `behavior` component's payload at the native snapshot boundary. This
+ * boundary owns the per-node entry cap and entry-id uniqueness (the Yjs row
+ * helpers deliberately do not). An entry is accepted only when
+ * `repairBehaviorEntry` would return it unchanged: anything it would drop or
+ * normalize (an unknown key, an explicitly `undefined` field, an invalid or
+ * untrimmed description, a dropped or clamped param) is rejected.
+ * `navigate.frameId` is deliberately not a referenced node id — a dangling
+ * target is allowed and reported by the panel.
+ */
+export function validateBehaviorPayload(
+  value: Record<string, unknown>,
+  label: string,
+): void {
+  const entries = value.entries;
+  assertArray(entries, `${label}.entries`);
+  if (entries.length > MAX_BEHAVIOR_ENTRIES_PER_NODE) {
+    throw new Error(
+      `${label}.entries has too many entries (${entries.length} > ${MAX_BEHAVIOR_ENTRIES_PER_NODE})`,
+    );
+  }
+  const seen = new Set<string>();
+  entries.forEach((raw, index) => {
+    const entryLabel = `${label}.entries[${index}]`;
+    const repaired = repairBehaviorEntry(raw);
+    if (
+      repaired === null ||
+      repaired.repairs.length > 0 ||
+      !isUnnormalizedBehaviorEntry(raw, repaired.entry)
+    ) {
+      throw new Error(`${entryLabel} is not a valid behavior entry`);
+    }
+    const { entry } = repaired;
+    if (seen.has(entry.id)) {
+      throw new Error(`${label}.entries has duplicate id "${entry.id}"`);
+    }
+    seen.add(entry.id);
+  });
+}
+
+/** True when the validated entry — and each of its params — kept every own key of the raw value. */
+function isUnnormalizedBehaviorEntry(raw: unknown, entry: BehaviorEntry): boolean {
+  try {
+    if (Object.keys(raw as object).length !== Object.keys(entry).length) return false;
+    const rawParams = (raw as { params?: unknown }).params;
+    if (entry.params === undefined) return true;
+    if (!Array.isArray(rawParams) || rawParams.length !== entry.params.length) return false;
+    return entry.params.every(
+      (param, index) =>
+        Object.keys(rawParams[index] as object).length === Object.keys(param).length,
+    );
+  } catch {
+    return false;
+  }
 }
 
 function validateComponentPayload(
@@ -1074,6 +1136,9 @@ function validateComponentPayload(
           }
         }
       });
+      return;
+    case 'behavior':
+      validateBehaviorPayload(value, label);
       return;
     case 'componentSet': {
       assertNonEmptyString(value.defaultVariantId, `${label}.defaultVariantId`);

@@ -1,3 +1,4 @@
+import { installDevTrace } from '@repo/shared';
 import { geometryTestScene } from './_geometryTestScene';
 /**
  * Scene Geometry sizes text from canonical current-payload metrics.
@@ -17,9 +18,13 @@ import {
 } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { drainNodeChanges } from '../_nodeChanges';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
+  MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
   SceneGeometryProjection,
   SceneGeometrySystem,
 } from '../../src/systems/SceneGeometryProjection';
@@ -480,15 +485,28 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     expect(system.getDiagnostics()).toEqual([
       expect.objectContaining({
         kind: 'text-measurement-limit',
-        maxBytes: 4096,
+        // A whole-scene projection has the raised aggregate budget; a single
+        // request past the synchronous limit is still never measured.
+        maxBytes: MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
         admittedBytes: 0,
         firstRejectedNodeId: nodeId,
       }),
     ]);
   });
 
-  it('bounds the aggregate encoded bytes for a pass and reports the untouched tail', () => {
+  it('bounds the aggregate encoded bytes for an incremental pass and reports the untouched tail', () => {
     const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const system = new SceneGeometrySystem();
+    system.init({
+      state: makeContext(graph).state,
+      localScene: geometryTestScene(graph),
+    } as never);
+    system.update();
     const nodeIds: string[] = [];
     for (let index = 0; index < 10; index += 1) {
       const node = createNode('text', {
@@ -505,18 +523,20 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
       writeContent(graph, node.id, paragraphJSON('a'.repeat(500)));
       nodeIds.push(node.id);
     }
-    const provider = constantProvider({
-      logicalSize: CANONICAL.logicalSize,
-      firstLine: CANONICAL.firstLine,
+    // An interactive frame — the texts arrive after the scene was projected.
+    const { nodes, nodeTouches } = drainNodeChanges(graph);
+    system.update({
+      isEmpty: false,
+      nodes,
+      nodeTouches,
+      viewport: false,
+      selection: false,
+      background: false,
+      cursor: false,
+      editing: false,
+      tokens: false,
+      presence: false,
     });
-    install(provider);
-
-    const system = new SceneGeometrySystem();
-    system.init({
-      state: makeContext(graph).state,
-      localScene: geometryTestScene(graph),
-    } as never);
-    system.update();
 
     // Each request is 580 bytes (80 bytes of records + 500 bytes of text), so
     // exactly seven fit (4,060 bytes); the eighth exhausts the 4,096-byte pass
@@ -1187,4 +1207,138 @@ describe('text intrinsic sizing — a large remote update settles across frames'
       height: 200 * CANONICAL.logicalSize.height,
     });
   });
+
+  it('sizes every text of an opened document in its first, whole-scene projection', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    // Opening a document: its texts exist before the first projection, which
+    // projects the whole scene anyway. Deferring text there turned one pass
+    // into a tail of whole-scene-sized frames (Glaze: ~25 frames of ~1.4 s).
+    const ids = addTextNodes(graph, 1200);
+    const { frame, system } = frameLoop(graph);
+
+    expect(provider.requests).toHaveLength(1200);
+    expect(system.getDiagnostics()).toEqual([]);
+    const unsized = ids.filter((id) => {
+      const { width, height } =
+        geometryTestScene(graph).getEffectiveNode(id)!.components.transform;
+      return width !== 130 || height !== 122;
+    });
+    expect(unsized).toEqual([]);
+    expect(settle(frame)).toBeLessThanOrEqual(1);
+    expect(provider.requests).toHaveLength(1200);
+  });
+
+  it('keeps settling a long tail whose budget goes to owed siblings outside the slice', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const { frame } = frameLoop(graph);
+    // One hugging stack: laying out a reopened text re-reads every sibling,
+    // so owed siblings in stage order can take the budget ahead of the slice.
+    const stackId = addHuggingStack(graph);
+    const shallow = addTextNodes(graph, 300, stackId);
+    const nestedId = addHuggingStack(graph);
+    graph.moveNode(nestedId, stackId);
+    // Deeper, so a bottom-up layout reads them before the shallow slice.
+    const ids = [...shallow, ...addTextNodes(graph, 300, nestedId)];
+    settle(frame);
+
+    expect(
+      ids.filter(
+        (id) =>
+          geometryTestScene(graph).getEffectiveNode(id)!.components.transform
+            .width !== CANONICAL.logicalSize.width,
+      ),
+    ).toEqual([]);
+  }, 20_000);
+
+  it('keeps the dependency graph across edits that change no dependency edge', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const { frame } = frameLoop(graph);
+    const stackId = addHuggingStack(graph);
+    const ids = addTextNodes(graph, 20, stackId);
+    settle(frame);
+    const trace = installDevTrace();
+    try {
+      const rebuilt = () =>
+        trace.entries
+          .filter((entry) => entry.event === 'scene-geometry.projected')
+          .map(
+            (entry) =>
+              (entry.details as { rebuiltDependencies: boolean })
+                .rebuiltDependencies,
+          );
+
+      // Typing in a text on a large page used to rebuild every edge of it.
+      writeContent(graph, ids[3]!, paragraphJSON('Edited text'));
+      graph.updateComponent(ids[4]!, 'appearance', { opacity: 0.5 });
+      settle(frame);
+      expect(rebuilt()).not.toHaveLength(0);
+      expect(rebuilt()).not.toContain(true);
+
+      // Participation is an edge: leaving the flow must rebuild.
+      trace.clear();
+      graph.updateComponent(ids[5]!, 'layoutChild', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        participation: 'absolute',
+      });
+      settle(frame);
+      expect(rebuilt()[0]).toBe(true);
+    } finally {
+      trace.dispose();
+    }
+  });
+
+  it('reopens a bounded slice of a large owed tail per frame, not the whole tail', () => {
+    const graph = createStandaloneSceneGraph();
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+    });
+    install(provider);
+    const trace = installDevTrace();
+    try {
+      const { frame, system } = frameLoop(graph);
+      // Glaze-sized: one import leaves ~1.2k texts owed after the first budget.
+      const ids = addTextNodes(graph, 1200);
+      trace.clear();
+      settle(frame);
+
+      const tailFrames = trace.entries
+        .filter((entry) => entry.event === 'scene-geometry.projected')
+        .map(
+          (entry) =>
+            entry.details as { owedText: number; invalidations: number | null },
+        )
+        .filter((details) => details.owedText > 0);
+      expect(tailFrames.length).toBeGreaterThan(1);
+      // Each tail frame reopens at most one slice of owed text (three text
+      // quantities per node) plus the boxes the previous frame wrote — a
+      // bound independent of how long the remaining tail is (~3.6k before).
+      for (const details of tailFrames)
+        expect(details.invalidations).toBeLessThanOrEqual(3 * 128 + 64);
+      const unsized = ids.filter((id) => {
+        const { width, height } =
+          geometryTestScene(graph).getEffectiveNode(id)!.components.transform;
+        return width !== 130 || height !== 122;
+      });
+      expect(unsized).toEqual([]);
+      expect(system.getDiagnostics()).toEqual([]);
+    } finally {
+      trace.dispose();
+    }
+  }, 20_000);
 });

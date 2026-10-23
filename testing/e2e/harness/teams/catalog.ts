@@ -12,6 +12,7 @@ import { createHarness } from '../index.ts';
 import { createFileTransport, inputDocumentPath } from '../core/files.ts';
 import { domElementBounds } from '../core/accessibility/element.ts';
 import { remote } from 'webdriverio';
+import { selectOptionByVisibleText } from '../editor/properties.ts';
 import { resolveWebE2EServer } from '../../config/webServer.ts';
 
 export type TeamsBrowser = WebdriverIO.Browser;
@@ -56,6 +57,23 @@ export function teamsUi(driver: TeamsBrowser = browser) {
     async press(key: string) {
       if (native) await createHarness().input.keyboard.press(key);
       else await driver.keys(key);
+      if (key === 'Tab' || key === 'Shift+Tab') {
+        // Floating UI forwards focus from its portal guard on the next frame.
+        // Wait only for that transfer; the caller still checks the real owner.
+        await driver.waitUntil(
+          () =>
+            driver.execute(
+              () =>
+                !document.activeElement?.hasAttribute(
+                  'data-floating-ui-focus-guard',
+                ),
+            ),
+          {
+            timeout: TEAMS_TIMEOUT,
+            timeoutMsg: 'Floating UI focus guard did not retire after Tab',
+          },
+        );
+      }
     },
     async click(name: string) {
       await control(name).waitForDisplayed({ timeout: TEAMS_TIMEOUT });
@@ -95,7 +113,12 @@ export function teamsUi(driver: TeamsBrowser = browser) {
     },
     async select(name: string, text: string) {
       await field(name).waitForDisplayed({ timeout: TEAMS_TIMEOUT });
-      await field(name).selectByVisibleText(text);
+      await field(name).waitForEnabled({ timeout: TEAMS_TIMEOUT });
+      await selectOptionByVisibleText(
+        await field(name).getElement(),
+        text,
+        driver,
+      );
     },
     async screen(name: string) {
       await driver.waitUntil(
@@ -130,6 +153,17 @@ export function teamsUi(driver: TeamsBrowser = browser) {
       }, path);
     },
     async openLink(url: string) {
+      if (native) {
+        // Mailed/shared links address the paired web host. Keep native actors
+        // in their packaged app, with its real bearer session and Metal host.
+        const link = new URL(url, resolveWebE2EServer().baseUrl);
+        if (link.origin !== new URL(resolveWebE2EServer().baseUrl).origin)
+          throw new Error(
+            'Native Teams link must belong to the paired web app',
+          );
+        await this.navigate(`${link.pathname}${link.search}${link.hash}`);
+        return;
+      }
       if (!native) {
         const context = await driver.getWindowHandle();
         await driver.switchToWindow(context);

@@ -13,7 +13,7 @@ NODE_ENV=development
 FOO=bar
 PORT=3001
 BIND_ADDRESS=0.0.0.0
-CORS_ORIGINS=http://localhost:5173
+API_PUBLIC_ORIGIN=http://localhost:5173
 DATABASE_URL=postgresql://crystal:crystal@localhost:5442/crystal_agent
 REDIS_URL=redis://localhost:6389
 DESIGN_ARTIFACT_BUCKET=crystal-design-agent
@@ -22,8 +22,6 @@ DESIGN_ARTIFACT_ACCESS_KEY_ID=crystallocal
 DESIGN_ARTIFACT_SECRET_ACCESS_KEY=crystallocal
 SMTP_URL=smtp://localhost:1035
 AUTH_OIDC_PROVIDERS_JSON='[{"provider":"local","issuer":"http://localhost:5556"}]'
-AUTH_APP_CONFIRM_URL=http://localhost:5173/auth/confirm
-AUTH_APP_RESET_URL=http://localhost:5173/auth/reset
 AUTH_GOOGLE_CLIENT_ID=example-google-client-id
 AUTH_GOOGLE_CLIENT_SECRET=example-google-client-secret
 SOME_QUOTED_JSON='{"a":1}'
@@ -77,12 +75,10 @@ test('composeServerEnv overrides the auth stack endpoints, port, and web origin'
   assert.equal(env.DESIGN_ARTIFACT_BUCKET, ENDPOINTS.s3.bucket);
   assert.equal(env.SMTP_URL, ENDPOINTS.smtpUrl);
   assert.equal(env.PORT, String(API_PORT));
-  assert.equal(env.CORS_ORIGINS, WEB_ORIGIN);
+  assert.equal(env.API_PUBLIC_ORIGIN, WEB_ORIGIN);
   // Absent, not '[]': the server reads an unset variable as zero providers but rejects an
   // explicit empty array at boot (its schema demands at least one entry when the var is set).
   assert.equal('AUTH_OIDC_PROVIDERS_JSON' in env, false);
-  assert.equal(env.AUTH_APP_CONFIRM_URL, `${WEB_ORIGIN}/auth/confirm`);
-  assert.equal(env.AUTH_APP_RESET_URL, `${WEB_ORIGIN}/auth/reset`);
   assert.equal(env.NODE_ENV, 'production');
   assert.equal(env.LOCAL_DOCUMENT_PROVISIONING_TENANT_ID, 'e2e-tenant');
 });
@@ -141,7 +137,7 @@ test('composeServerEnv result matches exactly, key for key', () => {
     PORT: '3021',
     BIND_ADDRESS: '127.0.0.1',
     LOCAL_DOCUMENT_PROVISIONING_TENANT_ID: 'e2e-tenant',
-    CORS_ORIGINS: WEB_ORIGIN,
+    API_PUBLIC_ORIGIN: WEB_ORIGIN,
     DATABASE_URL: ENDPOINTS.databaseUrl,
     REDIS_URL: ENDPOINTS.redisUrl,
     DESIGN_ARTIFACT_BUCKET: ENDPOINTS.s3.bucket,
@@ -149,8 +145,6 @@ test('composeServerEnv result matches exactly, key for key', () => {
     DESIGN_ARTIFACT_ACCESS_KEY_ID: ENDPOINTS.s3.accessKey,
     DESIGN_ARTIFACT_SECRET_ACCESS_KEY: ENDPOINTS.s3.secretKey,
     SMTP_URL: ENDPOINTS.smtpUrl,
-    AUTH_APP_CONFIRM_URL: `${WEB_ORIGIN}/auth/confirm`,
-    AUTH_APP_RESET_URL: `${WEB_ORIGIN}/auth/reset`,
     SOME_QUOTED_JSON: '{"a":1}',
     AUTH_NATIVE_ORIGINS: 'tauri://localhost',
     AUTH_OIDC_STATE_SIGNING_KEY: SECRETS.AUTH_OIDC_STATE_SIGNING_KEY,

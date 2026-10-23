@@ -71,6 +71,19 @@ impl super::RenderState {
         self.direct_paint_plan = None;
         self.scene_presentation.invalidate();
     }
+
+    /// New paragraphs for these text nodes. Their place in the scene is the
+    /// same, so the direct paint plan keeps its traversal and records only
+    /// their bodies again; the recorded scene presentation drew the old
+    /// glyphs and goes. Dropping the whole plan here rebuilt it on every frame
+    /// of a budgeted text catch-up — each frame lays out some text — so a drag
+    /// over a zoomed-out page re-derived the entire visible scene per frame.
+    pub(super) fn invalidate_text_paint_commands(&mut self, ids: impl IntoIterator<Item = u32>) {
+        if let Some(plan) = &self.direct_paint_plan {
+            plan.invalidate_bodies(ids);
+        }
+        self.scene_presentation.invalidate();
+    }
 }
 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]

@@ -134,6 +134,14 @@ function setup() {
       serializer = second;
       channel.pushAll();
     },
+    /** What a page switch does: a new serializer, the channel reinstalled. */
+    rebind: () => {
+      serializer = second;
+      uninstall();
+      cleanups.push(channel.install());
+    },
+    first,
+    second,
     destroy: () => {
       destroyed = true;
       uninstall();
@@ -148,6 +156,33 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanups.splice(0).forEach((cleanup) => cleanup());
+});
+
+describe('asset identity across page switches', () => {
+  it('keeps pushed assets on the core instead of decoding them again per page', async () => {
+    const run = setup();
+    run.add(3);
+    await run.drain();
+    await run.channel.awaitPending();
+    expect(run.registerRgba).toHaveBeenCalledTimes(3);
+    const ids = [0, 1, 2].map((i) => run.first.resolveAssetId(`asset:${i}`));
+
+    run.rebind();
+    expect(run.decodes).toHaveLength(0);
+    await run.channel.awaitPending();
+    // Same wire ids on the new page, so the core's bitmaps still answer them.
+    expect(
+      [0, 1, 2].map((i) => run.second.resolveAssetId(`asset:${i}`)),
+    ).toEqual(ids);
+    expect(run.decodes).toHaveLength(0);
+    expect(run.registerRgba).toHaveBeenCalledTimes(3);
+
+    // A context restore still re-pushes everything.
+    run.switchPage();
+    await run.drain();
+    await run.channel.awaitPending();
+    expect(run.registerRgba).toHaveBeenCalledTimes(6);
+  });
 });
 
 describe('asset push decode permit lifecycle', () => {
