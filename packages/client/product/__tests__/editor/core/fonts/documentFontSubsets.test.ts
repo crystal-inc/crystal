@@ -39,7 +39,7 @@ it('restores all embedded subsets and their axes without consulting a font cache
     expect.any(ArrayBuffer),
     expect.objectContaining({
       subsetTag: 'latin-ext',
-      unicodeRanges: [[128, 600]],
+      unicodeRange: 'U+80-258',
       axes: { wght: 400 },
     }),
   );

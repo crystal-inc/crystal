@@ -13,6 +13,7 @@ import type {
 import { getAllRegistered, registerFont } from '@repo/renderer';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
+import { documentFontRegistrationOptions } from '@/features/editor/core/fonts/findDocumentFont';
 import type { LocalImageStore } from './localImageStore';
 export interface LocalFontSource extends Omit<WorkspaceFontResource, 'id'> {
   readonly hash: string;
@@ -63,21 +64,11 @@ const defaultFonts: FontPorts = {
     );
   },
   async restore(resource) {
-    await registerFont(resource.family, resource.bytes.slice().buffer, {
-      weight: resource.weight,
-      italic: resource.italic,
-      axes: resource.axes ?? { wght: resource.weight },
-      ...(resource.subsetTag === undefined
-        ? {}
-        : { subsetTag: resource.subsetTag }),
-      ...(resource.unicodeRanges === undefined
-        ? {}
-        : { unicodeRanges: resource.unicodeRanges }),
-      ...(resource.bundled === undefined ? {} : { bundled: resource.bundled }),
-      ...(resource.isFallback === undefined
-        ? {}
-        : { isFallback: resource.isFallback }),
-    });
+    await registerFont(
+      resource.family,
+      resource.bytes.slice().buffer,
+      documentFontRegistrationOptions(resource),
+    );
   },
 };
 export class LocalResourceUnavailableError extends Error {

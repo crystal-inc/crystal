@@ -20,11 +20,23 @@ use tauri_plugin_crystal_credentials::{LocalLibraryIdentity, LocalLibraryIdentit
 use uuid::Uuid;
 const MAX_TRANSFER: usize = 512 * 1024 * 1024;
 const MAX_LOAD_BYTES: usize = 1024 * 1024 * 1024;
+enum TransferKind {
+    Append {
+        stream: String,
+        operation: String,
+    },
+    Checkpoint {
+        stream: String,
+        through: String,
+    },
+    Value {
+        key: String,
+        expected: Option<String>,
+    },
+}
 struct Transfer {
     handle: String,
-    stream: String,
-    operation: String,
-    checkpoint: Option<String>,
+    kind: TransferKind,
     expected: usize,
     written: usize,
     file: fs::File,
@@ -539,20 +551,8 @@ impl LibraryCommandState {
         &self,
         lease: &Lease,
         header: &Value,
-        checkpoint: bool,
+        kind: TransferKind,
     ) -> Result<Vec<u8>, LocalLibraryError> {
-        let stream = wire::text(header, "streamId", 128)?.to_owned();
-        super::types::validate_id(&stream)?;
-        let operation = if checkpoint {
-            Uuid::new_v4().to_string()
-        } else {
-            wire::text(header, "operationId", 256)?.to_owned()
-        };
-        let through = if checkpoint {
-            Some(wire::text(header, "throughSequence", 20)?.to_owned())
-        } else {
-            None
-        };
         let expected = wire::number(header, "totalLength", MAX_TRANSFER)?;
         if expected == 0 {
             return Err(LocalLibraryError::FrameInvalid);
@@ -581,9 +581,7 @@ impl LibraryCommandState {
         let file = options.open(&path)?;
         let transfer = Transfer {
             handle: lease.handle.clone(),
-            stream,
-            operation,
-            checkpoint: through,
+            kind,
             expected,
             written: 0,
             file,
@@ -689,12 +687,29 @@ impl LibraryCommandState {
                     serde_json::from_slice(&body).map_err(|_| LocalLibraryError::FrameInvalid)?;
                 let values = lease.writer.get_values(&lease.identity, &keys)?;
                 let versions: Vec<_> = values.iter().map(|value| value.version.clone()).collect();
-                let records = values.into_iter().filter_map(|value| value.value).collect();
-                let id = self.hold_load(handle, records)?;
-                encode_frame(
-                    &json!({"kind":"values","loadId":id,"versions":versions}),
-                    &[],
-                )
+                let mut records: Vec<_> =
+                    values.into_iter().filter_map(|value| value.value).collect();
+                // Small snapshots retain the original one-header fast path. Larger
+                // metadata is a record in the same owned, immutable snapshot.
+                if keys.len() <= 256 {
+                    let id = self.hold_load(handle, records)?;
+                    encode_frame(
+                        &json!({"kind":"values","loadId":id,"versions":versions}),
+                        &[],
+                    )
+                } else {
+                    records.insert(
+                        0,
+                        serde_json::to_vec(&versions)
+                            .map_err(|_| LocalLibraryError::FrameInvalid)?,
+                    );
+                    let count = records.len();
+                    let id = self.hold_load(handle, records)?;
+                    encode_frame(
+                        &json!({"kind":"values","loadId":id,"recordCount":count.to_string()}),
+                        &[],
+                    )
+                }
             }
             "reserve_workspace" => {
                 let reservation = lease.writer.reserve_workspace(
@@ -756,8 +771,32 @@ impl LibraryCommandState {
                 )?;
                 encode_frame(&json!({"kind":"receipt","receipt":receipt}), &[])
             }
-            "append_start" => self.start_transfer(&lease, &header, false),
-            "checkpoint_start" => self.start_transfer(&lease, &header, true),
+            "append_start" | "checkpoint_start" => {
+                let stream = wire::text(&header, "streamId", 128)?.to_owned();
+                super::types::validate_id(&stream)?;
+                let kind = if operation == "checkpoint_start" {
+                    TransferKind::Checkpoint {
+                        stream,
+                        through: wire::text(&header, "throughSequence", 20)?.to_owned(),
+                    }
+                } else {
+                    TransferKind::Append {
+                        stream,
+                        operation: wire::text(&header, "operationId", 256)?.to_owned(),
+                    }
+                };
+                self.start_transfer(&lease, &header, kind)
+            }
+            "values_cas_start" => {
+                let key = wire::text(&header, "key", 1024)?.to_owned();
+                super::auxiliary::validate_key(&key)?;
+                let expected = if header.get("expectedVersion").is_some_and(Value::is_null) {
+                    None
+                } else {
+                    Some(wire::text(&header, "expectedVersion", 20)?.to_owned())
+                };
+                self.start_transfer(&lease, &header, TransferKind::Value { key, expected })
+            }
             "append_part" | "append_commit" | "append_abort" => {
                 let id = wire::text(&header, "transferId", 128)?;
                 let mut transfer = {
@@ -815,22 +854,29 @@ impl LibraryCommandState {
                     if bytes.len() != transfer.expected {
                         return Err(LocalLibraryError::FrameInvalid);
                     }
-                    if let Some(through) = &transfer.checkpoint {
-                        lease.writer.checkpoint(
-                            &lease.identity,
-                            &transfer.stream,
-                            through,
-                            bytes,
-                        )?;
-                        encode_frame(&json!({"kind":"ok"}), &[])
-                    } else {
-                        let receipt = lease.writer.append(
-                            &lease.identity,
-                            &transfer.stream,
-                            &transfer.operation,
-                            bytes,
-                        )?;
-                        encode_frame(&json!({"kind":"receipt","receipt":receipt}), &[])
+                    match &transfer.kind {
+                        TransferKind::Checkpoint { stream, through } => {
+                            lease
+                                .writer
+                                .checkpoint(&lease.identity, stream, through, bytes)?;
+                            encode_frame(&json!({"kind":"ok"}), &[])
+                        }
+                        TransferKind::Append { stream, operation } => {
+                            let receipt =
+                                lease
+                                    .writer
+                                    .append(&lease.identity, stream, operation, bytes)?;
+                            encode_frame(&json!({"kind":"receipt","receipt":receipt}), &[])
+                        }
+                        TransferKind::Value { key, expected } => {
+                            let result = lease.writer.compare_exchange_value(
+                                &lease.identity,
+                                key,
+                                expected.as_deref(),
+                                Some(bytes),
+                            )?;
+                            encode_frame(&json!({"kind":"values","result":result}), &[])
+                        }
                     }
                 }
             }

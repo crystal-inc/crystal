@@ -660,20 +660,20 @@ fn open_index(root: &Path) -> Result<Connection, LocalLibraryError> {
         options.mode(0o600);
         options.open(&path)?.sync_all()?;
     }
-    let connection = Connection::open_with_flags(
+    let mut connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     schema::configure(&connection)?;
-    if existed {
-        let version: u32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version != 1 {
-            return Err(LocalLibraryError::UnsupportedSchema(version));
-        }
-    } else {
-        connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE libraries(library_id TEXT PRIMARY KEY,account_id TEXT NOT NULL) STRICT; CREATE TABLE primary_libraries(account_id TEXT PRIMARY KEY,library_id TEXT NOT NULL REFERENCES libraries(library_id)) STRICT; PRAGMA user_version=1; COMMIT;")?;
-        fs::File::open(root)?.sync_all()?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: u32 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if schema::uninitialized(&tx)? {
+        tx.execute_batch("CREATE TABLE libraries(library_id TEXT PRIMARY KEY,account_id TEXT NOT NULL) STRICT; CREATE TABLE primary_libraries(account_id TEXT PRIMARY KEY,library_id TEXT NOT NULL REFERENCES libraries(library_id)) STRICT; PRAGMA user_version=1;")?;
+    } else if version != 1 {
+        return Err(LocalLibraryError::UnsupportedSchema(version));
     }
+    tx.commit()?;
+    fs::File::open(root)?.sync_all()?;
     Ok(connection)
 }
 fn discover(root: &Path, account: &str) -> Result<Vec<String>, LocalLibraryError> {
@@ -695,10 +695,25 @@ fn discover(root: &Path, account: &str) -> Result<Vec<String>, LocalLibraryError
             .into_string()
             .map_err(|_| LocalLibraryError::Corrupt)?;
         validate_id(&name)?;
+        let database = item.path().join("library.sqlite3");
+        if !database.exists() {
+            // Old builds could publish an empty directory before creating the DB.
+            // Preserve it, and refuse directories containing unrecognized files.
+            if fs::read_dir(item.path())?.next().is_none() {
+                continue;
+            }
+            return Err(LocalLibraryError::Corrupt);
+        }
+        if fs::symlink_metadata(&database)?.file_type().is_symlink() {
+            return Err(LocalLibraryError::InvalidIdentity);
+        }
         let connection = Connection::open_with_flags(
-            item.path().join("library.sqlite3"),
+            database,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        if schema::uninitialized(&connection)? {
+            continue;
+        }
         let (library, owner): (String, String) = connection.query_row(
             "SELECT library_id,account_id FROM library_meta WHERE singleton=1",
             [],

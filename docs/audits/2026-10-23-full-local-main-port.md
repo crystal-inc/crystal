@@ -1,6 +1,6 @@
 # Full i Local na aktualnym main
 
-Status: implementacja i kontrole integracyjne zakończone; oczekuje na świeży przegląd całej gałęzi.
+Status: świeży przegląd i weryfikacja poprawek zakończone; trwa budowa nowej paczki z poprawkami.
 
 ## Zakres
 
@@ -42,7 +42,7 @@ Paczka testowa ma podpis ad hoc i nie jest publikowaną aktualizacją. Dystrybuc
 
 ## Decyzje podjęte podczas przenoszenia
 
-Poniższa lista zachowuje wszystkie decyzje z dziennika wykonania, w kolejności, wraz z kosztem ewentualnego błędu. Dotyczy również etapów przejściowych, które zostały później domknięte.
+Pełny zapis decyzji i ich kosztów, w kolejności z dziennika prac:
 
 1. Ruling: Continue the already-approved product/spec and inline execution while creating a refreshed implementation order for the user's approved main-first port — repeated permission gates would re-ask an action the user explicitly authorized — cost if wrong: clarify scope if a genuinely new product requirement arises; no release/merge/push authority is inferred.
 
@@ -74,6 +74,54 @@ Poniższa lista zachowuje wszystkie decyzje z dziennika wykonania, w kolejności
 
 15. Task10: Ruling: Port the distribution/auth/CAS and headless browser harness, but do not reintroduce the old Mac2/system file-dialog automation, desktop restart helpers or native takeover specs — the user explicitly rejected that testing method, and the approved plan limits this phase to headless/non-UI verification — cost if wrong: native pixels and OS file panels stay an explicit acceptance gap; disk/runtime policies are covered through Rust and pure JS, not claimed as GUI acceptance.
 
+16. Final: Ruling: Same-ID cross-origin leakage was not established beyond explicitly copied clipboard content — retain exact account/library/origin fences and tested scoped readers — cost if wrong: an untested interleaving could expose another origin's resources; no exhaustive isolation proof is claimed.
+
+17. Final: Ruling: Compact/native routing and Full v4 source tracing found no additional regression — retain explicit native Yjs admission and main server-authoritative negotiation — cost if wrong: an untested protocol interleaving can still fail and needs a focused reproduction.
+
+18. Final: Ruling: Text edits, undo/redo and async rollback retain main's owners and coherent finalization — preserve those mechanisms without speculative rewrites — cost if wrong: an uncovered rollback schedule can lose an edit; existing baseline failures remain visible.
+
+19. Final: Ruling: Ordinary image preparation/import ordering and inline data URLs remain accepted, with concrete exceptions fixed in findings1/2/4 — inline bytes are already self-contained — cost if wrong: another missed resource path may produce an incomplete export.
+
+20. Final: Ruling: Global font-registry lifetime has no separately established new account leak — preserve main's registry and fix only proven coverage conversion — cost if wrong: pixel selection or cross-document residency could still be incorrect; no blanket pixel claim.
+
+21. Final: Ruling: Migration/reservation/recovery identity flows retain inspected source-preservation and origin checks — no additional ownership defect was established — cost if wrong: an uncovered reservation schedule can block retry; initialization finding5 is separately fixed.
+
+22. Final: Ruling: Private HTTP/realtime/worker/AI/downgrade review found no concrete bypass — keep current policy, without claiming an exhaustive security/deployment audit — cost if wrong: an untested endpoint or race could bypass edition policy.
+
+23. Final: Ruling: Main/port source preservation and headless counters establish only their measured work — no native frame-time, universal memory or OS-responsiveness claim — cost if wrong: a native workload may regress despite equal counters.
+
+24. Final: Ruling: Native pixels/dialogs/Keychain/install/launch/update delivery remain unverified under the user's desktop restrictions — packaging is build evidence only — cost if wrong: platform acceptance may expose issues before release.
+
+25. Final: Ruling: Inherited failures stay explicitly unresolved rather than green — no new review finding is classified as inherited — cost if wrong: baseline attribution can conceal a regression; exact control evidence remains retained.
+
+26. Final: Ruling: Payments, automatic origin transfer, publication and merge remain excluded — finish a reviewable local branch only — cost if wrong: distribution still requires separately authorized deployment and acceptance.
+
+27. Final: Ruling: Publish only a fully committed, checkpointed, closed and synchronized initial library by directory rename; retry only a genuinely empty version-zero index, and preserve/ignore empty legacy library orphans rather than adopting unknown metadata — this makes the first-use crash state retryable without deleting unrecognized databases — cost if wrong: abandoned staging directories can retain small initialization files after process death, and a nonempty unknown version-zero schema remains a recovery error rather than being rewritten.
+
+28. Final: Ruling: Retain this plan's evidence and both worktrees at handoff, and keep the integration on its local branch — the approved plan requires a reviewable result with preserved original/main-control evidence and excludes push, merge, publication and gitlink staging; deleting the ignored workspace would remove the raw control evidence — cost if wrong: preserved artifacts and caches occupy disk until a later explicit cleanup, and the change still needs a separately authorized integration/release.
+
+29. Final: Ruling: Repair the stale partial mock by retaining actual module exports and overriding only the intended capture spy — this restores execution of the post-commit text-property ordering regression file, which matters to durable authoring; no production implementation or assertion changes — cost if wrong: the real module may expose another fixture dependency; it must be verified by the complete file and types, with the raw full-run suite error retained.
+
 ## Wynik końcowego przeglądu
 
-Oczekuje na zakończenie weryfikacji i świeży przegląd całej integracji.
+Świeży, niezależny przegląd publicznej gałęzi i prywatnego serwera zakończył się pięcioma ustaleniami. Wszystkie weszły do jednej rundy poprawek autora, bez kolejnego przeglądu:
+
+- Eksport po błędzie katalogu materializuje zewnętrzne i oczekujące obrazy; brak zasobu zatrzymuje zapis archiwum. Test odrzucał wcześniej niepełny dokument po zapisaniu kopii.
+- Natywny CAS przesyła duże wartości w częściach, zachowując właściciela, klucz, oczekiwaną wersję i atomowy commit. Obrazy do64MiB pozostają obsługiwane, również z narzutem kodowania. Sprawdzono konflikt wersji, przerwany transfer, pełny dysk, utratę odpowiedzi, ponowienie, ponowne otwarcie i obcy uchwyt.
+- Duży `getMany` zachowuje jeden snapshot SQLite. Metadane wersji i treść są strumieniowane;6000 wartości z duplikatem i brakującym kluczem pozostało spójnych mimo zapisu w trakcie odczytu. Małe odczyty zachowują dotychczasową szybką ścieżkę.
+- Wspólny konwerter przekazuje zapisane zakresy fontów jako prawidłowy `unicodeRange`. Rzeczywisty rejestr HarfBuzz i deskryptor konstruktora FontFace zachowują zakresy; binaria, osie i podzbiory pozostają bez zmian.
+- Inicjalizacja pustego indeksu może być ponowiona. Nowa biblioteka jest tworzona poza katalogiem odkrywania i publikowana dopiero po zatwierdzeniu, synchronizacji i zamknięciu SQLite. Niedokończone puste katalogi starej ścieżki pozostają zachowane; nieznany schemat wersji0 jest odrzucany bez usuwania danych.
+
+Każda poprawka miała obserwowany RED→GREEN. Pierwsza kontrola po poprawkach:81/81 przypadków produktu w16 pełnych plikach,23/23 adaptera w5 plikach oraz15/15 natywnych kontraktów komend/granic/inicjalizacji. Aktualne typy produktu/native, lint i granice platform przechodzą; cały natywny zestaw biblioteki przechodzi60/60. Pełny przebieg produktu jest osobno rejestrowany.
+
+Odroczony drobiazg: produktowy README i wygenerowana reguła architektury nadal zawierają starsze stwierdzenie o braku osadzonych fontów. Obecne zachowanie opisano powyżej; ten fragment dokumentacji wymaga osobnej korekty. Nie jest to deklaracja braku osadzania fontów w implementacji.
+
+## Końcowy przebieg po poprawkach
+
+Pełny przebieg produktu:6911 przechodzących,9 nieprzechodzących asercji,14 pominiętych oraz jeden plik bez zebranych testów z błędem mocka. Wcześniejsze podsumowanie pominęło ten błąd uruchomienia; oba surowe JSON-y zachowano i skorygowano opis.
+
+Siedem asercji odtwarza znane wyniki main: reguła importów, pięć przypadków inspektora i budżet surowej aktualizacji. Wcześniej nieprzechodzący selektor klawiaturowy w tym biegu przeszedł. Dwa dodatkowe timeouty sprawdzono kompletnymi plikami z tymi samymi limitami: benchmark8/8 na main i porcie (100tys. węzłów31,0s i29,6s przy limicie120s), sesje paneli81/81 na obu wersjach (limit20s na przypadek). Nie zmieniano limitów ani asercji.
+
+Brak eksportu w mocku `textCreationPropertiesCapture` odtworzono także na niezmienionym main. Mock zachowuje teraz rzeczywiste eksporty modułu, a komplet6/6 testów kolejności i odrzucenia operacji przechodzi. To korekta testu; kod produkcyjny pozostał bez zmian. Po niej ponownie przeszły typy produktu i lint pliku.
+
+Po złożeniu pełnego przebiegu z tymi trzema kompletnymi plikami:6919 przechodzących przypadków,7 jawnych rozbieżności main i14 pominiętych. To wynik złożony; surowego pełnego biegu nie przedstawia się jako zielonego. Cała natywna biblioteka60/60, adapter23/23 i komplet81/81 przypadków zasobów/odzyskiwania przechodzą. Typy produktu/native, lint zmienionego produktu, pełny lint native i granice platform przechodzą.

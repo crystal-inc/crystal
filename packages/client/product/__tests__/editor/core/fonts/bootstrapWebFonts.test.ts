@@ -253,7 +253,9 @@ function expectEmbeddedSubsets(weight: number) {
         axes:
           weight === font.weight ? font.axes : { ...font.axes, wght: weight },
         subsetTag: font.subsetTag,
-        unicodeRanges: font.unicodeRanges,
+        unicodeRange: font.unicodeRanges
+          .map(([from, to]) => `U+${from.toString(16)}-${to.toString(16)}`)
+          .join(', '),
         bundled: font.bundled,
         isFallback: font.isFallback,
       },
@@ -329,7 +331,7 @@ describe('loadDocumentFonts hybrid lazy load', () => {
         italic: false,
         axes: { wght: 400 },
         subsetTag: 'symbols',
-        unicodeRanges: fallback.unicodeRanges,
+        unicodeRange: 'U+2600-26ff',
         isFallback: true,
       },
     );
