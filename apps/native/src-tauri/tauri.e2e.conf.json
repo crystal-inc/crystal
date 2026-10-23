@@ -4,6 +4,7 @@
     "security": {
       "capabilities": [
         "local-library",
+        "native-product",
         {
           "identifier": "e2e-main",
           "description": "enables the E2E-only embedded WebDriver",
