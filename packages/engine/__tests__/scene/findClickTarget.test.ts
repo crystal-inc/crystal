@@ -4,7 +4,7 @@ import {
   createTestNode,
 } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { findClickTarget } from '@repo/engine/scene';
+import { findClickTarget, resolveClickTarget } from '@repo/engine/scene';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
 describe('findClickTarget — step-by-step drill navigation', () => {
@@ -351,4 +351,95 @@ describe('findClickTarget — a container holding the selection is entered', () 
       second.id,
     );
   });
+});
+
+describe('ordinary root frames use logical selection scopes', () => {
+  function nested(sectionCount: number, autoLayout = false) {
+    const graph = createStandaloneSceneGraph();
+    let parentId: string | null = null;
+    for (let i = 0; i < sectionCount; i++) {
+      const section = createNode('section');
+      graph.addNode(section, parentId);
+      parentId = section.id;
+    }
+    const a = autoLayout
+      ? createTestNode('frame', {
+          children: {
+            clipContent: false,
+            flexLayout: { ...DEFAULT_FLEX_LAYOUT },
+          },
+        })
+      : createNode('frame');
+    const b = createNode('frame');
+    const c = createNode('frame');
+    graph.addNode(a, parentId);
+    graph.addNode(b, a.id);
+    graph.addNode(c, b.id);
+    return { graph, a, b, c };
+  }
+
+  it.each([0, 1, 3])(
+    'keeps B reachable with no selection and selected A under %i Sections',
+    (sections) => {
+      const { graph, a, b, c } = nested(sections);
+      for (const selected of [new Set<string>(), new Set([a.id])]) {
+        expect(resolveClickTarget(graph, c.id, selected)).toEqual({
+          target: b.id,
+          childEntry: c.id,
+        });
+        expect(findClickTarget(graph, b.id, selected)).toBe(b.id);
+      }
+      expect(resolveClickTarget(graph, c.id, new Set([b.id]))).toEqual({
+        target: b.id,
+        childEntry: c.id,
+      });
+      expect(findClickTarget(graph, c.id, new Set([c.id]))).toBe(c.id);
+    },
+  );
+
+  it.each([1, 3])(
+    'keeps B reachable when its organizational Section is selected (%i wrappers)',
+    (sections) => {
+      const { graph, a, b, c } = nested(sections);
+      let sectionId = graph.getNode(a.id)?.parentId;
+      while (sectionId) {
+        expect(resolveClickTarget(graph, c.id, new Set([sectionId]))).toEqual({
+          target: b.id,
+          childEntry: c.id,
+        });
+        expect(findClickTarget(graph, b.id, new Set([sectionId]))).toBe(b.id);
+        sectionId = graph.getNode(sectionId)?.parentId;
+      }
+      const elsewhere = createNode('section');
+      graph.addNode(elsewhere);
+      expect(findClickTarget(graph, c.id, new Set([elsewhere.id]))).toBe(a.id);
+    },
+  );
+
+  it.each([0, 2])(
+    'keeps a selected Auto Layout root closed under %i Sections',
+    (sections) => {
+      const { graph, a, b, c } = nested(sections, true);
+      expect(resolveClickTarget(graph, c.id, new Set([a.id]))).toEqual({
+        target: a.id,
+        childEntry: b.id,
+      });
+    },
+  );
+});
+
+it('keeps component variant contents behind their own entry boundary', () => {
+  const graph = createStandaloneSceneGraph();
+  const set = createTestNode('frame', {
+    componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+  });
+  const variant = {
+    ...createTestNode('frame', { componentVariant: { coordinates: {} } }),
+    id: 'variant',
+  };
+  const child = createNode('rect');
+  graph.addNode(set);
+  graph.addNode(variant, set.id);
+  graph.addNode(child, variant.id);
+  expect(findClickTarget(graph, child.id, new Set())).toBe(variant.id);
 });
