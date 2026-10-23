@@ -48,6 +48,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     absorbsSiblingsOnPlace: false,
     unwrappable: false,
     selectsAsUnit: false,
+    createsSelectionScope: false,
     removeWhenEmpty: false,
     hoverBehavior: 'body',
   },
