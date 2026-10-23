@@ -1,5 +1,9 @@
 import * as Y from 'yjs';
-import { encodeKeyedValue } from '@repo/workspace/persistence';
+import {
+  encodeKeyedValue,
+  WORKSPACE_STORE_DB_SUFFIXES,
+} from '@repo/workspace/persistence';
+import { WorkspaceDoc } from '@repo/workspace';
 export const LEGACY_CATALOG = 'designer-workspace-catalog-v1';
 export interface LegacyDocumentRevision {
   readonly database: string;
@@ -27,6 +31,19 @@ export async function digestRecord(value: unknown) {
   return digestBytes(new TextEncoder().encode(JSON.stringify(value)));
 }
 export async function readLegacyDocument(database: string) {
+  if (database !== LEGACY_CATALOG) {
+    const names = new Set(
+      (await indexedDB.databases()).map((entry) => entry.name),
+    );
+    if (
+      Object.values(WORKSPACE_STORE_DB_SUFFIXES).some((suffix) =>
+        names.has(database + suffix),
+      )
+    )
+      throw new Error(
+        'Older local file has a compact or unsupported storage format. Export it from the previous version before importing.',
+      );
+  }
   const db = await new Promise<IDBDatabase | null>((resolve, reject) => {
     const request = indexedDB.open(database);
     let absent = false;
@@ -74,6 +91,25 @@ export async function readLegacyDocument(database: string) {
       if (doc.store.pendingStructs || doc.store.pendingDs)
         throw new Error('Older local file is incomplete');
       const bytes = Y.encodeStateAsUpdate(doc);
+      if (database !== LEGACY_CATALOG) {
+        // Validate a detached copy through main's real schema, with cloud IO disabled.
+        const copy = await WorkspaceDoc.createEphemeralFromSnapshot(
+          {
+            workspaceId: database.slice('designer-workspace-'.length),
+            revision: 'legacy-inspection',
+            update: bytes,
+          },
+          { imageStore: null },
+        );
+        try {
+          for (const font of copy.getFontMetadata())
+            if (!copy.getFont(font.id))
+              throw new Error('Older local file has an unavailable font body');
+          await copy.captureEmbeddedSnapshot();
+        } finally {
+          await copy.destroy();
+        }
+      }
       const custom = keys.map((key, index) => {
         if (typeof key !== 'string')
           throw new Error('Older local file has an unsupported key');

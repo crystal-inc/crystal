@@ -1,9 +1,20 @@
 import type { Workspace, WorkspaceId, UserId } from '../types';
-import type { WorkspaceWriteStatus } from '../../persistence/types';
+import type {
+  WorkspaceWriteStatus,
+  WorkspaceStorageBinding,
+} from '../../persistence/types';
+import type { KeyedValueStore } from '../../persistence/KeyedValueStore';
 import type { WorkspaceCatalog } from '../WorkspaceCatalog';
 import type { WorkspaceStorageNamespace } from '../../persistence/WorkspaceStorageNamespace';
 import type { WorkspaceOrigin } from '../../doc/WorkspaceRef';
 export interface LocalWorkspaceCatalogBinding {
+  /** A document lease outlives the catalog facade that initiated its import. */
+  readonly acquireDocument?: (workspaceId: string) => Promise<{
+    storage: WorkspaceStorageBinding;
+    values: KeyedValueStore;
+    close(): Promise<void>;
+  }>;
+  readonly values: KeyedValueStore;
   flush(): Promise<void>;
   getSnapshot(): WorkspaceWriteStatus;
   subscribe(listener: () => void): () => void;

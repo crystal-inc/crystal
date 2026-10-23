@@ -34,7 +34,10 @@ export async function registerDocumentFonts(
       registerFont(family, font.bytes.slice().buffer, {
         weight,
         italic,
-        axes: { ...font.axes, wght: weight },
+        axes:
+          weight === font.weight
+            ? (font.axes ?? { wght: weight })
+            : { ...font.axes, wght: weight },
         ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
         ...(font.unicodeRanges === undefined
           ? {}

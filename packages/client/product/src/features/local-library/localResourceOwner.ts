@@ -306,6 +306,13 @@ export function createLocalResourceOwner(
   };
   return {
     pending,
+    /** Deliberate import/recovery audit, never part of an ordinary reopen. */
+    auditExisting() {
+      attach();
+      for (const page of pages.values())
+        for (const id of page.graph.getAllNodes().keys())
+          page.dirty.set(id, { text: true, image: true });
+    },
     async prepare(_mode: 'atomic' | 'direct') {
       if (preparing) return preparing;
       const run = async () => {

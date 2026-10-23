@@ -1,4 +1,5 @@
 import type { WorkspaceOrigin } from '../../doc/WorkspaceRef';
+import type { LocalWorkspaceCatalogBinding } from './catalogBinding';
 import type { WorkspaceStorageNamespace } from '../../persistence/WorkspaceStorageNamespace';
 import type { KeyedValueStore } from '../../persistence/KeyedValueStore';
 import type { WorkspacePersistenceProvider } from '../../persistence/types';
@@ -47,6 +48,7 @@ export async function flushRetainedLocalCatalogs(
 }
 
 export interface LocalWorkspaceCatalogOptions {
+  acquireDocument?: LocalWorkspaceCatalogBinding['acquireDocument'];
   /** Applies only when a library has no existing bootstrap record. */
   bootstrapUserId?: string;
   seedWorkspace?: boolean;

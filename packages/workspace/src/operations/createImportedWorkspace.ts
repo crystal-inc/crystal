@@ -58,6 +58,16 @@ export function claimImportHandoff(
 }
 
 export interface CreateImportedWorkspaceOptions {
+  /** Native resources must be bound before the pooled document is constructed. */
+  acquireDocument?: (input: {
+    workspaceId: string;
+    workspaceName: string;
+    storage: WorkspaceStorageBinding;
+  }) => Promise<{
+    doc: WorkspaceDoc;
+    prepareForPublication(): Promise<void>;
+    close(): Promise<void>;
+  }>;
   /** Canonical product WorkspaceId; this low-level helper never generates one. */
   workspaceId: string;
   namespace?: WorkspaceStorageNamespace;
@@ -88,6 +98,8 @@ export async function createImportedWorkspace(
   opts: CreateImportedWorkspaceOptions,
   populate: (doc: WorkspaceDoc) => Promise<void>,
 ): Promise<CreateImportedWorkspaceResult> {
+  if (opts.acquireDocument && !opts.namespace)
+    throw new Error('A native document factory requires its native namespace');
   if (opts.namespace)
     return createDurableImport(opts, opts.namespace, populate);
   const { workspaceId } = opts;
@@ -281,18 +293,31 @@ async function runDurableImport(
   let doc: WorkspaceDoc | undefined;
   let retire: (() => void) | undefined;
   let populated = false;
+  let ownedDocument:
+    | Awaited<
+        ReturnType<
+          NonNullable<CreateImportedWorkspaceOptions['acquireDocument']>
+        >
+      >
+    | undefined;
   try {
     const state = await namespace.inspect(reservation);
     populated = state !== 'reserved';
     if (!populated) await namespace.restartReserved(reservation);
-    doc = await WorkspaceDoc.open({
+    const input = {
       workspaceId: opts.workspaceId,
       workspaceName: opts.workspaceName,
       storage,
-    });
+    };
+    ownedDocument = await opts.acquireDocument?.(input);
+    doc = ownedDocument?.doc ?? (await WorkspaceDoc.open(input));
     retire = await opts.prepare?.(doc);
     if (!populated) {
       await populate(doc);
+    }
+    // Resuming a populated reservation must prove its resources again too.
+    await ownedDocument?.prepareForPublication();
+    if (!populated) {
       await doc.flushPersistence();
       await namespace.markPopulated(reservation);
       populated = true;
@@ -312,13 +337,16 @@ async function runDurableImport(
     // must finish that lifetime before resetting private storage.
     let drained = true;
     try {
-      await doc?.destroy();
+      if (ownedDocument) await ownedDocument.close();
+      else await doc?.destroy();
     } catch (cause) {
       drained = false;
       cleanupErrors.push(cause);
       const pending = doc;
       if (pending)
-        retainImportOwner(key, namespace.libraryId, () => pending.destroy());
+        retainImportOwner(key, namespace.libraryId, () =>
+          ownedDocument ? ownedDocument.close() : pending.destroy(),
+        );
     }
     if (drained && !populated)
       try {
@@ -345,10 +373,12 @@ async function runDurableImport(
       importHandoffs.delete(storage.poolKey);
     clearTimeout(timer);
     retire?.();
-    released = owned.destroy().then(() => {
-      if (durableHandoffs.get(key)?.release === release)
-        durableHandoffs.delete(key);
-    });
+    released = (ownedDocument ? ownedDocument.close() : owned.destroy()).then(
+      () => {
+        if (durableHandoffs.get(key)?.release === release)
+          durableHandoffs.delete(key);
+      },
+    );
     void released.catch(() => {
       released = undefined;
       retainImportOwner(key, namespace.libraryId, release);

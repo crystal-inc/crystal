@@ -1,14 +1,140 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   WorkspaceDoc,
   createLocalWorkspaceCatalog,
+  installWorkspaceImageStoreProvider,
   type WorkspaceRef,
 } from '@repo/workspace';
 import { createLocalDocumentRecovery } from '@/features/local-library/localDocumentRecovery';
 import { createPendingLocalRecovery } from '@/features/local-library/pendingLocalRecovery';
 import { localLibraryFixture } from '../workspace-runtime/_library';
 import { importLocalRecovery } from '@/features/local-library/importLocalRecovery';
+import { computeImageHash } from '@repo/shared';
+import { createNode } from '@repo/engine/nodes';
+afterEach(() => installWorkspaceImageStoreProvider(null));
+it('refuses recovery against a catalog from another native library before staging any content', async () => {
+  const lib = localLibraryFixture(),
+    other = localLibraryFixture();
+  const target = await lib.host.open('test-user'),
+    foreign = await other.host.open('test-user');
+  const catalog = await createLocalWorkspaceCatalog({
+    storage: foreign.storage,
+    values: foreign.values,
+    seedWorkspace: false,
+  });
+  const source = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'same-id',
+    imageStore: null,
+  });
+  const bytes = await createLocalDocumentRecovery(source, lib.ref);
+  const before = vi.mocked(lib.journal.append).mock.calls.length;
+  try {
+    await expect(
+      importLocalRecovery({ bytes, target, catalog }),
+    ).rejects.toThrow(/catalog.*library/i);
+    expect(vi.mocked(lib.journal.append).mock.calls.length).toBe(before);
+  } finally {
+    await source.destroy();
+    await catalog.destroy();
+    await target.close();
+    await foreign.close();
+  }
+});
+it('rejects an emergency archive with unavailable external images before any append or cloud lookup', async () => {
+  const lib = localLibraryFixture(),
+    target = await lib.host.open('test-user');
+  const catalog = await createLocalWorkspaceCatalog({
+    storage: target.storage,
+    values: target.values,
+    seedWorkspace: false,
+  });
+  const source = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'same-id',
+    imageStore: { peek: () => null, put: () => {}, load: async () => null },
+  });
+  const body = new Uint8Array([41, 42]),
+    key = computeImageHash(body);
+  source.addImage(key, body);
+  source
+    .getPages()[0]!
+    .sceneGraph.addNode(
+      createNode('image', { image: { src: key, fit: 'cover' } }),
+    );
+  const bytes = await createPendingLocalRecovery([
+    {
+      kind: 'document',
+      accountId: target.accountId,
+      libraryId: target.libraryId,
+      workspaceId: source.id,
+      update: source.captureSnapshot().update,
+    },
+  ]);
+  const cloud = vi.fn(() => ({
+    peek: () => body,
+    put: () => {},
+    load: async () => body,
+  }));
+  installWorkspaceImageStoreProvider(cloud);
+  const before = vi.mocked(lib.journal.append).mock.calls.length;
+  try {
+    await expect(
+      importLocalRecovery({ bytes, target, catalog }),
+    ).rejects.toThrow(/unavailable/);
+    expect(vi.mocked(lib.journal.append).mock.calls.length).toBe(before);
+    expect(cloud).not.toHaveBeenCalled();
+  } finally {
+    await source.destroy();
+    await catalog.destroy();
+    await target.close();
+  }
+});
+it('imports complete image recovery without constructing a hosted image provider', async () => {
+  const lib = localLibraryFixture(),
+    target = await lib.host.open('test-user');
+  const catalog = await createLocalWorkspaceCatalog({
+    storage: target.storage,
+    values: target.values,
+    seedWorkspace: false,
+  });
+  const source = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'same-id',
+    imageStore: null,
+  });
+  const body = new Uint8Array([51, 52]),
+    key = computeImageHash(body);
+  source.addImage(key, body);
+  source
+    .getPages()[0]!
+    .sceneGraph.addNode(
+      createNode('image', { image: { src: key, fit: 'cover' } }),
+    );
+  const bytes = await createLocalDocumentRecovery(source, lib.ref);
+  const cloud = vi.fn(() => ({
+    peek: () => null,
+    put: () => {},
+    load: async () => null,
+  }));
+  installWorkspaceImageStoreProvider(cloud);
+  try {
+    const [ref] = await importLocalRecovery({ bytes, target, catalog });
+    const reopened = await WorkspaceDoc.open({
+      workspaceId: ref!.workspaceId,
+      storage: target.storage.forDocument(ref!.workspaceId),
+      imageStore: null,
+    });
+    try {
+      expect(await reopened.loadImage(key)).toEqual(body);
+    } finally {
+      await reopened.destroy();
+    }
+    expect(cloud).not.toHaveBeenCalled();
+  } finally {
+    await source.destroy();
+    await catalog.destroy();
+    await target.close();
+  }
+});
 it('restores a complete emergency document as an idempotent separate native file without an extra seeded page', async () => {
   const lib = localLibraryFixture();
   const target = await lib.host.open('test-user');

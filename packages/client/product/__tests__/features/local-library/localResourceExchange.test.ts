@@ -10,7 +10,8 @@ import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
 import { unpack } from '@repo/crystal-format';
-import { getAllRegistered } from '@repo/renderer';
+import { getAllRegistered, createFontLoader } from '@repo/renderer';
+import { loadDocumentFonts } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import * as resourceOwners from '@/features/local-library/localResourceOwner';
 import {
   exportCrystalDocument,
@@ -54,7 +55,7 @@ function fontPorts() {
     }),
   };
   vi.spyOn(resourceOwners, 'createLocalResourceOwner').mockImplementation(
-    (doc) => createOwner(doc, ports),
+    (doc, _fonts, options) => createOwner(doc, ports, options),
   );
   return {
     ports,
@@ -67,6 +68,7 @@ function fontPorts() {
       current = [];
       ports.load.mockRejectedValue(Error('Network unavailable'));
       ports.load.mockClear();
+      ports.restore.mockClear();
     },
   };
 }
@@ -161,6 +163,9 @@ it('publishes a native import with required font bytes before any editor or prev
       new Uint8Array([0, 255, 1]),
     );
     expect(fonts.ports.load).not.toHaveBeenCalled();
+    expect(fonts.ports.restore).not.toHaveBeenCalled();
+    // Opening alone stays lazy; the next accepted edit restores its saved face.
+    await addText(reopened.doc);
     expect(fonts.ports.restore).toHaveBeenCalled();
     await reopened.close();
     await documents.flush();
@@ -357,6 +362,26 @@ it('roundtrips multiple real typefaces and restores cold offline glyphs, variati
     );
     try {
       expect(reopened.doc.getFonts()).toEqual(fonts);
+      const loader = {
+        ...createFontLoader({ manifest: { version: '1', entries: [] } }),
+        ensureFontLoaded: offlineLoad,
+        ensureSubsetForCodepoint: offlineLoad,
+      };
+      try {
+        expect(
+          (
+            await loadDocumentFonts(
+              reopened.doc.getPages()[0]!,
+              loader,
+              undefined,
+              reopened.doc.getFonts(),
+            )
+          ).failed,
+        ).toEqual([]);
+        expect(offlineLoad).not.toHaveBeenCalled();
+      } finally {
+        loader.destroy();
+      }
       const restored = getAllRegistered().filter(
         (font) => font.family === family,
       );

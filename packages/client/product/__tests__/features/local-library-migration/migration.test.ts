@@ -1,4 +1,10 @@
-import { createLocalWorkspaceCatalog } from '@repo/workspace';
+import {
+  createLocalWorkspaceCatalog,
+  WorkspaceDoc,
+  installWorkspaceImageStoreProvider,
+} from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
+import { computeImageHash } from '@repo/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { inspectLegacyLocalLibrary } from '@/features/local-library-migration/migrationManifest';
@@ -6,6 +12,25 @@ import { migrateLegacyLocalLibrary } from '@/features/local-library-migration/mi
 import { localLibraryFixture } from '../workspace-runtime/_library';
 import { withBrowserPersistenceMigration } from '@repo/workspace/persistence';
 const names = new Set<string>();
+async function readUpdates(name: string): Promise<unknown[]> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(name);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result,
+        tx = db.transaction('updates', 'readonly'),
+        request = tx.objectStore('updates').getAll();
+      tx.oncomplete = () => {
+        db.close();
+        resolve(request.result);
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error);
+      };
+    };
+  });
+}
 async function seed(
   name: string,
   doc: Y.Doc,
@@ -35,6 +60,7 @@ async function seed(
   });
 }
 afterEach(async () => {
+  installWorkspaceImageStoreProvider(null);
   for (const name of names)
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.deleteDatabase(name);
@@ -44,13 +70,48 @@ afterEach(async () => {
   names.clear();
 });
 async function legacy(trashed = true) {
+  const actual = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'same-id',
+    backend: 'yjs',
+    imageStore: null,
+  });
+  actual.tokenStore.addSet({
+    id: 'legacy-set',
+    name: 'Legacy tokens',
+    tokens: {},
+  });
+  actual.addFont({
+    id: 'font',
+    family: 'Legacy font',
+    weight: 400,
+    italic: false,
+    bytes: new Uint8Array([1, 0, 2]),
+  });
+  actual.addImage('image', new Uint8Array([255, 7, 0]));
+  const text = createNode(
+    'text',
+    {},
+    { content: { textContent: 'Legacy body preserved' } },
+  );
+  actual.getPages()[0]!.sceneGraph.addNode(text);
+  expect(
+    actual.pluginData.writePrivate({
+      targetId: text.id,
+      pluginId: 'plugin.legacy',
+      key: 'binary',
+      value: '[0,255,3]',
+    }).ok,
+  ).toBe(true);
+  actual.ydoc
+    .getMap('editingSessions')
+    .set('legacy-extension', {
+      primary: '#abc',
+      dark: { color: 'primary' },
+      bytes: new Uint8Array([0, 255, 3]),
+    });
   const doc = new Y.Doc();
-  doc.getMap('plugin-data').set('private', new Uint8Array([0, 255, 3]));
-  doc.getMap('tokens').set('primary', '#abc');
-  doc.getMap('themes').set('dark', { color: 'primary' });
-  doc.getMap('fonts').set('font', { bytes: new Uint8Array([1, 0, 2]) });
-  doc.getMap('images').set('image', new Uint8Array([255, 7, 0]));
-  doc.getArray('pages').push([{ id: 'page', groups: [{ id: 'group' }] }]);
+  Y.applyUpdate(doc, actual.captureSnapshot().update);
+  await actual.destroy();
   names.add('designer-workspace-catalog-v1');
   const ids = ['legacy-user', 'team', 'project', 'same-id'];
   const catalog = await createLocalWorkspaceCatalog({
@@ -158,7 +219,7 @@ it('requires an explicit claim and refuses a source that changed after inspectio
       signal: new AbortController().signal,
     }),
   ).rejects.toThrow('claim');
-  doc.getMap('tokens').set('primary', 'changed');
+  doc.getMap('editingSessions').set('changed', true);
   await seed('designer-workspace-same-id', doc);
   await expect(
     migrateLegacyLocalLibrary({
@@ -177,6 +238,85 @@ it('does not inspect hosted acquisition caches or invent a legacy database', asy
   expect(
     databases.some((db) => db.name === 'designer-workspace-catalog-v1'),
   ).toBe(false);
+});
+it('refuses a compact sibling instead of migrating the stale Yjs copy and leaves both sources intact', async () => {
+  const { doc } = await legacy();
+  const resourceName = 'designer-workspace-same-id:compact-resources';
+  const resources = new Y.Doc();
+  resources.getMap('images').set('compact-image', new Uint8Array([9, 8, 7]));
+  await seed(resourceName, resources);
+  const before = await readUpdates('designer-workspace-same-id');
+  const compactBefore = await readUpdates(resourceName);
+  try {
+    await expect(inspectLegacyLocalLibrary()).rejects.toThrow(
+      /compact|unsupported.*format/i,
+    );
+    expect(await readUpdates('designer-workspace-same-id')).toEqual(before);
+    expect(await readUpdates(resourceName)).toEqual(compactBefore);
+  } finally {
+    doc.destroy();
+    resources.destroy();
+  }
+});
+it('refuses an unsupported workspace schema without rewriting the original updates', async () => {
+  const { doc } = await legacy();
+  doc.getMap('meta').set('storeVersion', 999);
+  await seed('designer-workspace-same-id', doc);
+  const before = await readUpdates('designer-workspace-same-id');
+  try {
+    await expect(inspectLegacyLocalLibrary()).rejects.toThrow(
+      /unsupported|schema/i,
+    );
+    expect(await readUpdates('designer-workspace-same-id')).toEqual(before);
+  } finally {
+    doc.destroy();
+  }
+});
+it('refuses an unknown future workspace root without discarding it from the source', async () => {
+  const { doc } = await legacy();
+  doc.getMap('future-unknown').set('private', new Uint8Array([1, 2, 3]));
+  await seed('designer-workspace-same-id', doc);
+  const before = await readUpdates('designer-workspace-same-id');
+  try {
+    await expect(inspectLegacyLocalLibrary()).rejects.toThrow(
+      /unsupported|unknown.*root/i,
+    );
+    expect(await readUpdates('designer-workspace-same-id')).toEqual(before);
+  } finally {
+    doc.destroy();
+  }
+});
+it('refuses legacy external image references without consulting cloud storage or changing source data', async () => {
+  const { doc } = await legacy();
+  const current = await WorkspaceDoc.createEphemeralFromSnapshot({
+    workspaceId: 'same-id',
+    update: Y.encodeStateAsUpdate(doc),
+    revision: 'legacy',
+  });
+  current
+    .getPages()[0]!
+    .sceneGraph.addNode(
+      createNode('image', {
+        image: {
+          src: computeImageHash(new Uint8Array([7, 0, 7])),
+          fit: 'cover',
+        },
+      }),
+    );
+  await seed('designer-workspace-same-id', current.ydoc);
+  const before = await readUpdates('designer-workspace-same-id');
+  const cloud = vi.fn(() => null);
+  installWorkspaceImageStoreProvider(cloud);
+  try {
+    await expect(inspectLegacyLocalLibrary()).rejects.toThrow(
+      /image|external|self-contained/i,
+    );
+    expect(cloud).not.toHaveBeenCalled();
+    expect(await readUpdates('designer-workspace-same-id')).toEqual(before);
+  } finally {
+    await current.destroy();
+    doc.destroy();
+  }
 });
 it('rejects simultaneous migration while the source is exclusively owned', async () => {
   await legacy();
