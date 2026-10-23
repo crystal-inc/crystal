@@ -84,26 +84,13 @@ export interface ParentingConfig {
    *  for frames and sections. Can be flipped on for any container type
    *  whose UX should support this gesture. */
   unwrappable: boolean;
-  /**
-   * A CLICK or HOVER on ANY DESCENDANT of this container selects the CONTAINER,
-   * not the descendant — the container is an atomic "selection unit" (a group).
-   * You pick the whole thing as one object. To reach a child you must first ENTER
-   * the unit (select it, then click again), which drills exactly one level per
-   * click. When units NEST, a hit on the deepest descendant resolves to the
-   * OUTERMOST unit, and each subsequent click steps one level inward.
-   *
-   * `false` — a "click-into" container (frame / section): clicking inside it
-   * selects the child directly; the container is entered by default.
-   *
-   * Example: a group wrapping rects A + B → clicking A selects the GROUP; with the
-   * group selected, clicking A again selects A. A frame wrapping A + B → clicking
-   * A selects A straight away.
-   *
-   * Read via `getParentingConfig(node).selectsAsUnit`; consumed by
-   * `findClickTarget` (the shared hit → selection-target resolver behind click,
-   * hover, and drag-grab).
-   */
+  /** Whether descendant hits initially select this container as one unit (groups).
+   *  Frame and section body rules remain separate. Selection-aware entry uses
+   *  createsSelectionScope and the shared pointing resolver. */
   selectsAsUnit: boolean;
+  /** Whether this container adds a level to selection entry.
+   *  False for organizational wrappers such as sections. */
+  createsSelectionScope: boolean;
   /** This container cannot exist without children — when its last child is
    *  removed or reparented out, the container itself is removed (cascading to
    *  its own parent). Group: true. Frame / section: false — they may be empty.

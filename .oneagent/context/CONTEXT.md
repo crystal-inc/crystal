@@ -18,12 +18,19 @@ outline only; its interior is pass-through.
 **A selected element's box is a grab surface.** Clicking inside it but beside the
 shape keeps the selection. With nothing selected, the same click selects nothing.
 
-**Stable selection.** Selecting a container does not enter it. Hover and a
-single click over its descendants stay on that container; a completed double-click
+**Stable selection.** Except for ordinary root frames, selecting a container
+does not enter it. Hover and a single click over its descendants stay on that
+container; a completed double-click
 enters at most one direct child. A drag or cancellation never enters. Once a child
 is selected, its siblings are reachable by hover and a single click; another branch
 stays closed regardless of equal depth. Selecting the parent closes its children
 again. Text/path entry selects the child; a separate double-click edits it.
+
+**Root frames.** Sections do not add a level to selection. An ordinary frame
+under only Sections behaves like a frame directly on the page: its direct
+children are reachable by hover and a single click both with no selection and
+when the frame itself is selected. Nested containers retain double-click entry;
+Auto Layout retains its own entry rules.
 
 **Containers.** A container's body is hit when it is empty or already entered;
 otherwise its children are, and the container is taken by its name. A name is
