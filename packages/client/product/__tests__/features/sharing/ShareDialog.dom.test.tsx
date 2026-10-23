@@ -402,7 +402,7 @@ it('uses replacement signed-in link and preserves view/edit separation', async (
     ).toContain('replacement'),
   );
   expect(screen.getByText('Anyone with the link, signed in')).toBeVisible();
-  expect(screen.getByText(/Admins need separate edit access/)).toBeTruthy();
+  expect(screen.getByText(/Owners and admins can always edit/)).toBeTruthy();
 });
 it('remote access changes retire actionable grants and discard an open invite draft', async () => {
   const f = fixture();
@@ -1004,4 +1004,24 @@ it('labels a project grant as direct on that project and inherited only on a chi
   );
   expect(screen.getByText('Access inherited from project')).toBeVisible();
   expect(screen.queryByText('Direct project access')).toBeNull();
+});
+
+it('an existing admin invitation with stored view access explains the fixed team edit permission', async () => {
+  const f = fixture('invitation');
+  f.handlers.set('sharing/invitations/inspect', () => ({
+    id: 'admin-invite',
+    resource: { kind: 'team', id: 'team' },
+    email: 'admin@example.test',
+    level: 'view',
+    teamRole: 'admin',
+    status: 'pending',
+    createdAt: 1,
+    expiresAt: 1900000000000,
+    invitedBy: 'owner',
+  }));
+  await screen.findByText(/with edit access/);
+  expect(
+    screen.getByText(/Owners and admins can edit all team projects and files/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/with view access/)).toBeNull();
 });

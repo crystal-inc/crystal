@@ -662,9 +662,11 @@ the repo's testing conventions.
 The shared product owns independent Teams, membership/settings/avatar, private projects,
 Personal Drafts/Shared with me, authenticated project/file Share, invitations/access requests,
 notifications/activity and resource transfer/trash recovery. Administrative owner/admin/member
-roles are separate from content view/edit rights: Team owners and admins automatically view
-private Team content. Edit requires resource ownership or an explicit content grant;
-Team administration grants no Personal Drafts access.
+roles determine administrative powers. Team owners and admins can edit every Team project
+and file, including private content, regardless of stored default content access. Members use
+default view/edit access on inherited content, plus explicit resource grants or valid links.
+Team administration grants no Personal Drafts access; Team ownership transfer and deletion
+remain owner-only.
 Organizations and collaborative presence/cursors are outside this feature.
 
 The catalog owns resource query namespaces, cache invalidation and current resource link proof.
