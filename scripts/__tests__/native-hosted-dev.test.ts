@@ -146,8 +146,19 @@ if (process.argv.includes('dev:macos')) {
               localAi: string;
             },
         );
+      const preparation = children.filter(({ args }) =>
+        args.includes('scripts/build-bench-workspaces.ts'),
+      );
+      assert.equal(
+        preparation.length,
+        1,
+        'hosted development prepares editable benchmark files too',
+      );
+      const applications = children.filter(
+        ({ args }) => !args.includes('scripts/build-bench-workspaces.ts'),
+      );
       assert.deepEqual(
-        children
+        applications
           .map(({ args }) => args)
           .sort((a, b) => a.at(-1)!.localeCompare(b.at(-1)!)),
         [
@@ -156,7 +167,7 @@ if (process.argv.includes('dev:macos')) {
         ],
       );
       assert.ok(
-        children.every(
+        applications.every(
           ({ api, authScheme, localAi: childLocalAi }) =>
             api === 'https://api.example.test' &&
             authScheme === 'crystal-auth' &&

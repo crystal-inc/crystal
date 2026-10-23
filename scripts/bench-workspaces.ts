@@ -1,7 +1,7 @@
-// The bench scenes every local account finds as its "Performance" project.
-// The product builds their document templates; the local server turns them
-// into each account's workspaces when that account opens its catalog. The
-// server reads the templates through LOCAL_BENCH_WORKSPACES_DIR (see serverEnv).
+// Offline benchmark assets for development only: the devtools launcher imports
+// prepared .crystal files through the ordinary file importer. Local v2 accounts
+// also use the raw document templates for their Performance project via
+// LOCAL_BENCH_WORKSPACES_DIR (see serverEnv).
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,8 +16,8 @@ export const BENCH_WORKSPACES_CACHE = resolve(
 export const BENCH_WORKSPACES_DIR = resolve(BENCH_WORKSPACES_CACHE, 'current');
 
 /**
- * Build (or reuse) the templates before the server starts. A failure leaves
- * the stack usable: the server simply finds no templates and logs it.
+ * Build (or reuse) the assets before development starts. Failure leaves the
+ * stack usable; the launcher reports that its prepared files are unavailable.
  */
 export function prepareBenchWorkspaces(log: (message: string) => void): void {
   const build = spawnSync(
@@ -35,6 +35,6 @@ export function prepareBenchWorkspaces(log: (message: string) => void): void {
   );
   if (build.error || build.status !== 0)
     log(
-      `Bench workspaces were not built (${build.error?.message ?? `exit ${build.status}`}); the Performance project will be missing.`,
+      `Bench workspaces were not built (${build.error?.message ?? `exit ${build.status}`}); editable benchmark scenes may be unavailable.`,
     );
 }

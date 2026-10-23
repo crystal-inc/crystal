@@ -660,7 +660,9 @@ function ProductRuntime({ composition }: ProductAppProps) {
               signed-in account's Performance workspaces. */}
           {import.meta.env.DEV ? (
             <AgentSessionProvider service={composition.services.agent}>
-              <EditorDevtools />
+              <EditorDevtools
+                workspaceCatalogService={composition.services.workspaceCatalog}
+              />
             </AgentSessionProvider>
           ) : null}
         </AuthServicesProvider>

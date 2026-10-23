@@ -16,6 +16,9 @@ export const targets = [
 ] as const;
 
 export const forbiddenMarkers = [
+  '/__dev/bench-workspaces/',
+  'crystal.dev.prepared-bench.v1:',
+  'Editable stress scenes',
   '__resetForMeasurement',
   '__resetThemeCacheForMeasurement',
   'CRYSTAL_DEV_AI_EXPERIMENTS',
