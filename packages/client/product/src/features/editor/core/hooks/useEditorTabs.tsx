@@ -21,7 +21,8 @@ interface EditorTabsValue {
   ) => EditorPaneContent | null;
   createBrowser: (
     paneId: string,
-    url?: string | null,
+    url: string | null,
+    workspaceId: string,
   ) => EditorPaneContent | null;
 }
 const Context = createContext<EditorTabsValue | null>(null);

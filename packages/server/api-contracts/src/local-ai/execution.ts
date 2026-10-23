@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { AgentModelDiscoverySchema } from './discovery';
 import { AiOfferingIdSchema } from './offering';
 import { LocalAiIdSchema } from './id';
@@ -41,10 +42,21 @@ export const LocalAiTurnSchema = z
           .object({
             role: z.enum(['system', 'user', 'assistant', 'tool']),
             content: text,
-            images: z.array(z.object({
-              mediaType: z.enum(['image/png', 'image/jpeg']),
-              base64: z.string().min(1).max(14 * 1024 * 1024),
-            }).strict()).max(8).readonly().optional(),
+            images: z
+              .array(
+                z
+                  .object({
+                    mediaType: z.enum(['image/png', 'image/jpeg']),
+                    base64: z
+                      .string()
+                      .min(1)
+                      .max(14 * 1024 * 1024),
+                  })
+                  .strict(),
+              )
+              .max(8)
+              .readonly()
+              .optional(),
             toolCallId: LocalAiIdSchema.optional(),
             toolResultIsError: z.boolean().optional(),
             name: LocalAiIdSchema.optional(),
@@ -88,6 +100,7 @@ export const LocalAiTurnSchema = z
   .strict();
 export type LocalAiTurn = z.infer<typeof LocalAiTurnSchema>;
 export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
+  BrowserCallSchema.extend({ kind: z.literal('browser.execute') }),
   z
     .object({
       kind: z.literal('session.open'),
@@ -119,7 +132,14 @@ export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('attempt.started') }).strict(),
   z.object({ kind: z.literal('message.delta'), delta: chunk }).strict(),
   z.object({ kind: z.literal('object.delta'), delta: chunk }).strict(),
-  z.object({ kind: z.literal('tool.requested'), callId: LocalAiIdSchema, name: LocalAiIdSchema, arguments: document }).strict(),
+  z
+    .object({
+      kind: z.literal('tool.requested'),
+      callId: LocalAiIdSchema,
+      name: LocalAiIdSchema,
+      arguments: document,
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('message.completed'),
@@ -166,6 +186,15 @@ export const LocalAiFailureCodeSchema = z.enum([
   'STALE_CONTROL_FENCE',
 ]);
 export const LocalAiEventSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('browser-result'),
+      result: BrowserExecutionWireSchema,
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal('browser-error'), message: z.string().max(2000) })
+    .strict(),
   z
     .object({
       kind: z.literal('opened'),
@@ -246,7 +275,11 @@ export const LocalAiMediaChunkSchema = z
     sha256,
     index: counter,
     count: z.number().int().positive().max(64),
-    base64: z.string().min(1).max(LOCAL_AI_LIMITS.chunkBytes).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+    base64: z
+      .string()
+      .min(1)
+      .max(LOCAL_AI_LIMITS.chunkBytes)
+      .regex(/^[A-Za-z0-9+/]*={0,2}$/),
   })
   .strict()
   .refine((value) => value.index < value.count, 'Invalid media chunk index');
@@ -265,7 +298,9 @@ export const LocalAiDeviceFrameSchema = z.union([
       assignment: LocalAiAssignmentSchema,
     })
     .strict(),
-  z.object({ kind: z.literal('media-chunk'), chunk: LocalAiMediaChunkSchema }).strict(),
+  z
+    .object({ kind: z.literal('media-chunk'), chunk: LocalAiMediaChunkSchema })
+    .strict(),
 ]);
 export type LocalAiDeviceFrame = z.infer<typeof LocalAiDeviceFrameSchema>;
 export const LocalAiEnvelopeSchema = z
@@ -324,7 +359,12 @@ export const LocalAiEnvelopeSchema = z
           publication: LocalAiPublicationSchema,
         })
         .strict(),
-      z.object({ kind: z.literal('media-chunk'), chunk: LocalAiMediaChunkSchema }).strict(),
+      z
+        .object({
+          kind: z.literal('media-chunk'),
+          chunk: LocalAiMediaChunkSchema,
+        })
+        .strict(),
       z
         .object({
           kind: z.literal('cancel'),
@@ -351,8 +391,19 @@ export const LocalAiEnvelopeSchema = z
         })
         .strict(),
       z.object({ kind: z.literal('dispose') }).strict(),
-      z.object({ kind: z.literal('canvas-request'), request: LocalAiCanvasRequestSchema }).strict(),
-      z.object({ kind: z.literal('canvas-response'), result: z.unknown().optional(), error: z.literal('UNAVAILABLE').optional() }).strict(),
+      z
+        .object({
+          kind: z.literal('canvas-request'),
+          request: LocalAiCanvasRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('canvas-response'),
+          result: z.unknown().optional(),
+          error: z.literal('UNAVAILABLE').optional(),
+        })
+        .strict(),
       z.object({ kind: z.literal('ok') }).strict(),
       z
         .object({
@@ -371,8 +422,15 @@ export const LocalAiEnvelopeSchema = z
   })
   .strict()
   .superRefine((value, context) => {
-    if (value.payload.kind === 'canvas-response' && (value.payload.result === undefined) === (value.payload.error === undefined))
-      context.addIssue({ code: z.ZodIssueCode.custom, message: 'Canvas response requires one result or error' });
+    if (
+      value.payload.kind === 'canvas-response' &&
+      (value.payload.result === undefined) ===
+        (value.payload.error === undefined)
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Canvas response requires one result or error',
+      });
     if (
       new TextEncoder().encode(JSON.stringify(value)).byteLength >
       LOCAL_AI_LIMITS.envelopeBytes

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSessionEventPayload } from '@repo/api-contracts';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -109,7 +109,7 @@ describe('AgentCanvasActivity', () => {
     expect(h.container.querySelector('.agent-canvas-region')).toBeNull();
 
     await h.emit(h.targets());
-    expect(screen.getByText('Editing')).toBeDefined();
+    expect(region(h.container).textContent).toBe('');
     expect(region(h.container).dataset.phase).toBe('working');
     expect(region(h.container).style).toMatchObject({ left: '225px', top: '447px', width: '320px', height: '160px' });
     expect(region(h.container).querySelector('.agent-canvas-rim')?.getAttribute('points')).toBe('0,0 320,0 320,160 0,160');
@@ -126,15 +126,13 @@ describe('AgentCanvasActivity', () => {
     const h = await setup();
     await h.ready();
     await h.emit(h.targets());
-    expect(screen.getByText('Editing')).toBeDefined();
+    expect(region(h.container).dataset.phase).toBe('working');
     await h.emit(h.complete(8));
     expect(h.container.querySelector('.agent-canvas-region')).toBeNull();
-    expect(screen.queryByText('Updated')).toBeNull();
 
     act(() => h.head.publishApplied({ generation: 1, serverSequence: 7, stateHash: HASH }));
     expect(h.container.querySelector('.agent-canvas-region')).toBeNull();
     act(() => h.head.publishApplied({ generation: 1, serverSequence: 8, stateHash: HASH }));
-    expect(screen.getByText('Updated')).toBeDefined();
     expect(region(h.container).dataset.phase).toBe('settled');
   });
 
@@ -142,17 +140,17 @@ describe('AgentCanvasActivity', () => {
     const h = await setup();
     await h.ready();
     await h.emit(h.targets('remove'));
-    expect(screen.getByText('Removing')).toBeDefined();
+    expect(region(h.container).dataset.operation).toBe('remove');
     expect(region(h.container).style.left).toBe('225px');
     await h.emit(h.complete(8));
-    expect(screen.getByText('Removing')).toBeDefined();
+    expect(region(h.container).dataset.operation).toBe('remove');
     await act(async () => h.graph.removeNode(TARGET));
     expect(h.graph.getNode(TARGET)).toBeUndefined();
     act(() => useViewportStore.getState().setViewport({ x: 9, y: 11, scale: 1 }));
-    expect(screen.getByText('Removing')).toBeDefined();
+    expect(region(h.container).dataset.operation).toBe('remove');
 
     act(() => h.head.publishApplied({ generation: 1, serverSequence: 8, stateHash: HASH }));
-    expect(screen.getByText('Removed')).toBeDefined();
+    expect(region(h.container).dataset.phase).toBe('settled');
     expect(region(h.container).style).toMatchObject({ left: '119px', top: '231px', width: '160px', height: '80px' });
   });
 
@@ -171,13 +169,13 @@ describe('AgentCanvasActivity', () => {
         }],
       }],
     });
-    expect(screen.getByText('Removing')).toBeDefined();
+    expect(region(h.container).dataset.operation).toBe('remove');
     expect(region(h.container).style.left).toBe('225px');
     await h.emit({ kind: 'tool.canvas-committed', toolCallId: 'remove-tool', serverSequence: 8 });
-    expect(screen.getByText('Removing')).toBeDefined();
+    expect(region(h.container).dataset.operation).toBe('remove');
     act(() => useViewportStore.getState().setViewport({ x: 9, y: 11, scale: 1 }));
     act(() => h.head.publishApplied({ generation: 1, serverSequence: 8, stateHash: HASH }));
-    expect(screen.getByText('Removed')).toBeDefined();
+    expect(region(h.container).dataset.phase).toBe('settled');
     expect(region(h.container).style).toMatchObject({ left: '119px', top: '231px', width: '160px', height: '80px' });
   });
 
@@ -186,7 +184,7 @@ describe('AgentCanvasActivity', () => {
     await h.ready();
     await h.emit(h.targets());
     await h.emit({ kind: 'tool.failed', toolCallId: 'edit-tool', name: 'edit', code: 'tool-failed' });
-    expect(screen.getByText('Stopped')).toBeDefined();
+    expect(region(h.container).dataset.phase).toBe('error');
     await h.emit(h.targets('edit', 'edit-tool'));
     await act(async () => h.fake.emitChild(SESSION, 'child-turn', ['child'], h.targets('edit', 'child-tool')));
     expect(h.container.querySelectorAll('.agent-canvas-region')).toHaveLength(2);
@@ -236,7 +234,7 @@ describe('AgentCanvasActivity', () => {
       disposers.push(attachSceneGraph(h.graph));
       useActivePageStore.getState().setActivePageId(h.pageId);
     });
-    expect(screen.getByText('Editing')).toBeDefined();
+    expect(region(h.container).dataset.phase).toBe('working');
     act(() => {
       useActivePageStore.getState().setActivePageId(secondId);
       releaseSecond = attachSceneGraph(second.sceneGraph);
@@ -264,7 +262,6 @@ describe('AgentCanvasActivity', () => {
     h.rerender(content(false));
     expect(h.fake.service.timelines.getSnapshot(SESSION).readyAtMs).toBeDefined();
     act(() => h.head.publishApplied({ generation: 1, serverSequence: 8, stateHash: HASH }));
-    expect(screen.getByText('Updated')).toBeDefined();
     expect(region(h.container).dataset.phase).toBe('settled');
   });
 

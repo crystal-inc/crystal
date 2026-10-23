@@ -1,4 +1,5 @@
 import { getClientHost } from '@/platform';
+import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
 import {
   createBrowserContent,
@@ -10,6 +11,7 @@ import { BrowserView } from './BrowserView';
 
 export function useOpenBrowserBeside() {
   const editor = useEditorSpace();
+  const workspace = useOptionalWorkspaceDoc();
   return (
     url: string | null = null,
     document?: BrowserHtmlDocument,
@@ -18,9 +20,17 @@ export function useOpenBrowserBeside() {
     const render = (request: BrowserContentRequest) => (
       <BrowserView request={request} />
     );
+    const workspaceId = workspace?.id;
     const content = document
-      ? createBrowserPreviewContent(getClientHost().browser, render, document)
-      : createBrowserContent(getClientHost().browser, render, url);
+      ? createBrowserPreviewContent(
+          getClientHost().browser,
+          render,
+          document,
+          workspaceId,
+        )
+      : createBrowserContent(getClientHost().browser, render, url, {
+          workspaceId,
+        });
     if (!content) return false;
     editor.open(content);
     return true;

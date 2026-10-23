@@ -11,7 +11,11 @@ const schema = z
         workspaceName: z.string().optional(),
         resource: z.discriminatedUnion('kind', [
           z.object({ kind: z.literal('canvas'), workspaceId: id, pageId: id }),
-          z.object({ kind: z.literal('browser'), contentViewId: id }),
+          z.object({
+            kind: z.literal('browser'),
+            contentViewId: id,
+            workspaceId: id.optional(),
+          }),
         ]),
       }),
     ),

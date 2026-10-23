@@ -12,6 +12,15 @@ export function pageEditorSpaceAnchor(documentId: string, pageId: string) {
   return `page:${documentId}:${pageId}`;
 }
 
+/** Restores the workspace ownership of a legacy tab saved beside a page. */
+export function workspaceIdFromPageEditorSpaceAnchor(
+  anchor: string | null,
+): string | undefined {
+  if (!anchor?.startsWith('page:')) return undefined;
+  const end = anchor.lastIndexOf(':');
+  return end > 'page:'.length ? anchor.slice('page:'.length, end) : undefined;
+}
+
 /**
  * Tells the editor space which page Main is on, for as long as this editor is
  * mounted. Registered once: the space subscribes to the page store itself, so

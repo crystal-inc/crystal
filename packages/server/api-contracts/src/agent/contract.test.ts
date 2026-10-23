@@ -44,6 +44,8 @@ describe('agent event vocabulary', () => {
     },
     { kind: 'agent.completed', childSessionId: 'sub-1', childTurnId: 'subt-1', frameId: 'agent-frame-1', status: 'completed', code: null, overall: 7.5 },
     { kind: 'agent.completed', childSessionId: 'sub-2', childTurnId: 'subt-2', frameId: 'agent-frame-2', status: 'failed', code: 'step-limit', overall: null },
+    { kind: 'agent.spawned', childSessionId: 'sub-3', childTurnId: 'subt-3', toolCallId: 'c3', index: 2, frameId: null, name: 'Code', brief: 'Inspect the local app.', modelId: 'device-model' },
+    { kind: 'agent.completed', childSessionId: 'sub-3', childTurnId: 'subt-3', frameId: null, status: 'completed', code: null, overall: null },
     { kind: 'notice', code: 'critic-unavailable', severity: 'warning' },
   ])('accepts $kind', (payload) => {
     expect(AgentSessionEventPayloadSchema.parse(payload)).toEqual(payload)
@@ -56,7 +58,7 @@ describe('agent event vocabulary', () => {
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'notice', code: 'turn-undone', severity: 'info' }).success).toBe(false)
   })
 
-  it('refuses an open child status and a spawned event without its frame', () => {
+  it('refuses an open child status and a spawned event without an explicit frameId', () => {
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'agent.completed', childSessionId: 's', childTurnId: 't', frameId: 'f', status: 'exploded', code: null, overall: null }).success).toBe(false)
     expect(AgentSessionEventPayloadSchema.safeParse({ kind: 'agent.spawned', childSessionId: 's', childTurnId: 't', toolCallId: 'c', index: 0, name: null, brief: 'x', modelId: 'm' }).success).toBe(false)
   })

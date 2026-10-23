@@ -260,7 +260,14 @@ impl LocalAiProcessState {
     }
 
     pub async fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
-        self.refresh_provider_binaries().await?;
+        // Only inference can launch a provider. Host operations, session teardown
+        // and receipt settlement must not queue behind CLI verification/delivery.
+        if assignment["settlementOnly"] != true && matches!(
+            assignment["command"]["kind"].as_str(),
+            Some("session.open" | "session.run-turn")
+        ) {
+            self.refresh_provider_binaries().await?;
+        }
         self.ensure().await?;
         if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
         {
@@ -294,14 +301,13 @@ impl ProcessLaunch {
             .env("LANG", "en_US.UTF-8")
             .env("DISABLE_UPDATES", "1")
             .env("DISABLE_AUTOUPDATER", "1")
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit())
             .process_group(0);
         for (_, variable, binary) in self.providers.helper_bindings(None) {
             command.env(variable, binary);
         }
         let mut child = command.spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
-        let mut stderr = child.stderr.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         state.stdin = Some(stdin);
         state.child = Some(child);
@@ -309,7 +315,6 @@ impl ProcessLaunch {
         let generation = state.generation;
         let inner = Arc::clone(inner);
         std::thread::spawn(move || read_stdout(inner, generation, stdout));
-        std::thread::spawn(move || { let mut sink = std::io::sink(); let _ = std::io::copy(&mut stderr, &mut sink); });
         Ok(())
     }
 
@@ -322,6 +327,45 @@ impl Drop for LocalAiProcessState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helper_stderr_is_visible_without_corrupting_protocol() {
+        const PROBE: &str = "CRYSTAL_TEST_HELPER_STDERR";
+        const DIAGNOSTIC: &str = "{\"source\":\"crystal.native-tools\",\"provider\":\"codex\",\"kind\":\"native-tool-completed\",\"tool\":\"exec_command\"}";
+        if std::env::var_os(PROBE).is_none() {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "local_ai::process::tests::helper_stderr_is_visible_without_corrupting_protocol"])
+                .env(PROBE, "1")
+                .output().unwrap();
+            assert!(output.status.success(), "helper probe failed: {} {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            assert!(String::from_utf8_lossy(&output.stderr).contains(DIAGNOSTIC), "helper diagnostic was discarded");
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("runtime");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("executor.mjs"), "").unwrap();
+        fs::write(root.join("bin/node"), format!(
+            "#!/bin/sh\nprintf '%s\\n' '{DIAGNOSTIC}' >&2\nprintf '%s\\n' '{{\"version\":1,\"requestId\":\"probe\",\"sequence\":0,\"payload\":{{\"kind\":\"ok\"}}}}'\nread -r input\n"
+        )).unwrap();
+        fs::set_permissions(root.join("bin/node"), fs::Permissions::from_mode(0o700)).unwrap();
+        let assets: HashMap<_, _> = ["bin/node", "executor.mjs"].into_iter().map(|name| {
+            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+        }).collect();
+        fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
+            "protocolVersion": 1, "runtimeVersion": "v24.21.0",
+            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+            "assets": assets,
+        })).unwrap()).unwrap();
+        let helper = LocalAiProcessState::new(root, directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
+        let (sender, receiver) = mpsc::channel();
+        lock(&helper.inner).pending.insert("probe".into(), Pending::Single(sender));
+        helper.launch.ensure(&helper.inner).unwrap();
+        let response = receiver.recv_timeout(Duration::from_secs(5)).expect("helper protocol response").unwrap();
+        helper.shutdown();
+        assert_eq!(response, json!({"kind":"ok"}));
+    }
 
     #[test]
     fn canvas_request_from_an_old_helper_is_uncorrelated() {
@@ -362,6 +406,59 @@ mod tests {
         let second_survived = second.try_wait().expect("inspect second helper").is_none();
         stop_child(second);
         assert!(second_survived, "closing one app must not stop another profile");
+    }
+
+    #[test]
+    fn host_execution_and_settlement_do_not_wait_for_provider_verification() {
+        let root = tempfile::tempdir().unwrap();
+        let helper = LocalAiProcessState::new(
+            root.path().into(), root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
+        );
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
+            .process_group(0).spawn().unwrap();
+        {
+            let mut inner = lock(&helper.inner);
+            inner.stdin = child.stdin.take();
+            inner.child = Some(child);
+        }
+        tauri::async_runtime::block_on(async {
+            // Model an in-flight verified binding delivery, not elapsed CPU time.
+            let refresh = helper.binary_refresh.lock().await;
+            let assignment = json!({
+                "fence":{"assignmentId":"host","connectionId":"connection","generation":1},
+                "principalId":"alice","deviceId":"device","offeringId":"device:codex:model"
+            });
+            for (index, command) in [
+                json!({"kind":"browser.execute","workspaceId":"workspace","operationId":"browser","input":{"action":"list"}}),
+                json!({"kind":"session.close","sessionHandle":"session"}),
+            ].into_iter().enumerate() {
+                let mut next = assignment.clone();
+                next["command"] = command;
+                let id = format!("host-{index}");
+                tokio::time::timeout(Duration::from_millis(100),
+                    helper.execute(id.clone(), next, Channel::new(|_| Ok(())))
+                ).await.expect("host execution was blocked by unrelated provider verification").unwrap();
+                assert!(matches!(lock(&helper.inner).pending.get(&id), Some(Pending::Stream(_))));
+            }
+            for command in [
+                json!({"kind":"session.open","workspaceId":"workspace","continuity":{"kind":"ephemeral"},"interaction":"bounded-turn"}),
+                json!({"kind":"session.run-turn","sessionHandle":"session"}),
+            ] {
+                let mut inference = assignment.clone();
+                inference["command"] = command;
+                assert!(tokio::time::timeout(Duration::from_millis(100),
+                    helper.execute("inference".into(), inference.clone(), Channel::new(|_| Ok(())))
+                ).await.is_err(), "inference must still wait for verified bindings");
+                inference["settlementOnly"] = json!(true);
+                tokio::time::timeout(Duration::from_millis(100),
+                    helper.execute(format!("settlement-{}", inference["command"]["kind"]), inference, Channel::new(|_| Ok(())))
+                ).await.expect("receipt settlement must not verify providers").unwrap();
+            }
+            drop(refresh);
+        });
+        helper.shutdown();
     }
 
     #[test]

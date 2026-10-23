@@ -1,6 +1,6 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
-import { findDocumentFont } from '@/features/editor/core/fonts/bootstrapWebFonts';
+import { findDocumentFont } from '@repo/workspace/resources';
 import { fontTupleKey, nodeImageKeys, scanDocFonts } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
@@ -13,10 +13,7 @@ import type {
   PreviewResources,
 } from './types';
 
-type PreviewResourceDocument = Pick<
-  WorkspaceDoc,
-  'getFonts' | 'loadImage'
->;
+type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'loadImage'>;
 
 /**
  * Read the cloned document's first-page resources.

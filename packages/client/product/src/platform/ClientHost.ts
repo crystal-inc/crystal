@@ -28,6 +28,11 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
+  registerBrowserWorkspace?(
+    workspaceId: string,
+    principalId: string,
+    execute: import('@repo/api-contracts').BrowserExecute,
+  ): () => void;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
 

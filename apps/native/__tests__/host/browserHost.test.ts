@@ -473,7 +473,8 @@ describe('native browser picker', () => {
 
   it('keeps a failed picker-busy call out of the browser error state', async () => {
     const invoke = vi.fn(async (command: string) => {
-      if (command === 'browser_set_picker_busy') throw 'Browser session is closed';
+      if (command === 'browser_set_picker_busy')
+        throw 'Browser session is closed';
       return undefined;
     });
     const native = transport(invoke);
@@ -482,7 +483,10 @@ describe('native browser picker', () => {
     native.send({ type: 'state', state: committed });
     await expect(session.setPickerBusy!(true)).resolves.toBeUndefined();
     expect(session.getSnapshot().error).toBeNull();
-    expect(invoke).toHaveBeenLastCalledWith('browser_set_picker_busy', { id: 'busy', busy: true });
+    expect(invoke).toHaveBeenLastCalledWith('browser_set_picker_busy', {
+      id: 'busy',
+      busy: true,
+    });
   });
 
   it('toggles picking and clears the selection through native commands', async () => {
@@ -637,13 +641,19 @@ describe('native page capture', () => {
       error: 'busy',
     });
     expect(
-      native.invoke.mock.calls.filter(([name]) => name === 'capture_session_open'),
+      native.invoke.mock.calls.filter(
+        ([name]) => name === 'capture_session_open',
+      ),
     ).toHaveLength(2);
     releases.forEach((release) => release());
     await expect(first).resolves.toMatchObject({ ok: true });
     await expect(second).resolves.toMatchObject({ ok: true });
     // A slot frees up once a capture ends.
-    capture.mockResolvedValueOnce({ layerTree: {}, warnings: [], metrics: {} } as never);
+    capture.mockResolvedValueOnce({
+      layerTree: {},
+      warnings: [],
+      metrics: {},
+    } as never);
     await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({
       ok: true,
     });
@@ -654,15 +664,18 @@ describe('native page capture', () => {
     ['capture-session-unsupported', 'unavailable'],
     ['navigation-failed:404', 'capture-failed'],
     ['navigation-failed:timeout', 'capture-timeout'],
-  ])('maps a refused open (%s) to %s without closing anything', async (cause, error) => {
-    const native = captureTransport(() => Promise.reject(cause));
-    await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({
-      ok: false,
-      error,
-    });
-    expect(capture).not.toHaveBeenCalled();
-    expect(native.closed()).toEqual([]);
-  });
+  ])(
+    'maps a refused open (%s) to %s without closing anything',
+    async (cause, error) => {
+      const native = captureTransport(() => Promise.reject(cause));
+      await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({
+        ok: false,
+        error,
+      });
+      expect(capture).not.toHaveBeenCalled();
+      expect(native.closed()).toEqual([]);
+    },
+  );
 
   it('refuses an invalid address or an over-budget viewport before opening a session', async () => {
     const native = captureTransport();
@@ -680,7 +693,11 @@ describe('native page capture', () => {
 
   it('opens whole CSS pixels when the pane size is fractional', async () => {
     const native = captureTransport();
-    capture.mockResolvedValueOnce({ layerTree: {}, warnings: [], metrics: {} } as never);
+    capture.mockResolvedValueOnce({
+      layerTree: {},
+      warnings: [],
+      metrics: {},
+    } as never);
     await native.host.capturePage!({
       ...REQUEST,
       viewport: { width: 812.4, height: 640.6, pixelRatio: 2 },
@@ -702,14 +719,18 @@ describe('native page capture', () => {
       if (command === 'capture_session_close') throw 'gone';
       return undefined;
     });
-    capture.mockResolvedValueOnce({ layerTree: {}, warnings: [], metrics: {} } as never);
+    capture.mockResolvedValueOnce({
+      layerTree: {},
+      warnings: [],
+      metrics: {},
+    } as never);
     await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({
       ok: true,
     });
   });
 });
 
-describe('native page capture under a caller\'s signal', () => {
+describe("native page capture under a caller's signal", () => {
   const capture = vi.mocked(capturePage);
   beforeEach(() => {
     capture.mockReset();
@@ -732,7 +753,10 @@ describe('native page capture under a caller\'s signal', () => {
     });
     await vi.waitFor(() => expect(capture).toHaveBeenCalled());
     controller.abort();
-    await expect(result).resolves.toMatchObject({ ok: false, error: 'cancelled' });
+    await expect(result).resolves.toMatchObject({
+      ok: false,
+      error: 'cancelled',
+    });
     expect(native.closed()).toEqual(['s1']);
   });
 
@@ -746,7 +770,10 @@ describe('native page capture under a caller\'s signal', () => {
     });
     controller.abort();
     opening.resolve();
-    await expect(result).resolves.toMatchObject({ ok: false, error: 'cancelled' });
+    await expect(result).resolves.toMatchObject({
+      ok: false,
+      error: 'cancelled',
+    });
     expect(capture).not.toHaveBeenCalled();
     expect(native.closed()).toEqual(['s1']);
   });
@@ -789,8 +816,16 @@ describe('native prepared page', () => {
       viewport: { width: 812, height: 641, pixelRatio: 2, fullHeight: true },
       limits: DEFAULT_CAPTURE_LIMITS,
     });
-    captureRoot.mockResolvedValueOnce({ layerTree: { a: 1 }, warnings: [], metrics: {} });
-    captureRoot.mockResolvedValueOnce({ layerTree: { b: 2 }, warnings: [], metrics: {} });
+    captureRoot.mockResolvedValueOnce({
+      layerTree: { a: 1 },
+      warnings: [],
+      metrics: {},
+    });
+    captureRoot.mockResolvedValueOnce({
+      layerTree: { b: 2 },
+      warnings: [],
+      metrics: {},
+    });
     await expect(
       opened.prepared.captureRoot({ path: 'main > a', tag: 'a' }),
     ).resolves.toEqual({ ok: true, layerTree: { a: 1 }, warnings: [] });
@@ -802,7 +837,9 @@ describe('native prepared page', () => {
       { path: 'main > b' },
     ]);
     expect(
-      native.invoke.mock.calls.filter(([name]) => name === 'capture_session_open'),
+      native.invoke.mock.calls.filter(
+        ([name]) => name === 'capture_session_open',
+      ),
     ).toHaveLength(1);
     expect(native.closed()).toEqual([]);
   });
@@ -823,8 +860,14 @@ describe('native prepared page', () => {
     await expect(
       first.prepared.captureRoot({ path: 'main' }),
     ).resolves.toMatchObject({ ok: false, error: 'expired' });
-    capture.mockResolvedValueOnce({ layerTree: {}, warnings: [], metrics: {} } as never);
-    await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({ ok: true });
+    capture.mockResolvedValueOnce({
+      layerTree: {},
+      warnings: [],
+      metrics: {},
+    } as never);
+    await expect(native.host.capturePage!(REQUEST)).resolves.toMatchObject({
+      ok: true,
+    });
     await second.prepared.close();
   });
 
@@ -899,13 +942,20 @@ describe('native prepared page', () => {
         cause: new Error('capture-session-closed'),
       }),
     );
-    await expect(pick).resolves.toMatchObject({ ok: false, error: 'cancelled' });
+    await expect(pick).resolves.toMatchObject({
+      ok: false,
+      error: 'cancelled',
+    });
     await expect(
       opened.prepared.captureRoot({ path: 'main' }),
     ).resolves.toMatchObject({ ok: false, error: 'expired' });
   });
 
-  it.each(['capture-session-closed', 'evaluate-timeout', 'evaluate-failed:gone'])(
+  it.each([
+    'capture-session-closed',
+    'evaluate-timeout',
+    'evaluate-failed:gone',
+  ])(
     'lets the page go, answering expired, when the keep-alive meets %s',
     async (cause) => {
       vi.useFakeTimers();
@@ -938,7 +988,8 @@ describe('native prepared page', () => {
       const pings = () =>
         native.invoke.mock.calls.filter(
           ([name, args]) =>
-            name === 'capture_session_evaluate' && args?.source === '() => null',
+            name === 'capture_session_evaluate' &&
+            args?.source === '() => null',
         ).length;
       let finish!: (value: unknown) => void;
       captureRoot.mockImplementationOnce(
@@ -957,7 +1008,7 @@ describe('native prepared page', () => {
     }
   });
 
-  it('keeps a held page open past native\'s idle close, and stops once closed', async () => {
+  it("keeps a held page open past native's idle close, and stops once closed", async () => {
     vi.useFakeTimers();
     try {
       const native = captureTransport();
@@ -966,7 +1017,8 @@ describe('native prepared page', () => {
       const pings = () =>
         native.invoke.mock.calls.filter(
           ([name, args]) =>
-            name === 'capture_session_evaluate' && args?.source === '() => null',
+            name === 'capture_session_evaluate' &&
+            args?.source === '() => null',
         ).length;
       await vi.advanceTimersByTimeAsync(30_000);
       expect(pings()).toBe(1);
@@ -978,5 +1030,114 @@ describe('native prepared page', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+it.each(['image/png', 'image/jpeg'] as const)(
+  'captures the actual guest viewport as %s without opening a separate page',
+  async (mediaType) => {
+    const png = `data:${mediaType};base64,iVBORw0KGgo=`;
+    const native = transport(
+      vi.fn(async (command: string) =>
+        command === 'browser_screenshot' ? png : undefined,
+      ),
+    );
+    const session = native.host.create({
+      id: 'actual-guest',
+      initialUrl: committed.url,
+    });
+    await session.readiness;
+    native.send({ type: 'state', state: committed });
+    await session.updateView({ x: 0, y: 0, width: 800, height: 600 }, true);
+    expect(session.screenshot).toBeTypeOf('function');
+    const image = await session.screenshot!();
+    expect(image).toEqual({ mediaType, base64: 'iVBORw0KGgo=' });
+    expect(
+      native.invoke.mock.calls.filter(([name]) => name === 'browser_create'),
+    ).toHaveLength(1);
+    expect(native.invoke).toHaveBeenCalledWith('browser_screenshot', {
+      id: 'actual-guest',
+      captureId: expect.any(String),
+      options: {},
+    });
+  },
+);
+
+it('rejects a viewport image when the guest navigated during its capture', async () => {
+  let finish!: (value: string) => void;
+  let capturing = false;
+  const native = transport(
+    vi.fn(async (command: string) => {
+      if (command !== 'browser_screenshot') return undefined;
+      capturing = true;
+      return new Promise<string>((resolve) => {
+        finish = resolve;
+      });
+    }),
+  );
+  const session = native.host.create({
+    id: 'navigating-guest',
+    initialUrl: committed.url,
+  });
+  await session.readiness;
+  native.send({ type: 'state', state: committed });
+  await session.updateView({ x: 0, y: 0, width: 800, height: 600 }, true);
+  const work = session.screenshot!();
+  const rejected = expect(work).rejects.toThrow('page-changed');
+  await vi.waitFor(() => expect(capturing).toBe(true));
+  native.send({
+    type: 'state',
+    state: { ...committed, documentId: 2, url: 'http://localhost:5173/next' },
+  });
+  finish('data:image/png;base64,iVBORw0KGgo=');
+  await rejected;
+});
+
+it('ends a capture waiting for the viewport when its tab closes', async () => {
+  const native = transport();
+  const session = native.host.create({ id: 'closing-capture' });
+  await session.readiness;
+  const work = session.screenshot!();
+  const rejected = expect(work).rejects.toThrow('closed');
+  await session.close();
+  await rejected;
+  expect(
+    native.invoke.mock.calls.some(([name]) => name === 'browser_screenshot'),
+  ).toBe(false);
+});
+
+it('sends screenshot options to native and cancels the same capture on abort', async () => {
+  let finish!: (value: string) => void;
+  const native = transport(
+    vi.fn(async (command: string) => {
+      if (command === 'browser_screenshot')
+        return new Promise<string>((resolve) => {
+          finish = resolve;
+        });
+      if (command === 'browser_cancel_screenshot')
+        finish('data:image/png;base64,iVBORw0KGgo=');
+      return undefined;
+    }),
+  );
+  const session = native.host.create({ id: 'capture-options' });
+  await session.readiness;
+  await session.updateView({ x: 0, y: 0, width: 800, height: 600 }, true);
+  const abort = new AbortController();
+  const options = {
+    viewport: { width: 390, height: 844 },
+    target: { selector: 'main' },
+  };
+  const work = session.screenshot!(options, abort.signal);
+  const rejected = expect(work).rejects.toThrow('cancelled');
+  await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  const capture = native.invoke.mock.calls.find(
+    ([name]) => name === 'browser_screenshot',
+  )![1];
+  expect(capture).toMatchObject({ id: 'capture-options', options });
+  abort.abort();
+  await rejected;
+  expect(native.invoke).toHaveBeenCalledWith('browser_cancel_screenshot', {
+    id: 'capture-options',
+    captureId: capture!.captureId,
   });
 });

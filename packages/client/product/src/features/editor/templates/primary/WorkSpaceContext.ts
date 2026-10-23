@@ -8,7 +8,12 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
-import { startAgentChat } from '@/features/agent/application/startAgentChat';
+import {
+  captureAgentChatLaunch,
+  startAgentChat,
+} from '@/features/agent/application/startAgentChat';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
@@ -178,16 +183,23 @@ export function useWorkSpaceValue({
         setPresentation(admission);
         ensureOpen();
         void (async () => {
+          const doc = getCurrentDoc();
+          const launch = captureAgentChatLaunch(service, documentId);
           await documentSync?.waitForReady(documentId);
-          return startAgentChat(service, {
-            documentId,
-            model,
-            text,
-            editorContext: {
-              pageId: activePageId ?? null,
-              selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
+          if (getCurrentDoc() !== doc) throw new WorkspaceEditDeniedError();
+          return startAgentChat(
+            service,
+            {
+              documentId,
+              model,
+              text,
+              editorContext: {
+                pageId: activePageId ?? null,
+                selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
+              },
             },
-          });
+            launch,
+          );
         })().then(
           ({ sessionId }) => {
             void queryCache.refreshSessions(documentId);

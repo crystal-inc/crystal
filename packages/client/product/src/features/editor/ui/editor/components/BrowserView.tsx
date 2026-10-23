@@ -58,6 +58,7 @@ export function BrowserView({ request }: { request: BrowserContentRequest }) {
         getClientHost().browser,
         (next) => <BrowserView request={next} />,
         url,
+        { workspaceId: request.workspaceId },
       );
       if (content) editor?.open(content);
     });

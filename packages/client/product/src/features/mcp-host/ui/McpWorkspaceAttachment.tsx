@@ -16,12 +16,19 @@ import { useMcpEditorContext } from '@/features/editor/core/hooks/useMcpEditorCo
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { startHostSession } from '../application/startHostSession';
 import { getClientHost } from '@/platform';
+import { withBrowserMcpExecution } from '../application/browserMcpExecution';
+import { useBrowserTool } from '@/features/editor/ui/editor/components/useBrowserTool';
+import type { BrowserExecute } from '@repo/api-contracts';
 
 export function McpWorkspaceAttachment({
   document,
 }: {
   document: WorkspaceDoc;
 }) {
+  return <WorkspaceAttachment key={document.id} document={document} />;
+}
+function WorkspaceAttachment({ document }: { document: WorkspaceDoc }) {
+  const browser = useBrowserTool(document);
   const mcp = getClientHost().mcp;
   const relayOrigin = mcp?.relayOrigin ?? env.VITE_MCP_RELAY_ORIGIN;
   return relayOrigin ? (
@@ -30,6 +37,7 @@ export function McpWorkspaceAttachment({
       document={document}
       relayOrigin={relayOrigin}
       resolveRelayOrigin={mcp?.resolveRelayOrigin}
+      browser={browser}
     />
   ) : null;
 }
@@ -37,10 +45,12 @@ function ConnectedWorkspace({
   document,
   relayOrigin,
   resolveRelayOrigin,
+  browser,
 }: {
   document: WorkspaceDoc;
   relayOrigin: string;
   resolveRelayOrigin?: () => Promise<string>;
+  browser: BrowserExecute | undefined;
 }) {
   const { session } = useAuthServices();
   const originFetch = useWorkspaceResourceTransport(document);
@@ -125,40 +135,43 @@ function ConnectedWorkspace({
       resolveRelayOrigin,
       apiOrigin: env.VITE_API_URL,
       session,
-      execution: {
-        async execute(name, args, context) {
-          try {
-            return await request(
-              {
-                action: name === '__describe' ? 'describe' : 'call',
-                connectionId: context.connectionId,
+      execution: withBrowserMcpExecution(
+        {
+          async execute(name, args, context) {
+            try {
+              return await request(
+                {
+                  action: name === '__describe' ? 'describe' : 'call',
+                  connectionId: context.connectionId,
+                  documentId: document.id,
+                  ...(name === '__describe'
+                    ? {}
+                    : { name, args, callId: crypto.randomUUID() }),
+                },
+                context.signal,
+              );
+            } catch (error) {
+              return toolError(
+                error instanceof McpToolError
+                  ? error.message
+                  : 'The tool could not complete. Inspect the document before repeating a write.',
+              );
+            }
+          },
+          async releaseConnection(connectionId) {
+            try {
+              await request({
+                action: 'release',
+                connectionId,
                 documentId: document.id,
-                ...(name === '__describe'
-                  ? {}
-                  : { name, args, callId: crypto.randomUUID() }),
-              },
-              context.signal,
-            );
-          } catch (error) {
-            return toolError(
-              error instanceof McpToolError
-                ? error.message
-                : 'The tool could not complete. Inspect the document before repeating a write.',
-            );
-          }
+              });
+            } finally {
+              activity.disconnect(connectionId);
+            }
+          },
         },
-        async releaseConnection(connectionId) {
-          try {
-            await request({
-              action: 'release',
-              connectionId,
-              documentId: document.id,
-            });
-          } finally {
-            activity.disconnect(connectionId);
-          }
-        },
-      },
+        browser,
+      ),
     });
     return () => {
       close();

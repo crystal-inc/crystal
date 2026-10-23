@@ -1,6 +1,11 @@
 import { z } from 'zod';
+import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { ManagedProviderSchema } from './providers/identity';
-import { LOCAL_AI_LIMITS, LocalAiEnvelopeSchema } from './execution';
+import {
+  LOCAL_AI_LIMITS,
+  LocalAiEnvelopeSchema,
+  LocalAiAssignmentFenceSchema,
+} from './execution';
 import { LocalAiIdSchema } from './id';
 import {
   ProviderConnectionRequestSchema,
@@ -16,6 +21,19 @@ const ProviderControlEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: z.number().int().nonnegative().safe(),
     payload: z.discriminatedUnion('kind', [
+      BrowserCallSchema.extend({
+        kind: z.literal('browser-request'),
+        requestToken: LocalAiIdSchema,
+        fence: LocalAiAssignmentFenceSchema,
+      }),
+      z
+        .object({
+          kind: z.literal('browser-response'),
+          requestToken: LocalAiIdSchema,
+          result: BrowserExecutionWireSchema.nullable(),
+          error: z.string().max(2000).nullable(),
+        })
+        .strict(),
       z
         .object({
           kind: z.literal('provider-connect'),

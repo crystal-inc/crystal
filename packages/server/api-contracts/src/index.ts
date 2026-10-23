@@ -22,6 +22,7 @@ export * from './local-ai/providers/identity';
 export * from './local-ai/canvas';
 export * from './local-ai/offering';
 export * from './local-ai/execution';
+export * from './browser';
 export * from './local-ai/contract';
 export * from './canvas-autocomplete/contract';
 export * from './profile/contract';

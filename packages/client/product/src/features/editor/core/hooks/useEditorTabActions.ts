@@ -22,6 +22,15 @@ export function useEditorTabActions() {
   const activate = (tab: EditorTab) => {
     controller.activate(tab.id);
     editor?.restore();
+    if (
+      tab.resource.kind === 'browser' &&
+      tab.resource.workspaceId &&
+      tab.resource.workspaceId !== doc.id
+    )
+      navigation.navigate({
+        screen: 'editor',
+        workspaceId: tab.resource.workspaceId,
+      });
     if (tab.resource.kind === 'canvas') {
       if (tab.resource.workspaceId === doc.id) {
         if (doc.getPage(tab.resource.pageId))
@@ -87,11 +96,15 @@ export function useEditorTabActions() {
       url: string | null = null,
     ) => {
       if (!getClientHost().browser || !editor) return false;
-      const content = owner.createBrowser(target, url);
+      const content = owner.createBrowser(target, url, doc.id);
       if (!content) return false;
       if (target === 'main')
         controller.open(
-          { kind: 'browser', contentViewId: content.adapter.descriptor.viewId },
+          {
+            kind: 'browser',
+            contentViewId: content.adapter.descriptor.viewId,
+            workspaceId: doc.id,
+          },
           'Browser',
         );
       editor.open(content);

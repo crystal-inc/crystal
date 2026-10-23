@@ -55,6 +55,16 @@ pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Ch
 }
 
 #[tauri::command]
+pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    crate::browser::trusted_caller(&webview)?;
+    if request_token.is_empty() || request_token.len() > 512 || result.is_some() == error.is_some() {
+        return Err("LOCAL_AI_INVALID_BROWSER_RESPONSE".into());
+    }
+    expect_kind(&state, json!({"kind":"browser-response","requestToken":request_token,"result":result,"error":error}), "ok").await?;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn local_ai_cancel(fence: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     expect_kind(&state, json!({"kind":"cancel","fence":fence}), "ok").await?;
     Ok(())
