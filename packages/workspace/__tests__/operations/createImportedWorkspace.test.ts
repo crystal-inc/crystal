@@ -76,6 +76,26 @@ afterEach(async () => {
 });
 
 describe('createImportedWorkspace', () => {
+  it('refuses a native document factory without its native namespace before any browser reservation', async () => {
+    const register = vi.fn(async () => {}),
+      populate = vi.fn(async () => {});
+    const acquireDocument = vi.fn(async () => {
+      throw Error('Must not acquire');
+    });
+    const id = 'native-factory-without-storage';
+    const operation = createImportedWorkspace(
+      { ...options(id, register), acquireDocument },
+      populate,
+    ).then((result) => {
+      result.dispose();
+      return result;
+    });
+    await expect(operation).rejects.toThrow(/native.*namespace/i);
+    expect(register).not.toHaveBeenCalled();
+    expect(populate).not.toHaveBeenCalled();
+    expect(acquireDocument).not.toHaveBeenCalled();
+    expect(await databaseExists(workspaceDbName(id))).toBe(false);
+  });
   it('uses the supplied canonical workspace id', async () => {
     const { workspaceId, dispose } = await createImportedWorkspace(
       options('canonical-import-id'),

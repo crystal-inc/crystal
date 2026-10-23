@@ -144,7 +144,8 @@ export async function migrateLegacyLocalLibrary({
         } finally {
           check.destroy();
         }
-        // All document binary roots are already in the Yjs state. Catalog custom values include the exact bootstrap and preview bodies.
+        // Inspection proved a supported, self-contained Yjs document. Catalog
+        // custom values include the exact bootstrap and preview bodies.
         for (const item of source.custom) {
           const targetKey =
             entry.streamId === 'catalog'

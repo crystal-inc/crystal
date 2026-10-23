@@ -27,6 +27,7 @@ import type {
   WorkspacePreviewSource,
 } from './types';
 import { debugWorkspacePreview } from '../debug';
+import { workspacePreviewCheckpoint } from './workspacePreviewCheckpoint';
 
 export interface DefaultWorkspacePreviewGeneratorOptions {
   repository: WorkspacePreviewRepository;
@@ -128,6 +129,9 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     try {
       const asset = await this.options.renderer.render({
         snapshot: checkpoint.snapshot,
+        ...(checkpoint.imageReader
+          ? { imageReader: checkpoint.imageReader }
+          : {}),
         width: WORKSPACE_PREVIEW_WIDTH,
         height: WORKSPACE_PREVIEW_HEIGHT,
         fillRatio: WORKSPACE_PREVIEW_FILL_RATIO,
@@ -172,10 +176,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         // Nothing to render until the server's state arrives; the editor's
         // hydrated document schedules its own preview afterwards.
         if (document.isAwaitingAuthority()) return;
-        const checkpoint: WorkspacePreviewCheckpoint = {
-          snapshot: document.captureSnapshot(),
-          firstPageId: document.getPages()[0]?.id ?? null,
-        };
+        const checkpoint = workspacePreviewCheckpoint(document);
         debugWorkspacePreview('repair.checkpoint', {
           workspaceId,
           sourceRevision: checkpoint.snapshot.revision,

@@ -1,6 +1,6 @@
 import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
 import { generateId as defaultGenerateId } from '@repo/shared';
-import { createLocalResourceOwner } from '@/features/local-library/localResourceOwner';
+import { acquireLocalImportedDocument } from '@/features/local-library/openLocalWorkspaceDocument';
 import type {
   Workspace,
   WorkspaceCatalog,
@@ -62,7 +62,8 @@ export async function materializeWorkspace({
     registeredWorkspace?.id ??
     (requestedWorkspaceId as WorkspaceId | undefined) ??
     (generateId() as WorkspaceId);
-  const namespace = getLocalWorkspaceCatalogBinding(catalog)?.storage;
+  const local = getLocalWorkspaceCatalogBinding(catalog);
+  const namespace = local?.storage;
   if (namespace && registeredWorkspace)
     throw new Error('A hosted receipt cannot target a local library');
   const at = now();
@@ -78,6 +79,9 @@ export async function materializeWorkspace({
       workspaceName,
       cacheKey,
       namespace,
+      acquireDocument: local
+        ? (document) => acquireLocalImportedDocument(local, document)
+        : undefined,
       attemptId: namespace ? (attemptId ?? `import:${workspaceId}`) : undefined,
       isRegistered: namespace
         ? async () => {
@@ -88,23 +92,12 @@ export async function materializeWorkspace({
         : undefined,
       prepare: async (doc) => {
         assertCurrent?.();
-        const resources = namespace ? createLocalResourceOwner(doc) : undefined;
-        if (resources) doc.setPersistencePreparation(resources);
         let retire: (() => void) | undefined;
         const cleanup = () => {
-          try {
-            retire?.();
-          } finally {
-            resources?.dispose();
-          }
+          retire?.();
         };
         try {
           retire = await prepare?.(doc);
-          if (resources) {
-            // A resumed populated reservation must be self-contained too.
-            await resources.prepare('direct');
-            await doc.flushPersistence();
-          }
           return cleanup;
         } catch (error) {
           cleanup();

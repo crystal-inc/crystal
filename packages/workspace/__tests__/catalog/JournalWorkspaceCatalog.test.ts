@@ -21,6 +21,21 @@ defineWorkspaceCatalogContract((scope) => {
   };
 });
 describe('journal catalog barriers', () => {
+  it('refuses a native document lease factory without native catalog storage', async () => {
+    const { vi } = await import('vitest');
+    const acquireDocument = vi.fn(async () => {
+      throw Error('Must not acquire');
+    });
+    const operation = createLocalWorkspaceCatalog({
+      dbName: crypto.randomUUID(),
+      acquireDocument,
+    }).then(async (catalog) => {
+      await catalog.destroy();
+      return catalog;
+    });
+    await expect(operation).rejects.toThrow(/native.*storage/i);
+    expect(acquireDocument).not.toHaveBeenCalled();
+  });
   it('imports through the canonical storage lease after a joining facade releases its redundant lease', async () => {
     const { vi } = await import('vitest');
     const rig = durableStorageRig(crypto.randomUUID());

@@ -379,14 +379,20 @@ class WorkspaceClipboardSnapshot {
     const captured = this.fonts.filter(
       (font) => font.resource.id === incoming.id,
     );
-    const matches = registered.filter(
-      (font) =>
-        fontTupleKey(font.family, font.weight, font.italic) ===
-          fontTupleKey(existing.family, existing.weight, existing.italic) &&
-        equalBytes(existing.bytes, new Uint8Array(font.buffer)),
-    );
-    // Document resources do not store subset metadata. Only current exact-body
-    // registrations can prove disjoint target coverage; unknown/full coverage refuses.
+    const matches =
+      existing.unicodeRanges !== undefined
+        ? [existing]
+        : registered.filter(
+            (font) =>
+              fontTupleKey(font.family, font.weight, font.italic) ===
+                fontTupleKey(
+                  existing.family,
+                  existing.weight,
+                  existing.italic,
+                ) && equalBytes(existing.bytes, new Uint8Array(font.buffer)),
+          );
+    // Saved coverage is authoritative. Legacy resources need an exact-body live
+    // registration; unknown/full coverage still refuses a foreign replacement.
     return (
       captured.length > 0 &&
       matches.length > 0 &&
@@ -427,8 +433,8 @@ export function createForeignClipboardSnapshot(
       images: [...resources.images],
       fonts: resources.fonts.map((resource) => ({
         resource,
-        options: { weight: resource.weight, italic: resource.italic },
-        unicodeRanges: undefined,
+        options: resourceFontOptions(resource),
+        unicodeRanges: cloneRanges(resource.unicodeRanges),
       })),
       missingImages: [],
     },
@@ -491,6 +497,11 @@ function captureResources(doc: WorkspaceDoc, nodes: readonly BaseNode[]) {
           weight: font.weight,
           italic: font.italic,
           bytes: new Uint8Array(font.buffer.slice(0)),
+          axes: font.defaultAxes ? { ...font.defaultAxes } : undefined,
+          subsetTag: font.subsetTag,
+          unicodeRanges: cloneRanges(font.unicodeRanges),
+          bundled: font.bundled,
+          isFallback: font.isFallback,
         },
         options,
         unicodeRanges: cloneRanges(font.unicodeRanges),
@@ -523,6 +534,34 @@ function fontRegistrationKey(options: RegisterFontOptions): string {
   ]);
 }
 
+function resourceFontOptions(
+  resource: WorkspaceBinaryResourceBundle['fonts'][number],
+  live?: RegisterFontOptions,
+): RegisterFontOptions {
+  return {
+    ...live,
+    weight: resource.weight,
+    italic: resource.italic,
+    ...(resource.axes === undefined ? {} : { axes: { ...resource.axes } }),
+    ...(resource.subsetTag === undefined
+      ? {}
+      : { subsetTag: resource.subsetTag }),
+    ...(resource.unicodeRanges === undefined
+      ? {}
+      : {
+          unicodeRange: resource.unicodeRanges
+            .map(
+              ([start, end]) => `U+${start.toString(16)}-${end.toString(16)}`,
+            )
+            .join(', '),
+        }),
+    ...(resource.bundled === undefined ? {} : { bundled: resource.bundled }),
+    ...(resource.isFallback === undefined
+      ? {}
+      : { isFallback: resource.isFallback }),
+  };
+}
+
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
@@ -535,6 +574,8 @@ function equalFonts(
     a.family === b.family &&
     a.weight === b.weight &&
     a.italic === b.italic &&
+    fontRegistrationKey(resourceFontOptions(a)) ===
+      fontRegistrationKey(resourceFontOptions(b)) &&
     equalBytes(a.bytes, b.bytes)
   );
 }
@@ -553,10 +594,13 @@ function captureFontResource(
   return {
     resource,
     documentResourceId: resource.id,
-    options: registered
-      ? capturedFontOptions(registered)
-      : { weight: resource.weight, italic: resource.italic },
-    unicodeRanges: cloneRanges(registered?.unicodeRanges),
+    options: resourceFontOptions(
+      resource,
+      registered ? capturedFontOptions(registered) : undefined,
+    ),
+    unicodeRanges: cloneRanges(
+      resource.unicodeRanges ?? registered?.unicodeRanges,
+    ),
   };
 }
 

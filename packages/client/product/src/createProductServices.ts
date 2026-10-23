@@ -1,5 +1,4 @@
 import type { DocumentSyncRuntime } from './features/editor/core/workspace/documentSync/documentSyncRuntime';
-import * as Y from 'yjs';
 import { flushRetainedLocalCatalogs } from '@repo/workspace';
 import { getClientHost } from './platform';
 import {
@@ -174,6 +173,17 @@ export function createProductServices(options: {
       catalog = await createLocalWorkspaceCatalog({
         storage: library.storage,
         values: library.values,
+        acquireDocument: async (workspaceId) => {
+          const lease = await localLibraryHost.open(
+            accountId,
+            library.libraryId,
+          );
+          return {
+            storage: lease.storage.forDocument(workspaceId),
+            values: lease.values,
+            close: () => lease.close(),
+          };
+        },
         releaseStorage: () => library.close(),
         origin,
         bootstrapUserId: accountId,
@@ -281,7 +291,7 @@ export function createProductServices(options: {
             accountId,
             libraryId: ref.origin.libraryId,
             workspaceId: ref.workspaceId,
-            update: Y.encodeStateAsUpdate(doc.ydoc),
+            update: (await doc.captureEmbeddedSnapshot()).update,
           });
       for (const capture of catalogRecovery) parts.push(await capture());
       const bytes = await createPendingLocalRecovery(parts);

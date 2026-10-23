@@ -12,7 +12,8 @@ function referencedImageKeys(doc: CrystalDocument): Set<string> {
     }
     if (value !== null && typeof value === 'object') {
       const record = value as Record<string, CrystalAttrValue>;
-      if (record.type === 'image' && typeof record.imageHash === 'string') keys.add(record.imageHash);
+      if (record.type === 'image' && typeof record.imageHash === 'string')
+        keys.add(record.imageHash);
       for (const nested of Object.values(record)) scan(nested);
     }
   };
@@ -43,16 +44,17 @@ export async function collectAssets(
     const bytes = loaded[index];
     if (bytes) images.set(key, bytes);
   });
-  const fonts: CrystalFontAsset[] = workspace
-    .getFonts()
-    .map((font) => ({ id: font.id, family: font.family, weight: font.weight, italic: font.italic, bytes: font.bytes }));
+  const fonts: CrystalFontAsset[] = [...workspace.getFonts()];
   return { images, fonts };
 }
 
 /** Writes a bundle's images and fonts into the workspace's resource registries. */
-export function restoreAssets(workspace: WorkspaceDoc, bundle: CrystalBundle): void {
+export function restoreAssets(
+  workspace: WorkspaceDoc,
+  bundle: CrystalBundle,
+): void {
   for (const [key, bytes] of bundle.images) workspace.addImage(key, bytes);
   for (const font of bundle.fonts) {
-    workspace.addFont({ id: font.id, family: font.family, weight: font.weight, italic: font.italic, bytes: font.bytes });
+    workspace.addFont(font);
   }
 }

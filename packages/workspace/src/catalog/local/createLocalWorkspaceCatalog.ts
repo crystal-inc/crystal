@@ -45,6 +45,8 @@ export { inspectLocalWorkspaceCatalogResourcesForTests } from './catalogResource
 export async function createLocalWorkspaceCatalog(
   options: LocalWorkspaceCatalogOptions = {},
 ): Promise<WorkspaceCatalog> {
+  if (options.acquireDocument && !options.storage)
+    throw new Error('A native document lease requires native catalog storage');
   if (options.origin && !options.storage)
     throw new Error('Native catalog origin requires native storage');
   const resource = await acquireCatalogResource(options);
@@ -64,6 +66,8 @@ export async function createLocalWorkspaceCatalog(
       throw new Error('Catalog origin does not match its storage');
     }
     registerLocalWorkspaceCatalogBinding(catalog, {
+      values: resource.values,
+      acquireDocument: options.acquireDocument,
       flush: () => resource.persistence.flush(),
       getSnapshot: () => resource.persistence.getSnapshot(),
       subscribe: (listener) => resource.persistence.subscribe(listener),

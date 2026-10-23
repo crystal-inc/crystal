@@ -1,4 +1,4 @@
-import { createLocalResourceOwner } from '@/features/local-library/localResourceOwner';
+import { openLocalWorkspaceDocument } from '@/features/local-library/openLocalWorkspaceDocument';
 import { createLocalImageStore } from '@/features/local-library/localImageStore';
 import { sceneMirrorHeadStart } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
 import {
@@ -248,40 +248,34 @@ export function createWorkspaceDocumentService(
     ref: WorkspaceRef,
     handle: LocalLibraryHandle,
   ): Promise<LocalOpenedWorkspace> {
-    let doc: WorkspaceDoc;
-    const storage = handle.storage.forDocument(ref.workspaceId);
-    const images = createLocalImageStore(handle.values, ref.workspaceId);
     const openingKey = workspaceViewIdentity(ref.workspaceId, ref).key;
+    let owned:
+      | Awaited<ReturnType<typeof openLocalWorkspaceDocument>>
+      | undefined;
+    let transferred = false;
     try {
       beginOpening(openingKey);
       await sceneMirrorHeadStart(openingKey);
       markOpening(openingKey, 'document');
-      doc = await WorkspaceDoc.open({
-        workspaceId: ref.workspaceId,
-        storage,
-        imageStore: images,
+      transferred = true;
+      owned = await openLocalWorkspaceDocument({
+        document: {
+          workspaceId: ref.workspaceId,
+          storage: handle.storage.forDocument(ref.workspaceId),
+        },
+        values: handle.values,
+        releaseStorage: () => handle.close(),
       });
+      await owned.flush();
       markOpening(openingKey, 'document-loaded');
     } catch (error) {
       abandonOpening(openingKey);
-      images.dispose();
-      await handle.close();
+      if (owned) await owned.close();
+      else if (!transferred) await handle.close();
       throw new LocalWorkspaceOpenError(ref, error);
     }
-    const resources = createLocalResourceOwner(doc, undefined, { images });
-    doc.setPersistencePreparation(resources);
-    try {
-      await resources.prepare('direct');
-      await doc.flushPersistence();
-    } catch (error) {
-      abandonOpening(openingKey);
-      resources.dispose();
-      doc.setPersistencePreparation(undefined);
-      await doc.destroy();
-      images.dispose();
-      await handle.close();
-      throw new LocalWorkspaceOpenError(ref, error);
-    }
+    const local = owned,
+      doc = local.doc;
     const existing = getWorkspaceEditAuthority(doc);
     const priorRef = getWorkspaceDocumentRef(doc);
     if (
@@ -289,10 +283,7 @@ export function createWorkspaceDocumentService(
       (!priorRef || workspaceRefKey(priorRef) !== workspaceRefKey(ref))
     ) {
       abandonOpening(openingKey);
-      await doc.destroy();
-      resources.dispose();
-      images.dispose();
-      await handle.close();
+      await local.close();
       throw new LocalWorkspaceOpenError(
         ref,
         new Error('Workspace authority belongs to a different origin'),
@@ -307,21 +298,13 @@ export function createWorkspaceDocumentService(
       ref,
       durability: 'disk' as const,
       authority,
-      storage,
-      async flush() {
-        await images.flush();
-        await doc.flushPersistence();
-      },
+      storage: local.storage,
+      flush: () => local.flush(),
       async close() {
-        await images.flush();
-        // WorkspaceDoc drains already accepted actions before its final write
-        // barrier. Retiring authority earlier would roll those actions back.
-        await doc.destroy();
+        // Accepted actions drain before their shared resources and IO retire.
+        await local.close();
         abandonOpening(openingKey);
         retireLocalWorkspaceEditAuthority(doc);
-        resources.dispose();
-        images.dispose();
-        await handle.close();
       },
     };
   }

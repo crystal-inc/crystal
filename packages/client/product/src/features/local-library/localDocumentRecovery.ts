@@ -22,7 +22,7 @@ export async function createLocalDocumentRecovery(
   const ref = parseWorkspaceRef(reference);
   if (ref.origin.kind !== 'local' || ref.workspaceId !== doc.id)
     throw Error('Recovery identity does not match this local file');
-  const update = Y.encodeStateAsUpdate(doc.ydoc);
+  const update = (await doc.captureEmbeddedSnapshot()).update;
   const header = new TextEncoder().encode(
     JSON.stringify({
       version: 1,

@@ -11,6 +11,7 @@ import type { LocalLibraryHandle } from '@/platform';
 import { decodeLocalDocumentRecovery } from './localDocumentRecovery';
 import { decodePendingLocalRecovery } from './pendingLocalRecovery';
 import { digestBytes } from '@/features/local-library-migration/migrationManifest';
+import { acquireLocalImportedDocument } from './openLocalWorkspaceDocument';
 /** Explicit recovery import. Complete files become separate copies; pending library
  * archives can only be reapplied to their exact original native account/library. */
 export async function importLocalRecovery({
@@ -85,6 +86,11 @@ export async function importLocalRecovery({
     {
       workspaceId,
       namespace: target.storage,
+      acquireDocument: (document) =>
+        acquireLocalImportedDocument(
+          getLocalWorkspaceCatalogBinding(catalog)!,
+          document,
+        ),
       attemptId,
       workspaceName: 'Recovered file',
       isRegistered: async () =>
@@ -129,6 +135,16 @@ export async function inspectLocalRecovery({
   target: LocalLibraryHandle;
   catalog: WorkspaceCatalog;
 }) {
+  const nativeCatalog = getLocalWorkspaceCatalogBinding(catalog);
+  if (
+    !nativeCatalog ||
+    nativeCatalog.storage.libraryId !== target.libraryId ||
+    (nativeCatalog.origin &&
+      nativeCatalog.origin.accountId !== target.accountId)
+  )
+    throw Error(
+      'Recovery catalog must belong to the target native account and library',
+    );
   if (new TextDecoder().decode(bytes.subarray(0, 5)) === 'CLRP1') {
     const parts = await decodePendingLocalRecovery(bytes);
     if (
@@ -180,13 +196,20 @@ async function validate(workspaceId: string, update: Uint8Array) {
   } finally {
     check.destroy();
   }
-  const doc = await WorkspaceDoc.createEphemeralFromSnapshot({
-    workspaceId,
-    update,
-    revision: await digestBytes(update),
-  });
+  const doc = await WorkspaceDoc.createEphemeralFromSnapshot(
+    {
+      workspaceId,
+      update,
+      revision: await digestBytes(update),
+    },
+    { imageStore: null },
+  );
   try {
     if (!doc.getPages().length) throw Error('Recovery contains no pages');
+    for (const font of doc.getFontMetadata())
+      if (!doc.getFont(font.id))
+        throw Error('Recovery contains an unavailable font body');
+    await doc.captureEmbeddedSnapshot();
   } finally {
     await doc.destroy();
   }

@@ -14,6 +14,7 @@
 
 import type { PageCanvasBackground } from './pageCanvasBackground';
 import * as Y from 'yjs';
+import { nodeImageKeys } from '@repo/engine/nodes';
 import { ySyncPluginKey } from 'y-prosemirror';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
@@ -914,11 +915,16 @@ export class WorkspaceDoc {
    */
   static async createEphemeralFromSnapshot(
     snapshot: WorkspaceDocumentSnapshot,
+    options: Pick<WorkspaceDocOptions, 'imageStore'> = {},
   ): Promise<WorkspaceDoc> {
     if (isCompactWorkspaceCapture(snapshot.update)) {
       const capture = decodeCompactWorkspaceCapture(snapshot.update);
       const doc = new WorkspaceDoc(
-        { workspaceId: snapshot.workspaceId, backend: 'compact' },
+        {
+          workspaceId: snapshot.workspaceId,
+          backend: 'compact',
+          imageStore: options.imageStore,
+        },
         false,
       );
       try {
@@ -936,7 +942,11 @@ export class WorkspaceDoc {
       }
     }
     const doc = new WorkspaceDoc(
-      { workspaceId: snapshot.workspaceId, backend: 'yjs' },
+      {
+        workspaceId: snapshot.workspaceId,
+        backend: 'yjs',
+        imageStore: options.imageStore,
+      },
       false,
     );
     try {
@@ -1358,6 +1368,49 @@ export class WorkspaceDoc {
       update: Y.encodeStateAsUpdate(this.ydoc).slice(),
       revision: this.getRevision(),
     };
+  }
+
+  /** Deliberate portable capture, including external/pending image bodies. Never on the edit path. */
+  async captureEmbeddedSnapshot(): Promise<WorkspaceDocumentSnapshot> {
+    const snapshot = this.captureSnapshot();
+    const compact = isCompactWorkspaceCapture(snapshot.update)
+      ? decodeCompactWorkspaceCapture(snapshot.update)
+      : null;
+    const copy = new Y.Doc();
+    try {
+      Y.applyUpdate(copy, compact?.resources ?? snapshot.update);
+      const images = copy.getMap<Uint8Array>(IMAGES);
+      const keys = new Set(images.keys());
+      // Synchronous with the capture: subsequent edits cannot add resources to this copy.
+      for (const page of this.getPages())
+        for (const node of page.sceneGraph.getAllNodes().values())
+          for (const key of nodeImageKeys(node)) keys.add(key);
+      for (const key of keys) {
+        const held = images.get(key);
+        const stored =
+          held === undefined
+            ? isStoredImageKey(key)
+              ? key
+              : null
+            : decodeStoredImageRef(held);
+        if (held && stored === null) continue;
+        // Resolve the captured marker, never a mutable alias in the live Doc.
+        const bytes =
+          stored === null ? null : await this.imageStore?.load(stored);
+        if (!bytes)
+          throw new Error(`Image '${key}' is unavailable for portable capture`);
+        images.set(key, bytes.slice());
+      }
+      const resources = Y.encodeStateAsUpdate(copy);
+      return {
+        ...snapshot,
+        update: compact
+          ? encodeCompactWorkspaceCapture({ ...compact, resources })
+          : resources,
+      };
+    } finally {
+      copy.destroy();
+    }
   }
 
   /**
