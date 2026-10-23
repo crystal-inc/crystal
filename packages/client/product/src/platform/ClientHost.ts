@@ -31,6 +31,25 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
+  registerCodeProjectWorkspace?(
+    workspaceId: string,
+    principalId: string,
+    open: (
+      project: import('@repo/api-contracts').CodeProject,
+      signal: AbortSignal,
+    ) => void | Promise<void>,
+  ): () => void;
+  registerBrowserWorkspace?(
+    workspaceId: string,
+    principalId: string,
+    execute: import('@repo/api-contracts').BrowserExecute,
+  ): () => void;
+  codeProject?(
+    workspaceId: string,
+    input: import('@repo/api-contracts').CodeProjectLocalInput,
+    operationId: string,
+    signal?: AbortSignal,
+  ): Promise<import('@repo/api-contracts').CodeProjectResult>;
   /** Verified provider installations are ready; refresh account/model readiness. */
   onProviderToolsReady?(listener: () => void): Promise<() => void>;
 

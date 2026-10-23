@@ -29,6 +29,11 @@ fn trusted_product_can_boot_and_use_native_rendering_and_services() {
         "register_asset",
         "create_canvas_output",
         "browser_create",
+        "browser_screenshot",
+        "browser_cancel_screenshot",
+        "local_ai_browser_response",
+        "local_project_create",
+        "local_code_project",
         "local_ai_status",
         "local_mcp_start",
         "detached_renderer_create_session",
@@ -51,6 +56,8 @@ fn product_commands_remain_unavailable_to_remote_and_embedded_webviews() {
         "register_asset",
         "local_mcp_start",
         "local_library_io",
+        "local_code_project",
+        "browser_screenshot",
     ] {
         assert!(
             authority

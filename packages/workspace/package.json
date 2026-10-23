@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./resources": "./src/resources/findDocumentFont.ts",
     "./catalog": "./src/catalog/index.ts",
     "./surface": "./src/surface/index.ts",
     "./operations": "./src/operations/index.ts",

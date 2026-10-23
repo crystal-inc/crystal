@@ -12,6 +12,9 @@ export function InvitationScreen({
   onBack(): void;
 }) {
   const { inspection, acceptance, accept, unavailable } = state;
+  const teamRole = inspection.data?.teamRole ?? 'member';
+  const administratorInvitation =
+    inspection.data?.resource.kind === 'team' && teamRole !== 'member';
   return (
     <StatusScreenFrame onBack={onBack}>
       <main
@@ -43,11 +46,12 @@ export function InvitationScreen({
               {inspection.data.resource.kind === 'team'
                 ? 'join a team'
                 : `access a ${inspection.data.resource.kind === 'workspace' ? 'file' : 'project'}`}{' '}
-              with {inspection.data.level} access.
+              with {administratorInvitation ? 'edit' : inspection.data.level}{' '}
+              access.
             </p>
             <p className='max-w-md text-center text-caption text-foreground-muted'>
               {inspection.data.resource.kind === 'team'
-                ? `Team role: ${inspection.data.teamRole ?? 'member'}. Administrative role and content editing are separate permissions.`
+                ? `Team role: ${teamRole}. ${administratorInvitation ? 'Owners and admins can edit all team projects and files.' : 'Default content access applies to projects and files that inherit team access.'}`
                 : 'Accepting shares only this resource. It does not add you to the team or its member directory.'}
             </p>
             {inspection.data.status === 'pending' ||

@@ -55,6 +55,16 @@ pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Ch
 }
 
 #[tauri::command]
+pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+    crate::browser::trusted_caller(&webview)?;
+    if request_token.is_empty() || request_token.len() > 512 || result.is_some() == error.is_some() {
+        return Err("LOCAL_AI_INVALID_BROWSER_RESPONSE".into());
+    }
+    expect_kind(&state, json!({"kind":"browser-response","requestToken":request_token,"result":result,"error":error}), "ok").await?;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn local_ai_cancel(fence: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     expect_kind(&state, json!({"kind":"cancel","fence":fence}), "ok").await?;
     Ok(())
@@ -98,4 +108,39 @@ pub fn start_auth_discovery(app: &tauri::AppHandle) {
             app.state::<LocalAiProcessState>().shutdown();
         }
     });
+}
+
+/// Creates ordinary filesystem projects through the local helper, never the API.
+#[tauri::command]
+pub async fn local_project_create(name: Option<String>, directory: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    if name.as_ref().is_some_and(|value| value.is_empty() || value.len() > 64 ||
+        !value.as_bytes()[0].is_ascii_lowercase() && !value.as_bytes()[0].is_ascii_digit() ||
+        !value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')) ||
+       directory.as_ref().is_some_and(|value| value.is_empty() || value.len() > 4096) {
+        return Err("LOCAL_PROJECT_INVALID_DESTINATION".into());
+    }
+    let mut payload = json!({"kind":"local-project-create"});
+    if let Some(name) = name { payload["name"] = Value::String(name); }
+    if let Some(directory) = directory { payload["directory"] = Value::String(directory); }
+    let result = state.request(payload).await?;
+    if result["kind"] == "local-project-error" {
+        let code = result["code"].as_str().unwrap_or("STORAGE_FAILED");
+        return Err(format!("LOCAL_PROJECT_{code}"));
+    }
+    if result["kind"] != "local-project-created" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    Ok(result["project"].clone())
+}
+
+/// Local filesystem operations are dispatched only through the authenticated helper.
+#[tauri::command]
+pub async fn local_code_project(workspace_id: String, input: Value, operation_id: String, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+    if workspace_id.is_empty() || workspace_id.len() > 512 || operation_id.is_empty() || operation_id.len() > 512 {
+        return Err("invalid-arguments: invalid project invocation".into());
+    }
+    let result = state.request(json!({"kind":"code-project", "workspaceId":workspace_id, "input":input, "operationId":operation_id})).await?;
+    if result["kind"] == "code-project-error" {
+        return Err(result["message"].as_str().unwrap_or("storage-failed: local project request failed").into());
+    }
+    if result["kind"] != "code-project-result" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    Ok(result["result"].clone())
 }

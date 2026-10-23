@@ -1,5 +1,5 @@
-import { findDocumentFonts, registerDocumentFonts } from './findDocumentFont';
-export { findDocumentFont } from './findDocumentFont';
+import { findDocumentFonts } from '@repo/workspace/resources';
+import { registerDocumentFonts } from './findDocumentFont';
 import {
   createFontLoader,
   loadCachedFonts,

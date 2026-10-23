@@ -246,7 +246,7 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
       /** The parent's host tool-call id, so its tool card can show the child. */
       toolCallId: ToolCallId,
       index: z.number().int().min(0).max(63),
-      frameId: NodeIdSchema,
+      frameId: NodeIdSchema.nullable(),
       name: z.string().max(80).nullable(),
       brief: z.string().min(1).max(8_000),
       modelId: z.string().min(1).max(200),
@@ -257,7 +257,7 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
       kind: z.literal('agent.completed'),
       childSessionId: AgentSessionIdSchema,
       childTurnId: AgentTurnIdSchema,
-      frameId: NodeIdSchema,
+      frameId: NodeIdSchema.nullable(),
       status: z.enum(['completed', 'failed', 'cancelled']),
       code: AgentTurnFailureCodeSchema.nullable(),
       overall: z.number().min(1).max(10).nullable(),

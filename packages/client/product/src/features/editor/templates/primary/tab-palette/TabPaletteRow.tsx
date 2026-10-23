@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import {
   ArrowRight,
+  Code,
   File,
   Folder,
   Globe,
@@ -27,15 +28,19 @@ export function TabPaletteRow({
     [active],
   );
   const Icon =
-    item.kind === 'new-page'
-      ? Plus
-      : item.kind === 'new-browser'
-        ? Globe
-        : item.kind === 'workspace'
-          ? Folder
-          : item.kind === 'other-workspaces' || item.kind === 'more-pages'
-            ? MoreHorizontal
-            : File;
+    item.kind === 'code-project'
+      ? Code
+      : item.kind === 'new-page'
+        ? Plus
+        : item.kind === 'new-browser'
+          ? Globe
+          : item.kind === 'workspace'
+            ? Folder
+            : item.kind === 'other-workspaces' ||
+                item.kind === 'more-pages' ||
+                item.kind === 'more-code-projects'
+              ? MoreHorizontal
+              : File;
   return (
     <button
       ref={revealActive}

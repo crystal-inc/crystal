@@ -11,7 +11,7 @@ import {
 } from '@repo/engine/geometry';
 import { filterToTopLevel, nodeHitContour, type EffectiveNodeBox, type SceneGraphLike } from '@repo/engine/scene';
 
-/** Canvas-local CSS px; points preserve the complete affine box for culling and labels. */
+/** Canvas-local CSS px; points preserve the complete affine box for culling and outlines. */
 export interface AgentCanvasGeometry {
   readonly nodeId: string;
   readonly points: readonly Point[];

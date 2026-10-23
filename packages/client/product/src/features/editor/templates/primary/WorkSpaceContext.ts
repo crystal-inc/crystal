@@ -8,7 +8,12 @@ import {
   type AgentModelCatalogStatus,
   type AiNotice,
 } from '@/features/ai-agent/domain/aiNotices';
-import { startAgentChat } from '@/features/agent/application/startAgentChat';
+import {
+  captureAgentChatLaunch,
+  startAgentChat,
+} from '@/features/agent/application/startAgentChat';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
@@ -51,7 +56,11 @@ export interface WorkSpaceValue {
   /** Publish a newly created session only while the captured chat view is still open. */
   openSession(sessionId: string): void;
   /** The canvas prompt's hand-off: a new session with this first message. */
-  startChat(content: string, modelId?: string): boolean;
+  startChat(
+    content: string,
+    modelId?: string,
+    onSettled?: (sessionId: string | null) => void,
+  ): boolean;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
   reset(): void;
@@ -169,12 +178,15 @@ export function useWorkSpaceValue({
         if (!service) return;
         publishView(presentation, { kind: 'chat', sessionId });
       },
-      startChat(content, modelId) {
+      startChat(content, modelId, onSettled) {
         const model =
           available.find((candidate) => candidate.id === modelId) ??
           available[0];
         const text = content.trim();
-        if (!service || !model || text.length === 0) return false;
+        if (!service || !model || text.length === 0) {
+          onSettled?.(null);
+          return false;
+        }
         // Admission includes the opening requested by this command. That initial
         // false -> true transition is valid; later close/reopen changes the owner.
         const admission: WorkSpacePresentation = {
@@ -185,28 +197,38 @@ export function useWorkSpaceValue({
         setPresentation(admission);
         ensureOpen();
         void (async () => {
+          const doc = getCurrentDoc();
+          const launch = captureAgentChatLaunch(service, documentId);
           await documentSync?.waitForReady(documentId);
-          return startAgentChat(service, {
-            documentId,
-            model,
-            text,
-            editorContext: {
-              pageId: activePageId ?? null,
-              selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
+          if (getCurrentDoc() !== doc) throw new WorkspaceEditDeniedError();
+          return startAgentChat(
+            service,
+            {
+              documentId,
+              model,
+              text,
+              editorContext: {
+                pageId: activePageId ?? null,
+                selectedIds: [...selectedIds].slice(0, AGENT_MAX_SELECTED_IDS),
+              },
             },
-          });
+            launch,
+          );
         })().then(
           ({ sessionId }) => {
             void queryCache.refreshSessions(documentId);
             publishView(admission, { kind: 'chat', sessionId });
+            onSettled?.(sessionId);
           },
-          (error: unknown) =>
+          (error: unknown) => {
             publishView(admission, {
               kind: 'new-chat',
               modelId: model.id,
               draft: content,
               error: agentFailureMessage(error, GENERIC_DELIVERY_FAILURE),
-            }),
+            });
+            onSettled?.(null);
+          },
         );
         return true;
       },

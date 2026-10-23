@@ -5,6 +5,7 @@ import {
 } from './WorkspaceDocContext';
 import {
   persistWorkspaceRef,
+  parseStoredWorkspaceRefKey,
   storedWorkspaceRefKey,
 } from '@/features/workspace-runtime/storedWorkspaceRef';
 import type { CanvasStateBinding } from '../engine/canvasStateBinding';
@@ -17,6 +18,22 @@ import { useEditorSpace } from './EditorSpaceContext';
  */
 export function pageEditorSpaceAnchor(documentId: string, pageId: string) {
   return `page:${documentId}:${pageId}`;
+}
+
+/** Restores the workspace ownership of a legacy tab saved beside a page. */
+export function workspaceIdFromPageEditorSpaceAnchor(
+  anchor: string | null,
+): string | undefined {
+  if (!anchor?.startsWith('page:')) return undefined;
+  const end = anchor.lastIndexOf(':');
+  if (end <= 'page:'.length) return undefined;
+  const key = anchor.slice('page:'.length, end);
+  if (!key.startsWith('[')) return key;
+  try {
+    return parseStoredWorkspaceRefKey(key).workspaceId;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
