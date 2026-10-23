@@ -75,7 +75,7 @@ it('local_boot_has_no_product_requests, including focus and direct gated navigat
       read: vi.fn(async () => ({
         schemaVersion: 1 as const,
         userId: 'test-user',
-        edition: 'local' as const,
+        edition: 'free' as const,
         revision: '1',
       })),
     },
@@ -134,7 +134,7 @@ it('offers an unavailable-host path for a local account without native storage',
       read: async () => ({
         schemaVersion: 1 as const,
         userId: 'test-user',
-        edition: 'local' as const,
+        edition: 'free' as const,
         revision: '1',
       }),
     },
@@ -161,7 +161,7 @@ it('retires full services on a downgrade while preserving the open native file',
     localLibrary: lib.host,
   });
   const base = signedInProductAuth();
-  let edition: 'full' | 'local' = 'full';
+  let edition: 'pro' | 'free' = 'pro';
   let revision = '1';
   const auth = {
     ...base,
@@ -203,7 +203,7 @@ it('retires full services on a downgrade while preserving the open native file',
   await screen.findByText('Edited locally');
   const before = created[0]!;
   expect(before.agent).toBeDefined();
-  edition = 'local';
+  edition = 'free';
   revision = '2';
   fireEvent(window, new Event('focus'));
   await waitFor(() => expect(created).toHaveLength(2));

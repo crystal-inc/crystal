@@ -9,7 +9,7 @@ export const FULL_PRODUCT_CONTEXT: ProductRuntimeContext = {
   access: {
     schemaVersion: 1,
     userId: 'test-user',
-    edition: 'full',
+    edition: 'pro',
     revision: '1',
   },
 };

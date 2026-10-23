@@ -6,14 +6,14 @@ import {
   DISTRIBUTION_ORIGIN_ENV,
   DISTRIBUTION_KEY_ENV,
 } from './distributionControl.ts';
-/** Existing cloud/team journeys explicitly provision Full through the owned
- * operator. The real registration default remains Local. */
+/** Existing cloud/team journeys explicitly provision Pro through the owned
+ * operator. The real registration default remains Free. */
 export async function grantFullE2EActor(
   input: ProductAccess,
   control: { origin?: string; key?: string; fetch?: typeof fetch } = {},
 ): Promise<ProductAccess> {
   const access = productAccessSchema.parse(input);
-  if (access.edition === 'full') return access;
+  if (access.edition === 'pro') return access;
   const origin = control.origin ?? process.env[DISTRIBUTION_ORIGIN_ENV],
     key = control.key ?? process.env[DISTRIBUTION_KEY_ENV];
   if (!origin || !key || !/^[a-f0-9]{64}$/.test(key))
@@ -38,7 +38,7 @@ export async function grantFullE2EActor(
     },
     body: JSON.stringify({
       userId: access.userId,
-      edition: 'full',
+      edition: 'pro',
       revision: access.revision,
     }),
   });
@@ -46,7 +46,7 @@ export async function grantFullE2EActor(
   const result = productAccessSchema.parse(await response.json());
   if (
     result.userId !== access.userId ||
-    result.edition !== 'full' ||
+    result.edition !== 'pro' ||
     BigInt(result.revision) <= BigInt(access.revision)
   )
     throw Error('Actor grant principal or revision mismatch');

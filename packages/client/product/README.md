@@ -83,7 +83,7 @@ Consumers import through explicit subpaths — there is no root barrel.
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@repo/product/ProductApp`            | the whole application, rendered by a host                                                                                                                                                                               |
 | `@repo/product/composition`           | service composition for the running app                                                                                                                                                                                 |
-| `@repo/product/createProductServices` | the account-scoped Full/Local service factory                                                                                                                                                                           |
+| `@repo/product/createProductServices` | the account-scoped Pro/Free service factory                                                                                                                                                                             |
 | `@repo/product/platform`              | `ClientHost` contract + registry                                                                                                                                                                                        |
 | `@repo/product/editor-engine`         | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
 | `@repo/product/bench`                 | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
@@ -682,11 +682,11 @@ unavailable. See the [Teams release checklist](../../../docs/audits/2026-10-07-t
 for exact evidence layers and deferred host acceptance. Local unit/DOM/backend checks do not
 establish browser/native runtime or production release readiness.
 
-## Full and Local product access
+## Free and Pro product access
 
-One composition supports two server-issued editions. `full` retains cloud catalog/document synchronization, collaboration and Crystal AI. `local` creates native files and contacts only authentication and signed-update endpoints. Native local files are also available explicitly to Full accounts and never join the cloud outbox. An unavailable or malformed access response never implies a Full grant.
+One composition supports two server-issued editions. `pro` retains cloud catalog/document synchronization, collaboration and Crystal AI. `free` creates native files and contacts only authentication and signed-update endpoints. Native local files are also available explicitly to Pro accounts and never join the cloud outbox. An unavailable or malformed access response never implies a Pro grant.
 
-The Full agent origin owns one combined cancellation signal per verified hosted scope. Repeated document/catalog captures reuse that identity; a new capture must not reset the live conversation or its Undo history. Account/edition retirement aborts the same owner.
+The Pro agent origin owns one combined cancellation signal per verified hosted scope. Repeated document/catalog captures reuse that identity; a new capture must not reset the live conversation or its Undo history. Account/edition retirement aborts the same owner.
 
 `createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links, autocomplete and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
 
@@ -702,4 +702,4 @@ Font exchange retains subset coverage, axes and fallback metadata. Legacy
 compact storage, future schemas and incomplete resource bundles are refused
 without changing their original databases.
 
-Hosts without durable local storage show the macOS download screen. Installer links come only from explicit HTTPS `installerUrl` fields in the public release manifest. Enable new Local-account distribution only after a compatible native release and both supported installer links are published and verified.
+Hosts without durable local storage show the macOS download screen. Installer links come only from explicit HTTPS `installerUrl` fields in the public release manifest. Enable new Free-account distribution only after a compatible native release and both supported installer links are published and verified.

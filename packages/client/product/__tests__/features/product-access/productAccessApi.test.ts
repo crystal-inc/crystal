@@ -7,7 +7,7 @@ it('reads only the authenticated no-store access endpoint and validates its acco
     Response.json({
       schemaVersion: 1,
       userId: 'test-user',
-      edition: 'local',
+      edition: 'free',
       revision: '2',
     }),
   );
@@ -15,7 +15,7 @@ it('reads only the authenticated no-store access endpoint and validates its acco
     baseUrl: 'https://api.example.test',
     fetch,
   });
-  expect((await api.read(new AbortController().signal)).edition).toBe('local');
+  expect((await api.read(new AbortController().signal)).edition).toBe('free');
   const request = fetch.mock.calls[0]![0];
   expect(new URL(request.url).pathname).toBe('/auth/product-access');
   expect(request.cache).toBe('no-store');
@@ -24,7 +24,7 @@ it('reads only the authenticated no-store access endpoint and validates its acco
     Response.json({
       schemaVersion: 1,
       userId: 'another-account',
-      edition: 'full',
+      edition: 'pro',
       revision: '3',
     }),
   );
@@ -36,7 +36,7 @@ it('does not invent a full grant for an old, denied, or malformed server respons
   for (const response of [
     new Response(null, { status: 404 }),
     new Response(null, { status: 403 }),
-    Response.json({ edition: 'full' }),
+    Response.json({ edition: 'pro' }),
   ]) {
     const api = createProductAccessApi(signedInProductAuth().session, {
       baseUrl: 'https://api.example.test',

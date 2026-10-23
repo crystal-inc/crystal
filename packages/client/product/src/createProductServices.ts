@@ -67,7 +67,7 @@ export function createProductServices(options: {
   const session = options.session ?? browserAuthSession;
   const accountId =
     context.kind === 'online' ? context.access.userId : context.accountId;
-  const full = context.kind === 'online' && context.access.edition === 'full';
+  const full = context.kind === 'online' && context.access.edition === 'pro';
   // Derived opening pictures remain local; Full keeps main's sync-owned store.
   const releaseMirror = !full
     ? installSceneMirrorStore(openSceneMirrorStore({ accountId }))

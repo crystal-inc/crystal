@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const productEditionSchema = z.enum(['local', 'full']);
+export const productEditionSchema = z.enum(['free', 'pro']);
 export type ProductEdition = z.infer<typeof productEditionSchema>;
 
 export const productCapabilitySchema = z.enum([
@@ -31,7 +31,7 @@ export function hasProductCapability(
   capability: ProductCapability,
 ): boolean {
   return (
-    access.edition === 'full' &&
+    access.edition === 'pro' &&
     productCapabilitySchema.safeParse(capability).success
   );
 }

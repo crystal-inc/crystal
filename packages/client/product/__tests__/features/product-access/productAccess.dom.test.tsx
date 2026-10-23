@@ -36,7 +36,7 @@ it('default-denies cloud capabilities and distinguishes offline identity from a 
         access: {
           schemaVersion: 1,
           userId: 'account',
-          edition: 'full',
+          edition: 'pro',
           revision: '2',
         },
       }}
@@ -46,7 +46,7 @@ it('default-denies cloud capabilities and distinguishes offline identity from a 
     </ProductAccessProvider>,
   );
   expect(screen.getByText('AI enabled')).toBeTruthy();
-  expect(screen.getByText('full')).toBeTruthy();
+  expect(screen.getByText('pro')).toBeTruthy();
 });
 
 it('can retry an unchanged verified access after a temporary failure', async () => {
@@ -58,7 +58,7 @@ it('can retry an unchanged verified access after a temporary failure', async () 
   const value = {
     schemaVersion: 1 as const,
     userId: 'test-user',
-    edition: 'full' as const,
+    edition: 'pro' as const,
     revision: '1',
   };
   const read = vi.fn(async () => value);
@@ -107,7 +107,7 @@ it('ignores a late full response after a newer local access proof', async () => 
   const full = {
     schemaVersion: 1 as const,
     userId: 'test-user',
-    edition: 'full' as const,
+    edition: 'pro' as const,
     revision: '1',
   };
   const auth = {
@@ -119,7 +119,7 @@ it('ignores a late full response after a newer local access proof', async () => 
           ? delayed
           : calls === 1
             ? full
-            : { ...full, edition: 'local' as const, revision: '2' };
+            : { ...full, edition: 'free' as const, revision: '2' };
       },
     },
   };
@@ -130,16 +130,16 @@ it('ignores a late full response after a newer local access proof', async () => 
       )}
     </ProductAccessBoundary>,
   );
-  await screen.findByText('full');
+  await screen.findByText('pro');
   fireEvent(window, new Event('focus'));
   fireEvent(window, new Event('focus'));
-  await screen.findByText('local');
+  await screen.findByText('free');
   await act(async () => {
     release(full);
     await delayed;
   });
-  expect(screen.queryByText('full')).toBeNull();
-  expect(screen.getByText('local')).toBeTruthy();
+  expect(screen.queryByText('pro')).toBeNull();
+  expect(screen.getByText('free')).toBeTruthy();
 });
 
 it('revalidates access in an active window without waiting for a focus event', async () => {
@@ -150,7 +150,7 @@ it('revalidates access in an active window without waiting for a focus event', a
   const { vi } = await import('vitest');
   vi.useFakeTimers();
   try {
-    let edition: 'full' | 'local' = 'full',
+    let edition: 'pro' | 'free' = 'pro',
       revision = '1';
     const auth = {
       ...signedInProductAuth(),
@@ -177,13 +177,13 @@ it('revalidates access in an active window without waiting for a focus event', a
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByText('full')).toBeTruthy();
-    edition = 'local';
+    expect(screen.getByText('pro')).toBeTruthy();
+    edition = 'free';
     revision = '2';
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
-    expect(screen.getByText('local')).toBeTruthy();
+    expect(screen.getByText('free')).toBeTruthy();
   } finally {
     cleanup();
     vi.useRealTimers();

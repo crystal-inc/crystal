@@ -4,7 +4,7 @@ import { grantFullE2EActor } from '../services/authStack/actorProductAccess.ts';
 const access = {
   schemaVersion: 1,
   userId: 'owned-test-user',
-  edition: 'local',
+  edition: 'free',
   revision: '1',
 } as const;
 test('grants an explicitly owned test actor through CAS instead of client flags', async () => {
@@ -15,14 +15,14 @@ test('grants an explicitly owned test actor through CAS instead of client flags'
     fetch: async (_url, options) => {
       body = JSON.parse(String(options?.body));
       return new Response(
-        JSON.stringify({ ...access, edition: 'full', revision: '2' }),
+        JSON.stringify({ ...access, edition: 'pro', revision: '2' }),
       );
     },
   });
-  assert.equal(result.edition, 'full');
+  assert.equal(result.edition, 'pro');
   assert.deepEqual(body, {
     userId: access.userId,
-    edition: 'full',
+    edition: 'pro',
     revision: '1',
   });
 });
@@ -43,7 +43,7 @@ test('refuses a foreign operator and mismatched principal results', async () => 
           JSON.stringify({
             ...access,
             userId: 'foreign',
-            edition: 'full',
+            edition: 'pro',
             revision: '2',
           }),
         ),

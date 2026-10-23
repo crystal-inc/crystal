@@ -61,7 +61,7 @@ it('offline_library_is_not_server_auth and reopens the same native file without 
       access: {
         schemaVersion: 1,
         userId: 'test-user',
-        edition: 'local',
+        edition: 'free',
         revision: '1',
       },
     },
@@ -261,7 +261,7 @@ it('waits for local writer retirement before explicit logout and preserves the l
       access: {
         schemaVersion: 1,
         userId: 'test-user',
-        edition: 'local',
+        edition: 'free',
         revision: '1',
       },
     },

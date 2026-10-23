@@ -53,7 +53,7 @@ async function waitForLocalAccount(email: string): Promise<void> {
     };
   }, readE2EAccount().apiOrigin);
   expect(actual.email).toBe(email);
-  expect(actual.access.edition).toBe('local');
+  expect(actual.access.edition).toBe('free');
   expect(actual.access.userId).toBe(actual.userId);
 }
 

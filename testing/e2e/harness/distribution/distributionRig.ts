@@ -20,11 +20,11 @@ interface Account {
   email: string;
   password: string;
   userId: string;
-  edition: 'local' | 'full';
+  edition: 'free' | 'pro';
   revision: string;
 }
 interface Access {
-  edition: 'local' | 'full';
+  edition: 'free' | 'pro';
   userId: string;
   offline: boolean;
   ai: boolean;
@@ -155,7 +155,7 @@ export function createDistributionRig() {
     );
   return {
     target: harness.target,
-    async useEdition(edition: 'local' | 'full') {
+    async useEdition(edition: 'free' | 'pro') {
       let account = accounts.get(edition);
       if (!account) {
         account = (await control('/provision', { edition })) as Account;
@@ -185,7 +185,7 @@ export function createDistributionRig() {
       );
     },
     async startRecording() {
-      if (current?.edition === 'local' && startupCursor !== undefined) {
+      if (current?.edition === 'free' && startupCursor !== undefined) {
         cursor = startupCursor;
         startupCursor = undefined;
       } else {
@@ -217,7 +217,7 @@ export function createDistributionRig() {
       );
     },
     accessSurface,
-    async grant(edition: 'local' | 'full') {
+    async grant(edition: 'free' | 'pro') {
       if (!current) throw Error('No test account');
       const next = object(
         await control('/access', {
