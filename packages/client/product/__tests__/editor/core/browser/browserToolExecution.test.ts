@@ -1,0 +1,461 @@
+import { expect, it, vi } from 'vitest';
+import { createBrowserToolExecution } from '@/features/editor/core/browser/browserToolExecution';
+import { createBrowserContent } from '@/features/editor/core/browser/browserContent';
+import { withBrowserMcpExecution } from '@/features/mcp-host/application/browserMcpExecution';
+import type { BrowserHost, BrowserState } from '@/platform/BrowserHost';
+import type {
+  EditorPane,
+  EditorPaneContent,
+} from '@/features/editor/core/workspace/EditorSpaceContext';
+
+const image = { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' };
+function fixture() {
+  let anchor = 'page:workspace:main';
+  let maximizedPaneId: string | null = null;
+  let focusedViewId: string | null = null;
+  let accessAllowed = true;
+  const panes: EditorPane[] = [];
+  const screenshots: unknown[] = [];
+  const guests: {
+    state: BrowserState;
+    emit(): void;
+    finishReload?: () => void;
+  }[] = [];
+  const requests = new Map<
+    string,
+    import('@/features/editor/core/browser/browserContent').BrowserContentRequest
+  >();
+  const host: BrowserHost = {
+    async openExternal() {},
+    create(options) {
+      const listeners = new Set<() => void>();
+      const guest: {
+        state: BrowserState;
+        emit(): void;
+        finishReload?: () => void;
+      } = {
+        state: {
+          url: options.initialUrl ?? null,
+          title: 'My app',
+          loading: false,
+          canGoBack: false,
+          canGoForward: false,
+          error: null,
+          errorUrl: null,
+          notice: null,
+          focused: false,
+          profilePersistent: false,
+          documentId: 1,
+          picking: false,
+          selection: null,
+        },
+        emit: () => {
+          for (const listener of listeners) listener();
+        },
+        finishReload: undefined,
+      };
+      guests.push(guest);
+      return {
+        readiness: Promise.resolve(),
+        getSnapshot: () => guest.state,
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        async navigate(url) {
+          guest.state = {
+            ...guest.state,
+            url,
+            documentId: guest.state.documentId + 1,
+          };
+          guest.emit();
+        },
+        async reload() {
+          guest.state = { ...guest.state, loading: true };
+          guest.emit();
+          guest.finishReload = () => {
+            guest.state = {
+              ...guest.state,
+              title: 'Reloaded',
+              loading: false,
+              documentId: guest.state.documentId + 1,
+            };
+            guest.emit();
+          };
+        },
+        async screenshot(options) {
+          screenshots.push(options);
+          return image;
+        },
+        async back() {},
+        async forward() {},
+        async stop() {},
+        async focus() {},
+        async updateView() {},
+        async close() {},
+      };
+    },
+  };
+  const create = (url: string, id: string, workspaceId = 'workspace') =>
+    createBrowserContent(
+      host,
+      (request) => {
+        requests.set(id, request);
+        return null;
+      },
+      url,
+      { viewId: id, workspaceId },
+    );
+  const open = (tab: EditorPaneContent) => {
+    const id = tab.adapter.descriptor.viewId;
+    panes.push({
+      id: tab.adapter.descriptor.paneId,
+      tabs: [tab],
+      activeViewId: id,
+      hidden: false,
+      anchor,
+    });
+    requests.get(id)!.start(() => {});
+  };
+  const execute = createBrowserToolExecution({
+    workspaceId: 'workspace',
+    editor: {
+      getPanes: () => panes,
+      getAnchor: () => anchor,
+      getMaximizedPaneId: () => maximizedPaneId,
+      getFocusedViewId: () => focusedViewId,
+      open,
+      show() {},
+      select() {},
+    },
+    create,
+    assertAccess() {
+      if (!accessAllowed) throw new Error('access-denied');
+    },
+  });
+  return {
+    execute,
+    screenshots,
+    panes,
+    guests,
+    requests,
+    create,
+    open,
+    setAnchor: (value: string) => {
+      anchor = value;
+    },
+    maximize: (value: string | null) => {
+      maximizedPaneId = value;
+    },
+    focus: (value: string | null) => {
+      focusedViewId = value;
+    },
+    denyAccess: () => {
+      accessAllowed = false;
+    },
+    allowAccess: () => {
+      accessAllowed = true;
+    },
+    changeWorkspace: () => {
+      anchor = 'page:other:main';
+    },
+  };
+}
+
+it('opens once for a durable invocation and returns existing manually opened tabs with real images in MCP', async () => {
+  const f = fixture();
+  const manual = f.create('http://localhost:7000/', 'manual')!;
+  f.open(manual);
+  const first = await f.execute(
+    { action: 'open', url: 'http://localhost:5173/' },
+    'operation',
+  );
+  expect(first).toEqual({
+    result: {
+      viewId: 'browser:operation',
+      url: 'http://localhost:5173/',
+      title: 'My app',
+      loading: false,
+      selected: true,
+      visible: true,
+      focused: false,
+    },
+    image,
+  });
+  await f.execute(
+    { action: 'open', url: 'http://localhost:5173/' },
+    'operation',
+  );
+  expect(f.panes).toHaveLength(2);
+  expect(f.guests[1]!.state.documentId).toBe(1);
+  const mcp = withBrowserMcpExecution(
+    {
+      async execute() {
+        throw new Error('unexpected canvas request');
+      },
+    },
+    f.execute,
+  );
+  const result = await mcp.execute(
+    'browser',
+    { action: 'screenshot', viewId: 'manual' },
+    { connectionId: 'mcp', signal: new AbortController().signal },
+  );
+  expect(result.structuredContent).toMatchObject({
+    viewId: 'manual',
+    url: 'http://localhost:7000/',
+  });
+  expect(result.content).toContainEqual({
+    type: 'image',
+    mimeType: 'image/png',
+    data: image.base64,
+  });
+  expect(f.guests).toHaveLength(2);
+  expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
+    result: { views: [{ viewId: 'manual' }, { viewId: 'browser:operation' }] },
+  });
+});
+
+it('waits for the reload it requested instead of reporting the previous document', async () => {
+  const f = fixture();
+  await f.execute(
+    { action: 'open', url: 'http://localhost:5173/' },
+    'operation',
+  );
+  let finished = false;
+  const work = f
+    .execute({ action: 'reload', viewId: 'browser:operation' }, 'reload')
+    .then((result) => {
+      finished = true;
+      return result;
+    });
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  expect(finished).toBe(false);
+  f.guests[0]!.finishReload!();
+  expect(await work).toMatchObject({
+    result: { title: 'Reloaded', loading: false },
+    image,
+  });
+});
+
+it('returns the current screenshot while loading and refuses closed, foreign and invalid targets', async () => {
+  const f = fixture();
+  await f.execute(
+    { action: 'open', url: 'http://localhost:5173/' },
+    'operation',
+  );
+  f.guests[0]!.state = { ...f.guests[0]!.state, loading: true };
+  expect(
+    await f.execute(
+      { action: 'screenshot', viewId: 'browser:operation' },
+      'capture',
+    ),
+  ).toMatchObject({ result: { loading: true }, image });
+  await expect(
+    f.execute({ action: 'screenshot', viewId: 'missing' }, 'bad'),
+  ).rejects.toThrow('unknown-view');
+  await expect(
+    f.execute({ action: 'open', url: 'file:///etc/passwd' }, 'bad'),
+  ).rejects.toThrow('HTTP');
+  f.requests.get('browser:operation')!.signal.throwIfAborted();
+  f.panes[0]!.tabs[0]!.close();
+  await expect(
+    f.execute({ action: 'screenshot', viewId: 'browser:operation' }, 'closed'),
+  ).rejects.toThrow('unknown-view');
+  f.changeWorkspace();
+  await expect(f.execute({ action: 'list' }, 'foreign')).rejects.toThrow(
+    'workspace-unavailable',
+  );
+});
+
+it('ends a pending reload when cancelled and keeps the tab available', async () => {
+  const f = fixture();
+  await f.execute(
+    { action: 'open', url: 'http://localhost:5173/' },
+    'operation',
+  );
+  const abort = new AbortController();
+  const work = f.execute(
+    { action: 'reload', viewId: 'browser:operation' },
+    'reload',
+    abort.signal,
+  );
+  const rejected = expect(work).rejects.toThrow();
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  abort.abort();
+  await rejected;
+  expect(f.panes).toHaveLength(1);
+});
+
+it('keeps a tab in its own workspace when a shared pane is re-anchored', async () => {
+  const f = fixture();
+  f.open(f.create('http://localhost:7000/', 'foreign', 'other-workspace')!);
+  f.open(f.create('http://localhost:5173/', 'own')!);
+  expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
+    result: { views: [{ viewId: 'own' }] },
+  });
+  await expect(
+    f.execute({ action: 'screenshot', viewId: 'foreign' }, 'foreign'),
+  ).rejects.toThrow('unknown-view');
+});
+
+it('reports a slow reload as still loading with its current viewport', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open');
+    const work = f.execute(
+      { action: 'reload', viewId: 'browser:open' },
+      'reload',
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await work).toMatchObject({ result: { loading: true }, image });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('passes screenshot options through app and MCP to the same browser session', async () => {
+  const f = fixture();
+  await f.execute({ action: 'open', url: 'http://localhost:5173/' }, 'open');
+  const options = {
+    viewport: { width: 390, height: 844 },
+    target: { selector: 'main' },
+  };
+  await f.execute(
+    { action: 'screenshot', viewId: 'browser:open', ...options },
+    'shot',
+  );
+  expect(f.screenshots.at(-1)).toEqual(options);
+  const mcp = withBrowserMcpExecution(
+    {
+      async execute() {
+        throw new Error('unexpected canvas request');
+      },
+    },
+    f.execute,
+  );
+  await mcp.execute(
+    'browser',
+    {
+      action: 'screenshot',
+      viewId: 'browser:open',
+      viewport: 'user',
+      target: 'page',
+    },
+    { connectionId: 'mcp', signal: new AbortController().signal },
+  );
+  expect(f.screenshots.at(-1)).toEqual({ viewport: 'user', target: 'page' });
+});
+
+it('reports selected, visible and focused tabs from their live pane layout through app and MCP', async () => {
+  const f = fixture();
+  f.open(f.create('http://localhost:5173/', 'own')!);
+  f.focus('own');
+  const list = () => f.execute({ action: 'list' }, 'list');
+  expect(await list()).toMatchObject({
+    result: {
+      views: [{ viewId: 'own', selected: true, visible: true, focused: true }],
+    },
+  });
+  const pane = f.panes[0]!;
+  f.panes[0] = { ...pane, hidden: true };
+  expect(await list()).toMatchObject({
+    result: { views: [{ selected: true, visible: false, focused: false }] },
+  });
+  f.panes[0] = { ...pane, activeViewId: 'another-tab' };
+  expect(await list()).toMatchObject({
+    result: { views: [{ selected: false, visible: false, focused: false }] },
+  });
+  f.panes[0] = { ...pane, anchor: 'page:workspace:another-page' };
+  expect(await list()).toMatchObject({
+    result: { views: [{ visible: false }] },
+  });
+  f.panes[0] = pane;
+  f.maximize('main');
+  const mcp = withBrowserMcpExecution(
+    {
+      async execute() {
+        throw new Error('unexpected');
+      },
+    },
+    f.execute,
+  );
+  const result = await mcp.execute(
+    'browser',
+    { action: 'list' },
+    { connectionId: 'mcp', signal: new AbortController().signal },
+  );
+  expect(result.structuredContent).toMatchObject({
+    views: [{ viewId: 'own', selected: true, visible: false, focused: false }],
+  });
+});
+
+it('allows the current owned main browser while denying foreign, closed and revoked main browsers', async () => {
+  const f = fixture();
+  const content = f.create('http://localhost:5173/', 'own')!;
+  const codeProject = { id: 'project', name: 'My app' };
+  const owned = {
+    ...content,
+    adapter: {
+      ...content.adapter,
+      descriptor: { ...content.adapter.descriptor, paneId: 'main' },
+      browser: { ...content.adapter.browser!, codeProject },
+    },
+  };
+  f.open(owned);
+  f.setAnchor('browser:own');
+  f.panes[0] = { ...f.panes[0]!, id: 'main', anchor: 'browser:own' };
+  f.focus('own');
+  expect(await f.execute({ action: 'list' }, 'list')).toMatchObject({
+    result: {
+      views: [
+        {
+          viewId: 'own',
+          selected: true,
+          visible: true,
+          focused: true,
+          codeProject,
+        },
+      ],
+    },
+  });
+  expect(
+    await f.execute({ action: 'screenshot', viewId: 'own' }, 'capture'),
+  ).toMatchObject({ result: { viewId: 'own', visible: true }, image });
+  f.open(f.create('http://localhost:7000/', 'foreign', 'other-workspace')!);
+  f.setAnchor('browser:foreign');
+  await expect(f.execute({ action: 'list' }, 'foreign')).rejects.toThrow(
+    'workspace-unavailable',
+  );
+  f.setAnchor('browser:own');
+  f.denyAccess();
+  await expect(f.execute({ action: 'list' }, 'revoked')).rejects.toThrow(
+    'access-denied',
+  );
+  f.allowAccess();
+  owned.close();
+  await expect(f.execute({ action: 'list' }, 'closed')).rejects.toThrow(
+    'workspace-unavailable',
+  );
+});
+
+it('rechecks workspace ownership when a reload completes after navigation away', async () => {
+  const f = fixture();
+  f.open(f.create('http://localhost:5173/', 'own')!);
+  f.setAnchor('browser:own');
+  const work = f.execute({ action: 'reload', viewId: 'own' }, 'reload');
+  const rejected = expect(work).rejects.toThrow('workspace-unavailable');
+  await vi.waitFor(() =>
+    expect(f.guests[0]!.finishReload).toBeTypeOf('function'),
+  );
+  f.changeWorkspace();
+  f.guests[0]!.finishReload!();
+  await rejected;
+});

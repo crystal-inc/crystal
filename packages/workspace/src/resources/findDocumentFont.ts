@@ -1,4 +1,4 @@
-import type { WorkspaceFontResource } from '@repo/workspace';
+import type { WorkspaceFontResource } from '../doc/WorkspaceDoc';
 
 /** Source variable fonts remain usable when edits introduce a new weight tuple. */
 export function findDocumentFont(

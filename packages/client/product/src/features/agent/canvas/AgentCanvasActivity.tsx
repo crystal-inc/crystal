@@ -3,21 +3,17 @@ import { useAgentSessionService } from '../context/AgentSessionContext';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useScenePageId } from '@/features/editor/core/hooks/useSelectedScene';
 import { useWorkspaceHead } from '@/features/editor/core/hooks/useWorkspaceHead';
-import { useCanvasVisibleRect } from '@/features/editor/core/hooks/useCanvasVisibleRect';
 import type { AgentCanvasActivityItem } from './canvasActivity';
 import { createAgentCanvasRuntime } from './agentCanvasRuntime';
 import { useAgentCanvasGeometry } from './useAgentCanvasGeometry';
 import { AgentCanvasRegion } from './AgentCanvasRegion';
-import { agentCanvasLabelRegion } from './agentCanvasLabelRegion';
 
 function CanvasToolRegion({ item }: { item: AgentCanvasActivityItem }) {
   const geometry = useAgentCanvasGeometry(item.nodeIds, {
     retainMissing: item.operation === 'remove', removedGeometry: item.removedGeometry,
   });
-  const visible = useCanvasVisibleRect();
-  const labelledId = agentCanvasLabelRegion(geometry, visible);
   return geometry.map((region) => (
-    <AgentCanvasRegion key={`${item.id}:${region.nodeId}:${item.phase}`} item={item} geometry={region} showLabel={region.nodeId === labelledId} />
+    <AgentCanvasRegion key={`${item.id}:${region.nodeId}:${item.phase}`} item={item} geometry={region} />
   ));
 }
 

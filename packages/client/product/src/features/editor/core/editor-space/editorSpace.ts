@@ -25,10 +25,17 @@ export interface EditorContentAdapter {
   readonly signal: AbortSignal;
   /** Optional canvas inspection capability; other content leaves this absent. */
   readonly canvasSession?: () => CanvasSession | undefined;
+  readonly browser?: {
+    readonly workspaceId?: string;
+    readonly codeProject?: { readonly id: string; readonly name: string };
+    getSnapshot(): import('@/platform/BrowserHost').BrowserState;
+    getSession(): import('@/platform/BrowserHost').BrowserSession | null;
+    subscribe(listener: () => void): () => void;
+  };
   /** Type-specific restorable UI payload; the container never interprets its contents. */
   readonly captureViewState?: () => unknown;
   readonly subscribeViewState?: (changed: () => void) => () => void;
-  /** Observable content chrome, independent of its document or engine. */
+  /** Observable content chrome. Snapshot identity stays stable until its fields change. */
   readonly getMetadata?: () => {
     readonly title: string;
     readonly loading?: boolean;
