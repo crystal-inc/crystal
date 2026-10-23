@@ -1,6 +1,6 @@
 # Full i Local na aktualnym main
 
-Status: świeży przegląd i weryfikacja poprawek zakończone; trwa budowa nowej paczki z poprawkami.
+Status: implementacja, świeży przegląd, poprawki i końcowa weryfikacja zakończone. Gałąź jest gotowa do przeglądu; jawne ograniczenia opisano poniżej.
 
 ## Zakres
 
@@ -112,7 +112,7 @@ Pełny zapis decyzji i ich kosztów, w kolejności z dziennika prac:
 - Wspólny konwerter przekazuje zapisane zakresy fontów jako prawidłowy `unicodeRange`. Rzeczywisty rejestr HarfBuzz i deskryptor konstruktora FontFace zachowują zakresy; binaria, osie i podzbiory pozostają bez zmian.
 - Inicjalizacja pustego indeksu może być ponowiona. Nowa biblioteka jest tworzona poza katalogiem odkrywania i publikowana dopiero po zatwierdzeniu, synchronizacji i zamknięciu SQLite. Niedokończone puste katalogi starej ścieżki pozostają zachowane; nieznany schemat wersji0 jest odrzucany bez usuwania danych.
 
-Każda poprawka miała obserwowany RED→GREEN. Pierwsza kontrola po poprawkach:81/81 przypadków produktu w16 pełnych plikach,23/23 adaptera w5 plikach oraz15/15 natywnych kontraktów komend/granic/inicjalizacji. Aktualne typy produktu/native, lint i granice platform przechodzą; cały natywny zestaw biblioteki przechodzi60/60. Pełny przebieg produktu jest osobno rejestrowany.
+Każda poprawka miała obserwowany RED→GREEN. Pierwsza kontrola po poprawkach:81/81 przypadków produktu w16 pełnych plikach,23/23 adaptera w5 plikach oraz15/15 natywnych kontraktów komend/granic/inicjalizacji. Aktualne typy produktu/native, lint i granice platform przechodzą; cały natywny zestaw biblioteki przechodzi60/60. Pełny przebieg i jego uzupełnienia opisano w końcowej sekcji.
 
 Odroczony drobiazg: produktowy README i wygenerowana reguła architektury nadal zawierają starsze stwierdzenie o braku osadzonych fontów. Obecne zachowanie opisano powyżej; ten fragment dokumentacji wymaga osobnej korekty. Nie jest to deklaracja braku osadzania fontów w implementacji.
 
@@ -125,3 +125,11 @@ Siedem asercji odtwarza znane wyniki main: reguła importów, pięć przypadków
 Brak eksportu w mocku `textCreationPropertiesCapture` odtworzono także na niezmienionym main. Mock zachowuje teraz rzeczywiste eksporty modułu, a komplet6/6 testów kolejności i odrzucenia operacji przechodzi. To korekta testu; kod produkcyjny pozostał bez zmian. Po niej ponownie przeszły typy produktu i lint pliku.
 
 Po złożeniu pełnego przebiegu z tymi trzema kompletnymi plikami:6919 przechodzących przypadków,7 jawnych rozbieżności main i14 pominiętych. To wynik złożony; surowego pełnego biegu nie przedstawia się jako zielonego. Cała natywna biblioteka60/60, adapter23/23 i komplet81/81 przypadków zasobów/odzyskiwania przechodzą. Typy produktu/native, lint zmienionego produktu, pełny lint native i granice platform przechodzą.
+
+## Artefakt końcowy i przekazanie
+
+Paczka ARM64 `0.0.0` została ponownie zbudowana z commitu `518017b84842faa2b3db70fca4ab261ed10ddc3b`, z podpisem ad hoc i bez podpisu aktualizacji. Weryfikacja pakowania, podpisu, dołączonego Node24 i sumy DMG przeszła. Późniejszy commit dokumentacji nie zmienia źródeł produkcyjnych. Paczki nie instalowano ani nie uruchamiano.
+
+Aktualny build web przechodzi; rzeczywiste wynikowe pakiety web/native mają komplet wymaganych ścieżek produktu i przechodzą skan zabronionych znaczników DEV/E2E. Ostrzeżenia kompilatora dotyczą m.in. pól używanych przez testy i dużych chunków; nie ukryto ich w zachowanych logach.
+
+Praca pozostaje lokalnie na `codex/full-local-main`. Prywatny serwer: `f6133427b3bbb4d83081ccf5c944b87e53bb14f4`; publiczny gitlink pozostaje `fefb4bca650e350d542096a4bc7b6a63a4a3ca64`. Stary worktree i dowody porównań zachowano. Publikacja serwera/klienta, automatyczne podniesienie wskaźnika, podpisane instalatory i manifest oraz natywna akceptacja UI stanowią osobny etap dystrybucji.
