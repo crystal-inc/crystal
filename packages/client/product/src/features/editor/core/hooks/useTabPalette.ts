@@ -1,3 +1,4 @@
+import { useCodeProjectOptions } from './useCodeProjectOptions';
 import { detectBrowserUrl } from '../browser/detectBrowserUrl';
 import { palettePreview } from '../editor-tabs/palettePreview';
 import { useOpenEditorPages } from './useOpenEditorPages';
@@ -21,6 +22,8 @@ export type TabPaletteMode =
 export interface TabPaletteItem {
   id: string;
   kind:
+    | 'code-project'
+    | 'more-code-projects'
     | 'new-page'
     | 'more-pages'
     | 'new-browser'
@@ -36,6 +39,7 @@ export interface TabPaletteItem {
   workspaceName?: string;
   pageId?: string;
   workspace?: WorkspaceSummary;
+  projectId?: string;
 }
 const noSubscribe = () => () => {};
 export function useTabPalette({
@@ -57,6 +61,7 @@ export function useTabPalette({
   const { tabs } = useEditorTabs();
   const openedPages = useOpenEditorPages();
   const catalog = useTabWorkspaceOptions();
+  const codeProjects = useCodeProjectOptions(currentWorkspaceId);
   const pages = useSyncExternalStore(doc.subscribePages.bind(doc), () =>
     doc.getPages(),
   );
@@ -67,7 +72,11 @@ export function useTabPalette({
   );
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
-  const [expanded, setExpanded] = useState({ pages: false, workspaces: false });
+  const [expanded, setExpanded] = useState({
+    pages: false,
+    workspaces: false,
+    projects: false,
+  });
   const [error, setError] = useState<string | null>(null);
   const needle = query.trim().toLocaleLowerCase();
   const workspaces = catalog.data ?? [];
@@ -76,6 +85,48 @@ export function useTabPalette({
     'current workspace';
   const browserUrl = mode.kind === 'start' ? detectBrowserUrl(query) : null;
   const items: TabPaletteItem[] = [];
+  if (mode.kind === 'start') {
+    const projects = (codeProjects.data ?? []).filter(
+      (project) => !needle || project.name.toLocaleLowerCase().includes(needle),
+    );
+    const ordered = [...projects].sort(
+      (a, b) =>
+        Number(b.workspaceId === currentWorkspaceId) -
+          Number(a.workspaceId === currentWorkspaceId) ||
+        a.name.localeCompare(b.name),
+    );
+    const preview = palettePreview(ordered, expanded.projects || !!needle);
+    for (const project of preview.items) {
+      const workspaceId = project.workspaceId ?? currentWorkspaceId;
+      const workspaceName = workspaces.find(
+        (entry) => entry.id === workspaceId,
+      )?.name;
+      items.push({
+        id: `code-project:${workspaceId}:${project.id}`,
+        kind: 'code-project',
+        title: project.name,
+        detail:
+          workspaceId === currentWorkspaceId
+            ? 'Preview · This canvas'
+            : `Preview · ${workspaceName ?? 'Another canvas'}`,
+        section:
+          workspaceId === currentWorkspaceId
+            ? 'Code projects · This canvas'
+            : 'Other code projects',
+        projectId: project.id,
+        workspaceId,
+        disabled: !getClientHost().browser,
+      });
+    }
+    if (preview.remaining)
+      items.push({
+        id: 'more-code-projects',
+        kind: 'more-code-projects',
+        title: 'More code projects…',
+        detail: `Show ${preview.remaining} more`,
+        section: 'Code projects',
+      });
+  }
   if (browserUrl)
     items.push({
       id: 'open-browser-url',
@@ -246,6 +297,24 @@ export function useTabPalette({
   const select = (item: TabPaletteItem) => {
     if (item.disabled) return;
     setError(null);
+    if (item.kind === 'code-project' && item.projectId && item.workspaceId) {
+      if (
+        actions.openCodeProject(
+          {
+            id: item.projectId,
+            name: item.title,
+            workspaceId: item.workspaceId,
+          },
+          target,
+        )
+      )
+        onClose();
+      return;
+    }
+    if (item.kind === 'more-code-projects') {
+      setExpanded((previous) => ({ ...previous, projects: true }));
+      return;
+    }
     if (item.kind === 'workspace' && item.workspace) {
       onMode({ kind: 'pages', workspace: item.workspace });
       return;
@@ -292,6 +361,8 @@ export function useTabPalette({
     error,
     loading: catalog.isPending,
     failed: catalog.isError,
+    projectsLoading: codeProjects.isFetching,
+    projectsFailed: codeProjects.isError,
     changeQuery: (value: string) => {
       setQuery(value);
       setSelected(0);

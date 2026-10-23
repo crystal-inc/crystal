@@ -1,3 +1,4 @@
+import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projects/ProjectPreviewRecoveryBridge';
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
 import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { TabPalette } from './tab-palette/TabPalette';
@@ -378,6 +379,7 @@ function PrimaryEditorBody({
       meta={{}}
     >
       <WorkSpaceContext value={workSpace}>
+        <ProjectPreviewRecoveryBridge key={doc.id} />
         <TabPalette />
         <DocumentPagesDialog />
         <AppShell.Frame

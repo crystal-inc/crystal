@@ -116,6 +116,7 @@ import {
 } from '@/features/editor/core/browser/browserContent';
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
+import { workspaceIdFromPageEditorSpaceAnchor } from '@/features/editor/core/workspace/usePageEditorSpaceAnchor';
 import { useStaleDocumentCacheCollection } from '@/features/workspace-catalog/documentCaches/useStaleDocumentCacheCollection';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
@@ -456,12 +457,12 @@ function ProductEditorLifetime({
             (request) => <WorkspaceCanvas request={request} />,
           )
         }
-        createBrowser={(paneId, url = null) =>
+        createBrowser={(paneId, url, workspaceId, codeProject) =>
           createBrowserContent(
             getClientHost().browser,
             (request) => <BrowserView request={request} />,
             url,
-            paneId,
+            { paneId, workspaceId, codeProject },
           )
         }
       >
@@ -469,11 +470,12 @@ function ProductEditorLifetime({
           persistence={{
             ownerId: session.principal.userId,
             content: {
-              browser: (tab) =>
+              browser: (tab, context) =>
                 restoreBrowserContent(
                   tab,
                   getClientHost().browser,
                   (request) => <BrowserView request={request} />,
+                  workspaceIdFromPageEditorSpaceAnchor(context.anchor),
                 ),
               canvas: (tab) =>
                 restoreWorkspaceCanvasContent(tab, (request) => (

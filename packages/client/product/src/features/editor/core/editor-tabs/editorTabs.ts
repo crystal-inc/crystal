@@ -4,7 +4,11 @@ export type EditorTabResource =
       readonly workspaceId: string;
       readonly pageId: string;
     }
-  | { readonly kind: 'browser'; readonly contentViewId: string };
+  | {
+      readonly kind: 'browser';
+      readonly contentViewId: string;
+      readonly workspaceId?: string;
+    };
 export interface EditorTab {
   readonly id: string;
   readonly resource: EditorTabResource;
@@ -77,8 +81,8 @@ export function createEditorTabs(
       publish({
         ...snapshot,
         contextWorkspaceId:
-          resource.kind === 'canvas'
-            ? resource.workspaceId
+          resource.kind === 'canvas' || resource.workspaceId
+            ? (resource.workspaceId ?? snapshot.contextWorkspaceId)
             : snapshot.contextWorkspaceId,
         tabs: existing
           ? snapshot.tabs.map((value) => (value.id === tab.id ? tab : value))
@@ -108,15 +112,15 @@ export function createEditorTabs(
       if (
         tab &&
         (id !== snapshot.activeTabId ||
-          (tab.resource.kind === 'canvas' &&
+          ((tab.resource.kind === 'canvas' || tab.resource.workspaceId) &&
             snapshot.contextWorkspaceId !== tab.resource.workspaceId))
       )
         publish({
           ...snapshot,
           activeTabId: id,
           contextWorkspaceId:
-            tab.resource.kind === 'canvas'
-              ? tab.resource.workspaceId
+            tab.resource.kind === 'canvas' || tab.resource.workspaceId
+              ? (tab.resource.workspaceId ?? snapshot.contextWorkspaceId)
               : snapshot.contextWorkspaceId,
         });
     },
