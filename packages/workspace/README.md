@@ -1,13 +1,13 @@
 # @repo/workspace
 
-Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, Tokens, undo history, IndexedDB persistence, and cross-page indexes.
+Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, Tokens, undo history, injected persistence, and cross-page indexes.
 
 **Dependencies:** `@repo/engine` (SceneGraph, TokenStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
 
 ## What lives here vs. in engine
 
 - **Engine** owns the Yjs-backed `SceneGraph` and `TokenStore`, the observer pipeline, the `transact()` helper, and the node/Token/geometry/layout types.
-- **Workspace** stitches those classes onto a concrete Y.Doc, adds IndexedDB persistence + StrictMode safety, wires labeled undo, keeps cross-page indexes in sync via hooks, and publishes a cross-workspace listing.
+- **Workspace** stitches those classes onto a concrete Y.Doc, adds native journal or IndexedDB persistence + StrictMode safety, wires labeled undo, keeps cross-page indexes in sync via hooks, and publishes a cross-workspace listing.
 
 Put differently: engine is a set of reusable document-model primitives. Workspace is a specific product-shaped document built from them.
 
@@ -167,7 +167,7 @@ wrappers stamp the right origin:
   `redo` run through the same queue, so Cmd+Z waits for an in-flight atomic.
 
   On error: history rolls the action back from its own recorded steps (see
-  *Atomic rollback* below), network buffers are dropped, and an `AtomicError` is
+  _Atomic rollback_ below), network buffers are dropped, and an `AtomicError` is
   thrown to the caller (with `rolledBack: true` signaling document state is restored).
 
 ```ts
@@ -488,3 +488,22 @@ pnpm workspace:check-types
 ```
 
 Tests use `WorkspaceTesting.open(...)` for ephemeral in-memory docs; the one persistence-regression test uses a UUID-prefixed `workspaceId` to isolate its IDB scope.
+
+## Native local durability
+
+Native libraries declare the Yjs journal format explicitly. An injected Yjs
+storage binding selects that backend independently of the hosted application's
+default; an explicit compact backend with a Yjs binding is rejected before IO.
+Hosted format negotiation, compact sessions, per-node text documents and the
+current HistoryManager retain their existing owners.
+
+A `WorkspaceRef` carries the document id and an explicit `local` or `hosted` origin. A local origin includes its account and library ids; they are part of every pool, navigation and cache key. Native callers inject a `WorkspaceStorageNamespace` and keyed values. Browser IndexedDB remains available for legacy and hosted caches, and is never selected implicitly for a native local file.
+
+`JournalPersistence` captures incremental Yjs updates, including inverse clocks, and serializes exact operation ids through `WorkspaceWriteQueue`. Acknowledgement requires the native writer receipt. Native storage uses SQLite WAL with full synchronization, checksummed ordered entries, verified checkpoints, and independently verified recovery copies. Pending input is bounded. An actual storage failure retains the pending owner, pauses further authored input, and retries that exact operation; normal saving has no button or status announcement.
+
+Native imports reserve a private stream, populate and flush it, publish catalog metadata, then mark the stream published. Reserved streams cannot be opened by editor URLs. A catalog's shared resource owns both its persistence provider and its keyed-value storage lease until the final facade retires. Required font subsets and image bytes are prepared before a document operation acknowledges. Closing or changing account drains imports, documents and catalog writers before retiring their native handles.
+
+`captureSnapshot()` retains external image references. Deliberate portable
+exports use `captureEmbeddedSnapshot()` to resolve the captured immutable image
+keys into a detached snapshot without changing the live document. Missing
+resources reject the export. Neither operation runs on the per-edit path.

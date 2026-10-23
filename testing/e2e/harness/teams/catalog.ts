@@ -151,6 +151,19 @@ export function teamsUi(driver: TeamsBrowser = browser) {
         window.history.pushState(null, '', url);
         window.dispatchEvent(new PopStateEvent('popstate'));
       }, path);
+      // History changes synchronously, but React has not necessarily committed
+      // the requested route. An old page can expose the same Share/New file
+      // control and must not receive this navigation's next action.
+      await driver.waitUntil(
+        async () =>
+          (await driver.$('[aria-label="E2E committed route"]').getValue()) ===
+          path,
+        {
+          timeout: TEAMS_TIMEOUT,
+          timeoutMsg:
+            'The product must commit the requested route before its controls are used',
+        },
+      );
     },
     async openLink(url: string) {
       if (native) {
@@ -749,9 +762,15 @@ export async function createTeamsRectangle(
   let rectangle: WebdriverIO.Element | undefined;
   await ui.driver.waitUntil(
     async () => {
-      const rectangles = await ui.driver
-        .$$('[role="treeitem"][aria-label="Rectangle"]')
-        .getElements();
+      const layers = await ui.driver.$$('[role="treeitem"]').getElements();
+      const rectangles: WebdriverIO.Element[] = [];
+      for (const layer of layers)
+        if (
+          /^Rectangle(?: \d+)?$/.test(
+            (await layer.getAttribute('aria-label')) ?? '',
+          )
+        )
+          rectangles.push(layer);
       if (rectangles.length > 1)
         throw new Error(
           'Physical creation must expose one actual new Rectangle layer',
@@ -766,7 +785,7 @@ export async function createTeamsRectangle(
     .control('Rename selected layer')
     .waitForDisplayed({ timeout: TEAMS_TIMEOUT });
   const selected = await ui.control('Rename selected layer').getText();
-  if (selected !== 'Rectangle')
+  if (selected !== (await rectangle!.getAttribute('aria-label')))
     throw new Error(`Actual newly created layer is ${selected}`);
   await ui.click('Rename selected layer');
   await ui.fill('Node name', name);

@@ -220,3 +220,19 @@ finished bundles outside the worktree before signing them, under
 `$TMPDIR/crystal-release-app-bundles/<digest>/Crystal.app` for release and
 `$TMPDIR/crystal-e2e-app-bundles/<digest>/Crystal.app` for E2E. This keeps macOS
 file-provider metadata from invalidating a signature after the build finishes.
+
+## Local files and product editions
+
+Full and Local are account capabilities in the same installed application. Full retains hosted defaults from `hosted.env`. The Local edition uses the native library regardless of those hosted feature flags; only auth and signed updates use the server. Full-only provider preparation, credential discovery and MCP startup begin after Full admission and stop when its lifetime retires.
+
+Local libraries live under the operating system's application-data directory, outside webview caches. Each opaque library directory holds its identity marker, locked SQLite WAL journal and verified recovery copies. Account/library ids and admission are checked by the native command boundary; renderer paths cannot choose arbitrary files. The in-app location action reveals the actual library in Finder. Uninstalling caches, signing out or changing edition does not delete these files. No software can protect against deleting the entire application-data directory or losing the disk; separately exported copies remain useful for that case.
+
+The native writer owns all synchronous disk work off the UI thread. Atomic journal commits use full durability; ordered receipts, integrity checks and verified checkpoints govern replay. Backups retain verified generations rather than replacing the last good copy with unverified data. Close/quit is guarded until every admitted native lease drains. Actual disk errors retain their owners and provide Retry or an emergency export.
+
+Disk and protected-identity tests use temporary directories and an injected
+in-memory protected store. They cover process crashes, lost receipts, recovery
+and disk failures without opening the application or accessing the real
+Keychain. Full/Local browser acceptance runs headlessly against an isolated
+server. The isolated MCP check uses an ephemeral port and disables external
+client configuration. These checks do not establish native pixel or OS file
+panel acceptance.
