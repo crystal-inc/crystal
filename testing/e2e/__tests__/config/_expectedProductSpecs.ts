@@ -118,7 +118,11 @@ export const TEAMS_SPECS = [
 ] as const;
 export const WEB_PRODUCT_SPECS = ORDINARY_PRODUCT_SPECS;
 
+export const DISTRIBUTION_SPECS = [
+  'specs/product-access/full-and-local.e2e.ts',
+] as const;
 export const ALL_PRODUCT_SPECS = [
+  ...DISTRIBUTION_SPECS,
   ...TEAMS_SPECS,
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,

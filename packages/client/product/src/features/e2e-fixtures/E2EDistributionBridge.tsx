@@ -4,6 +4,7 @@ import { useAuthServices } from '@/features/auth/core/authServices';
 import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { z } from 'zod';
+import { canonicalSnapshotFrameSchema } from './canonicalSnapshotFrame';
 import {
   WorkspaceDoc,
   createLocalWorkspaceCatalog,
@@ -216,19 +217,7 @@ export function E2EDistributionBridge({
       const socket = new WebSocket(endpoint.href, [
         ...(await session.requireRealtimeProtocols()),
       ]);
-      const frameSchema = z
-        .object({
-          kind: z.enum(['accepted', 'needsFullSnapshot', 'snapshotPointer']),
-          documentId: z.string(),
-          generation: z.number(),
-          currentServerSeq: z.number().positive(),
-          stateHash: z.string(),
-          snapshotUpdateDigest: z.string(),
-          sync: z.string().optional(),
-          snapshot: z.string().optional(),
-          url: z.string().optional(),
-        })
-        .passthrough();
+      const frameSchema = canonicalSnapshotFrameSchema;
       let update: Uint8Array, head: { headSeq: number; headStateHash: string };
       try {
         const frame = await new Promise<z.infer<typeof frameSchema>>(
@@ -292,6 +281,7 @@ export function E2EDistributionBridge({
           );
         }
         if (
+          frame.snapshotUpdateDigest !== undefined &&
           `sha256:${await digestBytes(update)}` !== frame.snapshotUpdateDigest
         )
           throw Error('Canonical snapshot digest mismatch');

@@ -357,6 +357,7 @@ test('a touch target resolves only shared specs whose capabilities it supports',
     'renderer',
     'auth',
     'teams',
+    'product-access',
   ]);
 
   assert.deepEqual(
@@ -371,6 +372,7 @@ test('a touch target resolves only shared specs whose capabilities it supports',
       'renderer',
       'auth',
       'teams',
+      'product-access',
     ],
   );
 });
@@ -578,6 +580,7 @@ test('the existing web/macOS targets share the current product taxonomy', () => 
     'renderer',
     'auth',
     'teams',
+    'product-access',
   ]);
   assert.deepEqual(Object.keys(macos), [
     'full',
@@ -589,5 +592,6 @@ test('the existing web/macOS targets share the current product taxonomy', () => 
     'renderer',
     'auth',
     'teams',
+    'product-access',
   ]);
 });
