@@ -65,7 +65,7 @@ it('full_keeps_agent_startup and exposes the explicit local library entry', asyn
       read: async () => ({
         schemaVersion: 1 as const,
         userId: 'test-user',
-        edition: 'full' as const,
+        edition: 'pro' as const,
         revision: '1',
       }),
     },
@@ -139,7 +139,7 @@ it('returns from a native local library to the existing full catalog', async () 
       read: async () => ({
         schemaVersion: 1 as const,
         userId: 'test-user',
-        edition: 'full' as const,
+        edition: 'pro' as const,
         revision: '1',
       }),
     },

@@ -14,11 +14,11 @@ export interface DistributionControl {
   close(): Promise<void>;
 }
 export async function startDistributionControl(ports: {
-  provision(edition: 'local' | 'full'): Promise<unknown>;
+  provision(edition: 'free' | 'pro'): Promise<unknown>;
   setNetwork?(available: boolean): void;
   setEdition(input: {
     userId: string;
-    edition: 'local' | 'full';
+    edition: 'free' | 'pro';
     revision: string;
   }): Promise<unknown>;
 }): Promise<DistributionControl> {
@@ -78,7 +78,7 @@ export async function startDistributionControl(ports: {
         typeof input !== 'object' ||
         input === null ||
         !('edition' in input) ||
-        (input.edition !== 'local' && input.edition !== 'full')
+        (input.edition !== 'free' && input.edition !== 'pro')
       )
         throw Error('Invalid edition');
       if (request.method === 'POST' && url.pathname === '/provision') {

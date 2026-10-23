@@ -33,7 +33,7 @@ it('opens the native catalog without publishing a document that has no durable s
       access: {
         schemaVersion: 1,
         userId: 'test-user',
-        edition: 'local',
+        edition: 'free',
         revision: '1',
       },
     },
@@ -141,7 +141,7 @@ it('reopens the remembered library online so completed imports and recovered fil
       access: {
         schemaVersion: 1,
         userId: 'test-user',
-        edition: 'local',
+        edition: 'free',
         revision: '1',
       },
     },

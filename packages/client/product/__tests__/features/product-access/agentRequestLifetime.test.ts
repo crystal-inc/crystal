@@ -31,7 +31,7 @@ it('keeps one agent cancellation identity across document and catalog requests, 
       access: {
         schemaVersion: 1,
         userId: 'test-user',
-        edition: 'full',
+        edition: 'pro',
         revision: '1',
       },
     },

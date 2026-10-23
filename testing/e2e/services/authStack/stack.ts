@@ -58,7 +58,7 @@ export interface RunningAuthStack {
   readonly documentTransportFault?: DocumentTransportFaultProxy;
   setProductEdition?(
     userId: string,
-    edition: 'local' | 'full',
+    edition: 'free' | 'pro',
     revision: string,
   ): Promise<import('@repo/api-contracts/product-access').ProductAccess>;
   stop(): Promise<void>;

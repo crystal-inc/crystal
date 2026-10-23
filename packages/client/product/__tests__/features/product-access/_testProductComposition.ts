@@ -24,7 +24,7 @@ export function createTestProductServices(
       access: {
         schemaVersion: 1,
         userId: 'test-user',
-        edition: 'full',
+        edition: 'pro',
         revision: '1',
       },
     },
@@ -55,7 +55,7 @@ export function createTestProductComposition(input: {
           return {
             schemaVersion: 1,
             userId: current.principal.userId,
-            edition: 'full',
+            edition: 'pro',
             revision: '1',
           };
         },

@@ -197,7 +197,7 @@ export function E2EDistributionBridge({
     if (command.action === 'cloud-proof') {
       if (
         context.kind !== 'online' ||
-        context.access.edition !== 'full' ||
+        context.access.edition !== 'pro' ||
         !command.workspaceId
       )
         throw Error('Full cloud context required');

@@ -9,7 +9,7 @@ test('the isolated test operator requires its run capability and records only re
       edition,
     }),
     setEdition: async () => ({
-      edition: 'full',
+      edition: 'pro',
       revision: '2',
       schemaVersion: 1,
       userId: 'fixture',
@@ -18,7 +18,7 @@ test('the isolated test operator requires its run capability and records only re
   try {
     const refused = await fetch(`${control.origin}/provision`, {
       method: 'POST',
-      body: JSON.stringify({ edition: 'full' }),
+      body: JSON.stringify({ edition: 'pro' }),
     });
     assert.equal(refused.status, 403);
     control.record(
@@ -43,9 +43,9 @@ test('the isolated test operator requires its run capability and records only re
     const provisioned = await fetch(`${control.origin}/provision`, {
       method: 'POST',
       headers: { authorization: `Bearer ${control.key}` },
-      body: JSON.stringify({ edition: 'local' }),
+      body: JSON.stringify({ edition: 'free' }),
     });
-    assert.equal((await provisioned.json()).edition, 'local');
+    assert.equal((await provisioned.json()).edition, 'free');
   } finally {
     await control.close();
   }

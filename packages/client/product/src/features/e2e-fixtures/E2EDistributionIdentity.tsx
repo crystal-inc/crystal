@@ -13,14 +13,14 @@ export function E2EDistributionIdentity({
   context: ProductRuntimeContext;
 }) {
   const [, refresh] = useState(0);
-  const full = context.kind === 'online' && context.access.edition === 'full';
+  const full = context.kind === 'online' && context.access.edition === 'pro';
   return (
     <div className='sr-only'>
       <input
         readOnly
         aria-label='E2E product access'
         value={JSON.stringify({
-          edition: full ? 'full' : 'local',
+          edition: full ? 'pro' : 'free',
           userId:
             context.kind === 'online'
               ? context.access.userId

@@ -740,7 +740,7 @@ function ProductServiceAcquisition({
 }) {
   const retireQueries = useRetireProductQueries();
   const transitions = useOptionalAuthTransitions();
-  const full = context.kind === 'online' && context.access.edition === 'full';
+  const full = context.kind === 'online' && context.access.edition === 'pro';
   if (!full && !getClientHost().localLibrary) return <LocalHostUnavailable />;
   return (
     <productServices.Provider

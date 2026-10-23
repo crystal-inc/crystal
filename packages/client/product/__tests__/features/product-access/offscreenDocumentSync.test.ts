@@ -50,7 +50,7 @@ it('offscreen hosted acquisitions share the started application outbox and retir
       access: {
         schemaVersion: 1,
         userId: 'test-user',
-        edition: 'full',
+        edition: 'pro',
         revision: '1',
       },
     },

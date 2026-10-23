@@ -118,7 +118,7 @@ it('keeps the current main tool row but hides Crystal in the Local edition', () 
         access: {
           schemaVersion: 1,
           userId: 'test-user',
-          edition: 'local',
+          edition: 'free',
           revision: '1',
         },
       }}

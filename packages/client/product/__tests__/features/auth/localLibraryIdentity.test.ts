@@ -25,7 +25,7 @@ it('reads only a complete native-verified binding and never derives identity fro
     ),
   ).toBeNull();
   expect(() =>
-    parseLocalLibraryIdentity({ ...identity, edition: 'full' }),
+    parseLocalLibraryIdentity({ ...identity, edition: 'pro' }),
   ).toThrow();
   expect(() =>
     parseLocalLibraryIdentity({ ...identity, verifiedAt: NaN }),
