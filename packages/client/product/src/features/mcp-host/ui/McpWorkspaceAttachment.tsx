@@ -3,6 +3,7 @@ import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSe
 import { createMcpCanvasActivityBridge } from '../application/mcpCanvasActivity';
 import { readDesignToolResponse } from '../application/readDesignToolResponse';
 import { useMountEffect } from '@repo/shared/react';
+import { devTrace } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
 import {
   isJsonObject,
@@ -142,6 +143,8 @@ function ConnectedWorkspace({
       resolveRelayOrigin,
       apiOrigin: env.VITE_API_URL,
       session,
+      onStatus: (phase, detail) =>
+        devTrace('design-agent.mcp-host', () => ({ phase, detail })),
       execution: withBrowserMcpExecution(
         withProjectMcpExecution(
           {

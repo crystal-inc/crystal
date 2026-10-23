@@ -34,6 +34,7 @@ import type {
   FlatChromeLabel,
   FlatChromeRect,
 } from './encodeChrome';
+import type { CanvasAnimationSnapshotInstance } from '../animations/types';
 import { serializeChrome } from './encodeChrome';
 import { buildChromeState, type MarqueeDragWorld } from './ChromeStateBuilder';
 import { collectSelectionChrome } from './collectSelectionChrome';
@@ -892,6 +893,7 @@ export class ChromeProducer {
     );
     return {
       placement,
+      worldPlacement: label.placement,
       bounds: boxLabelBounds(placement, {
         width: Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y),
         height: Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y),
@@ -916,9 +918,12 @@ export class ChromeProducer {
   serialize(
     dirty?: DirtyFlags,
     sceneReveals: readonly FlatSceneReveal[] = [],
+    afterLabels?: () => readonly CanvasAnimationSnapshotInstance[],
   ): Uint8Array {
+    const chrome = this.build(dirty);
+    const animations = afterLabels?.() ?? [];
     return serializeChrome(
-      { ...this.build(dirty), sceneReveals },
+      { ...chrome, sceneReveals, animations },
       this.encodeText,
     );
   }

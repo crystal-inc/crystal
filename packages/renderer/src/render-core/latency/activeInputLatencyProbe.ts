@@ -2,7 +2,7 @@
 //
 // The seam between the input path and the probe.
 //
-// Ownership is keyed by both the DOM canvas and the concrete render-core host.
+// Ownership is keyed by the DOM canvas and underlying render-core host owner.
 // More than one editor/spike canvas may coexist; neither its interaction path
 // nor its native host may discover a different engine's pending identity.
 
@@ -11,6 +11,17 @@ import type {
   InputLatencyProbe,
   InputLatencyReservation as ProbeInputLatencyReservation,
 } from './InputLatencyProbe';
+
+// Recording wrappers share one immutable backend owner. Weak keys live only as
+// long as their wrapper; flattening here keeps frame-time lookups constant-time.
+// The alias table and its lookups are compiled out of production entirely.
+const hostOwners = import.meta.env.DEV ? new WeakMap<object, object>() : null;
+const hostOwner = (host: object): object => hostOwners?.get(host) ?? host;
+
+/** Preserve probe ownership/capabilities when a host is transparently wrapped. */
+export function inheritInputLatencyHost(wrapper: object, host: object): void {
+  hostOwners?.set(wrapper, hostOwner(host));
+}
 
 const activeByCanvas = new WeakMap<HTMLCanvasElement, InputLatencyProbe>();
 const activeByHost = new WeakMap<object, InputLatencyProbe>();
@@ -32,7 +43,11 @@ const identityState = new WeakMap<
 
 export interface InputVisualState {
   readonly sceneRevision: number;
-  readonly viewport: { readonly x: number; readonly y: number; readonly scale: number };
+  readonly viewport: {
+    readonly x: number;
+    readonly y: number;
+    readonly scale: number;
+  };
 }
 
 export type InputLatencyHostPixelReadbackCapability = 'sync' | 'async';
@@ -91,6 +106,7 @@ export function installInputLatencyProbe(
   probe: InputLatencyProbe,
   host?: object,
 ): () => void {
+  if (import.meta.env.DEV && host !== undefined) host = hostOwner(host);
   activeByCanvas.set(canvas, probe);
   if (host) {
     activeByHost.set(host, probe);
@@ -103,17 +119,18 @@ export function installInputLatencyProbe(
   };
 }
 
-/** Record the presentation capability of one concrete host object. */
+/** Record presentation support for a host and its transparent wrappers. */
 export function setInputLatencyHostPresentedFrameSupport(
   host: object,
   supportsPresentedFrames: boolean,
 ): void {
+  if (import.meta.env.DEV) host = hostOwner(host);
   presentedFrameSupportByHost.set(host, supportsPresentedFrames);
   activeByHost.get(host)?.setPresentedFrameSupported(supportsPresentedFrames);
 }
 
 /**
- * Register whether one exact host can sample a pixel inside the current render
+ * Register whether a host owner can sample a pixel inside the current render
  * turn. Hosts without a registration are in-process and synchronous.
  *
  * The returned disposer removes only this registration. This keeps a stale
@@ -123,6 +140,7 @@ export function registerInputLatencyHostPixelReadbackCapability(
   host: object,
   capability: InputLatencyHostPixelReadbackCapability,
 ): () => void {
+  if (import.meta.env.DEV) host = hostOwner(host);
   const registration = { capability };
   pixelReadbackCapabilityByHost.set(host, registration);
   return () => {
@@ -132,11 +150,15 @@ export function registerInputLatencyHostPixelReadbackCapability(
   };
 }
 
-/** Whether this exact host can synchronously sample pixels for latency. */
+/** Whether this host owner can synchronously sample pixels for latency. */
 export function getInputLatencyHostPixelReadbackCapability(
   host: object,
 ): InputLatencyHostPixelReadbackCapability {
-  return pixelReadbackCapabilityByHost.get(host)?.capability ?? 'sync';
+  return (
+    pixelReadbackCapabilityByHost.get(
+      import.meta.env.DEV ? hostOwner(host) : host,
+    )?.capability ?? 'sync'
+  );
 }
 
 /** The probe owned by this exact canvas, or `null`. */
@@ -146,11 +168,11 @@ export function getInputLatencyProbe(
   return activeByCanvas.get(canvas) ?? null;
 }
 
-/** The probe installed by the engine that owns this exact host object. */
+/** The probe installed by the engine that owns this underlying host. */
 export function getInputLatencyProbeForHost(
   host: object,
 ): InputLatencyProbe | null {
-  return activeByHost.get(host) ?? null;
+  return activeByHost.get(import.meta.env.DEV ? hostOwner(host) : host) ?? null;
 }
 
 /** Reserve sequence and input time synchronously, before handler dispatch. */
