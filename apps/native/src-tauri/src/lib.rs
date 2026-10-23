@@ -613,6 +613,8 @@ pub fn run() {
             browser::browser_back,
             browser::browser_forward,
             browser::browser_reload,
+            browser::browser_screenshot,
+            browser::browser_cancel_screenshot,
             browser::browser_stop,
             browser::browser_focus,
             browser::browser_close,
@@ -714,12 +716,18 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             local_ai::local_ai_execute,
             #[cfg(target_os = "macos")]
+            local_ai::local_ai_browser_response,
+            #[cfg(target_os = "macos")]
             local_ai::local_ai_cancel,
             #[cfg(target_os = "macos")]
             #[cfg(target_os = "macos")]
             local_ai::local_ai_acknowledge,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_status,
+            #[cfg(target_os = "macos")]
+            local_ai::local_project_create,
+            #[cfg(target_os = "macos")]
+            local_ai::local_code_project,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_dispose,
             #[cfg(target_os = "macos")]

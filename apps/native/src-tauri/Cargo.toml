@@ -91,7 +91,7 @@ block2 = "0.6.2"
 dispatch2 = "0.3.1"
 libc = "0.2"
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKNavigationDelegate", "WKNavigationAction", "WKNavigationResponse", "WKNavigation", "WKUIDelegate", "WKFrameInfo", "WKSecurityOrigin", "WKOpenPanelParameters", "WKWindowFeatures", "WKDownload", "WKUserScript", "WKUserContentController", "WKContentWorld", "WKScriptMessage", "WKScriptMessageHandlerWithReply", "WKSnapshotConfiguration", "WKHTTPCookieStore"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "objc2-core-foundation", "objc2-quartz-core", "NSBitmapImageRep", "NSImageRep", "NSApplication", "NSColor", "NSColorSampler", "NSColorSpace", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow", "NSEvent", "NSMenu", "NSGraphicsContext", "NSPasteboard"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["block2", "objc2-core-foundation", "objc2-quartz-core", "NSBitmapImageRep", "NSImageRep", "NSApplication", "NSColor", "NSColorSampler", "NSColorSpace", "NSCursor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSImageView", "NSCell", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow", "NSEvent", "NSMenu", "NSGraphicsContext", "NSPasteboard"] }
 objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "SCShareableContent", "SCScreenshotManager", "SCStream", "objc2-core-foundation", "objc2-core-graphics"] }
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
 # and the plugin network broker (`native-host`). The app consumes the reusable host
@@ -141,6 +141,11 @@ wry = { path = "vendor/wry" }
 # in native dev without optimizing away debugging in the application itself.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# AppKit integration runs on the process main thread.
+[[test]]
+name = "browser_viewport"
+harness = false
 
 # The canvas renderer runs every frame. Unoptimized, its paint walk, indexes and
 # hashing are far slower than the shipped build: native dev panned modern-100k at

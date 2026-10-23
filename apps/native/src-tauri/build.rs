@@ -31,8 +31,8 @@ fn main() {
     if env::var_os("CARGO_FEATURE_E2E_RUNTIME").is_some() {
         // The live gate loads the loopback development frontend. Remote pages
         // need explicit app-command permissions as well as plugin permissions.
-        // Keep that manifest out of normal builds, whose local IPC policy is
-        // unchanged by the test-only capability overlay.
+        // Keep the additional test grants out of normal builds; both manifests
+        // share the trusted product and account-bound local-library permissions.
         println!("cargo:rerun-if-changed=e2e-permissions");
         tauri_build::try_build(
             tauri_build::Attributes::new().app_manifest(

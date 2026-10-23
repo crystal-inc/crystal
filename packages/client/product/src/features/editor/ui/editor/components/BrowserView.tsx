@@ -1,4 +1,5 @@
 import './browserView.css';
+import { ProjectBrowserPreview } from './ProjectBrowserPreview';
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -44,6 +45,22 @@ import { useBrowserSurface } from './useBrowserSurface';
 
 /** Mounted by the tab owner, even while its outlet is hidden or another tab is active. */
 export function BrowserView({ request }: { request: BrowserContentRequest }) {
+  return request.codeProject && request.workspaceId ? (
+    <ProjectBrowserPreview request={request}>
+      {(startup) => <LiveBrowserView request={request} startup={startup} />}
+    </ProjectBrowserPreview>
+  ) : (
+    <LiveBrowserView request={request} />
+  );
+}
+
+function LiveBrowserView({
+  request,
+  startup,
+}: {
+  request: BrowserContentRequest;
+  startup?: ReactNode;
+}) {
   const editor = useEditorSpace();
   const { session, sessionId } = useSyncExternalStore(
     request.subscribe,
@@ -58,6 +75,7 @@ export function BrowserView({ request }: { request: BrowserContentRequest }) {
         getClientHost().browser,
         (next) => <BrowserView request={next} />,
         url,
+        { workspaceId: request.workspaceId },
       );
       if (content) editor?.open(content);
     });
@@ -77,7 +95,12 @@ export function BrowserView({ request }: { request: BrowserContentRequest }) {
   });
   return session ? (
     <EditorContentPresentation>
-      <BrowserControls key={sessionId} request={request} session={session} />
+      <BrowserControls
+        key={sessionId}
+        request={request}
+        session={session}
+        startup={startup}
+      />
     </EditorContentPresentation>
   ) : null;
 }
@@ -85,9 +108,11 @@ export function BrowserView({ request }: { request: BrowserContentRequest }) {
 function BrowserControls({
   request,
   session,
+  startup,
 }: {
   request: BrowserContentRequest;
   session: BrowserSession;
+  startup?: ReactNode;
 }) {
   const editor = useEditorSpace();
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
@@ -319,40 +344,41 @@ function BrowserControls({
       {/* The native page fills this box and copies its bottom rounding —
           see `useBrowserSurface`. */}
       <div
-        ref={surfaceRef}
+        ref={startup === undefined ? surfaceRef : undefined}
         className='relative min-h-0 flex-1'
         style={{
           borderBottomLeftRadius: WORK_SURFACE_CORNER_RADIUS,
           borderBottomRightRadius: WORK_SURFACE_CORNER_RADIUS,
         }}
       >
-        {state.error ? (
-          <BrowserPlaceholder
-            role='alert'
-            icon={<AlertTriangle size={22} aria-hidden='true' />}
-            title='This page couldn’t be loaded'
-            description={state.error}
-          >
-            <button
-              type='button'
-              onClick={() => {
-                setActionError(null);
-                void request.retry();
-              }}
-              className={TOP_BAR_TEXT_BUTTON_CLASS_NAME}
+        {startup ??
+          (state.error ? (
+            <BrowserPlaceholder
+              role='alert'
+              icon={<AlertTriangle size={22} aria-hidden='true' />}
+              title='This page couldn’t be loaded'
+              description={state.error}
             >
-              <RotateCw size={14} aria-hidden='true' className='mr-1.5' />
-              Try again
-            </button>
-          </BrowserPlaceholder>
-        ) : !state.url && state.previewTitle === undefined ? (
-          <BrowserStartScreen
-            onFocusAddress={() => {
-              address.current?.focus();
-              address.current?.select();
-            }}
-          />
-        ) : null}
+              <button
+                type='button'
+                onClick={() => {
+                  setActionError(null);
+                  void request.retry();
+                }}
+                className={TOP_BAR_TEXT_BUTTON_CLASS_NAME}
+              >
+                <RotateCw size={14} aria-hidden='true' className='mr-1.5' />
+                Try again
+              </button>
+            </BrowserPlaceholder>
+          ) : !state.url && state.previewTitle === undefined ? (
+            <BrowserStartScreen
+              onFocusAddress={() => {
+                address.current?.focus();
+                address.current?.select();
+              }}
+            />
+          ) : null)}
       </div>
     </section>
   );

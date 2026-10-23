@@ -226,7 +226,7 @@ existing platform, renderer, browser, plugin and AI commands. Local-library
 commands retain their separate account-bound capability. Both target the trusted
 `main` webview and grant no remote origin. The E2E manifest references the same
 product permission source; its additional test grants cannot establish that the
-ordinary app can boot. `tests/native_permissions.rs` exercises the compiled Tauri
+ordinary app can boot. `src-tauri/tests/native_permissions.rs` exercises the compiled Tauri
 runtime authority without opening a window or touching Keychain.
 
 ## Local files and product editions

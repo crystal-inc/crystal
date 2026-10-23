@@ -63,6 +63,121 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const until = async (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true));
 
 describe('compact realtime client (v4)', () => {
+  it.each([1006, 4401])(
+    'keeps first admission pending across a transient access failure after close %s',
+    async (closeCode) => {
+      const server = new FakeServer();
+      vi.spyOn(server, 'hello').mockImplementationOnce((socket) =>
+        socket.close(closeCode, 'Interrupted before the first hello completed'),
+      );
+      const refreshAccess = vi.fn()
+        .mockRejectedValueOnce(new TypeError('Network unavailable'))
+        .mockResolvedValue(undefined);
+      const a = connect(server, {
+        refreshAccess,
+        reauthorizeWebSocketProtocols: async () => ['crystal-workspace-v4', 'rotated-proof'],
+      });
+      try {
+        await expect(a.client.start()).resolves.toBeUndefined();
+        expect(a.head.store.getSnapshot().connectivity).toBe('online');
+        expect(refreshAccess).toHaveBeenCalledTimes(2);
+        expect(a.sockets).toHaveLength(2);
+        // The recovered admission must also be usable by subsequent callers.
+        await expect(a.client.retryConnection()).resolves.toBeUndefined();
+        await until(() => a.sockets.length === 3 && a.head.store.getSnapshot().connectivity === 'online');
+      } finally {
+        await a.client.dispose();
+      }
+    },
+  );
+
+  it('reports a terminal rejection after a retried first admission without leaking a background rejection', async () => {
+    const server = new FakeServer();
+    vi.spyOn(server, 'hello')
+      .mockImplementationOnce((socket) => socket.close(1006, 'Interrupted before admission'))
+      .mockImplementationOnce((socket) => socket.close(4403, 'Access revoked'));
+    const a = connect(server, { refreshAccess: async () => {} });
+    try {
+      await expect(a.client.start()).rejects.toThrow('SESSION_REVOKED');
+      expect(a.head.store.getSnapshot().connectivity).toBe('revoked');
+      await settle();
+      expect(a.sockets).toHaveLength(2);
+    } finally {
+      await a.client.dispose();
+    }
+  });
+
+  it('settles first admission on disposal and ignores a late background access result', async () => {
+    const server = new FakeServer();
+    vi.spyOn(server, 'hello').mockImplementationOnce((socket) => socket.close(1006, 'Interrupted before admission'));
+    let finishAccess = () => {};
+    const refreshAccess = vi.fn(() => new Promise<void>((resolve) => { finishAccess = resolve; }));
+    const a = connect(server, { refreshAccess });
+    const admission = expect(a.client.start()).rejects.toThrow('REALTIME_CLIENT_DISPOSED');
+    try {
+      await until(() => refreshAccess.mock.calls.length === 1);
+      await a.client.dispose();
+      await admission;
+      finishAccess();
+      await settle();
+      expect(a.sockets).toHaveLength(1);
+      expect(a.head.store.getSnapshot().connectivity).toBe('offline');
+    } finally {
+      finishAccess();
+      await a.client.dispose();
+    }
+  });
+
+  it('retries a failed access recheck before admitting the reconnected socket', async () => {
+    const refreshAccess = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Network unavailable'))
+      .mockResolvedValue(undefined);
+    const a = connect(new FakeServer(), { refreshAccess });
+    await a.client.start();
+    expect(refreshAccess).not.toHaveBeenCalled();
+    a.sockets[0]!.close(1006, 'Network interrupted');
+    await until(() => refreshAccess.mock.calls.length === 2 && a.sockets.length === 2 && a.head.store.getSnapshot().connectivity === 'online');
+    expect(refreshAccess).toHaveBeenNthCalledWith(1, 'reconnect');
+    expect(refreshAccess).toHaveBeenNthCalledWith(2, 'reconnect');
+    await a.client.dispose();
+  });
+
+  it('does not open a stale socket after a newer access recheck has completed', async () => {
+    let release = () => {};
+    const pendingRead = new Promise<void>((resolve) => { release = resolve; });
+    const refreshAccess = vi.fn().mockImplementationOnce(() => pendingRead).mockResolvedValue(undefined);
+    const a = connect(new FakeServer(), { refreshAccess });
+    await a.client.start();
+    const superseded = a.client.retryConnection();
+    await until(() => refreshAccess.mock.calls.length === 1);
+    await a.client.retryConnection();
+    await until(() => a.sockets.length === 2);
+    release();
+    await superseded;
+    await settle();
+    expect(a.sockets).toHaveLength(2);
+    expect(a.head.store.getSnapshot().connectivity).toBe('online');
+    await a.client.dispose();
+  });
+
+  it('ignores credential rotation superseded by a newer connection attempt', async () => {
+    let finishRotation: (protocols: readonly [string, ...string[]]) => void = () => {};
+    const reauthorizeWebSocketProtocols = vi.fn(() => new Promise<readonly [string, ...string[]]>((resolve) => { finishRotation = resolve; }));
+    const refreshAccess = vi.fn().mockResolvedValue(undefined);
+    const a = connect(new FakeServer(), { refreshAccess, reauthorizeWebSocketProtocols });
+    await a.client.start();
+    a.sockets[0]!.close(4401, 'Credential expired');
+    await until(() => reauthorizeWebSocketProtocols.mock.calls.length === 1);
+    await a.client.retryConnection();
+    await until(() => a.sockets.length === 2);
+    finishRotation(['crystal-workspace-v4', 'rotated-proof']);
+    await settle();
+    expect(a.sockets).toHaveLength(2);
+    expect(refreshAccess).toHaveBeenCalledOnce();
+    expect(a.head.store.getSnapshot().connectivity).toBe('online');
+    await a.client.dispose();
+  });
+
   it('loads a document it has never seen from the snapshot, then sends, and acknowledges, a local batch', async () => {
     const server = new FakeServer();
     server.commit(page('p1'));

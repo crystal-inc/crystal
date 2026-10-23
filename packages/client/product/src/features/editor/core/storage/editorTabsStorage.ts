@@ -25,7 +25,11 @@ const schema = z
             pageId: id,
             reference: reference.optional(),
           }),
-          z.object({ kind: z.literal('browser'), contentViewId: id }),
+          z.object({
+            kind: z.literal('browser'),
+            contentViewId: id,
+            workspaceId: id.optional(),
+          }),
         ]),
       }),
     ),

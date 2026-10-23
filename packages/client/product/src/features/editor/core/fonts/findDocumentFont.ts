@@ -1,5 +1,6 @@
 import type { WorkspaceFontResource } from '@repo/workspace';
 import { registerFont, type RegisterFontOptions } from '@repo/renderer';
+import { findDocumentFonts } from '@repo/workspace/resources';
 /** Stored coverage uses numeric ranges; the browser/registry input uses CSS. */
 export function documentFontRegistrationOptions(
   font: WorkspaceFontResource,
@@ -23,29 +24,6 @@ export function documentFontRegistrationOptions(
     ...(font.bundled === undefined ? {} : { bundled: font.bundled }),
     ...(font.isFallback === undefined ? {} : { isFallback: font.isFallback }),
   };
-}
-/** Keep every Unicode subset of the selected source face. Variable source weights remain reusable. */
-export function findDocumentFonts(
-  fonts: readonly WorkspaceFontResource[],
-  family: string,
-  weight: number,
-  italic: boolean,
-): readonly WorkspaceFontResource[] {
-  const candidates = fonts
-    .filter((font) => font.family === family && font.italic === italic)
-    .sort((a, b) => Math.abs(a.weight - weight) - Math.abs(b.weight - weight));
-  const selected = candidates[0];
-  return selected
-    ? candidates.filter((font) => font.weight === selected.weight)
-    : [];
-}
-export function findDocumentFont(
-  fonts: readonly WorkspaceFontResource[],
-  family: string,
-  weight: number,
-  italic: boolean,
-) {
-  return findDocumentFonts(fonts, family, weight, italic)[0];
 }
 export async function registerDocumentFonts(
   fonts: readonly WorkspaceFontResource[],

@@ -5,6 +5,14 @@ import {
 } from '@repo/api-contracts/local-ai/helper';
 import {
   AgentModelDiscoverySchema,
+  BrowserExecutionSchema,
+  type BrowserExecute,
+  type BrowserInput,
+  type CodeProject,
+  type CodeProjectResult,
+  type LocalAiAssignmentFence,
+  CodeProjectLocalInputSchema,
+  CodeProjectResultSchema,
   LocalAiAssignmentSchema,
   LocalAiAssignmentStatusSchema,
   LocalAiIdSchema,
@@ -22,9 +30,48 @@ type NativeInvoke = (
 ) => Promise<unknown>;
 type NativeChannel = { onmessage: (value: unknown) => void };
 type ChannelFactory = (onmessage: (value: unknown) => void) => NativeChannel;
+type CodeProjectWorkspace = {
+  principalId: string;
+  open(project: CodeProject, signal: AbortSignal): void | Promise<void>;
+  lifetime: AbortController;
+};
 
 function nativeError(code: string): Error {
   return new Error(`LOCAL_AI_${code}`);
+}
+
+/** IPC serialization may reorder fields; compare the validated command values. */
+function sameBrowserInput(left: BrowserInput, right: BrowserInput): boolean {
+  if (left.action !== right.action) return false;
+  if (left.action === 'open' && right.action === 'open')
+    return left.url === right.url && left.viewId === right.viewId;
+  if (left.action === 'list') return true;
+  if (left.action === 'screenshot' && right.action === 'screenshot') {
+    const sameViewport =
+      left.viewport === right.viewport ||
+      (typeof left.viewport === 'object' &&
+        typeof right.viewport === 'object' &&
+        left.viewport.width === right.viewport.width &&
+        left.viewport.height === right.viewport.height);
+    const sameTarget =
+      left.target === right.target ||
+      (typeof left.target === 'object' &&
+        typeof right.target === 'object' &&
+        left.target.selector === right.target.selector);
+    return left.viewId === right.viewId && sameViewport && sameTarget;
+  }
+  return 'viewId' in left && 'viewId' in right && left.viewId === right.viewId;
+}
+
+function sameFence(
+  left: LocalAiAssignmentFence,
+  right: LocalAiAssignmentFence,
+): boolean {
+  return (
+    left.assignmentId === right.assignmentId &&
+    left.connectionId === right.connectionId &&
+    left.generation === right.generation
+  );
 }
 
 /** The webview owns only neutral frames; Rust owns the process and its subtree. */
@@ -37,11 +84,94 @@ export function createNativeLocalAiHost(
   subscribeProviderToolsReady?: (listener: () => void) => Promise<() => void>,
 ): LocalAiHost {
   let disposed = false;
+  let principal: string | null = null;
+  let identityLifetime = new AbortController();
+  const browsers = new Map<
+    string,
+    { principalId: string; execute: BrowserExecute; lifetime: AbortController }
+  >();
+  const projectWorkspaces = new Map<string, CodeProjectWorkspace>();
   const available = () => {
     if (disposed) throw nativeError('DISPOSED');
   };
 
+  const openProjectPreview = async (
+    workspaceId: string,
+    projectId: string,
+    result: CodeProjectResult,
+    ownerId: string | null,
+    identitySignal: AbortSignal,
+    entry: CodeProjectWorkspace | undefined,
+    signal?: AbortSignal,
+  ) => {
+    available();
+    if (
+      ownerId === null ||
+      principal !== ownerId ||
+      !entry ||
+      entry.principalId !== ownerId ||
+      projectWorkspaces.get(workspaceId) !== entry
+    )
+      throw new Error(
+        'workspace-unavailable: open this workspace in Crystal with this account',
+      );
+    if (
+      !('project' in result) ||
+      result.project.id !== projectId ||
+      result.project.workspaceId !== workspaceId
+    )
+      throw nativeError('INVALID_PROJECT_RESULT');
+    const active = AbortSignal.any([
+      identitySignal,
+      entry.lifetime.signal,
+      ...(signal ? [signal] : []),
+    ]);
+    active.throwIfAborted();
+    await entry.open(result.project, active);
+    active.throwIfAborted();
+    available();
+  };
+
   return {
+    registerCodeProjectWorkspace(workspaceId, principalId, open) {
+      available();
+      LocalAiIdSchema.parse(workspaceId);
+      const ownerId = LocalAiIdSchema.parse(principalId);
+      const previous = projectWorkspaces.get(workspaceId);
+      if (previous?.principalId === ownerId)
+        throw nativeError('PROJECT_WORKSPACE_ALREADY_REGISTERED');
+      previous?.lifetime.abort();
+      const entry = {
+        principalId: ownerId,
+        open,
+        lifetime: new AbortController(),
+      };
+      projectWorkspaces.set(workspaceId, entry);
+      return () => {
+        entry.lifetime.abort();
+        if (projectWorkspaces.get(workspaceId) === entry)
+          projectWorkspaces.delete(workspaceId);
+      };
+    },
+    registerBrowserWorkspace(workspaceId, principalId, execute) {
+      available();
+      LocalAiIdSchema.parse(workspaceId);
+      const ownerId = LocalAiIdSchema.parse(principalId);
+      const previous = browsers.get(workspaceId);
+      if (previous?.principalId === ownerId)
+        throw nativeError('BROWSER_WORKSPACE_ALREADY_REGISTERED');
+      previous?.lifetime.abort();
+      const entry = {
+        principalId: ownerId,
+        execute,
+        lifetime: new AbortController(),
+      };
+      browsers.set(workspaceId, entry);
+      return () => {
+        entry.lifetime.abort();
+        if (browsers.get(workspaceId) === entry) browsers.delete(workspaceId);
+      };
+    },
     ...(subscribeProviderToolsReady
       ? {
           async onProviderToolsReady(listener: () => void) {
@@ -148,8 +278,65 @@ export function createNativeLocalAiHost(
       });
       await invoke('local_ai_prepare_provider', { provider, channel: events });
     },
+    async codeProject(workspaceId, input, operationId, signal) {
+      available();
+      signal?.throwIfAborted();
+      const ownerId = principal;
+      const identitySignal = identityLifetime.signal;
+      const entry = projectWorkspaces.get(workspaceId);
+      const request = CodeProjectLocalInputSchema.parse(input);
+      const result = CodeProjectResultSchema.parse(
+        await invoke('local_code_project', {
+          workspaceId,
+          input: request,
+          operationId,
+        }).catch((error: unknown) => {
+          throw error instanceof Error
+            ? error
+            : new Error(
+                typeof error === 'string'
+                  ? error
+                  : 'storage-failed: local project request failed',
+              );
+        }),
+      );
+      signal?.throwIfAborted();
+      available();
+      if (request.action === 'open_preview')
+        await openProjectPreview(
+          workspaceId,
+          request.projectId,
+          result,
+          ownerId,
+          identitySignal,
+          entry,
+          signal,
+        );
+      return result;
+    },
     async bindPrincipal(principalId) {
       available();
+      if (principalId !== principal) {
+        identityLifetime.abort();
+        identityLifetime = new AbortController();
+        // Retain only explicitly same-owner registrations across reconnects.
+        // A detached connection cannot execute any browser request (checked below).
+        if (principalId !== null)
+          for (const [workspaceId, entry] of browsers) {
+            if (entry.principalId !== principalId) {
+              entry.lifetime.abort();
+              browsers.delete(workspaceId);
+            }
+          }
+        if (principalId !== null)
+          for (const [workspaceId, entry] of projectWorkspaces) {
+            if (entry.principalId !== principalId) {
+              entry.lifetime.abort();
+              projectWorkspaces.delete(workspaceId);
+            }
+          }
+        principal = principalId;
+      }
       await invoke('local_ai_bind_principal', { principalId });
     },
     async deviceId() {
@@ -195,6 +382,12 @@ export function createNativeLocalAiHost(
       signal.throwIfAborted();
       const assignment = LocalAiAssignmentSchema.parse(rawAssignment);
       const requestId = crypto.randomUUID();
+      const browserTokens = new Set<string>();
+      const identitySignal = identityLifetime.signal;
+      const projectEntry =
+        assignment.command.kind === 'project.execute'
+          ? projectWorkspaces.get(assignment.command.workspaceId)
+          : undefined;
       // Durable receipts omit publications already acknowledged before a
       // reconnect. The first replayed publication may therefore start after 1.
       let expectedSequence: number | null = null;
@@ -210,20 +403,90 @@ export function createNativeLocalAiHost(
         if (ended) return;
         try {
           const frame = LocalAiHelperEnvelopeSchema.parse(value);
+          if (frame.payload.kind === 'browser-request') {
+            const request = frame.payload;
+            const command = assignment.command;
+            if (
+              principal === null ||
+              assignment.principalId !== principal ||
+              frame.requestId !== requestId ||
+              frame.sequence !== 0 ||
+              command.kind !== 'browser.execute' ||
+              !sameFence(request.fence, assignment.fence) ||
+              request.workspaceId !== command.workspaceId ||
+              request.operationId !== command.operationId ||
+              !sameBrowserInput(request.input, command.input) ||
+              browserTokens.has(request.requestToken)
+            )
+              throw nativeError('INVALID_BROWSER_REQUEST');
+            browserTokens.add(request.requestToken);
+            void (async () => {
+              let result:
+                | import('@repo/api-contracts').BrowserExecution
+                | null = null;
+              let failure: string | null = null;
+              try {
+                const entry = browsers.get(request.workspaceId);
+                if (
+                  !entry ||
+                  entry.principalId !== principal ||
+                  entry.principalId !== assignment.principalId
+                )
+                  throw new Error(
+                    'workspace-unavailable: open this workspace in Crystal with this account',
+                  );
+                const bounded = AbortSignal.any([
+                  signal,
+                  identitySignal,
+                  entry.lifetime.signal,
+                  AbortSignal.timeout(30_000),
+                ]);
+                bounded.throwIfAborted();
+                result = BrowserExecutionSchema.parse(
+                  await entry.execute(
+                    request.input,
+                    request.operationId,
+                    bounded,
+                  ),
+                );
+                bounded.throwIfAborted();
+              } catch (cause) {
+                failure =
+                  cause instanceof Error
+                    ? cause.message.slice(0, 2000)
+                    : 'browser-failed: browser request failed';
+              }
+              if (!ended && !disposed && !identitySignal.aborted)
+                await invoke('local_ai_browser_response', {
+                  requestToken: request.requestToken,
+                  result: failure ? null : result,
+                  error: failure,
+                });
+            })().catch((cause) => {
+              error =
+                cause instanceof Error
+                  ? cause
+                  : nativeError('BROWSER_RESPONSE_FAILED');
+              ended = true;
+              notify();
+            });
+            return;
+          }
+          if (frame.requestId !== requestId) throw nativeError('FRAME_ORDER');
+          if (frame.payload.kind === 'error') {
+            if (frame.sequence !== 0) throw nativeError('FRAME_ORDER');
+            throw nativeError(frame.payload.code);
+          }
           if (
-            frame.requestId !== requestId ||
             !Number.isSafeInteger(frame.sequence) ||
             frame.sequence < 1 ||
             (expectedSequence !== null && frame.sequence !== expectedSequence)
           )
             throw nativeError('FRAME_ORDER');
-          if (frame.payload.kind === 'error')
-            throw nativeError(frame.payload.code);
           if (
             frame.payload.kind !== 'publication' ||
             frame.payload.publication.sequence !== frame.sequence ||
-            JSON.stringify(frame.payload.publication.fence) !==
-              JSON.stringify(assignment.fence)
+            !sameFence(frame.payload.publication.fence, assignment.fence)
           )
             throw nativeError('INVALID_PUBLICATION');
           expectedSequence = frame.sequence + 1;
@@ -256,7 +519,25 @@ export function createNativeLocalAiHost(
           signal.throwIfAborted();
           while (queue.length) {
             signal.throwIfAborted();
-            yield queue.shift()!;
+            const publication = queue.shift()!;
+            if (
+              assignment.command.kind === 'project.execute' &&
+              assignment.command.input.action === 'open_preview' &&
+              publication.event.kind === 'project-result'
+            )
+              await openProjectPreview(
+                assignment.command.workspaceId,
+                assignment.command.input.projectId,
+                publication.event.result,
+                assignment.principalId,
+                identitySignal,
+                projectEntry,
+                signal,
+              ).catch(() => {
+                // Local navigation cannot suppress the helper's durable receipt.
+                signal.throwIfAborted();
+              });
+            yield publication;
           }
           signal.throwIfAborted();
           if (error) throw error;
@@ -267,7 +548,7 @@ export function createNativeLocalAiHost(
         }
       } finally {
         signal.removeEventListener('abort', cancel);
-        if (!ended) cancel();
+        if (!ended || error !== null) cancel();
       }
     },
     async acknowledge(fence, sequence) {
@@ -284,6 +565,11 @@ export function createNativeLocalAiHost(
     async dispose() {
       if (disposed) return;
       disposed = true;
+      identityLifetime.abort();
+      for (const entry of browsers.values()) entry.lifetime.abort();
+      browsers.clear();
+      for (const entry of projectWorkspaces.values()) entry.lifetime.abort();
+      projectWorkspaces.clear();
       await invoke('local_ai_dispose');
     },
   };

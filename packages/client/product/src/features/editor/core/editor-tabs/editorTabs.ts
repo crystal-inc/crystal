@@ -10,7 +10,11 @@ export type EditorTabResource =
       readonly pageId: string;
       readonly reference?: StoredWorkspaceRef;
     }
-  | { readonly kind: 'browser'; readonly contentViewId: string };
+  | {
+      readonly kind: 'browser';
+      readonly contentViewId: string;
+      readonly workspaceId?: string;
+    };
 export interface EditorTab {
   readonly id: string;
   readonly resource: EditorTabResource;
@@ -98,8 +102,8 @@ export function createEditorTabs(
       publish({
         ...snapshot,
         contextWorkspaceId:
-          resource.kind === 'canvas'
-            ? resource.workspaceId
+          resource.kind === 'canvas' || resource.workspaceId
+            ? (resource.workspaceId ?? snapshot.contextWorkspaceId)
             : snapshot.contextWorkspaceId,
         contextWorkspaceKey:
           resource.kind === 'canvas'
@@ -133,17 +137,18 @@ export function createEditorTabs(
       if (
         tab &&
         (id !== snapshot.activeTabId ||
+          ((tab.resource.kind === 'canvas' || tab.resource.workspaceId) &&
+            snapshot.contextWorkspaceId !== tab.resource.workspaceId) ||
           (tab.resource.kind === 'canvas' &&
-            (snapshot.contextWorkspaceId !== tab.resource.workspaceId ||
-              snapshot.contextWorkspaceKey !==
-                editorTabWorkspaceKey(tab.resource))))
+            snapshot.contextWorkspaceKey !==
+              editorTabWorkspaceKey(tab.resource)))
       )
         publish({
           ...snapshot,
           activeTabId: id,
           contextWorkspaceId:
-            tab.resource.kind === 'canvas'
-              ? tab.resource.workspaceId
+            tab.resource.kind === 'canvas' || tab.resource.workspaceId
+              ? (tab.resource.workspaceId ?? snapshot.contextWorkspaceId)
               : snapshot.contextWorkspaceId,
           contextWorkspaceKey:
             tab.resource.kind === 'canvas'

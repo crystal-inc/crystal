@@ -99,7 +99,13 @@ export function EditorContentPresentation({
 export interface EditorSpacePersistence {
   readonly ownerId: string;
   readonly content: Readonly<
-    Record<string, (tab: SavedEditorTab) => EditorPaneContent | null>
+    Record<
+      string,
+      (
+        tab: SavedEditorTab,
+        context: { anchor: string | null },
+      ) => EditorPaneContent | null
+    >
   >;
 }
 
@@ -138,7 +144,7 @@ function useOwnedEditorSpace(
           const restored =
             kind === 'tools'
               ? createToolsContent(pane.id, tab.descriptor)
-              : restore?.(tab);
+              : restore?.(tab, { anchor: pane.anchor ?? null });
           return restored ? [restored] : [];
         });
         // Upgrade the previous empty picker to an owned new tab on restore.
@@ -597,6 +603,8 @@ function useOwnedEditorSpace(
     getPaneForAnchor: (ownedAnchor: string) =>
       panes.find((pane) => pane.id === 'side' && pane.anchor === ownedAnchor),
     persistenceEnabled: storage !== null,
+    getPanes: () => panesRef.current,
+    getAnchor: currentAnchor,
     checkpoint,
     getMainViewState: (key: string) => mainViews.current.get(key),
     saveMainViewState: (key: string, viewState: unknown) => {

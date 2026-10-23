@@ -20,6 +20,7 @@ import {
   type WorkspaceDocOptions,
 } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
+import { devTrace } from '@repo/shared';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   WorkspaceConnectionProvider,
@@ -160,6 +161,7 @@ export type OpenResource = Readonly<{
   authority: ReturnType<typeof createWorkspaceEditAuthority>;
   fetchDocument: WorkspaceRealtimeProviderProps['fetchDocument'];
   connect(): void;
+  refreshAccess(reason?: 'reconnect'): Promise<void>;
   getSnapshot(): ResourceSnapshot;
   subscribe(listener: () => void): () => void;
   dispose(): Promise<void>;
@@ -631,6 +633,11 @@ export async function openHostedWorkspaceResource(
       return;
     }
     const epoch = ++refreshEpoch;
+    devTrace('workspace.access-refresh-start', () => ({
+      documentId,
+      epoch,
+      reason: typeof reason === 'object' ? reason.kind : reason ?? 'access-change',
+    }));
     const keepOfflineEdit =
       reason === 'reconnect' &&
       generationReady &&
@@ -653,12 +660,23 @@ export async function openHostedWorkspaceResource(
       }
       currentAccess = access;
       publishAccess();
+      devTrace('workspace.access-refresh-resolved', () => ({
+        documentId,
+        epoch,
+        canEdit: access.capabilities.canEdit,
+        status: authority.getSnapshot().status,
+      }));
     } catch (error) {
       if (disposed || retired || epoch !== refreshEpoch) return;
       const status =
         error && typeof error === 'object' && 'status' in error
           ? error.status
           : null;
+      devTrace('workspace.access-refresh-failed', () => ({
+        documentId,
+        epoch,
+        status: typeof status === 'number' ? status : null,
+      }));
       if (status === 401 || status === 403 || status === 404) {
         retire(false, status !== 401);
         return;
@@ -835,6 +853,7 @@ export async function openHostedWorkspaceResource(
       connection,
       authority,
       fetchDocument: props.fetchDocument,
+      refreshAccess,
       connect() {
         if (disposed || retired || connectionAttached) return;
         connectionAttached = true;
@@ -1037,11 +1056,18 @@ function WorkspaceRealtimeDocumentProvider({
           return openHostedWorkspaceResource(acquiredProps, sync, access);
         });
         const opened = await opening;
-        if (
-          !originTransferred &&
-          acquiredProps.fetchDocument !== opened.fetchDocument
-        )
-          acquiredProps.releaseOrigin?.();
+        if (!originTransferred) {
+          if (acquiredProps.fetchDocument !== opened.fetchDocument)
+            acquiredProps.releaseOrigin?.();
+          if (!cancelled) {
+            // A retained canvas owns this resource's authority. Recheck through
+            // its captured origin and epoch fence instead of discarding a new
+            // borrower's answer or publishing one that a newer check superseded.
+            await opened.refreshAccess('reconnect').catch((error: unknown) => {
+              props.onError?.(error);
+            });
+          }
+        }
         if (cancelled) drain();
         else {
           setResource(opened);

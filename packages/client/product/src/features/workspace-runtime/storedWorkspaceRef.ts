@@ -95,3 +95,25 @@ export function storedWorkspaceRefKey(input: StoredWorkspaceRef): string {
         ],
   );
 }
+
+export function parseStoredWorkspaceRefKey(key: string): StoredWorkspaceRef {
+  const parts: unknown = JSON.parse(key);
+  if (!Array.isArray(parts) || parts[0] !== 'workspace')
+    throw new Error('Invalid stored workspace key');
+  if (parts[1] === 'local' && parts.length === 5)
+    return parseStoredWorkspaceRef({
+      workspaceId: parts[4],
+      origin: { kind: 'local', accountId: parts[2], libraryId: parts[3] },
+    });
+  if (parts[1] === 'hosted' && parts.length === 6)
+    return parseStoredWorkspaceRef({
+      workspaceId: parts[5],
+      origin: {
+        kind: 'hosted',
+        accountId: parts[2],
+        endpoint: parts[3],
+        ...(parts[4] === null ? {} : { linkId: parts[4] }),
+      },
+    });
+  throw new Error('Invalid stored workspace key');
+}
