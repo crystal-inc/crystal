@@ -338,9 +338,17 @@ it('roundtrips multiple real typefaces and restores cold offline glyphs, variati
     [],
   );
   vi.stubGlobal('document', { fonts: { add: vi.fn(), delete: vi.fn() } });
+  const descriptors: FontFaceDescriptors[] = [];
   vi.stubGlobal(
     'FontFace',
     class {
+      constructor(
+        _family: string,
+        _source: unknown,
+        options: FontFaceDescriptors,
+      ) {
+        descriptors.push(options);
+      }
       async load() {
         return this;
       }
@@ -386,6 +394,21 @@ it('roundtrips multiple real typefaces and restores cold offline glyphs, variati
         (font) => font.family === family,
       );
       expect(restored).toHaveLength(2);
+      expect(restored).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            subsetTag: 'latin',
+            unicodeRanges: [[0, 127]],
+          }),
+          expect.objectContaining({
+            subsetTag: 'arabic',
+            unicodeRanges: [[0x600, 0x6ff]],
+          }),
+        ]),
+      );
+      expect(
+        descriptors.map((descriptor) => descriptor.unicodeRange).sort(),
+      ).toEqual(['U+0-7f', 'U+600-6ff', 'U+600-6ff'].sort());
       expect(
         restored.find((font) => font.subsetTag === 'latin')?.font.glyph(0x41),
       ).toBeGreaterThan(0);

@@ -124,6 +124,36 @@ export function createNativeLocalLibrary(
       throw writeFailure(cause);
     }
   }
+  /** One exact native handle owns staging, ordered chunks and final publication. */
+  async function transfer(
+    shared: SharedHandle,
+    operation: 'append_start' | 'checkpoint_start' | 'values_cas_start',
+    metadata: Record<string, unknown>,
+    body: Uint8Array,
+  ) {
+    const started = await io(shared, operation, {
+      ...metadata,
+      totalLength: String(body.byteLength),
+    });
+    const transferId = libraryString(started.header.transferId);
+    try {
+      for (
+        let offset = 0;
+        offset < body.byteLength;
+        offset += LIBRARY_FRAME_MAX_BODY
+      )
+        await io(
+          shared,
+          'append_part',
+          { transferId, offset: String(offset) },
+          body.subarray(offset, offset + LIBRARY_FRAME_MAX_BODY),
+        );
+      return await io(shared, 'append_commit', { transferId });
+    } catch (error) {
+      await io(shared, 'append_abort', { transferId }).catch(() => {});
+      throw error;
+    }
+  }
   async function openLibrary(
     accountId: string,
     libraryId?: string,
@@ -243,34 +273,13 @@ export function createNativeLocalLibrary(
               { streamId: input.streamId, operationId: input.operationId },
               input.update,
             );
-          else {
-            const started = await io(shared, 'append_start', {
-              streamId: input.streamId,
-              operationId: input.operationId,
-              totalLength: String(input.update.byteLength),
-            });
-            const transferId = libraryString(started.header.transferId);
-            try {
-              for (
-                let offset = 0;
-                offset < input.update.byteLength;
-                offset += LIBRARY_FRAME_MAX_BODY
-              )
-                await io(
-                  shared,
-                  'append_part',
-                  { transferId, offset: String(offset) },
-                  input.update.subarray(
-                    offset,
-                    offset + LIBRARY_FRAME_MAX_BODY,
-                  ),
-                );
-              response = await io(shared, 'append_commit', { transferId });
-            } catch (error) {
-              void io(shared, 'append_abort', { transferId }).catch(() => {});
-              throw error;
-            }
-          }
+          else
+            response = await transfer(
+              shared,
+              'append_start',
+              { streamId: input.streamId, operationId: input.operationId },
+              input.update,
+            );
           const receipt = parseReceipt(
             response.header.receipt,
             shared,
@@ -295,30 +304,12 @@ export function createNativeLocalLibrary(
         }),
       checkpoint: (streamId, throughSequence, snapshot) =>
         run(async () => {
-          // Checkpoints can contain all embedded resources; the native transfer owns its chunks.
-          const started = await io(shared, 'checkpoint_start', {
-            streamId,
-            throughSequence,
-            totalLength: String(snapshot.byteLength),
-          });
-          const transferId = libraryString(started.header.transferId);
-          try {
-            for (
-              let offset = 0;
-              offset < snapshot.byteLength;
-              offset += LIBRARY_FRAME_MAX_BODY
-            )
-              await io(
-                shared,
-                'append_part',
-                { transferId, offset: String(offset) },
-                snapshot.subarray(offset, offset + LIBRARY_FRAME_MAX_BODY),
-              );
-            await io(shared, 'append_commit', { transferId });
-          } catch (error) {
-            void io(shared, 'append_abort', { transferId }).catch(() => {});
-            throw error;
-          }
+          await transfer(
+            shared,
+            'checkpoint_start',
+            { streamId, throughSequence },
+            snapshot,
+          );
         }),
       load: (streamId) =>
         withLoad(async () => {
@@ -372,17 +363,31 @@ export function createNativeLocalLibrary(
               {},
               new TextEncoder().encode(JSON.stringify(keys)),
             );
-            const versions = started.header.versions;
+            const inline = started.header.versions;
+            const records = await readLibraryRecords(
+              (op, meta) => io(shared, op, meta),
+              libraryString(started.header.loadId),
+              Array.isArray(inline)
+                ? inline.filter((version: unknown) => version !== null).length
+                : Number(librarySequence(started.header.recordCount)),
+            );
+            const versions: unknown =
+              inline ??
+              JSON.parse(
+                new TextDecoder('utf-8', { fatal: true }).decode(
+                  records.shift(),
+                ),
+              );
             if (!Array.isArray(versions) || versions.length !== keys.length)
               throw new Error('INVALID_VALUE_SNAPSHOT');
             const parsed = versions.map((version: unknown) =>
               version === null ? null : librarySequence(version),
             );
-            const records = await readLibraryRecords(
-              (op, meta) => io(shared, op, meta),
-              libraryString(started.header.loadId),
-              parsed.filter((version) => version !== null).length,
-            );
+            if (
+              records.length !==
+              parsed.filter((version) => version !== null).length
+            )
+              throw new Error('INVALID_VALUE_SNAPSHOT');
             let next = 0;
             return parsed.map((version) => ({
               version,
@@ -393,12 +398,20 @@ export function createNativeLocalLibrary(
       compareExchange: (key, expectedVersion, value) =>
         borrowed(() =>
           run(async () => {
-            const reply = await io(
-              shared,
-              'values_cas',
-              { key, expectedVersion, delete: value === undefined },
-              value,
-            );
+            const reply =
+              value !== undefined && value.byteLength > LIBRARY_FRAME_MAX_BODY
+                ? await transfer(
+                    shared,
+                    'values_cas_start',
+                    { key, expectedVersion },
+                    value,
+                  )
+                : await io(
+                    shared,
+                    'values_cas',
+                    { key, expectedVersion, delete: value === undefined },
+                    value,
+                  );
             const result = reply.header.result;
             if (!isLibraryRecord(result) || typeof result.applied !== 'boolean')
               throw new Error('INVALID_VALUE_RECEIPT');

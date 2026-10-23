@@ -5,7 +5,7 @@ use super::{
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
-fn validate_key(key: &str) -> Result<(), LocalLibraryError> {
+pub(super) fn validate_key(key: &str) -> Result<(), LocalLibraryError> {
     if key.is_empty() || key.len() > 1024 || key.chars().any(char::is_control) {
         return Err(LocalLibraryError::InvalidIdentity);
     }
@@ -21,7 +21,7 @@ impl LibraryStore {
         keys: &[String],
     ) -> Result<Vec<StoredValue>, LocalLibraryError> {
         self.require_binding(identity)?;
-        if keys.len() > 256 {
+        if keys.len() > 1_000_000 {
             return Err(LocalLibraryError::ResourceLimit);
         }
         for key in keys {
@@ -65,7 +65,7 @@ impl LibraryStore {
     ) -> Result<CompareExchangeResult, LocalLibraryError> {
         self.require_binding(identity)?;
         validate_key(key)?;
-        if value.is_some_and(|bytes| bytes.len() > 8 * 1024 * 1024 || bytes.is_empty()) {
+        if value.is_some_and(|bytes| bytes.len() > 512 * 1024 * 1024 || bytes.is_empty()) {
             return Err(LocalLibraryError::ResourceLimit);
         }
         if let Some(version) = expected {

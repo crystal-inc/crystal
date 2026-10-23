@@ -10,7 +10,7 @@ export async function readLibraryRecords(
 ): Promise<Uint8Array[]> {
   libraryString(loadId);
   try {
-    if (!Number.isSafeInteger(count) || count < 0 || count > 1_000_000)
+    if (!Number.isSafeInteger(count) || count < 0 || count > 1_000_001)
       throw new Error('INVALID_LIBRARY_LOAD');
     const records: Uint8Array[] = [];
     for (let index = 0; index < count; index++) {

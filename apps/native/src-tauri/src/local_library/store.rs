@@ -20,6 +20,12 @@ pub struct LibraryStore {
     #[cfg(feature = "e2e-runtime")]
     pub(super) test_append: Option<super::types::TestAppendFault>,
 }
+struct InitializingDirectory(PathBuf);
+impl Drop for InitializingDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 fn reject_symlink(path: &Path) -> Result<(), LocalLibraryError> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(LocalLibraryError::InvalidIdentity),
@@ -104,17 +110,29 @@ impl LibraryStore {
             .ok_or(LocalLibraryError::InvalidIdentity)?;
         fs::create_dir_all(libraries)?;
         fs::File::open(root)?.sync_all()?;
-        fs::create_dir(directory)?;
+        if directory.exists() {
+            return Err(LocalLibraryError::AlreadyExists);
+        }
+        // A crash during schema creation must not publish a discoverable library.
+        let initializing = root.join("initializing-libraries");
+        reject_symlink(&initializing)?;
+        fs::create_dir_all(&initializing)?;
+        let staging_path = initializing.join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir(&staging_path)?;
+        let staging = InitializingDirectory(staging_path);
         #[cfg(unix)]
-        fs::set_permissions(directory, fs::Permissions::from_mode(0o700))?;
-        fs::File::open(libraries)?.sync_all()?;
+        {
+            fs::set_permissions(&initializing, fs::Permissions::from_mode(0o700))?;
+            fs::set_permissions(&staging.0, fs::Permissions::from_mode(0o700))?;
+        }
+        let staged_path = staging.0.join("library.sqlite3");
         let mut file_options = fs::OpenOptions::new();
         file_options.write(true).create_new(true);
         #[cfg(unix)]
         file_options.mode(0o600);
-        file_options.open(&path)?.sync_all()?;
+        file_options.open(&staged_path)?.sync_all()?;
         let mut connection = Connection::open_with_flags(
-            &path,
+            &staged_path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         schema::configure(&connection)?;
@@ -143,15 +161,16 @@ impl LibraryStore {
         transaction
             .commit()
             .map_err(|error| LocalLibraryError::CommitUnknown(Box::new(error.into())))?;
-        fs::File::open(directory)?.sync_all()?;
-        Ok(Self {
-            connection,
-            identity,
-            path,
-            hooks: Default::default(),
-            #[cfg(feature = "e2e-runtime")]
-            test_append: None,
-        })
+        connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        connection
+            .close()
+            .map_err(|(_, error)| LocalLibraryError::from(error))?;
+        fs::File::open(&staged_path)?.sync_all()?;
+        fs::File::open(&staging.0)?.sync_all()?;
+        fs::rename(&staging.0, directory)?;
+        fs::File::open(libraries)?.sync_all()?;
+        fs::File::open(initializing)?.sync_all()?;
+        Self::open(root, identity)
     }
     pub fn open(root: &Path, identity: LibraryIdentity) -> Result<Self, LocalLibraryError> {
         let path = database_path(root, &identity)?;
