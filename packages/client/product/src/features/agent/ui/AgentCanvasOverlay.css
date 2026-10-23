@@ -1,7 +1,7 @@
 .agent-canvas-overlay {
   --agent-color: var(--selection);
   --agent-review-light: #f3f7ff;
-  --agent-look-light: #dcecff;
+  --agent-look-light: var(--agent-review-light);
 }
 .agent-work-indicator {
   --agent-color: var(--page-tab-resource-icon);
@@ -109,7 +109,7 @@
     transform: translateY(0);
   }
   to {
-    transform: translateY(1700px);
+    transform: translateY(1850px);
   }
 }
 @keyframes agent-review {

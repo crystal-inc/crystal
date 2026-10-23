@@ -769,14 +769,8 @@ export async function exportCanvasAnimations(
           for (const stop of defs.querySelectorAll('stop'))
             stop.setAttribute('stop-color', 'white');
           // Dense along the gradient, cheap along an axis with constant alpha.
-          const width =
-            operation === 'read' ? 4 : operation === 'look' ? 1024 : 512;
-          const height =
-            operation === 'read'
-              ? 512
-              : operation === 'look'
-                ? Math.ceil((1024 * bounds[3]) / bounds[2])
-                : 4;
+          const width = operation === 'review' ? 512 : 4;
+          const height = operation === 'review' ? 4 : 512;
           const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" preserveAspectRatio="none" viewBox="${bounds.join(' ')}">${defs.outerHTML}${shape.outerHTML}</svg>`;
           const image = new Image();
           image.src = 'data:image/svg+xml;base64,' + btoa(svg);
