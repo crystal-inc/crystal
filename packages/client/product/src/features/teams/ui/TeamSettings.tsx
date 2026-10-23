@@ -112,7 +112,7 @@ function HostedTeamSettings({
         </h1>
         <p className='mt-1 text-label text-foreground-muted'>
           Your role: {team.role} ·{' '}
-          {team.role === 'owner'
+          {team.role === 'owner' || team.role === 'admin'
             ? 'Can edit all team content'
             : team.contentAccess === 'edit'
               ? 'Can edit'

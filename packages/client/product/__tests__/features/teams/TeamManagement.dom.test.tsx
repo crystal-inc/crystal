@@ -523,7 +523,7 @@ it('owner sees ownership actions; admin cannot promote role; pending invite can 
   expect(adminView.queryByRole('combobox', { name: 'Role' })).toBeNull();
   const alice = within(screen.getByRole('form', { name: 'Manage Alice' }));
   await admin.user.selectOptions(
-    alice.getByRole('combobox', { name: 'Content access' }),
+    alice.getByRole('combobox', { name: 'Default content access' }),
     'edit',
   );
   await admin.user.click(alice.getByRole('button', { name: 'Save member' }));
@@ -538,6 +538,85 @@ it('owner sees ownership actions; admin cannot promote role; pending invite can 
       },
     }),
   );
+});
+it('admin with a stored view default is shown as able to edit all team content', async () => {
+  fixture({ role: 'admin' });
+  await screen.findByRole('heading', { name: 'Studio settings' });
+  expect(screen.getByText(/Your role: admin/).textContent).toContain(
+    'Can edit all team content',
+  );
+  const current = within(screen.getByRole('form', { name: 'Manage You' }));
+  expect(current.getByText('Can edit (admin)')).toBeTruthy();
+  expect(
+    current.queryByRole('combobox', { name: 'Default content access' }),
+  ).toBeNull();
+});
+it('promotion to admin has fixed edit access while demotion restores the editable member default', async () => {
+  const app = fixture();
+  const alice = within(
+    await screen.findByRole('form', { name: 'Manage Alice' }),
+  );
+  await app.user.selectOptions(
+    alice.getByRole('combobox', { name: 'Role' }),
+    'admin',
+  );
+  expect(alice.getByText('Can edit (admin)')).toBeTruthy();
+  expect(
+    alice.queryByRole('combobox', { name: 'Default content access' }),
+  ).toBeNull();
+  await app.user.click(alice.getByRole('button', { name: 'Save member' }));
+  await waitFor(() => expect(app.rows[1]!.member.role).toBe('admin'));
+  const updated = within(screen.getByRole('form', { name: 'Manage Alice' }));
+  await app.user.selectOptions(
+    updated.getByRole('combobox', { name: 'Role' }),
+    'member',
+  );
+  await app.user.selectOptions(
+    updated.getByRole('combobox', { name: 'Default content access' }),
+    'view',
+  );
+  await app.user.click(updated.getByRole('button', { name: 'Save member' }));
+  await waitFor(() =>
+    expect(app.rows[1]!.member).toMatchObject({
+      role: 'member',
+      contentAccess: 'view',
+    }),
+  );
+});
+it('admin invitations have fixed edit access and expose a default selector only for member invitations', async () => {
+  const app = fixture({ section: 'invitations' });
+  const form = within(
+    await screen.findByRole('form', { name: 'Invite a team member' }),
+  );
+  await app.user.selectOptions(
+    form.getByRole('combobox', { name: 'Invitation role' }),
+    'admin',
+  );
+  expect(form.getByText('Can edit all team content')).toBeTruthy();
+  expect(
+    form.queryByRole('combobox', { name: 'Default content access' }),
+  ).toBeNull();
+  await app.user.type(
+    form.getByRole('textbox', { name: 'Email' }),
+    'new-admin@example.test',
+  );
+  await app.user.click(form.getByRole('button', { name: 'Send invitation' }));
+  await waitFor(() =>
+    expect(app.invitations).toContainEqual(
+      expect.objectContaining({
+        email: 'new-admin@example.test',
+        teamRole: 'admin',
+        level: 'edit',
+      }),
+    ),
+  );
+  await app.user.selectOptions(
+    form.getByRole('combobox', { name: 'Invitation role' }),
+    'member',
+  );
+  expect(
+    form.getByRole('combobox', { name: 'Default content access' }),
+  ).toBeTruthy();
 });
 it('last owner gets a successor requirement independent of the searched member page', async () => {
   const app = fixture();
@@ -644,7 +723,7 @@ it('server refusal leaves access unchanged and allows retry', async () => {
     await screen.findByRole('form', { name: 'Manage Alice' }),
   );
   await app.user.selectOptions(
-    alice.getByRole('combobox', { name: 'Content access' }),
+    alice.getByRole('combobox', { name: 'Default content access' }),
     'edit',
   );
   await app.user.click(alice.getByRole('button', { name: 'Save member' }));
@@ -844,7 +923,7 @@ it('a slow mutation stays pending and never grants edit before the server respon
     await screen.findByRole('form', { name: 'Manage Alice' }),
   );
   await app.user.selectOptions(
-    alice.getByRole('combobox', { name: 'Content access' }),
+    alice.getByRole('combobox', { name: 'Default content access' }),
     'edit',
   );
   await app.user.click(alice.getByRole('button', { name: 'Save member' }));
@@ -1099,7 +1178,7 @@ it.each(['admin', 'owner'] as const)(
     const alice = within(screen.getByRole('form', { name: 'Manage Alice' }));
     expect(alice.queryByRole('combobox', { name: 'Role' })).toBeNull();
     await app.user.selectOptions(
-      alice.getByRole('combobox', { name: 'Content access' }),
+      alice.getByRole('combobox', { name: 'Default content access' }),
       'edit',
     );
     await app.user.click(alice.getByRole('button', { name: 'Save member' }));
@@ -1145,7 +1224,7 @@ it.each(['remove', 'block'] as const)(
     const form = screen.getByRole('form', { name: 'Manage Alice' });
     const alice = within(form);
     await app.user.selectOptions(
-      alice.getByRole('combobox', { name: 'Content access' }),
+      alice.getByRole('combobox', { name: 'Default content access' }),
       'edit',
     );
     await app.user.click(alice.getByRole('button', { name: 'Save member' }));
