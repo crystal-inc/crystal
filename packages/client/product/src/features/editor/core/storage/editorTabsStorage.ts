@@ -29,6 +29,7 @@ const schema = z
             kind: z.literal('browser'),
             contentViewId: id,
             workspaceId: id.optional(),
+            reference: reference.optional(),
           }),
         ]),
       }),
@@ -41,7 +42,6 @@ const schema = z
     const ids = new Set(value.tabs.map((tab) => tab.id));
     for (const tab of value.tabs) {
       if (
-        tab.resource.kind === 'canvas' &&
         tab.resource.reference &&
         tab.resource.reference.workspaceId !== tab.resource.workspaceId
       )

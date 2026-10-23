@@ -14,6 +14,7 @@ export type EditorTabResource =
       readonly kind: 'browser';
       readonly contentViewId: string;
       readonly workspaceId?: string;
+      readonly reference?: StoredWorkspaceRef;
     };
 export interface EditorTab {
   readonly id: string;
@@ -29,7 +30,11 @@ export interface EditorTabsSnapshot {
 }
 export function editorTabWorkspaceKey(
   resource: Extract<EditorTabResource, { kind: 'canvas' }>,
-): string {
+): string;
+export function editorTabWorkspaceKey(
+  resource: EditorTabResource,
+): string | undefined;
+export function editorTabWorkspaceKey(resource: EditorTabResource) {
   return resource.reference
     ? storedWorkspaceRefKey(resource.reference)
     : resource.workspaceId;
@@ -84,7 +89,6 @@ export function createEditorTabs(
     },
     open(resource: EditorTabResource, title: string, workspaceName?: string) {
       if (
-        resource.kind === 'canvas' &&
         resource.reference &&
         resource.reference.workspaceId !== resource.workspaceId
       )
@@ -106,9 +110,7 @@ export function createEditorTabs(
             ? (resource.workspaceId ?? snapshot.contextWorkspaceId)
             : snapshot.contextWorkspaceId,
         contextWorkspaceKey:
-          resource.kind === 'canvas'
-            ? editorTabWorkspaceKey(resource)
-            : snapshot.contextWorkspaceKey,
+          editorTabWorkspaceKey(resource) ?? snapshot.contextWorkspaceKey,
         tabs: existing
           ? snapshot.tabs.map((value) => (value.id === tab.id ? tab : value))
           : [...snapshot.tabs, tab],
@@ -139,7 +141,7 @@ export function createEditorTabs(
         (id !== snapshot.activeTabId ||
           ((tab.resource.kind === 'canvas' || tab.resource.workspaceId) &&
             snapshot.contextWorkspaceId !== tab.resource.workspaceId) ||
-          (tab.resource.kind === 'canvas' &&
+          (tab.resource.workspaceId &&
             snapshot.contextWorkspaceKey !==
               editorTabWorkspaceKey(tab.resource)))
       )
@@ -151,9 +153,7 @@ export function createEditorTabs(
               ? (tab.resource.workspaceId ?? snapshot.contextWorkspaceId)
               : snapshot.contextWorkspaceId,
           contextWorkspaceKey:
-            tab.resource.kind === 'canvas'
-              ? editorTabWorkspaceKey(tab.resource)
-              : snapshot.contextWorkspaceKey,
+            editorTabWorkspaceKey(tab.resource) ?? snapshot.contextWorkspaceKey,
         });
     },
     close(ids: readonly string[]) {
@@ -221,11 +221,7 @@ export function createEditorTabs(
         throw new Error('Legacy tabs belong to the hosted workspace');
       let changed = false;
       const tabs = snapshot.tabs.map((tab) => {
-        if (
-          tab.resource.kind !== 'canvas' ||
-          tab.resource.workspaceId !== workspaceId ||
-          tab.resource.reference
-        )
+        if (tab.resource.workspaceId !== workspaceId || tab.resource.reference)
           return tab;
         changed = true;
         return { ...tab, resource: { ...tab.resource, reference } };
