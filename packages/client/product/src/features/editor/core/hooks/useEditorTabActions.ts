@@ -58,7 +58,7 @@ export function useEditorTabActions() {
   const activate = (tab: EditorTab) => {
     let destination;
     if (
-      tab.resource.kind === 'canvas' &&
+      (tab.resource.kind === 'canvas' || tab.resource.reference) &&
       editorTabWorkspaceKey(tab.resource) !== identity.key
     ) {
       try {
@@ -67,7 +67,7 @@ export function useEditorTabActions() {
           destination = workspaceRoute(
             documents.restore(tab.resource.reference),
           );
-        } else
+        } else if (tab.resource.kind === 'canvas')
           destination = {
             screen: 'editor' as const,
             workspaceId: tab.resource.workspaceId,
@@ -83,6 +83,7 @@ export function useEditorTabActions() {
     editor?.restore();
     if (
       tab.resource.kind === 'browser' &&
+      !tab.resource.reference &&
       tab.resource.workspaceId &&
       tab.resource.workspaceId !== doc.id
     )
@@ -90,6 +91,8 @@ export function useEditorTabActions() {
         screen: 'editor',
         workspaceId: tab.resource.workspaceId,
       });
+    if (tab.resource.kind === 'browser' && destination)
+      navigation.navigate(destination);
     if (tab.resource.kind === 'canvas') {
       if (editorTabWorkspaceKey(tab.resource) === identity.key) {
         if (doc.getPage(tab.resource.pageId))
@@ -176,6 +179,7 @@ export function useEditorTabActions() {
             kind: 'browser',
             contentViewId: content.adapter.descriptor.viewId,
             workspaceId: doc.id,
+            reference: referenceFor(doc.id),
           },
           'Browser',
         );
@@ -231,6 +235,7 @@ export function useEditorTabActions() {
             kind: 'browser',
             contentViewId: content.adapter.descriptor.viewId,
             workspaceId: project.workspaceId,
+            reference: referenceFor(project.workspaceId),
           },
           project.name,
         );
