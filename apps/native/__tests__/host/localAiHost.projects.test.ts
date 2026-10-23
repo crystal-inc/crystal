@@ -134,7 +134,7 @@ it('opens an in-app preview after verified publication and before yielding the o
 it.each<CodeProjectLocalInput>([
   { action: 'get', projectId: 'project' },
   {
-    action: 'configure_preview',
+    action: 'set_preview_command',
     projectId: 'project',
     preview: { command: 'npm run dev' },
   },
@@ -164,7 +164,7 @@ it.each<CodeProjectLocalInput>([
 it.each<CodeProjectInput>([
   { action: 'get', projectId: 'project' },
   {
-    action: 'configure_preview',
+    action: 'set_preview_command',
     projectId: 'project',
     preview: { command: 'npm run dev' },
   },

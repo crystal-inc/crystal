@@ -30,6 +30,45 @@ afterEach(() => {
 const view = () =>
   screen.getByRole('status', { name: 'Workspace view' }).textContent;
 
+it('captures the chat launch before sync and does not send after navigation', async () => {
+  let release!: () => void;
+  documentSync.current = {
+    waitForReady: () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  };
+  const fake = createFakeAgentSessionService();
+  const capture = vi.spyOn(fake.service, 'captureLaunch');
+  const { user, doc } = await renderWithProductData(
+    <WorkSpaceHarness>
+      <WorkSpaceProbe />
+    </WorkSpaceHarness>,
+    { agentService: fake.service },
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole('status', { name: 'Can create chat' }).textContent,
+    ).toBe('true'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Probe start chat' }));
+  expect(capture).toHaveBeenCalledWith(doc.id);
+  expect(fake.service.createSession).not.toHaveBeenCalled();
+  setCurrentDoc(null);
+  try {
+    await act(async () => release());
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'Draft error' }).textContent,
+      ).not.toBe(''),
+    );
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+  } finally {
+    setCurrentDoc(doc);
+  }
+});
+
 async function render(
   fake = createFakeAgentSessionService(),
   initialSessionId?: string,

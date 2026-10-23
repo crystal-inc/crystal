@@ -34,7 +34,10 @@ it('delivers only matching sequenced publications and never exposes provider rec
             publication: {
               fence: assignment.fence,
               sequence: 1,
-              event: { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'answer' } },
+              event: {
+                kind: 'bounded-event',
+                event: { kind: 'message.delta', delta: 'answer' },
+              },
             },
           },
         });
@@ -80,7 +83,13 @@ it('accepts a contiguous receipt replay after an acknowledged prefix', async () 
           onmessage: (value: unknown) => void;
         };
         for (const [sequence, event] of [
-          [2, { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'remaining' } }],
+          [
+            2,
+            {
+              kind: 'bounded-event',
+              event: { kind: 'message.delta', delta: 'remaining' },
+            },
+          ],
           [3, { kind: 'completed', outcome: 'uncertain' }],
         ] as const) {
           channel.onmessage({
@@ -172,26 +181,48 @@ it.each(['no-terminal-frame', 'cancel-unavailable'] as const)(
 
 it('releases the reader when connection abort occurs while a publication is being consumed', async () => {
   let release!: () => void;
-  const host = createNativeLocalAiHost(async (command, args) => {
-    if (command === 'local_ai_execute') {
-      const channel = args?.channel as { onmessage(value: unknown): void };
-      const publish = (sequence: number, event: unknown) => channel.onmessage({
-        version: 1, requestId: args?.requestId, sequence,
-        payload: { kind: 'publication', publication: { fence: assignment.fence, sequence, event } },
-      });
-      publish(1, { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'partial' } });
-      release = () => publish(2, { kind: 'completed', outcome: 'uncertain' });
-    }
-    return null;
-  }, (onmessage) => ({ onmessage }));
+  const host = createNativeLocalAiHost(
+    async (command, args) => {
+      if (command === 'local_ai_execute') {
+        const channel = args?.channel as { onmessage(value: unknown): void };
+        const publish = (sequence: number, event: unknown) =>
+          channel.onmessage({
+            version: 1,
+            requestId: args?.requestId,
+            sequence,
+            payload: {
+              kind: 'publication',
+              publication: { fence: assignment.fence, sequence, event },
+            },
+          });
+        publish(1, {
+          kind: 'bounded-event',
+          event: { kind: 'message.delta', delta: 'partial' },
+        });
+        release = () => publish(2, { kind: 'completed', outcome: 'uncertain' });
+      }
+      return null;
+    },
+    (onmessage) => ({ onmessage }),
+  );
   const controller = new AbortController();
-  const iterator = host.execute(assignment, controller.signal)[Symbol.asyncIterator]();
+  const iterator = host
+    .execute(assignment, controller.signal)
+    [Symbol.asyncIterator]();
   expect((await iterator.next()).value?.sequence).toBe(1);
   const reason = new Error('connection retired during publication');
   controller.abort(reason);
   let outcome: 'pending' | 'resolved' | 'rejected' = 'pending';
   let error: unknown;
-  const next = iterator.next().then(() => { outcome = 'resolved'; }, (cause: unknown) => { outcome = 'rejected'; error = cause; });
+  const next = iterator.next().then(
+    () => {
+      outcome = 'resolved';
+    },
+    (cause: unknown) => {
+      outcome = 'rejected';
+      error = cause;
+    },
+  );
   try {
     await vi.waitFor(() => expect(outcome).toBe('rejected'));
     expect(error).toBe(reason);
@@ -217,7 +248,10 @@ it('rejects a gap after the first replayed publication', async () => {
             publication: {
               fence: assignment.fence,
               sequence,
-              event: { kind: 'bounded-event', event: { kind: 'message.delta', delta: 'part' } },
+              event: {
+                kind: 'bounded-event',
+                event: { kind: 'message.delta', delta: 'part' },
+              },
             },
           },
         });
@@ -484,126 +518,372 @@ it('forwards verified tool readiness and cleans up a subscription that resolves 
   expect(stop).toHaveBeenCalledOnce();
 });
 
-
 it.each([
   { action: 'list' as const },
   { url: 'http://localhost:5173/', action: 'open' as const },
   { viewId: 'v1', action: 'reload' as const },
   { viewId: 'v1', action: 'screenshot' as const },
-])('roundtrips a browser $action across reordered JSON keys without changing publication sequence', async (input) => {
-  const command = { kind: 'browser.execute' as const, workspaceId: 'workspace', operationId: 'call', input };
-  const browserAssignment = { ...assignment, command };
-  const result = { result: { views: [{ viewId: 'v1', title: 'App', url: 'http://localhost:5173/', loading: false }] } };
-  let respond!: (value: unknown) => void;
-  let requestId: unknown;
-  const invoke = vi.fn(async (name: string, args?: Record<string, unknown>) => {
-    if (name === 'local_ai_execute') {
-      requestId = args?.requestId;
-      const receiver = args?.channel as { onmessage(value: unknown): void };
-      respond = receiver.onmessage;
-      respond({ version: 1, requestId, sequence: 0, payload: {
-        ...command, input: Object.fromEntries(Object.entries(input).sort(([left], [right]) => left.localeCompare(right))),
-        kind: 'browser-request', requestToken: 'token', fence: assignment.fence,
-      } });
-    } else if (name === 'local_ai_browser_response') {
-      expect(args).toEqual({ requestToken: 'token', result, error: null });
-      for (const [sequence, event] of [
-        [1, { kind: 'browser-result', result }], [2, { kind: 'completed', outcome: 'completed' }],
-      ] as const) respond({ version: 1, requestId, sequence, payload: { kind: 'publication', publication: { fence: assignment.fence, sequence, event } } });
+  {
+    viewId: 'v1',
+    action: 'screenshot' as const,
+    viewport: { width: 390, height: 844 },
+    target: { selector: 'main' },
+  },
+])(
+  'roundtrips a browser $action across reordered JSON keys without changing publication sequence',
+  async (input) => {
+    const command = {
+      kind: 'browser.execute' as const,
+      workspaceId: 'workspace',
+      operationId: 'call',
+      input,
+    };
+    const browserAssignment = { ...assignment, command };
+    const result = {
+      result: {
+        views: [
+          {
+            viewId: 'v1',
+            title: 'App',
+            url: 'http://localhost:5173/',
+            loading: false,
+          },
+        ],
+      },
+    };
+    let respond!: (value: unknown) => void;
+    let requestId: unknown;
+    const invoke = vi.fn(
+      async (name: string, args?: Record<string, unknown>) => {
+        if (name === 'local_ai_execute') {
+          requestId = args?.requestId;
+          const receiver = args?.channel as { onmessage(value: unknown): void };
+          respond = receiver.onmessage;
+          respond({
+            version: 1,
+            requestId,
+            sequence: 0,
+            payload: {
+              ...command,
+              input: Object.fromEntries(
+                Object.entries(input).sort(([left], [right]) =>
+                  left.localeCompare(right),
+                ),
+              ),
+              kind: 'browser-request',
+              requestToken: 'token',
+              fence: assignment.fence,
+            },
+          });
+        } else if (name === 'local_ai_browser_response') {
+          expect(args).toEqual({ requestToken: 'token', result, error: null });
+          for (const [sequence, event] of [
+            [1, { kind: 'browser-result', result }],
+            [2, { kind: 'completed', outcome: 'completed' }],
+          ] as const)
+            respond({
+              version: 1,
+              requestId,
+              sequence,
+              payload: {
+                kind: 'publication',
+                publication: { fence: assignment.fence, sequence, event },
+              },
+            });
+        }
+        return null;
+      },
+    );
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    await host.bindPrincipal('user-1');
+    const unregister = host.registerBrowserWorkspace!(
+      'workspace',
+      'user-1',
+      async () => result,
+    );
+    try {
+      const events = [];
+      for await (const event of host.execute(
+        browserAssignment,
+        new AbortController().signal,
+      ))
+        events.push(event);
+      expect(events.map((event) => event.sequence)).toEqual([1, 2]);
+      expect(events[0]?.event).toEqual({ kind: 'browser-result', result });
+    } finally {
+      unregister();
     }
-    return null;
-  });
-  const host = createNativeLocalAiHost(invoke, onmessage => ({ onmessage }));
-  await host.bindPrincipal('user-1');
-  const unregister = host.registerBrowserWorkspace!('workspace', 'user-1', async () => result);
-  try {
-    const events = [];
-    for await (const event of host.execute(browserAssignment, new AbortController().signal)) events.push(event);
-    expect(events.map(event => event.sequence)).toEqual([1, 2]);
-    expect(events[0]?.event).toEqual({ kind: 'browser-result', result });
-  } finally { unregister(); }
-});
+  },
+);
 
 it.each([
   { nextPrincipal: 'user-1', allowed: true },
   { nextPrincipal: 'user-2', allowed: false },
-])('keeps browser registrations only usable by their explicit owner after rebind: $nextPrincipal', async ({ nextPrincipal, allowed }) => {
-  let receive!: (value: unknown) => void;
-  let requestId: unknown;
-  let browserCalls = 0;
-  const ownAssignment = { ...assignment, principalId: nextPrincipal, command: {
-    kind: 'browser.execute' as const, workspaceId: 'workspace', operationId: 'list', input: { action: 'list' as const },
-  } };
-  const result = { result: { views: [] } };
-  const invoke = async (name: string, args?: Record<string, unknown>) => {
-    if (name === 'local_ai_execute') {
-      requestId = args?.requestId;
-      receive = (args?.channel as { onmessage(value: unknown): void }).onmessage;
-      receive({ version: 1, requestId, sequence: 0, payload: { ...ownAssignment.command,
-        kind: 'browser-request', requestToken: 'browser-token', fence: ownAssignment.fence } });
-    } else if (name === 'local_ai_browser_response') {
-      const event = args?.error ? { kind: 'browser-error', message: args.error } : { kind: 'browser-result', result: args?.result };
-      receive({ version: 1, requestId, sequence: 1, payload: { kind: 'publication', publication: { fence: ownAssignment.fence, sequence: 1, event } } });
-      receive({ version: 1, requestId, sequence: 2, payload: { kind: 'publication', publication: { fence: ownAssignment.fence, sequence: 2, event: { kind: 'completed', outcome: 'completed' } } } });
+])(
+  'keeps browser registrations only usable by their explicit owner after rebind: $nextPrincipal',
+  async ({ nextPrincipal, allowed }) => {
+    let receive!: (value: unknown) => void;
+    let requestId: unknown;
+    let browserCalls = 0;
+    const ownAssignment = {
+      ...assignment,
+      principalId: nextPrincipal,
+      command: {
+        kind: 'browser.execute' as const,
+        workspaceId: 'workspace',
+        operationId: 'list',
+        input: { action: 'list' as const },
+      },
+    };
+    const result = { result: { views: [] } };
+    const invoke = async (name: string, args?: Record<string, unknown>) => {
+      if (name === 'local_ai_execute') {
+        requestId = args?.requestId;
+        receive = (args?.channel as { onmessage(value: unknown): void })
+          .onmessage;
+        receive({
+          version: 1,
+          requestId,
+          sequence: 0,
+          payload: {
+            ...ownAssignment.command,
+            kind: 'browser-request',
+            requestToken: 'browser-token',
+            fence: ownAssignment.fence,
+          },
+        });
+      } else if (name === 'local_ai_browser_response') {
+        const event = args?.error
+          ? { kind: 'browser-error', message: args.error }
+          : { kind: 'browser-result', result: args?.result };
+        receive({
+          version: 1,
+          requestId,
+          sequence: 1,
+          payload: {
+            kind: 'publication',
+            publication: { fence: ownAssignment.fence, sequence: 1, event },
+          },
+        });
+        receive({
+          version: 1,
+          requestId,
+          sequence: 2,
+          payload: {
+            kind: 'publication',
+            publication: {
+              fence: ownAssignment.fence,
+              sequence: 2,
+              event: { kind: 'completed', outcome: 'completed' },
+            },
+          },
+        });
+      }
+      return null;
+    };
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    await host.bindPrincipal('user-1');
+    const unregister = host.registerBrowserWorkspace!(
+      'workspace',
+      'user-1',
+      async () => {
+        browserCalls++;
+        return result;
+      },
+    );
+    try {
+      await host.bindPrincipal(null);
+      await host.bindPrincipal(nextPrincipal);
+      const events = [];
+      for await (const publication of host.execute(
+        ownAssignment,
+        new AbortController().signal,
+      ))
+        events.push(publication.event);
+      expect(browserCalls).toBe(allowed ? 1 : 0);
+      expect(events[0]?.kind).toBe(
+        allowed ? 'browser-result' : 'browser-error',
+      );
+      expect(events.at(-1)).toEqual({
+        kind: 'completed',
+        outcome: 'completed',
+      });
+    } finally {
+      unregister();
     }
-    return null;
-  };
-  const host = createNativeLocalAiHost(invoke, onmessage => ({ onmessage }));
-  await host.bindPrincipal('user-1');
-  const unregister = host.registerBrowserWorkspace!('workspace', 'user-1', async () => { browserCalls++; return result; });
-  try {
-    await host.bindPrincipal(null);
-    await host.bindPrincipal(nextPrincipal);
-    const events = [];
-    for await (const publication of host.execute(ownAssignment, new AbortController().signal)) events.push(publication.event);
-    expect(browserCalls).toBe(allowed ? 1 : 0);
-    expect(events[0]?.kind).toBe(allowed ? 'browser-result' : 'browser-error');
-    expect(events.at(-1)).toEqual({ kind: 'completed', outcome: 'completed' });
-  } finally { unregister(); }
-});
+  },
+);
 
-it.each(['UNCERTAIN', 'UNAVAILABLE'])('preserves a helper %s error and cancels its owned execution', async (code) => {
-  const invoke = vi.fn(async (name: string, args?: Record<string, unknown>) => {
-    if (name === 'local_ai_execute') {
-      const receiver = args?.channel as { onmessage(value: unknown): void };
-      receiver.onmessage({ version: 1, requestId: args?.requestId, sequence: 0,
-        payload: { kind: 'error', code } });
+it.each(['UNCERTAIN', 'UNAVAILABLE'])(
+  'preserves a helper %s error and cancels its owned execution',
+  async (code) => {
+    const invoke = vi.fn(
+      async (name: string, args?: Record<string, unknown>) => {
+        if (name === 'local_ai_execute') {
+          const receiver = args?.channel as { onmessage(value: unknown): void };
+          receiver.onmessage({
+            version: 1,
+            requestId: args?.requestId,
+            sequence: 0,
+            payload: { kind: 'error', code },
+          });
+        }
+        return null;
+      },
+    );
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    await expect(
+      (async () => {
+        for await (const _event of host.execute(
+          assignment,
+          new AbortController().signal,
+        )) {
+          /* drain */
+        }
+      })(),
+    ).rejects.toThrow(`LOCAL_AI_${code}`);
+    expect(invoke).toHaveBeenCalledWith('local_ai_cancel', {
+      fence: assignment.fence,
+    });
+  },
+);
+
+it.each([
+  { viewport: 'user' as const, target: 'page' as const },
+  { viewport: { width: 800, height: 600 }, target: 'page' as const },
+  { viewport: { width: 390, height: 844 }, target: { selector: 'main' } },
+])(
+  'rejects screenshot argument changes at the helper boundary: $viewport $target',
+  async (options) => {
+    const command = {
+      kind: 'browser.execute' as const,
+      workspaceId: 'workspace',
+      operationId: 'capture',
+      input: {
+        action: 'screenshot' as const,
+        viewId: 'view',
+        viewport: { width: 390, height: 844 },
+        target: 'page' as const,
+      },
+    };
+    const executeBrowser = vi.fn();
+    const invoke = vi.fn(
+      async (name: string, args?: Record<string, unknown>) => {
+        if (name === 'local_ai_execute') {
+          const receiver = args?.channel as { onmessage(value: unknown): void };
+          receiver.onmessage({
+            version: 1,
+            requestId: args?.requestId,
+            sequence: 0,
+            payload: {
+              ...command,
+              kind: 'browser-request',
+              requestToken: 'token',
+              fence: assignment.fence,
+              input: { ...command.input, ...options },
+            },
+          });
+        }
+        return null;
+      },
+    );
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    await host.bindPrincipal('user-1');
+    const release = host.registerBrowserWorkspace!(
+      'workspace',
+      'user-1',
+      executeBrowser,
+    );
+    try {
+      await expect(
+        (async () => {
+          for await (const _event of host.execute(
+            { ...assignment, command },
+            new AbortController().signal,
+          )) {
+            /* drain */
+          }
+        })(),
+      ).rejects.toThrow('LOCAL_AI_INVALID_BROWSER_REQUEST');
+      expect(executeBrowser).not.toHaveBeenCalled();
+    } finally {
+      release();
     }
-    return null;
-  });
-  const host = createNativeLocalAiHost(invoke, onmessage => ({ onmessage }));
-  await expect((async () => {
-    for await (const _event of host.execute(assignment, new AbortController().signal)) { /* drain */ }
-  })()).rejects.toThrow(`LOCAL_AI_${code}`);
-  expect(invoke).toHaveBeenCalledWith('local_ai_cancel', { fence: assignment.fence });
-});
+  },
+);
 
 it.each([
   { action: 'open' as const, url: 'http://localhost:5175/' },
-  { action: 'open' as const, url: 'http://localhost:5173/', viewId: 'another-tab' },
+  {
+    action: 'open' as const,
+    url: 'http://localhost:5173/',
+    viewId: 'another-tab',
+  },
   { action: 'list' as const },
-])('rejects changed browser arguments $action and cancels without executing them', async (changedInput) => {
-  const command = { kind: 'browser.execute' as const, workspaceId: 'workspace', operationId: 'call',
-    input: { action: 'open' as const, url: 'http://localhost:5173/' } };
-  const executeBrowser = vi.fn();
-  const invoke = vi.fn(async (name: string, args?: Record<string, unknown>) => {
-    if (name === 'local_ai_execute') {
-      const receiver = args?.channel as { onmessage(value: unknown): void };
-      receiver.onmessage({ version: 1, requestId: args?.requestId, sequence: 0, payload: {
-        ...command, kind: 'browser-request', requestToken: 'token', fence: assignment.fence,
-        input: changedInput,
-      } });
+])(
+  'rejects changed browser arguments $action and cancels without executing them',
+  async (changedInput) => {
+    const command = {
+      kind: 'browser.execute' as const,
+      workspaceId: 'workspace',
+      operationId: 'call',
+      input: { action: 'open' as const, url: 'http://localhost:5173/' },
+    };
+    const executeBrowser = vi.fn();
+    const invoke = vi.fn(
+      async (name: string, args?: Record<string, unknown>) => {
+        if (name === 'local_ai_execute') {
+          const receiver = args?.channel as { onmessage(value: unknown): void };
+          receiver.onmessage({
+            version: 1,
+            requestId: args?.requestId,
+            sequence: 0,
+            payload: {
+              ...command,
+              kind: 'browser-request',
+              requestToken: 'token',
+              fence: assignment.fence,
+              input: changedInput,
+            },
+          });
+        }
+        return null;
+      },
+    );
+    const host = createNativeLocalAiHost(invoke, (onmessage) => ({
+      onmessage,
+    }));
+    await host.bindPrincipal('user-1');
+    const release = host.registerBrowserWorkspace!(
+      'workspace',
+      'user-1',
+      executeBrowser,
+    );
+    try {
+      await expect(
+        (async () => {
+          for await (const _event of host.execute(
+            { ...assignment, command },
+            new AbortController().signal,
+          )) {
+            /* drain */
+          }
+        })(),
+      ).rejects.toThrow('LOCAL_AI_INVALID_BROWSER_REQUEST');
+      expect(executeBrowser).not.toHaveBeenCalled();
+      expect(invoke).toHaveBeenCalledWith('local_ai_cancel', {
+        fence: assignment.fence,
+      });
+    } finally {
+      release();
     }
-    return null;
-  });
-  const host = createNativeLocalAiHost(invoke, onmessage => ({ onmessage }));
-  await host.bindPrincipal('user-1');
-  const release = host.registerBrowserWorkspace!('workspace', 'user-1', executeBrowser);
-  try {
-    await expect((async () => {
-      for await (const _event of host.execute({ ...assignment, command }, new AbortController().signal)) { /* drain */ }
-    })()).rejects.toThrow('LOCAL_AI_INVALID_BROWSER_REQUEST');
-    expect(executeBrowser).not.toHaveBeenCalled();
-    expect(invoke).toHaveBeenCalledWith('local_ai_cancel', { fence: assignment.fence });
-  } finally { release(); }
-});
+  },
+);

@@ -11,6 +11,12 @@ use std::{
 
 type Completion = Box<dyn FnOnce(Result<String, String>) + Send>;
 
+#[derive(Clone, Copy)]
+struct LayoutState {
+    mode: usize,
+    size: CGSize,
+}
+
 define_class!(
     #[unsafe(super(NSImageView))]
     #[name = "CrystalBrowserScreenshotShield"]
@@ -61,6 +67,7 @@ pub(super) struct Capture {
     responder: Option<Retained<NSResponder>>,
     scroll: Cell<Option<(f64, f64)>>,
     resized: Cell<bool>,
+    layout: Cell<Option<LayoutState>>,
     restoring: Cell<bool>,
     epoch: Cell<u64>,
     result: RefCell<Option<Result<String, String>>>,
@@ -102,6 +109,10 @@ pub(super) fn start(
         || !guest
             .view
             .respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:))
+        || !guest.view.respondsToSelector(sel!(_layoutMode))
+        || !guest.view.respondsToSelector(sel!(_setLayoutMode:))
+        || !guest.view.respondsToSelector(sel!(_fixedLayoutSize))
+        || !guest.view.respondsToSelector(sel!(_setFixedLayoutSize:))
     {
         return Err("screenshot-unavailable: WebKit presentation support is unavailable".into());
     }
@@ -134,6 +145,7 @@ pub(super) fn start(
         responder,
         scroll: Cell::new(None),
         resized: Cell::new(false),
+        layout: Cell::new(None),
         restoring: Cell::new(false),
         epoch: Cell::new(0),
         result: RefCell::new(None),
@@ -325,6 +337,18 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
             let viewport = value["viewport"].as_bool().unwrap_or(false);
             let size = if viewport { this.viewport } else { CGSize::new(this.viewport.width.max(rect.x + rect.width), this.viewport.height.max(rect.y + rect.height)) };
             if let Err(error) = validate_surface(size, &this.view) { this.restore(Err(error), false); return; }
+            if size != this.viewport {
+                // Grow the paint surface while keeping CSS layout and viewport units fixed.
+                // WebKit _WKLayoutModeFixedSize is 1; preserve the previous settings.
+                unsafe {
+                    this.layout.set(Some(LayoutState {
+                        mode: msg_send![&*this.view, _layoutMode],
+                        size: msg_send![&*this.view, _fixedLayoutSize],
+                    }));
+                    let _: () = msg_send![&*this.view, _setFixedLayoutSize: this.viewport];
+                    let _: () = msg_send![&*this.view, _setLayoutMode: 1usize];
+                }
+            }
             this.view.setFrameSize(size);
             this.presentation(move |this| {
                 this.snapshot(Some(CGRect::new(CGPoint::new(rect.x, rect.y), CGSize::new(rect.width, rect.height))), |this, image| {
@@ -336,6 +360,14 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
     }
     pub(super) fn cancel(self: &Rc<Self>, reason: &str, document_changed: bool) {
         self.restore(Err(reason.into()), document_changed);
+    }
+    fn restore_layout(&self) {
+        if let Some(layout) = self.layout.take() {
+            unsafe {
+                let _: () = msg_send![&*self.view, _setFixedLayoutSize: layout.size];
+                let _: () = msg_send![&*self.view, _setLayoutMode: layout.mode];
+            }
+        }
     }
     fn restore(self: &Rc<Self>, result: Result<String, String>, document_changed: bool) {
         if self.done.borrow().is_none() {
@@ -353,6 +385,7 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
             self.cleanup();
             return;
         }
+        self.restore_layout();
         self.view.setFrame(self.container.bounds());
         self.after(Duration::from_secs(2), |this| {
             *this.result.borrow_mut() = Some(Err(
@@ -380,6 +413,7 @@ return JSON.stringify({{x,y,width:Math.ceil(r.x+r.width)-x,height:Math.ceil(r.y+
             return;
         };
         self.epoch.set(self.epoch.get() + 1);
+        self.restore_layout();
         self.view.setFrame(self.container.bounds());
         unsafe {
             let _: () = msg_send![&*self.view, _setWindowOcclusionDetectionEnabled: true];

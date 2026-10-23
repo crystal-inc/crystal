@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { BrowserInputSchema } from './browser';
+import { BrowserInputSchema } from '../src/browser';
 
 it.each(['screenshot', 'reload'])(
   'requires an explicit viewId for %s',

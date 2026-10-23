@@ -100,7 +100,11 @@ export function useEditorTabActions() {
       if (!content) return false;
       if (target === 'main')
         controller.open(
-          { kind: 'browser', contentViewId: content.adapter.descriptor.viewId },
+          {
+            kind: 'browser',
+            contentViewId: content.adapter.descriptor.viewId,
+            workspaceId: doc.id,
+          },
           'Browser',
         );
       editor.open(content);

@@ -33,13 +33,13 @@ export const CodeProjectInputSchema = z.discriminatedUnion('action', [
     projectId: z.string().min(1).max(200),
   }),
   z.strictObject({
-    action: z.literal('update_preview'),
+    action: z.literal('register_preview_process'),
     projectId: z.string().min(1).max(200),
     ...CodeProjectPreviewProcessSchema.shape,
     url: z.string().url().max(8192),
   }),
   z.strictObject({
-    action: z.literal('configure_preview'),
+    action: z.literal('set_preview_command'),
     projectId: z.string().min(1).max(200),
     preview: CodeProjectPreviewConfigSchema,
   }),
@@ -85,7 +85,7 @@ export const CodeProjectResultSchema = z.union([
 ]);
 export type CodeProjectResult = z.infer<typeof CodeProjectResultSchema>;
 export const CODE_PROJECT_DESCRIPTION =
-  'Create or attach a local code project in this workspace, list projects, or get a project\'s directory and preparation status. Create defaults to React + TypeScript + Vite with npm; template="empty" creates an empty directory for another stack. Attach preserves existing files. Returns absolute paths. Save the preview startup command, open the preview, or report its current process and URL.';
+  'Create, attach, list or inspect local projects. Create defaults to React + TypeScript + Vite with npm; template="empty" creates an empty directory. Attach preserves existing files. Work in the returned absolute directory. set_preview_command saves the startup command; open_preview starts the preview when needed and returns its process and URL. After restarting it yourself, register the new process and URL with register_preview_process.';
 const { $schema: _dialect, ...inputJsonSchema } = z.toJSONSchema(
   CodeProjectInputSchema,
   { target: 'draft-7' },

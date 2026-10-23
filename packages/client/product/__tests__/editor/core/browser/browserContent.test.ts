@@ -164,6 +164,8 @@ it('persists the code project identity without keeping a stale preview URL', asy
   )!;
   await request.navigate('http://localhost:54321');
   const saved = content.adapter.captureViewState!();
+  if (saved === null || typeof saved !== 'object')
+    throw new Error('Expected a saved browser view state');
   expect(saved).toEqual({
     url: null,
     workspaceId: 'canvas',
@@ -174,7 +176,10 @@ it('persists the code project identity without keeping a stale preview URL', asy
   let restored!: BrowserContentRequest;
   const next = restoreBrowserContent(
     {
-      descriptor: content.adapter.descriptor,
+      descriptor: {
+        ...content.adapter.descriptor,
+        resource: { ...content.adapter.descriptor.resource },
+      },
       title: 'Storefront',
       viewState: {
         ...saved,
@@ -196,7 +201,13 @@ it('persists the code project identity without keeping a stale preview URL', asy
   next.close();
 });
 
-it.each(['browser', 'project', 'canvas-preview', 'restored-project'] as const)(
+it.each([
+  'browser',
+  'project',
+  'canvas-preview',
+  'restored-browser',
+  'restored-project',
+] as const)(
   'publishes stable metadata for a %s and replaces it only when its displayed fields change',
   async (kind) => {
     let native: BrowserState = {
@@ -248,20 +259,18 @@ it.each(['browser', 'project', 'canvas-preview', 'restored-project'] as const)(
             title: 'Canvas preview',
             html: '<main>Preview</main>',
           })!
-        : createBrowserContent(
-            host,
-            render,
-            null,
-            project
-              ? {
-                  workspaceId: 'canvas',
-                  codeProject: { id: 'project', name: 'Storefront' },
-                }
-              : {},
-          )!;
-    if (kind === 'restored-project') {
+        : createBrowserContent(host, render, null, {
+            workspaceId: 'canvas',
+            ...(project
+              ? { codeProject: { id: 'project', name: 'Storefront' } }
+              : {}),
+          })!;
+    if (kind === 'restored-browser' || kind === 'restored-project') {
       const saved = {
-        descriptor: content.adapter.descriptor,
+        descriptor: {
+          ...content.adapter.descriptor,
+          resource: { ...content.adapter.descriptor.resource },
+        },
         title: content.title,
         viewState: content.adapter.captureViewState!(),
       };
@@ -296,6 +305,11 @@ it.each(['browser', 'project', 'canvas-preview', 'restored-project'] as const)(
       expect(loading.loading).toBe(true);
       expect(renamed.loading).toBe(false);
       expect(content.adapter.getMetadata!()).toBe(loading);
+      content.close();
+      expect(listeners.size).toBe(0);
+      expect(content.adapter.getMetadata!()).toBe(initial);
+      publish({ title: 'Late native update', loading: false });
+      expect(content.adapter.getMetadata!()).toBe(initial);
     } finally {
       content.close();
     }

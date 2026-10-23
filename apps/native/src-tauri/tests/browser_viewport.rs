@@ -5,7 +5,7 @@
 mod types;
 #[cfg(target_os = "macos")]
 use types::{
-    BrowserEvent, BrowserHtmlDocument, BrowserRect, BrowserScreenshotOptions, BrowserState,
+    BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect, BrowserScreenshotOptions, BrowserState,
     DocumentRect, PickedElement, PickerAction,
 };
 #[cfg(target_os = "macos")]
@@ -293,6 +293,41 @@ fn main() {
         );
         assert_restored();
     }
+    evaluate("document.body.insertAdjacentHTML('beforeend','<div id=viewport-relative style=\"position:absolute;top:100vh;left:0;width:100px;height:100px;background:lime\"></div>');return true;");
+    let relative = decode(capture_raw(options(serde_json::json!({"viewport":{"width":390,"height":844},"target":{"selector":"#viewport-relative"}}))).unwrap());
+    let color = relative.colorAtX_y(relative.pixelsWide() / 2, relative.pixelsHigh() / 2).unwrap();
+    assert_eq!(
+        [color.redComponent(), color.greenComponent(), color.blueComponent()],
+        [0., 1., 0.],
+        "selector bounds and pixels use the requested CSS viewport"
+    );
+    assert_restored();
+    evaluate("document.getElementById('viewport-relative').remove();return true;");
+    evaluate("document.body.insertAdjacentHTML('beforeend','<div id=width-relative style=\"position:absolute;top:0;left:100vw;width:100vw;height:100px;background:lime\"></div>');return true;");
+    let wide = decode(capture_raw(options(serde_json::json!({"viewport":{"width":390,"height":844},"target":{"selector":"#width-relative"}}))).unwrap());
+    assert_eq!(wide.size(), CGSize::new(390., 100.));
+    let color = wide.colorAtX_y(wide.pixelsWide() / 2, wide.pixelsHigh() / 2).unwrap();
+    assert_eq!(
+        [color.redComponent(), color.greenComponent(), color.blueComponent()],
+        [0., 1., 0.],
+        "offscreen horizontal capture keeps vw and percentage layout fixed"
+    );
+    assert_restored();
+    evaluate("document.getElementById('width-relative').remove();return true;");
+    let original_html = evaluate("return document.body.innerHTML;");
+    evaluate("document.body.innerHTML='<div id=viewport-hero></div><div id=viewport-tail></div>';document.head.insertAdjacentHTML('beforeend','<style id=viewport-test>html,body{height:auto!important;min-height:0}#viewport-hero{height:100vh;background:lime}#viewport-tail{height:1000px;background:red}@media(min-height:900px){#viewport-hero{background:blue}}@media(min-width:400px){#viewport-hero{background:yellow}}</style>');scrollTo({top:860,behavior:'instant'});return true;");
+    let full = decode(capture_raw(options(serde_json::json!({"viewport":{"width":390,"height":844},"target":"page"}))).unwrap());
+    assert_eq!(full.size(), CGSize::new(390., 1844.));
+    for (y, expected) in [(422, [0., 1., 0.]), (1344, [1., 0., 0.])] {
+        let color = full.colorAtX_y(full.pixelsWide() / 2, y * full.pixelsHigh() / 1844).unwrap();
+        assert_eq!(
+            [color.redComponent(), color.greenComponent(), color.blueComponent()],
+            expected,
+            "full page retains vh/media-query layout and includes content below the hero"
+        );
+    }
+    assert_restored();
+    evaluate(&format!("document.body.innerHTML={original_html};document.getElementById('viewport-test').remove();scrollTo({{top:860,behavior:'instant'}});return true;"));
     let begin = |id: &str| {
         let result = Arc::new(Mutex::new(None));
         let output = result.clone();

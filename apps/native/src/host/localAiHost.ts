@@ -46,6 +46,20 @@ function sameBrowserInput(left: BrowserInput, right: BrowserInput): boolean {
   if (left.action === 'open' && right.action === 'open')
     return left.url === right.url && left.viewId === right.viewId;
   if (left.action === 'list') return true;
+  if (left.action === 'screenshot' && right.action === 'screenshot') {
+    const sameViewport =
+      left.viewport === right.viewport ||
+      (typeof left.viewport === 'object' &&
+        typeof right.viewport === 'object' &&
+        left.viewport.width === right.viewport.width &&
+        left.viewport.height === right.viewport.height);
+    const sameTarget =
+      left.target === right.target ||
+      (typeof left.target === 'object' &&
+        typeof right.target === 'object' &&
+        left.target.selector === right.target.selector);
+    return left.viewId === right.viewId && sameViewport && sameTarget;
+  }
   return 'viewId' in left && 'viewId' in right && left.viewId === right.viewId;
 }
 

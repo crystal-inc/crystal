@@ -145,6 +145,15 @@ const projectNames = () =>
     .map((button) => button.textContent);
 
 describe('local projects in the tab palette', () => {
+  it('shows no project entries when no local projects are registered', async () => {
+    data.projects = [];
+    await renderWithDoc(<ProjectPalette />, { workspaceId: 'current' });
+    expect(
+      within(screen.getByRole('list', { name: 'Local code projects' })).queryAllByRole('button'),
+    ).toEqual([]);
+    expect(openCodeProject).not.toHaveBeenCalled();
+  });
+
   it('ranks this canvas’s projects before alphabetically earlier projects on other canvases', async () => {
     await renderWithDoc(<ProjectPalette />, { workspaceId: 'current' });
     expect(projectNames()).toEqual(['Beta app', 'Zeta app', 'Alpha app']);

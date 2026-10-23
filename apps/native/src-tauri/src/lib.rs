@@ -646,6 +646,7 @@ pub fn run() {
             local_ai::provider_tools::local_ai_prepare_provider,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_execute,
+            #[cfg(target_os = "macos")]
             local_ai::local_ai_browser_response,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_cancel,
@@ -656,6 +657,7 @@ pub fn run() {
             local_ai::local_ai_status,
             #[cfg(target_os = "macos")]
             local_ai::local_project_create,
+            #[cfg(target_os = "macos")]
             local_ai::local_code_project,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_dispose,
