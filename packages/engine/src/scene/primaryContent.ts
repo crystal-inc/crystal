@@ -1,4 +1,5 @@
-import { unionBounds, type Bounds } from '../geometry';
+import { getNodeRotatedVisualBounds, unionBounds, type Bounds } from '../geometry';
+import { isInertContainer } from '../nodes';
 import type { SceneGraphLike } from './SceneGraphLike';
 import { visibleVisualBoxes } from './visibleVisualBoxes';
 
@@ -34,12 +35,14 @@ interface Unit {
  * answers "where is the work": a page whose main screens sit next to a far-off
  * sketch, or a stray marker thousands of units away, is framed on the screens.
  *
- * Each visible page root is one unit, measured by what its subtree paints (the
- * same walk `getVisibleContentBounds` uses — an inert component set counts by
- * its painted variants, a hidden root not at all). Units whose axis gap is at
+ * Each visible page root is one unit, measured by its own painted box; an
+ * inert component set, which paints nothing itself, counts by its painted
+ * variants (the walk `getVisibleContentBounds` uses), and a hidden root not at
+ * all. Units whose axis gap is at
  * most `CLUSTER_GAP_RATIO × max(√areaA, √areaB)` join one cluster, transitively.
  * The cluster with the largest summed unit area wins; a tie goes to the one
- * whose bounds start highest, then leftmost.
+ * whose bounds start highest, then leftmost, then the one whose first root
+ * comes first in page order.
  */
 export function getPrimaryContent(graph: SceneGraphLike): PrimaryContent | null {
   const units = collectUnits(graph);
@@ -88,19 +91,15 @@ export function getPrimaryContent(graph: SceneGraphLike): PrimaryContent | null 
     else clusters.set(root, [unit]);
   });
 
-  let best: { members: Unit[]; area: number; bounds: Bounds } | null = null;
+  let best: Cluster | null = null;
   for (const members of clusters.values()) {
-    const area = members.reduce((sum, unit) => sum + unit.area, 0);
-    const bounds = unionBounds(members.map((unit) => unit.bounds))!;
-    if (
-      !best ||
-      area > best.area ||
-      (area === best.area &&
-        (bounds.y < best.bounds.y ||
-          (bounds.y === best.bounds.y && bounds.x < best.bounds.x)))
-    ) {
-      best = { members, area, bounds };
-    }
+    const cluster: Cluster = {
+      members,
+      area: members.reduce((sum, unit) => sum + unit.area, 0),
+      bounds: unionBounds(members.map((unit) => unit.bounds))!,
+      firstOrder: members.reduce((min, unit) => Math.min(min, unit.order), Infinity),
+    };
+    if (!best || outranks(cluster, best)) best = cluster;
   }
 
   return {
@@ -111,10 +110,26 @@ export function getPrimaryContent(graph: SceneGraphLike): PrimaryContent | null 
   };
 }
 
+interface Cluster {
+  readonly members: Unit[];
+  readonly area: number;
+  readonly bounds: Bounds;
+  /** Page order of the cluster's first root — the last, total tie-break. */
+  readonly firstOrder: number;
+}
+
+/** Larger summed area, then the higher top edge, the further left, the earlier root. */
+function outranks(a: Cluster, b: Cluster): boolean {
+  if (a.area !== b.area) return a.area > b.area;
+  if (a.bounds.y !== b.bounds.y) return a.bounds.y < b.bounds.y;
+  if (a.bounds.x !== b.bounds.x) return a.bounds.x < b.bounds.x;
+  return a.firstOrder < b.firstOrder;
+}
+
 function collectUnits(graph: SceneGraphLike): Unit[] {
   const units: Unit[] = [];
   graph.getRootIds().forEach((rootId, order) => {
-    const bounds = unionBounds(visibleVisualBoxes(graph, [rootId]));
+    const bounds = rootPaintedBounds(graph, rootId);
     if (!bounds) return;
     const area = bounds.width * bounds.height;
     units.push({
@@ -126,6 +141,21 @@ function collectUnits(graph: SceneGraphLike): Unit[] {
     });
   });
   return units;
+}
+
+/**
+ * A root's own painted box. Only an inert root (a component set, which paints
+ * nothing itself) is measured by what its visible descendants paint; any other
+ * root is its own box, so an unclipped frame with one far child does not grow
+ * into a huge unit that swallows the outliers this exists to exclude.
+ */
+function rootPaintedBounds(graph: SceneGraphLike, rootId: string): Bounds | null {
+  const node = graph.getNode(rootId);
+  if (!node || !node.components.appearance.visible) return null;
+  if (isInertContainer(node)) {
+    return unionBounds(visibleVisualBoxes(graph, [rootId]));
+  }
+  return unionBounds([getNodeRotatedVisualBounds(graph, rootId)]);
 }
 
 /** `max(0, gapX, gapY)` — how far apart two boxes are along the farther axis. */
