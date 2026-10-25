@@ -14,10 +14,7 @@ import { hasComponent } from '../../nodes/guards';
 import type { ValueSource } from '../../nodes/types';
 import type { ColorModifier } from '../types';
 import { findReferences } from '../source/references';
-import {
-  bindingTargetKey,
-  type BindingTarget,
-} from './targets';
+import { bindingTargetKey, type BindingTarget } from './targets';
 import { targetCollectionLocator, readCollection } from './collection';
 
 export interface ValueSourceWrite {
@@ -173,6 +170,7 @@ export function ensureCollectionReferenceId(
   nodeId: string,
   target: BindingTarget,
 ): void {
+  if (target.kind === 'fill' && target.range !== undefined) return;
   const loc = targetCollectionLocator(target);
   if (!loc) return;
   if (graph.getCollectionItem(nodeId, loc.collection, loc.itemKey)) return;
@@ -198,4 +196,3 @@ export function ensureCollectionReferenceId(
 
   graph.ensureCollectionItemId(nodeId, loc.collection, idx, loc.itemKey);
 }
-

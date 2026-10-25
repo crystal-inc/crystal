@@ -13,8 +13,9 @@ use krilla::geom::{Size, Transform as KTransform};
 use krilla::surface::Surface;
 
 use crate::render::geometry::silhouette;
+use crate::render::strokes::{set_stroke_geometry, stroke_outline, DashPattern};
 use crate::render::transform::local_matrix;
-use crate::scene::paint_data::BlendMode;
+use crate::scene::paint_data::{BlendMode, EndpointKind};
 use crate::scene::shape::{Kind, Shape};
 
 use super::convert::{matrix_to_krilla, norm, path_to_krilla};
@@ -274,7 +275,7 @@ fn push_blend_scope(
 
 /// Run one PDF drawing operation under its authored fill/stroke blend. The
 /// two paint kinds share this scope so support/reporting cannot drift.
-fn with_paint_blend(
+pub(super) fn with_paint_blend(
     surface: &mut Surface<'_>,
     ctx: &mut EmitCtx<'_>,
     mode: BlendMode,
@@ -402,9 +403,8 @@ fn emit_body(
 
     // Silhouette in LOCAL space (0,0,w,h) — the same contour the raster fill /
     // stroke / clip passes derive.
-    let Some(kpath) = silhouette(shape, eff).as_ref().and_then(path_to_krilla) else {
-        return;
-    };
+    let Some(path) = silhouette(shape, eff) else { return; };
+    let Some(kpath) = path_to_krilla(&path) else { return; };
     let rule = shape_fill_rule(shape);
 
     for fill in &shape.fills {
@@ -425,6 +425,21 @@ fn emit_body(
             continue;
         }
         if let Some(kstroke) = build_stroke(stroke, ctx.report, id) {
+            if let Some(endpoints) = shape.points.as_ref().filter(|p| {
+                p.start_endpoint == EndpointKind::Round || p.end_endpoint == EndpointKind::Round
+            }) {
+                let mut paint = skia_safe::Paint::default();
+                let dash = (!stroke.dash.is_empty()).then_some(DashPattern { intervals: &stroke.dash, phase: stroke.dash_phase });
+                set_stroke_geometry(&mut paint, stroke.width, stroke.cap, dash);
+                if let Some(outline) = stroke_outline(&path, &paint, Some(endpoints)).as_ref().and_then(path_to_krilla) {
+                    with_paint_blend(surface, ctx, stroke.blend_mode, id, |surface| {
+                        surface.set_stroke(None);
+                        surface.set_fill(Some(krilla::paint::Fill { paint: kstroke.paint, opacity: kstroke.opacity, rule }));
+                        surface.draw_path(&outline);
+                    });
+                    continue;
+                }
+            }
             with_paint_blend(surface, ctx, stroke.blend_mode, id, |surface| {
                 surface.set_stroke(Some(kstroke));
                 surface.set_fill(None);

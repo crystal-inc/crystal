@@ -124,7 +124,7 @@ pub const SECTION_BIT_COMPONENT_PROPS: u16 = 128;
 pub const SECTION_BIT_RADIAL: u16 = 256;
 pub const SECTION_BIT_INSTANCE_OVERRIDES: u16 = 512;
 
-// Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
+// Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
 pub const STROKE_POSITION_CENTER: u8 = 0;
 pub const STROKE_POSITION_INSIDE: u8 = 1;
@@ -134,9 +134,10 @@ pub const STROKE_CAP_BUTT: u8 = 0;
 pub const STROKE_CAP_ROUND: u8 = 1;
 pub const STROKE_CAP_SQUARE: u8 = 2;
 
-pub const ARROWHEAD_NONE: u8 = 0;
-pub const ARROWHEAD_ARROW: u8 = 1;
-pub const ARROWHEAD_CIRCLE: u8 = 2;
+pub const ENDPOINT_NONE: u8 = 0;
+pub const ENDPOINT_ARROW: u8 = 1;
+pub const ENDPOINT_CIRCLE: u8 = 2;
+pub const ENDPOINT_ROUND: u8 = 3;
 
 pub const VERTEX_STRAIGHT: u8 = 0;
 pub const VERTEX_MIRRORED: u8 = 1;
@@ -227,7 +228,7 @@ pub const TEXT_SPAN_OFFSET_PMSTART: usize = 4;
 pub const TEXT_SPAN_OFFSET_BYTELEN: usize = 8;
 pub const TEXT_SPAN_OFFSET_FONTSIZE: usize = 12;
 pub const TEXT_SPAN_OFFSET_FONTWEIGHT: usize = 16;
-pub const TEXT_SPAN_OFFSET_COLOR: usize = 20;
+pub const TEXT_SPAN_OFFSET_FILLSBYTELENGTH: usize = 20;
 pub const TEXT_SPAN_OFFSET_LETTERSPACING: usize = 24;
 pub const TEXT_SPAN_OFFSET_LINEHEIGHT: usize = 28;
 pub const TEXT_SPAN_OFFSET_LINEHEIGHTUNIT: usize = 32;
@@ -668,9 +669,10 @@ mod tests {
         assert_eq!(STROKE_CAP_BUTT, 0);
         assert_eq!(STROKE_CAP_ROUND, 1);
         assert_eq!(STROKE_CAP_SQUARE, 2);
-        assert_eq!(ARROWHEAD_NONE, 0);
-        assert_eq!(ARROWHEAD_ARROW, 1);
-        assert_eq!(ARROWHEAD_CIRCLE, 2);
+        assert_eq!(ENDPOINT_NONE, 0);
+        assert_eq!(ENDPOINT_ARROW, 1);
+        assert_eq!(ENDPOINT_CIRCLE, 2);
+        assert_eq!(ENDPOINT_ROUND, 3);
         assert_eq!(VERTEX_STRAIGHT, 0);
         assert_eq!(VERTEX_MIRRORED, 1);
         assert_eq!(VERTEX_ASYMMETRIC, 2);

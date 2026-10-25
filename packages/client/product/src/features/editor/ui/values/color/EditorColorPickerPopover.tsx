@@ -52,16 +52,6 @@ export const MIXED_PAINT_PICKER: ColorPickerCapabilities = {
   advanced: false,
 };
 
-/** Text runs take one solid colour plus a separate opacity, never a gradient
- *  or an image — the `color` / `colorOpacity` marks. */
-export const TEXT_COLOR_PICKER: ColorPickerCapabilities = {
-  paintTypes: ['solid'],
-  solidOpacity: 'paint-opacity',
-  documentColors: true,
-  advanced: false,
-  placement: 'inspector-sidecar',
-};
-
 export const CANVAS_COLOR_PICKER = {
   paintTypes: ['solid'],
   solidOpacity: 'none',

@@ -75,7 +75,7 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   layoutGrids: 'none',
   text: 'font-token',
   points: 'none',
-  arrowheads: 'none',
+  endpoints: 'none',
   image: 'image',
   path: 'none',
   exportSettings: 'none',
@@ -192,6 +192,20 @@ function scanTextFonts(
   if (Array.isArray(value.content)) {
     for (const child of value.content) scanTextFonts(child, nodeId, references);
   }
+}
+
+function scanTextImages(value: unknown, nodeId: string, references: ImageReferenceIndexV1): void {
+  if (!isRecord(value)) return;
+  if (Array.isArray(value.marks)) {
+    for (const mark of value.marks) {
+      if (!isRecord(mark) || mark.type !== 'fills' || !isRecord(mark.attrs) || !Array.isArray(mark.attrs.value)) continue;
+      for (const fill of mark.attrs.value) {
+        if (!isRecord(fill) || !isRecord(fill.paint) || fill.paint.type !== 'image' || typeof fill.paint.imageHash !== 'string') continue;
+        addImageReference(references, fill.paint.imageHash, nodeId);
+      }
+    }
+  }
+  if (Array.isArray(value.content)) for (const child of value.content) scanTextImages(child, nodeId, references);
 }
 
 function scanTextTokenReferences(
@@ -395,6 +409,7 @@ function collectSceneResourcesWithOwnership(
   for (const node of selectedNodes) {
     if (node.components.text) {
       scanTextFonts(node.components.text.doc, node.id, fontReferences);
+      scanTextImages(node.components.text.doc, node.id, imageReferences);
       scanTextTokenReferences(
         node.components.text.doc,
         node.id,

@@ -10,8 +10,7 @@ export const FILL_COLOR_VARIABLE = '--crystal-fill';
 
 /**
  * Custom property behavior CSS sets on a node's `.crystal-body` to recolour a
- * text node's glyphs — its fill colour, every run's colour mark, and the
- * default black. Reset on every `.crystal-node`, like `FILL_COLOR_VARIABLE`.
+ * text node's solid glyph fills. Reset on every `.crystal-node`, like `FILL_COLOR_VARIABLE`.
  */
 export const TEXT_COLOR_VARIABLE = '--crystal-text-color';
 

@@ -21,9 +21,11 @@ pub(super) trait InnerModal: ClassType + MainThreadOnly {
     fn run_modal(&self) -> NSModalResponse;
 }
 
-fn catch_panel_exception<T>(start: AssertUnwindSafe<impl FnOnce() -> T>) -> Option<T> {
+pub(super) fn catch_panel_exception<T>(
+    start: AssertUnwindSafe<impl FnOnce() -> Option<T>>,
+) -> Option<T> {
     match objc2::exception::catch(start) {
-        Ok(value) => Some(value),
+        Ok(value) => value,
         Err(exception) => {
             eprintln!("rfd: the file panel failed to start: {exception:?}");
             None
@@ -46,7 +48,7 @@ pub(super) struct ModalFuture<R, D> {
 unsafe impl<R, D> Send for ModalFuture<R, D> {}
 
 impl<R: 'static + Default, D: AsModal + 'static> ModalFuture<R, D> {
-    pub fn new<F, DBULD: FnOnce(MainThreadMarker) -> D + Send>(
+    pub fn new<F, DBULD: FnOnce(MainThreadMarker) -> Option<D> + Send>(
         win: Option<Retained<NSWindow>>,
         build_modal: DBULD,
         cb: F,
@@ -108,12 +110,13 @@ impl<R: 'static + Default, D: AsModal + 'static> ModalFuture<R, D> {
                 // AppKit throws when the remote panel service cannot start;
                 // report that as a cancelled dialog instead of aborting.
                 let started = catch_panel_exception(AssertUnwindSafe(|| {
-                    let modal = build_modal(mtm);
+                    let modal = build_modal(mtm)?;
                     let inner = modal.inner_modal().retain();
 
                     state.lock().unwrap().modal = Some(modal);
 
                     inner.begin_modal(&window.0, &completion);
+                    Some(())
                 }));
                 if started.is_none() {
                     state.lock().unwrap().modal = None;
@@ -125,12 +128,12 @@ impl<R: 'static + Default, D: AsModal + 'static> ModalFuture<R, D> {
 
             if let Some(mtm) = MainThreadMarker::new() {
                 let ret = catch_panel_exception(AssertUnwindSafe(|| {
-                    let modal = build_modal(mtm);
+                    let modal = build_modal(mtm)?;
                     let inner = modal.inner_modal().retain();
 
                     state.lock().unwrap().modal = Some(modal);
 
-                    inner.run_modal()
+                    Some(inner.run_modal())
                 }))
                 .unwrap_or_else(|| {
                     state.lock().unwrap().modal = None;

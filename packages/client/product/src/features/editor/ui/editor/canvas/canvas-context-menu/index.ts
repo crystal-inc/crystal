@@ -1,3 +1,4 @@
+import { LayerOrderItems } from './components/LayerOrderItems';
 import { Root } from './components/Root';
 import { Trigger } from './components/Trigger';
 import { Content } from './components/Content';
@@ -30,6 +31,7 @@ export const CanvasContextMenu = {
   ConvertToFrameItem,
   UngroupItem,
   AutoLayoutItem,
+  LayerOrderItems,
   ExportItem,
   OpenInFocusItem,
   OpenInBrowserItem,

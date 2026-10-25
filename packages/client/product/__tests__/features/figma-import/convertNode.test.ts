@@ -51,8 +51,8 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     const flat = flattenTextNode(text, () => 0)!;
 
     expect(flat.paragraphs[0]?.spans).toMatchObject([
-      { text: 'red', color: 0xff0000ff },
-      { text: 'blue', color: 0x0000ffff },
+      { text: 'red', fills: [{ paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true }] },
+      { text: 'blue', fills: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } }, opacity: 1, visible: true }] },
     ]);
   });
 

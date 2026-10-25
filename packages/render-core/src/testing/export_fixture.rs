@@ -88,8 +88,13 @@ fn text_section(text: &str) -> Vec<u8> {
     span[8..12].copy_from_slice(&(text.len() as u32).to_le_bytes());
     span[12..16].copy_from_slice(&12f32.to_le_bytes());
     span[16..20].copy_from_slice(&400i32.to_le_bytes());
-    span[20..24].copy_from_slice(&0x101010ffu32.to_le_bytes());
+    let mut fills = vec![1, 0, 1, BLEND_NORMAL, 0, 0];
+    fills.extend_from_slice(&1.0f32.to_le_bytes());
+    fills.push(PAINT_SOLID);
+    fills.extend_from_slice(&0x101010ffu32.to_le_bytes());
+    span[20..24].copy_from_slice(&(fills.len() as u32).to_le_bytes());
     out.extend_from_slice(&span);
+    out.extend_from_slice(&fills);
     out.extend_from_slice(text.as_bytes());
     out
 }

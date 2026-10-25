@@ -34,6 +34,7 @@ pub fn paint_text(
     v_offset: f32,
     opacity: f32,
 ) {
+    if !super::text_paints_ready(cached) { return; }
     let needs_opacity_layer = opacity < 1.0;
     if needs_opacity_layer {
         let mut layer_paint = Paint::default();
@@ -50,18 +51,11 @@ pub fn paint_text(
     // doubles as the SrcIn coverage mask for the inside recipe, so it must stay
     // prefix-free (a prefix would extend the mask and stroke the bullet).
     let paint_fill_paras = || {
-        for (i, para) in cached.paragraphs.iter().enumerate() {
+        for i in 0..cached.paragraphs.len() {
             // PAINT BREAKDOWN: one glyph run (laid-out paragraph) blitted.
             crate::metrics::with_paint(|p| p.glyph_runs = p.glyph_runs.saturating_add(1));
-            paint_paragraph(
-                canvas,
-                para,
-                cached.fractional_paragraphs[i].as_ref(),
-                (
-                    x + cached.x_origins[i],
-                    y + v_offset + cached.block_offsets[i],
-                ),
-            );
+            let origin = (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]);
+            paint_fill_paragraph(canvas, cached, i, origin);
         }
     };
     // List markers (bullets / numbers) in the gutter — part of the visible fill,
@@ -70,9 +64,12 @@ pub fn paint_text(
         for (i, prefix) in cached.prefixes.iter().enumerate() {
             if let Some(prefix) = prefix {
                 let block_top = y + v_offset + cached.block_offsets[i];
-                prefix
-                    .paragraph
-                    .paint(canvas, (x + prefix.x, block_top + prefix.y));
+                let origin = (x + prefix.x, block_top + prefix.y);
+                if let Some(layers) = cached.fill_prefixes.get(i).filter(|layers| !layers.is_empty()) {
+                    for layer in layers { layer.paint(canvas, origin); }
+                } else {
+                    prefix.paragraph.paint(canvas, origin);
+                }
             }
         }
     };
@@ -145,15 +142,37 @@ pub fn paint_text(
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
         paint.set_color(ov.color);
-        canvas.draw_rect(
-            Rect::from_xywh(px + ov.x0, top, ov.x1 - ov.x0, ov.thickness),
-            &paint,
-        );
+        let rect = Rect::from_xywh(px + ov.x0, top, ov.x1 - ov.x0, ov.thickness);
+        if let Some(paints) = &ov.fill_paints {
+            for fill in paints { canvas.draw_rect(rect, fill); }
+        } else {
+            canvas.draw_rect(rect, &paint);
+        }
     }
+    paint_fill_decorations(canvas, cached, x, y + v_offset);
 
     if needs_opacity_layer {
         canvas.restore();
     }
+}
+
+fn paint_fill_decorations(canvas: &Canvas, cached: &CachedText, x: f32, y: f32) {
+    for decoration in &cached.fill_decorations {
+        for (blend, fill) in &decoration.paints {
+            let mut composite = Paint::default();
+            crate::render::paints::apply_user_blend(&mut composite, *blend);
+            canvas.save_layer(&SaveLayerRec::default().paint(&composite));
+            canvas.save();
+            canvas.translate((x, y));
+            canvas.draw_picture(&decoration.mask, None, None);
+            canvas.restore();
+            let mut source = fill.clone();
+            source.set_blend_mode(BlendMode::SrcIn);
+            canvas.draw_paint(&source);
+            canvas.restore();
+        }
+    }
+
 }
 
 /// PAINT a node-level drop shadow CAST BY THE TEXT GLYPHS (B.9). The generic
@@ -180,6 +199,7 @@ pub fn paint_text_shadows(
     effects: &[crate::scene::paint_data::Effect],
     world_opacity: f32,
 ) {
+    if !super::text_paints_ready(cached) { return; }
     for effect in effects {
         // Glyph shadows are cast from the laid-out runs, not from the node's
         // silhouette, so only the kinds the registry marks as glyph-casting
@@ -199,18 +219,27 @@ pub fn paint_text_shadows(
         layer_paint.set_image_filter(filter);
         layer_paint.set_alpha_f(world_opacity);
         canvas.save_layer(&SaveLayerRec::default().paint(&layer_paint));
-        for (i, para) in cached.paragraphs.iter().enumerate() {
-            paint_paragraph(
+        for i in 0..cached.paragraphs.len() {
+            paint_fill_paragraph(
                 canvas,
-                para,
-                cached.fractional_paragraphs[i].as_ref(),
+                cached,
+                i,
                 (
                     x + cached.x_origins[i],
                     y + v_offset + cached.block_offsets[i],
                 ),
             );
         }
+        paint_fill_decorations(canvas, cached, x, y + v_offset);
         canvas.restore();
+    }
+}
+
+fn paint_fill_paragraph(canvas: &Canvas, cached: &CachedText, index: usize, origin: (f32, f32)) {
+    if let Some(layers) = cached.fill_layers.get(index).filter(|layers| !layers.is_empty()) {
+        for layer in layers { paint_paragraph(canvas, &layer.paragraph, layer.fractional.as_ref(), origin); }
+    } else {
+        paint_paragraph(canvas, &cached.paragraphs[index], cached.fractional_paragraphs[index].as_ref(), origin);
     }
 }
 

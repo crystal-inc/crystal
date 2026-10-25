@@ -10,8 +10,9 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '../stores/scene';
 import { getCurrentDoc } from '../engine/currentDoc';
 import { svgExportSceneContext } from './svgExportSceneContext';
-import { nodeImageKeys } from '@repo/engine/nodes';
+import { nodeImageSources } from '@repo/engine/nodes';
 import { createHtmlExportResources } from '@/features/html-export/createHtmlExportResources';
+import { loadHtmlImageSize } from '@/features/html-export/loadHtmlImageSize';
 import type { BrowserHtmlDocument } from '@/platform/BrowserHost';
 
 export interface OpenNodesInBrowserInput {
@@ -40,23 +41,28 @@ export async function openNodesInBrowser(
     // The serializer reads images synchronously; bring every image this page
     // draws into memory first, since some live outside the document.
     const images = new Map<string, Uint8Array>();
+    const imageSizes = new Map<string, { width: number; height: number }>();
     if (doc) {
       const keys = new Set<string>();
       for (const node of graph.getAllNodes().values())
-        for (const key of nodeImageKeys(node)) keys.add(key);
+        for (const key of nodeImageSources(node)) keys.add(key);
       await Promise.all(
         [...keys].map(async (key) => {
+          if (key.startsWith('data:')) return;
           const bytes = await doc.loadImage(key);
           if (bytes) images.set(key, bytes);
         }),
       );
     }
-    const result = serializeNodesToHtml(graph, input.nodeIds, {
+    const sizeRequests = new Set<string>();
+    const serialize = () => serializeNodesToHtml(graph, input.nodeIds, {
       title: name,
       layout: 'responsive',
       resources: createHtmlExportResources(doc, {
         maxResourceBytes: input.maxBytes,
         images,
+        imageSizes,
+        onImageSizeRequested: (source) => sizeRequests.add(source),
       }),
       scene: svgExportSceneContext(doc, graph),
       maxBytes: input.maxBytes,
@@ -65,6 +71,14 @@ export async function openNodesInBrowser(
         additionalRoots: collectNavigateClosure(graph, input.nodeIds),
       },
     });
+    let result = serialize();
+    if (result.ok && sizeRequests.size > 0) {
+      await Promise.all([...sizeRequests].map(async (source) => {
+        const size = await loadHtmlImageSize(doc, source, images.get(source));
+        if (size) imageSizes.set(source, size);
+      }));
+      result = serialize();
+    }
     if (!result.ok) {
       const message =
         ('detail' in result.error ? result.error.detail : undefined) ??

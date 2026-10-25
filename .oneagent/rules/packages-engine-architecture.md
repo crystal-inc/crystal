@@ -1563,7 +1563,7 @@ A body VALUE no graph owns — a clone being materialized, a LocalScene overlay 
 - Legacy documents: a node whose body is still nested under `text:doc` is read in place. The first write converts it (`convertLegacyTextBody`): every `editTextBody`, a whole-body `updateComponent('text', { doc })`, and `ensureTextBodyDocument(nodeId)`, which the text editor calls before binding (an untracked migration origin, never an undo entry of its own). The conversion is deterministic — the first entry is written under a client id derived from the node id — so two peers converting at once write the same bytes; the losing peer's body follows the winning carrier (`followCarrier`) and re-appends what only it had. Colour-range anchors are re-anchored onto the body, keeping their range ids.
 
 
-**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `color`, `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Every mark carries `{ value, tokenRef }` so any run can bind to a token.
+**Schema (`schema.ts`).** Block nodes — `doc`, `paragraph` (with `textAlign` / `paragraphSpacing` / `paragraphIndent` attrs), `text`, `bullet_list`, `ordered_list`, `list_item`. Typography marks — `fontSize`, `fontFamily`, `fontWeight` (`400` regular, `700` bold), `fontStyle` (`'normal' | 'italic'`), `lineHeight`, `letterSpacing`, `textDecoration` (`'none' | 'underline' | 'strike' | 'underline-strike'`), `textCase` (`'none' | 'upper' | 'lower' | 'title' | 'small-caps'`), plus decoration sub-marks and `hyperlink`. Marks carry `{ value, tokenRef }`. The `fills` mark overrides the node's Fill for a text range; its bindings live in `valueSources`.
 
 **Commands (`commands.ts`).** PM `Command`s that drive selection-scoped toggles + paragraph alignment:
 
@@ -1583,7 +1583,7 @@ A body VALUE no graph owns — a clone being materialized, a LocalScene overlay 
 
 **`plainText.ts`.** Plain-text content access for a text node's `Y.XmlFragment`: `setPlainTextOnYFragment(fragment, text)` replaces the content with a single paragraph of plain text (an empty paragraph for `''`), `readPlainText(fragment)` reads it back, `countTextBlocks(fragment)` counts the block nodes. Same `prosemirrorJSONToYXmlFragment` write pattern as the rest of the subsystem.
 
-**Document font scanners.** `scanDocFonts(scene) → UsedFont[]` walks text-node ProseMirror documents and returns the deduplicated `(family, weight, italic)` tuples used by the workspace, which drives font prewarming at open. `fontTupleKey(family, weight, italic)` is the shared tuple-key builder used by engine, renderer, and web font registries. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner that emits one `(family, weight, size, color, charCount)` sample per run rather than deduplicating, so consumers can weight typography reuse by character count. Both scanners are pure document-model readers with no rendering dependency.
+**Document font scanners.** `scanDocFonts(scene) → UsedFont[]` walks text-node ProseMirror documents and returns the deduplicated `(family, weight, italic)` tuples used by the workspace, which drives font prewarming at open. `fontTupleKey(family, weight, italic)` is the shared tuple-key builder used by engine, renderer, and web font registries. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner that emits one `(family, weight, size, fills, charCount)` sample per run rather than deduplicating, so consumers can weight typography reuse by character count. Both scanners are pure document-model readers with no rendering dependency.
 
 ## HTML export (`@repo/engine/html-export`)
 
@@ -1625,8 +1625,8 @@ custom properties are read with the authored colour as the fallback:
   (rect, frame, section, group, image) is `background:var(--crystal-fill,<colour>)`.
   Vector shapes (ellipse, polygon, star, path, line) paint through SVG and do
   not read it; gradient and image fills do not either.
-- `--crystal-text-color` — a text node's glyph colour (its fill, every run's
-  colour mark, and the default black) is `color:var(--crystal-text-color,<colour>)`.
+- `--crystal-text-color` overrides solid text Fill colours through
+  `color:var(--crystal-text-color,<colour>)`.
 
 Every `.crystal-node` resets both to `initial`, so a value set on a node's
 `.crystal-body` (`&:hover{--crystal-fill:#222}`) recolours only that node's own

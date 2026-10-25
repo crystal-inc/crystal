@@ -1406,3 +1406,38 @@ describe('projectScopeSelectionHandleControls', () => {
     ]);
   });
 });
+
+describe('linear segment accessible controls', () => {
+  it.each(['line', 'arrow'] as const)(
+    'exposes two %s endpoints and rotation instead of box resize controls',
+    (type) => {
+      const graph = createStandaloneSceneGraph();
+      const node = createNode(type, {
+        transform: { x: 10, y: 20, width: 100, height: 40, rotation: 0 },
+      });
+      graph.addNode(node);
+      const controls = projectSelectionHandleControls(
+        graph,
+        node.id,
+        { x: 0, y: 0, scale: 1 },
+        HANDLE,
+      );
+      expect(controls.map((c) => c.kind)).toEqual([
+        'segment-endpoint',
+        'segment-endpoint',
+        'rotation-handle',
+        'rotation-handle',
+      ]);
+      expectCenteredOn(
+        controls[0]!,
+        { x: 10, y: 40 },
+        { x: 0, y: 0, scale: 1 },
+      );
+      expectCenteredOn(
+        controls[1]!,
+        { x: 110, y: 40 },
+        { x: 0, y: 0, scale: 1 },
+      );
+    },
+  );
+});

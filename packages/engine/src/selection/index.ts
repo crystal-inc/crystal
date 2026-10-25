@@ -37,6 +37,7 @@ export { applyScopeTransform } from './applyScopeTransform';
 export { applySelectionTransform } from './applySelectionTransform';
 export { rotateScope } from './rotateScope';
 export { resizeScope } from './resizeScope';
+export { uniformResizeFactor } from './uniformResizeFactor';
 export { isSingleElementSelection } from './isSingleElementSelection';
 export { snapAnchorDelta } from './snapAnchorDelta';
 export { snapResizeCorrection } from './snapResizeCorrection';

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hexToRgba, solidFill } from '@repo/paint';
 import {
   canonicalizeTextDoc,
   parseRichText,
@@ -83,7 +84,7 @@ describe('rich text markup', () => {
           run('bold', [mark('fontWeight', 700)]),
           run(' end'),
         ]),
-        para([run('two', [mark('color', '#ff0000'), mark('fontSize', 12)])], {
+        para([run('two', [mark('fills', [solidFill(hexToRgba('#ff0000'))]), mark('fontSize', 12)])], {
           textAlign: 'right',
           paragraphSpacing: 8,
         }),
@@ -189,3 +190,21 @@ it.each(['balance', 'pretty'])(
     expect(parsed.doc).toEqual(doc);
   },
 );
+
+
+it('round-trips span Fill overrides and an explicit empty Fill array', () => {
+  const source = '<span fill="#ff0000">red</span> inherited <span fill={[]}>clear</span>';
+  const parsed = parseRichText(source, false);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.doc.content![0]!.content![0]!.marks).toEqual([
+    mark('fills', [solidFill(hexToRgba('#ff0000'))]),
+  ]);
+  expect(parsed.doc.content![0]!.content![1]!.marks).toBeUndefined();
+  expect(parsed.doc.content![0]!.content![2]!.marks).toEqual([mark('fills', [])]);
+  expect(printRichText(parsed.doc)).toBe(source);
+});
+
+it('rejects the removed color span attribute and malformed Fill arrays', () => {
+  expect(parseRichText('<span color="#ff0000">old</span>', false).errors).not.toEqual([]);
+  expect(parseRichText('<span fill={[{"paint":{"type":"bogus"}}]}>bad</span>', false).errors).not.toEqual([]);
+});

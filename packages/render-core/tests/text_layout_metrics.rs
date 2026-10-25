@@ -77,7 +77,7 @@ fn span(text: &str, alias: &str, line_height: (f32, LineHeightUnit), spacing: f3
         text: text.to_string(),
         font_size: SIZE,
         font_weight: 400,
-        color: 0x000000FF,
+        fills: vec![render_core::scene::paint_data::Fill { visible: true, opacity: 1., blend_mode: render_core::scene::paint_data::BlendMode::Normal, paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
         letter_spacing: spacing,
         letter_spacing_unit: LetterSpacingUnit::Percent,
         line_height: line_height.0,
@@ -465,7 +465,7 @@ fn text_section_bytes_with_mode(
 ) -> Vec<u8> {
     use render_core::delta::generated_layout_v2::{
         LETTER_SPACING_UNIT_PERCENT, LIST_STYLE_NONE, TEXT_ALIGN_LEFT, TEXT_SPAN_OFFSET_BYTELEN,
-        TEXT_SPAN_OFFSET_COLOR, TEXT_SPAN_OFFSET_FONTID, TEXT_SPAN_OFFSET_FONTSIZE,
+        TEXT_SPAN_OFFSET_FILLSBYTELENGTH, TEXT_SPAN_OFFSET_FONTID, TEXT_SPAN_OFFSET_FONTSIZE,
         TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_OFFSET_LETTERSPACING,
         TEXT_SPAN_OFFSET_LETTERSPACINGUNIT, TEXT_SPAN_OFFSET_LINEHEIGHT, TEXT_SPAN_OFFSET_PMSTART,
         TEXT_SPAN_RECORD_SIZE, TEXT_TRUNCATION_NONE, VERTICAL_ALIGN_TOP,
@@ -493,14 +493,15 @@ fn text_section_bytes_with_mode(
         .copy_from_slice(&SIZE.to_le_bytes());
     record[TEXT_SPAN_OFFSET_FONTWEIGHT..TEXT_SPAN_OFFSET_FONTWEIGHT + 4]
         .copy_from_slice(&400i32.to_le_bytes());
-    record[TEXT_SPAN_OFFSET_COLOR..TEXT_SPAN_OFFSET_COLOR + 4]
-        .copy_from_slice(&0x000000FFu32.to_le_bytes());
+    record[TEXT_SPAN_OFFSET_FILLSBYTELENGTH..TEXT_SPAN_OFFSET_FILLSBYTELENGTH + 4]
+        .copy_from_slice(&2u32.to_le_bytes());
     record[TEXT_SPAN_OFFSET_LETTERSPACING..TEXT_SPAN_OFFSET_LETTERSPACING + 4]
         .copy_from_slice(&spacing_percent.to_le_bytes());
     record[TEXT_SPAN_OFFSET_LETTERSPACINGUNIT] = LETTER_SPACING_UNIT_PERCENT;
     record[TEXT_SPAN_OFFSET_LINEHEIGHT..TEXT_SPAN_OFFSET_LINEHEIGHT + 4]
         .copy_from_slice(&0f32.to_le_bytes());
     out.extend_from_slice(&record);
+    out.extend_from_slice(&0u16.to_le_bytes());
     out.extend_from_slice(blob);
     out
 }

@@ -1,3 +1,4 @@
+import { textFills, textFillColor } from '@test/_textFills';
 import {
   act,
   cleanup,
@@ -152,17 +153,32 @@ describe('Selection colors inspector', () => {
                     {
                       type: 'text',
                       text: 'red',
-                      marks: [{ type: 'color', attrs: { value: '#ff0000ff' } }],
+                      marks: [
+                        {
+                          type: 'fills',
+                          attrs: { value: textFills('#ff0000ff') },
+                        },
+                      ],
                     },
                     {
                       type: 'text',
                       text: 'blue',
-                      marks: [{ type: 'color', attrs: { value: '#0000ffff' } }],
+                      marks: [
+                        {
+                          type: 'fills',
+                          attrs: { value: textFills('#0000ffff') },
+                        },
+                      ],
                     },
                     {
                       type: 'text',
                       text: 'yellow',
-                      marks: [{ type: 'color', attrs: { value: '#ffff00ff' } }],
+                      marks: [
+                        {
+                          type: 'fills',
+                          attrs: { value: textFills('#ffff00ff') },
+                        },
+                      ],
                     },
                   ],
                 },
@@ -207,7 +223,12 @@ describe('Selection colors inspector', () => {
           if (run.isText)
             result.set(
               run.text ?? '',
-              run.marks.find((mark) => mark.type.name === 'color')?.attrs.value,
+              textFillColor(
+                run.marks.map((mark) => ({
+                  type: mark.type.name,
+                  attrs: mark.attrs,
+                })),
+              ),
             );
         });
       return result;

@@ -9,6 +9,7 @@ import {
   type Point,
 } from '../geometry';
 import type { ScopeSelectionBox } from './types';
+import { uniformResizeFactor } from './uniformResizeFactor';
 
 /** Which way each handle pushes its box. `0` = that axis is not dragged. */
 const HANDLE_DIRECTION: Record<
@@ -100,7 +101,7 @@ export function resizeScope(
     // a CORNER, which moves both, follows whichever the drag actually favoured
     // instead of always deferring to X and going dead when the travel is
     // vertical.
-    const driving = Math.abs(factorX - 1) >= Math.abs(factorY - 1) ? factorX : factorY;
+    const driving = uniformResizeFactor(factorX, factorY);
     factorX = driving;
     factorY = driving;
   }

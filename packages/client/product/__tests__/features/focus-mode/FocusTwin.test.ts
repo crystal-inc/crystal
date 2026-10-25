@@ -1,3 +1,5 @@
+import * as shared from '@repo/shared';
+import { focusAssetCache } from '@/features/focus-mode/core/focusAssetCache';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
@@ -9,7 +11,7 @@ import {
 } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { getDocumentPresence } from '@/features/editor/core/engine/presenceProvider';
-import { createNode, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
+import { createNode, buildTextDocFragment, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import { PAN_SPEED } from '@repo/renderer/config';
 import * as htmlExport from '@repo/engine/html-export';
@@ -127,6 +129,23 @@ describe('FocusTwin', () => {
   afterAll(() => {
     channel.port1.close();
     channel.port2.close();
+  });
+
+  it('patches translucent image tiles when their intrinsic dimensions finish loading', async () => {
+    const decode = vi.spyOn(shared, 'getImageDimensions').mockResolvedValue({ width: 32, height: 24 });
+    const source = 'data:image/png;base64,aA==';
+    const text = { ...createNode('text', { fills: { fills: [{ paint: { type: 'image', imageHash: source, scaleMode: 'tile' }, opacity: 0.5, visible: true }] } }), id: 'tile' };
+    text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Tile', marks: [] }] }]);
+    graph.addNode(text, 'f');
+    try {
+      twin.start();
+      send({ type: 'crystal:ready' });
+      await vi.waitFor(() => expect(focusAssetCache(doc).imageSizes?.get(source)).toEqual({ width: 32, height: 24 }));
+      flushAll();
+      expect(frame.load).toHaveBeenCalledTimes(1);
+      expect(frame.post.mock.calls.some(([message]) => message.type === 'crystal:patch')).toBe(true);
+      expect(serializeTwinSpy.mock.results.at(-1)?.value.html).toContain('background-repeat:repeat');
+    } finally { decode.mockRestore(); }
   });
 
   it('loads the full twin once on start and nothing posts before ready', () => {

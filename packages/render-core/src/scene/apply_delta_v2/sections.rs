@@ -11,7 +11,7 @@ use crate::delta::generated_layout_v2::{
     RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
 };
 use crate::scene::paint_data::{
-    ArrowheadKind, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
+    EndpointKind, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
     PathData, PathVertex, PointsData, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
 };
 use crate::scene::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
@@ -218,17 +218,17 @@ pub(super) fn parse_points(c: &mut Cursor) -> Result<PointsData, DeltaError> {
     let count = c.u16()? as usize;
     let start_byte = c.u8()?;
     let end_byte = c.u8()?;
-    let start_arrowhead =
-        ArrowheadKind::from_byte(start_byte).ok_or(DeltaError::UnknownKind(start_byte))?;
-    let end_arrowhead =
-        ArrowheadKind::from_byte(end_byte).ok_or(DeltaError::UnknownKind(end_byte))?;
+    let start_endpoint =
+        EndpointKind::from_byte(start_byte).ok_or(DeltaError::UnknownKind(start_byte))?;
+    let end_endpoint =
+        EndpointKind::from_byte(end_byte).ok_or(DeltaError::UnknownKind(end_byte))?;
     let mut points = Vec::with_capacity(count.min(c.remaining() / 8));
     for _ in 0..count {
         points.push((c.f32()?, c.f32()?));
     }
     Ok(PointsData {
-        start_arrowhead,
-        end_arrowhead,
+        start_endpoint,
+        end_endpoint,
         points,
     })
 }

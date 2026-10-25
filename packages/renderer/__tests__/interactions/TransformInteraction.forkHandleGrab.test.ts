@@ -12,6 +12,7 @@ import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 import { nodeSelection } from '../_sceneSelection';
 import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
@@ -105,11 +106,14 @@ describe('TransformInteraction handle grab from projected selection geometry', (
   it('starts a rotate gesture in the off-corner rotation arc', () => {
     const { ctx, getPresence } = setup();
     const interaction = new TransformInteraction(ctx);
-    // Just outside the nw corner (world 100,50 → screen 100,50), diagonally
-    // outward into the rotate band.
+    const start = rotationControlScreenPoint({
+      pos: { x: 100, y: 50 },
+      outX: -Math.SQRT1_2,
+      outY: -Math.SQRT1_2,
+    });
     const grabbed = interaction.onPointerDown(
-      downAt(94, 44),
-      { x: 94, y: 44 },
+      downAt(start.x, start.y),
+      start,
       RECT,
     );
     expect(grabbed).toBe(true);

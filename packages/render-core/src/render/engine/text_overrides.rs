@@ -84,7 +84,7 @@ pub(super) fn effective_override_text_key(
         box_w,
         box_h,
         occurrence.stroke,
-    ))
+    ).with_paint_box(occurrence.box_size.0, occurrence.box_size.1))
 }
 
 /// Build the retained locator after the caller has incrementally admitted the
@@ -114,8 +114,12 @@ pub(super) fn effective_override_text_job_with_working_bytes(
 }
 
 fn job_text_data(pool: &dyn ShapeSource, job: &ExportOverrideTextJob) -> Option<TextData> {
-    match job.source {
-        OccurrenceTextSource::Base { .. } => Some(pool.get(job.node)?.text.as_ref()?.clone()),
+    text_data_for_source(pool, job.node, job.source)
+}
+
+fn text_data_for_source(pool: &dyn ShapeSource, node: u32, source: OccurrenceTextSource) -> Option<TextData> {
+    match source {
+        OccurrenceTextSource::Base { .. } => Some(pool.get(node)?.text.as_ref()?.clone()),
         OccurrenceTextSource::Normalized { owner, record } => pool
             .get(owner)?
             .instance_overrides
@@ -125,7 +129,7 @@ fn job_text_data(pool: &dyn ShapeSource, job: &ExportOverrideTextJob) -> Option<
             .text
             .clone(),
         OccurrenceTextSource::Component { values, definition } => {
-            let base = pool.get(job.node)?.text.as_ref()?;
+            let base = pool.get(node)?.text.as_ref()?;
             let values = match values {
                 crate::render::text::OccurrenceComponentValuesSource::Shape { owner } => {
                     pool.get(owner)?.component_props.as_deref()
@@ -152,6 +156,7 @@ fn job_text_data(pool: &dyn ShapeSource, job: &ExportOverrideTextJob) -> Option<
 pub(super) fn layout_effective_override_text_job(
     pool: &dyn ShapeSource,
     fonts: &FontStore,
+    images: &dyn crate::render::images::ImageProvider,
     job: &ExportOverrideTextJob,
     destination: &mut OverrideTextLayoutCache,
 ) -> bool {
@@ -168,9 +173,40 @@ pub(super) fn layout_effective_override_text_job(
     EXPORT_OVERRIDE_JOB_CLONES.set(EXPORT_OVERRIDE_JOB_CLONES.get() + 1);
     #[cfg(test)]
     EXPORT_OVERRIDE_JOB_LAYOUTS.set(EXPORT_OVERRIDE_JOB_LAYOUTS.get() + 1);
-    destination.insert(
-        (job.node, job.key),
-        layout_text(fonts, &data, job.box_w, job.box_h, job.version, job.stroke),
-    );
+    let mut cached = layout_text(fonts, &data, job.box_w, job.box_h, job.version, job.stroke);
+    crate::render::text::prepare_text_paints(fonts, &data, &mut cached, images,
+        f32::from_bits(job.key.paint_box_w), f32::from_bits(job.key.paint_box_h));
+    destination.insert((job.node, job.key), cached);
     true
+}
+
+/// An arriving/replaced image changes paint, while the canonical paragraph stays current.
+pub(super) struct EffectiveTextPaintRefresh {
+    pub changed: std::collections::HashSet<(u32, OccurrenceTextLayoutKey)>,
+    pub deferred: std::collections::HashSet<(u32, OccurrenceTextLayoutKey)>,
+}
+
+pub(super) fn refresh_effective_text_paints(
+    pool: &dyn ShapeSource, fonts: &FontStore,
+    images: &dyn crate::render::images::ImageProvider,
+    destination: &mut OverrideTextLayoutCache,
+    budget: &mut super::text_nodes::TextPreparationBudget,
+    now_ms: impl Fn() -> f64,
+) -> EffectiveTextPaintRefresh {
+    let mut changed = std::collections::HashSet::new();
+    let mut deferred = std::collections::HashSet::new();
+    for (&(node, key), cached) in destination.iter_mut() {
+        if !key.inputs_current(pool, node) { continue; }
+        let width = f32::from_bits(key.paint_box_w);
+        let height = f32::from_bits(key.paint_box_h);
+        if !crate::render::text::text_paints_need_refresh(cached, images, width, height) { continue; }
+        if !budget.admit(now_ms()) {
+            crate::render::text::release_text_paints(cached);
+            deferred.insert((node, key));
+            continue;
+        }
+        let Some(data) = text_data_for_source(pool, node, key.source) else { continue; };
+        if crate::render::text::prepare_text_paints(fonts, &data, cached, images, width, height) { changed.insert((node, key)); }
+    }
+    EffectiveTextPaintRefresh { changed, deferred }
 }

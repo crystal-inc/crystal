@@ -38,7 +38,12 @@ fn text_shape_with_layout(id: u32, s: &str, w: f32, h: f32) -> (Shape, HashMap<u
         text: s.to_string(),
         font_size: 24.0,
         font_weight: 400,
-        color: 0x0000_00ff,
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x0000_00ff },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: Default::default(),
         line_height: 0.0,
@@ -181,7 +186,12 @@ fn multiple_weights_each_embed() {
             text: text.to_string(),
             font_size: 24.0,
             font_weight: weight,
-            color: 0x0000_00ff,
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                opacity: 1.0,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0x0000_00ff },
+            }],
             letter_spacing: 0.0,
             letter_spacing_unit: Default::default(),
             line_height: 0.0,
@@ -312,4 +322,94 @@ fn prohibited_embedding_is_a_typed_hard_error() {
         Err(PdfExportError::Unsupported("font-embedding-prohibited")),
         "a fsType-restricted face aborts the export honestly"
     );
+}
+
+#[test]
+fn text_fill_policy_rasterizes_composed_layers_and_keeps_solid_text_vector() {
+    use crate::export::pdf::{effect_disposition, EffectDisposition};
+    use crate::scene::paint_data::{BlendMode, Fill, Paint};
+    let (mut shape, _) = text_shape_with_layout(1, "Paint", 200.0, 40.0);
+    assert!(matches!(
+        effect_disposition(&shape),
+        EffectDisposition::Plain
+    ));
+    let span = &mut shape.text.as_mut().unwrap().paragraphs[0].spans[0];
+    span.fills.push(Fill {
+        visible: true,
+        opacity: 0.5,
+        blend_mode: BlendMode::Normal,
+        paint: Paint::Solid { rgba: 0xff0000ff },
+    });
+    assert!(matches!(
+        effect_disposition(&shape),
+        EffectDisposition::Rasterize
+    ));
+}
+
+#[test]
+fn transparent_text_never_falls_back_to_black_glyphs() {
+    let mut pool = ShapesPool::new();
+    let (mut shape, mut layouts) = text_shape_with_layout(1, "Clear", 200.0, 40.0);
+    shape.text.as_mut().unwrap().paragraphs[0].spans[0]
+        .fills
+        .clear();
+    pool.upsert(shape);
+    let (bytes, report) = emit_text_embedded(&pool, 1, &mut layouts).expect("emit");
+    assert!(is_pdf(&bytes));
+    assert!(
+        !contains(&bytes, b"FontFile"),
+        "no glyph paint means no embedded black text"
+    );
+    assert!(report.degradations.is_empty());
+}
+
+#[test]
+fn a_single_linear_text_fill_keeps_embedded_selectable_glyphs_and_shading() {
+    use crate::scene::paint_data::{GradientStop, Paint};
+    let mut pool = ShapesPool::new();
+    let (mut shape, mut layouts) = text_shape_with_layout(1, "Gradient", 200.0, 40.0);
+    shape.text.as_mut().unwrap().paragraphs[0].spans[0].fills[0].paint = Paint::Linear {
+        stops: vec![
+            GradientStop {
+                position: 0.0,
+                rgba: 0xff0000ff,
+            },
+            GradientStop {
+                position: 1.0,
+                rgba: 0x0000ffff,
+            },
+        ],
+        angle: 0.0,
+        transform: None,
+    };
+    pool.upsert(shape);
+    let (bytes, report) = emit_text_embedded(&pool, 1, &mut layouts).expect("emit");
+    assert!(contains(&bytes, b"FontFile"));
+    assert!(contains(&bytes, b"ToUnicode"));
+    assert!(contains(&bytes, b"Shading"));
+    assert!(report.degradations.is_empty());
+}
+
+#[test]
+fn text_image_fill_is_discovered_and_classified_for_the_shared_island_path() {
+    use crate::export::pdf::{effect_disposition, EffectDisposition};
+    use crate::scene::paint_data::{ImageRef, Paint};
+    let (mut shape, _) = text_shape_with_layout(1, "Photo", 200.0, 40.0);
+    shape.text.as_mut().unwrap().paragraphs[0].spans[0].fills[0].paint = Paint::Image {
+        image: ImageRef {
+            asset_id: 77,
+            ..Default::default()
+        },
+    };
+    assert_eq!(
+        shape
+            .visible_image_refs()
+            .map(|image| image.asset_id)
+            .collect::<Vec<_>>(),
+        vec![77]
+    );
+    assert!(matches!(
+        effect_disposition(&shape),
+        EffectDisposition::Rasterize
+    ));
 }

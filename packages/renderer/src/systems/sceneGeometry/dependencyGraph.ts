@@ -201,7 +201,7 @@ const EDGE_NEUTRAL_COMPONENTS: ReadonlySet<keyof NodeComponents> = new Set<
   'cornerSmoothing',
   'constraints',
   'points',
-  'arrowheads',
+  'endpoints',
   'path',
   'image',
 ]);

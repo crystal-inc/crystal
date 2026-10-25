@@ -95,6 +95,7 @@ export {
 } from './pathEditGeometry';
 export {
   canonicalLinearSegment,
+  snapSegmentEndpoint,
   getNodePointBoundsInParent,
   type CanonicalLinearSegment,
 } from './linearSegment';

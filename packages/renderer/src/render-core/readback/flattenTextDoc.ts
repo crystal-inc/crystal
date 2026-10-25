@@ -4,10 +4,10 @@ import {
   DEFAULT_FONT_STYLE,
   DEFAULT_FONT_WEIGHT,
   textFragmentToPmJson,
-  textGlyphColor,
+  resolveTextRunFills,
 } from '@repo/engine/nodes';
 import type { BaseNode, TextComponent } from '@repo/engine/nodes';
-import { cssToRgba, type RGBA } from '@repo/paint';
+import { cssToRgba, type Fill, type RGBA } from '@repo/paint';
 import {
   packRgbaStraight,
   type FlatTextDoc,
@@ -314,14 +314,12 @@ function resolveLetterSpacing(value: unknown): {
 /** Resolve a text run's marks to a full per-span value set + the font tuple. */
 function resolveMarks(
   marks: PmNode['marks'],
-  colorOverride?: number,
+  defaultFills: readonly Fill[] = [],
 ): ResolvedMarks {
   let family = DEFAULT_FONT_FAMILY;
   let weight = DEFAULT_FONT_WEIGHT;
   let italic = DEFAULT_FONT_STYLE === ('italic' as string);
   let fontSize = 16;
-  let color = 0x000000ff;
-  let colorOpacity = 1;
   let lineHeight: { value: number; unit: FlatTextSpan['lineHeightUnit'] } = {
     value: 0,
     unit: 'auto',
@@ -354,13 +352,6 @@ function resolveMarks(
         break;
       case 'fontSize':
         if (typeof value === 'number') fontSize = value;
-        break;
-      case 'color':
-        color = packColor(value, color);
-        break;
-      case 'colorOpacity':
-        if (typeof value === 'number' && Number.isFinite(value))
-          colorOpacity = Math.max(0, Math.min(1, value));
         break;
       case 'lineHeight':
         lineHeight = resolveLineHeight(value);
@@ -402,10 +393,7 @@ function resolveMarks(
     span: {
       fontSize,
       fontWeight: weight,
-      color:
-        (((colorOverride ?? color) & 0xffffff00) |
-          Math.round(((colorOverride ?? color) & 0xff) * colorOpacity)) >>>
-        0,
+      fills: resolveTextRunFills(marks, defaultFills),
       letterSpacing: letterSpacing.value,
       letterSpacingUnit: letterSpacing.unit,
       lineHeight: lineHeight.value,
@@ -442,8 +430,9 @@ function emptyParagraphSpan(
   style: FlatTextEmptyParagraphStyle | undefined,
   pmStart: number,
   internFont: (family: string, weight: number, italic: boolean) => number,
+  defaultFills: readonly Fill[],
 ): FlatTextSpan {
-  const resolved = resolveMarks(undefined);
+  const resolved = resolveMarks(undefined, defaultFills);
   const family = style?.fontFamily ?? resolved.family;
   const weight = style?.fontWeight ?? resolved.weight;
   const italic = style?.italic ?? resolved.italic;
@@ -491,7 +480,7 @@ export function flattenTextDoc(
   internFont: (family: string, weight: number, italic: boolean) => number,
   emptyParagraphStyle?: FlatTextEmptyParagraphStyle,
   buildLimit?: FlatTextDocBuildLimit,
-  colorOverride?: number,
+  defaultFills: readonly Fill[] = [],
 ): FlatTextDoc {
   if (buildLimit) {
     assertBoundedDocument(
@@ -524,7 +513,7 @@ export function flattenTextDoc(
       for (const inline of node.content ?? []) {
         if (inline.type === 'text') {
           const text = inline.text ?? '';
-          const resolved = resolveMarks(inline.marks, colorOverride);
+          const resolved = resolveMarks(inline.marks, defaultFills);
           spans.push({
             ...resolved.span,
             fontFamily: resolved.family,
@@ -547,6 +536,7 @@ export function flattenTextDoc(
             emptyParagraphStyle,
             paragraphContentStart,
             internFont,
+            defaultFills,
           ),
         );
       }
@@ -594,22 +584,12 @@ export function flattenTextDoc(
   };
 }
 
-/**
- * Flatten a scene TextNode with its effective node-level paint. The glyph
- * colour rule (first visible solid Fill overrides every run colour) is
- * `textGlyphColor`'s, shared with the HTML and SVG exports; this keeps the
- * scene serializer and instance-override serializer on that one rule.
- */
+/** Flatten a text node using its authored Fill defaults for unmarked runs. */
 export function flattenTextNode(
   node: BaseNode,
   internFont: (family: string, weight: number, italic: boolean) => number,
 ): FlatTextDoc | undefined {
   const text = node.components.text;
   if (text === undefined) return undefined;
-
-  const glyph = textGlyphColor(node);
-  if (glyph === undefined) return flattenTextDoc(text, internFont);
-
-  const color = packRgbaStraight(glyph);
-  return flattenTextDoc(text, internFont, undefined, undefined, color);
+  return flattenTextDoc(text, internFont, undefined, undefined, node.components.fills?.fills ?? []);
 }

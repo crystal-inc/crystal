@@ -52,9 +52,11 @@ describe('focusAssetCache', () => {
     const cache = focusAssetCache(doc);
     cache.fonts.set('k', { sources: [], byteLength: 0 });
     cache.images.set('h', { dataUrl: 'data:,', byteLength: 0 });
+    cache.imageSizes?.set('h', { width: 32, height: 24 });
     beginFocusAssetSession(doc);
     expect(cache.fonts.size).toBe(0);
     expect(cache.images.has('h')).toBe(true);
+    expect(createHtmlExportResources(doc, { cache }).imageSize?.('h')).toEqual({ width: 32, height: 24 });
   });
 
   it('keeps one cache per document', async () => {

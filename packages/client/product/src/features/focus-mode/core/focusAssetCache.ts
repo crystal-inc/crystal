@@ -32,6 +32,7 @@ export function focusAssetCache(doc: WorkspaceDoc): HtmlExportAssetCache {
       scope,
       cache: {
         images: scope.boundedMap(FOCUS_ASSET_IMAGE_CAPACITY),
+        imageSizes: scope.boundedMap(FOCUS_ASSET_IMAGE_CAPACITY),
         fonts: scope.boundedMap(FOCUS_ASSET_FONT_CAPACITY),
       },
     };

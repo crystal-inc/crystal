@@ -41,6 +41,12 @@ function geometry(): SelectionHitGeometry {
     };
   };
   return {
+    outline: [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ],
     handles: [
       { position: 'nw', screenX: x, screenY: y, scopeIndex: 0 },
       { position: 'ne', screenX: x + w, screenY: y, scopeIndex: 0 },
@@ -85,7 +91,12 @@ describe('hitTestHandles', () => {
 
   it('returns null with no handles and no corners', () => {
     expect(
-      hitTestHandles(0, 0, { handles: [], corners: [], scopes: [] }),
+      hitTestHandles(0, 0, {
+        outline: null,
+        handles: [],
+        corners: [],
+        scopes: [],
+      }),
     ).toBeNull();
   });
 });

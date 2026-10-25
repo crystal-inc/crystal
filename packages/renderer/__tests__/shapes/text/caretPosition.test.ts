@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { solidFill } from '@repo/paint';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { mapPMPosToLayout, locatePMPosAtInline } from '../../../src/shapes/text/caretPosition';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
@@ -108,15 +109,15 @@ describe('mapPMPosToLayout — alignment + style sampling', () => {
     expect(caret.blockSize).toBeGreaterThan(32);
   });
 
-  it('empty paragraph caret color comes from storedMarks color mark', () => {
+  it('empty paragraph caret color comes from stored Fill', () => {
     const layout = layoutTextDoc(makeFragmentFromPlainText(''), NO_WRAP_OPTS);
     const caret = mapPMPosToLayout({
       pmPos: 0,
       layout,
       containerInlineSize: 200,
-      storedMarks: [{ type: { name: 'color' }, attrs: { value: '#ff0000' } }],
+      storedMarks: [{ type: { name: 'fills' }, attrs: { value: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } }],
     });
-    expect(caret.color).toBe('#ff0000');
+    expect(caret.color).toBe('rgba(255, 0, 0, 1)');
   });
 });
 
@@ -474,10 +475,10 @@ describe('mapPMPosToLayout — edge cases', () => {
       layout,
       containerInlineSize: 200,
       storedMarks: [
-        { type: { name: 'color' }, attrs: { value: '#abcdef' } },
+        { type: { name: 'fills' }, attrs: { value: [solidFill({ r: 171 / 255, g: 205 / 255, b: 239 / 255, a: 1 })] } },
       ],
     });
-    expect(caret.color).toBe('#abcdef');
+    expect(caret.color).toBe('rgba(171, 205, 239, 1)');
   });
 
   it('storedMarks irrelevant marks fall back to defaults on empty doc', () => {

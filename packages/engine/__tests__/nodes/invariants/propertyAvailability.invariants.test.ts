@@ -25,8 +25,8 @@ const properties: readonly PropertyTarget[] = [
   { kind: 'component-field', component: 'image', path: ['src'] },
   {
     kind: 'component-field',
-    component: 'arrowheads',
-    path: ['startArrowhead'],
+    component: 'endpoints',
+    path: ['start'],
   },
   { kind: 'text-field', field: 'content' },
   {
@@ -96,7 +96,7 @@ it.prop([fc.array(spec, { maxLength: 60 })], { seed: 20261001, numRuns: 500 })(
         delete node.components.image;
         delete node.components.path;
         delete node.components.points;
-        delete node.components.arrowheads;
+        delete node.components.endpoints;
         delete node.components.instance;
       }
       return {

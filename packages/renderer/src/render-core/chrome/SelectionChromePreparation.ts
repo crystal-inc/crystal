@@ -204,6 +204,9 @@ function canCarryGeometryPolicy(
 function copySummary(value: SelectionWorldSummary): SelectionWorldSummary {
   return {
     box: { ...value.box },
+    ...(value.segment
+      ? { segment: [{ ...value.segment[0] }, { ...value.segment[1] }] as const }
+      : {}),
     resize: { ...value.resize },
     rotation: { ...value.rotation },
   };

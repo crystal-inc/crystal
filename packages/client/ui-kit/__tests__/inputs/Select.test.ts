@@ -16,7 +16,7 @@ describe('flattenSelect', () => {
   it('emits group headers inline (non-navigable) and numbers only leaves', () => {
     const { items, leafValues, leafLabels } = flattenSelect(NESTED);
     expect(
-      items.map((i) => `${i.kind}:${i.depth}:${i.kind === 'option' ? i.value : i.kind === 'group' ? i.label : i.text}`),
+      items.map((i) => `${i.kind}:${i.depth}:${i.kind === 'option' ? i.value : i.kind === 'group' ? i.label : i.kind === 'note' ? i.text : 'separator'}`),
     ).toEqual(['option:0:g', 'group:0:primitives', 'option:1:d', 'group:1:deep', 'option:2:x']);
     // navIndex ↔ leafValues/leafLabels round-trip
     expect(leafValues).toEqual(['g', 'd', 'x']);

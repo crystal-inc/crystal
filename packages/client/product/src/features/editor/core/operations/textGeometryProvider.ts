@@ -20,7 +20,6 @@ import type {
   PositionedTextLine,
 } from '@repo/engine/svg-export';
 import { DEFAULT_FONT_FAMILY } from '@repo/engine/nodes';
-import { rgbaToCss } from '@repo/paint';
 import { flattenTextNode } from '@repo/renderer/render-core/readback/flattenTextDoc';
 import {
   type TextLayoutSource,
@@ -74,7 +73,6 @@ export function createTextGeometryProvider(
               candidate.pmStart <= run.pmStart &&
               candidate.pmStart + candidate.text.length >= run.pmEnd,
           );
-          const packed = style?.color ?? 0x000000ff;
           const positioned = {
             xOffset: run.inlineOffset ?? 0,
             text: run.text,
@@ -82,12 +80,7 @@ export function createTextGeometryProvider(
             fontSize: style?.fontSize ?? 16,
             fontWeight: style?.fontWeight ?? 400,
             fontStyle: style?.fontStyle ?? ('normal' as const),
-            fill: rgbaToCss({
-              r: ((packed >>> 24) & 0xff) / 255,
-              g: ((packed >>> 16) & 0xff) / 255,
-              b: ((packed >>> 8) & 0xff) / 255,
-              a: (packed & 0xff) / 255,
-            }),
+            fills: style?.fills ?? node.components.fills?.fills ?? [],
             textDecoration: style?.textDecoration ?? 'none',
           };
           return positioned;

@@ -10,7 +10,6 @@ export { TextInputs } from './TextInputs';
 export { EffectsInputs } from './EffectsInputs';
 export { AppearanceInputs } from './AppearanceInputs';
 export { CornerRadiusFields } from './CornerRadiusInputs';
-export { ArrowheadInputs } from './ArrowheadInputs';
 export { ImageInputs } from './ImageInputs';
 export { PageSection } from './PageSection';
 export { PreferencesSection } from './PreferencesSection';

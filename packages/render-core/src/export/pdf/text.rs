@@ -5,7 +5,7 @@
 //! `text-outlines-deferred`; a `.notdef` glyph records `unconverted-glyphs`; a face
 //! that can't be embedded sets `ctx.hard_error` (never a silent outline).
 
-use krilla::geom::{Point as KPoint, Transform as KTransform};
+use krilla::geom::Point as KPoint;
 use krilla::paint::{Fill as KFill, FillRule as KFillRule};
 use krilla::surface::Surface;
 use krilla::text::{GlyphId as KGlyphId, KrillaGlyph};
@@ -18,9 +18,12 @@ use crate::scene::paint_data::{AutoResize, VerticalAlign};
 use crate::scene::shape::Shape;
 use crate::text::doc::TextData;
 
-use super::convert::{alpha_of, norm, rgb_of};
+use super::effects::text_requires_raster;
+use super::paint::build_fill;
 use super::report::{DegradationCode, PdfExportError};
+use super::walk::with_paint_blend;
 use super::EmitCtx;
+use crate::scene::paint_data::Fill;
 
 /// A positioned glyph run captured from `Paragraph::visit`. The visitor's slices
 /// are only valid inside the closure, so we copy the glyph ids, per-glyph
@@ -55,6 +58,10 @@ pub(super) fn emit_text(
     eff: &EffectiveLocal,
     id: u32,
 ) {
+    // A failed island must never substitute black or a representative paint.
+    if text_requires_raster(shape) {
+        return;
+    }
     let Some(text) = shape.text.as_ref() else {
         return;
     };
@@ -106,10 +113,27 @@ pub(super) fn emit_text(
         };
         // The paragraph's built text (per-span `apply_text_case`, in order) — the
         // exact string `Paragraph` shaped, so `utf8_starts` index into it for both
-        // per-run color and the ToUnicode map. `span_spans` are the (byte-end,
-        // color) boundaries used to resolve a run's color by its first byte.
+        // per-run Fill and the ToUnicode map. `span_bounds` records each span's
+        // byte end and effective Fill stack.
         let (para_text, span_bounds) = build_para_text(src_para);
         for run in runs {
+            let at = run.utf8_starts.first().copied().unwrap_or(0) as usize;
+            let Some(fill) = span_fills_at(&span_bounds, at)
+                .iter()
+                .find(|fill| fill.visible && fill.opacity > 0.0)
+            else {
+                continue;
+            };
+            let Some(paint) = build_fill(
+                fill,
+                eff.w,
+                eff.h,
+                KFillRule::NonZero,
+                ctx.report,
+                ctx.node_ids.source_id(id),
+            ) else {
+                continue;
+            };
             let kfont = match ctx.embedder.embed(&run.typeface) {
                 Ok(font) => font,
                 Err(err) => {
@@ -117,9 +141,11 @@ pub(super) fn emit_text(
                     return;
                 }
             };
-            if draw_embedded_run(surface, &run, kfont, x0, y0, &para_text, &span_bounds) {
-                any_unconverted = true;
-            }
+            with_paint_blend(surface, ctx, fill.blend_mode, id, |surface| {
+                if draw_embedded_run(surface, &run, kfont, x0, y0, &para_text, paint) {
+                    any_unconverted = true;
+                }
+            });
         }
     }
     if any_unconverted {
@@ -139,7 +165,7 @@ fn draw_embedded_run(
     x0: f32,
     y0: f32,
     para_text: &str,
-    span_bounds: &[(usize, u32)],
+    fill: KFill,
 ) -> bool {
     let size = run.font_size;
     if size <= 0.0 || run.glyphs.is_empty() {
@@ -150,15 +176,6 @@ fn draw_embedded_run(
     let run_start = run_start.min(para_text.len());
     let run_end = run_end.min(para_text.len()).max(run_start);
     let text_slice = &para_text[run_start..run_end];
-
-    // Run color = the span covering the run's first byte (runs split at style
-    // boundaries, so a run carries exactly one color).
-    let rgba = span_color_at(span_bounds, run_start);
-    let fill = KFill {
-        paint: rgb_of(rgba).into(),
-        opacity: norm(alpha_of(rgba)),
-        rule: KFillRule::NonZero,
-    };
 
     let mut glyphs: Vec<KrillaGlyph> = Vec::with_capacity(run.glyphs.len());
     let mut any_unconverted = false;
@@ -200,18 +217,16 @@ fn draw_embedded_run(
     // owns the flip to PDF text space). Putting the baseline here (not in a font-space
     // glyph offset) is what keeps the text on-page. The paragraph frame `(x0, y0)` is
     // the current CTM.
-    surface.push_transform(&KTransform::from_translate(x0, y0));
     surface.set_fill(Some(fill));
     surface.set_stroke(None);
     surface.draw_glyphs(
-        KPoint::from_xy(run.origin.0, run.origin.1),
+        KPoint::from_xy(x0 + run.origin.0, y0 + run.origin.1),
         &glyphs,
         kfont,
         text_slice,
         size,
         false,
     );
-    surface.pop();
     any_unconverted
 }
 
@@ -230,28 +245,26 @@ fn clamp_range(
 }
 
 /// The paragraph's built text (each span's `apply_text_case` output, concatenated
-/// in order — exactly what `Paragraph` shaped) plus per-span `(byte_end, color)`
-/// boundaries for run-color resolution.
-fn build_para_text(para: &crate::text::doc::TextParagraph) -> (String, Vec<(usize, u32)>) {
+/// in order — exactly what `Paragraph` shaped) plus per-span `(byte_end, fills)`
+/// boundaries for run paint resolution.
+fn build_para_text(para: &crate::text::doc::TextParagraph) -> (String, Vec<(usize, &[Fill])>) {
     let mut text = String::new();
     let mut bounds = Vec::with_capacity(para.spans.len());
     for span in &para.spans {
         let (t, _map) = apply_text_case(&span.text, span.text_case);
         text.push_str(&t);
-        bounds.push((text.len(), span.color));
+        bounds.push((text.len(), span.fills.as_slice()));
     }
     (text, bounds)
 }
 
-/// The color of the span covering byte `at` (the first span whose cumulative end
-/// exceeds it). Defaults to opaque black for an empty paragraph.
-fn span_color_at(bounds: &[(usize, u32)], at: usize) -> u32 {
-    for &(end, color) in bounds {
-        if at < end {
-            return color;
-        }
-    }
-    bounds.last().map(|&(_, c)| c).unwrap_or(0x0000_00ff)
+/// Empty paint remains empty, including the end of an empty paragraph.
+fn span_fills_at<'a>(bounds: &[(usize, &'a [Fill])], at: usize) -> &'a [Fill] {
+    bounds
+        .iter()
+        .find(|(end, _)| at < *end)
+        .map(|(_, fills)| *fills)
+        .unwrap_or(&[])
 }
 
 /// The vertical-align block shift for a text node — identical to the raster

@@ -1,5 +1,5 @@
 import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
-import type { TextColorRange } from '../text/textColorRange';
+import type { TextRange } from '../text/textRange';
 import type { LetterSpacingValue, LineHeightValue } from '../text/schema';
 import type { ListKind } from '../text/markOps';
 import type { BaseNode, NodeComponents } from '../types';
@@ -196,7 +196,7 @@ type DirectCollectionItemFieldTarget = {
       readonly component: Component;
       readonly itemId: string;
       readonly field: Field;
-    };
+    } & (Component extends 'fills' ? { readonly range?: TextRange } : unknown);
   }[keyof StableCollectionItems[Component]];
 }[keyof StableCollectionItems];
 
@@ -215,7 +215,7 @@ type GradientStopColorTarget = {
     readonly itemId: string;
     readonly field: 'paint';
     readonly stopId: string;
-  };
+  } & (Component extends 'fills' ? { readonly range?: TextRange } : unknown);
 }['fills' | 'strokes'];
 
 export type CollectionItemFieldTarget =
@@ -224,8 +224,7 @@ export type CollectionItemFieldTarget =
   | GradientStopColorTarget;
 
 export interface TextFieldValues {
-  readonly color: RGBA;
-  readonly colorOpacity: number;
+  readonly fills: Fill[];
   readonly fontSize: number;
   readonly fontFamily: string;
   readonly fontWeight: number;
@@ -244,9 +243,7 @@ export type TextFieldTarget = {
   [Field in keyof TextFieldValues]-?: {
     readonly kind: 'text-field';
     readonly field: Field;
-  } & (Field extends 'color' | 'colorOpacity'
-    ? { readonly range?: TextColorRange }
-    : unknown);
+  } & (Field extends 'fills' ? { readonly range?: TextRange } : unknown);
 }[keyof TextFieldValues];
 
 export type PropertyTarget =

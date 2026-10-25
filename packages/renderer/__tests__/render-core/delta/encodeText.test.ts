@@ -24,7 +24,7 @@ function span(
     text,
     fontSize: 16,
     fontWeight: 400,
-    color: 0x000000ff,
+    fills: [],
     letterSpacing: 0,
     letterSpacingUnit: 'px',
     lineHeight: 0,
@@ -63,7 +63,7 @@ describe('encodeText', () => {
       fontId: 1,
       pmStart: 1,
       fontWeight: 700,
-      color: 0xff0000ff,
+      fills: [],
     });
     const spanB = span('world', {
       fontId: 2,
@@ -100,7 +100,7 @@ describe('encodeText', () => {
     const headerBytes =
       TEXT_CONTAINER_HEADER_SIZE +
       TEXT_PARAGRAPH_HEADER_SIZE +
-      2 * TEXT_SPAN_RECORD_SIZE;
+      2 * (TEXT_SPAN_RECORD_SIZE + 2);
     const enc = new TextEncoder();
     const blobBytes =
       enc.encode(spanA.text).length + enc.encode(spanB.text).length;

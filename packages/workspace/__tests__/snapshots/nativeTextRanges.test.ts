@@ -1,8 +1,9 @@
+import { textFills, textFillColor, textFillOpacity } from '../_textFills';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createTestNode } from '@repo/engine/testing';
 import {
-  captureTextColorRange,
+  captureTextRange,
   createStandaloneTextFragment,
   textFragmentToPmJson,
 } from '@repo/engine/nodes';
@@ -51,12 +52,22 @@ describe('portable instance text range hydration', () => {
               {
                 type: 'text',
                 text: 'red',
-                marks: [{ type: 'color', attrs: { value: '#ff0000' } }],
+                marks: [
+                  {
+                    type: 'fills',
+                    attrs: { value: textFills('#ff0000'), tokenRef: null },
+                  },
+                ],
               },
               {
                 type: 'text',
                 text: 'blue',
-                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
+                marks: [
+                  {
+                    type: 'fills',
+                    attrs: { value: textFills('#0000ff'), tokenRef: null },
+                  },
+                ],
               },
             ],
           },
@@ -109,9 +120,10 @@ describe('portable instance text range hydration', () => {
           pageId: page.id,
           sceneTarget: target,
           bindingTarget: {
-            kind: 'text',
-            field: 'color',
-            range: captureTextColorRange(
+            kind: 'fill',
+            fillKey: 'text-fill',
+            field: 'paint',
+            range: captureTextRange(
               graph.getNode(label.id)!.components.text!.doc,
               { from: 1, to: 4 },
             ),
@@ -130,9 +142,11 @@ describe('portable instance text range hydration', () => {
                 kind: 'set-property',
                 target,
                 property: {
-                  kind: 'text-field',
-                  field: 'colorOpacity',
-                  range: captureTextColorRange(
+                  kind: 'collection-item-field',
+                  component: 'fills',
+                  itemId: 'text-fill',
+                  field: 'opacity',
+                  range: captureTextRange(
                     graph.getNode(label.id)!.components.text!.doc,
                     { from: 1, to: 4 },
                   ),
@@ -218,16 +232,14 @@ describe('portable instance text range hydration', () => {
               marks?: { type: string; attrs: { value?: unknown } }[];
             }) => ({
               text: run.text,
-              color: run.marks?.find((mark) => mark.type === 'color')?.attrs
-                .value,
-              opacity: run.marks?.find((mark) => mark.type === 'colorOpacity')
-                ?.attrs.value,
+              color: textFillColor(run.marks),
+              opacity: textFillOpacity(run.marks),
             }),
           ),
         ).toEqual([
           { text: 'X', color: undefined, opacity: undefined },
           { text: 'red', color: '#ffff00ff', opacity: 0.5 },
-          { text: 'blue', color: '#0000ff', opacity: undefined },
+          { text: 'blue', color: '#0000ffff', opacity: 1 },
         ]);
       } finally {
         await imported.dispose();

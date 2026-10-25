@@ -1,3 +1,14 @@
+import {
+  resolveSceneTarget,
+  textRangeReferenceForTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import {
+  setPropertySource,
+  type WorkspaceDoc,
+  type WorkspaceMutationContext,
+} from '@repo/workspace';
+import { findScenePage } from '../../engine/scenePage';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 /**
  * Add / edit / remove a structured color modifier on a color — token-bound
@@ -36,6 +47,7 @@ import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContex
 
 import {
   asPureReference,
+  readTextFillSource,
   bindingTargetKey,
   clearValueSourceEntries,
   writeValueSourceEntries,
@@ -53,6 +65,8 @@ import { getBindingForTarget } from '@/features/editor/core/values/sources/value
 export interface SetColorModifierInput {
   nodeId: string;
   target: BindingTarget;
+  /** Exact instance layer when this control addresses a virtual text node. */
+  sceneTarget?: SceneTarget;
   /** The structured modifier to write, or `null` to remove it. */
   modifier: ColorModifier | null;
   /**
@@ -67,6 +81,8 @@ export interface SetColorModifierInput {
 export interface SetColorBaseInput {
   nodeId: string;
   target: BindingTarget;
+  /** Exact instance layer when this control addresses a virtual text node. */
+  sceneTarget?: SceneTarget;
   /** New base color as a literal source string (e.g. `#d9d9d9ff`). */
   source: string;
 }
@@ -240,6 +256,74 @@ function _setColorBase(
   return { ok: true };
 }
 
+/** Text controls read effective range ownership and commit through the Property planner. */
+function textFillContext(
+  input: SetColorBaseInput | SetColorModifierInput,
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  scene?: WorkspaceSceneContext,
+) {
+  if (input.target.kind !== 'fill') return undefined;
+  const graph = scene?.graph ?? requireGraph();
+  const pageId = scene?.page.id ?? findScenePage(doc, graph)?.id;
+  if (pageId === undefined) return undefined;
+  const sceneTarget = input.sceneTarget ?? {
+    kind: 'node' as const,
+    nodeId: input.nodeId,
+  };
+  const resolved = resolveSceneTarget({
+    pageId,
+    graph: mutation.scene(pageId),
+    components: doc.componentIndex,
+    target: sceneTarget,
+  });
+  if (resolved?.node.components.text === undefined) return undefined;
+  return {
+    pageId,
+    sceneTarget,
+    entry: readTextFillSource(
+      resolved.node,
+      input.target,
+      textRangeReferenceForTarget(resolved),
+    ),
+  };
+}
+
+function setTextColorSource(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  context: NonNullable<ReturnType<typeof textFillContext>>,
+  target: BindingTarget,
+  source: string,
+  modifier: ColorModifier | undefined,
+  removeLiteralSource = false,
+): OperationResult {
+  const prepared = setPropertySource(doc, mutation, {
+    pageId: context.pageId,
+    sceneTarget: context.sceneTarget,
+    bindingTarget: target,
+    authoredSource: source,
+    textFillScope: true,
+    ...(modifier === undefined ? {} : { modifier }),
+  });
+  if (!prepared.ok && prepared.error.code !== 'no-op')
+    return {
+      ok: false,
+      error: { code: prepared.error.code, message: prepared.error.message },
+    };
+  if (removeLiteralSource) {
+    const cleared = setPropertySource(doc, mutation, {
+      pageId: context.pageId,
+      sceneTarget: context.sceneTarget,
+      bindingTarget: prepared.ok ? prepared.value.bindingTarget : target,
+      authoredSource: null,
+    });
+    if (!cleared.ok && cleared.error.code !== 'no-op')
+      throw new Error(cleared.error.message);
+  }
+  return { ok: true };
+}
+
 function readEnv(scene?: WorkspaceSceneContext): ResolveEnv | null {
   const doc = scene?.doc ?? getCurrentDoc();
   if (!doc) return null;
@@ -269,7 +353,30 @@ export async function setColorModifier(
   return runWorkspaceAction(
     doc,
     'Edit color modifier',
-    () => _setColorModifier(input, env, scene),
+    (mutation): OperationResult => {
+      const context = textFillContext(input, doc, mutation, scene);
+      if (context === undefined) return _setColorModifier(input, env, scene);
+      const source = context.entry?.source ?? input.baseSource;
+      if (input.modifier === null && context.entry === undefined)
+        return { ok: true };
+      if (!source)
+        return {
+          ok: false,
+          error: {
+            code: 'no-base',
+            message: 'No bound color or base source at this target',
+          },
+        };
+      return setTextColorSource(
+        doc,
+        mutation,
+        context,
+        input.target,
+        source,
+        input.modifier ?? undefined,
+        input.modifier === null && asPureReference(source) === null,
+      );
+    },
     scene?.captureSelection,
   );
 }
@@ -295,7 +402,23 @@ export async function setColorBase(
   return runWorkspaceAction(
     doc,
     'Edit color modifier',
-    () => _setColorBase(input, env, scene),
+    (mutation): OperationResult => {
+      const context = textFillContext(input, doc, mutation, scene);
+      if (context === undefined) return _setColorBase(input, env, scene);
+      if (context.entry === undefined)
+        return {
+          ok: false,
+          error: { code: 'no-entry', message: 'No color entry at this target' },
+        };
+      return setTextColorSource(
+        doc,
+        mutation,
+        context,
+        input.target,
+        input.source,
+        context.entry.modifier,
+      );
+    },
     scene?.captureSelection,
   );
 }

@@ -1,13 +1,24 @@
+import { cssToRgba, type Fill } from '@repo/paint';
+function fills(css: string): Fill[] {
+  return [
+    {
+      referenceId: 'text-fill',
+      paint: { type: 'solid', color: cssToRgba(css)! },
+      opacity: 1,
+      visible: true,
+    },
+  ];
+}
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import {
-  captureTextColorRange,
+  captureTextRange,
   createStandaloneTextFragment,
-  textColorRangeId,
-  textColorRangeIdentity,
+  textRangeId,
+  textRangeIdentity,
   textFragmentToPmJson,
-  type TextColorRange,
+  type TextRange,
 } from '../../src/nodes';
 import type { BaseNode } from '../../src/nodes/types';
 import {
@@ -36,7 +47,7 @@ function textNode(): BaseNode {
           {
             type: 'text',
             text: 'redblue',
-            marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
+            marks: [{ type: 'fills', attrs: { value: fills('#0000ff') } }],
           },
         ],
       },
@@ -54,12 +65,17 @@ function yNodeOf(graph: SceneGraph, id: string): Y.Map<unknown> {
 function bindRed(
   graph: SceneGraph,
   id: string,
-): { key: string; range: TextColorRange } {
-  const range = captureTextColorRange(graph.getNode(id)!.components.text!.doc, {
+): { key: string; range: TextRange } {
+  const range = captureTextRange(graph.getNode(id)!.components.text!.doc, {
     from: 1,
     to: 4,
   });
-  const key = bindingTargetKey({ kind: 'text', field: 'color', range });
+  const key = bindingTargetKey({
+    kind: 'fill',
+    fillKey: 'text-fill',
+    field: 'paint',
+    range,
+  });
   graph.updateComponent(id, 'valueSources', {
     sources: { [key]: { source: '{brand.green}' } },
   });
@@ -93,7 +109,7 @@ function recolorRuns(graph: SceneGraph, id: string) {
   );
   return (
     textFragmentToPmJson(graph.getNode(id)!.components.text!.doc).content![0]!
-      .content as { text: string; marks?: { attrs: { value: string } }[] }[]
+      .content as { text: string; marks?: { attrs: { value: Fill[] } }[] }[]
   ).map((run) => [run.text, run.marks?.[0]?.attrs.value]);
 }
 
@@ -103,14 +119,15 @@ describe('text-colour range identity in valueSources', () => {
     const node = textNode();
     graph.addNode(node);
     const { key, range } = bindRed(graph, node.id);
-    const id = textColorRangeId(range.anchor!);
+    const id = textRangeId(range.anchor!);
 
     const yNode = yNodeOf(graph, node.id);
     const stored = [...(yNode.get(VALUE_SOURCES) as Y.Map<unknown>).keys()];
     expect(stored).toEqual([
       bindingTargetKey({
-        kind: 'text',
-        field: 'color',
+        kind: 'fill',
+        fillKey: 'text-fill',
+        field: 'paint',
         range: { from: 1, to: 4, id },
       }),
     ]);
@@ -120,8 +137,8 @@ describe('text-colour range identity in valueSources', () => {
     );
     // The in-memory key is exactly the key that was written.
     expect(rangedKey(graph.getNode(node.id)!)).toBe(key);
-    expect(textColorRangeIdentity({ from: 1, to: 4, id })).toBe(
-      textColorRangeIdentity(range),
+    expect(textRangeIdentity({ from: 1, to: 4, id })).toBe(
+      textRangeIdentity(range),
     );
 
     graph.removeComponent(node.id, 'valueSources');
@@ -140,22 +157,23 @@ describe('text-colour range identity in valueSources', () => {
     insertAtStart(graph, node.id, 'XY');
     expect(recolorRuns(graph, node.id)).toEqual([
       ['XY', undefined],
-      ['red', '#00ff00ff'],
-      ['blue', '#0000ff'],
+      ['red', fills('#00ff00ff')],
+      ['blue', fills('#0000ff')],
     ]);
   });
 
-  it('reads a legacy anchored key verbatim and migrates it on the next write', () => {
+  it('normalizes an anchored key written directly to storage on the next authored write', () => {
     const graph = createStandaloneSceneGraph();
     const node = textNode();
     graph.addNode(node);
     const legacyKey = bindingTargetKey({
-      kind: 'text',
-      field: 'color',
-      range: captureTextColorRange(
-        graph.getNode(node.id)!.components.text!.doc,
-        { from: 1, to: 4 },
-      ),
+      kind: 'fill',
+      fillKey: 'text-fill',
+      field: 'paint',
+      range: captureTextRange(graph.getNode(node.id)!.components.text!.doc, {
+        from: 1,
+        to: 4,
+      }),
     });
     const yNode = yNodeOf(graph, node.id);
     graph.batchUpdate(() => {
@@ -179,8 +197,8 @@ describe('text-colour range identity in valueSources', () => {
     insertAtStart(graph, node.id, 'X');
     expect(recolorRuns(graph, node.id)).toEqual([
       ['X', undefined],
-      ['red', '#00ff00ff'],
-      ['blue', '#0000ff'],
+      ['red', fills('#00ff00ff')],
+      ['blue', fills('#0000ff')],
     ]);
   });
 
@@ -194,13 +212,13 @@ describe('text-colour range identity in valueSources', () => {
     insertAtStart(graph, clone!.id, 'X');
     expect(recolorRuns(graph, clone!.id)).toEqual([
       ['X', undefined],
-      ['red', '#00ff00ff'],
-      ['blue', '#0000ff'],
+      ['red', fills('#00ff00ff')],
+      ['blue', fills('#0000ff')],
     ]);
     // The source is untouched by the clone's edit.
     expect(recolorRuns(graph, node.id)).toEqual([
-      ['red', '#00ff00ff'],
-      ['blue', '#0000ff'],
+      ['red', fills('#00ff00ff')],
+      ['blue', fills('#0000ff')],
     ]);
   });
 
@@ -217,8 +235,8 @@ describe('text-colour range identity in valueSources', () => {
     insertAtStart(graph, copyId, 'Q');
     expect(recolorRuns(graph, copyId)).toEqual([
       ['Q', undefined],
-      ['red', '#00ff00ff'],
-      ['blue', '#0000ff'],
+      ['red', fills('#00ff00ff')],
+      ['blue', fills('#0000ff')],
     ]);
   });
 });

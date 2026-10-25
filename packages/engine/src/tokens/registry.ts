@@ -146,7 +146,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
       kind: 'color',
       functions: ['reference', 'color-modifier'],
     },
-    appliesTo: ['fill.paint', 'stroke.paint', 'effect.color', 'text.color'],
+    appliesTo: ['fill.paint', 'stroke.paint', 'effect.color'],
     defaultValue: { type: 'color', source: '#000000ff' },
     standard: { dtcgType: 'color' },
   },
@@ -168,12 +168,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
   numeric(
     'opacity',
     'Opacity',
-    [
-      'appearance.opacity',
-      'fill.opacity',
-      'stroke.opacity',
-      'text.colorOpacity',
-    ],
+    ['appearance.opacity', 'fill.opacity', 'stroke.opacity'],
     {
       units: ['unitless', '%'],
       standard: { dtcgType: 'number', disambiguation: 'crystal-type' },
