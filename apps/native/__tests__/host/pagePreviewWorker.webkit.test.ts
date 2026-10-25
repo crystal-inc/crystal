@@ -21,7 +21,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  */
 
 const APP = resolve(__dirname, '../..');
-const ENTRY = resolve(__dirname, '_pagePreviewWorkerPage.ts');
+const ENTRY = resolve(
+  APP,
+  '../../packages/client/product/__tests__/editor/core/page-previews/_pagePreviewWorkerPage.ts',
+);
 
 interface BakeOutcome {
   timedOut: boolean;
@@ -189,9 +192,7 @@ describe('the dev server (a Blob worker importing the served module)', () => {
 
   beforeAll(async () => {
     let devOrigin = '';
-    page = pageServer(
-      () => `${devOrigin}/__tests__/host/_pagePreviewWorkerPage.ts`,
-    );
+    page = pageServer(() => `${devOrigin}/@fs${ENTRY}`);
     pageOrigin = await listen(page, '127.0.0.1');
     const probe = createServer();
     devOrigin = await listen(probe, 'localhost');

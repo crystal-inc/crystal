@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import type {
   PagePreviewReader,
   PagePreviewRecord,
@@ -107,6 +107,40 @@ function addRect(doc: WorkspaceDoc, pageId: string, x: number): void {
   });
 }
 
+/** A component set on one page and an instance of it on another. */
+function seedComponentSet(
+  doc: WorkspaceDoc,
+  pages: { set: string; instance: string },
+): void {
+  void doc.atomic('Seed set', () => {
+    const graph = doc.getPage(pages.set)!.sceneGraph;
+    const set = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 100 },
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set, null);
+    const variant = createNode('frame', {
+      transform: { x: 20, y: 20, width: 160, height: 60 },
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, 'set');
+    const label = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    label.id = 'label';
+    graph.addNode(label, 'variant');
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 160, height: 60, rotation: 0 },
+      componentSetId: 'set',
+      variantId: 'variant',
+    });
+    instance.id = 'instance';
+    doc.getPage(pages.instance)!.sceneGraph.addNode(instance, null);
+  });
+}
+
 const resources = (image = vi.fn(async () => new Uint8Array([7, 7]))) => ({
   loadWasm: async () => new ArrayBuffer(4),
   bundledFonts: async () => [],
@@ -176,7 +210,7 @@ describe('localPagePreviewBaker', () => {
     expect(worker.terminated).toBe(true);
   });
 
-  it('rebakes only the edited page after 2500 ms of quiet', async () => {
+  it('looks at every page again after 2500 ms of quiet', async () => {
     const worker = new FakeWorker();
     const { repository } = memoryRepository();
     const baker = localPagePreviewBaker({
@@ -198,11 +232,168 @@ describe('localPagePreviewBaker', () => {
     // The edits travel as updates ahead of any bake.
     expect(worker.of('update').length).toBeGreaterThan(0);
     await settle(600);
+    // Every live page: the worker's fingerprints say which ones moved.
     expect(worker.of('bake')).toEqual([
-      { type: 'bake', pageIds: [pageB], known: {} },
+      { type: 'bake', pageIds: [pageA, pageB], known: {} },
     ]);
-    const last = worker.posted.at(-1)!;
-    expect(last.type).toBe('bake');
+    expect(worker.posted.at(-1)!.type).toBe('bake');
+    await baker.stop();
+  });
+
+  it('bakes the page instancing a set when the set changes on another page', async () => {
+    seedComponentSet(doc, { set: pageB, instance: pageA });
+    const worker = new FakeWorker();
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository: memoryRepository().repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    worker.reply({ type: 'ready', webgl2: true });
+    worker.posted.length = 0;
+    await doc.atomic('Edit set', () =>
+      doc.getPage(pageB)!.sceneGraph.updateComponent('label', 'transform', {
+        x: 5,
+      }),
+    );
+    await settle(2_600);
+    expect(worker.of('bake').at(-1)!.pageIds).toContain(pageA);
+    await baker.stop();
+  });
+
+  it('re-renders the page instancing a set on the main thread too', async () => {
+    seedComponentSet(doc, { set: pageB, instance: pageA });
+    const worker = new FakeWorker();
+    const render = vi.fn(async () => ({
+      bytes: new Uint8Array([5]),
+      mimeType: 'image/jpeg' as const,
+    }));
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository: memoryRepository().repository,
+      createWorker: () => worker,
+      resources: resources(),
+      createFallbackRenderer: () => ({ render, destroy: async () => {} }),
+    });
+    await start(worker);
+    worker.reply({ type: 'ready', webgl2: false });
+    await settle(10_000);
+    render.mockClear();
+    await doc.atomic('Edit set', () =>
+      doc.getPage(pageB)!.sceneGraph.updateComponent('label', 'transform', {
+        x: 5,
+      }),
+    );
+    await settle(10_000);
+    // The set's page and the page instancing it; nothing else moved.
+    const rendered = (
+      render.mock.calls as unknown as [{ pageId: string }][]
+    ).map(([input]) => input.pageId);
+    expect(rendered.sort()).toEqual([pageA, pageB].sort());
+    await baker.stop();
+  });
+
+  it('stops forwarding updates once it falls back', async () => {
+    const worker = new FakeWorker();
+    const frames = vi.fn((task: () => void) => {
+      const timer = setTimeout(task, 16);
+      return () => clearTimeout(timer);
+    });
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository: memoryRepository().repository,
+      createWorker: () => worker,
+      resources: resources(),
+      scheduleFrame: frames,
+      createFallbackRenderer: () => ({
+        render: async () => ({
+          bytes: new Uint8Array([5]),
+          mimeType: 'image/jpeg',
+        }),
+        destroy: async () => {},
+      }),
+    });
+    await start(worker);
+    worker.reply({ type: 'ready', webgl2: false });
+    worker.posted.length = 0;
+    frames.mockClear();
+    for (let x = 0; x < 5; x += 1) addRect(doc, pageA, x * 10);
+    await settle(100);
+    expect(frames).not.toHaveBeenCalled();
+    expect(worker.of('update')).toEqual([]);
+    await baker.stop();
+  });
+
+  it('commits pictures of one page in arrival order', async () => {
+    const worker = new FakeWorker();
+    const { repository, records } = memoryRepository();
+    const commit = repository.commit;
+    let delay = 50;
+    repository.commit = vi.fn(async (input) => {
+      // The first write is the slow one: unserialized, the newer would land first.
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = 0;
+      return commit(input);
+    });
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    for (const fingerprint of ['fp-1', 'fp-2'])
+      worker.reply({
+        type: 'baked',
+        pageId: pageA,
+        fingerprint,
+        incomplete: false,
+        jpeg: new Uint8Array([1]),
+      });
+    await settle(200);
+    expect(
+      (repository.commit as ReturnType<typeof vi.fn>).mock.calls.map(
+        ([input]) => [input.fingerprint, input.expected],
+      ),
+    ).toEqual([
+      ['fp-1', null],
+      ['fp-2', 'fp-1'],
+    ]);
+    expect(records.get(pageA)!.fingerprint).toBe('fp-2');
+    await baker.stop();
+  });
+
+  it('writes again over another writer that got there first', async () => {
+    const worker = new FakeWorker();
+    const { repository, records } = memoryRepository();
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    // Another writer stores a picture this baker has not read.
+    records.set(pageA, record(pageA, 'fp-other'));
+    worker.reply({
+      type: 'baked',
+      pageId: pageA,
+      fingerprint: 'fp-mine',
+      incomplete: false,
+      jpeg: new Uint8Array([1]),
+    });
+    await settle();
+    expect(records.get(pageA)!.fingerprint).toBe('fp-mine');
+    expect(
+      (repository.commit as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0]
+        .expected,
+    ).toBe('fp-other');
     await baker.stop();
   });
 

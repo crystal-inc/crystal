@@ -34,7 +34,8 @@ export type PagePreviewWorkerRequest =
       readonly bundledFonts: readonly PagePreviewFontFace[];
       readonly snapshot: WorkspaceDocumentSnapshot;
     }
-  | { readonly type: 'update'; readonly update: Uint8Array }
+  /** The editor's Yjs updates since the last message, in order. */
+  | { readonly type: 'update'; readonly updates: readonly Uint8Array[] }
   | {
       readonly type: 'bake';
       readonly pageIds: readonly string[];

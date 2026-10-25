@@ -228,7 +228,17 @@ export function createPagePreviewWorkerRuntime(
       case 'init':
         return init(message);
       case 'update':
-        if (doc) Y.applyUpdate(doc.ydoc, message.update, EDITOR_UPDATE);
+        if (doc) {
+          const ydoc = doc.ydoc;
+          Y.transact(
+            ydoc,
+            () => {
+              for (const update of message.updates)
+                Y.applyUpdate(ydoc, update, EDITOR_UPDATE);
+            },
+            EDITOR_UPDATE,
+          );
+        }
         return;
       case 'bake':
         return bake(message);

@@ -492,10 +492,13 @@ coalesced per frame. The worker holds a replica of the document, fingerprints
 the pages it is asked about (`workspacePageFingerprints`) and renders those
 whose stored fingerprint differs on an `OffscreenCanvas` through render-core's
 wasm — 720 × 450, framed on the page's primary content (`fillRatio` 0.92, at
-most 2×), on the page's own background. Every page is asked about on start; an
-edited page (a Token edit counts for every page) once it has been quiet for
-2.5 s. A picture is committed against the fingerprint the store held, so a late
-one never replaces a newer one, and a deleted page loses its record. The worker
+most 2×), on the page's own background. Every page is asked about on start
+and again once the document has been quiet for 2.5 s after an edit — every
+page, since a page that instances a component set on another page changes with
+it, and the fingerprints say which pages did. Pictures are committed one at a
+time in arrival order against the fingerprint the store held, so a late one
+never replaces a newer one (a commit another writer beat is written once more
+over it), and a deleted page loses its record. The worker
 asks the editor for what only it has: the wasm bytes, the bundled faces, the
 faces a page's text needs (the editor's own font residency) and the document's
 images; an image it cannot read is left out and the picture marked
@@ -507,9 +510,13 @@ In the app the worker is a Blob (inlined in a build, a Blob importing the
 served module in dev; `startPagePreviewWorker.tauri.ts`), and WebKit drops what
 is posted to a module worker before its module has run, so the editor waits for
 its `started` before sending anything. A host whose workers cannot render (no
-WebGL2 `OffscreenCanvas`) bakes the same pages on the editor's thread instead,
-one page per idle slice. `apps/native/__tests__/host/pagePreviewWorker.webkit.test.ts`
-runs the worker in WebKit, built and served, from a page on another origin.
+WebGL2 `OffscreenCanvas`) stops forwarding updates and bakes the same pages
+on the editor's thread instead, one page per idle slice, from one snapshot per
+pass while the document holds still. In the browser the worker is the module
+the build emits beside the app. `apps/native/__tests__/host/pagePreviewWorker.webkit.test.ts`
+runs the app's worker in WebKit, built and served, from a page on another
+origin, and `apps/web/__tests__/host/pagePreviewWorker.chromium.test.ts` the
+web build's in Chromium.
 
 ## File exchange
 
