@@ -22,8 +22,7 @@ pub struct TextSpan {
     pub text: String,
     pub font_size: f32,
     pub font_weight: i32,
-    /// Straight `0xRRGGBBAA`.
-    pub color: u32,
+    pub fills: Vec<crate::scene::paint_data::Fill>,
     pub letter_spacing: f32,
     pub letter_spacing_unit: LetterSpacingUnit,
     pub line_height: f32,
@@ -91,7 +90,7 @@ mod tests {
             text: String::new(),
             font_size: 16.0,
             font_weight: 400,
-            color: 0,
+            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0 } }],
             letter_spacing: 0.0,
             letter_spacing_unit: LetterSpacingUnit::default(),
             line_height: 0.0,

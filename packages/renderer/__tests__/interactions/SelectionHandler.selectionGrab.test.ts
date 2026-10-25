@@ -1,3 +1,10 @@
+import {
+  DEFAULT_FLEX_LAYOUT,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+} from '@repo/engine/layout';
+import { SceneGeometryProjection } from '../../src/systems/SceneGeometryProjection';
+import { graphGeometryRead } from '../../src/systems/sceneGeometry/readPlan';
+import { applyEditIntentsToGraph } from './_testCanvasStateProvider';
 import { canvasStateFixture } from '../_canvasStateFixture';
 /**
  * SelectionHandler — the selection box as a DRAG surface.
@@ -26,6 +33,8 @@ import {
 import { createNode } from '@repo/engine/nodes';
 import {
   affineBoxCenter,
+  mapAffinePoint,
+  nodeWorldAffine,
   WorldTransformCache,
   SpatialIndex,
   type Point,
@@ -119,6 +128,10 @@ function makeProvider(
         fn(graph, createTestSceneGraphsByPage(graph, 'page-1')),
       );
       return Promise.resolve();
+    },
+    commitEditIntents: async (label, intents) => {
+      rec.commits.push({ label });
+      applyEditIntentsToGraph(graph, intents, 'page-1');
     },
     commitEphemeral: (fn) => fn(),
     select: vi.fn((targets) => {
@@ -327,6 +340,514 @@ function cursorAfter(grab: Point, pivot: Point, deltaDeg: number): Point {
     y: pivot.y + Math.sin(angle) * radius,
   };
 }
+
+describe('SelectionHandler — linear segment endpoints', () => {
+  function lineSetup() {
+    const s = setup(['a']);
+    for (const id of ['a', 'b', 'c', 'd']) s.graph.removeNode(id);
+    s.graph.addNode({
+      ...createNode('line', {
+        transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+      }),
+      id: 'a',
+    });
+    reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+    return s;
+  }
+  function worldPoints(s: Setup) {
+    const world = nodeWorldAffine(s.graph, 'a');
+    return s.graph
+      .getNode('a')!
+      .components.points!.points.map(([x, y]) =>
+        mapAffinePoint(world, { x, y }),
+      );
+  }
+
+  it.each([
+    { index: 0, scale: 0.1, flipHorizontal: false },
+    { index: 1, scale: 0.1, flipHorizontal: false },
+    { index: 0, scale: 2, flipHorizontal: true },
+    { index: 1, scale: 2, flipHorizontal: true },
+  ] as const)(
+    'keeps the other end fixed under nested rotation, shear and reflection (end $index, zoom $scale)',
+    async ({ index, scale, flipHorizontal }) => {
+      const s = lineSetup();
+      try {
+        s.graph.addNode({
+          ...createNode('frame', {
+            transform: {
+              x: 100,
+              y: 80,
+              width: 300,
+              height: 300,
+              rotation: 37,
+              skew: 25,
+              flipHorizontal,
+            },
+          }),
+          id: 'parent',
+        });
+        s.graph.moveNode('a', 'parent');
+        s.graph.updateComponent('a', 'transform', { flipHorizontal: true });
+        vi.spyOn(s.state, 'getViewport').mockReturnValue({
+          x: 71,
+          y: 43,
+          scale,
+        });
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        const before = worldPoints(s);
+        const point = before[index]!;
+        // A small grab offset must not make the endpoint jump to the pointer.
+        await drag(
+          s,
+          { x: point.x * scale + 74, y: point.y * scale + 44 },
+          { dx: 20, dy: -10 },
+        );
+        const after = worldPoints(s);
+        expect(after[index]!.x).toBeCloseTo(point.x + 20 / scale, 5);
+        expect(after[index]!.y).toBeCloseTo(point.y - 10 / scale, 5);
+        expect(after[1 - index]!.x).toBeCloseTo(before[1 - index]!.x, 5);
+        expect(after[1 - index]!.y).toBeCloseTo(before[1 - index]!.y, 5);
+        expect(s.rec.commits).toHaveLength(1);
+      } finally {
+        s.handler.destroy();
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'takes width ownership from Fill and restores it on return (return: %s)',
+    async (returnToStart) => {
+      const s = lineSetup();
+      try {
+        s.graph.addNode({
+          ...createNode('frame', {
+            transform: { x: 0, y: 0, width: 100, height: 80 },
+            children: {
+              flexLayout: {
+                ...DEFAULT_FLEX_LAYOUT,
+                sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              },
+            },
+          }),
+          id: 'parent',
+        });
+        s.graph.moveNode('a', 'parent');
+        s.graph.updateComponent('a', 'layoutChild', {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fill', vertical: 'fixed' },
+        });
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        if (returnToStart) {
+          s.handler.onPointerDown(
+            pointerEvent('pointerdown', { clientX: 100, clientY: 20 }),
+            s.canvas,
+          );
+          s.handler.onPointerMove(
+            pointerEvent('pointermove', { clientX: 60, clientY: 20 }),
+            s.canvas,
+          );
+          s.handler.onPointerMove(
+            pointerEvent('pointermove', { clientX: 100, clientY: 20 }),
+            s.canvas,
+          );
+          await s.handler.onPointerUp(
+            pointerEvent('pointerup', { clientX: 100, clientY: 20 }),
+            s.canvas,
+          );
+        } else {
+          await drag(s, { x: 100, y: 20 }, { dx: -40, dy: 0 });
+        }
+        expect(
+          s.graph.getNode('a')!.components.layoutChild!.sizing.horizontal,
+        ).toBe(returnToStart ? 'fill' : 'fixed');
+        const settled = new SceneGeometryProjection({
+          textLayoutMetrics: null,
+        }).project(graphGeometryRead(s.graph), { invalidatedIds: ['a'] });
+        expect(
+          settled.patches.get('a')?.transform?.width ??
+            s.graph.getNode('a')!.components.transform.width,
+        ).toBe(returnToStart ? 100 : 60);
+        expect(s.rec.commits).toHaveLength(returnToStart ? 0 : 1);
+      } finally {
+        s.handler.destroy();
+      }
+    },
+  );
+
+  it('preserves directed endpoints when the moving end crosses the fixed one', async () => {
+    const s = lineSetup();
+    try {
+      await drag(s, { x: 100, y: 20 }, { dx: -150, dy: 0 });
+      const points = worldPoints(s);
+      expect(points[0]!.x).toBeCloseTo(0, 6);
+      expect(points[1]!.x).toBeCloseTo(-50, 6);
+      expect(points[0]!.y).toBeCloseTo(20, 6);
+      expect(points[1]!.y).toBeCloseTo(20, 6);
+    } finally {
+      s.handler.destroy();
+    }
+  });
+
+  it('uses the existing whole-segment rotation with a stable center and length', async () => {
+    const s = lineSetup();
+    try {
+      await drag(s, { x: 117, y: 20 }, { dx: -67, dy: 67 });
+      const points = worldPoints(s);
+      expect(points[0]!.x).toBeCloseTo(50, 5);
+      expect(points[0]!.y).toBeCloseTo(-30, 5);
+      expect(points[1]!.x).toBeCloseTo(50, 5);
+      expect(points[1]!.y).toBeCloseTo(70, 5);
+      expect(s.rec.commits).toHaveLength(1);
+    } finally {
+      s.handler.destroy();
+    }
+  });
+
+  it.each(['pointercancel', 'read-only'] as const)(
+    'discards an endpoint preview on %s without a history entry',
+    async (reason) => {
+      const s = lineSetup();
+      try {
+        s.handler.onPointerDown(
+          pointerEvent('pointerdown', { clientX: 100, clientY: 20 }),
+          s.canvas,
+        );
+        s.handler.onPointerMove(
+          pointerEvent('pointermove', { clientX: 120, clientY: 50 }),
+          s.canvas,
+        );
+        expect(worldPoints(s)).toEqual([
+          { x: 0, y: 20 },
+          { x: 100, y: 20 },
+        ]);
+        if (reason === 'read-only')
+          vi.spyOn(s.state, 'isEditable').mockReturnValue(false);
+        await s.handler.onPointerUp(
+          pointerEvent(
+            reason === 'pointercancel' ? 'pointercancel' : 'pointerup',
+            { clientX: 120, clientY: 50 },
+          ),
+          s.canvas,
+        );
+        expect(worldPoints(s)).toEqual([
+          { x: 0, y: 20 },
+          { x: 100, y: 20 },
+        ]);
+        expect(s.rec.commits).toEqual([]);
+        expect(s.ctx.presence.getLocalPresence()).toBeNull();
+      } finally {
+        s.handler.destroy();
+      }
+    },
+  );
+
+  it('does not create a history entry for a click on an endpoint', async () => {
+    const s = lineSetup();
+    try {
+      await click(s, { x: 100, y: 20 });
+      expect(s.rec.commits).toEqual([]);
+    } finally {
+      s.handler.destroy();
+    }
+  });
+
+  it.each(['line', 'arrow'] as const)(
+    'moves one %s endpoint freely and keeps the other fixed',
+    async (type) => {
+      const s = setup(['a']);
+      try {
+        for (const id of ['a', 'b', 'c', 'd']) s.graph.removeNode(id);
+        s.graph.addNode({
+          ...createNode(type, {
+            transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+          }),
+          id: 'a',
+        });
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        await drag(s, { x: 100, y: 20 }, { dx: 20, dy: 30 });
+        const node = s.graph.getNode('a')!;
+        const world = nodeWorldAffine(s.graph, 'a');
+        const points = node.components.points!.points.map(([x, y]) =>
+          mapAffinePoint(world, { x, y }),
+        );
+        expect(points[0]!.x).toBeCloseTo(0, 6);
+        expect(points[0]!.y).toBeCloseTo(20, 6);
+        expect(points[1]!.x).toBeCloseTo(120, 6);
+        expect(points[1]!.y).toBeCloseTo(50, 6);
+        expect(node.components.transform.height).toBe(40);
+        expect(s.rec.commits).toHaveLength(1);
+        if (type === 'arrow')
+          expect(node.components.endpoints?.end).toBe('arrow');
+      } finally {
+        s.handler.destroy();
+      }
+    },
+  );
+});
+
+describe('SelectionHandler — thin object grab', () => {
+  it.each([
+    {
+      selected: false,
+      height: 60,
+      y: 3,
+      expected: { x: 0, y: 10, width: 60, height: 60 },
+    },
+    {
+      selected: true,
+      height: 60,
+      y: 3,
+      expected: { x: 0, y: 10, width: 60, height: 50 },
+    },
+    {
+      selected: true,
+      height: 24,
+      y: 3,
+      expected: { x: 0, y: 10, width: 60, height: 24 },
+    },
+    {
+      selected: true,
+      height: 24,
+      y: 1,
+      expected: { x: 0, y: 10, width: 60, height: 14 },
+    },
+  ])(
+    'uses inward resizing only for a selected element outside its move surface (selected: $selected, height: $height, inset: $y)',
+    async ({ selected, height, y, expected }) => {
+      const s = setup(selected ? ['a'] : []);
+      try {
+        for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+        s.graph.updateComponent('a', 'transform', { height });
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        await drag(s, { x: 30, y }, { dx: 0, dy: 10 });
+        expect([...s.selectedIds]).toEqual(['a']);
+        expect(s.graph.getNode('a')!.components.transform).toMatchObject(
+          expected,
+        );
+      } finally {
+        s.handler.destroy();
+      }
+    },
+  );
+
+  it.each([
+    {
+      corner: 'nw',
+      from: { x: -1, y: -1 },
+      by: { dx: -10, dy: -10 },
+      expected: { x: -100, y: -100, width: 160, height: 1100 },
+    },
+    {
+      corner: 'ne',
+      from: { x: 7, y: -1 },
+      by: { dx: 10, dy: -10 },
+      expected: { x: 0, y: -100, width: 160, height: 1100 },
+    },
+    {
+      corner: 'sw',
+      from: { x: -1, y: 101 },
+      by: { dx: -10, dy: 10 },
+      expected: { x: -100, y: 0, width: 160, height: 1100 },
+    },
+    {
+      corner: 'se',
+      from: { x: 7, y: 101 },
+      by: { dx: 10, dy: 10 },
+      expected: { x: 0, y: 0, width: 160, height: 1100 },
+    },
+  ])(
+    'resizes both axes using the $corner corner when its square is hidden',
+    async ({ from, by, expected }) => {
+      const s = setup(['a']);
+      try {
+        for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+        s.graph.updateComponent('a', 'transform', { width: 60, height: 1000 });
+        vi.spyOn(s.state, 'getViewport').mockReturnValue({
+          x: 0,
+          y: 0,
+          scale: 0.1,
+        });
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        await drag(s, from, by);
+        expect(s.graph.getNode('a')!.components.transform).toMatchObject(
+          expected,
+        );
+      } finally {
+        s.handler.destroy();
+      }
+    },
+  );
+
+  it.each([
+    {
+      edge: 'w',
+      from: { x: -1, y: 15 },
+      by: { dx: -10, dy: 20 },
+      expected: { x: -100, y: 0, width: 160, height: 1000 },
+    },
+    {
+      edge: 'e',
+      from: { x: 7, y: 15 },
+      by: { dx: 10, dy: 20 },
+      expected: { x: 0, y: 0, width: 160, height: 1000 },
+    },
+  ])(
+    'resizes the $edge side beyond the corner hit zone',
+    async ({ from, by, expected }) => {
+      const s = setup(['a']);
+      try {
+        for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+        s.graph.updateComponent('a', 'transform', { width: 60, height: 1000 });
+        vi.spyOn(s.state, 'getViewport').mockReturnValue({
+          x: 0,
+          y: 0,
+          scale: 0.1,
+        });
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        await drag(s, from, by);
+        expect(s.graph.getNode('a')!.components.transform).toMatchObject(
+          expected,
+        );
+      } finally {
+        s.handler.destroy();
+      }
+    },
+  );
+
+  it.each([
+    {
+      edge: 'n',
+      width: 120,
+      height: 1000,
+      from: { x: 6, y: -1 },
+      by: { dx: 20, dy: -10 },
+      expected: { x: 0, y: -100, width: 120, height: 1100 },
+    },
+    {
+      edge: 's',
+      width: 120,
+      height: 1000,
+      from: { x: 6, y: 101 },
+      by: { dx: 20, dy: 10 },
+      expected: { x: 0, y: 0, width: 120, height: 1100 },
+    },
+    {
+      edge: 'e',
+      width: 1000,
+      height: 120,
+      from: { x: 101, y: 6 },
+      by: { dx: 20, dy: 10 },
+      expected: { x: 0, y: 0, width: 1200, height: 120 },
+    },
+    {
+      edge: 'w',
+      width: 1000,
+      height: 120,
+      from: { x: -1, y: 6 },
+      by: { dx: -20, dy: 10 },
+      expected: { x: -200, y: 0, width: 1200, height: 120 },
+    },
+  ])(
+    'lengthens a thin rectangle using its $edge midpoint without resizing the other axis',
+    async ({ width, height, from, by, expected }) => {
+      const s = setup(['a']);
+      try {
+        for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+        s.graph.updateComponent('a', 'transform', { width, height });
+        vi.spyOn(s.state, 'getViewport').mockReturnValue({
+          x: 0,
+          y: 0,
+          scale: 0.1,
+        });
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
+        await drag(s, from, by);
+        expect(s.graph.getNode('a')!.components.transform).toMatchObject(
+          expected,
+        );
+      } finally {
+        s.handler.destroy();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    'moves a thin object without resizing it (selected: %s)',
+    async (selected) => {
+      const s = setup(selected ? ['a'] : []);
+      for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+      s.graph.updateComponent('a', 'transform', { width: 1000, height: 20 });
+      vi.spyOn(s.state, 'getViewport').mockReturnValue({
+        x: 0,
+        y: 0,
+        scale: 0.1,
+      });
+      reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+
+      await drag(s, { x: 50, y: selected ? 1 : -10 }, { dx: 20, dy: 10 });
+
+      expect([...s.selectedIds]).toEqual(['a']);
+      expect(s.graph.getNode('a')!.components.transform).toMatchObject({
+        x: 200,
+        y: 100,
+        width: 1000,
+        height: 20,
+      });
+      s.handler.destroy();
+    },
+  );
+
+  it('keeps the outside edge available for resizing a thin selection', async () => {
+    const s = setup(['a']);
+    for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
+    s.graph.updateComponent('a', 'transform', { width: 1000, height: 20 });
+    vi.spyOn(s.state, 'getViewport').mockReturnValue({
+      x: 0,
+      y: 0,
+      scale: 0.1,
+    });
+    reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+
+    await drag(s, { x: 50, y: 12 }, { dx: 0, dy: 10 });
+
+    expect(s.graph.getNode('a')!.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 1000,
+      height: 120,
+    });
+    s.handler.destroy();
+  });
+});
 
 describe('SelectionHandler — rotation continuation ownership', () => {
   it('reuses one pivot across consecutive rotations handled by the same selection handler', async () => {

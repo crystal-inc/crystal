@@ -6,7 +6,9 @@
  * selected nodes live under different parents. This drives `onHover` the way
  * a pointer does and reads what the cursor manager was handed.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ENDPOINT_CURSOR } from '../../../src/interactions/cursors';
+import { CursorManager } from '../../../src/systems/CursorManager';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
@@ -49,6 +51,7 @@ function dragAt(
 }
 
 interface NodeSpec {
+  type?: 'rect' | 'line' | 'arrow';
   id: string;
   x: number;
   y: number;
@@ -61,7 +64,7 @@ function setup(specs: readonly NodeSpec[]) {
   const graph = createStandaloneSceneGraph();
   for (const spec of specs) {
     graph.addNode({
-      ...createNode('rect', {
+      ...createNode(spec.type ?? 'rect', {
         transform: {
           x: spec.x,
           y: spec.y,
@@ -78,6 +81,10 @@ function setup(specs: readonly NodeSpec[]) {
   let resets = 0;
   const cursorManager = {
     setTemporary: (cursor: string) => cursors.push(cursor),
+    setHoverCursor: (cursor: string | null) => {
+      if (cursor === null) resets += 1;
+      else cursors.push(cursor);
+    },
     resetTemporary: () => {
       resets += 1;
     },
@@ -85,6 +92,7 @@ function setup(specs: readonly NodeSpec[]) {
 
   const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getSelection: () => nodeSelection(new Set(specs.map((s) => s.id))),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
@@ -101,6 +109,7 @@ function setup(specs: readonly NodeSpec[]) {
   } as unknown as SharedEngineContext;
 
   return {
+    ctx,
     interaction: new TransformInteraction(ctx),
     lastCursor: () => cursors.at(-1),
     resetCount: () => resets,
@@ -160,6 +169,9 @@ function setupScopes() {
       name === 'cursorManager'
         ? {
             setTemporary: (c: string) => cursors.push(c),
+            setHoverCursor: (c: string | null) => {
+              if (c !== null) cursors.push(c);
+            },
             resetTemporary: () => {},
           }
         : undefined,
@@ -172,6 +184,25 @@ function setupScopes() {
 }
 
 describe('TransformInteraction.onHover — resize cursor', () => {
+  it.each([
+    { x: -1, y: 5, position: 'nw' as const },
+    { x: -1, y: 15, position: 'w' as const },
+    { x: 3, y: -1, position: 'n' as const },
+    { x: 7, y: 5, position: 'ne' as const },
+    { x: 7, y: 15, position: 'e' as const },
+    { x: 3, y: 101, position: 's' as const },
+  ])(
+    'shows the $position cursor on a thin selection with hidden corner squares',
+    ({ x, y, position }) => {
+      const box = { x: 0, y: 0, width: 6, height: 100, rotation: 0, skew: 0 };
+      const { interaction, lastCursor } = setup([{ id: 'a', ...box }]);
+      interaction.onHover(hoverAt(x, y), RECT);
+      expect(lastCursor()).toBe(
+        resizeCursorForWorldBox(position, box, VIEWPORT),
+      );
+    },
+  );
+
   it('keeps the rotate cursor aligned with the live box during a drag', () => {
     const box = { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 };
     const { interaction, lastCursor } = setup([
@@ -261,7 +292,12 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     const { interaction, lastCursor } = setup([
       { id: 'a', x: 100, y: 50, width: 100, height: 80 },
     ]);
-    interaction.onHover(hoverAt(93, 43), RECT);
+    const point = rotationControlScreenPoint({
+      pos: { x: 100, y: 50 },
+      outX: -50 / Math.hypot(50, 40),
+      outY: -40 / Math.hypot(50, 40),
+    });
+    interaction.onHover(hoverAt(point.x, point.y), RECT);
     expect(lastCursor()).toBe(
       rotateCursorForWorldBox(
         'nw',
@@ -290,6 +326,26 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     );
   });
 
+  it.each([
+    { width: 12, height: 100, x: 6, y: -1, position: 'n' as const },
+    { width: 100, height: 12, x: 101, y: 6, position: 'e' as const },
+  ])(
+    'shows the $position side cursor between overlapping corner targets',
+    ({ width, height, x, y, position }) => {
+      const { interaction, lastCursor } = setup([
+        { id: 'a', x: 0, y: 0, width, height },
+      ]);
+      interaction.onHover(hoverAt(x, y), RECT);
+      expect(lastCursor()).toBe(
+        resizeCursorForWorldBox(
+          position,
+          { x: 0, y: 0, width, height, rotation: 0, skew: 0 },
+          VIEWPORT,
+        ),
+      );
+    },
+  );
+
   it('turns the cursor with the element, which is the whole point', () => {
     const upright = setup([
       { id: 'a', x: 100, y: 50, width: 100, height: 100 },
@@ -310,7 +366,9 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     };
     turned.interaction.onHover(hoverAt(handle.x, handle.y), RECT);
 
-    expect(turned.lastCursor()).toMatch(/^image-set\(url\("data:image\/svg\+xml,/);
+    expect(turned.lastCursor()).toMatch(
+      /^image-set\(url\("data:image\/svg\+xml,/,
+    );
     expect(turned.lastCursor()).not.toBe(flat);
   });
 
@@ -367,4 +425,77 @@ it('uses the resize cursor and arbitration distance along the whole edge', () =>
   );
   expect(interaction.hitDistance(200, 70)).toBe(0);
   expect(interaction.hitDistance(203, 70)).toBe(3);
+});
+
+it('stabilizes real hover changes for 20ms but selects the pressed handle cursor immediately', () => {
+  vi.useFakeTimers();
+  const { ctx, interaction } = setup([
+    { id: 'a', x: 0, y: 0, width: 100, height: 80 },
+  ]);
+  const canvas = document.createElement('canvas');
+  const manager = new CursorManager();
+  const previousPlugin = ctx.getPlugin;
+  ctx.getPlugin = (name) =>
+    name === 'cursorManager' ? (manager as never) : previousPlugin(name);
+  manager.init({ ...ctx, canvas });
+  const box = { x: 0, y: 0, width: 100, height: 80, rotation: 0, skew: 0 };
+  const east = resizeCursorForWorldBox('e', box, VIEWPORT);
+  const corner = resizeCursorForWorldBox('ne', box, VIEWPORT);
+  try {
+    manager.update();
+    interaction.onHover(hoverAt(101, 40), RECT);
+    vi.advanceTimersByTime(20);
+    expect(canvas.style.cursor).toBe(east);
+    interaction.onHover(hoverAt(101, -1), RECT);
+    vi.advanceTimersByTime(10);
+    expect(canvas.style.cursor).toBe(east);
+    interaction.onHover(hoverAt(101, 40), RECT);
+    vi.advanceTimersByTime(20);
+    expect(canvas.style.cursor).toBe(east);
+    interaction.onHover(hoverAt(101, -1), RECT);
+    expect(
+      interaction.onPointerDown(
+        dragAt('pointerdown', 101, -1),
+        { x: 101, y: -1 },
+        RECT,
+      ),
+    ).toBe(true);
+    expect(canvas.style.cursor).toBe(corner);
+    vi.advanceTimersByTime(50);
+    expect(canvas.style.cursor).toBe(corner);
+  } finally {
+    interaction.destroy();
+    manager.destroy();
+    vi.useRealTimers();
+  }
+});
+
+describe('line endpoint cursor', () => {
+  it.each(['line', 'arrow'] as const)(
+    'uses the approved endpoint cursor for a selected %s in both geometry paths',
+    (type) => {
+      const f = setup([
+        { id: 'a', type, x: 10, y: 20, width: 100, height: 40 },
+      ]);
+      try {
+        f.interaction.onHover(hoverAt(10, 40), RECT);
+        expect(f.lastCursor()).toBe(ENDPOINT_CURSOR);
+        f.ctx.readSelectionWorldSummary = () => ({
+          box: { x: 10, y: 40, width: 100, height: 0, rotation: 0, skew: 0 },
+          segment: [
+            { x: 10, y: 40 },
+            { x: 110, y: 40 },
+          ],
+          resize: { enabled: true, visible: true, handleMask: 3 },
+          rotation: { enabled: true, visible: true },
+        });
+        f.interaction.onHover(hoverAt(110, 40), RECT);
+        expect(f.lastCursor()).toBe(ENDPOINT_CURSOR);
+        f.interaction.onHover(hoverAt(60, 20), RECT);
+        expect(f.resetCount()).toBeGreaterThan(0);
+      } finally {
+        f.interaction.destroy();
+      }
+    },
+  );
 });

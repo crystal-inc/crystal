@@ -1,23 +1,19 @@
-import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
-import { commonOrMixed, isMixed } from '@/features/editor/core/utils/mixed';
-import { equalFill, type Fill, type Paint } from '@repo/paint';
+import {
+  MIXED,
+  reduceToMixed,
+  isMixed,
+} from '@/features/editor/core/utils/mixed';
+import { type Fill, type Paint } from '@repo/paint';
 import { generateId } from '@repo/shared';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
-import { createDefaultShapeFill } from '@repo/engine/nodes';
+import { equalFillLists } from '@/features/editor/core/text/readTextScopeFills';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { readTextRangeFills, createDefaultShapeFill } from '@repo/engine/nodes';
 
 const EMPTY_FILLS: readonly Fill[] = [];
-
-/**
- * Two fill LISTS are equal when they're the same length and every slot is
- * `equalFill` (which intentionally IGNORES `referenceId` — a lazy per-node
- * handle, not part of the fill's rendered identity). Without that, two nodes
- * with visually identical fills but different handles would read as MIXED.
- */
-const sameFillList = (a: readonly Fill[], b: readonly Fill[]): boolean =>
-  a.length === b.length && a.every((f, i) => equalFill(f, b[i]!));
 
 /**
  * Reactive fill bindings for a selection.
@@ -37,21 +33,40 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
     itemId: getItemId,
     collapseId,
   } = useInstanceCollections(targets, 'fills');
-  const fillsOrMixed = useMemo(
-    () =>
-      commonOrMixed(
-        targets,
-        ({ target }) =>
-          itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_FILLS,
-        sameFillList,
-      ) ?? EMPTY_FILLS,
-    [itemsByTarget, targets],
+  const effectiveFills = ({ target, node }: ResolvedSceneTarget) => {
+    const defaults = itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_FILLS;
+    return node.components.text
+      ? (readTextRangeFills(node.components.text.doc, defaults) ?? MIXED)
+      : defaults;
+  };
+  const textIntent = (
+    resolved: ResolvedSceneTarget,
+    update: (items: readonly Fill[]) => readonly Fill[],
+  ) => {
+    const current = effectiveFills(resolved);
+    return createSetPropertyIntent(
+      resolved.target,
+      { kind: 'text-field', field: 'fills' },
+      [...update(isMixed(current) ? EMPTY_FILLS : current)],
+    );
+  };
+  const fillsOrMixed = reduceToMixed(
+    targets.map(effectiveFills),
+    EMPTY_FILLS,
+    equalFillLists,
   );
   const mixed = isMixed(fillsOrMixed);
   const fills = mixed ? EMPTY_FILLS : fillsOrMixed;
 
   const writeUpdate = (label: string, index: number, patch: Partial<Fill>) =>
-    edit(label, ({ target }) => {
+    edit(label, (resolved) => {
+      const { target, node } = resolved;
+      if (node.components.text)
+        return textIntent(resolved, (items) =>
+          items.map((item, position) =>
+            position === index ? { ...item, ...patch } : item,
+          ),
+        );
       const key = sceneTargetKey(target);
       const itemId = getItemId(key, index);
       return itemId === undefined
@@ -72,15 +87,24 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
     fills,
     mixed,
     addFill: () =>
-      edit('Add fill', ({ target }) => ({
-        kind: 'insert-collection-item',
-        target,
-        collection: 'fills',
-        itemId: generateId(),
-        item: newFill,
-      })),
+      edit('Add fill', (resolved) =>
+        resolved.node.components.text
+          ? textIntent(resolved, (items) => [...items, newFill])
+          : {
+              target: resolved.target,
+              kind: 'insert-collection-item',
+              collection: 'fills',
+              itemId: generateId(),
+              item: newFill,
+            },
+      ),
     removeFill: (index: number) =>
-      edit('Remove fill', ({ target }) => {
+      edit('Remove fill', (resolved) => {
+        const { target, node } = resolved;
+        if (node.components.text)
+          return textIntent(resolved, (items) =>
+            items.filter((_, position) => position !== index),
+          );
         const itemId = getItemId(sceneTargetKey(target), index);
         return itemId === undefined
           ? undefined
@@ -109,26 +133,34 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
      * while the one-click "Replace mixed fills" button is a single discrete atomic.
      */
     collapseTo: (paint: Paint, opacity: number) =>
-      edit('Replace fill', ({ target }) => ({
-        kind: 'replace-collection',
-        target,
-        collection: 'fills',
-        items: [
-          {
-            referenceId: collapseId(sceneTargetKey(target)),
-            paint,
-            opacity,
-            visible: true,
-          },
-        ],
-      })),
+      edit('Replace fill', (resolved) =>
+        resolved.node.components.text
+          ? textIntent(resolved, () => [{ paint, opacity, visible: true }])
+          : {
+              target: resolved.target,
+              kind: 'replace-collection',
+              collection: 'fills',
+              items: [
+                {
+                  referenceId: collapseId(sceneTargetKey(resolved.target)),
+                  paint,
+                  opacity,
+                  visible: true,
+                },
+              ],
+            },
+      ),
     /** Remove every fill from every selected node. */
     clearAll: () =>
-      edit('Clear fills', ({ target }) => ({
-        kind: 'replace-collection',
-        target,
-        collection: 'fills',
-        items: [],
-      })),
+      edit('Clear fills', (resolved) =>
+        resolved.node.components.text
+          ? textIntent(resolved, () => [])
+          : {
+              target: resolved.target,
+              kind: 'replace-collection',
+              collection: 'fills',
+              items: [],
+            },
+      ),
   };
 }

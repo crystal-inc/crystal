@@ -1,3 +1,4 @@
+import { hexToRgba, solidFill } from '@repo/paint';
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
@@ -50,7 +51,7 @@ describe('scanTextStyles', () => {
 
   it('extracts a per-run sample with family/weight/size/color/charCount', () => {
     const node = makeTextNode([
-      { text: 'hello', marks: { fontFamily: 'Roboto', fontWeight: 700, fontSize: 24, color: '#ff0000' } },
+      { text: 'hello', marks: { fontFamily: 'Roboto', fontWeight: 700, fontSize: 24, fills: [solidFill(hexToRgba('#ff0000'))] } },
     ]);
     const samples = scanTextStyles(makeScene([node]));
     expect(samples).toHaveLength(1);
@@ -58,7 +59,7 @@ describe('scanTextStyles', () => {
       family: 'Roboto',
       weight: 700,
       size: 24,
-      color: '#FF0000', // upper-cased
+      fills: [solidFill(hexToRgba('#ff0000'))],
       charCount: 5,
       textAlign: 'left',
     });
@@ -71,7 +72,7 @@ describe('scanTextStyles', () => {
       family: 'Inter', // DEFAULT_FONT_FAMILY
       weight: 400, // DEFAULT_FONT_WEIGHT
       size: 16, // DEFAULT_FONT_SIZE
-      color: null,
+      fills: node.components.fills?.fills,
       charCount: 4,
       lineHeight: null,
       letterSpacing: null,

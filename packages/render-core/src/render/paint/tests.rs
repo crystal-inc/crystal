@@ -1676,7 +1676,7 @@ fn strokes_paint_after_fills_in_the_tile_walk() {
 
 // ── B.5 per-kind painting: ellipse / section / line / arrow ──────────
 
-use crate::scene::paint_data::{ArrowheadKind, PointsData, Stroke, StrokePosition};
+use crate::scene::paint_data::{EndpointKind, PointsData, Stroke, StrokePosition};
 
 fn solid_stroke(rgba: u32, width: f32, position: StrokePosition) -> Stroke {
     Stroke {
@@ -1722,8 +1722,8 @@ fn polyline_shape(
     w: f32,
     h: f32,
     points: Vec<(f32, f32)>,
-    start: ArrowheadKind,
-    end: ArrowheadKind,
+    start: EndpointKind,
+    end: EndpointKind,
 ) -> Shape {
     Shape {
         id: 1,
@@ -1733,8 +1733,8 @@ fn polyline_shape(
         w,
         h,
         points: Some(PointsData {
-            start_arrowhead: start,
-            end_arrowhead: end,
+            start_endpoint: start,
+            end_endpoint: end,
             points,
         }),
         ..Shape::default()
@@ -1835,8 +1835,8 @@ fn line_and_arrow_suppress_fills_and_paint_gradient_strokes() {
             100.0,
             50.0,
             vec![(0.0, 0.0), (50.0, 50.0), (100.0, 0.0)],
-            ArrowheadKind::None,
-            ArrowheadKind::None,
+            EndpointKind::None,
+            EndpointKind::None,
         );
         s.fills = solid_fills(0xFF0000FF); // must be suppressed
         s.strokes = vec![Stroke {
@@ -1895,8 +1895,8 @@ fn arrow_paints_arrow_head_at_the_end() {
         100.0,
         0.0,
         vec![(0.0, 0.0), (100.0, 0.0)],
-        ArrowheadKind::None,
-        ArrowheadKind::Arrow,
+        EndpointKind::None,
+        EndpointKind::Arrow,
     );
     s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
     let mut pool = ShapesPool::new();
@@ -1920,7 +1920,7 @@ fn arrow_paints_arrow_head_at_the_end() {
     // Beyond the tip (152,50): wings extend BACKWARD only; butt cap ends
     // the shaft at x=150 → empty.
     assert_eq!(read_px(&mut surface, 152, 50), [0, 0, 0, 0], "beyond tip");
-    // start_arrowhead = None: the would-be start-wing pixel (54,53)
+    // start_endpoint = None: the would-be start-wing pixel (54,53)
     // (perp ≈ 0.78 to the hypothetical wing) must stay empty.
     assert_eq!(read_px(&mut surface, 54, 53), [0, 0, 0, 0], "no start head");
 }
@@ -1938,8 +1938,8 @@ fn arrow_start_head_points_outward_along_reversed_first_segment() {
         100.0,
         0.0,
         vec![(0.0, 0.0), (100.0, 0.0)],
-        ArrowheadKind::Arrow,
-        ArrowheadKind::None,
+        EndpointKind::Arrow,
+        EndpointKind::None,
     );
     s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
     let mut pool = ShapesPool::new();
@@ -1961,9 +1961,66 @@ fn arrow_start_head_points_outward_along_reversed_first_segment() {
         3,
         "upper wing",
     );
-    // end_arrowhead = None: the end-wing pixel from the test above stays
+    // end_endpoint = None: the end-wing pixel from the test above stays
     // empty.
     assert_eq!(read_px(&mut surface, 145, 52), [0, 0, 0, 0], "no end head");
+}
+
+#[test]
+fn round_endpoints_follow_stroke_width_independently_without_double_opacity() {
+    for kind in [Kind::Line, Kind::Arrow] {
+        for width in [4.0, 20.0] {
+            let mut shape = polyline_shape(kind.clone(), 50.0, 50.0, 100.0, 0.0,
+                vec![(0.0, 0.0), (100.0, 0.0)], EndpointKind::Round, EndpointKind::None);
+            shape.strokes = vec![solid_stroke(0xFF000080, width, StrokePosition::Center)];
+            let mut pool = ShapesPool::new();
+            pool.upsert(shape);
+            let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+            let left = 50 - (width / 2.0) as i32 + 1;
+            assert_px_close(read_px(&mut surface, left, 49), [255, 0, 0, 128], 3, "round start radius follows width");
+            assert_px_close(read_px(&mut surface, 50, 49), [255, 0, 0, 128], 3, "cap/shaft join paints once");
+            assert_eq!(read_px(&mut surface, 151, 49), [0, 0, 0, 0], "other end remains flat");
+            if width == 20.0 {
+                assert_eq!(read_px(&mut surface, 41, 41), [0, 0, 0, 0], "rounded corner, not a projecting square");
+            }
+        }
+    }
+}
+
+#[test]
+fn round_endpoints_follow_reversed_and_vertical_segments() {
+    for (points, w, h, round_pixel, flat_pixel) in [
+        (vec![(100.0, 0.0), (0.0, 0.0)], 100.0, 0.0, (154, 49), (49, 49)),
+        (vec![(0.0, 100.0), (0.0, 0.0)], 0.0, 100.0, (49, 154), (49, 49)),
+    ] {
+        let mut shape = polyline_shape(Kind::Line, 50.0, 50.0, w, h, points,
+            EndpointKind::Round, EndpointKind::None);
+        shape.strokes = vec![solid_stroke(0xFF0000FF, 20.0, StrokePosition::Center)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_px_close(read_px(&mut surface, round_pixel.0, round_pixel.1), [255, 0, 0, 255], 3, "round follows ordered start");
+        assert_eq!(read_px(&mut surface, flat_pixel.0, flat_pixel.1), [0, 0, 0, 0], "ordered end stays flat");
+    }
+}
+
+#[test]
+fn round_endpoints_skip_duplicate_vertices_and_collapsed_segments_form_a_disc() {
+    for (points, width) in [
+        (vec![(0.0, 0.0), (0.0, 0.0), (100.0, 0.0)], 100.0),
+        (vec![(0.0, 0.0), (0.0, 0.0)], 0.0),
+    ] {
+        let mut shape = polyline_shape(Kind::Line, 50.0, 50.0, width, 0.0, points,
+            EndpointKind::Round, EndpointKind::Round);
+        shape.strokes = vec![solid_stroke(0xFF0000FF, 20.0, StrokePosition::Center)];
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape);
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        assert_px_close(read_px(&mut surface, 44, 49), [255, 0, 0, 255], 3, "round projects outward even with no first segment");
+        if width == 0.0 {
+            assert_px_close(read_px(&mut surface, 55, 49), [255, 0, 0, 255], 3, "collapsed round is a whole disc");
+        }
+    }
 }
 
 #[test]
@@ -1979,8 +2036,8 @@ fn circle_arrowhead_paints_a_filled_dot() {
         100.0,
         0.0,
         vec![(0.0, 0.0), (100.0, 0.0)],
-        ArrowheadKind::None,
-        ArrowheadKind::Circle,
+        EndpointKind::None,
+        EndpointKind::Circle,
     );
     s.strokes = vec![solid_stroke(0xFF0000FF, 4.0, StrokePosition::Center)];
     let mut pool = ShapesPool::new();
@@ -2014,8 +2071,8 @@ fn arrow_gradient_paint_covers_shaft_and_heads() {
         100.0,
         0.0,
         vec![(0.0, 0.0), (100.0, 0.0)],
-        ArrowheadKind::None,
-        ArrowheadKind::Arrow,
+        EndpointKind::None,
+        EndpointKind::Arrow,
     );
     s.strokes = vec![Stroke {
         visible: true,

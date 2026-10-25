@@ -13,10 +13,9 @@ import {
   nodeHitContour,
 } from '@repo/engine/scene';
 import {
-  captureTextColorRange,
-  resolveTextColorRange,
-  textFragmentToPmJson,
-  textSchema,
+  captureTextRange,
+  readTextFillRuns,
+  resolveTextRange,
   type ValueSource,
   type BaseNode,
   getGeometryConfig,
@@ -104,45 +103,66 @@ function textSource(
   const run = line?.runs[runIndex];
   if (run) offset = Math.max(run.pmStart, Math.min(offset, run.pmEnd - 1));
   const reference = textRangeReferenceForTarget(resolved) ?? fragment;
-  for (const [key, source] of Object.entries(
-    resolved.node.components.valueSources?.sources ?? {},
-  )) {
+  const sampledRun = readTextFillRuns(
+    fragment,
+    resolved.node.components.fills?.fills ?? [],
+  ).find((run) => offset >= run.from && offset < run.to);
+  const index =
+    sampledRun?.fills.findLastIndex(
+      (fill) => fill.visible && fill.opacity > 0 && hasVisibleColor(fill.paint),
+    ) ?? -1;
+  const fill = index >= 0 ? sampledRun?.fills[index] : undefined;
+  if (!sampledRun || !fill?.referenceId || fill.paint.type !== 'solid')
+    return null;
+  const sources = resolved.node.components.valueSources?.sources ?? {};
+  for (const [key, source] of Object.entries(sources)) {
     let binding: BindingTarget;
     try {
       binding = parseBindingTargetKey(key);
     } catch {
       continue;
     }
-    if (binding?.kind !== 'text' || binding.field !== 'color') continue;
-    const range =
-      binding.range && resolveTextColorRange(reference, binding.range);
-    if (!range || (offset >= range.from && offset < range.to)) {
-      const candidate = tokenSource(doc, source);
-      if (candidate) return candidate;
-    }
+    if (
+      binding.kind !== 'fill' ||
+      binding.fillKey !== fill.referenceId ||
+      binding.field !== 'paint' ||
+      binding.stopId !== undefined ||
+      binding.range === undefined
+    )
+      continue;
+    const range = resolveTextRange(reference, binding.range);
+    if (offset >= range.from && offset < range.to)
+      return tokenSource(doc, source);
   }
-  const pm = textSchema.nodeFromJSON(textFragmentToPmJson(fragment));
-  let legacy: ValueSource | undefined;
-  pm.descendants((node, position) => {
-    if (!node.isText || offset < position || offset >= position + node.nodeSize)
-      return;
-    const mark = node.marks.find((mark) => mark.type.name === 'color');
-    const tokenRef = mark?.attrs.tokenRef;
-    if (typeof tokenRef === 'string') legacy = { source: `{${tokenRef}}` };
-    // Query the workspace owner with the source document's stable range. This
-    // covers bindings inherited by an occurrence as well as physical ranges.
-    const range = captureTextColorRange(reference, {
-      from: position,
-      to: position + node.nodeSize,
-    });
-    legacy =
-      doc.valueSourceIndex.getSource({
-        pageId,
-        sceneTarget: resolved.target,
-        bindingTarget: { kind: 'text', field: 'color', range },
-      }) ?? legacy;
+  const range = captureTextRange(reference, {
+    from: sampledRun.from,
+    to: sampledRun.to,
   });
-  return tokenSource(doc, legacy);
+  const source = doc.valueSourceIndex.getSource({
+    pageId,
+    sceneTarget: resolved.target,
+    bindingTarget: {
+      kind: 'fill',
+      fillKey: fill.referenceId,
+      field: 'paint',
+      range,
+    },
+  });
+  return tokenSource(
+    doc,
+    source ??
+      (sampledRun.inherited
+        ? doc.valueSourceIndex.getSource({
+            pageId,
+            sceneTarget: resolved.target,
+            bindingTarget: {
+              kind: 'fill',
+              fillKey: fill.referenceId,
+              field: 'paint',
+            },
+          })
+        : undefined),
+  );
 }
 
 function hasVisibleColor(paint: Paint): boolean {
@@ -219,15 +239,7 @@ export function sampledColorSource(
   const context = { pageId: page.id, graph, components: doc.componentIndex };
   const resolved = resolveSceneTarget({ ...context, target });
   if (!resolved) return null;
-  const fills =
-    target.kind === 'instance-layer'
-      ? resolved.node.components.fills?.fills
-      : resolveInstanceCollectionItemsFromSource(
-          context,
-          resolved.node,
-          'fills',
-        );
-  if (resolved.node.components.text && !fills?.some((fill) => fill.visible))
+  if (resolved.node.components.text)
     return textSource(doc, resolved, sample, page.id);
   for (const collection of ['strokes', 'fills'] as const) {
     const items =

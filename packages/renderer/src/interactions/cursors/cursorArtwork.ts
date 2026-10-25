@@ -1,5 +1,7 @@
+import { mapAffineVector, rotationAffine } from '@repo/engine/geometry';
 import creationSvg from './assets/creation.svg?raw';
 import duplicateSvg from './assets/duplicate.svg?raw';
+import endpointSvg from './assets/endpoint.svg?raw';
 import mainSvg from './assets/main.svg?raw';
 import resizeSvg from './assets/resize.svg?raw';
 import rotateSvg from './assets/rotate.svg?raw';
@@ -31,25 +33,37 @@ export const ROTATE_ARTWORK = {
 
 export const RESIZE_CURSOR_BOX_PX = 22;
 export const RESIZE_ARTWORK_HOTSPOT = { x: 11, y: 11 } as const;
+
+export const ENDPOINT_ARTWORK = {
+  svg: endpointSvg,
+  hotspot: RESIZE_ARTWORK_HOTSPOT,
+  fallback: 'move',
+} as const;
+
 function rotatingArtwork(
   svg: string,
   center: { x: number; y: number },
 ): (angleRad: number) => string {
-  const rootOpenEnd = svg.indexOf('>');
-  const rootCloseStart = svg.lastIndexOf('</svg>');
-  if (
-    !svg.trimStart().startsWith('<svg') ||
-    rootOpenEnd < 0 ||
-    rootCloseStart <= rootOpenEnd
-  ) {
-    throw new Error('Invalid cursor SVG');
+  const artworkGroup = '<g id="cursor-artwork">';
+  const shadow = /<feDropShadow dx="(-?[\d.]+)" dy="(-?[\d.]+)"/.exec(svg);
+  if (!svg.includes(artworkGroup) || !shadow) {
+    throw new Error('Cursor SVG needs an artwork group and a shadow offset');
   }
-  const open = svg.slice(0, rootOpenEnd + 1);
-  const body = svg.slice(rootOpenEnd + 1, rootCloseStart);
-  const close = svg.slice(rootCloseStart);
+  const shadowOffset = { x: Number(shadow[1]), y: Number(shadow[2]) };
   return (angleRad) => {
     const angleDeg = Number(((angleRad * 180) / Math.PI).toFixed(4));
-    return `${open}<g transform="rotate(${angleDeg} ${center.x} ${center.y})">${body}</g>${close}`;
+    // AppKit distorts SVG filters inside a rotated group. Keep the filter
+    // outside and turn its offset explicitly, preserving the original shadow.
+    const offset = mapAffineVector(rotationAffine(angleDeg), shadowOffset);
+    return svg
+      .replace(
+        artworkGroup,
+        `<g id="cursor-artwork" transform="rotate(${angleDeg} ${center.x} ${center.y})">`,
+      )
+      .replace(
+        shadow[0],
+        `<feDropShadow dx="${Number(offset.x.toFixed(4))}" dy="${Number(offset.y.toFixed(4))}"`,
+      );
   };
 }
 

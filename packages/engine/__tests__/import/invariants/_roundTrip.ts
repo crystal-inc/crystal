@@ -27,7 +27,7 @@ import type { ExportReport, ExportElementOutcome } from '../../../src/export';
  * degradation code the exporter emits that is NOT here fails the property — the
  * never-silent regression guard. Everything here is an audited, documented loss:
  * gradients with no SVG vector form, non-center stroke alignment, squircle
- * smoothing, coarse text box, non-CSS blend modes, arrowheads, image adjustments,
+ * smoothing, coarse text box, non-CSS blend modes, endpoints, image adjustments,
  * backdrop blur.
  */
 export const TOLERATED_ROUND_TRIP_DEGRADATIONS: ReadonlySet<string> = new Set([

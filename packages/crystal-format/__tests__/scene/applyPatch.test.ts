@@ -65,8 +65,8 @@ describe('applyPatch', () => {
       tokenSets: [{ id: 'core', name: 'Core', status: 'enabled', tokens: [{ path: 'color.brand', type: 'color', value: { type: 'color', source: '#5b6cff' } }] }],
     };
     target = withNode(target, node('f1', 'home', null, 'frame', { fill: '#0b1020' }));
-    target = withNode(target, node('a', 'home', 'f1'));
-    target = withNode(target, node('t', 'two', null, 'text'));
+    target = withNode(target, node('a', 'home', 'f1', 'rect', { fill: '#00ff00' }));
+    target = withNode(target, node('t', 'two', null, 'text', { fill: '#000000' }));
     target = {
       ...target,
       nodes: new Map(target.nodes).set('t', {

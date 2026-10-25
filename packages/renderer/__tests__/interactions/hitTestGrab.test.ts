@@ -34,6 +34,32 @@ const none = new Set<string>();
 const RIGHT = 100; // the rect's right edge (world x)
 
 describe('hitTestGrab — GRAB_HIT_PADDING widens the hit region', () => {
+  it.each([0.1, 1, 2])(
+    'grabs an unselected body from ten screen pixels outside at zoom %s',
+    (scale) => {
+      const { graph, spatialIndex } = setup();
+      const viewport = { x: 0, y: 0, scale };
+      expect(
+        hitTestGrab(
+          graph,
+          { x: 100 + 10 / scale, y: 50 },
+          viewport,
+          spatialIndex,
+          none,
+        ),
+      ).toBe('a');
+      expect(
+        hitTestGrab(
+          graph,
+          { x: 100 + 10.01 / scale, y: 50 },
+          viewport,
+          spatialIndex,
+          none,
+        ),
+      ).toBeNull();
+    },
+  );
+
   it('a point INSIDE the element hits it', () => {
     const { graph, spatialIndex } = setup();
     expect(hitTestGrab(graph, { x: 50, y: 50 }, vp1, spatialIndex, none)).toBe('a');

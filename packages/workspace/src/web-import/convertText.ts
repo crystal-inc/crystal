@@ -1,4 +1,4 @@
-import { rgbaToHex, rgbaToHex8 } from '@repo/paint';
+import { solidFill } from '@repo/paint';
 import type { WebImportLayerNode, WebImportTextRun } from '@repo/api-contracts';
 import {
   buildTextDocFragment,
@@ -56,7 +56,6 @@ function convertRun(
   } = run;
   const fontSize =
     canonicalizeTextFontSize(run.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
-  const colorHex = color.a < 1 ? rgbaToHex8(color) : rgbaToHex(color);
 
   const marks: { type: string; attrs: { value: unknown; tokenRef: null } }[] = [
     { type: 'fontSize', attrs: { value: fontSize, tokenRef: null } },
@@ -64,7 +63,7 @@ function convertRun(
       type: 'fontFamily',
       attrs: { value: resolveFontFamily(fontFamily), tokenRef: null },
     },
-    { type: 'color', attrs: { value: colorHex, tokenRef: null } },
+    { type: 'fills', attrs: { value: [solidFill(color)], tokenRef: null } },
   ];
   // Weight + italic recovered by the capture's computed-style pass (the extractor drops them);
   // omitted when default, so a bold heading no longer imports as regular.

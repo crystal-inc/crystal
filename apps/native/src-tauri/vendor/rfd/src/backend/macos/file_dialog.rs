@@ -1,14 +1,31 @@
 use objc2::rc::autoreleasepool;
+use objc2::MainThreadMarker;
 use objc2_app_kit::NSModalResponseOK;
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 
 mod panel_ffi;
 
 use self::panel_ffi::Panel;
-use super::modal_future::ModalFuture;
+use super::modal_future::{catch_panel_exception, ModalFuture};
 use super::utils::{run_on_main, window_from_raw_window_handle};
 use crate::backend::DialogFutureType;
 use crate::{FileDialog, FileHandle};
+
+// Both synchronous dialogs and the async fallback use the same startup guard.
+fn run_dialog<T: Send>(
+    build: impl FnOnce(MainThreadMarker) -> Option<Panel> + Send,
+    read: impl FnOnce(&Panel) -> T + Send,
+) -> Option<T> {
+    autoreleasepool(move |_| {
+        run_on_main(move |mtm| {
+            catch_panel_exception(AssertUnwindSafe(|| {
+                let panel = build(mtm)?;
+                (panel.run_modal() == NSModalResponseOK).then(|| read(&panel))
+            }))
+        })
+    })
+}
 
 //
 // File Picker
@@ -17,31 +34,17 @@ use crate::{FileDialog, FileHandle};
 use crate::backend::FilePickerDialogImpl;
 impl FilePickerDialogImpl for FileDialog {
     fn pick_file(self) -> Option<PathBuf> {
-        autoreleasepool(move |_| {
-            run_on_main(move |mtm| {
-                let panel = Panel::build_pick_file(&self, mtm);
-
-                if panel.run_modal() == NSModalResponseOK {
-                    Some(panel.get_result())
-                } else {
-                    None
-                }
-            })
-        })
+        run_dialog(
+            move |mtm| Panel::build_pick_file(&self, mtm),
+            Panel::get_result,
+        )
     }
 
     fn pick_files(self) -> Option<Vec<PathBuf>> {
-        autoreleasepool(move |_| {
-            run_on_main(move |mtm| {
-                let panel = Panel::build_pick_files(&self, mtm);
-
-                if panel.run_modal() == NSModalResponseOK {
-                    Some(panel.get_results())
-                } else {
-                    None
-                }
-            })
-        })
+        run_dialog(
+            move |mtm| Panel::build_pick_files(&self, mtm),
+            Panel::get_results,
+        )
     }
 }
 
@@ -97,29 +100,17 @@ impl AsyncFilePickerDialogImpl for FileDialog {
 use crate::backend::FolderPickerDialogImpl;
 impl FolderPickerDialogImpl for FileDialog {
     fn pick_folder(self) -> Option<PathBuf> {
-        autoreleasepool(move |_| {
-            run_on_main(move |mtm| {
-                let panel = Panel::build_pick_folder(&self, mtm);
-                if panel.run_modal() == NSModalResponseOK {
-                    Some(panel.get_result())
-                } else {
-                    None
-                }
-            })
-        })
+        run_dialog(
+            move |mtm| Panel::build_pick_folder(&self, mtm),
+            Panel::get_result,
+        )
     }
 
     fn pick_folders(self) -> Option<Vec<PathBuf>> {
-        autoreleasepool(move |_| {
-            run_on_main(move |mtm| {
-                let panel = Panel::build_pick_folders(&self, mtm);
-                if panel.run_modal() == NSModalResponseOK {
-                    Some(panel.get_results())
-                } else {
-                    None
-                }
-            })
-        })
+        run_dialog(
+            move |mtm| Panel::build_pick_folders(&self, mtm),
+            Panel::get_results,
+        )
     }
 }
 
@@ -175,16 +166,10 @@ impl AsyncFolderPickerDialogImpl for FileDialog {
 use crate::backend::FileSaveDialogImpl;
 impl FileSaveDialogImpl for FileDialog {
     fn save_file(self) -> Option<PathBuf> {
-        autoreleasepool(move |_| {
-            run_on_main(move |mtm| {
-                let panel = Panel::build_save_file(&self, mtm);
-                if panel.run_modal() == NSModalResponseOK {
-                    Some(panel.get_result())
-                } else {
-                    None
-                }
-            })
-        })
+        run_dialog(
+            move |mtm| Panel::build_save_file(&self, mtm),
+            Panel::get_result,
+        )
     }
 }
 

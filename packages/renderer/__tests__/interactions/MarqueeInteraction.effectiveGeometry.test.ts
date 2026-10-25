@@ -9,7 +9,10 @@ import { getNodeRotatedVisualBounds, type Bounds } from '@repo/engine/geometry';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
-import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import {
+  reconcileSpatialIndex,
+  settledSceneGraph,
+} from '../../src/systems/SpatialIndexSystem';
 import { drawnScene } from '../../src/rendering/helpers/presenceSceneGraph';
 import {
   makeCanvas,
@@ -125,8 +128,14 @@ function fixture(
   geometry.init(h.ctx);
   cleanups.push(() => geometry.destroy());
   geometry.update();
-  // Match production: the persistent index describes canonical geometry.
-  reconcileSpatialIndex(graph, h.ctx.spatialIndex, new Set(['__all__']));
+  // Match production: settled layout geometry is indexed; gestures stay separate.
+  const syncIndex = () =>
+    reconcileSpatialIndex(
+      settledSceneGraph(graph, h.ctx.localScene),
+      h.ctx.spatialIndex,
+      new Set(['__all__']),
+    );
+  syncIndex();
   const handler = new SelectionHandler();
   handler.init(h.ctx);
   cleanups.push(() => handler.destroy());
@@ -165,6 +174,7 @@ function fixture(
     h,
     handler,
     visibleScene,
+    syncIndex,
     drag,
     canvas,
   };
@@ -210,11 +220,11 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
     },
   );
 
-  it('isolates candidate lookup: the committed index omits the visible child', () => {
+  it('indexes settled layout without a linear preview candidate search', () => {
     const f = fixture();
     const scene = f.visibleScene();
-    expect(f.h.ctx.spatialIndex.search(partial)).not.toContain(f.first.id);
-    expect(scene.unindexed?.(partial)).toContain(f.first.id);
+    expect(f.h.ctx.spatialIndex.search(partial)).toContain(f.first.id);
+    expect(scene.unindexed).toBeUndefined();
     expect(getNodeRotatedVisualBounds(scene.graph, f.first.id)).toMatchObject({
       x: 130,
       y: 130,
@@ -312,6 +322,7 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
     f.handler.onPointerMove(move(150, 150), f.canvas);
     expect(f.h.selection.selectedIds).toEqual(new Set([f.first.id]));
     f.h.ctx.localScene.clearAll();
+    f.syncIndex();
     f.handler.onPointerMove(move(151, 151), f.canvas);
     expect(f.h.selection.selectedIds).toEqual(new Set([f.second.id]));
     await f.handler.onPointerUp(up(151, 151), f.canvas);

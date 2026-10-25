@@ -1,4 +1,9 @@
 import {
+  linearSegmentSelection,
+  type LinearSegmentSelection,
+} from '../selection/linearSegmentSelection';
+import { buildSelectionSummaryHitGeometry } from '../interactions/helpers/selectionHitGeometry';
+import {
   getRotatedCornersWorld,
   getWorldTransform,
   mapAffinePoint,
@@ -272,6 +277,57 @@ function emitBoxHandleControls(
   return controls;
 }
 
+/** Expose the same two endpoint targets and outward rotation regions as pointer input. */
+function emitSegmentHandleControls(
+  ownerId: string,
+  ownerName: string,
+  segment: LinearSegmentSelection,
+  viewport: ViewportState,
+  handleSize: number,
+  visibility: { readonly resize: boolean; readonly rotation: boolean },
+): AccessibleContextualControl[] {
+  const geometry = buildSelectionSummaryHitGeometry(
+    {
+      box: segment.box,
+      segment: segment.points,
+      resize: {
+        enabled: visibility.resize,
+        visible: visibility.resize,
+        handleMask: 0,
+      },
+      rotation: { enabled: visibility.rotation, visible: visibility.rotation },
+    },
+    viewport,
+  );
+  const controls: AccessibleContextualControl[] = [];
+  if (visibility.resize)
+    for (const [index, point] of geometry.segment!.points.entries()) {
+      const label = index === 0 ? 'start' : 'end';
+      controls.push(
+        centeredControlScreen(
+          ownerId,
+          `${ownerId}:endpoint:${label}`,
+          'segment-endpoint',
+          `${ownerName} — ${label} point`,
+          point,
+          handleSize,
+        ),
+      );
+    }
+  for (const corner of geometry.corners)
+    controls.push(
+      centeredControlScreen(
+        ownerId,
+        `${ownerId}:rotation:${corner.position}`,
+        'rotation-handle',
+        `${ownerName} — rotate`,
+        rotationControlScreenPoint(corner, handleSize),
+        handleSize,
+      ),
+    );
+  return controls;
+}
+
 /**
  * The 8 resize handles (4 rotated corners + 4 edge midpoints) and 4 rotation
  * affordances (one per corner) of a selected node, as screen-space controls.
@@ -296,7 +352,6 @@ export function projectSelectionHandleControls(
   const node = graph.getNode(nodeId);
   if (!node) return [];
   const { width, height } = node.components.transform;
-  if (width === 0 || height === 0) return [];
 
   const world = getWorldTransform(graph, nodeId);
   const corners = getRotatedCornersWorld(
@@ -315,6 +370,20 @@ export function projectSelectionHandleControls(
     ),
     targetContexts,
   );
+  const segment = linearSegmentSelection(node, nodeWorldAffine(graph, nodeId));
+  if (segment)
+    return emitSegmentHandleControls(
+      nodeId,
+      node.name,
+      segment,
+      viewport,
+      handleSize,
+      {
+        resize: affordances.resize.visible,
+        rotation: affordances.rotation.visible,
+      },
+    );
+  if (width === 0 || height === 0) return [];
   // Faithful to render-core in BOTH the handle set and the handle positions.
   // `handleMaskForNode` is the same helper the chrome path calls, and the
   // corners above are projected through `world.skew` — which the chrome wire now
@@ -352,7 +421,7 @@ export function projectScopeSelectionHandleControls(
     worldTransformCache: new WorldTransformCache(),
   });
 
-  return scopeBoxes.slice(0, 1).flatMap(({ box }, index) => {
+  return scopeBoxes.slice(0, 1).flatMap(({ box, segment }, index) => {
     const corners = getRotatedCornersWorld(
       box.x,
       box.y,
@@ -367,6 +436,18 @@ export function projectScopeSelectionHandleControls(
       undefined,
       targetContexts,
     );
+    if (segment)
+      return emitSegmentHandleControls(
+        `${COMBINED_SELECTION_OWNER_ID}:${index}`,
+        COMBINED_SELECTION_OWNER_NAME,
+        { box, points: segment },
+        viewport,
+        handleSize,
+        {
+          resize: affordances.resize.visible,
+          rotation: affordances.rotation.visible,
+        },
+      );
     return emitBoxHandleControls(
       `${COMBINED_SELECTION_OWNER_ID}:${index}`,
       COMBINED_SELECTION_OWNER_NAME,

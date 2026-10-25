@@ -29,6 +29,8 @@ export type DegradationKind = 'omitted' | 'approximated';
 export interface SerializeContext {
   defs: string[];
   precision: number;
+  image?: (hash: string) => string | null;
+  paintBounds?: { readonly width: number; readonly height: number };
   provider?: TextGeometryProvider;
   textOccurrence?: TextGeometryOccurrence;
   nextId(prefix: string): string;

@@ -1,6 +1,6 @@
 import {
-  captureTextColorRange,
-  resolvePinnedTextColorRange,
+  captureTextRange,
+  resolvePinnedTextRange,
   textFragmentToPmJson,
   textSchema,
   type TextAbsoluteRange,
@@ -37,9 +37,12 @@ export function remainingSelectionColors(input: {
     const range =
       occurrence.range.anchor === undefined
         ? occurrence.range
-        : resolvePinnedTextColorRange(fragment, occurrence.range);
+        : resolvePinnedTextRange(fragment, occurrence.range);
     if (!range) continue;
-    const key = sceneTargetKey(occurrence.target);
+    const key = JSON.stringify([
+      sceneTargetKey(occurrence.target),
+      occurrence.itemId,
+    ]);
     pinnedRanges.set(key, [...(pinnedRanges.get(key) ?? []), range]);
   }
   return input.colors.flatMap((entry) => {
@@ -51,7 +54,12 @@ export function remainingSelectionColors(input: {
           )
             ? []
             : [occurrence];
-        const exclusions = pinnedRanges.get(sceneTargetKey(occurrence.target));
+        const exclusions = pinnedRanges.get(
+          JSON.stringify([
+            sceneTargetKey(occurrence.target),
+            occurrence.itemId,
+          ]),
+        );
         if (!exclusions?.length) return [occurrence];
         let ranges: TextAbsoluteRange[] = [occurrence.displayedRange];
         for (const excluded of exclusions) {
@@ -81,13 +89,14 @@ export function remainingSelectionColors(input: {
         return ranges.map((displayedRange) => {
           const range =
             source && sourceText === occurrence.textContentAtCapture
-              ? captureTextColorRange(source, displayedRange)
+              ? captureTextRange(source, displayedRange)
               : displayedRange;
           return {
             ...occurrence,
             displayedRange,
             range,
-            paintBinding: { kind: 'text', field: 'color', range },
+            paintBinding: { ...occurrence.paintBinding, range },
+            opacityBinding: { ...occurrence.opacityBinding, range },
           };
         });
       },

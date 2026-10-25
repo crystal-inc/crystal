@@ -240,10 +240,10 @@ fn write_effect(out: &mut String, effect: &Effect) {
 }
 
 fn write_points(out: &mut String, points: &PointsData) {
-    out.push_str("{\"start_arrowhead\":");
-    push_u32(out, points.start_arrowhead.to_byte() as u32);
-    out.push_str(",\"end_arrowhead\":");
-    push_u32(out, points.end_arrowhead.to_byte() as u32);
+    out.push_str("{\"start_endpoint\":");
+    push_u32(out, points.start_endpoint.to_byte() as u32);
+    out.push_str(",\"end_endpoint\":");
+    push_u32(out, points.end_endpoint.to_byte() as u32);
     out.push_str(",\"points_bits\":[");
     for (i, p) in points.points.iter().enumerate() {
         if i != 0 {
@@ -396,8 +396,12 @@ fn write_span(out: &mut String, span: &TextSpan) {
     push_bits(out, span.font_size);
     out.push_str(",\"font_weight\":");
     out.push_str(&span.font_weight.to_string());
-    out.push_str(",\"color\":");
-    push_u32(out, span.color);
+    out.push_str(",\"fills\":[");
+    for (index, fill) in span.fills.iter().enumerate() {
+        if index > 0 { out.push(','); }
+        write_fill(out, fill);
+    }
+    out.push(']');
     out.push_str(",\"letter_spacing_bits\":");
     push_bits(out, span.letter_spacing);
     out.push_str(",\"letter_spacing_unit\":");
@@ -717,7 +721,7 @@ mod tests {
     #[test]
     fn v2_dump_emits_sections_and_null_optionals() {
         use crate::scene::paint_data::{
-            ArrowheadKind, BlendMode, Fill, GradientStop, Paint, PointsData,
+            EndpointKind, BlendMode, Fill, GradientStop, Paint, PointsData,
         };
         let mut pool = ShapesPool::new();
         let mut s = shape(1, 0, Kind::Line);
@@ -738,8 +742,8 @@ mod tests {
             },
         });
         s.points = Some(PointsData {
-            start_arrowhead: ArrowheadKind::Circle,
-            end_arrowhead: ArrowheadKind::Arrow,
+            start_endpoint: EndpointKind::Circle,
+            end_endpoint: EndpointKind::Arrow,
             points: vec![(0.0, 0.0), (1.5, 2.0)],
         });
         pool.upsert(s);
@@ -749,7 +753,7 @@ mod tests {
         assert!(json.contains(
             "\"paint\":{\"type\":2,\"stops\":[{\"position_bits\":0,\"rgba\":4278190335}]"
         ));
-        assert!(json.contains("\"start_arrowhead\":2,\"end_arrowhead\":1"));
+        assert!(json.contains("\"start_endpoint\":2,\"end_endpoint\":1"));
         // Absent sections dump as empty arrays / nulls.
         assert!(json.contains("\"strokes\":[]"));
         assert!(json.contains("\"path\":null"));

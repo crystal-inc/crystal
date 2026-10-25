@@ -23,6 +23,7 @@ import type { FlexLayout } from '@repo/engine/layout';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
 import type {
+  BindingTarget,
   Token,
   TokenId,
   TokenSet,
@@ -197,10 +198,12 @@ export interface ApplyTokenInput {
   nodeId: NodeId;
   tokenPath: string;
   tokenSetId: string;
-  target?: {
-    kind: 'transform' | 'fill' | 'stroke' | 'cornerRadius' | string;
-    field?: string;
-  };
+  target?:
+    | Extract<BindingTarget, { kind: 'fill' }>
+    | {
+        kind: 'transform' | 'fill' | 'stroke' | 'cornerRadius' | string;
+        field?: string;
+      };
 }
 
 export interface ClearBindingInput {

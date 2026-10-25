@@ -9,27 +9,26 @@ import {
   resolveLeafFontTuple,
 } from '../nodes/text/fontDefaults';
 import { DEFAULT_TEXT_FONT_SIZE } from '../nodes/text/textCreationProperties';
-import { textGlyphColor } from '../nodes/text/textGlyphColor';
+import { resolveTextRunFills } from '../nodes/text/textFills';
+import { textFillsCss } from './emitTextPaint';
+import type { TextPaintContext } from './emitTextPaint';
 import {
   colorCss,
   cssString,
   escapeHtml,
   number,
   safeLink,
-  TEXT_COLOR_VARIABLE,
 } from './format';
 import type { HtmlFontTuple } from './types';
 
 export function emitHtmlText(
   node: BaseNode,
   useFont: (tuple: HtmlFontTuple) => void,
+  paintContext: TextPaintContext,
 ): string {
   const text = node.components.text;
   if (!text) return '';
   const doc = textSchema.nodeFromJSON(textFragmentToPmJson(text.doc));
-  // The node's own fill paints the glyphs and overrides every run's colour
-  // mark, exactly as the canvas resolves it; `colorOpacity` still applies.
-  const glyph = textGlyphColor(node);
   const tokens: string[] = [];
   const stack: Array<{ node: PMNode; close?: string }> = [{ node: doc }];
   while (stack.length) {
@@ -57,23 +56,13 @@ export function emitHtmlText(
         `font-style:${tuple.italic ? 'italic' : 'normal'}`,
       ];
       let link: string | undefined;
-      let opacity = 1;
+      const fills = resolveTextRunFills(current.marks.map((mark) => ({ type: mark.type.name, attrs: mark.attrs })), node.components.fills?.fills ?? []);
+      style.push(textFillsCss(fills, paintContext));
       for (const mark of current.marks) {
         const v: unknown = mark.attrs.value;
         switch (mark.type.name) {
           case 'fontSize':
             if (typeof v === 'number') style.push(`font-size:${number(v)}px`);
-            break;
-          case 'color':
-            if (
-              glyph === undefined &&
-              typeof v === 'string' &&
-              /^#[a-f\d]{3,8}$/i.test(v)
-            )
-              style.push(`color:var(${TEXT_COLOR_VARIABLE},${v})`);
-            break;
-          case 'colorOpacity':
-            if (typeof v === 'number') opacity = v;
             break;
           case 'letterSpacing': {
             const value = v as { unit?: string; value?: number } | null;
@@ -157,7 +146,6 @@ export function emitHtmlText(
           }
         }
       }
-      if (opacity !== 1) style.push(`opacity:${number(opacity)}`);
       const run = `<span style="${escapeHtml(style.join(';'))}">${escapeHtml(current.text ?? '')}</span>`;
       tokens.push(
         link
@@ -239,10 +227,5 @@ export function emitHtmlText(
     text.textTruncation === 'ending' && text.maxLines !== null
       ? `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${number(text.maxLines)};overflow:hidden;`
       : '';
-  // Glyph colour reads `--crystal-text-color` first (see `TEXT_COLOR_VARIABLE`).
-  const color =
-    glyph === undefined
-      ? ''
-      : `color:var(${TEXT_COLOR_VARIABLE},${colorCss(glyph)});`;
-  return `<div class="crystal-text" style="${color}justify-content:${align};white-space:${wrap}"><div style="${clamp}">${tokens.join('')}</div></div>`;
+  return `<div class="crystal-text" style="justify-content:${align};white-space:${wrap}"><div style="${clamp}">${tokens.join('')}</div></div>`;
 }

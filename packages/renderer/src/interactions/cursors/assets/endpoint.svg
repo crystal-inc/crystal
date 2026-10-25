@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="-4 -4 48 48">
+  <defs>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="1.1" dy="1.7" stdDeviation="1.2" flood-opacity="0.3"/></filter>
+    <path id="cursor-shape" d="M20 2.5L26.25 10L22.5 10L22.5 17.5L30 17.5L30 13.75L37.5 20L30 26.25L30 22.5L22.5 22.5L22.5 30L26.25 30L20 37.5L13.75 30L17.5 30L17.5 22.5L10 22.5L10 26.25L2.5 20L10 13.75L10 17.5L17.5 17.5L17.5 10L13.75 10Z"/>
+  </defs>
+  <g filter="url(#shadow)">
+    <use href="#cursor-shape" fill="none" stroke="#FFFFFF" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <use href="#cursor-shape" fill="#000000"/>
+  </g>
+</svg>

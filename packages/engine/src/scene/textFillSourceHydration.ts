@@ -1,18 +1,19 @@
 import type * as Y from 'yjs';
 import type { ValueSource } from '../nodes/types';
 import {
-  captureTextColorRange,
-  resolveTextColorRange,
-  type TextColorRange,
-} from '../nodes/text/textColorRange';
+  captureTextRange,
+  resolveTextRange,
+  textRangeIdentity,
+  type TextRange,
+} from '../nodes/text/textRange';
 import {
   bindingTargetKey,
   parseBindingTargetKey,
 } from '../tokens/binding/targets';
 
-function mapTextColorSources(
+function mapTextFillSources(
   sources: Readonly<Record<string, ValueSource>>,
-  mapRange: (range: TextColorRange) => TextColorRange,
+  mapRange: (range: TextRange) => TextRange,
 ): Record<string, ValueSource> {
   const result: Record<string, ValueSource> = {};
   for (const [key, source] of Object.entries(sources)) {
@@ -24,9 +25,7 @@ function mapTextColorSources(
       continue;
     }
     const next =
-      target.kind === 'text' &&
-      (target.field === 'color' || target.field === 'colorOpacity') &&
-      target.range
+      target.kind === 'fill' && target.range
         ? bindingTargetKey({ ...target, range: mapRange(target.range) })
         : key;
     result[next] = source;
@@ -35,22 +34,24 @@ function mapTextColorSources(
 }
 
 /** Recreated CRDT text owns fresh endpoints before subsequent editing begins. */
-export function reanchorTextColorSources(
+export function reanchorTextFillSources(
   reference: Y.XmlFragment,
   target: Y.XmlFragment,
   sources: Readonly<Record<string, ValueSource>>,
 ): Record<string, ValueSource> {
-  return mapTextColorSources(sources, (range) =>
-    captureTextColorRange(target, resolveTextColorRange(reference, range)),
-  );
+  return mapTextFillSources(sources, (range) => ({
+    ...captureTextRange(target, resolveTextRange(reference, range)),
+    id: textRangeIdentity(range),
+  }));
 }
 
 /** Portable snapshots retain current positions without transient CRDT identity. */
-export function portableTextColorSources(
+export function portableTextFillSources(
   reference: Y.XmlFragment,
   sources: Readonly<Record<string, ValueSource>>,
 ): Record<string, ValueSource> {
-  return mapTextColorSources(sources, (range) =>
-    resolveTextColorRange(reference, range),
-  );
+  return mapTextFillSources(sources, (range) => ({
+    ...resolveTextRange(reference, range),
+    id: textRangeIdentity(range),
+  }));
 }

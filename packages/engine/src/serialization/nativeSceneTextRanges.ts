@@ -1,10 +1,11 @@
 import type { BaseNode } from '../nodes/types';
 import type { InstancePropertyOverride } from '../scene/componentIdentity';
 import {
-  captureTextColorRange,
-  resolveTextColorRange,
-  type TextColorRange,
-} from '../nodes/text/textColorRange';
+  captureTextRange,
+  resolveTextRange,
+  textRangeIdentity,
+  type TextRange,
+} from '../nodes/text/textRange';
 import type { SceneGraph } from '../scene/SceneGraph';
 import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
 import { resolveInstanceLayer } from '../scene/resolvedInstanceTree';
@@ -73,12 +74,7 @@ export function nativeInstanceTextRangeMapper(graph: SceneGraph) {
     if (!properties) return undefined;
     return properties.map((override) => {
       const property = override.property;
-      if (
-        property.kind !== 'text-field' ||
-        (property.field !== 'color' && property.field !== 'colorOpacity') ||
-        !property.range
-      )
-        return override;
+      if (!('range' in property) || !property.range) return override;
       const resolved =
         override.layerPath.length > 0
           ? resolveInstanceLayer({
@@ -103,14 +99,21 @@ export function nativeInstanceTextRangeMapper(graph: SceneGraph) {
               ...override,
               property: {
                 ...property,
-                range: { from: property.range.from, to: property.range.to },
+                range: {
+                  from: property.range.from,
+                  to: property.range.to,
+                  id: textRangeIdentity(property.range),
+                },
               },
             } as InstancePropertyOverride);
       }
-      const absolute = resolveTextColorRange(reference, property.range);
-      const range: TextColorRange = capture
-        ? captureTextColorRange(reference, absolute)
-        : absolute;
+      const absolute = resolveTextRange(reference, property.range);
+      const range: TextRange = capture
+        ? {
+            ...captureTextRange(reference, absolute),
+            id: textRangeIdentity(property.range),
+          }
+        : { ...absolute, id: textRangeIdentity(property.range) };
       // Only endpoints change; the discriminated property/value pair is preserved.
       return {
         ...override,
@@ -125,11 +128,7 @@ export function reanchorNativeInstanceTextRanges(graph: SceneGraph): void {
   const map = nativeInstanceTextRangeMapper(graph);
   const nodes = [...graph.getAllNodes().values()].filter((node) =>
     node.components.instanceOverrides?.properties.some(
-      (entry) =>
-        entry.property.kind === 'text-field' &&
-        (entry.property.field === 'color' ||
-          entry.property.field === 'colorOpacity') &&
-        entry.property.range,
+      (entry) => 'range' in entry.property && entry.property.range,
     ),
   );
   if (nodes.length === 0) return;

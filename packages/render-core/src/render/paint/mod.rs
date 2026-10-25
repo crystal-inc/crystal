@@ -123,6 +123,8 @@ mod entry;
 mod fills;
 mod group;
 mod occurrence;
+mod image_resources;
+pub(crate) use image_resources::ImageResourceCursor;
 mod slice;
 mod telemetry;
 mod tree;

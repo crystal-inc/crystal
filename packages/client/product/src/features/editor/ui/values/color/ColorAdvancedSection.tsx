@@ -22,8 +22,7 @@ import { useWorkspaceOperation } from '@/features/editor/core/hooks/useWorkspace
 
 import { rgbaToHex8, type Paint } from '@repo/paint';
 import type { BindingTarget, ColorModifier } from '@repo/engine/tokens';
-import { useNodeValueSources } from '@/features/editor/core/values/hooks';
-import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
+import { useValueSource } from '@/features/editor/core/values/hooks';
 import { setColorModifier as setColorModifierRaw } from '@/features/editor/core/operations/values';
 import { ColorModifierAdvanced } from './ColorModifierAdvanced';
 
@@ -40,8 +39,7 @@ export function ColorAdvancedSection({
   paint,
 }: ColorAdvancedSectionProps) {
   const setColorModifier = useWorkspaceOperation(setColorModifierRaw);
-  const sources = useNodeValueSources(nodeId);
-  const entry = getBindingForTarget(sources, target);
+  const entry = useValueSource(nodeId, target);
   const modifier = entry?.modifier ?? null;
 
   if (paint.type !== 'solid' && !modifier) return null;

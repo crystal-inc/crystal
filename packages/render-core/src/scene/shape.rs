@@ -279,6 +279,9 @@ impl Shape {
                 Paint::Image { image } => Some(image),
                 _ => None,
             }
+        })).chain(self.text.iter().flat_map(|text| text.paragraphs.iter()).flat_map(|paragraph| paragraph.spans.iter()).flat_map(|span| span.fills.iter()).filter_map(|fill| {
+            if !fill.visible { return None; }
+            match &fill.paint { Paint::Image { image } => Some(image), _ => None }
         }))
     }
 }

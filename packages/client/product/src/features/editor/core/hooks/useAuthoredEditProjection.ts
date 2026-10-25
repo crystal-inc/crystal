@@ -1,12 +1,18 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { createCacheScope } from '@repo/shared';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  concatAffine,
+  IDENTITY_AFFINE,
+  nodeLocalAffine,
+  WorldTransformCache,
+} from '@repo/engine/geometry';
 import type { ResolvedSceneTarget, SceneGraphLike } from '@repo/engine/scene';
 import {
   createEffectiveTransformFrame,
   getPreparedTranslationReadout,
   getActiveAuthoredEditProjection,
   projectAuthoredEditNode,
+  resolveEffectiveWorldAffine,
   subscribeActiveAuthoredEditProjection,
 } from '@repo/renderer';
 import { useWorkspacePresence } from '../workspace/collaboration/useWorkspacePresence';
@@ -165,7 +171,23 @@ export function useAuthoredEditProjection(
               }
               node = { ...node, components: { ...node.components, transform } };
             }
-            return node === resolved.node ? resolved : { ...resolved, node };
+            return {
+              ...resolved,
+              node,
+              // Compose the same local geometry returned above, including
+              // untouched private dimensions retained by a sparse transport.
+              worldAffine: concatAffine(
+                node.parentId
+                  ? resolveEffectiveWorldAffine(
+                      graph,
+                      world,
+                      node.parentId,
+                      frame,
+                    )
+                  : IDENTITY_AFFINE,
+                nodeLocalAffine(node),
+              ),
+            };
           });
         } finally {
           if (owned.scope.disposed) world.dispose();

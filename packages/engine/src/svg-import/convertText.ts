@@ -1,5 +1,5 @@
 import type { INode } from 'svgson';
-import { rgbaToHex } from '@repo/paint';
+import type { Fill } from '@repo/paint';
 import { createNode } from '../nodes/factory';
 import type { BaseNode, TextComponent } from '../nodes/types';
 import { buildTextDocFragment, type TextDocRun } from '../nodes/text/buildTextDocFragment';
@@ -58,7 +58,7 @@ interface RunSpec {
  *
  * Mapping (SVG → engine):
  *   - `<text>` / `<tspan>` text content → per-run text
- *   - `fill`        → `color` mark (solid only; gradients reported unsupported)
+ *   - `fill`        → `fills` mark (shared Fill paint model)
  *   - `font-family` → `fontFamily` mark
  *   - `font-size`   → `fontSize` mark (scaled by the accumulated transform)
  *   - `font-weight` → `fontWeight` mark (normalized to 400 / 700)
@@ -68,7 +68,7 @@ interface RunSpec {
  *     so the box top is `y − fontSize × SVG_TEXT_ASCENT_RATIO`)
  *
  * Unrepresentable features (`textLength`, per-glyph `rotate`, `<textPath>`,
- * gradient text fill) are surfaced through `report` — never dropped silently.
+ * text-on-path) are surfaced through `report` — never dropped silently.
  * `<textPath>` (text-on-path) is deferred program-wide: reported, not rendered.
  *
  * Returns `null` when the element yields no renderable runs (e.g. only a
@@ -134,6 +134,7 @@ export function convertTextElement(
       rotation: 0,
     },
     text: component,
+    fills: { fills: resolveTextFills(textStyle, defs) },
   });
 }
 
@@ -154,7 +155,7 @@ function collectRuns(
   for (const child of el.children ?? []) {
     if (child.type === 'text' || child.type === 'cdata') {
       const text = normalizeWhitespace(child.value);
-      if (text.length > 0) out.push({ text, marks: marksFor(style, defs, report, fontScale) });
+      if (text.length > 0) out.push({ text, marks: marksFor(style, defs, fontScale) });
       continue;
     }
     if (child.name === 'tspan') {
@@ -177,7 +178,6 @@ function collectRuns(
 function marksFor(
   style: ResolvedStyle,
   defs: Map<string, INode>,
-  report: SkipReportBuilder,
   fontScale: number,
 ): TextDocRun['marks'] {
   const fontSize =
@@ -187,8 +187,7 @@ function marksFor(
     mark('fontSize', fontSize),
     mark('fontFamily', style.fontFamily),
   ];
-  const colorHex = resolveColorHex(style, defs, report);
-  if (colorHex !== null) marks.push(mark('color', colorHex));
+  marks.push(mark('fills', resolveTextFills(style, defs)));
   if (style.fontWeight >= 700) marks.push(mark('fontWeight', 700));
   if (style.fontStyle === 'italic') marks.push(mark('fontStyle', 'italic'));
   return marks;
@@ -198,13 +197,8 @@ function mark(type: string, value: unknown): { type: string; attrs: { value: unk
   return { type, attrs: { value, tokenRef: null } };
 }
 
-/**
- * Resolve the run's fill to a hex `color` mark value via the shared paint path.
- *   - `none` / unresolved → `null` (no color mark; inherit the schema default)
- *   - gradient fill       → reported unsupported (`text-feature`), `null`
- *   - solid               → `#rrggbb`
- */
-function resolveColorHex(style: ResolvedStyle, defs: Map<string, INode>, report: SkipReportBuilder): string | null {
+/** The same resolved SVG paint path used for shapes, including alpha and gradients. */
+function resolveTextFills(style: ResolvedStyle, defs: Map<string, INode>): Fill[] {
   const paint = resolvePaintValue(
     style.fill,
     style.fillOpacity * style.opacity,
@@ -212,12 +206,7 @@ function resolveColorHex(style: ResolvedStyle, defs: Map<string, INode>, report:
     defs,
     { width: 0, height: 0 },
   );
-  if (!paint) return null;
-  if (paint.type !== 'solid') {
-    report.add('text-feature', 'gradientFill');
-    return null;
-  }
-  return rgbaToHex(paint.color);
+  return paint ? [{ paint, opacity: 1, visible: true }] : [];
 }
 
 /** Collapse XML whitespace (newlines/tabs → space, runs → one) and trim ends. */

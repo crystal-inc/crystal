@@ -1,8 +1,8 @@
 import type { FigmaNodeChange } from './parseFigFile';
 import type { PushWarning } from './importWarnings';
-import type { ArrowheadComponent } from '@repo/engine/nodes';
+import type { EndpointComponent } from '@repo/engine/nodes';
 
-type ArrowheadKind = ArrowheadComponent['startArrowhead'];
+type EndpointStyle = EndpointComponent['start'];
 
 const KNOWN_ARROW_VARIANTS = new Set([
   'ARROW_LINES',
@@ -11,7 +11,7 @@ const KNOWN_ARROW_VARIANTS = new Set([
   'DIAMOND_FILLED',
 ]);
 
-function mapOne(raw: string | undefined, push?: PushWarning): ArrowheadKind {
+function mapOne(raw: string | undefined, push?: PushWarning): EndpointStyle {
   if (!raw || raw === 'NONE') return 'none';
   if (raw.includes('CIRCLE')) return 'circle';
   if (KNOWN_ARROW_VARIANTS.has(raw)) return 'arrow';
@@ -26,13 +26,13 @@ function mapOne(raw: string | undefined, push?: PushWarning): ArrowheadKind {
   return 'arrow';
 }
 
-export function convertArrowheads(
+export function convertEndpoints(
   nc: FigmaNodeChange,
   push?: PushWarning,
-): ArrowheadComponent | null {
-  const startArrowhead = mapOne(nc.startArrowhead, push);
-  const endArrowhead = mapOne(nc.endArrowhead, push);
+): EndpointComponent | null {
+  const start = mapOne(nc.startArrowhead, push);
+  const end = mapOne(nc.endArrowhead, push);
 
-  if (startArrowhead === 'none' && endArrowhead === 'none') return null;
-  return { startArrowhead, endArrowhead };
+  if (start === 'none' && end === 'none') return null;
+  return { start, end };
 }

@@ -16,6 +16,7 @@ import { fontTupleKey } from '@repo/engine/nodes';
  * the bytes they cost, so a hit is still charged against the call's ceiling.
  */
 export interface HtmlExportAssetCache {
+  readonly imageSizes?: Map<string, { readonly width: number; readonly height: number }>;
   readonly images: Map<
     string,
     { readonly dataUrl: string; readonly byteLength: number }
@@ -37,6 +38,8 @@ export function createHtmlExportResources(
     maxResourceBytes?: number;
     /** Bytes read ahead of a synchronous serialization (some live outside the document). */
     images?: ReadonlyMap<string, Uint8Array>;
+    imageSizes?: ReadonlyMap<string, { readonly width: number; readonly height: number }>;
+    onImageSizeRequested?: (source: string) => void;
     cache?: HtmlExportAssetCache;
   } = {},
 ): HtmlExportResources {
@@ -89,6 +92,10 @@ export function createHtmlExportResources(
         } else imageUrls.set(source, null);
       }
       return imageUrls.get(source) ?? null;
+    },
+    imageSize(source) {
+      options.onImageSizeRequested?.(source);
+      return options.imageSizes?.get(source) ?? cache?.imageSizes?.get(source) ?? null;
     },
     font(tuple) {
       const key = fontTupleKey(tuple.family, tuple.weight, tuple.italic);

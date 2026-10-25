@@ -1,3 +1,4 @@
+import type { EditIntent } from '@repo/engine/operations';
 /**
  * TransformInteraction — the COMMIT path (onPointerUp), driven end-to-end.
  *
@@ -26,6 +27,8 @@ import {
   canonicalLinearSegment,
   mapAffinePoint,
   nodeLocalAffine,
+  nodeWorldAffine,
+  invertAffine,
   WorldTransformCache,
 } from '@repo/engine/geometry';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
@@ -34,7 +37,10 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
-import { testCanvasStateProvider } from './_testCanvasStateProvider';
+import {
+  testCanvasStateProvider,
+  applyEditIntentsToGraph,
+} from './_testCanvasStateProvider';
 
 function makeCtx(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
@@ -43,6 +49,8 @@ function makeCtx(
   let lastPresence: unknown = null;
   const commits: string[] = [];
   const captures: Array<readonly SceneTarget[]> = [];
+  const keydowns = new Set<(event: KeyboardEvent) => void>();
+  const keyups = new Set<(event: KeyboardEvent) => void>();
 
   const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
@@ -59,6 +67,13 @@ function makeCtx(
       commits.push(label);
       fn(graph);
     },
+    commitEditIntents: async (
+      label: string,
+      intents: readonly EditIntent[],
+    ) => {
+      commits.push(label);
+      applyEditIntentsToGraph(graph, intents, 'page-1');
+    },
     createCreationPropertyCapture: () => (targets: readonly SceneTarget[]) => {
       captures.push(targets);
     },
@@ -68,7 +83,16 @@ function makeCtx(
   const ctx = {
     state,
     localScene: new LocalScene(graph),
-    keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
+    keyboard: {
+      onKeydown: (callback: (event: KeyboardEvent) => void) => {
+        keydowns.add(callback);
+        return () => keydowns.delete(callback);
+      },
+      onKeyup: (callback: (event: KeyboardEvent) => void) => {
+        keyups.add(callback);
+        return () => keyups.delete(callback);
+      },
+    },
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => lastPresence,
@@ -82,7 +106,21 @@ function makeCtx(
         : undefined,
   } as unknown as SharedEngineContext;
 
-  return { ctx, getPresence: () => lastPresence, commits, captures };
+  return {
+    ctx,
+    getPresence: () => lastPresence,
+    commits,
+    captures,
+    keydowns,
+    keyups,
+    emitShift: (held: boolean) => {
+      const event = new KeyboardEvent(held ? 'keydown' : 'keyup', {
+        key: 'Shift',
+        shiftKey: held,
+      });
+      for (const callback of held ? keydowns : keyups) callback(event);
+    },
+  };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
@@ -92,11 +130,12 @@ function ptr(
   screenX: number,
   screenY: number,
   mod = false,
+  shiftKey = false,
 ): PointerEvent {
   return {
     clientX: screenX,
     clientY: screenY,
-    shiftKey: false,
+    shiftKey,
     altKey: false,
     metaKey: mod,
     ctrlKey: mod,
@@ -424,7 +463,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
 
 describe('TransformInteraction commit — transform write precision policy', () => {
   it.each(['line', 'arrow'] as const)(
-    'preserves exact canonical %s geometry through a diagonal resize',
+    'preserves exact canonical %s geometry through an endpoint drag',
     async (type) => {
       const graph = createStandaloneSceneGraph();
       const start = { x: 10.25, y: 20.75 };
@@ -457,7 +496,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
       // `canonicalLinearSegment` lays the segment's local points on its
       // horizontal centre line, at x = 0 and x = width, so the WEST-edge
       // midpoint of the element's box is exactly `start` — and that is the point
-      // an east-handle drag holds still. A lone element's box is drawn turned
+      // an end-point drag holds still. A lone element's box is drawn turned
       // with it, so a drag ALONG the segment lengthens it by exactly that much
       // and leaves its angle and its 1px height alone:
       //
@@ -497,7 +536,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
 
       await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
-      expect(commits).toEqual(['Resize']);
+      expect(commits).toEqual(['Move endpoint']);
       const updated = graph.getNode('linear')!;
       expect(updated.components.transform.x).toBeCloseTo(expected.x, 12);
       expect(updated.components.transform.y).toBeCloseTo(expected.y, 12);
@@ -552,12 +591,15 @@ describe('TransformInteraction commit — transform write precision policy', () 
         x: geometry.transform.width / 2,
         y: geometry.transform.height / 2,
       });
-      const nw = mapAffinePoint(affine, { x: 0, y: 0 });
+      const nw = mapAffinePoint(affine, {
+        x: 0,
+        y: geometry.transform.height / 2,
+      });
       const outward = { x: nw.x - center.x, y: nw.y - center.y };
       const outwardLength = Math.hypot(outward.x, outward.y);
       const startCursor = {
-        x: nw.x + (outward.x / outwardLength) * 8.5,
-        y: nw.y + (outward.y / outwardLength) * 8.5,
+        x: nw.x + (outward.x / outwardLength) * 17,
+        y: nw.y + (outward.y / outwardLength) * 17,
       };
       const startAngle = Math.atan2(
         startCursor.y - center.y,
@@ -675,26 +717,229 @@ describe('TransformInteraction commit — transform write precision policy', () 
   });
 });
 
-
 describe('TransformInteraction commit — entire selection edges', () => {
   it.each([
-    { grab: [200, 70], end: [250, 70], want: { x: 100, y: 50, width: 150, height: 80 } },
-    { grab: [100, 70], end: [50, 70], want: { x: 50, y: 50, width: 150, height: 80 } },
-    { grab: [130, 50], end: [130, 20], want: { x: 100, y: 20, width: 100, height: 110 } },
-    { grab: [170, 130], end: [170, 170], want: { x: 100, y: 50, width: 100, height: 120 } },
-  ])('commits edge resize away from a midpoint at $grab', async ({ grab, end, want }) => {
+    {
+      grab: [200, 70],
+      end: [250, 70],
+      want: { x: 100, y: 50, width: 150, height: 80 },
+    },
+    {
+      grab: [100, 70],
+      end: [50, 70],
+      want: { x: 50, y: 50, width: 150, height: 80 },
+    },
+    {
+      grab: [130, 50],
+      end: [130, 20],
+      want: { x: 100, y: 20, width: 100, height: 110 },
+    },
+    {
+      grab: [170, 130],
+      end: [170, 170],
+      want: { x: 100, y: 50, width: 100, height: 120 },
+    },
+  ])(
+    'commits edge resize away from a midpoint at $grab',
+    async ({ grab, end, want }) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+        }),
+        id: 'a',
+      });
+      const { ctx, commits } = makeCtx(graph, new Set(['a']));
+      const interaction = new TransformInteraction(ctx);
+      const from = { x: grab[0]!, y: grab[1]! };
+      const to = { x: end[0]!, y: end[1]! };
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', from.x, from.y),
+          from,
+          RECT,
+        ),
+      ).toBe(true);
+      interaction.onPointerMove(ptr('pointermove', to.x, to.y), to, RECT);
+      await interaction.onPointerUp(ptr('pointerup', to.x, to.y));
+      expect(graph.getNode('a')!.components.transform).toMatchObject(want);
+      expect(commits).toEqual(['Resize']);
+    },
+  );
+});
+
+describe('TransformInteraction — Shift endpoint angles', () => {
+  function setup(
+    type: 'line' | 'arrow',
+    index: 0 | 1,
+    parentRotation?: number,
+  ) {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('rect', {
-      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
-    }), id: 'a' });
-    const { ctx, commits } = makeCtx(graph, new Set(['a']));
-    const interaction = new TransformInteraction(ctx);
-    const from = { x: grab[0]!, y: grab[1]! };
-    const to = { x: end[0]!, y: end[1]! };
-    expect(interaction.onPointerDown(ptr('pointerdown', from.x, from.y), from, RECT)).toBe(true);
-    interaction.onPointerMove(ptr('pointermove', to.x, to.y), to, RECT);
-    await interaction.onPointerUp(ptr('pointerup', to.x, to.y));
-    expect(graph.getNode('a')!.components.transform).toMatchObject(want);
-    expect(commits).toEqual(['Resize']);
+    const fixed = { x: 100, y: 100 };
+    const moving = { x: 200, y: 100 };
+    let start = index === 0 ? moving : fixed;
+    let end = index === 0 ? fixed : moving;
+    let parentId: string | undefined;
+    if (parentRotation !== undefined) {
+      const parent = {
+        ...createNode('frame', {
+          transform: {
+            x: 0,
+            y: 0,
+            width: 400,
+            height: 400,
+            rotation: parentRotation,
+          },
+        }),
+        id: 'parent',
+      };
+      graph.addNode(parent);
+      parentId = parent.id;
+      const toParent = invertAffine(nodeLocalAffine(parent));
+      start = mapAffinePoint(toParent, start);
+      end = mapAffinePoint(toParent, end);
+    }
+    const geometry = canonicalLinearSegment(start, end);
+    graph.addNode(
+      {
+        ...createNode(type, {
+          transform: geometry.transform,
+          points: { points: geometry.points },
+        }),
+        id: 'linear',
+      },
+      parentId,
+    );
+    const h = makeCtx(graph, new Set(['linear']));
+    const interaction = new TransformInteraction(h.ctx);
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', moving.x, moving.y),
+        moving,
+        RECT,
+      ),
+    ).toBe(true);
+    return { ...h, graph, interaction, moving, fixed };
+  }
+
+  function ends(graph: ReturnType<typeof createStandaloneSceneGraph>) {
+    const node = graph.getNode('linear')!;
+    const affine = nodeWorldAffine(graph, node.id);
+    return node.components.points!.points.map(([x, y]) =>
+      mapAffinePoint(affine, { x, y }),
+    );
+  }
+
+  it.each(
+    (['line', 'arrow'] as const).flatMap((type) =>
+      ([0, 1] as const).flatMap((index) =>
+        [
+          [12, 0],
+          [33, 45],
+          [78, 90],
+          [122, 135],
+          [168, 180],
+          [-145, -135],
+          [-81, -90],
+          [-33, -45],
+        ].map(([rawAngle, angle]) => ({
+          type,
+          index,
+          rawAngle: rawAngle!,
+          angle: angle!,
+        })),
+      ),
+    ),
+  )(
+    'snaps $type endpoint $index to $angle degrees around the fixed endpoint',
+    async ({ type, index, rawAngle, angle }) => {
+      const h = setup(type, index);
+      const target = {
+        x: 100 + 100 * Math.cos((rawAngle * Math.PI) / 180),
+        y: 100 + 100 * Math.sin((rawAngle * Math.PI) / 180),
+      };
+      h.interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y, false, true),
+        target,
+        RECT,
+      );
+      await h.interaction.onPointerUp(
+        ptr('pointerup', target.x, target.y, false, true),
+      );
+      const points = ends(h.graph);
+      const moved = points[index]!;
+      const fixed = points[1 - index]!;
+      expect(moved.x).toBeCloseTo(
+        100 + 100 * Math.cos((angle * Math.PI) / 180),
+        8,
+      );
+      expect(moved.y).toBeCloseTo(
+        100 + 100 * Math.sin((angle * Math.PI) / 180),
+        8,
+      );
+      expect(fixed.x).toBeCloseTo(100, 8);
+      expect(fixed.y).toBeCloseTo(100, 8);
+      // Returning to the original segment is a no-op, with no undo entry.
+      expect(h.commits).toEqual(angle === 0 ? [] : ['Move endpoint']);
+    },
+  );
+
+  it('handles stationary Shift press and release through the shared modifier subscription', async () => {
+    const h = setup('arrow', 1);
+    const target = { x: 180, y: 160 };
+    h.interaction.onPointerMove(ptr('pointermove', 180, 160), target, RECT);
+    const preview = () =>
+      (
+        h.getPresence() as {
+          overrides: Map<string, { transform: { rotation: number } }>;
+        }
+      ).overrides.get('linear')!.transform.rotation;
+    h.emitShift(true);
+    expect(preview()).toBeCloseTo(45, 10);
+    h.emitShift(false);
+    expect(preview()).toBeCloseTo(36.86989764584402, 10);
+    h.emitShift(true);
+    await h.interaction.onPointerUp(ptr('pointerup', 180, 160, false, true));
+    expect(
+      h.graph.getNode('linear')!.components.transform.rotation,
+    ).toBeCloseTo(45, 10);
+    expect(h.keydowns.size).toBe(0);
+    expect(h.keyups.size).toBe(0);
   });
+
+  it('constrains in canvas space inside a rotated parent', async () => {
+    const h = setup('line', 1, 30);
+    const target = { x: 180, y: 160 };
+    h.interaction.onPointerMove(
+      ptr('pointermove', 180, 160, false, true),
+      target,
+      RECT,
+    );
+    await h.interaction.onPointerUp(ptr('pointerup', 180, 160, false, true));
+    const points = ends(h.graph);
+    expect(points[0]!.x).toBeCloseTo(100, 8);
+    expect(points[0]!.y).toBeCloseTo(100, 8);
+    expect(points[1]!.x).toBeCloseTo(170.71067811865476, 8);
+    expect(points[1]!.y).toBeCloseTo(170.71067811865476, 8);
+  });
+
+  it.each(['pointercancel', 'destroy'] as const)(
+    'cancels a constrained endpoint on %s',
+    async (reason) => {
+      const h = setup('line', 0);
+      const target = { x: 180, y: 160 };
+      h.interaction.onPointerMove(
+        ptr('pointermove', 180, 160, false, true),
+        target,
+        RECT,
+      );
+      if (reason === 'destroy') h.interaction.destroy();
+      else await h.interaction.onPointerUp(ptr('pointercancel', 180, 160));
+      expect(ends(h.graph)).toEqual([h.moving, h.fixed]);
+      expect(h.commits).toEqual([]);
+      expect(h.keydowns.size).toBe(0);
+      expect(h.keyups.size).toBe(0);
+      expect(h.getPresence()).toBeNull();
+    },
+  );
 });

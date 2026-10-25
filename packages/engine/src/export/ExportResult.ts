@@ -32,7 +32,7 @@ import type { NodeId } from '../nodes/types';
  *  - `squircle-approximated`          — corner-smoothing (squircle) a format can't trace exactly.
  *  - `blend-mode-unsupported`         — a per-fill / per-stroke blend mode a format can't apply.
  *  - `backdrop-unsupported`           — a `backgroundBlur` (backdrop) effect with no equivalent.
- *  - `arrowhead-unsupported`          — a line/arrow's arrowheads not emitted as geometry.
+ *  - `arrowhead-unsupported`          — a line/arrow's endpoints not emitted as geometry.
  *  - `image-attributes-dropped`       — an image's fit / crop / tone / tile scale not represented.
  *  - `text-unpositioned`              — text emitted without positioned geometry (single block fallback).
  *  - `effect-rasterized`             — a shadow / blur effect baked into a raster isolation.

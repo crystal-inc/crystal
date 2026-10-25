@@ -1018,7 +1018,7 @@ describe('SceneGraph MVP', () => {
       warnSpy.mockRestore();
     });
 
-    it('image, arrowheads, points, path round-trip', () => {
+    it('image, endpoints, points, path round-trip', () => {
       const { graph } = freshGraph();
       graph.addNode({
         ...makeRect('n'),
@@ -1031,7 +1031,7 @@ describe('SceneGraph MVP', () => {
             blendMode: 'normal',
           },
           image: { src: 'data:png', fit: 'fill' },
-          arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
+          endpoints: { start: 'none', end: 'arrow' },
           points: {
             points: [
               [0, 0],
@@ -1043,7 +1043,7 @@ describe('SceneGraph MVP', () => {
       });
       const n = graph.getNode('n')!;
       expect(n.components.image?.src).toBe('data:png');
-      expect(n.components.arrowheads?.endArrowhead).toBe('arrow');
+      expect(n.components.endpoints?.end).toBe('arrow');
       expect(n.components.points?.points).toEqual([
         [0, 0],
         [10, 10],

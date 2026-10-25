@@ -1,3 +1,4 @@
+import { solidFill } from '@repo/paint';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { SceneGraph } from '../../src/scene/SceneGraph';
@@ -14,9 +15,9 @@ import {
   INSTANCE_OVERRIDES_RANGE_ANCHOR_PREFIX,
 } from '../../src/scene/keys';
 import {
-  captureTextColorRange,
+  captureTextRange,
   createStandaloneTextFragment,
-  textColorRangeId,
+  textRangeId,
 } from '../../src/nodes';
 import type { BaseNode } from '../../src/nodes/types';
 
@@ -209,23 +210,23 @@ describe('per-override instance override storage', () => {
         { type: 'paragraph', content: [{ type: 'text', text: 'redblue' }] },
       ],
     });
-    const range = captureTextColorRange(source, { from: 1, to: 4 });
+    const range = captureTextRange(source, { from: 1, to: 4 });
     const override = {
       layerPath: [title],
-      property: { kind: 'text-field', field: 'color', range },
-      value: { kind: 'value', value: { r: 0, g: 1, b: 0, a: 1 } },
+      property: { kind: 'text-field', field: 'fills', range },
+      value: { kind: 'value', value: [solidFill({ r: 0, g: 1, b: 0, a: 1 })] },
     } as unknown as InstancePropertyOverride;
     const doc = new Y.Doc();
     const graph = graphOn(doc);
     graph.addNode(instance([override]));
     const yNode = yNodeOf(doc);
-    const id = textColorRangeId(range.anchor!);
+    const id = textRangeId(range.anchor!);
     const stored = yNode.get(
       `${INSTANCE_OVERRIDE_ENTRY_PREFIX}${instanceOverrideKey([title], override.property)}`,
     ) as InstancePropertyOverride;
     expect(stored.property).toEqual({
       kind: 'text-field',
-      field: 'color',
+      field: 'fills',
       range: { from: 1, to: 4, id },
     });
     expect(yNode.get(`${INSTANCE_OVERRIDES_RANGE_ANCHOR_PREFIX}${id}`)).toBe(

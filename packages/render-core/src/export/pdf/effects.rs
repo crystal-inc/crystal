@@ -1281,6 +1281,9 @@ pub enum EffectDisposition {
 /// same as the raster walk paints it. Both paths lose the frosted region and
 /// keep the node.
 pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
+    if text_requires_raster(shape) {
+        return EffectDisposition::Rasterize;
+    }
     // Read per-kind policy from the effect registry rather than re-deciding it
     // here: `render/effects/registry` is where an effect states what a vector
     // emitter can do with it, and a kind added there must not need a second
@@ -1295,6 +1298,25 @@ pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
         }
     }
     disposition
+}
+
+/// Paint combinations without an exact embedded-glyph representation use the
+/// same raster-island owner as effects, preserving the composed appearance.
+pub(super) fn text_requires_raster(shape: &Shape) -> bool {
+    use crate::scene::paint_data::{BlendMode, Paint};
+    shape.text.as_ref().is_some_and(|text| text.paragraphs.iter().any(|paragraph| {
+        paragraph.spans.iter().any(|span| {
+            let mut visible = span.fills.iter().filter(|fill| fill.visible && fill.opacity > 0.0);
+            let Some(fill) = visible.next() else { return false; };
+            if visible.next().is_some() { return true; }
+            matches!(fill.blend_mode, BlendMode::LinearBurn | BlendMode::LinearDodge)
+                || match &fill.paint {
+                    Paint::Solid { .. } => false,
+                    Paint::Linear { transform, .. } | Paint::Radial { transform, .. } => transform.is_some(),
+                    Paint::Angular { .. } | Paint::Diamond { .. } | Paint::Image { .. } => true,
+                }
+        })
+    }))
 }
 
 /// The leaf-compatible device size, world-cancel base matrix, and node-local rect

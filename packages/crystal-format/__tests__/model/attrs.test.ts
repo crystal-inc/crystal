@@ -6,14 +6,20 @@ import { ATTR_BY_NAME, ATTR_SPECS, SUMMARY_ATTRS, attrsFromComponents, component
 import { nodeTypeForTag, tagForNode } from '../../src/model/tags';
 
 describe('attrsFromComponents', () => {
-  it('always prints name and geometry, omits type defaults', () => {
+  it('always prints name, geometry and fill, omits other type defaults', () => {
     const node = createNode('frame', { transform: { x: 10, y: 20, width: 300, height: 200 } });
     const attrs = attrsFromComponents('frame', 'Hero', node.components);
     expect(Object.keys(attrs).slice(0, 5)).toEqual(['name', 'x', 'y', 'w', 'h']);
     expect(attrs).toMatchObject({ name: 'Hero', x: 10, y: 20, w: 300, h: 200 });
-    expect(attrs).not.toHaveProperty('fill'); // frame default fill (white) is omitted
+    expect(attrs.fill).toBe('#ffffff');
     expect(attrs).not.toHaveProperty('opacity');
     expect(attrs).not.toHaveProperty('clip');
+  });
+
+  it('prints default text fill and empty fills, without inventing fills for groups', () => {
+    expect(attrsFromComponents('text', 'Text', createNode('text').components).fill).toBe('#000000');
+    expect(attrsFromComponents('frame', 'Frame', createNode('frame', { fills: { fills: [] } }).components).fill).toEqual([]);
+    expect(attrsFromComponents('group', 'Group', createNode('group').components)).not.toHaveProperty('fill');
   });
 
   it('prints a single opaque solid fill as a hex string and anything else as JSON', () => {

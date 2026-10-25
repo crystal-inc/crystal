@@ -1,3 +1,4 @@
+import { readLinearSegmentSelection } from '../../selection/linearSegmentSelection';
 /**
  * Shared transform frame for the whole selection. Parent scopes retain their
  * local coordinate systems for patches, but publish the same world box, so
@@ -39,6 +40,8 @@ import {
 export interface SelectionScopeBox {
   /** The scope as the gesture layer needs it — members, parent, parent affine. */
   readonly scope: Scope;
+  /** Directed world endpoints for a single line or arrow. */
+  readonly segment?: readonly [Point, Point];
   /** The world box the chrome draws and the handles ride. */
   readonly box: ChromeWorldBox;
 }
@@ -83,6 +86,15 @@ export function selectionScopeBoxes(
     if (!isFiniteAffine(scope.parentWorld)) return [];
     const memberId = scope.members[0]!.id;
     const resolved = resolvedNodeTargets?.get(memberId);
+    const segment = readLinearSegmentSelection({
+      graph,
+      worldTransformCache,
+      presence,
+      nodeId: memberId,
+      transformFrame,
+      resolved,
+    });
+    if (segment) return [{ scope, box: segment.box, segment: segment.points }];
     const box = resolved
       ? (resolvedTargetSelectionBox(resolved)?.box ?? null)
       : effectiveWorldBox(

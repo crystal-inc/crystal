@@ -1,3 +1,4 @@
+import { solidFill, hexToRgba } from '@repo/paint';
 import { describe, expect, it } from 'vitest';
 import {
   createTestComponentIndex,
@@ -41,7 +42,7 @@ describe('HTML snapshot export', () => {
                   marks: [
                     { type: 'fontSize', attrs: { value: 24 } },
                     { type: 'fontWeight', attrs: { value: 700 } },
-                    { type: 'color', attrs: { value: '#ff0000' } },
+                    { type: 'fills', attrs: { value: [solidFill(hexToRgba('#ff0000'))] } },
                   ],
                 },
               ],

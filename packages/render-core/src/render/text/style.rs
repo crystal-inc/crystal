@@ -49,7 +49,7 @@ pub(super) fn collect_decoration_overlays(
     out: &mut Vec<DecorationOverlay>,
 ) {
     let mut cursor = 0usize; // running UTF-16 code-unit offset within the paragraph
-    for span in &para.spans {
+    for (span_index, span) in para.spans.iter().enumerate() {
         let len16 = span.text.encode_utf16().count();
         if has_offset_underline(span) && len16 > 0 {
             let rects = paragraph.get_rects_for_range(
@@ -73,7 +73,7 @@ pub(super) fn collect_decoration_overlays(
                 let color = if dc != 0 {
                     rgba_color(dc)
                 } else {
-                    rgba_color(span.color)
+                    rgba_color(super::fills::decoration_rgba(&span.fills))
                 };
                 out.push(DecorationOverlay {
                     paragraph: paragraph_index,
@@ -83,6 +83,8 @@ pub(super) fn collect_decoration_overlays(
                     offset: span.decoration_offset,
                     thickness,
                     color,
+                    inherited_span: (dc == 0).then_some(span_index),
+                    fill_paints: None,
                 });
             }
         }
@@ -101,7 +103,7 @@ pub(super) fn build_paragraph(
     para: &TextParagraph,
     box_w: f32,
     max_lines: Option<usize>,
-    style_transform: Option<&dyn Fn(&TextStyle) -> TextStyle>,
+    style_transform: Option<&dyn Fn(&TextStyle, &TextSpan) -> TextStyle>,
 ) -> Paragraph {
     use skia_safe::textlayout::TextAlign as SkAlign;
     let mut pstyle = ParagraphStyle::new();
@@ -179,7 +181,7 @@ pub(super) fn build_paragraph(
     if let Some(first) = para.spans.first() {
         let base = span_to_text_style(fonts, first);
         pstyle.set_text_style(&match style_transform {
-            Some(transform) => transform(&base),
+            Some(transform) => transform(&base, first),
             None => base,
         });
     }
@@ -193,7 +195,7 @@ pub(super) fn build_paragraph(
         // so the stroke paragraphs lay out to the SAME glyph positions.
         let base = span_to_text_style(fonts, span);
         let style = match style_transform {
-            Some(t) => t(&base),
+            Some(t) => t(&base, span),
             None => base,
         };
         builder.push_style(&style);
@@ -208,6 +210,37 @@ pub(super) fn build_paragraph(
         builder.pop();
     }
     builder.build()
+}
+
+/// Paint variants reuse the canonical final constraint and ellipsis budget.
+/// No second balance/pretty width search or derived readback is constructed.
+pub(super) fn build_paint_paragraph(
+    fonts: &FontStore,
+    source: &TextParagraph,
+    canonical: &Paragraph,
+    truncated: bool,
+    transform: &dyn Fn(&TextStyle, &TextSpan) -> TextStyle,
+) -> Paragraph {
+    let cap = truncated.then(|| canonical.line_number().max(1));
+    let mut paragraph = build_paragraph(fonts, source, canonical.max_width(), cap, Some(transform));
+    paragraph.layout(canonical.max_width());
+    paragraph
+}
+
+pub(super) fn build_list_marker(fonts: &FontStore, text: &str, size: f32, paint: &skia_safe::Paint) -> Paragraph {
+    let mut pstyle = ParagraphStyle::new();
+    pstyle.set_text_align(skia_safe::textlayout::TextAlign::Left);
+    let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
+    let mut style = TextStyle::new();
+    style.set_font_size(size);
+    style.set_font_families(&["inter-400-normal"]);
+    style.set_foreground_paint(paint);
+    builder.push_style(&style);
+    builder.add_text(text);
+    builder.pop();
+    let mut marker = builder.build();
+    marker.layout(f32::INFINITY);
+    marker
 }
 
 /// Map a decoded `TextSpan` to a Skia `TextStyle`. Family resolves by the run's
@@ -252,7 +285,8 @@ pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyl
         }
     }
     style.set_font_families(&families);
-    style.set_color(rgba_color(span.color));
+    style.set_color(rgba_color(super::fills::decoration_rgba(&span.fills)));
+    style.set_foreground_paint(&super::fills::solid_foreground(&span.fills));
 
     // Letter spacing: percent is relative to the run's font size; px is absolute.
     style.set_letter_spacing(letter_spacing_px(span));

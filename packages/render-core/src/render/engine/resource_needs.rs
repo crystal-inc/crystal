@@ -120,7 +120,7 @@ struct PendingNode {
     width: f32,
     height: f32,
     visible: bool,
-    slot: usize,
+    images: crate::render::paint::ImageResourceCursor,
     images_complete: bool,
     text: Option<ResourceOccurrenceCursor>,
     text_identity_checked: bool,
@@ -403,9 +403,8 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         }
         if let Some(mut pending) = needs.pending.take() {
             if !pending.images_complete {
-                match pending.resources.image_slot(&state.pool, pending.slot) {
+                match pending.images.advance(&pending.resources, &state.pool) {
                     Some(image) => {
-                        pending.slot += 1;
                         if let Some(image) = image {
                             needs.images.push(ImageNeed {
                                 asset: image.asset_id,
@@ -531,7 +530,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     width: x.0.hypot(x.1),
                     height: y.0.hypot(y.1),
                     visible: needs.visible_roots.contains(&node.root_id),
-                    slot: 0,
+                    images: crate::render::paint::ImageResourceCursor::default(),
                     images_complete: false,
                     text,
                     text_identity_checked: false,
@@ -569,6 +568,7 @@ pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
     // Local and handoff commands may retain a placeholder or a replaced texture.
     // Registration AND actual upload/readiness transitions enter this owner.
     state.invalidate_paint_commands();
+    release_text_image_paints(state, asset);
 
     let roots = state
         .resource_needs
@@ -577,6 +577,17 @@ pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
         .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id))
         .collect();
     invalidate_resource_roots(state, roots);
+}
+
+/// Paint variants own image handles, so release them before replacing or
+/// evicting the asset. Retained text keeps canonical shaping only.
+pub(super) fn release_text_image_paints(state: &mut RenderState, asset: u32) {
+    for cached in state.text_layout.values_mut() {
+        crate::render::text::release_text_paints_for_image(cached, asset);
+    }
+    for cached in state.text_override_layout.values_mut() {
+        crate::render::text::release_text_paints_for_image(cached, asset);
+    }
 }
 
 /// Both new dependency publication and texture replacement refresh through the
@@ -819,25 +830,29 @@ pub(super) fn layout_resource_text(state: &mut RenderState, clock: &impl Clock, 
     #[cfg(debug_assertions)]
     let _pass = crate::diagnostics::PassGuard::begin(crate::diagnostics::Pass::Overrides);
     let mut needs = std::mem::take(&mut state.resource_needs);
-    let mut arrived = HashSet::new();
     let limit = super::resource_text::layout_limit();
-    for index in 0..limit {
-        if index > 0 && clock.now_ms() >= deadline {
-            break;
+    let mut budget = super::text_nodes::TextPreparationBudget { spent: 0, deadline_ms: deadline,
+        max_work: limit as u32, min_progress: 1, hard_extra_ms: 0.0 };
+    let paints = super::text_overrides::refresh_effective_text_paints(&state.pool, &state.fonts,
+        &super::providers::DecodedAssets(&state.assets), &mut state.text_override_layout,
+        &mut budget, || clock.now_ms());
+    needs.text.paint_pending = !paints.deferred.is_empty();
+    let mut arrived = paints.changed;
+    while let Some(queued) = needs.text.jobs.front() {
+        let key = (queued.node, queued.key);
+        if state.text_override_layout.contains_key(&key) {
+            needs.text.jobs.pop_front();
+            continue;
         }
-        let Some(job) = needs.text.jobs.pop_front() else {
-            break;
-        };
-        let key = (job.node, job.key);
+        if !budget.admit(clock.now_ms()) { break; }
+        let job = needs.text.jobs.pop_front().expect("inspected queued text");
         // Rebuild is performed before this call at the existing resource stage;
         // no queued locator may be interpreted against a different revision.
         debug_assert!(job.key.inputs_current(&state.pool, job.node));
-        if state.text_override_layout.contains_key(&key) {
-            continue;
-        }
         if super::text_overrides::layout_effective_override_text_job(
             &state.pool,
             &state.fonts,
+            &super::providers::DecodedAssets(&state.assets),
             &job,
             &mut state.text_override_layout,
         ) {

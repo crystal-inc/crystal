@@ -26,12 +26,11 @@
  *      feature, reason }` is ALREADY the unified shape, so the conversion's
  *      collected warnings ride straight onto `ir.warnings`.
  *
- * Image FILLS are not produced by the `.fig` importer (an image-filled node is
- * promoted to an image NODE by `mapNodeType`), so all imported images ride the
- * `imageNodeAssets` channel — same as web import.
+ * Text image Fills remain editable text. The shared paint staging pass lowers
+ * their inline sources, including rich runs, into the same asset registry.
  */
 import type { SourceImportIR, SourceImportPage } from '@repo/engine/import';
-import { stageImageNodeAssets } from '@repo/engine/import';
+import { stageImageNodeAssets, stagePaintImageAssets } from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { FigmaTreeNode } from './buildTree';
 import type { FigmaBlob } from './parseFigFile';
@@ -98,7 +97,10 @@ export function convertFigmaTreeToSourceIR(
     );
     // Parents-first is the IR invariant `validateSourceIR` enforces; the
     // converter emits children-first, so reorder before the nodes leave here.
-    const nodes = orderParentsFirst(converted, rootIds);
+    const paintAssets = stagePaintImageAssets(orderParentsFirst(converted, rootIds));
+    const nodes = paintAssets.nodes;
+    for (const [hash, bytes] of paintAssets.assets) assets.set(hash, bytes);
+    for (const failure of paintAssets.failures) push('Image', failure.kind === 'decode-failed' ? failure.reason : 'Image Fill source was not inline', failure.nodeId);
 
     // Stage this canvas's image nodes (shared with web import). The `.fig`
     // importer reproduces its historical silent skip — a non-data or undecodable
