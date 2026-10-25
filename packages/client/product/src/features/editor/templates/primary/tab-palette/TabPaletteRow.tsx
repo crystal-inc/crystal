@@ -1,12 +1,5 @@
 import { useCallback } from 'react';
-import {
-  ArrowRight,
-  File,
-  Folder,
-  Globe,
-  MoreHorizontal,
-  Plus,
-} from '@repo/ui-kit/icons';
+import { File, Folder, Globe, MoreHorizontal, Plus } from '@repo/ui-kit/icons';
 import type { TabPaletteItem } from '@/features/editor/core/hooks/useTabPalette';
 import { cn } from '@repo/ui-kit/utils/cn';
 export function TabPaletteRow({
@@ -36,6 +29,8 @@ export function TabPaletteRow({
           : item.kind === 'other-workspaces' || item.kind === 'more-pages'
             ? MoreHorizontal
             : File;
+  // One line, like a Tasks or Layers row: a quiet glyph, the title, and its
+  // context trailing in the faint label grey.
   return (
     <button
       ref={revealActive}
@@ -47,37 +42,33 @@ export function TabPaletteRow({
       onMouseDown={(event) => event.preventDefault()}
       onClick={onSelect}
       className={cn(
-        'flex h-11 w-full shrink-0 items-center gap-3 rounded-[9px] px-3 text-left outline-none transition-colors disabled:opacity-40',
-        active ? 'bg-app-control-hover' : 'hover:bg-app-control-hover/60',
+        // The page strip's hierarchy: the active row in ink, the rest in the
+        // muted label grey, and what qualifies them in the faint one.
+        'flex h-8 w-full shrink-0 items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] font-normal outline-none transition-colors disabled:opacity-40',
+        active
+          ? 'bg-app-control-hover text-foreground'
+          : 'text-app-label-muted hover:bg-app-control-hover/60 hover:text-foreground',
       )}
     >
-      <span
-        className={cn(
-          'flex size-7 shrink-0 items-center justify-center rounded-lg text-foreground-secondary',
-          active ? 'bg-foreground/10' : 'bg-app-control',
-        )}
-      >
-        <Icon size={16} aria-hidden='true' />
-      </span>
-      <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
-        <span className='truncate text-[13px] leading-[18px] text-foreground'>
-          {item.title}
-        </span>
-        <span className='truncate text-[11px] leading-[14px] text-foreground-secondary'>
+      <Icon
+        size={14}
+        strokeWidth={1.6}
+        aria-hidden='true'
+        className='shrink-0'
+      />
+      <span className='min-w-0 shrink truncate'>{item.title}</span>
+      {item.detail ? (
+        <span className='min-w-0 flex-1 truncate text-label text-app-label-faint'>
           {item.detail}
         </span>
-      </span>
-      {active ? (
-        <kbd className='flex h-5 shrink-0 items-center rounded-[5px] border border-[var(--panel-border)] px-1.5 text-[10px] font-normal text-foreground-secondary'>
-          Enter
-        </kbd>
       ) : (
-        <ArrowRight
-          size={14}
-          aria-hidden='true'
-          className='shrink-0 text-foreground-secondary opacity-50'
-        />
+        <span className='flex-1' />
       )}
+      {active ? (
+        <kbd className='shrink-0 font-sans text-caption text-app-label-faint'>
+          ↵
+        </kbd>
+      ) : null}
     </button>
   );
 }

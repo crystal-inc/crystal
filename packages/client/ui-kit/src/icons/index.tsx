@@ -31,6 +31,9 @@ import {
   ControlSlider as IconoirControlSlider,
   Copy as IconoirCopy,
   CursorPointer as IconoirCursorPointer,
+  Cloud as IconoirCloud,
+  Undo as IconoirUndo,
+  Computer as IconoirComputer,
   DesignNib as IconoirDesignNib,
   DotsGrid3x3 as IconoirDotsGrid3x3,
   Download as IconoirDownload,
@@ -254,6 +257,9 @@ export function Layers({
 }
 
 export const Cursor = createIcon(IconoirCursorPointer, 'Cursor');
+export const Cloud = createIcon(IconoirCloud, 'Cloud');
+export const Undo = createIcon(IconoirUndo, 'Undo');
+export const Computer = createIcon(IconoirComputer, 'Computer');
 export const Diamond = createIcon(IconoirRhombus, 'Diamond');
 export const Download = createIcon(IconoirDownload, 'Download');
 export const Eye = createIcon(IconoirEye, 'Eye');

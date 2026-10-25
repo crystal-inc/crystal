@@ -30,11 +30,8 @@ const PANE_INSETS = {
   left: WORK_SURFACE_PANE_INSET,
 };
 
-/** The editor's canvas-titlebar row and its work surface, as `Layout` sets them. */
+/** The editor's canvas-titlebar row, as `Layout` sets it. */
 const TITLEBAR_STYLE: CSSProperties = { backgroundColor: 'transparent' };
-const WORK_SURFACE_STYLE = {
-  '--app-shell-bg': 'var(--app-surface-bg)',
-} as CSSProperties;
 
 /** Nothing on the loading surface opens a panel; the shell only needs a state. */
 const SHELL_STATE: AppShellContextValue['state'] = {
@@ -109,7 +106,6 @@ export function EditorLoadingSurface({
                   contentInset={PANE_INSETS}
                   leftInset={WORK_SURFACE_GUTTER}
                   shadow='inset'
-                  style={WORK_SURFACE_STYLE}
                 />
               </div>
             </div>

@@ -26,6 +26,8 @@ export function useSharedLayers() {
   return {
     side,
     maximized,
+    /** Whether two canvases are on screen at once, Main beside the side one. */
+    split: side !== null && editor?.layout.maximizedPaneId === null,
     /** Whether the panel lists the side canvas rather than Main. */
     showsSide: side !== null && (maximized || activePane === 'side'),
     focus: (viewId: string) => editor?.focus(viewId),

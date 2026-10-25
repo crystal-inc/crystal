@@ -98,7 +98,7 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
     frames.flush();
 
     expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ left: 220, width: 120, height: 38 }),
+      expect.objectContaining({ left: 220, width: 120, height: 36 }),
     );
     expect(ResizeObserverStub.instances).toHaveLength(2);
     expect(ResizeObserverStub.instances[0]?.observe.mock.calls).toEqual([
@@ -453,17 +453,18 @@ describe('PageTabWorkSurfaceBridge', () => {
     act(() => frames.flush());
 
     expect(screen.getByTestId('candidate').dataset.connected).toBe('true');
+    // Connected: the rectangular inset shadow, which would cross the tab's
+    // mouth, gives way to the card-and-tab outline.
+    expect(
+      screen
+        .getByTestId('frame')
+        .querySelector('[data-work-surface-frame-shadow]'),
+    ).toBeNull();
     expect(
       screen
         .getByTestId('frame')
         .querySelector('[data-work-surface-frame-contour]'),
     ).toBeTruthy();
-    expect(
-      screen
-        .getByTestId('frame')
-        .querySelector<HTMLElement>('[data-work-surface-frame-top-seam]')?.style
-        .backgroundColor,
-    ).toBe('rgb(247, 247, 247)');
 
     rerender(<BridgeHarness showCandidate={false} />);
 

@@ -32,7 +32,7 @@ describe('persistent view tabs', () => {
     const requested = vi.fn();
     const release = subscribeTabPalette(requested);
     try {
-      await user.click(screen.getByRole('button', { name: 'New tab' }));
+      await user.click(screen.getByRole('button', { name: 'New page' }));
       expect(requested).toHaveBeenCalledExactlyOnceWith('main');
       expect(doc.getPages()).toHaveLength(1);
     } finally {

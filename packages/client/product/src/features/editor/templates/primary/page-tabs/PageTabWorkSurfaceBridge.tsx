@@ -382,7 +382,7 @@ export function PageTabWorkSurfaceBridge({
 
 type PageTabConnectedWorkSurfaceFrameProps = Omit<
   ComponentProps<typeof AppShell.WorkSurfaceFrame>,
-  'cornerRadius' | 'frameRef' | 'topExtension' | 'topExtensionColor'
+  'cornerRadius' | 'frameRef' | 'topExtension'
 >;
 
 export function PageTabConnectedWorkSurfaceFrame(
@@ -401,7 +401,6 @@ export function PageTabConnectedWorkSurfaceFrame(
       cornerRadius={context.frameCornerRadius}
       frameRef={context.setFrameElement}
       topExtension={context.topExtension}
-      topExtensionColor={context.canvasColor}
     />
   );
 }

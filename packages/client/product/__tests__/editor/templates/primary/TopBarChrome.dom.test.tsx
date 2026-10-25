@@ -131,11 +131,12 @@ describe('primary editor top-bar chrome', () => {
 
     const activePage = screen.getByRole('tab', { selected: true });
 
-    expect(
-      activePage.parentElement?.parentElement?.classList.contains('h-[32px]'),
-    ).toBe(true);
+    // The active tab is exactly as tall as the others: the strip's height.
+    const slot = activePage.parentElement?.parentElement;
+    expect(slot?.classList.contains('h-full')).toBe(true);
+    expect(slot?.classList.contains('h-[32px]')).toBe(false);
     expect(activePage.classList.contains('h-full')).toBe(true);
-    expect(activePage.nextElementSibling?.classList.contains('px-2.5')).toBe(
+    expect(activePage.nextElementSibling?.classList.contains('px-3.5')).toBe(
       true,
     );
     expect(activePage.classList.contains('rounded-[12px]')).toBe(true);
@@ -165,7 +166,7 @@ describe('primary editor top-bar chrome', () => {
     const editingSurface = pageName.parentElement;
 
     expect(editingSurface?.classList.contains('h-full')).toBe(true);
-    expect(pageName.classList.contains('px-2.5')).toBe(true);
+    expect(pageName.classList.contains('px-3.5')).toBe(true);
     expect(pageName.classList.contains('rounded-[12px]')).toBe(true);
     expect(pageName.classList.contains('text-label')).toBe(true);
     expect(pageName.classList.contains('text-title')).toBe(false);
@@ -182,7 +183,7 @@ describe('primary editor top-bar chrome', () => {
     ).toBe(true);
   });
 
-  it('keeps the tab bounded from 86 to 118 pixels throughout inline rename', async () => {
+  it('keeps the tab bounded from 94 to 118 pixels throughout inline rename', async () => {
     const { user, doc } = await renderTopBar();
     const pageTab = screen.getByRole('tab', { name: 'Page 1' });
     const tabSlot = pageTab.parentElement?.parentElement;
@@ -190,7 +191,7 @@ describe('primary editor top-bar chrome', () => {
       throw new Error('Tab slot is missing');
     const expectBoundedTab = () => {
       expect(tabSlot.classList.contains('w-[118px]')).toBe(true);
-      expect(tabSlot.classList.contains('min-w-[86px]')).toBe(true);
+      expect(tabSlot.classList.contains('min-w-[94px]')).toBe(true);
       expect(tabSlot.classList.contains('max-w-[118px]')).toBe(true);
       expect(tabSlot.classList.contains('flex-[1_1_118px]')).toBe(true);
       expect(tabSlot.style.width).toBe('');

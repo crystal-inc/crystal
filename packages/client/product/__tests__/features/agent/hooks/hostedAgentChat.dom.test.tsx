@@ -76,10 +76,16 @@ function setup(events: AgentSessionEvent[] = []) {
         return new Response(
           new ReadableStream({
             start(controller) {
-              for (const event of events)
+              // History, then the `caught-up` control item the server sends
+              // once it has drained — the chat shows nothing before it.
+              const items = [
+                ...events,
+                { kind: 'caught-up', seq: events.at(-1)?.seq ?? 0 },
+              ];
+              for (const item of items)
                 controller.enqueue(
                   new TextEncoder().encode(
-                    `event: message\ndata: ${JSON.stringify({ json: event })}\n\n`,
+                    `event: message\ndata: ${JSON.stringify({ json: item })}\n\n`,
                   ),
                 );
               request.signal.addEventListener(

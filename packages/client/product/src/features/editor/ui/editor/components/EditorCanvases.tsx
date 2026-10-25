@@ -12,7 +12,7 @@ import {
   WORK_SURFACE_CORNER_RADIUS,
 } from '@/shared/app-shell/metrics';
 import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
-import { EditorSideTools } from './EditorSideTools';
+import { SpacePicker } from './SpacePicker';
 
 /**
  * The window-pinned surface behind the Main opening, offset back by the
@@ -43,13 +43,7 @@ function canvasSurfaceStyle(
  * container, painted over the full-window canvas layer everywhere but the
  * panes, with each pane's shadow cast onto it.
  */
-export function EditorCanvases({
-  main,
-  paneNavigation,
-}: {
-  main: ReactNode;
-  paneNavigation?: ReactNode;
-}) {
+export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
@@ -78,6 +72,7 @@ export function EditorCanvases({
     editor?.layout,
     presentation,
     WORK_SURFACE_PANE_INSET,
+    editor?.mainSide,
   );
   const resize = useCanvasSplitResize(panes.contentWidth);
   const hidden = !panes.mainVisible;
@@ -89,9 +84,13 @@ export function EditorCanvases({
     width: pane.width,
     height: pane.height,
   });
+  // An empty side half shows the picker straight on the tray, so it cuts no
+  // pane out of it and casts no pane shadow.
+  const pickerShown =
+    !side || side.adapter.descriptor.resource.kind === 'tools';
   const holes = [
     ...(panes.mainVisible ? [panes.main] : []),
-    ...(panes.side ? [panes.side] : []),
+    ...(panes.side && !pickerShown ? [panes.side] : []),
   ];
 
   return (
@@ -129,24 +128,27 @@ export function EditorCanvases({
           className='absolute inset-0 overflow-hidden'
           style={{ pointerEvents: mainContent ? 'auto' : 'none' }}
         />
-        {editor?.sidePaneVisible && editor.layout.maximizedPaneId === 'main'
-          ? paneNavigation
-          : null}
       </div>
       {panes.side && editor ? (
         <div
           id='side-canvas-pane'
           role='region'
           aria-label='Side canvas pane'
-          className='absolute z-0'
+          // The picker cuts no hole in the tray, so it stands above it.
+          className={pickerShown ? 'absolute z-[1]' : 'absolute z-0'}
           style={place(panes.side)}
         >
-          <div className='absolute inset-0 overflow-hidden' ref={outlet}>
-            {!side || side.adapter.descriptor.resource.kind === 'tools' ? (
-              <EditorSideTools />
-            ) : null}
+          <div
+            // The picker's cards cast their shadows past the pane's edge.
+            className={
+              pickerShown
+                ? 'absolute inset-0 overflow-visible'
+                : 'absolute inset-0 overflow-hidden'
+            }
+            ref={outlet}
+          >
+            {pickerShown ? <SpacePicker /> : null}
           </div>
-          {paneNavigation}
         </div>
       ) : null}
       {/* The tray: the page's own container, painted opaque over the canvases

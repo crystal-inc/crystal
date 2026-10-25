@@ -30,7 +30,7 @@ src/
 ├── inputs/
 │   ├── Input/                  — base text input (folder for variants)
 │   ├── HexInput.tsx
-│   ├── Select/                — custom dropdown: nested groups (with an optional non-selectable `note` line), keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged)
+│   ├── Select/                — custom dropdown: nested groups (with an optional non-selectable `note` line), keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged); `selectionLabel='option'` names a nested selection by its option alone (default `path`) when a `leadingIcon` already says which group it is in
 │   ├── InputRow.tsx
 │   ├── ColorPicker.tsx         — inline picker (non-popover)
 │   ├── Toggle.tsx
@@ -141,6 +141,8 @@ Generic controller for text inputs that need to validate before committing. Mirr
 ### Context-menu submenus
 
 `ContextMenu.Sub` / `Sub.Trigger` / `Sub.Content` render nested menus on Floating UI's nested-menu pattern (`FloatingTree` + per-level `FloatingNode`): submenus portal to the body and flip/shift to stay in the viewport, open on `safePolygon`-aware hover or `→`, close on `←` / `Esc`, with `useListNavigation` roving-tabindex keyboard nav. One submenu branch is open at a time (the tree collapses siblings). The public compound API is unchanged; the old hand-rolled `useContextMenu` state hook is gone.
+
+`<ContextMenu appearance>` picks the surface: `glass` (the default translucent menu), `toolbar` (the light chrome card) or `inverted` (the dark card the editor's floating menus use — the zoom menu, a floating `Select`). Rows, shortcuts and submenus follow it.
 
 ### Dialogs & popovers
 

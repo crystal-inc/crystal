@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react';
+import type { CSSProperties, SVGProps } from 'react';
 
 interface CrystalMarkProps extends Omit<SVGProps<SVGSVGElement>, 'fill'> {
   solid?: boolean;
@@ -22,4 +22,18 @@ export function CrystalMark({ solid = false, ...props }: CrystalMarkProps) {
       <path d='M318.663 130.937C353.163 127.32 384.058 152.372 387.648 186.876C391.233 221.379 366.158 252.252 331.648 255.811C297.183 259.366 266.358 234.324 262.773 199.861C259.188 165.398 284.203 134.549 318.663 130.937Z' />
     </svg>
   );
+}
+
+/**
+ * The mark pressed into the surface behind it rather than printed on it: a
+ * near-background fill lit by a highlight and a soft shadow.
+ */
+export function embossedMarkStyle(theme: 'light' | 'dark'): CSSProperties {
+  return {
+    color: theme === 'dark' ? '#414141' : '#F2F3F5',
+    filter:
+      theme === 'dark'
+        ? 'drop-shadow(1px 2px 2px rgba(0,0,0,0.24))'
+        : 'drop-shadow(-1px -1px 1.5px rgba(255,255,255,0.92)) drop-shadow(1.5px 2px 2.5px rgba(31,36,48,0.055))',
+  };
 }

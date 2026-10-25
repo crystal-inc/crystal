@@ -27,10 +27,14 @@ export interface WebWorkspacePreviewRendererDependencies
 export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
   private readonly hostLease: PreviewHostLease;
   private readonly queue: PreviewJobQueue;
+  private readonly fixedSize: boolean;
 
   constructor(
     dependencies: WebWorkspacePreviewRendererDependencies = browserDependencies,
+    /** A card is one fixed size; other bakes (page thumbnails) choose theirs. */
+    fixedSize = true,
   ) {
+    this.fixedSize = fixedSize;
     this.hostLease = createPreviewHostLease(dependencies);
     this.queue = createPreviewJobQueue((input, signal) =>
       renderWorkspacePreviewJob({
@@ -44,8 +48,9 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
 
   render(input: WorkspacePreviewRenderInput) {
     if (
-      input.width !== WORKSPACE_PREVIEW_WIDTH ||
-      input.height !== WORKSPACE_PREVIEW_HEIGHT
+      this.fixedSize &&
+      (input.width !== WORKSPACE_PREVIEW_WIDTH ||
+        input.height !== WORKSPACE_PREVIEW_HEIGHT)
     ) {
       return Promise.reject(
         new Error(
@@ -73,6 +78,11 @@ export function createBrowserWorkspacePreviewRenderer(
       ? browserDependencies
       : { ...browserDependencies, createCanvas },
   );
+}
+
+/** The same offscreen bake for any page of a document, at any size. */
+export function createBrowserPageThumbnailRenderer(): WorkspacePreviewRenderer {
+  return new WebWorkspacePreviewRenderer(browserDependencies, false);
 }
 
 const browserDependencies: WebWorkspacePreviewRendererDependencies = {

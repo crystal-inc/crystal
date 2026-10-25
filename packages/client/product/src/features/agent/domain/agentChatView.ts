@@ -101,6 +101,8 @@ export interface AgentChatState {
   readonly attachments: readonly AiAttachmentRef[];
   readonly notices: readonly AiNotice[];
   readonly title: string | null;
+  /** The session's history is still being replayed; its turns are not shown yet. */
+  readonly loading: boolean;
 }
 export interface AgentChatActions {
   setDraft(text: string): void;

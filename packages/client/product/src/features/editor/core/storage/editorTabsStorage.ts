@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { editorStorage, EDITOR_STORAGE_KEYS } from './editorStorage';
 const id = z.string().min(1);
+const canvas = z.object({
+  kind: z.literal('canvas'),
+  workspaceId: id,
+  pageId: id,
+});
+const browser = z.object({ kind: z.literal('browser'), contentViewId: id });
 const schema = z
   .object({
     version: z.literal(1),
@@ -10,8 +16,14 @@ const schema = z
         title: z.string(),
         workspaceName: z.string().optional(),
         resource: z.discriminatedUnion('kind', [
-          z.object({ kind: z.literal('canvas'), workspaceId: id, pageId: id }),
-          z.object({ kind: z.literal('browser'), contentViewId: id }),
+          canvas,
+          browser,
+          z.object({
+            kind: z.literal('split'),
+            splitId: id,
+            primary: z.discriminatedUnion('kind', [canvas, browser]),
+            mainSide: z.enum(['left', 'right']),
+          }),
         ]),
       }),
     ),
@@ -40,7 +52,11 @@ export function createEditorTabsStorage(ownerId: string) {
         ...result.data,
         contextWorkspaceId:
           result.data.contextWorkspaceId ??
-          (active?.kind === 'canvas' ? active.workspaceId : null),
+          (active?.kind === 'canvas'
+            ? active.workspaceId
+            : active?.kind === 'split' && active.primary.kind === 'canvas'
+              ? active.primary.workspaceId
+              : null),
       };
     },
     write(snapshot: { tabs: readonly unknown[]; activeTabId: string | null }) {

@@ -5,11 +5,11 @@ import {
 } from '@/shared/app-shell';
 import { usePageTabWorkSurfaceExtension } from './page-tabs/PageTabWorkSurfaceBridge';
 
-const SOLID = 'linear-gradient(var(--app-surface-bg), var(--app-surface-bg))';
+const SOLID = 'linear-gradient(var(--app-shell-bg), var(--app-shell-bg))';
 
 /**
- * The editor titlebar's surface — opaque everywhere except the complete shape
- * of the ACTIVE page tab. The renderer already spans the full window below the
+ * The editor titlebar's surface — the shell's colour everywhere except the
+ * complete shape of the ACTIVE page tab, which is the white card's. The renderer already spans the full window below the
  * shell, so leaving that silhouette unpainted reveals the real canvas rather
  * than a sampled, blurred, or colour-matched substitute.
  *
@@ -57,10 +57,10 @@ export function titlebarSurfaceLayers(
         const flankHeight = shoulderTop - tabTop;
         const topCorner = (corner: 'left' | 'right') =>
           corner === 'left'
-            ? `radial-gradient(circle at bottom right, transparent 0 ${topRadius}px, var(--app-surface-bg) ${topRadius}px)`
-            : `radial-gradient(circle at bottom left, transparent 0 ${topRadius}px, var(--app-surface-bg) ${topRadius}px)`;
+            ? `radial-gradient(circle at bottom right, transparent 0 ${topRadius}px, var(--app-shell-bg) ${topRadius}px)`
+            : `radial-gradient(circle at bottom left, transparent 0 ${topRadius}px, var(--app-shell-bg) ${topRadius}px)`;
         const shoulderNotch = (corner: 'left' | 'right') =>
-          `radial-gradient(circle at top ${corner}, var(--app-surface-bg) 0 ${shoulderRadius}px, transparent ${shoulderRadius}px)`;
+          `radial-gradient(circle at top ${corner}, var(--app-shell-bg) 0 ${shoulderRadius}px, transparent ${shoulderRadius}px)`;
 
         // Listed LAST, so it is the bottom layer: every layer above it paints
         // the bar's own colour over the parts of the opening that are not the
@@ -80,7 +80,7 @@ export function titlebarSurfaceLayers(
           ? [
               {
                 image:
-                  'linear-gradient(to right, var(--app-surface-bg) ' +
+                  'linear-gradient(to right, var(--app-shell-bg) ' +
                   (frameLeftOffset + viewport.left) +
                   'px, transparent ' +
                   (frameLeftOffset + viewport.left + (viewport.fadeLeft ?? 0)) +
@@ -94,7 +94,7 @@ export function titlebarSurfaceLayers(
                   (frameLeftOffset +
                     viewport.right -
                     (viewport.fadeRight ?? 0)) +
-                  'px, var(--app-surface-bg) ' +
+                  'px, var(--app-shell-bg) ' +
                   (frameLeftOffset + viewport.right) +
                   'px)',
                 position: '0 0',

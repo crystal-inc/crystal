@@ -9,11 +9,16 @@ import {
   type SplitDropZone,
 } from '../editor-space/splitDropZone';
 import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
+import { sameStripList } from '../editor-tabs/tabStripProjection';
+import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import { usePageActions } from './usePage';
 
 export function useEditorTabDrag() {
   const { controller } = useEditorTabsOwner();
   const actions = useEditorTabActions();
   const editor = useEditorSpace();
+  const doc = useWorkspaceDoc();
+  const pageActions = usePageActions();
   const stripRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; x: number; y: number } | null>(null);
   const consumed = useRef(false);
@@ -21,13 +26,18 @@ export function useEditorTabDrag() {
   useWindowEvent('pointermove', (event: PointerEvent) => {
     if (!drag.current) return;
     drag.current = { ...drag.current, x: event.clientX, y: event.clientY };
+    const dragged = drag.current.id;
+    const splitting =
+      controller.getSnapshot().tabs.find((tab) => tab.id === dragged)?.resource
+        .kind !== 'split';
     setZone(
-      editor
+      splitting && editor
         ? resolveSplitDropZone(
             { x: event.clientX, y: event.clientY },
             editor.workArea,
             editor.layout,
             WORK_SURFACE_PANE_INSET,
+            editor.mainSide,
           )
         : null,
     );
@@ -68,33 +78,11 @@ export function useEditorTabDrag() {
             editor.workArea,
             editor.layout,
             WORK_SURFACE_PANE_INSET,
+            editor.mainSide,
           )
         : null;
-      if (drop) {
-        if (drop.pane === 'main') actions.activate(tab);
-        else if (tab.resource.kind === 'canvas')
-          actions.openPage(
-            tab.resource.workspaceId,
-            tab.resource.pageId,
-            tab.title,
-            tab.workspaceName,
-            'side',
-          );
-        else {
-          const contentId = tab.resource.contentViewId;
-          const saved = editor?.panes
-            .flatMap((pane) => pane.tabs)
-            .find((content) => content.adapter.descriptor.viewId === contentId)
-            ?.adapter.captureViewState?.();
-          const url =
-            saved &&
-            typeof saved === 'object' &&
-            'url' in saved &&
-            typeof saved.url === 'string'
-              ? saved.url
-              : null;
-          actions.openBrowser('side', url);
-        }
+      if (drop && tab.resource.kind !== 'split') {
+        actions.dropOnSide(tab, drop.side);
         return;
       }
       const rows = Array.from(
@@ -110,8 +98,31 @@ export function useEditorTabDrag() {
           point.y <= rect.bottom
         );
       });
-      const targetId = target?.dataset.pageTabId;
-      if (targetId) controller.move(tab.id, targetId);
+      const targetTab = controller
+        .getSnapshot()
+        .tabs.find((value) => value.id === target?.dataset.pageTabId);
+      // Pages reorder among pages, spaces among spaces.
+      if (!targetTab || !sameStripList(tab, targetTab, doc.id)) return;
+      // The open document's pages follow its own order: moving one reorders
+      // the document's pages.
+      if (
+        tab.resource.kind === 'canvas' &&
+        targetTab.resource.kind === 'canvas' &&
+        tab.resource.workspaceId === doc.id
+      ) {
+        const ids = doc
+          .getPages()
+          .map((page) => page.id)
+          .filter((id) => id !== (tab.resource as { pageId: string }).pageId);
+        ids.splice(
+          ids.indexOf(targetTab.resource.pageId),
+          0,
+          tab.resource.pageId,
+        );
+        pageActions.reorderPages(ids);
+        return;
+      }
+      controller.move(tab.id, targetTab.id);
     },
   };
 }

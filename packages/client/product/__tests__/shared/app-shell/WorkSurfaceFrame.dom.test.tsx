@@ -100,12 +100,11 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(surface.style.borderRadius).toBe('12px');
   });
 
-  it('replaces the rectangular shadow with a transparent connected contour', () => {
+  it('outlines a connected frame and its tab with one hairline, not a box shadow', () => {
     const { container } = render(
       <AppShell.WorkSurfaceFrame
         leftInset={WORK_SURFACE_GUTTER}
         shadow='inset'
-        topExtensionColor='#fafafa'
         topExtension={{
           frameWidth: 900,
           frameHeight: 600,
@@ -122,60 +121,29 @@ describe('AppShell.WorkSurfaceFrame', () => {
       '[data-work-surface-frame-contour]',
     );
     const path = container.querySelector<SVGPathElement>(
-      '[data-work-surface-contour-path]',
-    );
-    const seams = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        '[data-work-surface-frame-top-seam]',
-      ),
+      '[data-work-surface-contour-path] path',
     );
 
-    expect(contour).not.toBeNull();
-    expect(contour?.getAttribute('aria-hidden')).toBe('true');
-    expect(contour?.style.pointerEvents).toBe('none');
-    expect(contour?.style.top).toBe('-36px');
-    expect(contour?.style.overflow).toBe('visible');
-    expect(contour?.style.zIndex).toBe('50');
     expect(
       container.querySelector('[data-work-surface-frame-shadow]'),
     ).toBeNull();
+    expect(contour?.getAttribute('aria-hidden')).toBe('true');
+    expect(contour?.style.pointerEvents).toBe('none');
+    expect(contour?.style.top).toBe('-36px');
+    expect(contour?.style.zIndex).toBe('50');
+    expect(contour?.style.stroke).toBe('var(--app-work-surface-contour)');
+    expect(contour?.getAttribute('fill')).toBe('none');
+    // The outline climbs the tab: the shoulder arc into its left side.
     expect(path?.getAttribute('d')).toContain('H 210 A 10 10');
-    expect(path?.getAttribute('fill')).toBe('#000');
-    expect(path?.getAttribute('filter')).toMatch(/^url\(#/);
-    expect(contour?.querySelector('rect')).toBeNull();
-    expect(seams).toHaveLength(2);
-    const leftSeam = seams.find(
-      (seam) => seam.dataset.workSurfaceFrameTopSeamSide === 'left',
-    );
-    const rightSeam = seams.find(
-      (seam) => seam.dataset.workSurfaceFrameTopSeamSide === 'right',
-    );
-    expect(leftSeam?.style.left).toBe('18px');
-    expect(leftSeam?.style.width).toBe('192px');
-    expect(rightSeam?.style.left).toBe('350px');
-    expect(rightSeam?.style.width).toBe('532px');
-    for (const seam of seams) {
-      expect(seam.style.top).toBe('-1px');
-      expect(seam.style.height).toBe('2px');
-      expect(seam.style.backgroundColor).toBe('rgb(250, 250, 250)');
-      expect(seam.style.pointerEvents).toBe('none');
-      expect(seam.style.zIndex).toBe('49');
-    }
+    expect(path?.getAttribute('filter')).toBeNull();
+    expect(
+      container.querySelector('[data-work-surface-frame-top-seam]'),
+    ).toBeNull();
     expect(surface.style.backgroundColor).toBe('');
   });
 
-  it('keeps one raster subscription while the contour moves and resizes', () => {
-    const NativeMutationObserver = globalThis.MutationObserver;
-    const observers: MutationObserver[] = [];
-    class TrackingMutationObserver extends NativeMutationObserver {
-      constructor(callback: MutationCallback) {
-        super(callback);
-        observers.push(this);
-      }
-    }
-    vi.stubGlobal('MutationObserver', TrackingMutationObserver);
-
-    const { rerender } = render(
+  it('keeps the tab outline to the strip window and the flat edge outside it', () => {
+    const { container } = render(
       <AppShell.WorkSurfaceFrame
         leftInset={WORK_SURFACE_GUTTER}
         shadow='inset'
@@ -187,27 +155,21 @@ describe('AppShell.WorkSurfaceFrame', () => {
           height: 36,
           shoulderRadius: 10,
           topRadius: 10,
+          viewport: { left: 250, right: 800, fadeLeft: 24 },
         }}
       />,
     );
-
-    rerender(
-      <AppShell.WorkSurfaceFrame
-        leftInset={WORK_SURFACE_GUTTER}
-        shadow='inset'
-        topExtension={{
-          frameWidth: 760,
-          frameHeight: 600,
-          left: 176.25,
-          width: 92.5,
-          height: 36,
-          shoulderRadius: 10,
-          topRadius: 10,
-        }}
-      />,
+    const outlines = Array.from(
+      container.querySelectorAll('svg > g'),
     );
 
-    expect(observers).toHaveLength(1);
+    // The tab outline and the flat edge, each a soft stack of strokes, each
+    // masked to its side of the strip window.
+    expect(outlines).toHaveLength(2);
+    expect(outlines.every((outline) => outline.getAttribute('mask'))).toBe(
+      true,
+    );
+    expect(outlines[0]!.querySelectorAll('path')).toHaveLength(3);
   });
 
   it('keeps decorative chrome hidden while explicit content remains interactive', async () => {

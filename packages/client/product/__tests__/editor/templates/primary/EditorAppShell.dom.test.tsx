@@ -257,8 +257,9 @@ describe('primary editor AppShell composition', () => {
     const titlebarSurface = pagesTitlebar.querySelector<HTMLElement>(
       '[data-editor-titlebar-surface]',
     );
+    // The bar is the shell's grey; only the active tab is the white card's.
     expect(titlebarSurface?.style.backgroundImage).toContain(
-      'var(--app-surface-bg)',
+      'var(--app-shell-bg)',
     );
     expect(canvasSurface?.contains(workspaceActions)).toBe(true);
   });
@@ -280,7 +281,7 @@ describe('primary editor AppShell composition', () => {
     );
   });
 
-  it('fills the rounded canvas masks with the white editor chrome', () => {
+  it('fills the rounded canvas masks with the shell around the white card', () => {
     const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const frame = container.querySelector<HTMLElement>(
@@ -290,9 +291,8 @@ describe('primary editor AppShell composition', () => {
       '[data-work-surface-decoration="corner-top-left"]',
     );
 
-    expect(frame?.style.getPropertyValue('--app-shell-bg')).toBe(
-      'var(--app-surface-bg)',
-    );
+    // No override: the gutters around the card take the shell's own grey.
+    expect(frame?.style.getPropertyValue('--app-shell-bg')).toBe('');
     expect(topLeftMask?.style.backgroundImage).toContain('var(--app-shell-bg)');
   });
 

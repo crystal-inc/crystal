@@ -328,13 +328,24 @@ conversation store.
 `useAgentChat`. `features/editor/ui/agent-chat` supplies the visual compounds,
 and `templates/primary/AgentChatPanel` connects them to the editor.
 
-The composer attaches files from the picker or native drop and links through
-**Attach link**. `AgentSessionService.sendMessage` uploads files for the session
+A new conversation opens on the composer alone — no heading or starter
+prompts. The composer is the work-surface variant of `AiChatInput`: the prompt
+card sits on a tray whose strip carries the attachment chips and **Add images
+or files**, which attaches from the picker; files can also be dropped natively.
+`AgentSessionService.sendMessage` uploads files for the session
 when the message is sent (`features/agent/application/uploadAgentAttachments`,
 tus), then sends the attachment IDs. For a text-only device model, the composer
-warns that attached images cannot be viewed.
+warns that attached images cannot be viewed. The model picker shows only the
+chosen model's name, with an icon for where it runs (this device or AI Crystal).
 
-A completed turn with server eligibility offers **Undo turn**. The server replays that
+The chat shows a session only once its history has drained (`useAgentTimeline`
+holds the last settled snapshot while a replay folds), so a finished turn never
+reads as running during a reload. A turn's outcome reads as the agent's closing
+line (an alert when it failed); per-turn activity notices and look screenshots
+stay inside the collapsed activity history.
+
+A failed turn the server can retry offers **Try again**, beside **Undo turn**
+when both apply. A completed turn with server eligibility offers **Undo turn**. The server replays that
 turn's writes, applies one safe compensation and records a receipt. Reloads and
 other tabs see the same result. If a later edit overlaps, the server preserves
 that edit and reports the skipped changes; a full conflict leaves the turn
@@ -443,6 +454,30 @@ at their key rather than carrying a `data:` URL. Known gaps: the device copy is
 never evicted, and an image whose outbox enqueue fails stays on this device only
 (reported in the console, not to the user).
 
+## Pages, spaces and splits
+
+The titlebar strip is two lists. **Pages** on the left are open pages (grouped
+by document when more than one is open), followed by **New page**. **Spaces** on
+the right, after a divider, are everything else: browsers and splits.
+
+A split is a tab of its own (`EditorSplitResource` in
+`core/editor-tabs/editorTabs.ts`): Main's view — a page or a browser, which keeps
+its own tab — on `mainSide`, and one second view, side-pane content anchored to
+the split tab. Clicking a page shows it alone; clicking the split shows both.
+Opening anything beside Main (**Open in split**, **Open in browser**, a browser
+popup) makes a split of the view on screen, or replaces the second view of the
+split on screen.
+
+Dragging a tab onto the left or right half of the work area
+(`useEditorTabActions().dropOnSide`): an inactive page or browser splits with the
+view on screen, landing on that half; the view on screen dropped on a half
+moves there and leaves the other half to `SpacePicker`, a grid of every page
+(sketched from its top-level layers) and open browser plus a new page or
+browser. Inside a split, dropping on Main's half replaces Main's view and on
+the other half the second view. A browser placed beside Main moves: its address
+opens there and its own tab closes. Closing a browser closes the splits showing
+it in Main; closing a split returns to the view it showed in Main.
+
 ## File exchange
 
 `features/crystal-file` moves a design in and out as a `.crystal` file. Every
@@ -478,11 +513,12 @@ imports through the button only.
 `@repo/engine/html-export` document with behavior running — in a sandboxed
 (`allow-scripts`) iframe laid exactly over the frame on a dimmed canvas
 (render-core paints the dim from `getFocusFrameId`). It is entered from the
-**Preview** split button in the properties panel — the main button is Focus,
-the arrow lists Focus and, where the host has an embedded browser, **Open in
-browser**, so web shows Focus only — from the canvas context menu, or with
-**Shift+F** (`FOCUS_SHORTCUT` in the editor's shortcut table; plain `F` is the
-Frame tool). Shift+F inside Focus leaves it, from the editor window or from the
+**Preview** split button in the properties panel — where the host has an
+embedded browser the main button is **Open in browser** and the arrow lists it
+and Focus; on web the main button is Focus and the arrow lists Focus only —
+from the canvas context menu, or with
+**Alt+F** (Option+F on macOS; `FOCUS_SHORTCUT` in the editor's shortcut table;
+plain `F` is the Frame tool). Alt+F inside Focus leaves it, from the editor window or from the
 twin, which forwards it unless a page text field has focus.
 `resolveFocusFrame` decides the frame: the single top-level frame that is, or
 contains, the whole selection (an instance layer anchors through its instance),
@@ -514,9 +550,9 @@ same page by root). Encoded images (128, by content hash) and font tuples (64,
 re-resolved each session) come from `focusAssetCache`, a per-document cache
 scope.
 
-- **Input.** A click on the dimmed canvas, Esc, Shift+F or the bar's ✕ exits;
+- **Input.** A click on the dimmed canvas, Esc, Alt+F or the bar's ✕ exits;
   a drag or a Space-held click pans; the wheel pans or zooms. The twin forwards
-  Escape, Shift+F, the zoom shortcuts and every wheel; `routeTwinWheel` zooms
+  Escape, Alt+F, the zoom shortcuts and every wheel; `routeTwinWheel` zooms
   the canvas on a modifier wheel or pinch and otherwise pans only by the axes
   the page could not scroll itself. Panning works over the twin as over the
   canvas: while Space is held — in the editor window, or in the twin, which

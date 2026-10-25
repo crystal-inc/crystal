@@ -31,6 +31,8 @@ export interface WorkspacePreviewRenderInput {
   fillRatio: number;
   maxScale: number;
   background: string;
+  /** The page to bake; the document's first page when absent. */
+  pageId?: string;
 }
 
 export type WorkspacePreviewGenerationResult =

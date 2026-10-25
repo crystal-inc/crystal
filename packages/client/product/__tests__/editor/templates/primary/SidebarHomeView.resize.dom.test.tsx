@@ -295,12 +295,14 @@ describe('SidebarHomeView — module widths', () => {
       'Resize Tokens width',
     ]);
 
+    // Layers starts a little narrower than the other cards.
+    const defaultWidths = { Tasks: '264px', Layers: '240px', Tokens: '264px' };
     for (const module of ['Tasks', 'Layers', 'Tokens'] as const) {
       const handle = rule(`Resize ${module} width`);
       const surfaceRegion = handle.parentElement as HTMLElement;
       const outline = handle.querySelector('[data-panel-resize-outline]');
 
-      expect(surfaceRegion.style.width).toBe('264px');
+      expect(surfaceRegion.style.width).toBe(defaultWidths[module]);
       expect(surfaceRegion.contains(card(module))).toBe(true);
       expect(handle.className).toContain('w-6');
       expect(handle.className).toContain('translate-x-1/2');
@@ -320,12 +322,12 @@ describe('SidebarHomeView — module widths', () => {
     await dragModuleWidth(user, 'Tasks', DRAG_DELTA);
 
     expect(tasksRegion.style.width).toBe('304px');
-    expect(layersRegion.style.width).toBe('264px');
+    expect(layersRegion.style.width).toBe('240px');
     expect(rule('Resize Tasks width').getAttribute('aria-valuenow')).toBe(
       '304',
     );
     expect(rule('Resize Layers width').getAttribute('aria-valuenow')).toBe(
-      '264',
+      '240',
     );
   });
 
@@ -342,7 +344,7 @@ describe('SidebarHomeView — module widths', () => {
     await addTask(second.user);
     expect(rule('Resize Tasks width').parentElement?.style.width).toBe('304px');
     expect(rule('Resize Layers width').parentElement?.style.width).toBe(
-      '244px',
+      '220px',
     );
   });
 });
