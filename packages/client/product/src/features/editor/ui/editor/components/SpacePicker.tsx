@@ -13,12 +13,9 @@ import {
   mainViewResource,
   type EditorTab,
 } from '@/features/editor/core/editor-tabs/editorTabs';
-import {
-  pageLayoutSketch,
-  type PageLayoutSketch,
-} from '@/features/editor/core/editor-space/pageLayoutSketch';
+import { getPrimaryContent } from '@repo/engine/scene';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
-import { usePageThumbnails } from '@/features/editor/core/hooks/usePageThumbnails';
+import { usePagePreviews } from '@/features/editor/core/page-previews/usePagePreviews';
 
 /**
  * A card's look: a canvas pane in miniature — the pane's radius and its
@@ -32,7 +29,8 @@ interface SpaceCard {
   readonly key: string;
   readonly title: string;
   readonly detail?: string;
-  readonly preview: ReactNode;
+  /** What the card shows above its name; only the surface when absent. */
+  readonly preview?: ReactNode;
   /** The preview's background; the plain surface when absent. */
   readonly surface?: string;
   readonly choose: () => void;
@@ -65,7 +63,7 @@ export function SpacePicker() {
     (listener) => doc.subscribePages(listener),
     () => doc.getPages(),
   );
-  const thumbnails = usePageThumbnails();
+  const previews = usePagePreviews();
 
   const pageCards: SpaceCard[] = pages
     .filter(
@@ -77,24 +75,23 @@ export function SpacePicker() {
         ),
     )
     .map((page) => {
-      const thumbnail = thumbnails.get(page.id);
+      const preview = previews.get(page.id);
       const graph = doc.getPage(page.id)?.sceneGraph;
-      const sketch = !thumbnail && graph ? pageLayoutSketch(graph) : null;
       return {
         key: page.id,
         title: page.name,
         surface: pageColor(page.id),
-        preview: thumbnail ? (
+        // The stored picture, else "Empty page" for a page with nothing on
+        // it; a page whose picture is not stored yet shows its name alone.
+        preview: preview?.current ? (
           <img
             alt=''
-            src={thumbnail.url}
+            src={preview.url}
             className='absolute inset-0 size-full object-cover'
           />
-        ) : sketch ? (
-          <PageSketch sketch={sketch} />
-        ) : (
+        ) : graph && !getPrimaryContent(graph) ? (
           <span className='text-label'>Empty page</span>
-        ),
+        ) : undefined,
         choose: () => actions.placeBeside(pageTab(doc.id, page.id, page.name)),
       };
     });
@@ -224,31 +221,4 @@ function pageTab(
   title: string,
 ): EditorTab {
   return { id: '', resource: { kind: 'canvas', workspaceId, pageId }, title };
-}
-
-/** A page's top-level layout, drawn as outlines filling its window. */
-function PageSketch({ sketch }: { sketch: PageLayoutSketch }) {
-  return (
-    <svg
-      aria-hidden='true'
-      viewBox={sketch.viewBox}
-      preserveAspectRatio='xMidYMid meet'
-      className='h-[82%] w-[86%]'
-    >
-      {sketch.boxes.map((box, index) => (
-        <rect
-          key={index}
-          x={box.x}
-          y={box.y}
-          width={box.width}
-          height={box.height}
-          rx={sketch.radius}
-          fill='var(--app-shell-bg)'
-          stroke='var(--app-label-faint)'
-          strokeWidth={sketch.stroke}
-          vectorEffect='non-scaling-stroke'
-        />
-      ))}
-    </svg>
-  );
 }

@@ -80,11 +80,6 @@ export function createBrowserWorkspacePreviewRenderer(
   );
 }
 
-/** The same offscreen bake for any page of a document, at any size. */
-export function createBrowserPageThumbnailRenderer(): WorkspacePreviewRenderer {
-  return new WebWorkspacePreviewRenderer(browserDependencies, false);
-}
-
 const browserDependencies: WebWorkspacePreviewRendererDependencies = {
   createCanvas: () => document.createElement('canvas'),
   loadRenderCore: loadEditorRenderCoreForPreview,

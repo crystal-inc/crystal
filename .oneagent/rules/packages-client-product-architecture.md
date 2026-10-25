@@ -472,9 +472,12 @@ Dragging a tab onto the left or right half of the work area
 (`useEditorTabActions().dropOnSide`): an inactive page or browser splits with the
 view on screen, landing on that half; the view on screen dropped on a half
 moves there and leaves the other half to `SpacePicker`, a grid of every page
-(sketched from its top-level layers) and open browser plus a new page or
-browser. Inside a split, dropping on Main's half replaces Main's view and on
-the other half the second view. A browser placed beside Main moves: its address
+and open browser plus a new page or browser. A page's card shows its stored
+page preview (`usePagePreviews`, from `WorkspaceCatalog.pagePreviews` of the
+catalog that lists the file); a page with nothing on it shows "Empty page",
+and one whose preview is not stored yet shows its name alone. Inside a split,
+dropping on Main's half replaces Main's view and on the other half the second
+view. A browser placed beside Main moves: its address
 opens there and its own tab closes. Closing a browser closes the splits showing
 it in Main; closing a split returns to the view it showed in Main.
 

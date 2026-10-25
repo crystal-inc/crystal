@@ -1,4 +1,5 @@
 export {
+  catalogHoldsDocument,
   RequireWorkspaceCatalog,
   useOptionalWorkspaceCatalog,
   WorkspaceCatalogContext,
