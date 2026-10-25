@@ -1,4 +1,5 @@
 import { workspacePageFingerprint } from '@repo/crystal-format';
+import { getPrimaryContent } from '@repo/engine/scene';
 import {
   pagePreviewBackground,
   type PagePreviewReader,
@@ -24,6 +25,11 @@ import type {
 export const PAGE_PREVIEW_QUIET_MS = 2_500;
 /** How long the start waits for the editor to fall idle. */
 export const PAGE_PREVIEW_START_TIMEOUT_MS = 2_000;
+/**
+ * Renders one picture with something missing gets per fingerprint in a
+ * session, as the server's attempt budget; a new fingerprint starts again.
+ */
+export const PAGE_PREVIEW_INCOMPLETE_ATTEMPTS = 8;
 
 /** What only the editor's thread has: the wasm, its fonts, the document's images. */
 export interface PagePreviewMainResources {
@@ -79,8 +85,10 @@ interface StoredPreview {
  * Every page is looked at after an edit, not only the edited one: a page that
  * instances a component set on another page changes with it, and the worker's
  * fingerprints say which pages did. Where the worker cannot render (no WebGL2
- * `OffscreenCanvas`), the same pages are fingerprinted and rendered on this
- * thread instead, one page per idle slice.
+ * `OffscreenCanvas`), or cannot follow the document (a compact one), the same
+ * pages are fingerprinted and rendered on this thread instead, one page per
+ * idle slice. An empty page is never rendered: its picture, if any, is
+ * dropped, so the picker shows "Empty page".
  */
 export function localPagePreviewBaker(
   options: LocalPagePreviewBakerOptions,
@@ -98,6 +106,11 @@ export function localPagePreviewBaker(
   let detachUpdates = (): void => {};
   /** Pages asked for again after a refused commit; asked at most once in a row. */
   const refused = new Set<string>();
+  /** Incomplete renders of each page's current fingerprint, this session. */
+  const incompleteAttempts = new Map<
+    string,
+    { fingerprint: string; count: number }
+  >();
   /** The fallback's snapshot, reused while the document has not moved. */
   let fallbackSnapshot: WorkspaceDocumentSnapshot | null = null;
   let pendingUpdates: Uint8Array[] = [];
@@ -116,10 +129,31 @@ export function localPagePreviewBaker(
     const record: Record<string, string> = {};
     for (const pageId of pageIds) {
       const preview = stored.get(pageId);
-      // A picture with something missing is rendered again.
-      if (preview && !preview.incomplete) record[pageId] = preview.fingerprint;
+      // A picture with something missing is rendered again, a bounded
+      // number of times per fingerprint.
+      if (
+        preview &&
+        (!preview.incomplete ||
+          (incompleteAttempts.get(pageId)?.fingerprint ===
+            preview.fingerprint &&
+            incompleteAttempts.get(pageId)!.count >=
+              PAGE_PREVIEW_INCOMPLETE_ATTEMPTS))
+      )
+        record[pageId] = preview.fingerprint;
     }
     return record;
+  };
+
+  /** Runs `task` after every commit before it, in arrival order. */
+  const serialize = (
+    pageId: string,
+    task: () => Promise<void>,
+  ): Promise<void> => {
+    const run = commits.then(task);
+    commits = run.catch((error: unknown) =>
+      console.warn(`[page-previews] page ${pageId} was not stored`, error),
+    );
+    return commits;
   };
 
   const commit = (
@@ -128,13 +162,37 @@ export function localPagePreviewBaker(
     incomplete: boolean,
     bytes: Uint8Array,
   ): Promise<void> => {
-    const run = commits.then(() =>
+    countIncomplete(pageId, fingerprint, incomplete);
+    return serialize(pageId, () =>
       commitNow(pageId, fingerprint, incomplete, bytes),
     );
-    commits = run.catch((error: unknown) =>
-      console.warn(`[page-previews] page ${pageId} was not stored`, error),
-    );
-    return commits;
+  };
+
+  const countIncomplete = (
+    pageId: string,
+    fingerprint: string,
+    incomplete: boolean,
+  ): void => {
+    if (!incomplete) {
+      incompleteAttempts.delete(pageId);
+      return;
+    }
+    const previous = incompleteAttempts.get(pageId);
+    incompleteAttempts.set(pageId, {
+      fingerprint,
+      count: previous?.fingerprint === fingerprint ? previous.count + 1 : 1,
+    });
+  };
+
+  /** An empty page shows "Empty page": the picture it had, if any, goes. */
+  const pageEmpty = (pageId: string): Promise<void> => {
+    refused.delete(pageId);
+    incompleteAttempts.delete(pageId);
+    return serialize(pageId, async () => {
+      if (stopped || !stored.has(pageId)) return;
+      await repository.remove(workspaceId, pageId);
+      stored.delete(pageId);
+    });
   };
 
   const commitNow = async (
@@ -256,7 +314,10 @@ export function localPagePreviewBaker(
           message.jpeg,
         );
       case 'unchanged':
+        refused.delete(message.pageId);
         return;
+      case 'empty':
+        return pageEmpty(message.pageId);
       case 'failed':
         console.warn(
           `[page-previews] page ${message.pageId} was not rendered: ${message.message}`,
@@ -305,7 +366,11 @@ export function localPagePreviewBaker(
     const page = doc.getPage(pageId);
     const fingerprint = workspacePageFingerprint(doc, pageId);
     if (!page || fingerprint === null) return;
-    if (known([pageId])[pageId] === fingerprint) return;
+    if (getPrimaryContent(page.sceneGraph) === null) return pageEmpty(pageId);
+    if (known([pageId])[pageId] === fingerprint) {
+      refused.delete(pageId);
+      return;
+    }
     try {
       const result = await renderer.render({
         snapshot: currentSnapshot(),
@@ -333,10 +398,8 @@ export function localPagePreviewBaker(
       const pages = doc.getPages();
       const next = new Set(pages.map((page) => page.id));
       const removed = [...livePages].some((pageId) => !next.has(pageId));
-      let added = false;
       for (const page of pages) {
         if (graphs.has(page.id)) continue;
-        if (livePages.size > 0) added = true;
         graphs.set(page.id, page.sceneGraph.subscribeAll(documentChanged));
       }
       for (const [pageId, unsubscribe] of graphs) {
@@ -347,10 +410,15 @@ export function localPagePreviewBaker(
       }
       livePages = next;
       if (removed) void retain();
-      if (added) documentChanged();
     };
     sync();
-    cleanups.push(doc.subscribePages(sync), () => {
+    // Every later change to the page list — a page added, a page's canvas
+    // background — can change what a picture shows.
+    const onPages = (): void => {
+      sync();
+      documentChanged();
+    };
+    cleanups.push(doc.subscribePages(onPages), () => {
       for (const unsubscribe of graphs.values()) unsubscribe();
       graphs.clear();
     });
@@ -366,9 +434,24 @@ export function localPagePreviewBaker(
     }
   };
 
+  /**
+   * Bakes on this thread from the start. A compact document's changes are
+   * batches, not the Yjs updates a worker replica applies (its `ydoc` holds
+   * only resources), so its pages are fingerprinted and rendered here.
+   */
+  const startOnThisThread = (): void => {
+    const create = options.createFallbackRenderer;
+    if (!create) return;
+    fallback = create();
+    watchPages();
+    void retain();
+    requestBake([...livePages]);
+  };
+
   const start = async (): Promise<void> => {
     await readStored();
     if (stopped) return;
+    if (doc.backend === 'compact') return startOnThisThread();
     const [wasm, bundledFonts] = await Promise.all([
       resources.loadWasm(),
       resources.bundledFonts(),

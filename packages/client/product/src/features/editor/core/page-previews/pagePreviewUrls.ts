@@ -5,7 +5,8 @@ import type { PagePreviewReader, PagePreviewRecord } from '@repo/workspace';
 export interface PagePreviewUrls {
   /**
    * The URL of the record's picture, read once per fingerprint; `null` when
-   * the picture cannot be read or the URLs were cleared meanwhile.
+   * the picture cannot be read (the read failed or found nothing) or the URLs
+   * were cleared meanwhile. Never rejects.
    */
   load(record: PagePreviewRecord): Promise<string | null>;
   /** Revokes the URL of every page not listed. */
@@ -42,7 +43,14 @@ export function createPagePreviewUrls(
       const known = urls.get(record.pageId);
       if (known?.fingerprint === record.fingerprint) return known.url;
       const token = scope.capture();
-      const asset = await reader.readAsset(record.reference);
+      // One picture that cannot be read is that page's placeholder, never a
+      // failure of the whole listing.
+      const asset = await reader
+        .readAsset(record.reference)
+        .catch((error: unknown) => {
+          console.warn(`Could not read the preview of page ${record.pageId}`, error);
+          return null;
+        });
       if (
         !asset ||
         !scope.isCurrent(token) ||

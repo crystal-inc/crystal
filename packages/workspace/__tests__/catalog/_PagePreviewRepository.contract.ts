@@ -205,6 +205,24 @@ export function definePagePreviewWriterContract(
       });
     });
 
+    it('remove deletes one page\'s record and picture and keeps the others', async () => {
+      await within(open, 'writer-remove', async ({ repository }) => {
+        const id = workspaceId('writer-remove');
+        const kept = await repository.commit({ ...seedInput({ workspaceId: id }), expected: null });
+        const gone = await repository.commit({
+          ...seedInput({ workspaceId: id, pageId: 'page-2', fingerprint: 'fp-b' }),
+          expected: null,
+        });
+        await repository.remove(id, 'page-2');
+        expect(await repository.list(id)).toEqual([kept]);
+        expect(await repository.readAsset(gone!.reference)).toBeNull();
+        expect(await repository.readAsset(kept!.reference)).not.toBeNull();
+        // A page without a record is left as it is.
+        await repository.remove(id, 'page-3');
+        expect(await repository.list(id)).toEqual([kept]);
+      });
+    });
+
     it('refuses an asset that is not JPEG bytes', async () => {
       await within(open, 'writer-invalid', async ({ repository }) => {
         await expect(

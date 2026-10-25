@@ -35,6 +35,19 @@ afterEach(() => {
 });
 
 describe('createPagePreviewUrls', () => {
+  it('answers null for a picture whose read fails, so the other pages still load', async () => {
+    const readAsset = vi.fn(async (reference: string) => {
+      if (reference.startsWith('broken')) throw new Error('read failed');
+      return asset;
+    });
+    const urls = createPagePreviewUrls({ readAsset });
+    const loaded = await Promise.all([
+      urls.load(record('broken', 'one')),
+      urls.load(record('a', 'one')),
+    ]);
+    expect(loaded).toEqual([null, 'blob:1']);
+  });
+
   it('reads a picture once per fingerprint and revokes the one a new fingerprint replaces', async () => {
     const readAsset = vi.fn(async () => asset);
     const urls = createPagePreviewUrls({ readAsset });

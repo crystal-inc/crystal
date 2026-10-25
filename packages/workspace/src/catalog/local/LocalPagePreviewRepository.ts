@@ -152,21 +152,35 @@ export class LocalPagePreviewRepository
   ): Promise<void> {
     this.assertActive();
     const keep = new Set(pageIds);
+    await this.drop(workspaceId, (pageId) => !keep.has(pageId));
+  }
+
+  async remove(workspaceId: WorkspaceId, pageId: string): Promise<void> {
+    this.assertActive();
+    assertNonEmptyString(pageId, 'pageId');
+    await this.drop(workspaceId, (candidate) => candidate === pageId);
+  }
+
+  /** Deletes, in one compare-and-swap, the records `dropped` names, then their pictures. */
+  private async drop(
+    workspaceId: WorkspaceId,
+    dropped: (pageId: string) => boolean,
+  ): Promise<void> {
     const removed = await this.values.update<
       PagePreviewIndex,
       PagePreviewRecord[]
     >(indexKey(workspaceId), (raw) => {
       const index = decodeIndex(raw, workspaceId);
       const kept: PagePreviewIndex = {};
-      const dropped: PagePreviewRecord[] = [];
+      const gone: PagePreviewRecord[] = [];
       for (const [pageId, record] of Object.entries(index)) {
-        if (keep.has(pageId)) kept[pageId] = record;
-        else dropped.push(record);
+        if (dropped(pageId)) gone.push(record);
+        else kept[pageId] = record;
       }
-      if (dropped.length === 0) return { value: raw, result: [] };
+      if (gone.length === 0) return { value: raw, result: [] };
       return {
         value: Object.keys(kept).length === 0 ? undefined : kept,
-        result: dropped,
+        result: gone,
       };
     });
     if (removed.length === 0) return;

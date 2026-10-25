@@ -76,6 +76,9 @@ function memoryRepository(seed: PagePreviewRecord[] = []) {
       for (const id of [...records.keys()])
         if (!pageIds.includes(id)) records.delete(id);
     }),
+    remove: vi.fn(async (_workspaceId, pageId) => {
+      records.delete(pageId);
+    }),
   };
   return { repository, records, retained };
 }
@@ -464,6 +467,7 @@ describe('localPagePreviewBaker', () => {
     const worker = new FakeWorker();
     const { repository, records } = memoryRepository();
     addRect(doc, pageA, 0);
+    addRect(doc, pageB, 0);
     const render = vi.fn(async () => ({
       bytes: new Uint8Array([5]),
       mimeType: 'image/jpeg' as const,
@@ -518,6 +522,189 @@ describe('localPagePreviewBaker', () => {
     doc.removePage(pageB);
     await settle();
     expect(retained).toEqual([[pageA]]);
+    await baker.stop();
+  });
+
+  it('drops the stored picture of a page the worker answers as empty', async () => {
+    const worker = new FakeWorker();
+    const { repository, records } = memoryRepository([
+      record(pageA, 'fp-a'),
+      record(pageB, 'fp-b'),
+    ]);
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    worker.reply({ type: 'empty', pageId: pageB, fingerprint: 'fp-b2' });
+    await settle();
+    expect(repository.remove).toHaveBeenCalledWith('w1', pageB);
+    expect([...records.keys()]).toEqual([pageA]);
+    // A page with no picture has nothing to drop.
+    (repository.remove as ReturnType<typeof vi.fn>).mockClear();
+    worker.reply({ type: 'empty', pageId: pageB, fingerprint: 'fp-b2' });
+    await settle();
+    expect(repository.remove).not.toHaveBeenCalled();
+    await baker.stop();
+  });
+
+  it('renders no picture of an empty page on the main thread, and drops one a page emptied of', async () => {
+    const worker = new FakeWorker();
+    const { repository, records } = memoryRepository();
+    addRect(doc, pageA, 0);
+    const render = vi.fn(async () => ({
+      bytes: new Uint8Array([5]),
+      mimeType: 'image/jpeg' as const,
+    }));
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker: () => worker,
+      resources: resources(),
+      createFallbackRenderer: () => ({ render, destroy: async () => {} }),
+    });
+    await start(worker);
+    worker.reply({ type: 'ready', webgl2: false });
+    await settle(10_000);
+    // Page B has nothing on it: only page A is rendered.
+    expect(
+      (render.mock.calls as unknown as [{ pageId: string }][]).map(
+        ([input]) => input.pageId,
+      ),
+    ).toEqual([pageA]);
+    expect([...records.keys()]).toEqual([pageA]);
+    // Page A is emptied: its picture goes.
+    const graph = doc.getPage(pageA)!.sceneGraph;
+    await doc.atomic('Clear', () => {
+      for (const id of [...graph.getRootIds()]) graph.removeNode(id);
+    });
+    await settle(10_000);
+    expect([...records.keys()]).toEqual([]);
+    await baker.stop();
+  });
+
+  it('bakes a compact document on the main thread, from snapshots', async () => {
+    const compact = await WorkspaceTesting.openCompact({ workspaceId: 'w1' });
+    try {
+      const page = compact.getPages()[0]!.id;
+      addRect(compact, page, 0);
+      const worker = new FakeWorker();
+      const { repository, records } = memoryRepository();
+      const render = vi.fn(async () => ({
+        bytes: new Uint8Array([5]),
+        mimeType: 'image/jpeg' as const,
+      }));
+      const baker = localPagePreviewBaker({
+        doc: compact,
+        ref: REF,
+        repository,
+        createWorker: () => worker,
+        resources: resources(),
+        createFallbackRenderer: () => ({ render, destroy: async () => {} }),
+      });
+      await settle(10_000);
+      // No worker: its replica could not follow a compact document's batches.
+      expect(worker.posted).toEqual([]);
+      expect(render).toHaveBeenCalledTimes(1);
+      const first = records.get(page)!.fingerprint;
+      addRect(compact, page, 80);
+      await settle(10_000);
+      expect(render).toHaveBeenCalledTimes(2);
+      expect(records.get(page)!.fingerprint).not.toBe(first);
+      await baker.stop();
+    } finally {
+      await compact.destroy();
+    }
+  });
+
+  it('looks at every page again after a page background changes', async () => {
+    const worker = new FakeWorker();
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository: memoryRepository().repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    worker.reply({ type: 'ready', webgl2: true });
+    worker.posted.length = 0;
+    doc.setPageCanvasBackground(pageB, { color: '#112233', pattern: 'plain' });
+    await settle(2_600);
+    expect(worker.of('bake').at(-1)?.pageIds).toEqual([pageA, pageB]);
+    await baker.stop();
+  });
+
+  it('stops re-rendering an incomplete page after 8 tries of one fingerprint', async () => {
+    const worker = new FakeWorker();
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository: memoryRepository().repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    worker.reply({ type: 'ready', webgl2: true });
+    const bakeIncomplete = async (fingerprint: string) => {
+      worker.reply({
+        type: 'baked',
+        pageId: pageA,
+        fingerprint,
+        incomplete: true,
+        jpeg: new Uint8Array([1]),
+      });
+      await settle();
+      addRect(doc, pageB, 0);
+      await settle(2_600);
+      return worker.of('bake').at(-1)!.known;
+    };
+    for (let attempt = 1; attempt < 8; attempt += 1)
+      expect(await bakeIncomplete('fp-a')).not.toHaveProperty(pageA);
+    // The eighth incomplete picture of the same page is the last asked for.
+    expect(await bakeIncomplete('fp-a')).toMatchObject({ [pageA]: 'fp-a' });
+    // A new fingerprint starts again.
+    expect(await bakeIncomplete('fp-a2')).not.toHaveProperty(pageA);
+    await baker.stop();
+  });
+
+  it('asks again for a refused page after it was answered unchanged', async () => {
+    const worker = new FakeWorker();
+    const { repository } = memoryRepository();
+    repository.commit = vi.fn(async () => null);
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    worker.reply({ type: 'ready', webgl2: true });
+    const refusedBakes = async () => {
+      worker.posted.length = 0;
+      worker.reply({
+        type: 'baked',
+        pageId: pageA,
+        fingerprint: 'fp-x',
+        incomplete: false,
+        jpeg: new Uint8Array([1]),
+      });
+      await settle();
+      return worker
+        .of('bake')
+        .filter((bake) => bake.pageIds.length === 1 && bake.pageIds[0] === pageA)
+        .length;
+    };
+    expect(await refusedBakes()).toBe(1);
+    // The re-request answers unchanged: the page is no longer held as refused.
+    worker.reply({ type: 'unchanged', pageId: pageA, fingerprint: 'fp-x' });
+    await settle();
+    expect(await refusedBakes()).toBe(1);
     await baker.stop();
   });
 
