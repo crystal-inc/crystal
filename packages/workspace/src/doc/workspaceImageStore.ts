@@ -7,8 +7,9 @@
  * document's IndexedDB copy. Keys minted before SHA-256 (40-hex FNV) stay in
  * the map and are read from there.
  *
- * The store is per document id and shared by every `WorkspaceDoc` instance
- * with that id (the editor, a preview, an export). The host decides how it
+ * The acquired document owns its store (the editor, a preview, an export
+ * borrow that owner). A per-open override separates native libraries from
+ * the host's default provider, even when document ids coincide. The host decides how it
  * keeps bytes (memory, a local cache, the server); the document only needs:
  */
 export interface WorkspaceImageStore {

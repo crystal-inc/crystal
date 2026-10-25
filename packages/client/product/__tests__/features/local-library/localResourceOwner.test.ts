@@ -1,0 +1,219 @@
+import { expect, it, vi } from 'vitest';
+import { WorkspaceDoc, type WorkspaceFontResource } from '@repo/workspace';
+import {
+  createNode,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+} from '@repo/engine/nodes';
+import {
+  createLocalResourceOwner,
+  type LocalFontSource,
+} from '@/features/local-library/localResourceOwner';
+import { localLibraryFixture } from '../workspace-runtime/_library';
+it('persists exact subsets before acknowledgement and reopens with caches and network unavailable', async () => {
+  const lib = localLibraryFixture();
+  let registered: LocalFontSource[] = [];
+  const load = vi.fn(async () => {
+    registered = [
+      {
+        family: 'Face',
+        weight: 400,
+        italic: false,
+        hash: 'latin-hash',
+        subsetTag: 'latin',
+        unicodeRanges: [[0, 127]],
+        bytes: new Uint8Array([0, 255, 1]),
+      },
+      {
+        family: 'Face',
+        weight: 400,
+        italic: false,
+        hash: 'extended-hash',
+        subsetTag: 'latin-ext',
+        unicodeRanges: [[128, 600]],
+        bytes: new Uint8Array([2, 0, 255]),
+      },
+    ];
+  });
+  const restored: WorkspaceFontResource[] = [];
+  const ports = {
+    current: () => registered,
+    load,
+    restore: async (resource: WorkspaceFontResource) => {
+      restored.push(resource);
+      registered.push({
+        ...resource,
+        hash: resource.id,
+        bytes: resource.bytes,
+      });
+    },
+  };
+  const doc = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  const owner = createLocalResourceOwner(doc, ports);
+  doc.setPersistencePreparation(owner);
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: 'Face',
+      },
+      content: { textContent: 'Zażółć' },
+    },
+  );
+  await doc.atomic('Authored text', () =>
+    doc.getPages()[0]!.sceneGraph.addNode(text),
+  );
+  expect(doc.getFonts()).toHaveLength(2);
+  expect(doc.getFonts().map((font) => font.bytes)).toEqual([
+    new Uint8Array([0, 255, 1]),
+    new Uint8Array([2, 0, 255]),
+  ]);
+  await doc.destroy();
+  owner.dispose();
+  registered = [];
+  load.mockRejectedValue(Error('Network unavailable'));
+  restored.length = 0;
+  const reopened = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  const reopenedOwner = createLocalResourceOwner(reopened, ports, {
+    prepareExisting: true,
+  });
+  reopened.setPersistencePreparation(reopenedOwner);
+  await reopenedOwner.prepare('direct');
+  await reopened.flushPersistence();
+  expect(load).toHaveBeenCalledOnce();
+  expect(restored.map((font) => font.bytes)).toEqual([
+    new Uint8Array([0, 255, 1]),
+    new Uint8Array([2, 0, 255]),
+  ]);
+  expect(restored.map((font) => font.subsetTag)).toEqual([
+    'latin',
+    'latin-ext',
+  ]);
+  const traversal = vi.spyOn(reopened.getPages()[0]!.sceneGraph, 'getAllNodes');
+  const frame = createNode('frame');
+  await reopened.atomic('Frame', () =>
+    reopened.getPages()[0]!.sceneGraph.addNode(frame),
+  );
+  expect(traversal).not.toHaveBeenCalled();
+  await reopened.destroy();
+  reopenedOwner.dispose();
+});
+it('does no eager graph scan on an ordinary durable reopen and inspects only later changes', async () => {
+  const lib = localLibraryFixture();
+  const doc = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  doc.getPages()[0]!.sceneGraph.addNode(createNode('text'));
+  await doc.destroy();
+  const reopened = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  const graph = reopened.getPages()[0]!.sceneGraph;
+  const all = vi.spyOn(graph, 'getAllNodes');
+  const load = vi.fn(async () => {
+    throw new Error('Reopen must not scan every text');
+  });
+  const owner = createLocalResourceOwner(reopened, {
+    current: () => [],
+    load,
+    restore: async () => {},
+  });
+  try {
+    expect(all).not.toHaveBeenCalled();
+    await owner.prepare('direct');
+    reopened.setPersistencePreparation(owner);
+    await reopened.atomic('Unrelated frame', () =>
+      graph.addNode(createNode('frame')),
+    );
+    expect(all).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  } finally {
+    owner.dispose();
+    reopened.setPersistencePreparation(undefined);
+    await reopened.destroy();
+  }
+});
+
+it('does not publish a font loaded after its native resource owner retires', async () => {
+  const lib = localLibraryFixture();
+  const doc = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  let release!: () => void;
+  let registered: LocalFontSource[] = [];
+  const load = vi.fn(async () => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    registered = [
+      {
+        family: 'Late',
+        weight: 400,
+        italic: false,
+        hash: 'late',
+        bytes: new Uint8Array([1]),
+      },
+    ];
+  });
+  const owner = createLocalResourceOwner(doc, {
+    current: () => registered,
+    load,
+    restore: async () => {},
+  });
+  doc.setPersistencePreparation(owner);
+  const text = createNode(
+    'text',
+    {},
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: 'Late',
+      },
+      content: { textContent: 'Late' },
+    },
+  );
+  const action = doc.atomic('Text', () =>
+    doc.getPages()[0]!.sceneGraph.addNode(text),
+  );
+  await vi.waitFor(() => expect(load).toHaveBeenCalled());
+  owner.dispose();
+  release();
+  await expect(action).rejects.toThrow();
+  expect(doc.getFonts()).toEqual([]);
+  doc.setPersistencePreparation(undefined);
+  await doc.flushPersistence();
+  await doc.destroy();
+});
+it('rejects a missing required image without acknowledging a dependent atomic edit', async () => {
+  const lib = localLibraryFixture();
+  const doc = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  const owner = createLocalResourceOwner(doc, {
+    current: () => [],
+    load: async () => {},
+    restore: async () => {},
+  });
+  doc.setPersistencePreparation(owner);
+  const image = createNode('image', {
+    image: { src: 'missing-image', fit: 'cover' },
+  });
+  await expect(
+    doc.atomic('Image', () => doc.getPages()[0]!.sceneGraph.addNode(image)),
+  ).rejects.toThrow();
+  expect(doc.getPages()[0]!.sceneGraph.getNode(image.id)).toBeUndefined();
+  await doc.flushPersistence();
+  await doc.destroy();
+  owner.dispose();
+});

@@ -98,6 +98,7 @@ describe('dragging a tab onto the canvas', () => {
       doc.id,
       page2!.id,
       'Page 2',
+      undefined,
     );
     expect(useActivePageStore.getState().activePageId).toBe(page1!.id);
     expect(space().sidePane?.tabs[0]?.adapter.descriptor.resource.kind).toBe(

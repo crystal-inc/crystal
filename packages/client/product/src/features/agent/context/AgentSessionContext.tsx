@@ -7,10 +7,14 @@ export function AgentSessionProvider({
   service,
   children,
 }: {
-  service: AgentSessionService;
+  service?: AgentSessionService | null;
   children: ReactNode;
 }) {
-  return <AgentSessionContext value={service}>{children}</AgentSessionContext>;
+  return (
+    <AgentSessionContext value={service ?? null}>
+      {children}
+    </AgentSessionContext>
+  );
 }
 
 export function useAgentSessionService(): AgentSessionService {

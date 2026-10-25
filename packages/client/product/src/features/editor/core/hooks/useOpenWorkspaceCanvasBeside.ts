@@ -1,4 +1,13 @@
+import {
+  persistWorkspaceRef,
+  parseStoredWorkspaceRef,
+  storedWorkspaceRefKey,
+  type StoredWorkspaceRef,
+} from '@/features/workspace-runtime/storedWorkspaceRef';
+import type { WorkspaceRef } from '@repo/workspace';
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { z } from 'zod';
+import { createElement } from 'react';
 import { decodeCanvasViewSnapshot } from '../workspace/canvasViewSnapshot';
 import type { SavedEditorTab } from '../storage/editorSpaceStorage';
 import type { ReactNode } from 'react';
@@ -14,6 +23,7 @@ import type {
 
 export interface WorkspaceCanvasRequest {
   readonly workspaceId: string;
+  readonly reference?: WorkspaceRef;
   readonly pageId?: string;
   readonly descriptor: EditorViewDescriptor<CanvasResourceDescriptor>;
   readonly signal: AbortSignal;
@@ -25,6 +35,7 @@ const resourceSchema = z.object({
   key: z.string().min(1),
   workspaceId: z.string().min(1),
   pageId: z.string().min(1).optional(),
+  reference: z.unknown().optional(),
 });
 const stateSchema = z.object({
   pageId: z.string().min(1).nullable(),
@@ -35,10 +46,32 @@ const stateSchema = z.object({
 export function restoreWorkspaceCanvasContent(
   saved: SavedEditorTab,
   render: (request: WorkspaceCanvasRequest) => ReactNode,
+  resolveReference?: (saved: StoredWorkspaceRef | string) => WorkspaceRef,
 ): EditorPaneContent | null {
   const resource = resourceSchema.safeParse(saved.descriptor.resource);
   if (!resource.success) return null;
   const { workspaceId, pageId } = resource.data;
+  let reference: WorkspaceRef | undefined;
+  let stored: StoredWorkspaceRef | undefined;
+  let unavailable = false;
+  if (resource.data.reference !== undefined) {
+    try {
+      stored = parseStoredWorkspaceRef(resource.data.reference);
+      if (stored.workspaceId !== workspaceId) return null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    if (stored) {
+      if (!resolveReference) unavailable = true;
+      else reference = resolveReference(stored);
+    } else if (resolveReference) reference = resolveReference(workspaceId);
+  } catch {
+    unavailable = true;
+  }
+  stored ??= reference ? persistWorkspaceRef(reference) : undefined;
+  const resourceKey = stored ? storedWorkspaceRefKey(stored) : workspaceId;
   const state = stateSchema.safeParse(saved.viewState);
   const candidatePageId =
     pageId ?? (state.success ? (state.data.pageId ?? undefined) : undefined);
@@ -58,11 +91,13 @@ export function restoreWorkspaceCanvasContent(
       kind: 'canvas',
       workspaceId,
       pageId: resolvedPageId,
-      key: resolvedPageId ? `${workspaceId}:${resolvedPageId}` : workspaceId,
+      reference: stored,
+      key: resolvedPageId ? `${resourceKey}:${resolvedPageId}` : resourceKey,
     },
   };
   const request: WorkspaceCanvasRequest = {
     workspaceId,
+    reference,
     pageId: resolvedPageId,
     descriptor,
     signal: controller.signal,
@@ -79,7 +114,13 @@ export function restoreWorkspaceCanvasContent(
       release() {},
     },
     title: saved.title ?? workspaceId,
-    render: render(request),
+    render: unavailable
+      ? createElement(
+          'p',
+          { role: 'status' },
+          'This file is currently unavailable. Reopen this tab after reconnecting.',
+        )
+      : render(request),
     close: () => controller.abort(),
   };
 }
@@ -89,7 +130,14 @@ export function useOpenWorkspaceCanvasBeside(
   render: (request: WorkspaceCanvasRequest) => ReactNode,
 ) {
   const editor = useEditorSpace();
-  return (workspaceId: string, pageId?: string, title?: string) => {
+  const documents = useOptionalWorkspaceDocumentService();
+  return (
+    workspace: WorkspaceRef | string,
+    pageId?: string,
+    title?: string,
+  ) => {
+    const reference = typeof workspace === 'string' ? undefined : workspace;
+    const workspaceId = reference?.workspaceId ?? (workspace as string);
     if (!editor) return;
     const content = restoreWorkspaceCanvasContent(
       {
@@ -98,6 +146,7 @@ export function useOpenWorkspaceCanvasBeside(
           paneId: 'side',
           resource: {
             kind: 'canvas',
+            reference: reference ? persistWorkspaceRef(reference) : undefined,
             workspaceId,
             pageId,
             key: pageId ? `${workspaceId}:${pageId}` : workspaceId,
@@ -107,6 +156,7 @@ export function useOpenWorkspaceCanvasBeside(
         viewState: null,
       },
       render,
+      documents ? (saved) => documents.restore(saved) : undefined,
     );
     if (content) editor.open(content);
   };

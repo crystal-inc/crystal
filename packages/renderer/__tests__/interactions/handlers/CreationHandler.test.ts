@@ -325,6 +325,57 @@ describe('CreationHandler — authored viewport-box creation', () => {
     canvas = canvasWithRect();
   });
 
+  it.each([
+    { placement: 'canvas', drag: false },
+    { placement: 'canvas', drag: true },
+    { placement: 'frame', drag: false },
+    { placement: 'frame', drag: true },
+    { placement: 'auto-layout', drag: false },
+    { placement: 'auto-layout', drag: true },
+    { placement: 'section', drag: false },
+    { placement: 'section', drag: true },
+  ])(
+    'uses contextual frame fills for $placement placement (drag=$drag)',
+    async ({ placement, drag }) => {
+      const parent =
+        placement === 'canvas'
+          ? null
+          : createNode(placement === 'section' ? 'section' : 'frame', {
+              transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
+              ...(placement === 'auto-layout'
+                ? {
+                    children: {
+                      clipContent: true,
+                      flexLayout: DEFAULT_FLEX_LAYOUT,
+                    },
+                  }
+                : {}),
+            });
+      if (parent) h.graph.addNode(parent);
+      const originalParentFills = parent?.components.fills;
+      h.setTool('frame');
+      h.handler.onPointerDown(down(100, 100), canvas);
+      if (drag) await h.handler.onPointerMove(move(200, 200), canvas);
+      await h.handler.onPointerUp(
+        up(drag ? 200 : 100, drag ? 200 : 100),
+        canvas,
+      );
+      const created = [...h.graph.getAllNodes().values()].find(
+        (node) => node.id !== parent?.id,
+      )!;
+      expect(created.type).toBe('frame');
+      expect(created.parentId).toBe(parent?.id ?? null);
+      if (parent?.type === 'frame')
+        expect(created.components.fills?.fills).toEqual([]);
+      else
+        expect(created.components.fills?.fills).toMatchObject(
+          createNode('frame').components.fills!.fills,
+        );
+      expect(h.localScene.isEmpty()).toBe(true);
+      expect(parent?.components.fills).toEqual(originalParentFills);
+    },
+  );
+
   it('authors and solely selects a viewport-box node when the threshold is crossed', () => {
     h.graph.addNode({
       ...createNode('rect', {
@@ -1167,7 +1218,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(readAutoLayoutInsertion(h.context)).toBeNull();
     expect(
       h.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
-    ).toHaveLength(1);
+    ).toEqual([]);
 
     await h.handler.onPointerUp(up(100, 100), canvas);
 

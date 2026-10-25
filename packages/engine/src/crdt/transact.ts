@@ -1,27 +1,40 @@
 import { measureDevWork } from '@repo/shared';
 import type * as Y from 'yjs';
-import { activeTransaction, registerEngineTransaction } from './yjsTransactions';
+import {
+  activeTransaction,
+  registerEngineTransaction,
+} from './yjsTransactions';
 
 /** Neutral refusal marker; hosts supply the permission decision. */
 export class LocalMutationDeniedError extends Error {}
 // Registration is owned by the exact Y.Doc lifetime, never by a document ID.
-const localMutationGuards = new WeakMap<Y.Doc, { assert: () => void }>();
+const localMutationGuards = new WeakMap<
+  Y.Doc,
+  Map<'authoring' | 'persistence', { assert: () => void }>
+>();
 const rollingBack = new WeakSet<Y.Doc>();
 export function installLocalMutationGuard(
   ydoc: Y.Doc,
   assert: () => void,
+  kind: 'authoring' | 'persistence' = 'authoring',
 ): () => void {
   const registration = { assert };
-  localMutationGuards.set(ydoc, registration);
+  let guards = localMutationGuards.get(ydoc);
+  if (!guards) {
+    guards = new Map();
+    localMutationGuards.set(ydoc, guards);
+  }
+  guards.set(kind, registration);
   return () => {
-    if (localMutationGuards.get(ydoc) === registration)
-      localMutationGuards.delete(ydoc);
+    if (guards.get(kind) === registration) guards.delete(kind);
+    if (guards.size === 0) localMutationGuards.delete(ydoc);
   };
 }
 export function assertLocalMutationAllowed(ydoc: Y.Doc): void {
   // Only actual remote Yjs execution is exempt; an origin supplied by a caller is not proof.
   if (activeTransaction(ydoc)?.local === false || rollingBack.has(ydoc)) return;
-  localMutationGuards.get(ydoc)?.assert();
+  for (const guard of localMutationGuards.get(ydoc)?.values() ?? [])
+    guard.assert();
 }
 /** @internal Synchronous compensation exclusively for AtomicContext.rollback. */
 export function runLocalMutationRollback(

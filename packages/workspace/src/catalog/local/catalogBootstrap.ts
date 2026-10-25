@@ -55,9 +55,10 @@ export function createBootstrap(
     projectId: string;
     workspaceId: string;
   },
+  initial?: { userId?: string; seedWorkspace?: boolean },
 ): CatalogBootstrap {
   const userId = requireGeneratedId(
-    ids?.userId ?? generateId(),
+    ids?.userId ?? initial?.userId ?? generateId(),
     'User',
   ) as UserId;
   const teamId = requireGeneratedId(
@@ -82,7 +83,7 @@ export function createBootstrap(
       updatedAt: at,
     }),
     projectId,
-    workspaceId,
+    ...(initial?.seedWorkspace === false ? {} : { workspaceId }),
   };
 }
 

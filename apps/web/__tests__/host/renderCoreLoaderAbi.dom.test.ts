@@ -77,6 +77,8 @@ function fakeModule(
     _set_debug_tiles: vi.fn(),
     _set_phantom_check: vi.fn(),
     _register_asset: vi.fn(),
+    _register_animation_clip: vi.fn(),
+    _needs_animation_frame: vi.fn(() => 0),
     _register_asset_rgba: vi.fn(),
     _unregister_asset: vi.fn(),
     _register_font: vi.fn(),
@@ -600,4 +602,43 @@ it('reads normalized colors and detached pixel regions through the renderer host
   expect(region?.[0]).toBe(255);
   expect(fake.module._sample_pixels).toHaveBeenLastCalledWith(12, 34, 2, 1);
   host.teardown();
+});
+
+describe('animation resource ABI', () => {
+  it('rejects a stale module before acquiring WebGL', async () => {
+    const fake = fakeModule();
+    Reflect.deleteProperty(fake.module, '_register_animation_clip');
+    const { canvas, getContext } = canvasWith(context());
+    await expect(load(fake, canvas)).rejects.toThrow('animation resource ABI');
+    expect(getContext).not.toHaveBeenCalled();
+  });
+  it('copies animation bytes, invokes the export and releases heap memory', async () => {
+    const fake = fakeModule();
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+    loaded.registerAnimationClip(7, new Uint8Array([1, 2, 3]));
+    expect(fake.module._register_animation_clip).toHaveBeenCalledWith(
+      7,
+      256,
+      3,
+    );
+    expect([...fake.module.HEAPU8.slice(256, 259)]).toEqual([1, 2, 3]);
+    expect(fake.module._free).toHaveBeenCalledWith(256);
+    loaded.teardown();
+  });
+});
+
+it('sleeps animation demand while resource-inactive or context-lost', async () => {
+  const fake = resourceModule();
+  fake.module._needs_animation_frame.mockReturnValue(1);
+  const { canvas } = canvasWith(context());
+  const loaded = await load(fake, canvas);
+  expect(loaded.needsAnimationFrame()).toBe(true);
+  loaded.resourceBudget!.setVisible!(false);
+  expect(loaded.needsAnimationFrame()).toBe(false);
+  loaded.resourceBudget!.setVisible!(true);
+  expect(loaded.needsAnimationFrame()).toBe(true);
+  canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  expect(loaded.needsAnimationFrame()).toBe(false);
+  loaded.teardown();
 });

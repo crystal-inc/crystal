@@ -1,3 +1,9 @@
+import {
+  measureAnimationInstances,
+  encodeAnimationInstances,
+} from '../animations/encodeAnimationInstances';
+import type { CanvasAnimationSnapshotInstance } from '../animations/types';
+import { ANIMATION_VERSION } from '../generated/deltaLayoutV2';
 import type { AutoLayoutCanvasQuad } from './autoLayoutCanvasGeometry';
 import {
   CHROME_SCENE_REVEAL_OFFSETS,
@@ -70,7 +76,7 @@ import type {
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
  * `remoteSelectionCount` remote-selection records, `penGuideCount` pen-guide
  * records, `layoutGridCount` layout-grid records, `componentSetOutlineCount`
- * Component Set outline records, auto-layout mark records, scene-reveal records, then ONE trailing UTF-8 blob
+ * Component Set outline records, auto-layout mark records, scene-reveal records, animation records and their tint arrays, then ONE trailing UTF-8 blob
  * holding each label's text then each cursor's name in record order (slice = its
  * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line,
  * remote-selection, pen-guide, layout-grid, Component Set outline and Auto Layout records
@@ -458,6 +464,7 @@ export interface FlatSceneReveal {
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   sceneReveals?: readonly FlatSceneReveal[];
+  animations?: readonly CanvasAnimationSnapshotInstance[];
   selection: FlatChromeSelection[];
   snapLines: FlatChromeSnapLine[];
   /** Marquee rectangle, or null for no marquee. */
@@ -529,6 +536,7 @@ export function measureChrome(
   textBytes: ChromeTextBytes = encodeTextBytes,
 ): number {
   let size = CHROME_HEADER_SIZE;
+  size += measureAnimationInstances(state.animations ?? []);
   size += (state.sceneReveals?.length ?? 0) * CHROME_SCENE_REVEAL_RECORD_SIZE;
   size += state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
   size += state.selection.length * CHROME_SELECTION_RECORD_SIZE;
@@ -663,6 +671,16 @@ export function encodeChrome(
     state.componentSelectionColor >>> 0,
     true,
   );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.animationCount,
+    state.animations?.length ?? 0,
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.animationVersion,
+    ANIMATION_VERSION,
+    true,
+  );
   off += CHROME_HEADER_SIZE;
 
   // -- selection records -------------------------------------------------
@@ -751,6 +769,7 @@ export function encodeChrome(
   // accumulate at the tail (the same scheme as the text section).
   let blobOff =
     off +
+    measureAnimationInstances(state.animations ?? []) +
     (state.sceneReveals?.length ?? 0) * CHROME_SCENE_REVEAL_RECORD_SIZE +
     state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE +
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
@@ -980,6 +999,8 @@ export function encodeChrome(
     );
     off += CHROME_SCENE_REVEAL_RECORD_SIZE;
   }
+
+  off = encodeAnimationInstances(view, off, state.animations ?? []);
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).
   void start;

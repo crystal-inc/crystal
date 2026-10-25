@@ -1,5 +1,5 @@
 import { WORKSPACE_SUBPROTOCOLS } from '@repo/api-contracts';
-import type { ProductAuthService, ProductServices } from '@/composition';
+import type { ProductAuthService } from '@/composition';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import { BASE_URL, createFakeAuthServer } from './_fakeAuthServer';
@@ -56,7 +56,8 @@ export function signedInProductAuth(): ProductAuthService {
   });
 }
 
-export const testProductRuntimeServices: Pick<ProductServices, 'auth'> =
-  Object.freeze({
-    auth: signedInProductAuth(),
-  });
+export const testProductRuntimeServices: Readonly<{
+  auth: ProductAuthService;
+}> = Object.freeze({
+  auth: signedInProductAuth(),
+});

@@ -8,7 +8,7 @@
     "./bench": "./src/features/editor/bench/buildBenchScene.ts",
     "./bench/selection": "./src/features/editor/bench/buildSelectionBenchScene.ts",
     "./composition": "./src/composition.ts",
-    "./createLocalProductServices": "./src/createLocalProductServices.ts",
+    "./createProductServices": "./src/createProductServices.ts",
     "./editor-engine": "./src/features/editor/core/engine/index.ts",
     "./platform": "./src/platform/index.ts",
     "./env": "./src/env.ts",
@@ -20,7 +20,9 @@
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "test:production-bundles": "tsx scripts/assert-production-dev-boundaries.ts",
-    "test:watch": "vitest --watch"
+    "test:watch": "vitest --watch",
+    "canvas-animations:generate": "tsx scripts/canvas-animation-assets/generate.ts --write",
+    "canvas-animations:check": "tsx scripts/canvas-animation-assets/generate.ts --check"
   },
   "dependencies": {
     "@crystal/plugin-runtime": "workspace:*",

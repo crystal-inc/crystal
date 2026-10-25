@@ -1,3 +1,5 @@
+import { LocalAccountSettings } from './LocalAccountSettings';
+import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { ProfileScreen } from '@/features/profile';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { SettingsSection, SettingsReturnRoute } from '@/navigation/routes';
@@ -29,6 +31,7 @@ export function SettingsScreen({
   returnTo?: SettingsReturnRoute;
 }) {
   const { navigate } = useNavigation();
+  const cloud = useProductCapability('cloud-account');
   return (
     <SidebarAppShell
       label='Settings'
@@ -74,13 +77,17 @@ export function SettingsScreen({
           {section === 'profile' ? (
             <div className='flex flex-col gap-10'>
               <div className='flex flex-col gap-4'>
-                <ProfileScreen />
+                {cloud ? (
+                  <ProfileScreen />
+                ) : (
+                  <p>Your files are stored on this device.</p>
+                )}
               </div>
-              <AccountSettings />
+              {cloud ? <AccountSettings /> : <LocalAccountSettings />}
             </div>
           ) : null}
           {section === 'appearance' ? <AppearanceSettings /> : null}
-          {section === 'agents' ? <AgentsSettings /> : null}
+          {section === 'agents' && cloud ? <AgentsSettings /> : null}
         </div>
       </section>
     </SidebarAppShell>

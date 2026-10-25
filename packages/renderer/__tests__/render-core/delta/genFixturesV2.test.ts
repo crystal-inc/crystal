@@ -1070,6 +1070,25 @@ function buildAutolayoutTransformed(): Fixture {
  */
 function buildChromeState(): FlatChromeState {
   return {
+    animations: [
+      {
+        id: 'fixture',
+        instanceId: 7,
+        generation: 3,
+        clipId: 2,
+        elapsedMs: 25.5,
+        placement: {
+          kind: 'screen',
+          worldAnchor: [3, 4],
+          offsetCssPx: [5, 6],
+          sizeCssPx: [8, 8],
+          rotation: 0.25,
+        },
+        tints: [0x2563ebff, 0xffffff80],
+        reducedMotion: false,
+        visibility: 'labels',
+      },
+    ],
     selection: [
       {
         // A SHEARED selection box (rotation AND skew, both in radians): a
@@ -1100,7 +1119,15 @@ function buildChromeState(): FlatChromeState {
     marquee: { x: 5, y: 6, w: 7, h: 8 },
     // Focus mode's clear region, between the marquee and the hover contour —
     // turned, so a swapped rotation/skew pair cannot pass.
-    focusDim: { x: 15, y: 25, w: 640, h: 480, rotation: 0.25, skew: 0, alpha: 0.55 },
+    focusDim: {
+      x: 15,
+      y: 25,
+      w: 640,
+      h: 480,
+      rotation: 0.25,
+      skew: 0,
+      alpha: 0.55,
+    },
     // A populated hover CONTOUR — exercises the variable-length hover group
     // POPULATED across the wire. Two rings, so the ring boundary rides the wire
     // too: a curved outer one whose first vertex carries both handles, and a

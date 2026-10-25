@@ -51,6 +51,7 @@ test('the public taxonomy includes the editor domains and isolated renderer pari
     'renderer',
     'auth',
     'teams',
+    'product-access',
   ]);
   assert.deepEqual(COMPOSED_SUITE_NAMES, [
     'full',
@@ -69,8 +70,15 @@ test('the public taxonomy includes the editor domains and isolated renderer pari
     'renderer',
     'auth',
     'teams',
+    'product-access',
   ]);
-  assert.deepEqual(FULL_SUITE_MEMBERS, ['editor', 'renderer', 'auth', 'teams']);
+  assert.deepEqual(FULL_SUITE_MEMBERS, [
+    'editor',
+    'renderer',
+    'auth',
+    'teams',
+    'product-access',
+  ]);
   assert.deepEqual(PRIMARY_SUITES.auth, {
     dir: 'specs/auth',
     platforms: ['web', 'macos'],
@@ -106,7 +114,9 @@ test('every discovered spec belongs to exactly one real primary suite', () => {
         ? 'teams'
         : spec.startsWith('specs/auth/')
           ? 'auth'
-          : 'editor';
+          : spec.startsWith('specs/product-access/')
+            ? 'product-access'
+            : 'editor';
     assert.deepEqual(primarySuitesForSpec(spec), [expected], spec);
   }
 });
@@ -116,7 +126,7 @@ test('creation profile metadata and explicit native gates are registered', () =>
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
     'specs/teams/live-collaboration.e2e.ts',
     'specs/teams/live-collaboration-tools.e2e.ts',
-  'specs/teams/live-collaboration-text.e2e.ts',
+    'specs/teams/live-collaboration-text.e2e.ts',
     'specs/teams/live-collaboration-tokens.e2e.ts',
     'specs/teams/live-collaboration-native.e2e.ts',
     'specs/teams/pending-origins.e2e.ts',

@@ -834,6 +834,9 @@ export function createTauriRenderCoreHost(
         ),
       );
     },
+    registerAnimationClip(clipId, bytes): void {
+      fireVoid('register_animation_clip', withHeader([clipId], bytes));
+    },
     registerAsset(assetId, bytes): void {
       fireVoid('register_asset', withHeader([assetId], bytes));
     },

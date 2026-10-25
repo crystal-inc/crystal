@@ -1,3 +1,8 @@
+import type { WorkspaceRef } from '@repo/workspace';
+import {
+  WorkspaceRuntimeProvider,
+  useOptionalWorkspaceDocumentService,
+} from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { useState, type ReactNode } from 'react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { awaitWorkspaceActionsIdle } from './workspaceActions';
@@ -12,12 +17,41 @@ import {
 /** Reuse authenticated hydration/permissions; local compositions use the canonical IDB pool. */
 export function WorkspaceCanvasDocument({
   workspaceId,
+  reference,
   children,
 }: {
   workspaceId: string;
+  reference?: WorkspaceRef;
   children: ReactNode;
 }) {
   const realtime = useWorkspaceRealtimeConfiguration();
+  const documents = useOptionalWorkspaceDocumentService();
+  if (reference) {
+    if (!documents)
+      return (
+        <EditorContentPresentation>
+          <p role='alert'>File services are unavailable.</p>
+        </EditorContentPresentation>
+      );
+    return (
+      <WorkspaceRuntimeProvider
+        reference={reference}
+        service={documents}
+        fallback={
+          <EditorContentPresentation>
+            <p role='status'>Opening side workspace…</p>
+          </EditorContentPresentation>
+        }
+        failed={(error) => (
+          <EditorContentPresentation>
+            <p role='alert'>{error.message}</p>
+          </EditorContentPresentation>
+        )}
+      >
+        {children}
+      </WorkspaceRuntimeProvider>
+    );
+  }
   if (!realtime)
     return (
       <LocalCanvasDocument key={workspaceId} workspaceId={workspaceId}>

@@ -36,6 +36,7 @@ vi.mock('@/features/workspace-catalog', () => ({
 }));
 
 vi.mock('@repo/workspace', () => ({
+  getLocalWorkspaceCatalogBinding: () => undefined,
   workspaceDbName: (workspaceId: string) => `workspace-${workspaceId}`,
   WorkspaceDoc: {
     open: (options: unknown) => mocks.openWorkspaceDoc(options),

@@ -1325,6 +1325,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     let chrome = ChromeState {
+        animations: vec![],
         selection: vec![ChromeSelection {
             contour: Vec::new(),
             // World box → device (×2): (40,60) 64×40 → (80,120) 128×80.
@@ -1410,6 +1411,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     let chrome = ChromeState {
+        animations: vec![],
         selection: vec![],
         // Two vertical guides (an edge at x=30 → device 60, a center at x=96 →
         // device 192) and one horizontal guide (an edge at y=70 → device 140).
@@ -1496,6 +1498,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     };
 
     let chrome = ChromeState {
+        animations: vec![],
         selection: vec![
             // Drop-target frame (drawn first, behind): big dashed rect.
             ChromeSelection {
@@ -1594,6 +1597,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // pass twice across two paints to show both the axis-aligned and rotated look
     // in a single frame.
     let upright = ChromeState {
+        animations: vec![],
         selection: vec![],
         snap_lines: vec![],
         focus_dim: None,
@@ -1618,6 +1622,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_chrome(canvas, &upright, &viewport, &fonts, true);
 
     let rotated = ChromeState {
+        animations: vec![],
         selection: vec![],
         snap_lines: vec![],
         focus_dim: None,
@@ -1670,6 +1675,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     // Axis-aligned rounded rect, uniform radius 20.
     let upright = ChromeState {
+        animations: vec![],
         corner_handles: vec![ChromeCornerHandles {
             bbox: ChromeBox { x: 16.0, y: 16.0, w: 80.0, h: 56.0, rotation: 0.0, skew: 0.0 },
             radii: [20.0, 20.0, 20.0, 20.0],
@@ -1684,6 +1690,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // Rotated rect with per-corner radii — TL near zero (handle falls back to the
     // 16px floor), the rest larger.
     let rotated = ChromeState {
+        animations: vec![],
         corner_handles: vec![ChromeCornerHandles {
             bbox: ChromeBox { x: 56.0, y: 86.0, w: 72.0, h: 48.0, rotation: 0.42, skew: 0.0 },
             radii: [0.0, 12.0, 24.0, 18.0],
@@ -1730,6 +1737,7 @@ pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // height (y 16..96), plus one full-width row band (y 108..124). All WORLD
     // coords; the chrome pass projects with world_to_device (×2 here).
     let chrome = ChromeState {
+        animations: vec![],
         layout_grids: vec![
             ChromeLayoutGrid { x: 24.0, y: 16.0, w: 24.0, h: 80.0, color: GRID_RED },
             ChromeLayoutGrid { x: 72.0, y: 16.0, w: 24.0, h: 80.0, color: GRID_RED },
@@ -1774,6 +1782,7 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // Axis-aligned 3-vertex path: endpoints with no handles, middle vertex with
     // both an in- and out-handle (a smooth point). World points already resolved.
     let axis_aligned = ChromeState {
+        animations: vec![],
         path_vertices: vec![
             ChromePathVertex {
                 ax: 24.0,
@@ -1817,6 +1826,7 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // `pathEditVerticesWorld` produces for a rotated node), the second vertex with
     // an out-handle. Proves the overlay tracks rotated geometry.
     let rotated = ChromeState {
+        animations: vec![],
         path_vertices: vec![
             ChromePathVertex {
                 ax: 40.0,
@@ -1883,6 +1893,7 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let (sin, cos) = 0.42f32.sin_cos();
 
     let chrome = ChromeState {
+        animations: vec![],
         labels: vec![
             // Gray idle (light-theme default `0x555555` → RGBA `0x555555FF`).
             // Anchors are staggered ~24 world units apart; at dpr 2 (×2 device)
@@ -1939,6 +1950,7 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     let chrome = ChromeState {
+        animations: vec![],
         // The same two labels `draw_chrome_labels` opens with, so the only
         // difference between the goldens is the gate.
         labels: vec![
@@ -2034,6 +2046,7 @@ fn draw_chrome_turned_box_labels(canvas: &skia_safe::Canvas, rotation_deg: f32) 
     let badge = size_badge_label(point(0.0, half_h), axis_x, axis_y, "70 × 44");
 
     let chrome = ChromeState {
+        animations: vec![],
         selection: vec![selection],
         labels: vec![name, badge],
         selection_color: 0x0D99FFFF, // chrome blue
@@ -2100,6 +2113,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF0000FF, text);
 
     let chrome = ChromeState {
+        animations: vec![],
         selection: vec![crate::scene::chrome_state::ChromeSelection {
             contour: Vec::new(),
             bbox: dragged.clone(),
@@ -2186,6 +2200,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF00FFFF, text);
 
     let chrome = ChromeState {
+        animations: vec![],
         selection: vec![crate::scene::chrome_state::ChromeSelection {
             contour: Vec::new(),
             bbox: dragged.clone(),
@@ -2272,6 +2287,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     let chrome = ChromeState {
+        animations: vec![],
         selection: vec![outline(selected.clone(), true), outline(hovered.clone(), false)],
         measure_lines: vec![
             // H dimension line: selected.right(60) → hovered.left(100) at y=40.
@@ -2343,6 +2359,7 @@ pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let bob = 0x0D99FFFFu32; // blue
 
     let chrome = ChromeState {
+        animations: vec![],
         remote_selections: vec![
             ChromeRemoteSelection {
                 bbox: ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0, skew: 0.0 },

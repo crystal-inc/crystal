@@ -58,3 +58,16 @@ pub extern "C" fn register_font(
 
 #[no_mangle]
 pub extern "C" fn unregister_font(_id: u32, _weight: u32, _style: u8) {}
+
+#[no_mangle]
+pub extern "C" fn register_animation_clip(id: u32, ptr: *const u8, len: usize) {
+    if ptr.is_null() || len == 0 || len > render_core::delta::generated_layout_v2::ANIMATION_MAX_BYTES {
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            let _ = state.register_animation_clip(id, bytes);
+        }
+    });
+}

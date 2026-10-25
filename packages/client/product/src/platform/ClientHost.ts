@@ -1,3 +1,6 @@
+import type { LocalLibraryIdentityStore } from './localLibraryIdentity';
+import type { LocalLibraryHost } from './localLibrary';
+export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
 import type { BrowserHost } from './BrowserHost';
 import type {
   FrameMetricsSnapshot,
@@ -459,6 +462,15 @@ export interface ColorSamplerHost {
 }
 
 export interface ClientHost {
+  registerCloseBarrier?(
+    drain: () => Promise<void>,
+    failed?: (error: unknown) => void,
+  ): Promise<() => void>;
+  /** Acquire full-only native integrations after product access is verified. */
+  startFullServices?(signal: AbortSignal): Promise<() => void | Promise<void>>;
+  /** Present only when the host owns a durable local file library. */
+  localLibrary?: LocalLibraryHost;
+  localLibraryIdentity?: LocalLibraryIdentityStore;
   /** Public web product origin for portable sharing URLs; null means unavailable. */
   publicApplicationOrigin?(): string | null;
   /** Present only when the shell supports isolated embedded browser sessions. */

@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 13;
+pub const DELTA_V2_VERSION: u16 = 14;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -290,7 +290,7 @@ pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR: usize = 32;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_KIND: usize = 36;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_STATE: usize = 37;
 pub const CHROME_AUTO_LAYOUT_MARK_OFFSET__PAD: usize = 38;
-pub const CHROME_HEADER_SIZE: usize = 40;
+pub const CHROME_HEADER_SIZE: usize = 44;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 28;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 16;
 pub const CHROME_SNAP_CONTACT_RECORD_SIZE: usize = 8;
@@ -326,6 +326,8 @@ pub const CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT: usize = 32;
 pub const CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT: usize = 34;
 pub const CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT: usize = 36;
 pub const CHROME_HEADER_OFFSET_SCENEREVEALCOUNT: usize = 38;
+pub const CHROME_HEADER_OFFSET_ANIMATIONCOUNT: usize = 40;
+pub const CHROME_HEADER_OFFSET_ANIMATIONVERSION: usize = 42;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -508,7 +510,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 13);
+        assert_eq!(DELTA_V2_VERSION, 14);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -694,3 +696,68 @@ mod tests {
         assert_eq!(LOD_MIN_LABEL, 0.2);
     }
 }
+
+// Immutable animation resource protocol.
+pub const ANIMATION_VERSION: u32 = 2;
+pub const ANIMATION_MAGIC: u32 = 1296649793;
+pub const ANIMATION_MAX_BYTES: usize = 16777216;
+pub const ANIMATION_MAX_PRIMITIVES: usize = 256;
+pub const ANIMATION_MAX_VARIANTS: usize = 16;
+pub const ANIMATION_MAX_SAMPLES: usize = 100000;
+pub const ANIMATION_MAX_FRAMES: usize = 100000;
+pub const ANIMATION_MAX_POINTS: usize = 65536;
+pub const ANIMATION_MAX_CLIPS: usize = 1024;
+pub const ANIMATION_MAX_INSTANCES: usize = 4096;
+pub const ANIMATION_MAX_TINTS: usize = 256;
+pub const ANIMATION_INSTANCE_SIZE: usize = 56;
+pub const ANIMATION_INSTANCE_OFFSET_ID: usize = 0;
+pub const ANIMATION_INSTANCE_OFFSET_GENERATION: usize = 4;
+pub const ANIMATION_INSTANCE_OFFSET_CLIP_ID: usize = 8;
+pub const ANIMATION_INSTANCE_OFFSET_ELAPSED_MS: usize = 12;
+pub const ANIMATION_INSTANCE_OFFSET_FLAGS: usize = 16;
+pub const ANIMATION_INSTANCE_OFFSET_PLACEMENT0: usize = 20;
+pub const ANIMATION_INSTANCE_OFFSET_PLACEMENT1: usize = 36;
+pub const ANIMATION_INSTANCE_OFFSET_TINT_COUNT: usize = 52;
+pub const ANIMATION_HEADER_SIZE: usize = 64;
+pub const ANIMATION_HEADER_OFFSET_MAGIC: usize = 0;
+pub const ANIMATION_HEADER_OFFSET_VERSION: usize = 4;
+pub const ANIMATION_HEADER_OFFSET_BYTE_LENGTH: usize = 8;
+pub const ANIMATION_HEADER_OFFSET_DURATION_MS: usize = 12;
+pub const ANIMATION_HEADER_OFFSET_INTRO_DURATION_MS: usize = 16;
+pub const ANIMATION_HEADER_OFFSET_FLAGS: usize = 20;
+pub const ANIMATION_HEADER_OFFSET_BOUNDS: usize = 24;
+pub const ANIMATION_HEADER_OFFSET_CLIP: usize = 40;
+pub const ANIMATION_HEADER_OFFSET_PRIMITIVE_COUNT: usize = 56;
+pub const ANIMATION_HEADER_OFFSET_REDUCED_PRIMITIVE_COUNT: usize = 60;
+pub const ANIMATION_PRIMITIVE_SIZE: usize = 48;
+pub const ANIMATION_PRIMITIVE_OFFSET_KIND: usize = 0;
+pub const ANIMATION_PRIMITIVE_OFFSET_TINT_SLOT: usize = 4;
+pub const ANIMATION_PRIMITIVE_OFFSET_BOUNDS: usize = 8;
+pub const ANIMATION_PRIMITIVE_OFFSET_SAMPLE_COUNT: usize = 24;
+pub const ANIMATION_PRIMITIVE_OFFSET_VARIANT_COUNT: usize = 28;
+pub const ANIMATION_PRIMITIVE_OFFSET_POINT_COUNT: usize = 32;
+pub const ANIMATION_PRIMITIVE_OFFSET_CLOSED: usize = 36;
+pub const ANIMATION_PRIMITIVE_OFFSET_WIDTH_CSS_PX: usize = 40;
+pub const ANIMATION_PRIMITIVE_OFFSET_RADIUS: usize = 44;
+pub const ANIMATION_SAMPLE_SIZE: usize = 32;
+pub const ANIMATION_SAMPLE_OFFSET_TIME_MS: usize = 0;
+pub const ANIMATION_SAMPLE_OFFSET_A: usize = 4;
+pub const ANIMATION_SAMPLE_OFFSET_B: usize = 8;
+pub const ANIMATION_SAMPLE_OFFSET_C: usize = 12;
+pub const ANIMATION_SAMPLE_OFFSET_D: usize = 16;
+pub const ANIMATION_SAMPLE_OFFSET_E: usize = 20;
+pub const ANIMATION_SAMPLE_OFFSET_F: usize = 24;
+pub const ANIMATION_SAMPLE_OFFSET_OPACITY: usize = 28;
+pub const ANIMATION_VARIANT_SIZE: usize = 24;
+pub const ANIMATION_VARIANT_OFFSET_DENSITY: usize = 0;
+pub const ANIMATION_VARIANT_OFFSET_ASSET_ID: usize = 4;
+pub const ANIMATION_VARIANT_OFFSET_WIDTH: usize = 8;
+pub const ANIMATION_VARIANT_OFFSET_HEIGHT: usize = 12;
+pub const ANIMATION_VARIANT_OFFSET_PADDING: usize = 16;
+pub const ANIMATION_VARIANT_OFFSET_FRAME_COUNT: usize = 20;
+pub const ANIMATION_FRAME_SIZE: usize = 20;
+pub const ANIMATION_FRAME_OFFSET_TIME_MS: usize = 0;
+pub const ANIMATION_FRAME_OFFSET_RECT: usize = 4;
+pub const ANIMATION_POINT_SIZE: usize = 8;
+pub const ANIMATION_POINT_OFFSET_X: usize = 0;
+pub const ANIMATION_POINT_OFFSET_Y: usize = 4;

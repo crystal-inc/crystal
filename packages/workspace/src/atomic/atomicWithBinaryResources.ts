@@ -32,6 +32,13 @@ export function atomicWithBinaryResources<T>(
   resources: WorkspaceBinaryResourceBundle,
   fn: () => T | Promise<T>,
 ): Promise<T> {
+  doc.assertPersistenceCapacity(
+    resources.fonts.reduce((size, font) => size + font.bytes.byteLength, 0) +
+      resources.images.reduce(
+        (size, image) => size + image.bytes.byteLength,
+        0,
+      ),
+  );
   const staged = copyResources(resources);
   return doc.atomic(label, () => {
     doc.stageBinaryResourcesForAtomic(staged);

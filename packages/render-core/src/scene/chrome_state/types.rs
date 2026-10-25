@@ -283,6 +283,7 @@ pub struct ChromeFocusDim {
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeState {
+    pub animations: Vec<crate::render::animations::player::AnimationInstance>,
     /// Ephemeral screen presentation, never applied to shape geometry or exports.
     pub scene_reveals: Vec<ChromeSceneReveal>,
     pub selection: Vec<ChromeSelection>,

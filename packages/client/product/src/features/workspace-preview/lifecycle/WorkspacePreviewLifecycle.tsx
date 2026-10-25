@@ -1,3 +1,5 @@
+import { workspaceRefKey } from '@repo/workspace';
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLayoutEffect } from 'react';
 import { useWorkspacePreviewRuntime } from '../context/WorkspacePreviewRuntimeContext';
 import type { WorkspacePreviewGenerator } from '../generation/types';
@@ -24,7 +26,15 @@ export function WorkspacePreviewLifecycle({
 }: {
   workspace: LifecycleWorkspace;
 }) {
-  const { generator } = useWorkspacePreviewRuntime();
+  const { generator, origin } = useWorkspacePreviewRuntime();
+  const binding = useOptionalWorkspaceDocumentBinding();
+  if (
+    binding &&
+    origin &&
+    workspaceRefKey(binding.ref) !==
+      workspaceRefKey({ workspaceId: binding.ref.workspaceId, origin })
+  )
+    return null;
 
   // A host without a preview renderer observes nothing: there is no point
   // paying for revision plumbing that can never produce a capture.

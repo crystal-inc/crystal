@@ -48,6 +48,7 @@ export interface EditorPane {
 
 /** Where the space currently is, as an opaque key panes are anchored to. */
 export interface EditorSpaceAnchorSource {
+  upgrade?(anchor: string): string;
   get(): string | null;
   /** Fires when the current anchor changes or an anchor stops existing. */
   subscribe(listener: () => void): () => void;
@@ -438,6 +439,21 @@ function useOwnedEditorSpace(
    * longer on screen.
    */
   const registerAnchor = (source: EditorSpaceAnchorSource) => {
+    if (source.upgrade) {
+      const upgrade = source.upgrade;
+      const upgraded = panesRef.current.map((pane) =>
+        pane.anchor === null ? pane : { ...pane, anchor: upgrade(pane.anchor) },
+      );
+      if (
+        upgraded.some(
+          (pane, index) => pane.anchor !== panesRef.current[index]?.anchor,
+        )
+      ) {
+        panesRef.current = upgraded;
+        setPanesState(upgraded);
+        getPersistenceOwner().request();
+      }
+    }
     anchorSourceRef.current = source;
     setAnchorSource(source);
     // Pre-anchor saved panes belong to the first restored main tab. Give them

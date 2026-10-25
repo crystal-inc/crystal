@@ -7,6 +7,12 @@ import type {
 
 export const workspaceCatalogQueryKeys = {
   all: ['workspace-catalog'] as const,
+  resource: (key: readonly unknown[], nativeScope?: string) =>
+    [
+      'workspace-catalog',
+      ...(nativeScope ? ['native', nativeScope] : []),
+      ...key,
+    ] as const,
   currentTeam: (userId: UserId, scope?: string) =>
     [
       ...workspaceCatalogQueryKeys.all,

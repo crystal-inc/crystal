@@ -7,7 +7,7 @@ import {
   useWorkspaceRealtimeConfiguration,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import {
@@ -169,6 +169,7 @@ beforeEach(() => {
           registerAsset(_id, bytes) {
             assets.push(bytes.slice());
           },
+          registerAnimationClip() {},
           render: () => 0,
           isContextLost: () => false,
           layoutSnapshot: () => null,
@@ -1866,7 +1867,7 @@ function renderWorkspacePair(main: WorkspaceDoc, side: WorkspaceDoc) {
     <QueryClientProvider client={queryClient}>
       <WorkspaceCatalogProvider
         service={{
-          ...createLocalProductServices().workspaceCatalog,
+          ...createTestProductServices().workspaceCatalog,
           createWorkspaceCatalog: async () => catalog,
         }}
       >

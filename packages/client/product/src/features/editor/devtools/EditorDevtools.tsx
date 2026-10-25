@@ -15,12 +15,18 @@ import { LogsTab } from "./tabs/logs/LogsTab";
 import { useLogsTab } from "./tabs/logs/useLogsTab";
 import { AutocompleteTab } from "./tabs/autocomplete/AutocompleteTab";
 
+import type { WorkspaceCatalogService } from "@/composition";
+
 interface EditorDevtoolsProps {
+  workspaceCatalogService?: WorkspaceCatalogService;
   /** Test seam; product builds use the capability installed on ClientHost. */
   profileRecordingHost?: ProfileRecordingHost;
 }
 
-export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {}) {
+export function EditorDevtools({
+  profileRecordingHost,
+  workspaceCatalogService,
+}: EditorDevtoolsProps = {}) {
   const logsVisibleRef = useRef(false);
   const isLogsVisible = useCallback(() => logsVisibleRef.current, []);
   const logs = useLogsTab(isLogsVisible);
@@ -77,7 +83,10 @@ export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {
         hidden={activeTab !== "performance"}
       >
         {activeTab === "performance" ? (
-          <PerformanceTab state={performance} />
+          <PerformanceTab
+            state={performance}
+            workspaceCatalogService={workspaceCatalogService}
+          />
         ) : null}
       </div>
       <div

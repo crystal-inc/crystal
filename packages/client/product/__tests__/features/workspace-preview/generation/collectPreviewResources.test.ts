@@ -306,3 +306,30 @@ describe('collectPreviewResources', () => {
     ).rejects.toThrow('conflicting font resources');
   });
 });
+it('retains distinct embedded unicode subsets in reopened native previews', async () => {
+  const result = await collectPreviewResources(
+    {
+      loadImage: async () => null,
+      getFonts: () => [
+        {
+          id: 'latin',
+          ...INTER,
+          subsetTag: 'latin',
+          bytes: new Uint8Array([0, 255]),
+        },
+        {
+          id: 'extended',
+          ...INTER,
+          subsetTag: 'latin-ext',
+          bytes: new Uint8Array([255, 1]),
+        },
+      ],
+    },
+    pageWithText(INTER),
+    fontSource(),
+  );
+  expect(result.fonts).toEqual([
+    { ...INTER, subsetTag: 'latin', bytes: new Uint8Array([0, 255]) },
+    { ...INTER, subsetTag: 'latin-ext', bytes: new Uint8Array([255, 1]) },
+  ]);
+});

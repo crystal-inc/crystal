@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { E2EAuthBridge } from '@/features/e2e-fixtures/E2EAuthBridge';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import {
   BASE_URL,
   createFakeAuthServer,
@@ -15,7 +16,10 @@ import { createMemorySessionCarrier } from '../features/auth/_memorySessionCarri
 
 const PASSWORD = 'correct horse battery';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+});
 
 /**
  * The bridge over a real session and a real password API, both talking to a fake server that
@@ -39,9 +43,11 @@ async function renderNativeBridge() {
   });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={new QueryClient()}>
-      <AuthServicesProvider session={session} api={api}>
-        {children}
-      </AuthServicesProvider>
+      <RouterProvider>
+        <AuthServicesProvider session={session} api={api}>
+          {children}
+        </AuthServicesProvider>
+      </RouterProvider>
     </QueryClientProvider>
   );
   render(<E2EAuthBridge />, { wrapper });
@@ -58,13 +64,37 @@ async function enterCredentials(
   user: ReturnType<typeof userEvent.setup>,
   credentials: unknown,
 ) {
-  const input = screen.getByRole('textbox', { name: 'E2E account credentials' });
+  const input = screen.getByRole('textbox', {
+    name: 'E2E account credentials',
+  });
   await user.click(input);
   await user.paste(JSON.stringify(credentials));
   return input as HTMLInputElement;
 }
 
 describe('E2EAuthBridge', () => {
+  it('publishes the committed product route after a history navigation', async () => {
+    window.history.replaceState(null, '', '/drafts');
+    await renderNativeBridge();
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'E2E committed route',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('/drafts');
+    act(() => {
+      window.history.pushState(null, '', '/shared-with-me');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'E2E committed route',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('/shared-with-me');
+  });
   it('signs in through the product, which keeps the refresh token in the host', async () => {
     const { user, keychain } = await renderNativeBridge();
     expect(readStatus()).toEqual({ session: 'unauthenticated', request: null });
@@ -73,7 +103,9 @@ describe('E2EAuthBridge', () => {
       email: 'ada@example.com',
       password: PASSWORD,
     });
-    await user.click(screen.getByRole('button', { name: 'Sign in E2E account' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Sign in E2E account' }),
+    );
 
     await waitFor(() =>
       expect(readStatus()).toEqual({
@@ -89,8 +121,13 @@ describe('E2EAuthBridge', () => {
   it('reports a refused sign-in as a failed request with the product error kind', async () => {
     const { user, keychain } = await renderNativeBridge();
 
-    await enterCredentials(user, { email: 'ada@example.com', password: 'wrong password!' });
-    await user.click(screen.getByRole('button', { name: 'Sign in E2E account' }));
+    await enterCredentials(user, {
+      email: 'ada@example.com',
+      password: 'wrong password!',
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Sign in E2E account' }),
+    );
 
     await waitFor(() =>
       expect(readStatus()).toEqual({
@@ -108,14 +145,21 @@ describe('E2EAuthBridge', () => {
 
   it('refreshes the session from the kept token and signs out, forgetting it', async () => {
     const { user, keychain } = await renderNativeBridge();
-    await enterCredentials(user, { email: 'ada@example.com', password: PASSWORD });
-    await user.click(screen.getByRole('button', { name: 'Sign in E2E account' }));
+    await enterCredentials(user, {
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Sign in E2E account' }),
+    );
     await waitFor(() =>
       expect(readStatus()).toMatchObject({ session: 'authenticated' }),
     );
     const signedInToken = keychain.stored();
 
-    await user.click(screen.getByRole('button', { name: 'Refresh E2E session' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Refresh E2E session' }),
+    );
     await waitFor(() =>
       expect(readStatus()).toEqual({
         session: 'authenticated',
@@ -126,7 +170,9 @@ describe('E2EAuthBridge', () => {
     expect(keychain.stored()).not.toBeNull();
     expect(keychain.stored()).not.toBe(signedInToken);
 
-    await user.click(screen.getByRole('button', { name: 'Sign out E2E account' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Sign out E2E account' }),
+    );
     await waitFor(() =>
       expect(readStatus()).toEqual({
         session: 'unauthenticated',
@@ -139,7 +185,9 @@ describe('E2EAuthBridge', () => {
   it('reports a refresh without a session as failed instead of throwing', async () => {
     const { user } = await renderNativeBridge();
 
-    await user.click(screen.getByRole('button', { name: 'Refresh E2E session' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Refresh E2E session' }),
+    );
 
     await waitFor(() =>
       expect(readStatus()).toMatchObject({

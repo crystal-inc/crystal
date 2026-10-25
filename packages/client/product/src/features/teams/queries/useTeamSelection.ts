@@ -10,14 +10,14 @@ import { useMountEffect } from '@repo/shared/react';
 import { useMutation } from '@tanstack/react-query';
 import { type TeamId, type ProjectId } from '@repo/workspace';
 
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 
 /** Selection is a persisted personal preference, never the authority for a resource route. */
 export function useTeamSelection() {
   const { catalog, identity, hosted, queryOptions, mutationOptions } =
     useWorkspaceCatalog();
   const client = useWorkspaceCatalogResourceCache();
-  const { captureNavigation } = useNavigation();
+  const { captureNavigation } = useCatalogNavigation();
   const alive = useRef(false);
   const attempt = useRef(0);
   useMountEffect(() => {

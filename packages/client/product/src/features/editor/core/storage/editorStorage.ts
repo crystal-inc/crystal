@@ -168,15 +168,20 @@ function readModuleHeights(): ModuleHeightsByWorkspace {
  */
 export function workspaceModulePersistence({
   workspaceId,
+  legacyKey,
   sizeKey,
 }: {
   workspaceId: string;
+  legacyKey?: string;
   sizeKey: string;
 }) {
   return {
     storage: {
       get<T>(key: string, fallback: T): T {
-        const stored: unknown = readModuleHeights()[workspaceId]?.[key];
+        const all = readModuleHeights();
+        const stored: unknown =
+          all[workspaceId]?.[key] ??
+          (legacyKey ? all[legacyKey]?.[key] : undefined);
         return stored === undefined ? fallback : (stored as T);
       },
       set<T>(key: string, value: T): void {

@@ -213,3 +213,27 @@ finished bundles outside the worktree before signing them, under
 `$TMPDIR/crystal-release-app-bundles/<digest>/Crystal.app` for release and
 `$TMPDIR/crystal-e2e-app-bundles/<digest>/Crystal.app` for E2E. This keeps macOS
 file-provider metadata from invalidating a signature after the build finishes.
+
+The native product webview has an explicit `native-product` capability for the
+existing platform, renderer, browser, plugin and AI commands. Local-library
+commands retain their separate account-bound capability. Both target the trusted
+`main` webview and grant no remote origin. The E2E manifest references the same
+product permission source; its additional test grants cannot establish that the
+ordinary app can boot. `src-tauri/tests/native_permissions.rs` exercises the compiled Tauri
+runtime authority without opening a window or touching Keychain.
+
+## Local files and product editions
+
+Free and Pro are account capabilities in the same installed application. Pro retains hosted defaults from `hosted.env`. The Free edition uses the native library regardless of those hosted feature flags; only auth and signed updates use the server. Pro-only provider preparation, credential discovery and MCP startup begin after Pro admission and stop when its lifetime retires.
+
+Local libraries live under the operating system's application-data directory, outside webview caches. Each opaque library directory holds its identity marker, locked SQLite WAL journal and verified recovery copies. Account/library ids and admission are checked by the native command boundary; renderer paths cannot choose arbitrary files. The in-app location action reveals the actual library in Finder. Uninstalling caches, signing out or changing edition does not delete these files. No software can protect against deleting the entire application-data directory or losing the disk; separately exported copies remain useful for that case.
+
+The native writer owns all synchronous disk work off the UI thread. Atomic journal commits use full durability; ordered receipts, integrity checks and verified checkpoints govern replay. Backups retain verified generations rather than replacing the last good copy with unverified data. Close/quit is guarded until every admitted native lease drains. Actual disk errors retain their owners and provide Retry or an emergency export.
+
+Disk and protected-identity tests use temporary directories and an injected
+in-memory protected store. They cover process crashes, lost receipts, recovery
+and disk failures without opening the application or accessing the real
+Keychain. Free/Pro browser acceptance runs headlessly against an isolated
+server. The isolated MCP check uses an ephemeral port and disables external
+client configuration. These checks do not establish native pixel or OS file
+panel acceptance.

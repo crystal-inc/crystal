@@ -32,7 +32,9 @@ vi.mock('@/features/editor/core/engine/currentDoc', () => ({
 }));
 
 vi.mock('@/features/editor/core/stores/scene', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/editor/core/stores/scene')>()),
+  ...(await importOriginal<
+    typeof import('@/features/editor/core/stores/scene')
+  >()),
   requireGraph: () => mocks.graph,
 }));
 
@@ -47,7 +49,10 @@ vi.mock('@/features/editor/core/workspace/workspaceOperationContext', () => ({
 
 vi.mock(
   '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties',
-  () => ({
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties')
+    >()),
     captureEditedTextCreationProperties:
       mocks.captureEditedTextCreationProperties,
   }),

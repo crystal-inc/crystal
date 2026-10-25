@@ -3,6 +3,8 @@ export {
   getHitTestConfig,
   getHoverBehavior,
   getParentingConfig,
+  getSelectionScopeParentId,
+  createsSelectionScope,
   canReparentNode,
   getParentingConfigByType,
   getGeometryConfig,

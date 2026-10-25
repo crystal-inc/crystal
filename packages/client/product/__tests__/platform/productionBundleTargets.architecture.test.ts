@@ -29,6 +29,11 @@ const expectedForbiddenMarkers = [
   'E2E reset status',
   'E2E auth status',
   'Sign in E2E account',
+  'E2E committed route',
+  'E2E product access',
+  'E2E distribution command',
+  'crystal:e2e:reset-network-recording',
+  'local_library_test_environment',
   '__CANDIDATE_RENDER_E2E_BRIDGE_V1__',
   'Render candidate capability corpus',
   'Render candidate missing-font readiness',
@@ -72,10 +77,7 @@ const expectedForbiddenMarkers = [
   'apps/native/src-tauri/src/native_profile_trace.rs',
   'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
 ] as const;
-const expectedProductFlowMarkers = [
-  'Agent conversation',
-  'Undo turn',
-] as const;
+const expectedProductFlowMarkers = ['Agent conversation', 'Undo turn'] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 
 type ProductionBoundaryModule =

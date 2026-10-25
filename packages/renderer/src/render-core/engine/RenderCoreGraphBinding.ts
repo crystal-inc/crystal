@@ -1,3 +1,4 @@
+import { CanvasAnimations } from '../animations/CanvasAnimations';
 import type { SceneReveal, SceneRevealPort } from '../SceneReveal';
 import { screenToWorld } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
@@ -39,6 +40,7 @@ export interface RenderCoreGraphBindingHost {
   isDestroyed(): boolean;
   isReloadRequired(): boolean;
   markDirty(): void;
+  requestComposition(): void;
   /**
    * Paint again without invalidating the scene: the core already invalidated
    * the users of the resource it just received.
@@ -50,7 +52,9 @@ export interface RenderCoreGraphBindingHost {
   requestSceneStreamFrame(): void;
   resetPushMemory(): void;
   signalReloadRequired(code: number, reason: string): void;
-  resolveAssetBytes(key: string): Uint8Array | null | Promise<Uint8Array | null>;
+  resolveAssetBytes(
+    key: string,
+  ): Uint8Array | null | Promise<Uint8Array | null>;
 }
 
 function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
@@ -74,6 +78,10 @@ export class RenderCoreGraphBinding {
       this.host.markDirty();
     },
   };
+  private resolvingChrome = false;
+  private requestComposition(): void {
+    if (!this.resolvingChrome) this.host.requestComposition();
+  }
   private readonly labelListeners = new Set<() => void>();
   readonly containerLabels: ContainerLabelSource = {
     read: (id) => this.chromeProducer?.readContainerLabel(id) ?? null,
@@ -145,6 +153,7 @@ export class RenderCoreGraphBinding {
     },
   });
 
+  readonly canvasAnimations: CanvasAnimations;
   private readonly assetRegistry: AssetRegistry;
   private readonly assetPushChannel: AssetPushChannel;
 
@@ -216,13 +225,21 @@ export class RenderCoreGraphBinding {
     );
     this.assetPushChannel = createAssetPushChannel({
       assets: this.assetRegistry,
+      shouldPush: (src) =>
+        !this.canvasAnimations?.isAnimationSource(src) ||
+        this.canvasAnimations.needsImage(src) ||
+        this.serializer?.referencesAsset(src) === true,
       getCore: () => this.host.getCore(),
       getSerializer: () => this.serializer,
       isDestroyed: () => this.host.isDestroyed(),
-      // Image bytes change pixels, never geometry or scene structure, and the
-      // core invalidates the asset's users itself. A whole-scene resync here
-      // re-projected every node once per decoded image.
+      // Resource arrival preserves the core's targeted image invalidation.
       markDirty: () => this.host.requestRender(),
+    });
+    this.canvasAnimations = new CanvasAnimations({
+      channel: this.assetPushChannel,
+      getCore: () => this.host.getCore(),
+      getSerializer: () => this.serializer,
+      markDirty: () => this.requestComposition(),
     });
   }
 
@@ -243,6 +260,7 @@ export class RenderCoreGraphBinding {
   }
 
   private bindGraph(graph: SceneGraph): void {
+    this.canvasAnimations.retireLeases();
     this.sourceGeneration = {};
     this.reveals = [];
     this.invalidatePositionBaseline();
@@ -267,6 +285,7 @@ export class RenderCoreGraphBinding {
     serializer.setSceneStreamFocus(() => this.nodesNearView());
     this.serializer = serializer;
     this.graph = graph;
+    this.canvasAnimations.rebind();
     this.needsBulk = true;
     this.host.resetPushMemory();
 
@@ -306,6 +325,7 @@ export class RenderCoreGraphBinding {
               : null,
         )
       : null;
+    this.canvasAnimations.publishBindingInvalidation();
   }
 
   /**
@@ -407,9 +427,18 @@ export class RenderCoreGraphBinding {
         ? []
         : [{ id, clip: reveal.clip, opacity: reveal.opacity }];
     });
-    const chrome = this.chromeProducer?.serialize(dirty, reveals) ?? null;
-    for (const listener of this.labelListeners) listener();
-    return chrome;
+    return (
+      this.chromeProducer?.serialize(dirty, reveals, () => {
+        // Resolve label collision/placement before accessories enter this same frame.
+        this.resolvingChrome = true;
+        try {
+          for (const listener of this.labelListeners) listener();
+          return this.canvasAnimations.snapshot();
+        } finally {
+          this.resolvingChrome = false;
+        }
+      }) ?? null
+    );
   }
 
   applyPresence(presence: GesturePresence | null): void {
@@ -462,6 +491,8 @@ export class RenderCoreGraphBinding {
     this.needsBulk = true;
     this.fontPushChannel.pushAll();
     this.assetPushChannel.pushAll();
+    // Start clip readiness after pushAll invalidates the old resource generation.
+    this.canvasAnimations.rebind();
   }
 
   registerAsset(src: string, bytes: Uint8Array): void {
@@ -485,6 +516,8 @@ export class RenderCoreGraphBinding {
   }
 
   destroy(): void {
+    this.canvasAnimations.dispose();
+    this.assetPushChannel.dispose();
     this.reveals = [];
     this.invalidatePositionBaseline();
     this.disposeFontPush?.();

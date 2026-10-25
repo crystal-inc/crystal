@@ -1,16 +1,33 @@
+import { flushSync } from 'react-dom';
+import { LocalHostUnavailable } from '@/features/product-access/LocalHostUnavailable';
+import { ProductIdentityBoundary } from '@/features/product-access/ProductIdentityBoundary';
+import { createProductSessionLifecycle } from '@/features/auth/productSessionLifecycle';
+import { useOptionalAuthTransitions } from '@/features/auth/core/authServices';
+import {
+  ProductAccessProvider,
+  useProductRuntimeContext,
+  type ProductRuntimeContext,
+} from '@/features/product-access/ProductAccessProvider';
+import { useProductCapability } from '@/features/product-access/useProductAccess';
+import { FullAccessRequired } from '@/features/product-access/ProductCapabilityBoundary';
+import { createAcquisitionContext } from '@/shared/acquisition/createAcquisitionContext';
+import { useRetireProductQueries } from '@/features/auth/queries/useRetireProductQueries';
+import type { ProductServices } from './composition';
+import { editorWorkspaceRef } from '@/navigation/workspaceRoutes';
+import {
+  WorkspaceRuntimeProvider,
+  WorkspaceDocumentsProvider,
+} from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
+import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import { createEditorResourceOrigin } from '@/features/editor/core/workspace/createEditorResourceOrigin';
 import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
 import {
   RequireWorkspaceCatalog,
   WorkspaceCatalogProvider,
-  createResourceOriginTransport,
 } from '@/features/workspace-catalog';
 
-import {
-  WorkspaceViewRevokedError,
-  type WorkspaceRealtimeProviderProps,
-  WorkspaceRealtimeProvider,
-} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { WorkspaceViewRevokedError } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import {
   WorkspaceAccessDeniedError,
   WorkspaceUpdateRejectedError,
@@ -21,7 +38,7 @@ import { SharedWithMePage } from '@/features/workspace-dashboard/shared-with-me/
 import { PersonalCollectionPage } from '@/features/workspace-dashboard/personal/PersonalCollectionPage';
 import { TeamPage } from '@/features/teams/ui/TeamPage';
 import { InvitationLanding } from '@/features/sharing/invitations/InvitationLanding';
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, useMemo, type ReactNode } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
@@ -88,6 +105,22 @@ const E2EAuthBridge =
         })),
       )
     : null;
+const E2EDistributionIdentity =
+  import.meta.env.VITE_E2E === 'true'
+    ? lazy(() =>
+        import('@/features/e2e-fixtures/E2EDistributionIdentity').then(
+          (module) => ({ default: module.E2EDistributionIdentity }),
+        ),
+      )
+    : null;
+const E2EDistributionBridge =
+  import.meta.env.VITE_E2E === 'true'
+    ? lazy(() =>
+        import('@/features/e2e-fixtures/E2EDistributionBridge').then(
+          (module) => ({ default: module.E2EDistributionBridge }),
+        ),
+      )
+    : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
@@ -101,7 +134,7 @@ import {
 import { getClientHost } from '@/platform';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { AgentDiscoveryStartup } from '@/features/agent/queries/AgentDiscoveryStartup';
-import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
+import { AuthServicesProvider } from '@/features/auth';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
@@ -127,7 +160,6 @@ import { EditorLoadingSurface } from '@/features/editor/templates/primary/Editor
 import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
 import { describeLocalStorageFailure } from '@/shared/describeLocalStorageFailure';
 
-import { type BrowserAuthSession } from '@/features/auth/authSession';
 import {
   type ProductAuthService,
   type ProductComposition,
@@ -153,79 +185,52 @@ function maybeInstallProfilerFeed(): void {
   );
 }
 
-function EditorOrigin({
-  workspaceId,
-  linkId,
-  session,
-  pending,
-  children,
-}: {
-  workspaceId: string;
-  linkId?: string;
-  session: BrowserAuthSession;
-  /** Shown for the commit before the origin is captured. */
-  pending: ReactNode;
-  children(
-    origin: ReturnType<typeof createResourceOriginTransport> &
-      Pick<
-        WorkspaceRealtimeProviderProps,
-        | 'readAccess'
-        | 'subscribeAccessChanges'
-        | 'cacheKey'
-        | 'resolveDocumentConfiguration'
-      >,
-  ): ReactNode;
-}) {
-  const [origin, setOrigin] = useState<
-    | (ReturnType<typeof createResourceOriginTransport> &
-        Pick<
-          WorkspaceRealtimeProviderProps,
-          | 'readAccess'
-          | 'subscribeAccessChanges'
-          | 'cacheKey'
-          | 'resolveDocumentConfiguration'
-        >)
-    | null
-  >(null);
-  useMountEffect(() => {
-    const captured = createEditorResourceOrigin(session, workspaceId, linkId);
-    setOrigin({
-      ...captured,
-      resolveDocumentConfiguration: (id) =>
-        createEditorResourceOrigin(
-          session,
-          id,
-          id === workspaceId ? linkId : undefined,
-        ),
-    });
-    return () => {
-      setOrigin(null);
-      captured.releaseOrigin();
-    };
-  });
-  return origin ? children(origin) : pending;
-}
-
 function AppRoutes({
   screens,
   auth,
+  documents,
 }: {
   screens: ProductScreens;
   auth: ProductAuthService;
+  documents: WorkspaceDocumentService;
 }) {
   const { route, navigate } = useNavigation();
   useSettingsShortcut();
   const EditorScreen = screens.editor ?? PrimaryLayout;
-  // Read when an update arrives, never captured: the session can change under an open editor.
-  const currentUserId = () => {
-    const snapshot = auth.session.getSnapshot();
-    return snapshot.status === 'authenticated'
-      ? snapshot.principal.userId
-      : null;
-  };
-  const backToDashboard = () => navigate({ screen: 'dashboard' });
+  const authenticated = auth.session.getSnapshot();
+  const identity = useProductRuntimeContext();
+  const collaboration = useProductCapability('collaboration');
+  const ai = useProductCapability('crystal-ai');
+  const cloud = useProductCapability('cloud-projects');
+  if (identity.kind === 'online' && authenticated.status !== 'authenticated')
+    return null;
+  const backToDashboard = () =>
+    navigate({
+      screen: 'dashboard',
+      ...('libraryId' in route && route.libraryId
+        ? { libraryId: route.libraryId }
+        : {}),
+    });
+
+  if (
+    (!collaboration &&
+      ['team', 'team-settings', 'shared-with-me', 'invitation'].includes(
+        route.screen,
+      )) ||
+    (!ai && route.screen === 'settings' && route.section === 'agents') ||
+    (!cloud && route.screen === 'editor' && !route.libraryId)
+  )
+    return <FullAccessRequired />;
 
   switch (route.screen) {
+    case 'local-unavailable':
+      return (
+        <EditorFailureScreen
+          title='Local link is unavailable'
+          message='This link does not identify a valid local library or file.'
+          onBack={backToDashboard}
+        />
+      );
     case 'team':
     case 'team-settings':
     case 'drafts':
@@ -255,7 +260,18 @@ function AppRoutes({
           <InvitationLanding key={route.token} token={route.token} />
         </RequireWorkspaceCatalog>
       );
-    case 'editor':
+    case 'editor': {
+      const reference = editorWorkspaceRef(route, {
+        accountId:
+          identity.kind === 'local-library'
+            ? identity.accountId
+            : identity.access.userId,
+        sessionId:
+          authenticated.status === 'authenticated'
+            ? authenticated.principal.sessionId
+            : '',
+        endpoint: env.VITE_API_URL,
+      });
       // `key` forces a clean remount when the user navigates to a
       // different workspace — `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
@@ -266,91 +282,64 @@ function AppRoutes({
           key={`${route.workspaceId}:${route.conversationId ?? ''}:${route.linkId ?? ''}`}
           onBack={backToDashboard}
         >
-          <EditorOrigin
-            workspaceId={route.workspaceId}
-            linkId={route.linkId}
-            session={auth.session}
-            pending={
+          <WorkspaceRuntimeProvider
+            reference={reference}
+            service={documents}
+            failed={(error, retry) =>
+              error instanceof WorkspaceAccessDeniedError ? (
+                <AccessRequestScreen
+                  accessRemoved={error instanceof WorkspaceViewRevokedError}
+                  resource={{ kind: 'workspace', id: route.workspaceId }}
+                  onBack={backToDashboard}
+                  onRetry={retry ?? undefined}
+                />
+              ) : error instanceof WorkspaceUpdateRejectedError ? (
+                <EditorFailureScreen
+                  title="Your recent changes to this file couldn't be saved"
+                  message={workspaceOpenErrorMessage(error)}
+                  onBack={backToDashboard}
+                  action={
+                    retry ? { label: 'Retry sync', onClick: retry } : undefined
+                  }
+                />
+              ) : (
+                <EditorFailureScreen
+                  title='File failed to open'
+                  message={workspaceOpenErrorMessage(error)}
+                  onBack={backToDashboard}
+                  action={
+                    retry
+                      ? { label: 'Retry connection', onClick: retry }
+                      : undefined
+                  }
+                />
+              )
+            }
+            offline={(retry) => (
+              <EditorFailureScreen
+                severity='warning'
+                title="Can't reach the server"
+                message='Still trying to open this file…'
+                onBack={backToDashboard}
+                action={{ label: 'Retry connection', onClick: retry }}
+              />
+            )}
+            fallback={
               <EditorLoadingSurface
                 workspaceId={route.workspaceId}
+                reference={reference}
                 onBack={backToDashboard}
               />
             }
           >
-            {(origin) => (
-              <WorkspaceRealtimeProvider
-                key={`${route.workspaceId}:${route.conversationId ?? ''}`}
-                documentId={route.workspaceId}
-                endpoint={origin.realtimeEndpoint(
-                  new URL('/realtime/workspace', env.VITE_API_URL).href,
-                )}
-                webSocketProtocols={origin.webSocketProtocols}
-                reauthorizeWebSocketProtocols={
-                  origin.reauthorizeWebSocketProtocols
-                }
-                fetchDocument={origin.fetch}
-                resolveDocumentConfiguration={origin.resolveDocumentConfiguration}
-                readAccess={origin.readAccess}
-                cacheKey={origin.cacheKey}
-                subscribeAccessChanges={origin.subscribeAccessChanges}
-                currentUserId={currentUserId}
-                failed={(error, retry) =>
-                  error instanceof WorkspaceAccessDeniedError ? (
-                    <AccessRequestScreen
-                      accessRemoved={error instanceof WorkspaceViewRevokedError}
-                      resource={{ kind: 'workspace', id: route.workspaceId }}
-                      onBack={backToDashboard}
-                      onRetry={retry ?? undefined}
-                    />
-                  ) : error instanceof WorkspaceUpdateRejectedError ? (
-                    <EditorFailureScreen
-                      title="Your recent changes to this file couldn't be saved"
-                      message={error.message}
-                      onBack={backToDashboard}
-                      action={
-                        retry
-                          ? { label: 'Retry sync', onClick: retry }
-                          : undefined
-                      }
-                    />
-                  ) : (
-                    <EditorFailureScreen
-                      title='File failed to open'
-                      message={workspaceOpenErrorMessage(error)}
-                      onBack={backToDashboard}
-                      action={
-                        retry
-                          ? { label: 'Retry connection', onClick: retry }
-                          : undefined
-                      }
-                    />
-                  )
-                }
-                offline={(retry) => (
-                  <EditorFailureScreen
-                    severity='warning'
-                    title="Can't reach the server"
-                    message='Still trying to open this file…'
-                    onBack={backToDashboard}
-                    action={{ label: 'Retry connection', onClick: retry }}
-                  />
-                )}
-                fallback={
-                  <EditorLoadingSurface
-                    workspaceId={route.workspaceId}
-                    onBack={backToDashboard}
-                  />
-                }
-              >
-                <EditorScreen
-                  workspaceId={route.workspaceId}
-                  conversationId={route.conversationId}
-                />
-              </WorkspaceRealtimeProvider>
-            )}
-          </EditorOrigin>
+            <EditorScreen
+              workspaceId={route.workspaceId}
+              conversationId={route.conversationId}
+            />
+          </WorkspaceRuntimeProvider>
         </EditorErrorBoundary>
       );
+    }
     case 'bench':
       return (
         <Suspense fallback={null}>
@@ -406,14 +395,17 @@ function AppRoutes({
 function ProductEditorLifetime({
   auth,
   children,
+  documents,
 }: {
   auth: ProductAuthService;
-  children: React.ReactNode;
+  children: ReactNode;
+  documents: WorkspaceDocumentService;
 }) {
+  const cloud = useProductCapability('cloud-projects');
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   const session = useSession();
   useStaleDocumentCacheCollection(
-    session.status === 'authenticated'
+    cloud && session.status === 'authenticated'
       ? {
           endpoint: new URL(env.VITE_API_URL).href,
           accountId: session.principal.userId,
@@ -421,9 +413,74 @@ function ProductEditorLifetime({
         }
       : null,
   );
-  if (session.status !== 'authenticated') return null;
+  const identity = useProductRuntimeContext();
+  const ownerId =
+    identity.kind === 'local-library'
+      ? identity.accountId
+      : identity.access.userId;
+  if (cloud && session.status !== 'authenticated') return null;
+  const editor = (
+    <EditorTabsProvider
+      key={ownerId}
+      ownerId={ownerId}
+      createCanvas={(workspaceId, pageId, title, reference) =>
+        restoreWorkspaceCanvasContent(
+          {
+            descriptor: {
+              viewId: crypto.randomUUID(),
+              paneId: 'side',
+              resource: {
+                kind: 'canvas',
+                key: workspaceId + ':' + pageId,
+                workspaceId,
+                pageId,
+                reference,
+              },
+            },
+            title,
+            viewState: null,
+          },
+          (request) => <WorkspaceCanvas request={request} />,
+          (saved) => documents.restore(saved),
+        )
+      }
+      createBrowser={(paneId, url, workspaceId, codeProject) =>
+        createBrowserContent(
+          getClientHost().browser,
+          (request) => <BrowserView request={request} />,
+          url,
+          { paneId, workspaceId, codeProject },
+        )
+      }
+    >
+      <EditorSpaceProvider
+        persistence={{
+          ownerId,
+          content: {
+            browser: (tab, context) =>
+              restoreBrowserContent(
+                tab,
+                getClientHost().browser,
+                (request) => <BrowserView request={request} />,
+                workspaceIdFromPageEditorSpaceAnchor(context.anchor),
+              ),
+            canvas: (tab) =>
+              restoreWorkspaceCanvasContent(
+                tab,
+                (request) => <WorkspaceCanvas request={request} />,
+                (saved) => documents.restore(saved),
+              ),
+          },
+        }}
+      >
+        {children}
+      </EditorSpaceProvider>
+    </EditorTabsProvider>
+  );
+  if (!cloud) return editor;
   return (
     <WorkspaceRealtimeScope
+      lifecycle={documents.hostedLifecycle}
       configuration={{
         endpoint: workspaceRealtimeEndpoint(env.VITE_API_URL),
         webSocketProtocols: auth.session.requireRealtimeProtocols,
@@ -440,58 +497,7 @@ function ProductEditorLifetime({
         },
       }}
     >
-      <EditorTabsProvider
-        key={session.principal.userId}
-        ownerId={session.principal.userId}
-        createCanvas={(workspaceId, pageId, title) =>
-          restoreWorkspaceCanvasContent(
-            {
-              descriptor: {
-                viewId: crypto.randomUUID(),
-                paneId: 'side',
-                resource: {
-                  kind: 'canvas',
-                  key: workspaceId + ':' + pageId,
-                  workspaceId,
-                  pageId,
-                },
-              },
-              title,
-              viewState: null,
-            },
-            (request) => <WorkspaceCanvas request={request} />,
-          )
-        }
-        createBrowser={(paneId, url, workspaceId, codeProject) =>
-          createBrowserContent(
-            getClientHost().browser,
-            (request) => <BrowserView request={request} />,
-            url,
-            { paneId, workspaceId, codeProject },
-          )
-        }
-      >
-        <EditorSpaceProvider
-          persistence={{
-            ownerId: session.principal.userId,
-            content: {
-              browser: (tab, context) =>
-                restoreBrowserContent(
-                  tab,
-                  getClientHost().browser,
-                  (request) => <BrowserView request={request} />,
-                  workspaceIdFromPageEditorSpaceAnchor(context.anchor),
-                ),
-              canvas: (tab) =>
-                restoreWorkspaceCanvasContent(tab, (request) => (
-                  <WorkspaceCanvas request={request} />
-                )),
-            },
-          }}
-        >
-          {children}
-        </EditorSpaceProvider>
-      </EditorTabsProvider>
+      {editor}
     </WorkspaceRealtimeScope>
   );
 }
@@ -597,65 +603,119 @@ interface ProductAppProps {
   composition: ProductComposition;
 }
 
+const productServices =
+  createAcquisitionContext<ProductServices>('ProductServices');
+type ActiveProductRuntime = {
+  context: ProductRuntimeContext;
+  services: ProductServices;
+};
+type PublishProductRuntime = (runtime: ActiveProductRuntime) => () => void;
 function ProductRuntime({ composition }: ProductAppProps) {
-  // DEV-only: when the page URL carries `?stream[=port]`, forward each frame's
-  // profiler snapshot to a local collector so it can be watched live. No-op
-  // otherwise (and in production).
   useMountEffect(() => {
     maybeInstallProfilerFeed();
   });
-
   useMountEffect(() => getClientHost().configureViewport(document));
-
-  const { auth } = composition.services;
-
-  const routes = (
-    <ReactProfilerBoundary id='route'>
-      <AppRoutes screens={composition.screens} auth={auth} />
-    </ReactProfilerBoundary>
+  const { auth } = composition;
+  const [activeRuntime, setActiveRuntime] =
+    useState<ActiveProductRuntime | null>(null);
+  const publishRuntime: PublishProductRuntime = (runtime) => {
+    setActiveRuntime(runtime);
+    return () =>
+      setActiveRuntime((current) => (current === runtime ? null : current));
+  };
+  const [transitions] = useState(() =>
+    getClientHost().localLibrary
+      ? createProductSessionLifecycle(async () => {
+          await getClientHost().localLibraryIdentity?.forget();
+        })
+      : undefined,
   );
-
-  // Both providers are non-blocking and cover every route: the dashboard lists and renames
-  // workspaces, and the editor names the open one, records its visit and drives
-  // its preview bakes. Neither one is allowed to gate a route — the screens that
-  // cannot work without them say so themselves (see `WorkspaceDashboard`).
-  const product = (
-    <ReactProfilerBoundary id='product'>
-      <AgentSessionProvider service={composition.services.agent}>
-        <AgentDiscoveryStartup />
-        <WorkspaceCatalogProvider
-          service={composition.services.workspaceCatalog}
-        >
-          <WorkspacePreviewRuntimeProvider
-            service={composition.services.workspacePreview}
-          >
-            {routes}
-          </WorkspacePreviewRuntimeProvider>
-        </WorkspaceCatalogProvider>
-      </AgentSessionProvider>
-    </ReactProfilerBoundary>
-  );
-
+  const [closeProtection, setCloseProtection] = useState<
+    'ready' | 'pending' | 'failed'
+  >(() => (getClientHost().registerCloseBarrier ? 'pending' : 'ready'));
+  useMountEffect(() => {
+    if (!transitions) return;
+    let disposed = false,
+      stop: (() => void) | undefined;
+    void getClientHost()
+      .registerCloseBarrier?.(
+        async () => {
+          flushSync(() => transitions.beginLocalChange());
+          try {
+            await transitions.drain();
+          } catch (error) {
+            transitions.afterChange();
+            throw error;
+          }
+        },
+        (error) => {
+          transitions.report(error);
+          transitions.afterChange();
+        },
+      )
+      .then(
+        (release) => {
+          if (disposed) release();
+          else {
+            stop = release;
+            setCloseProtection('ready');
+          }
+        },
+        () => {
+          if (!disposed) setCloseProtection('failed');
+        },
+      );
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  });
   return (
     <RouterProvider>
-      {/* The query client sits ABOVE the boundary: the auth screens it draws in
-          place of the product read and clear the same cache the product uses,
-          so an account change can never leave the previous account's answers
-          behind. */}
       <ApiProvider>
-        <AuthServicesProvider session={auth.session} api={auth.api}>
-          <AuthBoundary>
-            <AuthenticatedOnboardingBoundary>
-              <DocumentSyncProvider
-                session={auth.session}
-                createDocumentSync={composition.services.createDocumentSync}
-              >
-                <ProductEditorLifetime auth={auth}>
-                  {product}
-                </ProductEditorLifetime>
-              </DocumentSyncProvider>
-            </AuthenticatedOnboardingBoundary>
-          </AuthBoundary>
+        <AuthServicesProvider
+          session={auth.session}
+          api={auth.api}
+          transitions={transitions}
+        >
+          {closeProtection === 'ready' ? (
+            <ProductIdentityBoundary auth={auth}>
+              {(context) => (
+                <>
+                  {E2EDistributionIdentity ? (
+                    <Suspense fallback={null}>
+                      <E2EDistributionIdentity context={context} />
+                    </Suspense>
+                  ) : null}
+                  <ProductServiceAcquisition
+                    key={
+                      context.kind === 'online'
+                        ? JSON.stringify([
+                            context.access.userId,
+                            context.access.edition,
+                            context.access.revision,
+                          ])
+                        : JSON.stringify([context.accountId, context.libraryId])
+                    }
+                    composition={composition}
+                    context={context}
+                    publishRuntime={publishRuntime}
+                  />
+                </>
+              )}
+            </ProductIdentityBoundary>
+          ) : closeProtection === 'failed' ? (
+            <main>
+              <p role='alert'>
+                Crystal could not prepare local file protection.
+              </p>
+              <button onClick={() => window.location.reload()}>
+                Retry opening Crystal
+              </button>
+            </main>
+          ) : (
+            <p role='status'>Opening Crystal…</p>
+          )}
           {E2EAuthBridge ? (
             <Suspense fallback={null}>
               <E2EAuthBridge />
@@ -666,13 +726,145 @@ function ProductRuntime({ composition }: ProductAppProps) {
               and inside the auth services: its scene launcher opens the
               signed-in account's Performance workspaces. */}
           {import.meta.env.DEV ? (
-            <AgentSessionProvider service={composition.services.agent}>
-              <EditorDevtools />
-            </AgentSessionProvider>
+            <ProductAccessProvider value={activeRuntime?.context ?? null}>
+              <AgentSessionProvider
+                service={activeRuntime?.services.agent ?? null}
+              >
+                <EditorDevtools
+                  workspaceCatalogService={
+                    activeRuntime?.services.workspaceCatalog
+                  }
+                />
+              </AgentSessionProvider>
+            </ProductAccessProvider>
           ) : null}
         </AuthServicesProvider>
       </ApiProvider>
     </RouterProvider>
+  );
+}
+function ProductServiceAcquisition({
+  composition,
+  context,
+  publishRuntime,
+}: {
+  composition: ProductComposition;
+  context: ProductRuntimeContext;
+  publishRuntime: PublishProductRuntime;
+}) {
+  const retireQueries = useRetireProductQueries();
+  const transitions = useOptionalAuthTransitions();
+  const full = context.kind === 'online' && context.access.edition === 'pro';
+  if (!full && !getClientHost().localLibrary) return <LocalHostUnavailable />;
+  return (
+    <productServices.Provider
+      acquire={async (signal) => {
+        signal.throwIfAborted();
+        const stopFull = full
+          ? await getClientHost().startFullServices?.(signal)
+          : undefined;
+        let services: ProductServices;
+        try {
+          signal.throwIfAborted();
+          services = composition.createServices(context);
+        } catch (error) {
+          stopFull?.();
+          throw error;
+        }
+        return {
+          value: services,
+          release: () => {
+            const stoppingFull = Promise.resolve(stopFull?.());
+            retireQueries();
+            if (transitions)
+              transitions.retain(
+                async () => {
+                  await stoppingFull;
+                  await services.dispose?.();
+                },
+                () => services.exportRecovery?.() ?? Promise.resolve(),
+              );
+            else
+              void stoppingFull
+                .then(() => services.dispose?.())
+                .catch(() => {});
+          },
+        };
+      }}
+    >
+      <productServices.Require
+        pending={<p role='status'>Opening Crystal…</p>}
+        failed={(error) => <p role='alert'>{error.message}</p>}
+      >
+        <MountedProduct
+          composition={composition}
+          publishRuntime={publishRuntime}
+        />
+      </productServices.Require>
+    </productServices.Provider>
+  );
+}
+function MountedProduct({
+  composition,
+  publishRuntime,
+}: {
+  composition: ProductComposition;
+  publishRuntime: PublishProductRuntime;
+}) {
+  const services = productServices.useValue();
+  const context = useProductRuntimeContext();
+  useMountEffect(() => publishRuntime({ context, services }));
+  const { auth } = composition;
+  const full = useProductCapability('cloud-projects');
+  const documents = useMemo(
+    () =>
+      services.documents ??
+      createWorkspaceDocumentService({
+        session: auth.session,
+        apiUrl: env.VITE_API_URL,
+        localLibrary: getClientHost().localLibrary,
+      }),
+    [services.documents, auth.session],
+  );
+  const routes = (
+    <ReactProfilerBoundary id='route'>
+      <AppRoutes
+        screens={composition.screens}
+        auth={auth}
+        documents={documents}
+      />
+    </ReactProfilerBoundary>
+  );
+  const product = (
+    <DocumentSyncProvider
+      session={auth.session}
+      createDocumentSync={full ? services.createDocumentSync : undefined}
+    >
+      <WorkspaceDocumentsProvider service={documents}>
+        <AgentSessionProvider service={full ? services.agent : undefined}>
+          <ProductEditorLifetime auth={auth} documents={documents}>
+            {full && services.agent ? <AgentDiscoveryStartup /> : null}
+            <WorkspaceCatalogProvider service={services.workspaceCatalog}>
+              <WorkspacePreviewRuntimeProvider
+                service={services.workspacePreview}
+              >
+                {routes}
+              </WorkspacePreviewRuntimeProvider>
+            </WorkspaceCatalogProvider>
+            {E2EDistributionBridge ? (
+              <Suspense fallback={null}>
+                <E2EDistributionBridge services={services} />
+              </Suspense>
+            ) : null}
+          </ProductEditorLifetime>
+        </AgentSessionProvider>
+      </WorkspaceDocumentsProvider>
+    </DocumentSyncProvider>
+  );
+  return full ? (
+    <AuthenticatedOnboardingBoundary>{product}</AuthenticatedOnboardingBoundary>
+  ) : (
+    product
   );
 }
 

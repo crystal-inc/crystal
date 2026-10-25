@@ -83,6 +83,8 @@ objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCom
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CALayer", "CAMetalLayer", "CAShapeLayer", "CATransaction"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "=0.40.2", features = ["bundled", "backup"] }
 tempfile = "3"
 base64 = "0.22"
 block2 = "0.6.2"

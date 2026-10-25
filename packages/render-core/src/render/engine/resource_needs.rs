@@ -150,6 +150,8 @@ pub(super) struct ResourceNeeds {
     pub images: Vec<ImageNeed>,
     pub variants: HashSet<u32>,
     pub uploads_pending: bool,
+    pub animation_uploads_pending: bool,
+    pub animation_images: HashMap<u32, (u32, u32)>,
     /// Last observed dependencies per indexed root, including roots that have
     /// since left the viewport. Their cached tiles/snapshots still need invalidation.
     pub users: HashMap<u32, HashSet<u32>>,

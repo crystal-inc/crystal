@@ -3,6 +3,25 @@ use std::{env, fs, path::PathBuf, process::Command};
 use sha2::{Digest, Sha256};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=CRYSTAL_LOCAL_LIBRARY_API_URL");
+    let library_commands = &[
+        "local_close_arm",
+        "local_close_disarm",
+        "local_close_cancel",
+        "local_close_complete",
+        "local_library_verify_account",
+        "local_library_read_identity",
+        "local_library_create_migration",
+        "local_library_recovery_copies",
+        "local_library_restore_copy",
+        "local_library_recovery_reveal",
+        "local_library_remember_identity",
+        "local_library_forget_identity",
+        "local_library_open",
+        "local_library_close",
+        "local_library_io",
+        "local_library_reveal",
+    ];
     watch_frontend_dist();
     let canonical_app_bundle_id = canonical_app_bundle_id();
     let plugin_host_bundle_id = format!("{canonical_app_bundle_id}.plugin-host");
@@ -12,16 +31,23 @@ fn main() {
     if env::var_os("CARGO_FEATURE_E2E_RUNTIME").is_some() {
         // The live gate loads the loopback development frontend. Remote pages
         // need explicit app-command permissions as well as plugin permissions.
-        // Keep that manifest out of normal builds, whose local IPC policy is
-        // unchanged by the test-only capability overlay.
+        // Keep the additional test grants out of normal builds; both manifests
+        // share the trusted product and account-bound local-library permissions.
         println!("cargo:rerun-if-changed=e2e-permissions");
-        tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-            tauri_build::AppManifest::new()
-                .permissions_path_pattern("e2e-permissions/*.toml"),
-        ))
+        tauri_build::try_build(
+            tauri_build::Attributes::new().app_manifest(
+                tauri_build::AppManifest::new()
+                    .commands(library_commands)
+                    .permissions_path_pattern("e2e-permissions/*.toml"),
+            ),
+        )
         .expect("build native E2E permissions");
     } else {
-        tauri_build::build()
+        tauri_build::try_build(
+            tauri_build::Attributes::new()
+                .app_manifest(tauri_build::AppManifest::new().commands(library_commands)),
+        )
+        .expect("build native permissions")
     }
 }
 

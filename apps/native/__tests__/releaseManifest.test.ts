@@ -49,6 +49,8 @@ it('produces complete metadata for both architectures with signatures and hashes
   ]);
   expect(manifest.platforms['darwin-aarch64']).toEqual({
     url: 'https://github.com/crystal-inc/crystal-releases/releases/download/v1.2.3/Crystal_1.2.3_darwin-aarch64.app.tar.gz',
+    installerUrl:
+      'https://github.com/crystal-inc/crystal-releases/releases/download/v1.2.3/Crystal_1.2.3_darwin-aarch64.dmg',
     signature: 'signature-aarch64',
     sha256: createHash('sha256').update('package-aarch64').digest('hex'),
     size: Buffer.byteLength('package-aarch64'),
