@@ -1,8 +1,10 @@
-import { workspaceRefKey } from '@repo/workspace';
 import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { WorkspaceId } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
-import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
+import {
+  catalogHoldsDocument,
+  useWorkspaceCatalog,
+} from '../context/WorkspaceCatalogContext';
 
 /**
  * Records one visit to the workspace that is open, for as long as it is open.
@@ -25,26 +27,7 @@ export function WorkspaceVisitRecorder({
 }) {
   const { origin } = useWorkspaceCatalog();
   const binding = useOptionalWorkspaceDocumentBinding();
-  if (
-    origin &&
-    binding &&
-    workspaceRefKey({
-      workspaceId,
-      origin: {
-        ...origin,
-        ...(origin.kind === 'hosted' ? { linkId: undefined } : {}),
-      },
-    }) !==
-      workspaceRefKey({
-        workspaceId,
-        origin: {
-          ...binding.ref.origin,
-          ...(binding.ref.origin.kind === 'hosted'
-            ? { linkId: undefined }
-            : {}),
-        },
-      })
-  )
+  if (binding && !catalogHoldsDocument(origin, { ...binding.ref, workspaceId }))
     return null;
   return <RecordVisit workspaceId={workspaceId} />;
 }

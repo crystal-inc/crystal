@@ -1,8 +1,4 @@
 import {
-  installPageThumbnailStore,
-  openPageThumbnailStore,
-} from '../../page-thumbnails/pageThumbnailStore';
-import {
   createHostedCatalogApi,
   createHostedCatalogScope,
   createResourceLinkContext,
@@ -230,14 +226,8 @@ export function createLocalDocumentSync(input: {
         accountId === null
           ? null
           : installSceneMirrorStore(openSceneMirrorStore({ accountId }));
-      // And its pictures of those files' pages, for the split picker.
-      const uninstallThumbnails =
-        accountId === null
-          ? null
-          : installPageThumbnailStore(openPageThumbnailStore({ accountId }));
       return () => {
         uninstallMirrors?.();
-        uninstallThumbnails?.();
         if (images) {
           installWorkspaceImageStoreProvider(null);
           images.dispose();
