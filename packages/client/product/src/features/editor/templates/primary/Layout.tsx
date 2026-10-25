@@ -56,6 +56,7 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
+import { LocalPagePreviewBaking } from '@/features/editor/core/page-previews/LocalPagePreviewBaking';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
@@ -187,6 +188,7 @@ export function PrimaryLayout({
       */}
       <RequireWorkspaceCatalog>
         <WorkspaceVisitRecorder workspaceId={workspaceId} />
+        <LocalPagePreviewBaking doc={boot.doc} />
       </RequireWorkspaceCatalog>
       <RequireWorkspacePreviewRuntime>
         <WorkspacePreviewLifecycle workspace={boot.doc} />
