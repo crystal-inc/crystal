@@ -109,6 +109,91 @@ it('reads a link-only hosted preview asset using the exact manifest request orig
   await opened.catalog.destroy();
 });
 
+it('reads hosted page previews through the file\'s link origin and reports their changes', async () => {
+  const { openHostedWorkspaceCatalog } =
+    await import('@/features/workspace-catalog/hostedCatalogApi');
+  const calls: Request[] = [];
+  const opened = await openHostedWorkspaceCatalog({
+    baseUrl: 'https://api.crystal.test',
+    session: signedInProductAuth().session,
+    fetch: async (request) => {
+      calls.push(request);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith('/bootstrap'))
+        return Response.json({
+          userId: 'test-user',
+          selectedTeamId: null,
+          capabilities: { catalog: 2, teamsEnabled: true },
+        });
+      if (path === '/rpc/catalog/events')
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode(
+                  'event: message\ndata: {"json":{"seq":1,"kind":"changed","resource":{"kind":"workspace","id":"file"}}}\n\n',
+                ),
+              );
+              request.signal.addEventListener(
+                'abort',
+                () => controller.error(new DOMException('Aborted', 'AbortError')),
+                { once: true },
+              );
+            },
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        );
+      if (path === '/rpc/catalog/pagePreviews/list')
+        return Response.json({
+          json: [
+            {
+              workspaceId: 'file',
+              pageId: 'page',
+              preset: 'page-card-v1',
+              fingerprint: 'pf1:abc',
+              reference: 'opaque-page',
+              width: 720,
+              height: 450,
+              incomplete: false,
+              renderedAt: 1,
+            },
+          ],
+        });
+      if (path === '/rpc/catalog/pagePreviews/readAsset')
+        return Response.json({
+          json: { mimeType: 'image/jpeg', bytesBase64: '/9j/2Q==' },
+        });
+      return new Response(null, { status: 404 });
+    },
+  });
+  try {
+    const changed: string[] = [];
+    const stop = opened.catalog.pagePreviews.subscribe((id) => changed.push(id));
+    await vi.waitFor(() => expect(changed).toContain('file'));
+    stop();
+    opened.runtime.links.remember(
+      'https://crystal.test/workspace/file?linkId=page-link',
+    );
+    const [record] = await opened.catalog.pagePreviews.list(
+      'file' as import('@repo/workspace').WorkspaceId,
+    );
+    expect(record).toMatchObject({ pageId: 'page', fingerprint: 'pf1:abc' });
+    expect(record!.reference).toMatch(/^hosted-preview:/);
+    expect(await opened.catalog.pagePreviews.readAsset(record!.reference)).toEqual({
+      bytes: new Uint8Array([255, 216, 255, 217]),
+      mimeType: 'image/jpeg',
+    });
+    const read = calls.find(
+      (request) =>
+        new URL(request.url).pathname === '/rpc/catalog/pagePreviews/readAsset',
+    );
+    expect(read?.headers.get('x-crystal-resource-link')).toBe('page-link');
+    expect(await read?.json()).toEqual({ json: { reference: 'opaque-page' } });
+  } finally {
+    await opened.catalog.destroy();
+  }
+});
+
 it('binds a project collection query to its project URL without granting unrelated discovery', async () => {
   const { createHostedCatalogApi } =
     await import('@/features/workspace-catalog/hostedCatalogApi');
