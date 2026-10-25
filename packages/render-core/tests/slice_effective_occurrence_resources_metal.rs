@@ -8,6 +8,9 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
+#[path = "support/text_fixture.rs"]
+mod text_fixture;
+
 use std::sync::Arc;
 
 use hayro::hayro_interpret::InterpreterSettings;
@@ -15,13 +18,12 @@ use hayro::hayro_interpret::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::{AlphaColor, Srgb};
 use hayro::{RenderCache, RenderSettings, render};
 use render_core::delta::generated_layout_v2::{
-    AUTO_RESIZE_FIXED, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
-    HEADER_FLAG_BULK, IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_RECT, KIND_SLICE,
-    KIND_TEXT, LIST_STYLE_NONE, OFFSET__RESERVED, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
-    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
-    OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS,
-    SECTION_BIT_IMAGE, SECTION_BIT_TEXT, TEXT_ALIGN_LEFT, TEXT_TRUNCATION_NONE, UPSERT_CORE_SIZE,
-    VERTICAL_ALIGN_TOP,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_RECT, KIND_SLICE, KIND_TEXT,
+    OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT,
+    PAINT_SOLID, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
+    SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
 };
 use render_core::render::{
     ExportOutcome, ExportStatus, InstantClock, NodeExportRequest, RenderState, Viewport,
@@ -105,32 +107,7 @@ fn image_section() -> Vec<u8> {
 }
 
 fn text_section(text: &str) -> Vec<u8> {
-    let blob = text.as_bytes();
-    let mut out = vec![
-        AUTO_RESIZE_FIXED,
-        VERTICAL_ALIGN_TOP,
-        TEXT_TRUNCATION_NONE,
-        0,
-    ];
-    out.extend_from_slice(&(-1i32).to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&[0; 2]);
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.push(TEXT_ALIGN_LEFT);
-    out.push(LIST_STYLE_NONE);
-    out.extend_from_slice(&0f32.to_le_bytes());
-    out.extend_from_slice(&0f32.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&[0; 2]);
-    let mut span = vec![0; 52];
-    span[0..4].copy_from_slice(&1u32.to_le_bytes());
-    span[8..12].copy_from_slice(&(blob.len() as u32).to_le_bytes());
-    span[12..16].copy_from_slice(&28f32.to_le_bytes());
-    span[16..20].copy_from_slice(&400i32.to_le_bytes());
-    span[20..24].copy_from_slice(&0x000000FFu32.to_le_bytes());
-    out.extend_from_slice(&span);
-    out.extend_from_slice(blob);
-    out
+    text_fixture::solid_text_section(text, 1, 28.0, 0x000000ff, 1)
 }
 
 fn refs(visible: u32, main_component: u32) -> Vec<u8> {

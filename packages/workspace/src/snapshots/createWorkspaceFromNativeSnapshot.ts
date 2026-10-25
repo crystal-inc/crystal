@@ -1,4 +1,4 @@
-import { scanDocFonts, textFragmentToPmJson } from '@repo/engine/nodes';
+import { scanDocFonts, textFragmentToPmJson, nodeImageKeys } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import {
   decodeNativeSceneResourceBundle,
@@ -254,13 +254,7 @@ export function validateNativeSnapshotResourceClosure(
 
   for (const node of graph.getAllNodes().values()) {
     if (node.components.image) requireImage(node.components.image.src, node.id);
-    for (const item of [
-      ...(node.components.fills?.fills ?? []),
-      ...(node.components.strokes?.strokes ?? []),
-    ]) {
-      if (item.paint.type === 'image')
-        requireImage(item.paint.imageHash, node.id);
-    }
+    for (const key of nodeImageKeys(node)) requireImage(key, node.id);
 
     for (const source of Object.values(
       node.components.valueSources?.sources ?? {},
@@ -270,10 +264,8 @@ export function validateNativeSnapshotResourceClosure(
     }
     if (node.components.text) {
       const references = new Set<string>();
-      collectTextTokenRefs(
-        textFragmentToPmJson(node.components.text.doc) as PmNodeJson,
-        references,
-      );
+      const text = textFragmentToPmJson(node.components.text.doc) as PmNodeJson;
+      collectTextTokenRefs(text, references);
       for (const path of references) requireToken(path, node.id);
     }
 

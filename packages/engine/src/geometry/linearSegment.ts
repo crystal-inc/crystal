@@ -50,6 +50,23 @@ export function canonicalLinearSegment(
   };
 }
 
+/** Snap a segment's direction to an angular grid while retaining its length. */
+export function snapSegmentEndpoint(
+  start: Point,
+  end: Point,
+  stepDegrees: number,
+): Point {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const step = (stepDegrees * Math.PI) / 180;
+  const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+  const length = Math.hypot(dx, dy);
+  return {
+    x: start.x + Math.cos(angle) * length,
+    y: start.y + Math.sin(angle) * length,
+  };
+}
+
 /**
  * Bounds of arbitrary node-local tuple points in the node's parent coordinate
  * space. Uses the same center-rotation/flip affine as rendering.

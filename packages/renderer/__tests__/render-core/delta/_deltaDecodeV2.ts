@@ -239,7 +239,7 @@ export interface DecodedSpanV2 {
   pmStart: number;
   fontSize: number;
   fontWeight: number;
-  color: number;
+  fills: DecodedFillV2[];
   letterSpacing: number;
   lineHeight: number;
   lineHeightUnit: number;
@@ -799,7 +799,7 @@ function parseText(
       const byteLen = view.getUint32(off + 8, true);
       const fontSize = view.getFloat32(off + 12, true);
       const fontWeight = view.getUint32(off + 16, true);
-      const color = view.getUint32(off + 20, true);
+      const fillsByteLength = view.getUint32(off + 20, true);
       const letterSpacing = view.getFloat32(off + 24, true);
       const lineHeight = view.getFloat32(off + 28, true);
       const lineHeightUnit = assertKnown(
@@ -833,6 +833,10 @@ function parseText(
       const decorationThickness = view.getFloat32(off + 44, true);
       const decorationOffset = view.getFloat32(off + 48, true);
       off += TEXT_SPAN_RECORD_SIZE;
+      const fillCursor = new Cursor(view, off, off + fillsByteLength);
+      const fills = parseFills(fillCursor);
+      if (fillCursor.pos !== off + fillsByteLength) throw new Error('text Fill length mismatch');
+      off += fillsByteLength;
 
       spanByteLens.push(byteLen);
       spans.push({
@@ -840,7 +844,7 @@ function parseText(
         pmStart,
         fontSize,
         fontWeight,
-        color,
+        fills,
         letterSpacing,
         lineHeight,
         lineHeightUnit,
@@ -1275,7 +1279,7 @@ function spanJson(span: DecodedSpanV2): string {
   return (
     `{"font_id":${span.fontId},"pm_start":${span.pmStart}` +
     `,"font_size_bits":${f32Bits(span.fontSize)},"font_weight":${span.fontWeight}` +
-    `,"color":${span.color}` +
+    `,"fills":[${span.fills.map(fillJson).join(',')}]` +
     `,"letter_spacing_bits":${f32Bits(span.letterSpacing)},"letter_spacing_unit":${span.letterSpacingUnit}` +
     `,"line_height_bits":${f32Bits(span.lineHeight)},"line_height_unit":${span.lineHeightUnit}` +
     `,"font_style":${span.fontStyle},"text_case":${span.textCase}` +

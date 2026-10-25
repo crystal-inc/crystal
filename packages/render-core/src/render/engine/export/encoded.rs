@@ -28,7 +28,7 @@ use crate::render::engine::resources::pinned_assets::AssetExportSnapshot;
 use crate::render::engine::resources::pinned_fonts::{
     FontExportSnapshotCursor, FontExportSnapshotStep,
 };
-use crate::render::engine::text_nodes::{layout_text_batch, TextLayoutBatch};
+use crate::render::engine::text_nodes::{layout_text_batch_with_paints, TextLayoutBatch};
 use crate::render::engine::{
     alloc_render_target, AssetStore, RenderState, TextLayoutCache, MAX_TEXT_LAYOUTS_PER_FRAME,
 };
@@ -1025,9 +1025,10 @@ impl RenderState {
         // destination, so the two cannot be one map. Merged straight after, so the
         // next batch sees this one's output as hot.
         let mut fresh = TextLayoutCache::new();
-        let result = layout_text_batch(
+        let result = layout_text_batch_with_paints(
             pool,
             fonts,
+            &ExportAssets(&job.assets),
             modifiers,
             &job.subtree_text,
             TextLayoutBatch {
@@ -1049,6 +1050,7 @@ impl RenderState {
                 crate::render::engine::text_overrides::layout_effective_override_text_job(
                     pool,
                     fonts,
+                    &ExportAssets(&job.assets),
                     &job.effective_override_text[job.effective_override_laid_out],
                     &mut job.override_text,
                 );

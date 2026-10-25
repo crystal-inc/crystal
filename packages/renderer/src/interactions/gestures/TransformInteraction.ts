@@ -792,12 +792,18 @@ export class TransformInteraction implements CanvasInteraction {
     const screenY = e.clientY - canvasRect.top;
     const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
     if (!hit) return false;
-    if (hit.type === 'endpoint')
-      return this.endpointInteraction.begin(
+    if (hit.type === 'endpoint') {
+      const started = this.endpointInteraction.begin(
         hit.index,
         geometry.scopes[0]!.segment!,
         worldPoint,
       );
+      if (started) {
+        this.lastWorldPoint = worldPoint;
+        this.listenForModifiers();
+      }
+      return started;
+    }
 
     // This gesture publishes through presence, outside LocalScene. Reading the
     // effective scene therefore includes private layout but excludes our preview.
@@ -1022,8 +1028,7 @@ export class TransformInteraction implements CanvasInteraction {
       );
       this.cursorSet = true;
     }
-    this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
-    this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
+    this.listenForModifiers();
     return true;
   }
 
@@ -1032,11 +1037,7 @@ export class TransformInteraction implements CanvasInteraction {
     worldPoint: Point,
     _canvasRect: DOMRect,
   ): void {
-    if (this.endpointInteraction.isActive) {
-      this.endpointInteraction.move(worldPoint);
-      return;
-    }
-    if (!this.state) return;
+    if (!this.isActive) return;
     this.lastWorldPoint = worldPoint;
     this.applyTransform(e);
   }
@@ -1047,6 +1048,11 @@ export class TransformInteraction implements CanvasInteraction {
     metaKey: boolean;
     ctrlKey: boolean;
   }): void {
+    if (this.endpointInteraction.isActive) {
+      this.endpointInteraction.move(this.lastWorldPoint, e.shiftKey);
+      if (!this.endpointInteraction.isActive) this.removeKeyListeners();
+      return;
+    }
     if (!this.state) return;
 
     const {
@@ -1498,7 +1504,11 @@ export class TransformInteraction implements CanvasInteraction {
 
   async onPointerUp(e: PointerEvent): Promise<void> {
     if (this.endpointInteraction.isActive) {
-      await this.endpointInteraction.finish(e.type === 'pointercancel');
+      try {
+        await this.endpointInteraction.finish(e.type === 'pointercancel');
+      } finally {
+        this.removeKeyListeners();
+      }
       return;
     }
     const terminalState = this.state;
@@ -1858,6 +1868,11 @@ export class TransformInteraction implements CanvasInteraction {
     const state = this.state;
     state?.gesture.cancel();
     this.cleanupState(state);
+  }
+
+  private listenForModifiers(): void {
+    this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
+    this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
   }
 
   private removeKeyListeners(): void {

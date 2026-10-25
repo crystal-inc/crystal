@@ -275,7 +275,7 @@ fn push_blend_scope(
 
 /// Run one PDF drawing operation under its authored fill/stroke blend. The
 /// two paint kinds share this scope so support/reporting cannot drift.
-fn with_paint_blend(
+pub(super) fn with_paint_blend(
     surface: &mut Surface<'_>,
     ctx: &mut EmitCtx<'_>,
     mode: BlendMode,

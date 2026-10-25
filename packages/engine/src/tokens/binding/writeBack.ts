@@ -1,6 +1,13 @@
-import { uniformValue, withCornerValue, withSideValue } from '@repo/shared';
-import { rgbaToHex8 } from '@repo/paint';
-import { resolveTextColorRange } from '../../nodes/text/textColorRange';
+import { inheritedTextFillSources } from './textFillSources';
+import { cloneTextDocFragment } from '../../nodes/text/textDocFragment';
+import { resolveTextRange } from '../../nodes/text/textRange';
+import {
+  canonicalJsonStringify,
+  uniformValue,
+  withCornerValue,
+  withSideValue,
+} from '@repo/shared';
+import { mapTextRangeFills } from '../../nodes/text/textFills';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
@@ -41,7 +48,8 @@ export type ValueSourceWritePort = Pick<
   | 'getCollectionItem'
   | 'updateCollectionItem'
   | 'editTextBody'
->;
+> &
+  Partial<Pick<SceneGraphLike, 'getNodeLive'>>;
 
 /**
  * Convert a parsed literal into the tagged-union shape the text-mark schema
@@ -169,6 +177,74 @@ export function writeResolvedValue(
       break;
 
     case 'fill': {
+      if (target.range !== undefined && node.components.text !== undefined) {
+        const live = graph.getNodeLive?.(nodeId) ?? node;
+        const before = {
+          ...live,
+          components: {
+            ...live.components,
+            text: {
+              ...live.components.text!,
+              doc: cloneTextDocFragment(live.components.text!.doc),
+            },
+          },
+        };
+        let inherited: Record<string, import('../../nodes/types').ValueSource> =
+          {};
+        graph.editTextBody(nodeId, (body) => {
+          const edited = resolveTextRange(body.fragment, target.range!);
+          mapTextRangeFills(
+            body.fragment,
+            node.components.fills?.fills ?? [],
+            target.range!,
+            (fills) =>
+              fills.map((fill) => {
+                if (fill.referenceId !== target.fillKey) return fill;
+                if (target.field === 'opacity')
+                  return { ...fill, opacity: narrowNumber(literal, 1) };
+                if (target.stopId === undefined)
+                  return { ...fill, paint: narrowPaint(literal) };
+                const paint = fill.paint;
+                return paint.type === 'solid' || paint.type === 'image'
+                  ? fill
+                  : {
+                      ...fill,
+                      paint: {
+                        ...paint,
+                        stops: paint.stops.map((stop) =>
+                          stop.id === target.stopId
+                            ? { ...stop, color: narrowRGBA(literal) }
+                            : stop,
+                        ),
+                      },
+                    };
+              }),
+          );
+          inherited = inheritedTextFillSources(
+            before,
+            {
+              ...live,
+              components: {
+                ...live.components,
+                text: { ...live.components.text!, doc: body.fragment },
+              },
+            },
+            edited,
+            body.fragment,
+          );
+        });
+        if (Object.keys(inherited).length > 0) {
+          const current =
+            (graph.getNodeLive?.(nodeId) ?? graph.getNode(nodeId))?.components
+              .valueSources?.sources ?? {};
+          const sources = { ...inherited, ...current };
+          if (
+            canonicalJsonStringify(sources) !== canonicalJsonStringify(current)
+          )
+            graph.updateComponent(nodeId, 'valueSources', { sources });
+        }
+        break;
+      }
       if (!hasComponent(node, 'fills')) break;
       const itemId = target.fillKey;
       const current = graph.getCollectionItem(nodeId, 'fills', itemId);
@@ -194,7 +270,7 @@ export function writeResolvedValue(
         });
       } else {
         graph.updateCollectionItem(nodeId, 'fills', itemId, {
-          opacity: narrowNumber(literal, baseFontSize),
+          opacity: narrowNumber(literal, 1),
         });
       }
       break;
@@ -327,19 +403,6 @@ export function writeResolvedValue(
 
     case 'text': {
       if (!hasComponent(node, 'text')) break;
-      if (target.field === 'color') {
-        if (literal.type !== 'color') break;
-        const range = target.range;
-        graph.editTextBody(nodeId, (body) =>
-          body.applyMark('color', rgbaToHex8(literal.rgba), {
-            ...(range === undefined
-              ? {}
-              : { range: resolveTextColorRange(body.fragment, range) }),
-            tokenRef: tokenPath,
-          }),
-        );
-        break;
-      }
 
       const meta =
         TEXT_FIELD_SCHEMA[target.field as keyof typeof TEXT_FIELD_SCHEMA];
@@ -364,10 +427,7 @@ export function writeResolvedValue(
       if (units) {
         fieldValue = narrowToTaggedDimension(literal, baseFontSize, units);
       } else if (literal.type === 'dimension') {
-        fieldValue = narrowNumber(
-          literal,
-          target.field === 'colorOpacity' ? 1 : baseFontSize,
-        );
+        fieldValue = narrowNumber(literal, baseFontSize);
       } else if (literal.type === 'fontWeight') {
         fieldValue = literal.value;
       } else if (literal.type === 'string') {
@@ -378,8 +438,6 @@ export function writeResolvedValue(
         fieldValue = String(literal);
       }
 
-      const opacityRange =
-        target.field === 'colorOpacity' ? target.range : undefined;
       switch (meta.storage) {
         case 'mark':
           // Apply uniformly across the whole doc, stamping the token ref so
@@ -388,9 +446,6 @@ export function writeResolvedValue(
           graph.editTextBody(nodeId, (body) =>
             body.applyMark(target.field, fieldValue, {
               tokenRef: tokenPath ?? null,
-              ...(opacityRange !== undefined
-                ? { range: resolveTextColorRange(body.fragment, opacityRange) }
-                : {}),
             }),
           );
           break;

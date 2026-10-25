@@ -63,8 +63,9 @@ impl RetainedTextLayouts {
         Some(entry.layout)
     }
 
-    pub(super) fn insert(&mut self, id: u32, layout: CachedText, working_bytes: usize) {
+    pub(super) fn insert(&mut self, id: u32, mut layout: CachedText, working_bytes: usize) {
         self.take(id);
+        crate::render::text::release_text_paints(&mut layout);
         // A single oversized paragraph remains valid while active but must not
         // displace every reusable cold paragraph when it leaves the viewport.
         if self.max_entries == 0 || working_bytes > self.max_working_bytes {

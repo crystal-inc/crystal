@@ -194,6 +194,20 @@ function scanTextFonts(
   }
 }
 
+function scanTextImages(value: unknown, nodeId: string, references: ImageReferenceIndexV1): void {
+  if (!isRecord(value)) return;
+  if (Array.isArray(value.marks)) {
+    for (const mark of value.marks) {
+      if (!isRecord(mark) || mark.type !== 'fills' || !isRecord(mark.attrs) || !Array.isArray(mark.attrs.value)) continue;
+      for (const fill of mark.attrs.value) {
+        if (!isRecord(fill) || !isRecord(fill.paint) || fill.paint.type !== 'image' || typeof fill.paint.imageHash !== 'string') continue;
+        addImageReference(references, fill.paint.imageHash, nodeId);
+      }
+    }
+  }
+  if (Array.isArray(value.content)) for (const child of value.content) scanTextImages(child, nodeId, references);
+}
+
 function scanTextTokenReferences(
   value: unknown,
   nodeId: string,
@@ -395,6 +409,7 @@ function collectSceneResourcesWithOwnership(
   for (const node of selectedNodes) {
     if (node.components.text) {
       scanTextFonts(node.components.text.doc, node.id, fontReferences);
+      scanTextImages(node.components.text.doc, node.id, imageReferences);
       scanTextTokenReferences(
         node.components.text.doc,
         node.id,

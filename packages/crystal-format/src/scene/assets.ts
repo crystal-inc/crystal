@@ -1,25 +1,25 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CrystalBundle, CrystalFontAsset } from '../container/container';
-import type { CrystalAttrValue, CrystalDocument } from '../model/types';
+import type { CrystalDocument } from '../model/types';
 
 /** Image keys referenced by `Image.src` and by image paints inside `fill` / `stroke` JSON. */
 function referencedImageKeys(doc: CrystalDocument): Set<string> {
   const keys = new Set<string>();
-  const scan = (value: CrystalAttrValue): void => {
+  const scan = (value: unknown): void => {
     if (Array.isArray(value)) {
       for (const item of value) scan(item);
       return;
     }
     if (value !== null && typeof value === 'object') {
-      const record = value as Record<string, CrystalAttrValue>;
+      const record = value as Record<string, unknown>;
       if (record.type === 'image' && typeof record.imageHash === 'string') keys.add(record.imageHash);
       for (const nested of Object.values(record)) scan(nested);
     }
   };
   for (const node of doc.nodes.values()) {
     if (typeof node.attrs.src === 'string') keys.add(node.attrs.src);
-    if (node.attrs.fill !== undefined) scan(node.attrs.fill);
-    if (node.attrs.stroke !== undefined) scan(node.attrs.stroke);
+    scan(node.attrs);
+    scan(node.text);
   }
   return keys;
 }

@@ -59,8 +59,8 @@ describe('buildStyledParagraphs — mixed per-run styles', () => {
       { fillPaints: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 }, visible: true }] },
     );
     const [para] = buildStyledParagraphs(node);
-    expect(markValue(para!.runs[0]!.marks as RunMark[], 'color')).toBe('#ff0000');
-    expect(markValue(para!.runs[1]!.marks as RunMark[], 'color')).toBe('#0000ff');
+    expect(markValue(para!.runs[0]!.marks as RunMark[], 'fills')).toBeUndefined();
+    expect(markValue(para!.runs[1]!.marks as RunMark[], 'fills')).toMatchObject([{ paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } }, opacity: 1, visible: true }]);
   });
 
   it('applies a per-run letterSpacing / textDecoration override to just its run', () => {

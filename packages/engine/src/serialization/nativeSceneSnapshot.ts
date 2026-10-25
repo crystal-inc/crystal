@@ -7,7 +7,7 @@ import {
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
 import { SceneGraph } from '../scene/SceneGraph';
-import { portableTextColorSources } from '../scene/textColorSourceHydration';
+import { portableTextFillSources } from '../scene/textFillSourceHydration';
 import {
   nativeInstanceTextRangeMapper,
   reanchorNativeInstanceTextRanges,
@@ -610,7 +610,7 @@ function runtimeNodeToSnapshot(
     ) {
       components.valueSources = {
         sources: cloneCanonicalJson(
-          portableTextColorSources(
+          portableTextFillSources(
             node.components.text.doc,
             node.components.valueSources.sources,
           ),
@@ -678,47 +678,82 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
   return graph;
 }
 
-/** The two places a `Paint` can sit on a snapshot node. */
-type NativeScenePaintItem =
-  | NonNullable<NativeSceneNodeComponentsSnapshot['fills']>['fills'][number]
-  | NonNullable<
-      NativeSceneNodeComponentsSnapshot['strokes']
-    >['strokes'][number];
-
-/** Drop `id` from every gradient stop of one fill/stroke item. */
-function paintItemWithoutStopIdentity(item: NativeScenePaintItem): unknown {
-  const { paint } = item;
-  if (!('stops' in paint)) return item;
-  return {
-    ...item,
-    paint: {
-      ...paint,
-      stops: paint.stops.map(({ id: _id, ...rest }) => rest),
-    },
-  };
+/** The snapshot's hashing projection excludes gradient stop interaction handles. */
+function paintWithoutStopIdentity(paint: unknown): unknown {
+  if (
+    paint === null ||
+    typeof paint !== 'object' ||
+    !('stops' in paint) ||
+    !Array.isArray(paint.stops)
+  )
+    return paint;
+  return { ...paint, stops: paint.stops.map(({ id: _id, ...stop }) => stop) };
 }
 
-/**
- * The snapshot's hashing projection: gradient stop ids are removed.
- *
- * `ColorStop.id` is interaction-stable UI identity — a handle the picker drags
- * a stop by — not visual content, so two visually identical gradients must hash
- * the same or candidate comparison and deduplication break. The id itself stays
- * in the snapshot and in `canonicalizeNativeSceneSnapshot`, which is a lossless
- * encoding; only the identity hash drops it.
- *
- * Deliberately narrow: it walks only the two places a `Paint` can sit on a node
- * (`components.fills.fills[].paint` and `components.strokes.strokes[].paint`)
- * and only ever removes `id` from a stop of one of those paints. Node ids,
- * `referenceId`s, component ids and every other identifier reach the hash
- * untouched.
- */
+function paintItemWithoutStopIdentity(item: unknown): unknown {
+  return item !== null && typeof item === 'object' && 'paint' in item
+    ? { ...item, paint: paintWithoutStopIdentity(item.paint) }
+    : item;
+}
+
+function textWithoutStopIdentity(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(textWithoutStopIdentity);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      key === 'attrs' &&
+      'type' in value &&
+      value.type === 'fills' &&
+      child !== null &&
+      typeof child === 'object' &&
+      'value' in child &&
+      Array.isArray(child.value)
+        ? { ...child, value: child.value.map(paintItemWithoutStopIdentity) }
+        : key === 'content' || key === 'marks'
+          ? textWithoutStopIdentity(child)
+          : child,
+    ]),
+  );
+}
+
+function overrideWithoutStopIdentity(
+  override: NonNullable<
+    NativeSceneNodeComponentsSnapshot['instanceOverrides']
+  >['properties'][number],
+): unknown {
+  const { property, value } = override;
+  if (value.kind !== 'value') return override;
+  const list =
+    (property.kind === 'text-field' && property.field === 'fills') ||
+    (property.kind === 'component-field' &&
+      (property.component === 'fills' || property.component === 'strokes'));
+  const paint =
+    property.kind === 'collection-item-field' &&
+    (property.component === 'fills' || property.component === 'strokes') &&
+    property.field === 'paint' &&
+    !('stopId' in property);
+  return list && Array.isArray(value.value)
+    ? {
+        ...override,
+        value: {
+          ...value,
+          value: value.value.map(paintItemWithoutStopIdentity),
+        },
+      }
+    : paint
+      ? {
+          ...override,
+          value: { ...value, value: paintWithoutStopIdentity(value.value) },
+        }
+      : override;
+}
+
 function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV4): unknown {
   return {
     ...snapshot,
     nodes: snapshot.nodes.map((node) => {
-      const { fills, strokes } = node.components;
-      if (!fills && !strokes) return node;
+      const { fills, strokes, text, instanceOverrides } = node.components;
       return {
         ...node,
         components: {
@@ -736,6 +771,19 @@ function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV4): unknown {
                 strokes: {
                   ...strokes,
                   strokes: strokes.strokes.map(paintItemWithoutStopIdentity),
+                },
+              }
+            : {}),
+          ...(text
+            ? { text: { ...text, doc: textWithoutStopIdentity(text.doc) } }
+            : {}),
+          ...(instanceOverrides
+            ? {
+                instanceOverrides: {
+                  ...instanceOverrides,
+                  properties: instanceOverrides.properties.map(
+                    overrideWithoutStopIdentity,
+                  ),
                 },
               }
             : {}),

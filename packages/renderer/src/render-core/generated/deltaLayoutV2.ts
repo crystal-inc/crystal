@@ -284,7 +284,7 @@ export const TEXT_SPAN_OFFSETS = {
   byteLen: 8,
   fontSize: 12,
   fontWeight: 16,
-  color: 20,
+  fillsByteLength: 20,
   letterSpacing: 24,
   lineHeight: 28,
   lineHeightUnit: 32,

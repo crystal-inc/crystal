@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use block2::Block;
 use objc2::rc::Retained;
-use objc2::MainThreadMarker;
+use objc2::{msg_send, ClassType, MainThreadMarker};
 use objc2_app_kit::{NSModalResponse, NSOpenPanel, NSSavePanel, NSWindow, NSWindowLevel};
 use objc2_foundation::{NSArray, NSString, NSURL};
 use raw_window_handle::RawWindowHandle;
@@ -151,9 +151,21 @@ impl PanelExt for Retained<NSOpenPanel> {
     }
 }
 
+// The typed AppKit binding assumes a non-null result, but the remote panel
+// service can fail and return nil. Keep that failure optional before configuring it.
+fn open_panel(_mtm: MainThreadMarker) -> Option<Retained<NSOpenPanel>> {
+    // SAFETY: Same factory and ownership as NSOpenPanel::openPanel, allowing nil.
+    let panel: Option<Retained<NSOpenPanel>> =
+        unsafe { msg_send![NSOpenPanel::class(), openPanel] };
+    if panel.is_none() {
+        eprintln!("rfd: AppKit returned no open panel");
+    }
+    panel
+}
+
 impl Panel {
-    pub fn build_pick_file(opt: &FileDialog, mtm: MainThreadMarker) -> Self {
-        let panel = NSOpenPanel::openPanel(mtm);
+    pub fn build_pick_file(opt: &FileDialog, mtm: MainThreadMarker) -> Option<Self> {
+        let panel = open_panel(mtm)?;
 
         if !opt.filters.is_empty() {
             panel.add_filters(opt);
@@ -178,11 +190,17 @@ impl Panel {
         panel.setCanChooseDirectories(false);
         panel.setCanChooseFiles(true);
 
-        Self::new(Retained::into_super(panel), opt.parent.as_ref())
+        Some(Self::new(Retained::into_super(panel), opt.parent.as_ref()))
     }
 
-    pub fn build_save_file(opt: &FileDialog, mtm: MainThreadMarker) -> Self {
-        let panel = NSSavePanel::savePanel(mtm);
+    pub fn build_save_file(opt: &FileDialog, _mtm: MainThreadMarker) -> Option<Self> {
+        // SAFETY: Same factory and ownership as NSSavePanel::savePanel, allowing nil.
+        let panel: Option<Retained<NSSavePanel>> =
+            unsafe { msg_send![NSSavePanel::class(), savePanel] };
+        if panel.is_none() {
+            eprintln!("rfd: AppKit returned no save panel");
+        }
+        let panel = panel?;
 
         if !opt.filters.is_empty() {
             panel.add_filters(opt);
@@ -204,11 +222,11 @@ impl Panel {
             panel.set_can_create_directories(can);
         }
 
-        Self::new(panel, opt.parent.as_ref())
+        Some(Self::new(panel, opt.parent.as_ref()))
     }
 
-    pub fn build_pick_folder(opt: &FileDialog, mtm: MainThreadMarker) -> Self {
-        let panel = NSOpenPanel::openPanel(mtm);
+    pub fn build_pick_folder(opt: &FileDialog, mtm: MainThreadMarker) -> Option<Self> {
+        let panel = open_panel(mtm)?;
 
         if let Some(path) = &opt.starting_directory {
             panel.set_path(path, opt.file_name.as_deref());
@@ -224,11 +242,11 @@ impl Panel {
         panel.setCanChooseDirectories(true);
         panel.setCanChooseFiles(false);
 
-        Self::new(Retained::into_super(panel), opt.parent.as_ref())
+        Some(Self::new(Retained::into_super(panel), opt.parent.as_ref()))
     }
 
-    pub fn build_pick_folders(opt: &FileDialog, mtm: MainThreadMarker) -> Self {
-        let panel = NSOpenPanel::openPanel(mtm);
+    pub fn build_pick_folders(opt: &FileDialog, mtm: MainThreadMarker) -> Option<Self> {
+        let panel = open_panel(mtm)?;
 
         if let Some(path) = &opt.starting_directory {
             panel.set_path(path, opt.file_name.as_deref());
@@ -245,11 +263,11 @@ impl Panel {
         panel.setCanChooseFiles(false);
         panel.setAllowsMultipleSelection(true);
 
-        Self::new(Retained::into_super(panel), opt.parent.as_ref())
+        Some(Self::new(Retained::into_super(panel), opt.parent.as_ref()))
     }
 
-    pub fn build_pick_files(opt: &FileDialog, mtm: MainThreadMarker) -> Self {
-        let panel = NSOpenPanel::openPanel(mtm);
+    pub fn build_pick_files(opt: &FileDialog, mtm: MainThreadMarker) -> Option<Self> {
+        let panel = open_panel(mtm)?;
 
         if !opt.filters.is_empty() {
             panel.add_filters(opt);
@@ -271,6 +289,6 @@ impl Panel {
         panel.setCanChooseFiles(true);
         panel.setAllowsMultipleSelection(true);
 
-        Self::new(Retained::into_super(panel), opt.parent.as_ref())
+        Some(Self::new(Retained::into_super(panel), opt.parent.as_ref()))
     }
 }

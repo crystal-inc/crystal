@@ -1,6 +1,7 @@
 import { expandCornerValue, uniformValue } from '@repo/shared';
 import {
   rgbaToHex,
+  imageAdjustmentsAreNeutral,
   strokeScalarWidth,
   type Fill,
   type Stroke,
@@ -16,6 +17,7 @@ import { borderRegion, type RectCornerRadii } from '../geometry';
 import { fmt } from './format';
 import { subPathsToPathD } from './emitPath';
 import type { SerializeContext } from './context';
+import { escapeXmlAttr } from './escapeXml';
 
 /** A resolved paint reference (a hex color or a `url(#id)` gradient) plus the
  *  alpha the paint itself carries (folded into `fill-opacity`/`stroke-opacity`). */
@@ -33,7 +35,7 @@ function stopsMarkup(stops: readonly ColorStop[], precision: number): string {
     .join('');
 }
 
-function linearGradientDef(id: string, paint: LinearGradientPaint, precision: number): string {
+function linearGradientDef(id: string, paint: LinearGradientPaint, precision: number, bounds?: SerializeContext['paintBounds']): string {
   // Reconstruct the gradient axis from the stored `angle` (degrees, SVG y-down)
   // — the inverse of svg-import's `atan2(dy, dx)`. objectBoundingBox space, so
   // the axis spans the element box regardless of size.
@@ -44,22 +46,25 @@ function linearGradientDef(id: string, paint: LinearGradientPaint, precision: nu
   const y1 = 0.5 - dy / 2;
   const x2 = 0.5 + dx / 2;
   const y2 = 0.5 + dy / 2;
-  return `<linearGradient id="${id}" x1="${fmt(x1, precision)}" y1="${fmt(y1, precision)}" x2="${fmt(x2, precision)}" y2="${fmt(y2, precision)}">${stopsMarkup(paint.stops, precision)}</linearGradient>`;
+  const space = bounds ? ` gradientUnits="userSpaceOnUse" gradientTransform="scale(${fmt(bounds.width, precision)} ${fmt(bounds.height, precision)})"` : '';
+  return `<linearGradient id="${id}" x1="${fmt(x1, precision)}" y1="${fmt(y1, precision)}" x2="${fmt(x2, precision)}" y2="${fmt(y2, precision)}"${space}>${stopsMarkup(paint.stops, precision)}</linearGradient>`;
 }
 
-function radialGradientDef(id: string, paint: RadialGradientPaint, precision: number): string {
+function radialGradientDef(id: string, paint: RadialGradientPaint, precision: number, bounds?: SerializeContext['paintBounds']): string {
   const cx = paint.center.x;
   const cy = paint.center.y;
   const rx = paint.radius.x;
   const ry = paint.radius.y;
   // SVG `<radialGradient r>` is a single radius. For an elliptical radius,
   // scale the gradient's y-axis about the center via `gradientTransform`.
-  let transform = '';
+  const transforms = bounds ? [`scale(${fmt(bounds.width, precision)} ${fmt(bounds.height, precision)})`] : [];
   if (rx > 0 && Math.abs(rx - ry) > 1e-6) {
     const sy = ry / rx;
-    transform = ` gradientTransform="translate(0 ${fmt(cy * (1 - sy), precision)}) scale(1 ${fmt(sy, precision)})"`;
+    transforms.push(`translate(0 ${fmt(cy * (1 - sy), precision)}) scale(1 ${fmt(sy, precision)})`);
   }
-  return `<radialGradient id="${id}" cx="${fmt(cx, precision)}" cy="${fmt(cy, precision)}" r="${fmt(rx, precision)}"${transform}>${stopsMarkup(paint.stops, precision)}</radialGradient>`;
+  const transform = transforms.length ? ` gradientTransform="${transforms.join(' ')}"` : '';
+  const units = bounds ? ' gradientUnits="userSpaceOnUse"' : '';
+  return `<radialGradient id="${id}" cx="${fmt(cx, precision)}" cy="${fmt(cy, precision)}" r="${fmt(rx, precision)}"${units}${transform}>${stopsMarkup(paint.stops, precision)}</radialGradient>`;
 }
 
 /**
@@ -67,9 +72,8 @@ function radialGradientDef(id: string, paint: RadialGradientPaint, precision: nu
  * FAITHFUL vector (a hex color or a `<defs>` `url(#id)` ref). Angular / diamond
  * gradients have no SVG vector equivalent and the pure engine can't bake them, so
  * the paint is DROPPED (`null` — the layer is omitted) + a per-node degradation
- * recorded (never-silent; not silently flattened to a representative solid). An
- * image paint used as a fill isn't modeled in v1 (image NODES emit `<image>`
- * separately) → `null` (the layer is omitted).
+ * recorded (never-silent; not silently flattened to a representative solid). Image
+ * fills use the same embeddable-resource resolver for every shape and text run.
  */
 function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
   switch (paint.type) {
@@ -77,12 +81,12 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
       return { value: rgbaToHex(paint.color), alpha: paint.color.a };
     case 'linear-gradient': {
       const id = ctx.nextId('grad');
-      ctx.defs.push(linearGradientDef(id, paint, ctx.precision));
+      ctx.defs.push(linearGradientDef(id, paint, ctx.precision, ctx.paintBounds));
       return { value: `url(#${id})`, alpha: 1 };
     }
     case 'radial-gradient': {
       const id = ctx.nextId('grad');
-      ctx.defs.push(radialGradientDef(id, paint, ctx.precision));
+      ctx.defs.push(radialGradientDef(id, paint, ctx.precision, ctx.paintBounds));
       return { value: `url(#${id})`, alpha: 1 };
     }
     case 'angular-gradient':
@@ -91,8 +95,33 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
     case 'diamond-gradient':
       ctx.addDegradation('diamond-gradient-flattened', 'diamond gradient dropped — no SVG vector equivalent');
       return null;
-    case 'image':
-      return null;
+    case 'image': {
+      const src = ctx.image?.(paint.imageHash) ?? (/^data:image\//i.test(paint.imageHash) ? paint.imageHash : null);
+      if (!src) {
+        ctx.addDegradation('image-asset-missing', 'Image Fill asset is unavailable');
+        return null;
+      }
+      if (!imageAdjustmentsAreNeutral(paint.adjustments))
+        ctx.addDegradation('image-attributes-dropped', 'Image tone adjustments dropped');
+      const id = ctx.nextId('image-fill');
+      const width = Math.max(1e-6, ctx.paintBounds?.width ?? 1), height = Math.max(1e-6, ctx.paintBounds?.height ?? 1);
+      const fit = paint.scaleMode === 'fit' ? 'xMidYMid meet' : 'xMidYMid slice';
+      let image = `<image href="${escapeXmlAttr(src)}" width="${fmt(width, ctx.precision)}" height="${fmt(height, ctx.precision)}" preserveAspectRatio="${fit}"/>`;
+      if (paint.scaleMode === 'crop' && paint.cropTransform) {
+        const [a, b, tx, c, d, ty] = paint.cropTransform;
+        const xs = [tx, tx + a, tx + b, tx + a + b];
+        const ys = [ty, ty + c, ty + d, ty + c + d];
+        const clamp = (v: number) => Math.max(0, Math.min(1, v));
+        const left = clamp(Math.min(...xs)), top = clamp(Math.min(...ys));
+        const cropWidth = clamp(Math.max(...xs)) - left, cropHeight = clamp(Math.max(...ys)) - top;
+        if (cropWidth > 0 && cropHeight > 0)
+          image = `<image href="${escapeXmlAttr(src)}" x="${fmt(-left * width / cropWidth, ctx.precision)}" y="${fmt(-top * height / cropHeight, ctx.precision)}" width="${fmt(width / cropWidth, ctx.precision)}" height="${fmt(height / cropHeight, ctx.precision)}" preserveAspectRatio="none"/>`;
+      }
+      if (paint.scaleMode === 'tile')
+        ctx.addDegradation('image-attributes-dropped', 'Image tile size needs intrinsic image geometry');
+      ctx.defs.push(`<pattern id="${id}" width="${fmt(width, ctx.precision)}" height="${fmt(height, ctx.precision)}" patternUnits="userSpaceOnUse">${image}</pattern>`);
+      return { value: `url(#${id})`, alpha: 1 };
+    }
   }
 }
 

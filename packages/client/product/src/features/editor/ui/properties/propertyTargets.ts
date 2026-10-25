@@ -42,8 +42,7 @@ export const PROPERTY_TARGET = {
   cornerSmoothing: componentFieldTarget('cornerSmoothing', ['cornerSmoothing']),
   text: {
     content: { kind: 'text-field', field: 'content' },
-    color: { kind: 'text-field', field: 'color' },
-    colorOpacity: { kind: 'text-field', field: 'colorOpacity' },
+    fills: { kind: 'text-field', field: 'fills' },
     fontSize: { kind: 'text-field', field: 'fontSize' },
     fontFamily: { kind: 'text-field', field: 'fontFamily' },
     fontWeight: { kind: 'text-field', field: 'fontWeight' },

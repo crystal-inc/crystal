@@ -41,3 +41,5 @@ export {
   TYPOGRAPHY_FIELDS,
   type TextField,
 } from './textFields';
+
+export { readTextFillSource } from './textFillSources';

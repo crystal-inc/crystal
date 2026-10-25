@@ -288,33 +288,41 @@ function hexRoundTrips(color: { r: number; g: number; b: number; a: number }): b
 
 const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
+/** Shared node/span Fill syntax. Rich spans preserve item ids for range bindings. */
+export function fillsToAttrValue(fills: readonly Fill[]): CrystalAttrValue {
+  const only = fills.length === 1 ? fills[0]! : null;
+  if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
+    const canonical = canonicalColor(only.paint.color);
+    if (hexRoundTrips(canonical)) return hexOf(canonical);
+  }
+  return fills as unknown as CrystalAttrValue;
+}
+
+export function fillsFromAttrValue(value: CrystalAttrValue): { fills: Fill[]; error?: never } | { error: string; fills?: never } {
+  if (isStr(value)) {
+    if (!HEX.test(value)) return { error: `fill: not a hex color: ${value}` };
+    return { fills: [solidFill(hexToRgba(value))] };
+  }
+  if (isArr(value)) {
+    const error = listError(value, 'fill', fillError);
+    return error ? { error } : { fills: value as unknown as Fill[] };
+  }
+  return { error: 'fill: expected a hex string or an array of fills' };
+}
+
 const fillSpec: AttrSpec<'fills'> = {
   attr: 'fill',
   component: 'fills',
+  alwaysPrint: true,
   read(components) {
     const stored = components.fills?.fills;
-    if (stored === undefined) return undefined;
-    const fills = printedItems(components, 'fill', stored);
-    const only = fills.length === 1 ? fills[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
-      const canonical = canonicalColor(only.paint.color);
-      if (hexRoundTrips(canonical)) return hexOf(canonical);
-    }
-    return fills as unknown as CrystalAttrValue;
+    return stored === undefined ? undefined : fillsToAttrValue(printedItems(components, 'fill', stored));
   },
   write(value, draft) {
-    if (isStr(value)) {
-      if (!HEX.test(value)) return `fill: not a hex color: ${value}`;
-      draft.fills = { fills: [solidFill(hexToRgba(value))] };
-      return undefined;
-    }
-    if (isArr(value)) {
-      const error = listError(value, 'fill', fillError);
-      if (error) return error;
-      draft.fills = { fills: value as unknown as Fill[] };
-      return undefined;
-    }
-    return 'fill: expected a hex string or an array of fills';
+    const parsed = fillsFromAttrValue(value);
+    if (parsed.error !== undefined) return parsed.error;
+    draft.fills = { fills: parsed.fills };
+    return undefined;
   },
 };
 

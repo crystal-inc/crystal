@@ -21,7 +21,7 @@ import { hydrateTextFragment, type TextDocJson } from './textDocFragment';
  * implementation that hands a handle out, rather than every site that edits.
  *
  * `fragment` is the body's current content for READ helpers that resolve a
- * position or a range against it (`resolveTextColorRange`,
+ * position or a range against it (`resolveTextRange`,
  * `resolveTextRelativeRange`, …). Edits never go through it directly.
  */
 export interface TextBodyHandle {

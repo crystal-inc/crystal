@@ -1,7 +1,6 @@
 import {
-  readTextRangeColor,
-  readTextRangeOpacity,
-  resolvePinnedTextColorRange,
+  readTextRangeFills,
+  resolvePinnedTextRange,
   textFragmentToPmJson,
   textSchema,
   type ValueSource,
@@ -25,16 +24,44 @@ import {
   setPropertySource,
   type WorkspaceDoc,
 } from '@repo/workspace';
-import { equalPaint, rgbaToHex8, type Paint } from '@repo/paint';
+import { equalPaint, type Paint } from '@repo/paint';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
-import type { SelectionColor } from './collectSelectionColors';
+import type {
+  SelectionColor,
+  SelectionColorOccurrence,
+} from './collectSelectionColors';
 
 interface SelectionColorEditOptions {
   readonly doc: WorkspaceDoc;
   readonly pageId: string;
   readonly entry: SelectionColor;
   readonly localScene?: LocalSceneView | null;
+}
+
+/** Equivalent gradient rows retain each occurrence's own stop identities. */
+function paintForOccurrence(
+  paint: Paint,
+  entry: SelectionColor,
+  occurrence: SelectionColorOccurrence,
+): Paint {
+  if (
+    paint.type === 'solid' ||
+    paint.type === 'image' ||
+    entry.paint.type === 'solid'
+  )
+    return paint;
+  const originalStops = entry.paint.stops;
+  return {
+    ...paint,
+    stops: paint.stops.map((stop) => {
+      const index = originalStops.findIndex(
+        (original) => original.id === stop.id,
+      );
+      const id = occurrence.gradientStopIds?.[index];
+      return id === undefined ? stop : { ...stop, id };
+    }),
+  };
 }
 
 /** One pinned set of paint slots: merging color rows never widens an open edit. */
@@ -70,16 +97,19 @@ export class SelectionColorEditSession {
       });
       if (!current)
         throw new Error('A selection color layer is no longer available');
+      const memberPaint = paintForOccurrence(
+        paint,
+        this.options.entry,
+        occurrence,
+      );
       if (occurrence.kind === 'text') {
-        if (paint.type !== 'solid')
-          throw new Error('Text colors require a solid color');
         const fragment = current.node.components.text?.doc;
         if (!fragment)
           throw new Error('The selection color text layer was removed');
         const reference = textRangeReferenceForTarget(current) ?? fragment;
         if (
           occurrence.range.anchor !== undefined &&
-          !resolvePinnedTextColorRange(reference, occurrence.range)
+          !resolvePinnedTextRange(reference, occurrence.range)
         )
           throw new Error('The selection color text range was removed');
         if (
@@ -88,46 +118,47 @@ export class SelectionColorEditSession {
             .textContent !== occurrence.textContentAtCapture
         )
           throw new Error('The selection color text content changed');
-        const color = paint.color;
-        const previous = readTextRangeColor(
+        const items = readTextRangeFills(
           fragment,
+          current.node.components.fills?.fills ?? [],
           occurrence.range,
           reference,
         );
-        const previousOpacity = readTextRangeOpacity(
-          fragment,
-          occurrence.range,
-          reference,
-        );
-        const colorChanged =
-          previous === undefined || rgbaToHex8(previous) !== rgbaToHex8(color);
-        if (!colorChanged && previousOpacity === opacity) continue;
-        const source = this.options.doc.valueSourceIndex.getSource({
-          pageId: this.options.pageId,
-          sceneTarget: occurrence.target,
-          bindingTarget: occurrence.paintBinding,
-        });
-        if (source && colorChanged)
-          intents.push({
-            kind: 'clear-binding',
-            target: occurrence.target,
-            binding: occurrence.paintBinding,
-          });
-        if (colorChanged)
-          intents.push(
-            createSetPropertyIntent(
-              occurrence.target,
-              { kind: 'text-field', field: 'color', range: occurrence.range },
-              color,
-            ),
-          );
-        if (previousOpacity !== opacity)
+        const index =
+          items?.findIndex((item) => item.referenceId === occurrence.itemId) ??
+          -1;
+        const item =
+          index >= 0 ? items?.[index] : items?.[occurrence.itemIndex];
+        if (
+          !item ||
+          (index < 0 &&
+            (item.referenceId !== undefined ||
+              items?.length !== occurrence.collectionLength))
+        )
+          throw new Error('The selection color text paint slot has changed');
+        if (!equalPaint(item.paint, memberPaint))
           intents.push(
             createSetPropertyIntent(
               occurrence.target,
               {
-                kind: 'text-field',
-                field: 'colorOpacity',
+                kind: 'collection-item-field',
+                component: 'fills',
+                itemId: occurrence.itemId,
+                field: 'paint',
+                range: occurrence.range,
+              },
+              memberPaint,
+            ),
+          );
+        if (item.opacity !== opacity)
+          intents.push(
+            createSetPropertyIntent(
+              occurrence.target,
+              {
+                kind: 'collection-item-field',
+                component: 'fills',
+                itemId: occurrence.itemId,
+                field: 'opacity',
                 range: occurrence.range,
               },
               opacity,
@@ -152,25 +183,6 @@ export class SelectionColorEditSession {
             item.opacity !== this.options.entry.opacity))
       )
         throw new Error('The selection color paint slot has changed');
-      const memberPaint =
-        paint.type !== 'solid' &&
-        paint.type !== 'image' &&
-        this.options.entry.paint.type !== 'solid'
-          ? {
-              ...paint,
-              stops: paint.stops.map((stop) => {
-                const entryPaint = this.options.entry.paint;
-                const originalIndex =
-                  entryPaint.type === 'solid'
-                    ? -1
-                    : entryPaint.stops.findIndex(
-                        (original) => original.id === stop.id,
-                      );
-                const id = occurrence.gradientStopIds?.[originalIndex];
-                return id === undefined ? stop : { ...stop, id };
-              }),
-            }
-          : paint;
       const changes = { paint: memberPaint, opacity };
       if (
         !equalPaint(item.paint, memberPaint) &&
@@ -281,8 +293,6 @@ export async function bindSelectionColor(options: {
       for (const occurrence of options.entry.occurrences) {
         let bindingTarget: BindingTarget = occurrence.paintBinding;
         if (options.stopId !== undefined) {
-          if (occurrence.kind !== 'collection')
-            throw new Error('The sampled gradient stop is no longer available');
           const stopIndex =
             options.entry.paint.type === 'solid'
               ? -1

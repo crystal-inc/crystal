@@ -639,7 +639,7 @@ function buildText(): Fixture {
           text: 'Bold ',
           marks: [
             { type: 'fontWeight', attrs: { value: 700 } },
-            { type: 'color', attrs: { value: '#ff0000' } },
+            { type: 'fills', attrs: { value: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } },
           ],
         },
         {
@@ -661,7 +661,7 @@ function buildText(): Fixture {
       runs: [
         {
           text: 'green',
-          marks: [{ type: 'color', attrs: { value: '#00ff00' } }],
+          marks: [{ type: 'fills', attrs: { value: [solidFill({ r: 0, g: 1, b: 0, a: 1 })] } }],
         },
       ],
     },

@@ -428,6 +428,8 @@ function mapNodeType(
   // an image-filled rectangle with a text child keeps its text.
   if (hasChildren) return 'frame';
 
+  if (figmaType === 'TEXT') return 'text';
+
   if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints))
     return 'image';
 
@@ -439,7 +441,6 @@ function mapNodeType(
   // (progress ring, pie) has its real shape only in `fillGeometry`, so route
   // it to a path. The primitive can't express the inner radius / partial sweep.
   if (figmaType === 'ELLIPSE') return isArcEllipse(nc) ? 'path' : 'ellipse';
-  if (figmaType === 'TEXT') return 'text';
   // Arrowheads render only on `arrow` nodes.
   // convertEndpoints is the single source of truth: non-null = there is
   // something visible to render.
@@ -656,13 +657,8 @@ function processNode(
     }
   } else if (
     nodeType !== 'image' &&
-    nodeType !== 'line' &&
-    nodeType !== 'text'
+    nodeType !== 'line'
   ) {
-    // Text fills are glyph colours and are already represented by the text
-    // document's per-run `color` marks. Attaching the base Figma fill as a
-    // node-level fill as well would make `flattenTextNode` treat it as an
-    // intentional whole-node override and erase mixed run colours.
     const paintSource =
       (nodeType === 'frame' || nodeType === 'section') &&
       nc.backgroundPaints?.length
@@ -681,7 +677,9 @@ function processNode(
         'A frame image background could not be represented and was dropped',
       );
     }
-    const fills = convertFills(paintSource, pushForNode);
+    const fills = nodeType === 'text' && paintSource === undefined
+      ? node.components.fills?.fills ?? []
+      : convertFills(paintSource, pushForNode, nodeType === 'text' ? (paint) => resolveImageSrc({ ...nc, fillPaints: [paint] }, blobs, zipImages, pushForNode)?.src ?? null : undefined);
     if (fills.length > 0 || node.components.fills) {
       node.components.fills = { fills };
     }
@@ -742,7 +740,7 @@ function processNode(
 
   // Text
   if (nodeType === 'text') {
-    node.components.text = convertText(nc, pushForNode);
+    node.components.text = convertText(nc, pushForNode, (paint) => resolveImageSrc({ ...nc, fillPaints: [paint] }, blobs, zipImages, pushForNode)?.src ?? null);
   }
 
   // Image

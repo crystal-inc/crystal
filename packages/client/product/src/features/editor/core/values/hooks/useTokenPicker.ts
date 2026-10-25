@@ -3,12 +3,11 @@ import { useSceneGraph } from '../../hooks/useSelectedScene';
 import { useCallback, useMemo, useState, type MouseEvent } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import {
-  bindingTargetKey,
   type BindingTarget,
   type TokenType,
   isPropertySourceTarget,
 } from '@repo/engine/tokens';
-import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
+import { type SceneTarget } from '@repo/engine/scene';
 import {
   applyToken,
   clearBindingAt,
@@ -17,9 +16,7 @@ import {
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { submitWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useScenePageId } from '@/features/editor/core/hooks';
-import { useCanvasSceneStore } from '@/features/editor/core/hooks/useCanvasState';
-import { useNodeValueSources } from './useNodeValueSources';
-import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
+import { useValueSource } from './useValueSource';
 
 /**
  * State machine shared by every input that surfaces a `{token}` pill +
@@ -38,12 +35,10 @@ export function useTokenPicker(
   target: BindingTarget | undefined,
   sceneTarget?: SceneTarget,
 ) {
-  const bindings = useNodeValueSources(nodeId ?? '');
   const scene = useWorkspaceSceneContext();
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
   const pageId = useScenePageId();
-  const sceneVersion = useCanvasSceneStore((state) => state.version);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   const exactSceneTarget = useMemo(
@@ -51,32 +46,7 @@ export function useTokenPicker(
       sceneTarget ?? (nodeId ? ({ kind: 'node', nodeId } as const) : undefined),
     [nodeId, sceneTarget],
   );
-  const exactSceneTargetKey = exactSceneTarget
-    ? sceneTargetKey(exactSceneTarget)
-    : '';
-  const targetKey = target ? bindingTargetKey(target) : '';
-  const binding = useMemo(() => {
-    if (!nodeId || !target) return undefined;
-    if (pageId && exactSceneTarget && isPropertySourceTarget(target)) {
-      return doc.valueSourceIndex.getSource({
-        pageId,
-        sceneTarget: exactSceneTarget,
-        bindingTarget: target,
-      });
-    }
-    return getBindingForTarget(bindings, target);
-    // Stable semantic keys keep this lookup reactive without depending on
-    // freshly allocated target objects from the panel presentation model.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    bindings,
-    doc,
-    exactSceneTargetKey,
-    nodeId,
-    pageId,
-    sceneVersion,
-    targetKey,
-  ]);
+  const binding = useValueSource(nodeId, target, exactSceneTarget);
 
   const openPicker = useCallback((e: MouseEvent) => {
     setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());

@@ -112,6 +112,7 @@ function validatePropertyTarget(value: unknown, label: string): void {
           'component',
           'itemId',
           'field',
+          'range',
           ...(hasSubField ? ['subField'] : []),
           ...(hasStopId ? ['stopId'] : []),
         ]),
@@ -122,6 +123,14 @@ function validatePropertyTarget(value: unknown, label: string): void {
       assertNonEmptyString(value.field, `${label}.field`);
       if (hasSubField)
         assertNonEmptyString(value.subField, `${label}.subField`);
+      if (value.range !== undefined) {
+        if (value.component !== 'fills')
+          throw new Error(`${label}.range requires fills`);
+        validatePropertyTarget(
+          { kind: 'text-field', field: 'fills', range: value.range },
+          label,
+        );
+      }
       if (hasStopId) {
         if (
           (value.component !== 'fills' && value.component !== 'strokes') ||
@@ -137,12 +146,12 @@ function validatePropertyTarget(value: unknown, label: string): void {
       assertExactKeys(value, new Set(['kind', 'field', 'range']), label);
       assertNonEmptyString(value.field, `${label}.field`);
       if (value.range !== undefined) {
-        if (value.field !== 'color' && value.field !== 'colorOpacity')
-          throw new Error(`${label}.range requires a text color property`);
+        if (value.field !== 'fills')
+          throw new Error(`${label}.range requires a text fills property`);
         assertPlainObject(value.range, `${label}.range`);
         assertExactKeys(
           value.range,
-          new Set(['from', 'to', 'anchor']),
+          new Set(['from', 'to', 'anchor', 'id']),
           `${label}.range`,
         );
         assertNumber(value.range.from, `${label}.range.from`);
@@ -155,6 +164,8 @@ function validatePropertyTarget(value: unknown, label: string): void {
         ) {
           throw new Error(`${label}.range is not a non-empty PM range`);
         }
+        if (value.range.id !== undefined)
+          assertNonEmptyString(value.range.id, `${label}.range.id`);
         if (value.range.anchor !== undefined)
           assertString(value.range.anchor, `${label}.range.anchor`);
       }
@@ -451,7 +462,7 @@ function validateNumberTuple(
   value.forEach((item, index) => assertNumber(item, `${label}[${index}]`));
 }
 
-function validateFill(value: unknown, label: string): void {
+export function validateFill(value: unknown, label: string): void {
   assertPlainObject(value, label);
   assertExactKeys(
     value,
@@ -645,15 +656,21 @@ export function validateBehaviorPayload(
 }
 
 /** True when the validated entry — and each of its params — kept every own key of the raw value. */
-function isUnnormalizedBehaviorEntry(raw: unknown, entry: BehaviorEntry): boolean {
+function isUnnormalizedBehaviorEntry(
+  raw: unknown,
+  entry: BehaviorEntry,
+): boolean {
   try {
-    if (Object.keys(raw as object).length !== Object.keys(entry).length) return false;
+    if (Object.keys(raw as object).length !== Object.keys(entry).length)
+      return false;
     const rawParams = (raw as { params?: unknown }).params;
     if (entry.params === undefined) return true;
-    if (!Array.isArray(rawParams) || rawParams.length !== entry.params.length) return false;
+    if (!Array.isArray(rawParams) || rawParams.length !== entry.params.length)
+      return false;
     return entry.params.every(
       (param, index) =>
-        Object.keys(rawParams[index] as object).length === Object.keys(param).length,
+        Object.keys(rawParams[index] as object).length ===
+        Object.keys(param).length,
     );
   } catch {
     return false;
@@ -1040,16 +1057,8 @@ function validateComponentPayload(
       );
       return;
     case 'endpoints':
-      assertEnum(
-        value.start,
-        ENDPOINT_STYLES,
-        `${label}.start`,
-      );
-      assertEnum(
-        value.end,
-        ENDPOINT_STYLES,
-        `${label}.end`,
-      );
+      assertEnum(value.start, ENDPOINT_STYLES, `${label}.start`);
+      assertEnum(value.end, ENDPOINT_STYLES, `${label}.end`);
       return;
     case 'image':
       assertNonEmptyString(value.src, `${label}.src`);

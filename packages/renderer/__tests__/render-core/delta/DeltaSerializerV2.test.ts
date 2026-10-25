@@ -580,7 +580,7 @@ describe('DeltaSerializerV2', () => {
     expect(new DataView(s.serializeIncremental()).getUint32(6, true)).toBe(1);
   });
 
-  it('uses the first visible solid node fill as the effective text color', () => {
+  it('inherits node Fill for unmarked text', () => {
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
       fills: {
@@ -599,7 +599,7 @@ describe('DeltaSerializerV2', () => {
             runs: [
               {
                 text: 'Text',
-                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
+                marks: [],
               },
             ],
           },
@@ -613,10 +613,10 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0xff0000ff);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ paint: { rgba: 0xff0000ff }, visible: true, opacity: 1 }]);
   });
 
-  it('keeps each text run color when no visible solid node fill exists', () => {
+  it('keeps range Fill overrides', () => {
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
       text: {
@@ -632,7 +632,7 @@ describe('DeltaSerializerV2', () => {
             runs: [
               {
                 text: 'Text',
-                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
+                marks: [{ type: 'fills', attrs: { value: [solidFill({ r: 0, g: 0, b: 1, a: 1 })] } }],
               },
             ],
           },
@@ -646,10 +646,10 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0x0000ffff);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ paint: { rgba: 0x0000ffff } }]);
   });
 
-  it('skips hidden fills and composes the selected fill alpha with its opacity', () => {
+  it('preserves every Fill layer with independent visibility and opacity', () => {
     const g = createStandaloneSceneGraph();
     const text = createNode('text', {
       fills: {
@@ -676,7 +676,7 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0x00ff0040);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ visible: false, paint: { rgba: 0xff0000ff } }, { visible: true, opacity: 0.5, paint: { rgba: 0x00ff0080 } }]);
   });
 
   it('remove of a container retires interned ids of its emitted descendants (no leak)', () => {

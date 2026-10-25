@@ -73,8 +73,6 @@ export const EDIT_LABEL = {
   leadingTrim: field('Vertical trim'),
   textTruncation: field('Truncate text'),
   listStyle: field('List style'),
-  color: field('Text color'),
-  colorOpacity: field('Text color opacity'),
 
   // Image
   image: field('Image'),
@@ -83,9 +81,10 @@ export const EDIT_LABEL = {
   imageAdjust: field('Image adjustment'),
   imageTileScale: field('Image tile scale'),
 
-  // Arrowheads
+  // Line endpoints
   start: field('Start point'),
   end: field('End point'),
+  swapEndpoints: field('Swap endpoints'),
 
   // Auto-layout
   autoLayout: field('Auto-layout'),

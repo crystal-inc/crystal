@@ -25,6 +25,9 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
+#[path = "support/text_fixture.rs"]
+mod text_fixture;
+
 use std::time::Instant;
 
 use objc2::rc::Retained;
@@ -37,12 +40,11 @@ use skia_safe::{
 
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    AUTO_RESIZE_FIXED, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
-    HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, KIND_TEXT, LIST_STYLE_NONE,
-    OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT,
-    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_REMOVE, OP_UPSERT,
-    PAINT_SOLID, REMOVE_SIZE, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_TEXT,
-    TEXT_ALIGN_LEFT, TEXT_TRUNCATION_NONE, UPSERT_CORE_SIZE, VERTICAL_ALIGN_TOP,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    KIND_FRAME, KIND_INSTANCE, KIND_RECT, KIND_TEXT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
+    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
+    OFFSET_Y, OFFSET__RESERVED, OP_REMOVE, OP_UPSERT, PAINT_SOLID, REMOVE_SIZE,
+    SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, RenderState, Viewport};
@@ -1242,38 +1244,9 @@ fn cp_values_text(pairs: &[(u32, &str)]) -> Vec<u8> {
 }
 
 /// One-paragraph one-span TEXT section carrying `text` (valid UTF-8) at `size`px,
-/// BLACK (`0x000000FF`), fixed box. Mirrors the proven `text_budget` span layout
-/// (52-byte span record at the generated offsets), but opaque so it actually paints.
+/// BLACK (`0x000000FF`), fixed box, using the shared TEXT wire fixture.
 fn cp_text_section(text: &str, size: f32) -> Vec<u8> {
-    let blob = text.as_bytes();
-    // container header (12 B): auto-resize / vertical-align / truncation + pad, maxLines,
-    // paragraphCount, pad2.
-    let mut b = vec![AUTO_RESIZE_FIXED, VERTICAL_ALIGN_TOP, TEXT_TRUNCATION_NONE, 0];
-    b.extend_from_slice(&(-1i32).to_le_bytes()); // maxLines: none
-    b.extend_from_slice(&1u16.to_le_bytes()); // paragraphCount
-    b.extend_from_slice(&[0u8; 2]); // pad2
-    // paragraph header (16 B)
-    b.extend_from_slice(&1u16.to_le_bytes()); // spanCount
-    b.push(TEXT_ALIGN_LEFT);
-    b.push(LIST_STYLE_NONE);
-    b.extend_from_slice(&0f32.to_le_bytes()); // paragraphSpacing
-    b.extend_from_slice(&0f32.to_le_bytes()); // paragraphIndent
-    b.extend_from_slice(&0u16.to_le_bytes()); // listLevel
-    b.extend_from_slice(&[0u8; 2]); // pad
-    // span record (52 B — exact generated_layout_v2 offsets)
-    let mut span = vec![0u8; 52];
-    span[0..4].copy_from_slice(&1u32.to_le_bytes()); // fontId (falls back to bundled Inter)
-    span[4..8].copy_from_slice(&0u32.to_le_bytes()); // pmStart
-    span[8..12].copy_from_slice(&(blob.len() as u32).to_le_bytes()); // byteLen
-    span[12..16].copy_from_slice(&size.to_le_bytes()); // fontSize
-    span[16..20].copy_from_slice(&400i32.to_le_bytes()); // fontWeight
-    span[20..24].copy_from_slice(&0x000000FFu32.to_le_bytes()); // color: opaque BLACK (0xRRGGBBAA)
-    span[24..28].copy_from_slice(&0f32.to_le_bytes()); // letterSpacing
-    span[28..32].copy_from_slice(&0f32.to_le_bytes()); // lineHeight
-    // units/fontStyle/textCase/decoration bytes stay 0 (their none/auto encodings)
-    b.extend_from_slice(&span);
-    b.extend_from_slice(blob);
-    b
+    text_fixture::solid_text_section(text, 1, size, 0x000000ff, 1)
 }
 
 /// Variant 10 (200×48 transparent frame at world 0,0) holds a TEXT child 11 whose

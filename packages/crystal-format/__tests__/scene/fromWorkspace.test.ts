@@ -69,7 +69,7 @@ describe('fromWorkspace', () => {
     ]);
     expect(model.baseFontSize).toBe(doc.tokenStore.getBaseFontSize());
     expect(print(model)).toContain(
-      '<Text id="title" name="Title" x={48} y={48} w={800} h={64}>Hello</Text>',
+      '<Text id="title" name="Title" x={48} y={48} w={800} h={64} fill="#000000">Hello</Text>',
     );
   });
 

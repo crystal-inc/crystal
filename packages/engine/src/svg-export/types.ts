@@ -1,3 +1,4 @@
+import type { Fill } from '@repo/paint';
 import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
 import type { ExportError, ExportReport } from '../export';
 import type { BaseNode } from '../nodes/types';
@@ -14,7 +15,7 @@ import type { BaseNode } from '../nodes/types';
  * One styled text run within a positioned line, in NODE-LOCAL paint coords.
  * `xOffset` is the run's inline offset within its line; the style fields are
  * resolved by the caller (the client product) from the PM doc, matched to the geometry
- * run by PM span. `fill` is any CSS color string.
+ * run by PM span. `fills` carries resolved glyph paint layers.
  */
 export interface PositionedTextRun {
   xOffset: number;
@@ -23,7 +24,7 @@ export interface PositionedTextRun {
   fontSize: number;
   fontWeight: number;
   fontStyle: 'normal' | 'italic';
-  fill: string;
+  fills: readonly Fill[];
   textDecoration?: string;
 }
 
@@ -69,6 +70,8 @@ export interface TextGeometryOccurrence {
 export interface SerializeSvgOptions {
   /** Namespace local SVG references when embedding independent exports. */
   idPrefix?: string;
+  /** Resolve image Fill handles to an embeddable source. */
+  image?: (hash: string) => string | null;
   /** Positioned text geometry. Absent → best-effort single-block text (lossy). */
   text?: TextGeometryProvider;
   /**

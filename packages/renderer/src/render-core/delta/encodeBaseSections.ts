@@ -96,7 +96,7 @@ export function encodeBaseSections(
       sections.image,
     );
   if (sections.text !== undefined)
-    off = encodeText(view, off, sections.text);
+    off = encodeText(view, off, sections.text, registry);
   if (sections.componentProps !== undefined)
     off = encodeComponentProps(view, off, sections.componentProps);
   if (sections.radial !== undefined)

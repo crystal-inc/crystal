@@ -396,8 +396,12 @@ fn write_span(out: &mut String, span: &TextSpan) {
     push_bits(out, span.font_size);
     out.push_str(",\"font_weight\":");
     out.push_str(&span.font_weight.to_string());
-    out.push_str(",\"color\":");
-    push_u32(out, span.color);
+    out.push_str(",\"fills\":[");
+    for (index, fill) in span.fills.iter().enumerate() {
+        if index > 0 { out.push(','); }
+        write_fill(out, fill);
+    }
+    out.push(']');
     out.push_str(",\"letter_spacing_bits\":");
     push_bits(out, span.letter_spacing);
     out.push_str(",\"letter_spacing_unit\":");

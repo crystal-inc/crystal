@@ -43,7 +43,7 @@ pub(super) fn authored_fractional_height(para: &TextParagraph) -> Option<f32> {
             && span.font_size.to_bits() == first.font_size.to_bits()
             && span.font_weight == first.font_weight
             && span.italic == first.italic
-            && span.color == first.color
+            && span.fills == first.fills
             && span.line_height_unit == first.line_height_unit
             && span.line_height.to_bits() == first.line_height.to_bits()
             && span.letter_spacing_unit == first.letter_spacing_unit

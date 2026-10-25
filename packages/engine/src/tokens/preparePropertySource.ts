@@ -1,3 +1,14 @@
+import type * as Y from 'yjs';
+import {
+  remapTextFillScopeSources,
+  textFillScopeSourceClears,
+} from './binding/textFillSources';
+import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
+import {
+  identifyTextFills,
+  readTextRangeFills,
+  readTextFillRuns,
+} from '../nodes/text/textFills';
 import {
   sha256,
   uniformValue,
@@ -69,6 +80,10 @@ export interface PreparePropertySourceInput {
   readonly environment: PropertySourceEnvironment;
   /** Read-only scene state required only for partial corner/offset/side edits. */
   readonly currentNode?: BaseNode;
+  /** An explicit UI edit binds the displayed text scope; propagation omits this. */
+  readonly textFillScope?: true;
+  /** Stable source text used by ranges on detached instance views. */
+  readonly textRangeReference?: Y.XmlFragment;
   /** Property-owned modifier applied after all Token-owned modifiers resolve. */
   readonly modifier?: ColorModifier;
 }
@@ -136,7 +151,106 @@ export function isPropertySourceTarget(target: PropertySourceTarget): boolean {
 export function preparePropertySource(
   input: PreparePropertySourceInput,
 ): PropertySourceResult {
-  return preparePropertySourceWithTypes(input);
+  const target = input.bindingTarget;
+  const node = input.currentNode;
+  if (
+    input.textFillScope !== true ||
+    target.kind !== 'fill' ||
+    node?.components.text === undefined
+  )
+    return preparePropertySourceWithTypes(input);
+  const contract = propertyContractForSourceTarget(target);
+  const reference = input.textRangeReference ?? node.components.text.doc;
+  if (input.authoredSource === null) {
+    const prepared = preparePropertySourceWithTypes(input);
+    if (!prepared.ok) return prepared;
+    return {
+      ok: true,
+      value: {
+        ...prepared.value,
+        intents: textFillScopeSourceClears(node, target, reference).map(
+          (binding): ClearBindingIntent => ({
+            kind: 'clear-binding',
+            target: input.sceneTarget,
+            binding,
+          }),
+        ),
+      },
+    };
+  }
+  const current = readTextRangeFills(
+    node.components.text.doc,
+    node.components.fills?.fills ?? [],
+    target.range,
+    reference,
+  );
+  if (current === undefined)
+    return failure(
+      contract.property,
+      'incompatible-target-shape',
+      'Text scope has mixed Fill lists',
+    );
+  const keyedIndex = current.findIndex(
+    (fill) => fill.referenceId === target.fillKey,
+  );
+  const index = keyedIndex >= 0 ? keyedIndex : (target.itemIndex ?? -1);
+  if (current[index] === undefined)
+    return failure(
+      contract.property,
+      'incompatible-target-shape',
+      `Color target '${target.fillKey}' does not exist`,
+    );
+  const fills = identifyTextFills(current);
+  const normalizedTarget = {
+    ...target,
+    fillKey: fills[index]!.referenceId!,
+    itemIndex: index,
+  };
+  const property = {
+    kind: 'text-field',
+    field: 'fills',
+    ...(target.range === undefined ? {} : { range: target.range }),
+  } as const;
+  const projected = materializePropertyOverrideOnNode(
+    node,
+    property,
+    { kind: 'value', value: fills },
+    reference,
+  );
+  const prepared = preparePropertySourceWithTypes({
+    ...input,
+    bindingTarget: normalizedTarget,
+    currentNode: projected,
+  });
+  if (!prepared.ok) return prepared;
+  return {
+    ok: true,
+    value: {
+      ...prepared.value,
+      intents: [
+        {
+          kind: 'set-property',
+          target: input.sceneTarget,
+          property,
+          value: fills,
+        },
+        ...prepared.value.intents,
+        ...remapTextFillScopeSources(
+          node,
+          fills,
+          normalizedTarget,
+          reference,
+        ).map(
+          ({ binding, source }): SetBindingSourceIntent => ({
+            kind: 'set-binding-source',
+            target: input.sceneTarget,
+            binding,
+            source,
+          }),
+        ),
+      ],
+    },
+  };
 }
 
 function preparePropertySourceWithTypes(
@@ -399,7 +513,6 @@ function prepareAtomic(
     }
     materialized =
       input.bindingTarget.kind === 'effect' ||
-      input.bindingTarget.kind === 'text' ||
       ((input.bindingTarget.kind === 'fill' ||
         input.bindingTarget.kind === 'stroke') &&
         input.bindingTarget.stopId !== undefined)
@@ -1169,7 +1282,15 @@ function validateColorTargetShape(
   if (target.kind === 'fill' || target.kind === 'stroke') {
     const items =
       target.kind === 'fill'
-        ? input.currentNode?.components.fills?.fills
+        ? target.range !== undefined &&
+          input.currentNode?.components.text !== undefined
+          ? readTextFillRuns(
+              input.currentNode.components.text.doc,
+              input.currentNode.components.fills?.fills ?? [],
+              target.range,
+              input.textRangeReference,
+            ).flatMap((run) => [...run.fills])
+          : input.currentNode?.components.fills?.fills
         : input.currentNode?.components.strokes?.strokes;
     const key = target.kind === 'fill' ? target.fillKey : target.strokeKey;
     const item =
@@ -1288,6 +1409,7 @@ function materializedIntent(
     return setPropertyIntent(input, value);
   }
   if (target.kind === 'fill') {
+    if (target.range !== undefined) return setPropertyIntent(input, value);
     return updateCollection(input, target.fillKey, target.itemIndex, 'fills', {
       [target.field]: value,
     });

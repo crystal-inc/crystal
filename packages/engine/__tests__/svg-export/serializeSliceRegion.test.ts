@@ -1,5 +1,5 @@
+import { solidFill, hexToRgba, type Fill } from '@repo/paint';
 import { describe, expect, it } from 'vitest';
-import type { Fill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { createInstanceNode, createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
@@ -276,7 +276,7 @@ describe('serializeNodeToSvg — Slice region', () => {
                   fontSize: 16,
                   fontWeight: 400,
                   fontStyle: 'normal' as const,
-                  fill: '#000000',
+                  fills: [solidFill(hexToRgba('#000000'))],
                 },
               ],
             },
@@ -722,7 +722,7 @@ describe('serializeNodeToSvg — Slice region', () => {
             fontSize: 16,
             fontWeight: 400,
             fontStyle: 'normal' as const,
-            fill: '#000000',
+            fills: [solidFill(hexToRgba('#000000'))],
           },
         ],
       },
@@ -739,7 +739,7 @@ describe('serializeNodeToSvg — Slice region', () => {
             fontSize: 16,
             fontWeight: 400,
             fontStyle: 'normal' as const,
-            fill: '#000000',
+            fills: [solidFill(hexToRgba('#000000'))],
           },
         ],
       },

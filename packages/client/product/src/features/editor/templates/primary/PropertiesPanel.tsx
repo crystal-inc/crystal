@@ -49,7 +49,7 @@ export function PrimaryPropertiesPanel() {
         <Panel.Body>
           {/* The breathing room below the last section scrolls with the content,
               so the panel itself runs to its bottom edge. */}
-          <div className='pb-12'>
+          <div data-properties-panel='' className='pb-12'>
             <PropertiesPanelContent />
           </div>
         </Panel.Body>

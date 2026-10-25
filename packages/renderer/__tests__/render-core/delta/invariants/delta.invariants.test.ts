@@ -215,7 +215,7 @@ function flatToDecodedText(doc: FlatTextDoc): DecodedTextV2 {
         pmStart: s.pmStart,
         fontSize: s.fontSize,
         fontWeight: s.fontWeight,
-        color: s.color >>> 0,
+        fills: s.fills.map((fill) => fillToDecoded(fill, () => { throw new Error("unexpected image text fixture"); })),
         letterSpacing: s.letterSpacing,
         lineHeight: s.lineHeight,
         lineHeightUnit: LINE_HEIGHT_UNITS[s.lineHeightUnit],
@@ -363,7 +363,7 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const textComp = node.components.text;
     const text =
       textComp !== undefined
-        ? flatToDecodedText(flattenTextDoc(textComp, fontIdFor))
+        ? flatToDecodedText(flattenTextDoc(textComp, fontIdFor, undefined, undefined, node.components.fills?.fills ?? []))
         : null;
 
     // C.7 — an instance node serializes as kind=instance with its interned

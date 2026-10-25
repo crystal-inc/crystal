@@ -885,7 +885,7 @@ pub(super) fn paint_body(
                         box_w,
                         box_h,
                         text_stroke(s.strokes.as_slice()),
-                    );
+                    ).with_paint_box(eff.w, eff.h);
                     pass.text_layout.layout_override(id, key)
                 })
                 .or_else(|| pass.text_layout.layout(id));

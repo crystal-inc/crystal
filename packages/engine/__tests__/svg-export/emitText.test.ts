@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+import { solidFill, hexToRgba } from '@repo/paint';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
@@ -27,7 +29,7 @@ describe('serializeNodeToSvg — text with a provider', () => {
               fontSize: 16,
               fontWeight: 400,
               fontStyle: 'normal',
-              fill: '#111111',
+              fills: [solidFill(hexToRgba('#111111'))],
             },
           ],
         },
@@ -42,7 +44,7 @@ describe('serializeNodeToSvg — text with a provider', () => {
               fontSize: 16,
               fontWeight: 700,
               fontStyle: 'italic',
-              fill: '#222222',
+              fills: [solidFill(hexToRgba('#222222'))],
             },
           ],
         },
@@ -69,6 +71,62 @@ describe('serializeNodeToSvg — text with a provider', () => {
       kind: 'vector',
       nodeId: textNode.id,
     });
+  });
+
+  it('paints a translucent outline once when positioned glyphs have multiple fills', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('text', {
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            weight: uniformValue(2),
+            opacity: 0.5,
+            position: 'center',
+            visible: true,
+          },
+        ],
+      },
+    });
+    graph.addNode(node);
+    const { svg } = serializeNodeToSvg(graph, node.id, {
+      text: {
+        getPositionedText: () => [
+          {
+            x: 0,
+            baseline: 20,
+            runs: [
+              {
+                text: 'Layered',
+                xOffset: 0,
+                fontFamily: 'Inter',
+                fontSize: 18,
+                fontWeight: 400,
+                fontStyle: 'normal',
+                fills: [
+                  solidFill(hexToRgba('#ff0000')),
+                  solidFill(hexToRgba('#0000ff')),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const document = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const spans = Array.from(document.querySelectorAll('tspan'));
+    expect(spans.map((span) => span.getAttribute('fill'))).toEqual([
+      '#ff0000',
+      '#0000ff',
+    ]);
+    const outlined = spans.filter((span) => {
+      const stroke = span.closest('[stroke]')?.getAttribute('stroke');
+      return stroke !== null && stroke !== undefined && stroke !== 'none';
+    });
+    expect(outlined.map((span) => span.textContent)).toEqual(['Layered']);
+    expect(
+      outlined[0]?.closest('[stroke-opacity]')?.getAttribute('stroke-opacity'),
+    ).toBe('0.5');
   });
 
   it('emits a visible text stroke and reports unsupported alignment honestly', () => {
@@ -110,7 +168,7 @@ describe('serializeNodeToSvg — text with a provider', () => {
               fontSize: 18,
               fontWeight: 400,
               fontStyle: 'normal',
-              fill: '#111111',
+              fills: [solidFill(hexToRgba('#111111'))],
             },
           ],
         },
@@ -145,7 +203,10 @@ describe('serializeNodeToSvg — text without a provider (headless fallback)', (
             text: 'Hello world',
             marks: [
               { type: 'fontSize', attrs: { value: 24 } },
-              { type: 'color', attrs: { value: '#ff0000' } },
+              {
+                type: 'fills',
+                attrs: { value: [solidFill(hexToRgba('#ff0000'))] },
+              },
             ],
           },
         ],

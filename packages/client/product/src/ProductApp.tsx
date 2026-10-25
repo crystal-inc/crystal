@@ -121,6 +121,7 @@ import { useStaleDocumentCacheCollection } from '@/features/workspace-catalog/do
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
+import { EditorErrorBoundary } from '@/features/editor/ui/status/EditorErrorBoundary';
 import { EditorLoadingScreen } from '@/features/editor/ui/status/EditorLoadingScreen';
 import { EditorLoadingSurface } from '@/features/editor/templates/primary/EditorLoadingSurface';
 import { workspaceOpenErrorMessage } from '@/features/editor/core/workspace/workspaceOpenErrorMessage';
@@ -261,90 +262,94 @@ function AppRoutes({
       // choreography. The editor opens over the realtime document the server
       // owns, on the session the boundary above has already established.
       return (
-        <EditorOrigin
+        <EditorErrorBoundary
           key={`${route.workspaceId}:${route.conversationId ?? ''}:${route.linkId ?? ''}`}
-          workspaceId={route.workspaceId}
-          linkId={route.linkId}
-          session={auth.session}
-          pending={
-            <EditorLoadingSurface
-              workspaceId={route.workspaceId}
-              onBack={backToDashboard}
-            />
-          }
+          onBack={backToDashboard}
         >
-          {(origin) => (
-            <WorkspaceRealtimeProvider
-              key={`${route.workspaceId}:${route.conversationId ?? ''}`}
-              documentId={route.workspaceId}
-              endpoint={origin.realtimeEndpoint(
-                new URL('/realtime/workspace', env.VITE_API_URL).href,
-              )}
-              webSocketProtocols={origin.webSocketProtocols}
-              reauthorizeWebSocketProtocols={
-                origin.reauthorizeWebSocketProtocols
-              }
-              fetchDocument={origin.fetch}
-              resolveDocumentConfiguration={origin.resolveDocumentConfiguration}
-              readAccess={origin.readAccess}
-              cacheKey={origin.cacheKey}
-              subscribeAccessChanges={origin.subscribeAccessChanges}
-              currentUserId={currentUserId}
-              failed={(error, retry) =>
-                error instanceof WorkspaceAccessDeniedError ? (
-                  <AccessRequestScreen
-                    accessRemoved={error instanceof WorkspaceViewRevokedError}
-                    resource={{ kind: 'workspace', id: route.workspaceId }}
-                    onBack={backToDashboard}
-                    onRetry={retry ?? undefined}
-                  />
-                ) : error instanceof WorkspaceUpdateRejectedError ? (
-                  <EditorFailureScreen
-                    title="Your recent changes to this file couldn't be saved"
-                    message={error.message}
-                    onBack={backToDashboard}
-                    action={
-                      retry
-                        ? { label: 'Retry sync', onClick: retry }
-                        : undefined
-                    }
-                  />
-                ) : (
-                  <EditorFailureScreen
-                    title='File failed to open'
-                    message={workspaceOpenErrorMessage(error)}
-                    onBack={backToDashboard}
-                    action={
-                      retry
-                        ? { label: 'Retry connection', onClick: retry }
-                        : undefined
-                    }
-                  />
-                )
-              }
-              offline={(retry) => (
-                <EditorFailureScreen
-                  severity='warning'
-                  title="Can't reach the server"
-                  message='Still trying to open this file…'
-                  onBack={backToDashboard}
-                  action={{ label: 'Retry connection', onClick: retry }}
-                />
-              )}
-              fallback={
-                <EditorLoadingSurface
-                  workspaceId={route.workspaceId}
-                  onBack={backToDashboard}
-                />
-              }
-            >
-              <EditorScreen
+          <EditorOrigin
+            workspaceId={route.workspaceId}
+            linkId={route.linkId}
+            session={auth.session}
+            pending={
+              <EditorLoadingSurface
                 workspaceId={route.workspaceId}
-                conversationId={route.conversationId}
+                onBack={backToDashboard}
               />
-            </WorkspaceRealtimeProvider>
-          )}
-        </EditorOrigin>
+            }
+          >
+            {(origin) => (
+              <WorkspaceRealtimeProvider
+                key={`${route.workspaceId}:${route.conversationId ?? ''}`}
+                documentId={route.workspaceId}
+                endpoint={origin.realtimeEndpoint(
+                  new URL('/realtime/workspace', env.VITE_API_URL).href,
+                )}
+                webSocketProtocols={origin.webSocketProtocols}
+                reauthorizeWebSocketProtocols={
+                  origin.reauthorizeWebSocketProtocols
+                }
+                fetchDocument={origin.fetch}
+                resolveDocumentConfiguration={origin.resolveDocumentConfiguration}
+                readAccess={origin.readAccess}
+                cacheKey={origin.cacheKey}
+                subscribeAccessChanges={origin.subscribeAccessChanges}
+                currentUserId={currentUserId}
+                failed={(error, retry) =>
+                  error instanceof WorkspaceAccessDeniedError ? (
+                    <AccessRequestScreen
+                      accessRemoved={error instanceof WorkspaceViewRevokedError}
+                      resource={{ kind: 'workspace', id: route.workspaceId }}
+                      onBack={backToDashboard}
+                      onRetry={retry ?? undefined}
+                    />
+                  ) : error instanceof WorkspaceUpdateRejectedError ? (
+                    <EditorFailureScreen
+                      title="Your recent changes to this file couldn't be saved"
+                      message={error.message}
+                      onBack={backToDashboard}
+                      action={
+                        retry
+                          ? { label: 'Retry sync', onClick: retry }
+                          : undefined
+                      }
+                    />
+                  ) : (
+                    <EditorFailureScreen
+                      title='File failed to open'
+                      message={workspaceOpenErrorMessage(error)}
+                      onBack={backToDashboard}
+                      action={
+                        retry
+                          ? { label: 'Retry connection', onClick: retry }
+                          : undefined
+                      }
+                    />
+                  )
+                }
+                offline={(retry) => (
+                  <EditorFailureScreen
+                    severity='warning'
+                    title="Can't reach the server"
+                    message='Still trying to open this file…'
+                    onBack={backToDashboard}
+                    action={{ label: 'Retry connection', onClick: retry }}
+                  />
+                )}
+                fallback={
+                  <EditorLoadingSurface
+                    workspaceId={route.workspaceId}
+                    onBack={backToDashboard}
+                  />
+                }
+              >
+                <EditorScreen
+                  workspaceId={route.workspaceId}
+                  conversationId={route.conversationId}
+                />
+              </WorkspaceRealtimeProvider>
+            )}
+          </EditorOrigin>
+        </EditorErrorBoundary>
       );
     case 'bench':
       return (

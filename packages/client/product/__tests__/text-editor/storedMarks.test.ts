@@ -70,8 +70,15 @@ describe('buildTextStoredMarks', () => {
     ]) {
       expect(byType.get(markName)?.attrs.tokenRef).toBeNull();
     }
-    expect(byType.get('color')?.attrs.value).toBe(
-      DEFAULT_TEXT_PRESET.runs.color,
-    );
+    expect(byType.has('fills')).toBe(false);
+    expect(byType.has('color')).toBe(false);
+    expect(byType.has('colorOpacity')).toBe(false);
+    expect(DEFAULT_TEXT_PRESET.fills).toEqual([
+      {
+        paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+        opacity: 1,
+        visible: true,
+      },
+    ]);
   });
 });

@@ -1,13 +1,38 @@
+const RED_FILLS = [
+  {
+    referenceId: 'text-fill',
+    paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
+    opacity: 1,
+    visible: true,
+  },
+];
 import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { buildTextDocFragment } from '../../../src/nodes/text/buildTextDocFragment';
 
-interface MarkJson { type: string; attrs?: Record<string, unknown> }
-interface RunJson { type: 'text'; text?: string; marks?: MarkJson[] }
-interface ParagraphJson { type: 'paragraph'; attrs?: Record<string, unknown>; content?: RunJson[] }
+interface MarkJson {
+  type: string;
+  attrs?: Record<string, unknown>;
+}
+interface RunJson {
+  type: 'text';
+  text?: string;
+  marks?: MarkJson[];
+}
+interface ParagraphJson {
+  type: 'paragraph';
+  attrs?: Record<string, unknown>;
+  content?: RunJson[];
+}
 
-function toJson(fragment: ReturnType<typeof buildTextDocFragment>): { type: string; content?: ParagraphJson[] } {
-  return yXmlFragmentToProsemirrorJSON(fragment) as { type: string; content?: ParagraphJson[] };
+function toJson(fragment: ReturnType<typeof buildTextDocFragment>): {
+  type: string;
+  content?: ParagraphJson[];
+} {
+  return yXmlFragmentToProsemirrorJSON(fragment) as {
+    type: string;
+    content?: ParagraphJson[];
+  };
 }
 
 describe('buildTextDocFragment', () => {
@@ -19,7 +44,7 @@ describe('buildTextDocFragment', () => {
             text: 'Hello world',
             marks: [
               { type: 'fontSize', attrs: { value: 18, tokenRef: null } },
-              { type: 'color', attrs: { value: '#ff0000', tokenRef: null } },
+              { type: 'fills', attrs: { value: RED_FILLS, tokenRef: null } },
             ],
           },
         ],
@@ -32,14 +57,22 @@ describe('buildTextDocFragment', () => {
     const run = json.content?.[0]?.content?.[0];
     expect(run?.type).toBe('text');
     expect(run?.text).toBe('Hello world');
-    expect(run?.marks?.find((m) => m.type === 'fontSize')?.attrs?.value).toBe(18);
-    expect(run?.marks?.find((m) => m.type === 'color')?.attrs?.value).toBe('#ff0000');
+    expect(run?.marks?.find((m) => m.type === 'fontSize')?.attrs?.value).toBe(
+      18,
+    );
+    expect(run?.marks?.find((m) => m.type === 'fills')?.attrs?.value).toEqual(
+      RED_FILLS,
+    );
   });
 
   it('carries paragraph attrs through to the paragraph node', () => {
     const fragment = buildTextDocFragment([
       {
-        attrs: { textAlign: 'center', paragraphSpacing: 8, paragraphIndent: 12 },
+        attrs: {
+          textAlign: 'center',
+          paragraphSpacing: 8,
+          paragraphIndent: 12,
+        },
         runs: [{ text: 'X', marks: [] }],
       },
     ]);
@@ -86,7 +119,9 @@ describe('buildTextDocFragment', () => {
   });
 
   it('returns a Y.XmlFragment usable as a TextComponent doc', () => {
-    const fragment = buildTextDocFragment([{ runs: [{ text: 'hi', marks: [] }] }]);
+    const fragment = buildTextDocFragment([
+      { runs: [{ text: 'hi', marks: [] }] },
+    ]);
     expect(fragment.toString()).toContain('hi');
   });
 });

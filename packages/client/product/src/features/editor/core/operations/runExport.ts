@@ -1,7 +1,8 @@
 import { effectiveSceneGraph } from '@repo/renderer';
 import type { CanvasSession } from '../workspace/canvasSession';
 import type { OperationResult } from '@repo/workspace/operations';
-import type { ExportSetting } from '@repo/engine/nodes';
+import { nodeImageKeys, type ExportSetting } from '@repo/engine/nodes';
+import { encodeImageDataUrl } from '@repo/shared';
 import {
   resolveExportChannelTarget,
   type ExportError,
@@ -133,7 +134,16 @@ async function runExportUnsafe(
   const filename = exportFilename(node.name, setting);
 
   if (setting.format === 'svg') {
+    const images = new Map<string, string>();
+    if (doc) {
+      const keys = new Set([...graph.getAllNodes().values()].flatMap(nodeImageKeys));
+      await Promise.all([...keys].map(async (key) => {
+        const bytes = await doc.loadImage(key);
+        if (bytes) images.set(key, encodeImageDataUrl(bytes));
+      }));
+    }
     const result = serializeNodeToSvg(graph, nodeId, {
+      image: (hash) => images.get(hash) ?? null,
       text: createTextGeometryProvider(
         graph,
         canvas ? canvas.getTextLayoutSource() : undefined,

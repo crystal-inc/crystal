@@ -82,6 +82,7 @@ export const LOD_SOLID_FILLS = 0.35;
 export const LOD_MIN_LABEL = 0.2;
 
 // Interaction
+export const LINE_ANGLE_SNAP_DEGREES = 45;
 export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;
 /** Screen travel (CSS px) before a press becomes a drag, at any zoom. */

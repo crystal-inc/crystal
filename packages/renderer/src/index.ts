@@ -53,6 +53,7 @@ export {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
   projectAuthoredEditNode,
+  resolveEffectiveWorldAffine,
 } from './core/effectiveTransform';
 // Read-only projection of committed graph + LocalScene overlay.
 export { effectiveSceneGraph } from './rendering/helpers/effectiveSceneGraph';

@@ -246,7 +246,7 @@ export function SizeInputs({
           className='w-0 flex-1 border-l border-[var(--panel-separator)]'
         />
       </div>
-      <div className='min-w-0 pr-4'>
+      <div className={isLineOrArrow ? 'min-w-0 pr-2' : 'min-w-0 pr-4'}>
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.transform.width)}
         >
@@ -270,7 +270,7 @@ export function SizeInputs({
           </SizeField>
         </PropertyDecisionBoundary>
       </div>
-      <div className='min-w-0 pl-4'>
+      <div className={isLineOrArrow ? 'min-w-0 pl-2' : 'min-w-0 pl-4'}>
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.transform.height)}
         >

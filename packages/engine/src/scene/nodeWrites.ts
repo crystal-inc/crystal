@@ -46,7 +46,7 @@ import {
 import { normalizeTransformForWrite } from '../nodes/normalizeTransformForWrite';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';
-import { reanchorTextColorSources } from './textColorSourceHydration';
+import { reanchorTextFillSources } from './textFillSourceHydration';
 import {
   createTextBodyCarrier,
   nodeMapTextBody,
@@ -278,9 +278,19 @@ export function buildNodeYMap(
   if (node.components.fills)
     writeArrayCollection(yNode, FILLS, node.components.fills.fills, 'ordinal');
   if (node.components.strokes)
-    writeArrayCollection(yNode, STROKES, node.components.strokes.strokes, 'ordinal');
+    writeArrayCollection(
+      yNode,
+      STROKES,
+      node.components.strokes.strokes,
+      'ordinal',
+    );
   if (node.components.effects)
-    writeArrayCollection(yNode, EFFECTS, node.components.effects.effects, 'ordinal');
+    writeArrayCollection(
+      yNode,
+      EFFECTS,
+      node.components.effects.effects,
+      'ordinal',
+    );
   return yNode;
 }
 
@@ -302,7 +312,7 @@ export function populateNestedYTypes(
       yNode,
       text && live
         ? {
-            sources: reanchorTextColorSources(
+            sources: reanchorTextFillSources(
               text.doc,
               live,
               node.components.valueSources.sources,
@@ -451,10 +461,8 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
     }
     case 'endpoints': {
       const p = partial as Partial<EndpointComponent>;
-      if (p.start !== undefined)
-        yNode.set(ENDPOINTS_START, p.start);
-      if (p.end !== undefined)
-        yNode.set(ENDPOINTS_END, p.end);
+      if (p.start !== undefined) yNode.set(ENDPOINTS_START, p.start);
+      if (p.end !== undefined) yNode.set(ENDPOINTS_END, p.end);
       return;
     }
     case 'path': {
@@ -844,7 +852,11 @@ function writeTextPartial(
       // Replace content in place — observers on the body keep firing.
       const store = textBodyStoreFor(yNode.doc);
       if (store.fragment(carrier) !== p.doc)
-        store.edit(carrier, (existing) => replaceTextBodyContent(existing, json), null);
+        store.edit(
+          carrier,
+          (existing) => replaceTextBodyContent(existing, json),
+          null,
+        );
     } else {
       // A legacy nested body is replaced by a body document (first write).
       yNode.delete(TEXT_DOC);

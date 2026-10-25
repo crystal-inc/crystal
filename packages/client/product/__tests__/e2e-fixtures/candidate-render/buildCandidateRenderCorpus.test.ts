@@ -1,4 +1,5 @@
 import { inflateSync } from 'node:zlib';
+import { hexToRgba, solidFill } from '@repo/paint';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -124,13 +125,13 @@ describe('buildCandidateRenderCorpus', () => {
         expect.objectContaining({
           fontFamily: 'Inter',
           fontWeight: 700,
-          color: '#f97316',
+          fills: [solidFill(hexToRgba('#f97316'))],
         }),
         expect.objectContaining({
           fontFamily: 'Inter',
           fontWeight: 400,
           fontStyle: 'italic',
-          color: '#2563eb',
+          fills: [solidFill(hexToRgba('#2563eb'))],
         }),
       ]),
     );

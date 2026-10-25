@@ -2,6 +2,7 @@ import { getNodeAutoLayout, manualResizeSizing } from '@repo/engine/layout';
 import { isLinearSegmentNode } from '../../selection/linearSegmentSelection';
 import {
   canonicalLinearSegment,
+  snapSegmentEndpoint,
   IDENTITY_AFFINE,
   invertAffine,
   mapAffinePoint,
@@ -15,6 +16,7 @@ import {
 } from '@repo/engine/operations';
 import { nodeSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
+import { LINE_ANGLE_SNAP_DEGREES } from '../../config';
 import type { CursorManager } from '../../systems/CursorManager';
 import { ENDPOINT_CURSOR } from '../cursors';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
@@ -84,7 +86,7 @@ export class LinearSegmentEndpointInteraction {
     return true;
   }
 
-  move(worldPoint: Point): void {
+  move(worldPoint: Point, shiftKey: boolean): void {
     const drag = this.drag;
     if (!drag) return;
     const node = this.currentNode(drag);
@@ -93,10 +95,17 @@ export class LinearSegmentEndpointInteraction {
       return;
     }
     // Preserve where the control was grabbed instead of jumping the endpoint to the pointer.
-    const moving = {
+    let moving = {
       x: drag.points[drag.index].x + worldPoint.x - drag.cursorStart.x,
       y: drag.points[drag.index].y + worldPoint.y - drag.cursorStart.y,
     };
+    if (shiftKey) {
+      moving = snapSegmentEndpoint(
+        drag.points[drag.index === 0 ? 1 : 0],
+        moving,
+        LINE_ANGLE_SNAP_DEGREES,
+      );
+    }
     const graph = drawnSceneRead(this.context).graph;
     const toParent = invertAffine(
       node.parentId ? nodeWorldAffine(graph, node.parentId) : IDENTITY_AFFINE,

@@ -1,6 +1,6 @@
+import { solidFill, hexToRgba, type Fill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
-import { type Fill } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
@@ -203,7 +203,7 @@ describe('SVG fidelity — omitted (dropped) features', () => {
 describe('SVG fidelity — text', () => {
   const provider: TextGeometryProvider = {
     getPositionedText: () => [
-      { x: 0, baseline: 16, runs: [{ xOffset: 0, text: 'Hello', fontFamily: 'Inter', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fill: '#111111' }] },
+      { x: 0, baseline: 16, runs: [{ xOffset: 0, text: 'Hello', fontFamily: 'Inter', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fills: [solidFill(hexToRgba('#111111'))] }] },
     ],
   };
 
@@ -234,7 +234,7 @@ describe('SVG fidelity — escaping', () => {
         {
           x: 0,
           baseline: 16,
-          runs: [{ xOffset: 0, text: 'A <b> & "q"', fontFamily: '"Weird" & Font', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fill: '#000000' }],
+          runs: [{ xOffset: 0, text: 'A <b> & "q"', fontFamily: '"Weird" & Font', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fills: [solidFill(hexToRgba('#000000'))] }],
         },
       ],
     };

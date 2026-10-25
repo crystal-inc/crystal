@@ -1,3 +1,4 @@
+import type { Fill } from '@repo/paint';
 import type { LetterSpacingValue, LineHeightValue } from './text/schema';
 import { DEFAULT_TEXT_CREATION_PROPERTIES } from './text/textCreationProperties';
 
@@ -269,11 +270,11 @@ export interface TextPreset {
     paragraphSpacing: number;
     paragraphIndent: number;
   };
+  fills: Fill[];
   runs: {
     fontSize: number;
     fontFamily: string;
     fontWeight: number;
-    color: string;
     lineHeight: LineHeightValue;
     letterSpacing: LetterSpacingValue;
     textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
@@ -299,11 +300,17 @@ const BODY_PRESET: TextPreset = {
     paragraphSpacing: 0,
     paragraphIndent: 0,
   },
+  fills: [
+    {
+      paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+      opacity: 1,
+      visible: true,
+    },
+  ],
   runs: {
     fontSize: DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
     fontFamily: DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
     fontWeight: DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
-    color: '#000000',
     lineHeight: DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight,
     letterSpacing: DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing,
     textDecoration: 'none',

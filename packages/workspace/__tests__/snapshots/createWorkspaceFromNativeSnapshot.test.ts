@@ -11,7 +11,7 @@ import {
 } from "@repo/engine/testing";
 import { describe, expect, it } from "vitest";
 import { WorkspaceDoc } from "../../src/doc/WorkspaceDoc";
-import { createWorkspaceFromNativeSnapshot } from "../../src/snapshots/createWorkspaceFromNativeSnapshot";
+import { createWorkspaceFromNativeSnapshot, validateNativeSnapshotResourceClosure } from "../../src/snapshots/createWorkspaceFromNativeSnapshot";
 
 describe("createWorkspaceFromNativeSnapshot", () => {
   it("uses an unpooled production ephemeral lifecycle", async () => {
@@ -335,4 +335,14 @@ describe("createWorkspaceFromNativeSnapshot", () => {
       { numRuns: 20 },
     );
   });
+});
+
+
+it("requires image resources referenced only by a rich-text Fill", () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createNode("text");
+  node.components.text!.doc = buildTextDocFragment([{ runs: [{ text: "Image", marks: [{ type: "fills", attrs: { value: [{ paint: { type: "image", imageHash: "a".repeat(64), scaleMode: "fill" }, opacity: 1, visible: true }] } }] }] }]);
+  graph.addNode(node);
+  const resources = createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] });
+  expect(() => validateNativeSnapshotResourceClosure(graph, resources)).toThrow(`missing image "${'a'.repeat(64)}"`);
 });

@@ -5,11 +5,11 @@ import {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,
 } from '../nodes/text/fontDefaults';
-import { rgbaToHex, strokeScalarWidth } from '@repo/paint';
-import { textGlyphColor } from '../nodes/text/textGlyphColor';
+import { strokeScalarWidth, type Fill } from '@repo/paint';
+import { resolveTextRunFills } from '../nodes/text/textFills';
 import { fmt } from './format';
 import { escapeXmlAttr, escapeXmlText } from './escapeXml';
-import { strokeToAttrs } from './emitPaint';
+import { fillToAttrs, strokeToAttrs } from './emitPaint';
 import type { PositionedTextLine } from './types';
 import type { SerializeContext } from './context';
 
@@ -65,13 +65,24 @@ function emitPositioned(
         `font-weight="${run.fontWeight}"`,
       ];
       if (run.fontStyle === 'italic') attrs.push('font-style="italic"');
-      attrs.push(`fill="${escapeXmlAttr(run.fill)}"`);
+
       if (run.textDecoration && run.textDecoration !== 'none') {
         attrs.push(`text-decoration="${escapeXmlAttr(run.textDecoration)}"`);
       }
-      spans.push(
-        `<tspan ${attrs.join(' ')}>${escapeXmlText(run.text)}</tspan>`,
-      );
+      const paints = run.fills
+        .map((fill) => fillToAttrs(fill, ctx))
+        .filter((paint) => paint !== null);
+      const layers = paints.length ? paints : ['fill="none"'];
+      layers.forEach((paint, index) => {
+        // Each run has one outline, regardless of its number of Fill layers.
+        const stroke =
+          strokeAttrs !== null && index < layers.length - 1
+            ? ' stroke="none"'
+            : '';
+        spans.push(
+          `<tspan ${attrs.join(' ')} ${paint}${stroke}>${escapeXmlText(run.text)}</tspan>`,
+        );
+      });
     }
   }
   return `${textOpenTag(strokeAttrs)}${spans.join('')}</text>`;
@@ -82,7 +93,7 @@ interface RunStyle {
   fontSize: number;
   fontWeight: number;
   fontStyle: 'normal' | 'italic';
-  fill: string;
+  fills: readonly Fill[];
   textDecoration: string;
 }
 
@@ -108,19 +119,19 @@ function emitFallback(
     'text-unpositioned',
     `text node "${node.id}" emitted as a single unpositioned block`,
   );
-  const paragraphs = extractParagraphs(node.components.text?.doc);
+  const paragraphs = extractParagraphs(
+    node.components.text?.doc,
+    node.components.fills?.fills ?? [],
+  );
   const p = ctx.precision;
   const firstSize = firstFontSize(paragraphs);
   const lineHeight = firstSize * FALLBACK_LINE_HEIGHT_MULTIPLIER;
-  // The node's own solid fill paints the glyphs over every run colour, as on
-  // the canvas (the positioned path receives it already resolved).
-  const glyph = textGlyphColor(node);
-  const glyphAttrs =
-    glyph === undefined
-      ? null
-      : `fill="${rgbaToHex(glyph)}"${glyph.a < 1 ? ` fill-opacity="${fmt(glyph.a, p)}"` : ''}`;
 
-  const spans: string[] = [];
+  const layerCount = Math.max(
+    1,
+    ...paragraphs.flatMap((runs) => runs.map((run) => run.style.fills.length)),
+  );
+  const layers = Array.from({ length: layerCount }, () => [] as string[]);
   paragraphs.forEach((runs, lineIdx) => {
     const lineRuns =
       runs.length > 0 ? runs : [{ text: '', style: defaultRunStyle() }];
@@ -140,18 +151,26 @@ function emitFallback(
       attrs.push(`font-size="${fmt(run.style.fontSize, p)}"`);
       attrs.push(`font-weight="${run.style.fontWeight}"`);
       if (run.style.fontStyle === 'italic') attrs.push('font-style="italic"');
-      attrs.push(glyphAttrs ?? `fill="${escapeXmlAttr(run.style.fill)}"`);
+
       if (run.style.textDecoration && run.style.textDecoration !== 'none') {
         attrs.push(
           `text-decoration="${escapeXmlAttr(run.style.textDecoration)}"`,
         );
       }
-      spans.push(
-        `<tspan ${attrs.join(' ')}>${escapeXmlText(run.text)}</tspan>`,
-      );
+      const paints = run.style.fills.map((fill) => fillToAttrs(fill, ctx));
+      layers.forEach((spans, index) => {
+        spans.push(
+          `<tspan ${attrs.join(' ')} ${paints[index] ?? 'fill="none"'}>${escapeXmlText(run.text)}</tspan>`,
+        );
+      });
     });
   });
-  return `${textOpenTag(strokeAttrs)}${spans.join('')}</text>`;
+  return layers
+    .map(
+      (spans, index) =>
+        `${textOpenTag(index === layers.length - 1 ? strokeAttrs : null)}${spans.join('')}</text>`,
+    )
+    .join('');
 }
 
 function defaultRunStyle(): RunStyle {
@@ -160,7 +179,7 @@ function defaultRunStyle(): RunStyle {
     fontSize: 16,
     fontWeight: DEFAULT_FONT_WEIGHT,
     fontStyle: 'normal',
-    fill: '#000000',
+    fills: [],
     textDecoration: 'none',
   };
 }
@@ -180,7 +199,10 @@ function firstFontSize(paragraphs: readonly FallbackRun[][]): number {
  * own resolved marks. Guarded: a missing / non-fragment / malformed doc yields
  * a single empty line so the headless serializer never throws.
  */
-function extractParagraphs(doc: unknown): FallbackRun[][] {
+function extractParagraphs(
+  doc: unknown,
+  defaultFills: readonly Fill[],
+): FallbackRun[][] {
   try {
     // textFragmentToPmJson requires a real Y.XmlFragment; the try/catch guards
     // a missing / non-fragment doc so the headless serializer never throws.
@@ -189,7 +211,7 @@ function extractParagraphs(doc: unknown): FallbackRun[][] {
     );
     const root = asRecord(json);
     const blocks = root && Array.isArray(root.content) ? root.content : [];
-    const paragraphs = blocks.map((block) => collectRuns(block));
+    const paragraphs = blocks.map((block) => collectRuns(block, defaultFills));
     return paragraphs.length > 0 ? paragraphs : [[]];
   } catch {
     return [[]];
@@ -197,13 +219,19 @@ function extractParagraphs(doc: unknown): FallbackRun[][] {
 }
 
 /** All text leaves under a block, in order, each with its resolved run style. */
-function collectRuns(block: unknown): FallbackRun[] {
+function collectRuns(
+  block: unknown,
+  defaultFills: readonly Fill[],
+): FallbackRun[] {
   const runs: FallbackRun[] = [];
   const visit = (node: unknown): void => {
     const rec = asRecord(node);
     if (!rec) return;
     if (typeof rec.text === 'string') {
-      runs.push({ text: rec.text, style: runStyleFromMarks(leafMarks(rec)) });
+      runs.push({
+        text: rec.text,
+        style: runStyleFromMarks(leafMarks(rec), defaultFills),
+      });
       return;
     }
     if (Array.isArray(rec.content))
@@ -214,8 +242,18 @@ function collectRuns(block: unknown): FallbackRun[] {
 }
 
 /** Resolve a text leaf's marks to a full run style, defaults filling the gaps. */
-function runStyleFromMarks(marks: readonly unknown[]): RunStyle {
+function runStyleFromMarks(
+  marks: readonly unknown[],
+  defaultFills: readonly Fill[],
+): RunStyle {
   const style = defaultRunStyle();
+  style.fills = resolveTextRunFills(
+    marks.flatMap((mark) => {
+      const type = markType(mark);
+      return type ? [{ type, attrs: { value: markValue(mark) } }] : [];
+    }),
+    defaultFills,
+  );
   for (const mark of marks) {
     const value = markValue(mark);
     switch (markType(mark)) {
@@ -231,9 +269,6 @@ function runStyleFromMarks(marks: readonly unknown[]): RunStyle {
         break;
       case 'fontStyle':
         if (value === 'italic') style.fontStyle = 'italic';
-        break;
-      case 'color':
-        if (typeof value === 'string' && value.length > 0) style.fill = value;
         break;
       case 'textDecoration':
         if (typeof value === 'string' && value.length > 0)

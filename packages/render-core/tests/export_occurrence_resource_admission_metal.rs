@@ -3,15 +3,17 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
+#[path = "support/text_fixture.rs"]
+mod text_fixture;
+
 use std::collections::HashSet;
 
 use render_core::delta::generated_layout_v2::{
-    AUTO_RESIZE_FIXED, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
-    HEADER_FLAG_BULK, IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_SLICE, KIND_TEXT,
-    LIST_STYLE_NONE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OFFSET__RESERVED, OP_UPSERT, SECTION_BIT_IMAGE, SECTION_BIT_INSTANCE_OVERRIDES,
-    SECTION_BIT_TEXT, TEXT_ALIGN_LEFT, TEXT_TRUNCATION_NONE, UPSERT_CORE_SIZE, VERTICAL_ALIGN_TOP,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_SLICE, KIND_TEXT, OFFSET_BLENDMODE,
+    OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT,
+    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT,
+    SECTION_BIT_IMAGE, SECTION_BIT_INSTANCE_OVERRIDES, SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
 };
 use render_core::render::{
     ExportOutcome, ExportStatus, InstantClock, NodeExportRequest, RenderState, Viewport,
@@ -95,6 +97,7 @@ fn normalized_image_override(source_id: u32, asset_id: u32) -> Vec<u8> {
     out.extend_from_slice(&0.0f32.to_le_bytes());
     out.extend_from_slice(&48.0f32.to_le_bytes());
     out.extend_from_slice(&48.0f32.to_le_bytes());
+    out.extend_from_slice(&[0; 8]); // x/y: unchanged source position
     out.extend_from_slice(&image_section(asset_id));
     out
 }
@@ -151,40 +154,13 @@ fn text_section(text: &str, font_id: u32) -> Vec<u8> {
 }
 
 fn text_section_paragraphs(text: &str, font_id: u32, paragraphs: usize) -> Vec<u8> {
-    let blob = text.as_bytes();
-    let mut out = vec![
-        AUTO_RESIZE_FIXED,
-        VERTICAL_ALIGN_TOP,
-        TEXT_TRUNCATION_NONE,
-        0,
-    ];
-    out.extend_from_slice(&(-1i32).to_le_bytes());
-    out.extend_from_slice(
-        &u16::try_from(paragraphs)
-            .expect("fixture paragraph count fits the wire")
-            .to_le_bytes(),
-    );
-    out.extend_from_slice(&[0; 2]);
-    for _ in 0..paragraphs {
-        out.extend_from_slice(&1u16.to_le_bytes());
-        out.push(TEXT_ALIGN_LEFT);
-        out.push(LIST_STYLE_NONE);
-        out.extend_from_slice(&0f32.to_le_bytes());
-        out.extend_from_slice(&0f32.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&[0; 2]);
-        let mut span = vec![0; 52];
-        span[0..4].copy_from_slice(&font_id.to_le_bytes());
-        span[8..12].copy_from_slice(&(blob.len() as u32).to_le_bytes());
-        span[12..16].copy_from_slice(&40f32.to_le_bytes());
-        span[16..20].copy_from_slice(&400i32.to_le_bytes());
-        span[20..24].copy_from_slice(&0x000000FFu32.to_le_bytes());
-        out.extend_from_slice(&span);
-    }
-    for _ in 0..paragraphs {
-        out.extend_from_slice(blob);
-    }
-    out
+    text_fixture::solid_text_section(
+        text,
+        font_id,
+        40.0,
+        0x000000ff,
+        u16::try_from(paragraphs).expect("fixture paragraph count fits the wire"),
+    )
 }
 
 fn slice_text_scene(font_id: u32) -> Vec<u8> {
@@ -230,6 +206,7 @@ fn normalized_text_override(source_id: u32, paragraphs: usize) -> Vec<u8> {
     out.extend_from_slice(&0.0f32.to_le_bytes());
     out.extend_from_slice(&8.0f32.to_le_bytes());
     out.extend_from_slice(&8.0f32.to_le_bytes());
+    out.extend_from_slice(&[0; 8]); // x/y: unchanged source position
     out.extend_from_slice(&text_section_paragraphs("x", 0, paragraphs));
     out
 }

@@ -1,4 +1,4 @@
-import { uniformValue } from '@repo/shared';
+import { cloneCanonicalJson, uniformValue } from '@repo/shared';
 import * as Y from 'yjs';
 import { DEFAULT_STAR_INNER_RATIO } from '../../geometry/radialShape';
 import type { NodeComponents } from '../types';
@@ -191,7 +191,7 @@ export const TEXT_DEFAULTS = defineNodeDefaultsWithCreationContent<'text'>(
       );
 
       return {
-        fills: { fills: [] },
+        fills: { fills: cloneCanonicalJson(preset.fills) },
         effects: makeEmptyEffects(),
         text: {
           autoResize: preset.container.autoResize,

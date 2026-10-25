@@ -1,3 +1,4 @@
+import { solidFill, hexToRgba } from '@repo/paint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeSvg } from './_decodeSvg';
 
@@ -91,7 +92,7 @@ function textDoc() {
           text: TEXT,
           marks: [
             { type: 'fontSize', attrs: { value: 18 } },
-            { type: 'color', attrs: { value: '#000000' } },
+            { type: 'fills', attrs: { value: [solidFill(hexToRgba('#000000'))] } },
           ],
         },
       ],

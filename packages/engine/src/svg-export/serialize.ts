@@ -131,6 +131,7 @@ export function serializeNodeToSvg(
   const ctx: SerializeContext = {
     defs: [],
     precision,
+    image: options.image,
     provider: options.text
       ? memoizedTextGeometryProvider(options.text)
       : undefined,
@@ -325,9 +326,7 @@ function emitOneNodeParts(
     ? ''
     : emitShapeBody(
         node,
-        overrides.textOccurrence
-          ? { ...ctx, textOccurrence: overrides.textOccurrence }
-          : ctx,
+        { ...ctx, paintBounds: { width: node.components.transform.width, height: node.components.transform.height }, ...(overrides.textOccurrence ? { textOccurrence: overrides.textOccurrence } : {}) },
       );
 
   // A leaf with an identity transform (e.g. the root) needs no group wrapper.

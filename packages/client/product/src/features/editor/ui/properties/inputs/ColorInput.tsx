@@ -181,6 +181,10 @@ export function ColorInput({
         bindingTarget: sampleTarget,
         authoredSource: source.source,
         modifier: source.modifier,
+        ...(sampleTarget.kind === 'fill' &&
+        requireGraph().getNode(nodeId)?.components.text
+          ? { textFillScope: true }
+          : {}),
       }),
     )
       .then((result) => {

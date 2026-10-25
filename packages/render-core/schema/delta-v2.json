@@ -260,7 +260,7 @@
       { "name": "byteLen", "type": "u32" },
       { "name": "fontSize", "type": "f32" },
       { "name": "fontWeight", "type": "i32" },
-      { "name": "color", "type": "u32" },
+      { "name": "fillsByteLength", "type": "u32" },
       { "name": "letterSpacing", "type": "f32" },
       { "name": "lineHeight", "type": "f32" },
       { "name": "lineHeightUnit", "type": "u8" },

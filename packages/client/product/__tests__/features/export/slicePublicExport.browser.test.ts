@@ -1,3 +1,4 @@
+import { solidFill, hexToRgba } from '@repo/paint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeSvg } from './_decodeSvg';
 
@@ -21,7 +22,7 @@ vi.mock('@/features/editor/core/operations/textGeometryProvider', () => ({
                   fontSize: 16,
                   fontWeight: 400,
                   fontStyle: 'normal',
-                  fill: '#000000',
+                  fills: [solidFill(hexToRgba('#000000'))],
                 },
               ],
             },
@@ -38,7 +39,7 @@ vi.mock('@/features/editor/core/operations/textGeometryProvider', () => ({
                   fontSize: 16,
                   fontWeight: 400,
                   fontStyle: 'normal',
-                  fill: '#000000',
+                  fills: [solidFill(hexToRgba('#000000'))],
                 },
               ],
             },
@@ -454,7 +455,7 @@ describe('Slice public raster exports', () => {
             text: 'FIRST',
             marks: [
               { type: 'fontSize', attrs: { value: 16 } },
-              { type: 'color', attrs: { value: '#000000' } },
+              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#000000'))] } },
             ],
           },
         ],
@@ -465,7 +466,7 @@ describe('Slice public raster exports', () => {
             text: 'SECOND',
             marks: [
               { type: 'fontSize', attrs: { value: 16 } },
-              { type: 'color', attrs: { value: '#000000' } },
+              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#000000'))] } },
             ],
           },
         ],
@@ -542,4 +543,37 @@ describe('Slice public raster exports', () => {
     expect(image.data[center + 2]).toBeGreaterThan(220);
     expect(image.data[center + 3]).toBeGreaterThan(220);
   });
+});
+
+
+it('exports translucent image tiles at intrinsic size without duplicate text', async () => {
+  const { createStandaloneSceneGraph } = await import('@repo/engine/testing');
+  const { serializeNodesToHtml } = await import('@repo/engine/html-export');
+  const { encodeImageDataUrl } = await import('@repo/shared');
+  const { loadHtmlImageSize } = await import('@/features/html-export/loadHtmlImageSize');
+  const canvas = new OffscreenCanvas(32, 24);
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = '#ff0000';
+  context.fillRect(0, 0, 32, 24);
+  const png = await canvas.convertToBlob({ type: 'image/png' });
+  const source = encodeImageDataUrl(new Uint8Array(await png.arrayBuffer()));
+  const size = await loadHtmlImageSize(null, source);
+  expect(size).toEqual({ width: 32, height: 24 });
+  const graph = createStandaloneSceneGraph();
+  const text = createNode('text', { fills: { fills: [{ paint: { type: 'image', imageHash: source, scaleMode: 'tile' }, opacity: 0.5, visible: true }] } });
+  text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Paint', marks: [] }] }]);
+  graph.addNode(text);
+  const result = serializeNodesToHtml(graph, [text.id], { resources: { imageSize: () => size } });
+  if (!result.ok) throw new Error(result.error.kind);
+  const parsed = new DOMParser().parseFromString(result.html, 'text/html');
+  const span = parsed.querySelector<HTMLElement>('.crystal-text span')!;
+  expect(span.textContent).toBe('Paint');
+  expect(parsed.querySelectorAll('.crystal-text span')).toHaveLength(1);
+  expect(span.style.backgroundRepeat).toBe('repeat');
+  const sourceUrl = span.style.backgroundImage.slice(5, -2);
+  const svg = decodeURIComponent(sourceUrl.slice(sourceUrl.indexOf(',') + 1));
+  const image = await decodeSvg(svg);
+  expect(image.width).toBe(32);
+  expect(image.height).toBe(24);
+  expect([...image.data.slice(0, 4)]).toEqual([255, 0, 0, 128]);
 });

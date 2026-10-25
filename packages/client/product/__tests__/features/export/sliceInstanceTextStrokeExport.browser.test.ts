@@ -74,7 +74,7 @@ vi.mock('@repo/renderer/shapes/text/caretPosition', () => ({
 }));
 
 import { uniformValue } from '@repo/shared';
-import type { Stroke } from '@repo/paint';
+import { solidFill, hexToRgba, type Stroke } from '@repo/paint';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   buildTextDocFragment,
@@ -118,7 +118,7 @@ function textDoc() {
           text: TEXT,
           marks: [
             { type: 'fontSize', attrs: { value: 18 } },
-            { type: 'color', attrs: { value: '#000000' } },
+            { type: 'fills', attrs: { value: [solidFill(hexToRgba('#000000'))] } },
           ],
         },
       ],
