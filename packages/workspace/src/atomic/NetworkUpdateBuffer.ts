@@ -57,11 +57,14 @@ export class NetworkUpdateBuffer {
 
   commit(): void {
     if (!this.active) return;
-    if (this.broadcaster && this.buffer.length > 0) {
-      const merged = Y.mergeUpdates(this.buffer);
-      this.broadcaster.send(merged, this.localOrigin);
+    try {
+      if (this.broadcaster && this.buffer.length > 0) {
+        const merged = Y.mergeUpdates(this.buffer);
+        this.broadcaster.send(merged, this.localOrigin);
+      }
+    } finally {
+      this.deactivate();
     }
-    this.deactivate();
   }
 
   discard(): void {

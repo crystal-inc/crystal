@@ -112,6 +112,11 @@ export class AtomicContext {
   }
 
   commit(): void {
+    this.prepareCommit();
+    this.finalizeCommit();
+  }
+
+  prepareCommit(): void {
     devTrace('atomic-context.commit.begin', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -142,6 +147,9 @@ export class AtomicContext {
     // direction (no merge of prior writes INTO this atomic).
     step(() => this.doc.undo.stopCapturing());
     if (firstError) throw firstError;
+  }
+
+  finalizeCommit(): void {
     if (this.historyScope) {
       this.doc.undo.commitAtomicScope(this.historyScope);
       this.historyScope = null;
@@ -150,9 +158,12 @@ export class AtomicContext {
     // Until this point attachAtomic can still run rollback(), restore any
     // action sidecars, and discard both forward and inverse Yjs updates
     // without leaking a partial action to collaborators.
-    this.networkBuffer.commit();
-    this.releaseOutbound?.();
-    this.releaseOutbound = null;
+    try {
+      this.networkBuffer.commit();
+    } finally {
+      this.releaseOutbound?.();
+      this.releaseOutbound = null;
+    }
     devTrace('atomic-context.commit.end', () => ({
       contextId: this.debugId,
       label: this.label,

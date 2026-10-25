@@ -10,6 +10,7 @@ import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSeriali
 import {
   WorkspaceDoc,
   type WorkspaceDocumentSnapshot,
+  type WorkspaceDocOptions,
   type WorkspacePage,
   type WorkspacePreviewAsset,
 } from '@repo/workspace';
@@ -40,6 +41,7 @@ export interface PreviewHost {
 export interface RenderWorkspacePreviewJobDependencies {
   createEphemeralFromSnapshot(
     snapshot: WorkspaceDocumentSnapshot,
+    options?: Pick<WorkspaceDocOptions, 'imageStore'>,
   ): Promise<PreviewClone>;
   createLocalScene(graph: WorkspacePage['sceneGraph']): LocalScene;
   createSerializer(
@@ -78,7 +80,17 @@ export async function renderWorkspacePreviewJob({
       sourceRevision: input.snapshot.revision,
     });
     clone = await acquireOwned(
-      dependencies.createEphemeralFromSnapshot(input.snapshot),
+      input.imageReader
+        ? dependencies.createEphemeralFromSnapshot(input.snapshot, {
+            imageStore: {
+              peek: () => null,
+              load: input.imageReader,
+              put: () => {
+                throw new Error('Workspace preview resources are read-only.');
+              },
+            },
+          })
+        : dependencies.createEphemeralFromSnapshot(input.snapshot),
       signal,
       async (lateClone) => lateClone.destroy(),
     );

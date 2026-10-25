@@ -206,6 +206,9 @@ const SETTLE_MAX_FRAMES = 240;
  * the WebGL surface.
  */
 export class RenderCoreCanvasEngine {
+  get canvasAnimations() {
+    return this.graphBinding.canvasAnimations;
+  }
   get sceneReveal() {
     return this.graphBinding.sceneReveal;
   }
@@ -399,6 +402,7 @@ export class RenderCoreCanvasEngine {
     // push's render-only wake. Splitting the attribution further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
+    requestComposition: () => this.frameDriver.requestComposition(),
     requestRender: () => this.frameDriver.signalStateChange('resource-push'),
     markNodesDirty: (nodeIds, source) =>
       this.markNodesDirty(nodeIds, source ?? 'fonts'),
@@ -820,6 +824,7 @@ export class RenderCoreCanvasEngine {
     return {
       rendered: true,
       partial,
+      animationDemand: this.core?.needsAnimationFrame?.() ?? false,
       visualIdentity,
       tsEngine: result.tsEngine,
       tsCounters: counters.counters,
@@ -1326,7 +1331,8 @@ export class RenderCoreCanvasEngine {
   public invalidateLocalSceneChange(change: LocalSceneChange): void {
     if (this.geometrySystem()?.refeedsLocalSceneChange(change)) return;
     if (change.affectedIds.length > 0 && this.dirtyTracker) {
-      for (const id of change.affectedIds) this.dirtyTracker.markOverlayNode(id);
+      for (const id of change.affectedIds)
+        this.dirtyTracker.markOverlayNode(id);
       this.frameDriver.signalStateChange('local-scene');
     } else this.markDirty('local-scene');
   }

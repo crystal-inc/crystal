@@ -1,13 +1,13 @@
+import { createCacheScope } from '@repo/shared';
 // packages/renderer/src/render-core/channels/assetPushChannel.ts
 //
 // The ASSET-byte push channel for `RenderCoreCanvasEngine`, plus its decode
 // SEMAPHORE (bounded concurrent image decodes). Image bytes travel on their OWN
 // channel (not the scene delta), so every loaded asset is pushed into render-core
-// under the LIVE serializer's wire assetId, then kept in sync as more assets
-// load. Closes over a LIVE serializer getter (not a snapshot) so a page-switch
-// that re-points the serializer keeps pushing under the current interned-id
-// space. Its `releaseWaiters()` participates in the engine's `destroy` (the same
-// semaphore-drain point).
+// under the engine registry's stable wire assetId, then kept in sync as more
+// assets load. Page switches retain uploaded resources; context changes retire
+// pending uploads and re-register bytes under the same engine-wide IDs. Its
+// `releaseWaiters()` participates in the engine's destroy semaphore drain.
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import type { AssetRegistry } from './assetRegistry';
@@ -40,10 +40,15 @@ export interface AssetPushChannelDeps {
   isDestroyed(): boolean;
   /** Wake the render-on-demand loop once the pushed bytes land (repaint). */
   markDirty(): void;
+  /** Known animation-only sources must still belong to a live view. */
+  shouldPush?(src: string): boolean;
 }
 
 export interface AssetPushChannel {
   awaitPending(): Promise<void>;
+  /** Host-ordered registration readiness; GPU admission belongs to the render prepass. */
+  ensurePushed(src: string): Promise<boolean>;
+  dispose(): void;
   /** Push every currently-registered asset again (a restored context lost them). */
   pushAll(): void;
   /**
@@ -76,18 +81,34 @@ export function createAssetPushChannel(
 ): AssetPushChannel {
   /** Permits held by active decodes or handed directly to queued acquirers. */
   let decodeInFlight = 0;
-  /**
-   * The bytes the current core holds per source. Asset ids are engine-wide, so
-   * a page switch reuses them; only a new source, replaced bytes or a restored
-   * context (`pushAll`) needs another decode.
-   */
-  const onCore = new Map<string, Uint8Array>();
+  // Owner: engine. Valid for the current core/context, including page switches;
+  // capacity is the engine registry's loaded source set. Reset on context restore.
+  const scope = createCacheScope();
+  const pushed = scope.map<string, Uint8Array>();
+  const pushing = new Map<
+    string,
+    {
+      bytes: Uint8Array;
+      generation: ReturnType<typeof scope.capture>;
+      work: Promise<void>;
+    }
+  >();
+  let ownerCore = deps.getCore();
+  const syncOwner = (): void => {
+    const core = deps.getCore();
+    if (core !== ownerCore) {
+      scope.clear();
+      ownerCore = core;
+    }
+  };
+  const relevant = (src: string) =>
+    !scope.disposed && (deps.shouldPush?.(src) ?? true);
   const pending = new Set<Promise<void>>();
   /** FIFO grant (true) or teardown cancellation (false), never a fake permit. */
   const decodeWaiters: Array<(granted: boolean) => void> = [];
 
   /**
-   * Push one asset under `serializer`'s wire assetId for its src, then wake the
+   * Push one asset under the engine registry's stable assetId, then wake the
    * loop so the image node repaints off its placeholder. On the web the encoded
    * bytes are decoded OFF the render thread (`decodeToRgba` → `createImageBitmap`)
    * and pushed as RAW RGBA via `registerAssetRgba` (render-core skips the decode
@@ -98,13 +119,13 @@ export function createAssetPushChannel(
    * premature wake would paint a frame that still resolves to the placeholder.
    */
   const pushAsset = async (
-    serializer: DeltaSerializerV2,
     src: string,
     bytes: Uint8Array,
+    generation: ReturnType<typeof scope.capture>,
   ): Promise<void> => {
     const core = deps.getCore();
-    if (!core) return;
-    const assetId = serializer.resolveAssetId(src);
+    if (!core || !scope.isCurrent(generation) || !relevant(src)) return;
+    const assetId = deps.assets.assetIdFor(src);
 
     // Web fast path: decode off-thread, push raw RGBA (no render-thread decode).
     // `core` is a const local, so its `registerAssetRgba` narrowing survives the
@@ -119,8 +140,10 @@ export function createAssetPushChannel(
       // The engine may have been torn down while the decode ran.
       if (
         deps.isDestroyed() ||
-        !deps.getCore() ||
-        deps.getSerializer() !== serializer
+        deps.getCore() !== core ||
+        deps.assets.get(src) !== bytes ||
+        !scope.isCurrent(generation) ||
+        !relevant(src)
       )
         return;
       if (decoded) {
@@ -132,7 +155,7 @@ export function createAssetPushChannel(
           decoded.rgba.byteLength,
         );
         core.registerAssetRgba(assetId, rgba, decoded.width, decoded.height);
-        onCore.set(src, bytes);
+        pushed.set(src, bytes);
         deps.markDirty();
         return;
       }
@@ -143,7 +166,7 @@ export function createAssetPushChannel(
     // Encoded fallback (native, jsdom tests, or a failed off-thread decode):
     // render-core decodes the bytes on its render thread (the original C.5 path).
     core.registerAsset(assetId, bytes);
-    onCore.set(src, bytes);
+    pushed.set(src, bytes);
     deps.markDirty();
   };
 
@@ -157,9 +180,9 @@ export function createAssetPushChannel(
    * together, so the burst is spread across frames. No effect on a single image.
    */
   const pushAssetThrottled = async (
-    serializer: DeltaSerializerV2,
     src: string,
     bytes: Uint8Array,
+    generation: ReturnType<typeof scope.capture>,
   ): Promise<void> => {
     if (decodeInFlight >= MAX_CONCURRENT_IMAGE_DECODES) {
       const granted = await new Promise<boolean>((resolve) =>
@@ -175,10 +198,11 @@ export function createAssetPushChannel(
       if (
         deps.isDestroyed() ||
         !deps.getCore() ||
-        deps.getSerializer() !== serializer
+        !scope.isCurrent(generation) ||
+        !relevant(src)
       )
         return;
-      await pushAsset(serializer, src, bytes);
+      await pushAsset(src, bytes, generation);
     } finally {
       const next = decodeWaiters.shift();
       // Transfer ownership without opening a slot that a fresh enqueue could
@@ -188,40 +212,66 @@ export function createAssetPushChannel(
     }
   };
 
-  const enqueue = (
-    serializer: DeltaSerializerV2,
-    src: string,
-    bytes: Uint8Array,
-  ): void => {
-    const task = pushAssetThrottled(serializer, src, bytes).finally(() =>
-      pending.delete(task),
-    );
+  const enqueue = (src: string, bytes: Uint8Array): Promise<void> => {
+    syncOwner();
+    if (!relevant(src) || pushed.get(src) === bytes) return Promise.resolve();
+    const prior = pushing.get(src);
+    if (prior && scope.isCurrent(prior.generation) && prior.bytes === bytes)
+      return prior.work;
+    const generation = scope.capture();
+    const task = pushAssetThrottled(src, bytes, generation).finally(() => {
+      pending.delete(task);
+      if (pushing.get(src)?.work === task) pushing.delete(src);
+    });
+    pushing.set(src, { bytes, generation, work: task });
     pending.add(task);
-    // The drain reports a rejected push; avoid an unhandled fire-and-forget rejection.
     void task.catch(() => undefined);
+    return task;
   };
 
   /** Push the registry's assets the core does not already hold. */
-  const pushMissingAssets = (serializer: DeltaSerializerV2): void => {
+  const pushMissingAssets = (): void => {
+    syncOwner();
     for (const entry of deps.assets.all()) {
-      if (onCore.get(entry.src) === entry.bytes) continue;
-      enqueue(serializer, entry.src, entry.bytes);
+      if (pushed.get(entry.src) === entry.bytes) continue;
+      enqueue(entry.src, entry.bytes);
     }
   };
 
   return {
+    dispose(): void {
+      scope.dispose();
+      decodeWaiters.splice(0).forEach((resolve) => resolve(false));
+      pushing.clear();
+    },
+    async ensurePushed(src): Promise<boolean> {
+      syncOwner();
+      const generation = scope.capture();
+      await deps.assets.ensureLoaded(src);
+      if (!scope.isCurrent(generation) || !relevant(src)) return false;
+      const serializer = deps.getSerializer();
+      const bytes = deps.assets.get(src);
+      if (!serializer || !bytes) return false;
+      await enqueue(src, bytes);
+      return (
+        scope.isCurrent(generation) &&
+        relevant(src) &&
+        pushed.get(src) === bytes
+      );
+    },
     async awaitPending(): Promise<void> {
       while (pending.size > 0) await Promise.all([...pending]);
     },
     pushAll(): void {
-      onCore.clear();
+      scope.clear();
+      syncOwner();
       const serializer = deps.getSerializer();
       if (!serializer) return;
-      pushMissingAssets(serializer);
+      pushMissingAssets();
     },
     install(): () => void {
       const serializer = deps.getSerializer();
-      if (serializer) pushMissingAssets(serializer);
+      if (serializer) pushMissingAssets();
       return deps.assets.subscribe((entry) => {
         // The bytes arrived outside a frame — `pushAsset` markDirty()s once the
         // pixels are registered (synchronously for the encoded fallback, after the
@@ -229,7 +279,7 @@ export function createAssetPushChannel(
         // late-loading images doesn't stall the main thread (see LoAF note above).
         const live = deps.getSerializer();
         if (!live) return;
-        enqueue(live, entry.src, entry.bytes);
+        enqueue(entry.src, entry.bytes);
       });
     },
     releaseWaiters(): void {

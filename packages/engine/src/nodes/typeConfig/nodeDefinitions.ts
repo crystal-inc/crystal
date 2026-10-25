@@ -110,6 +110,7 @@ export const NODE_TYPE_DEFINITIONS = {
         acceptsChildren: true,
         unwrappable: true,
         hoverBehavior: 'body-when-empty',
+        createsSelectionScope: true,
       },
       geometry: {
         snapFrameCorners: true,
@@ -133,6 +134,7 @@ export const NODE_TYPE_DEFINITIONS = {
       boxless: true,
       autoFitsToChildren: true,
       selectsAsUnit: true,
+      createsSelectionScope: true,
     },
     geometry: { primitive: 'none' },
     autoLayout: { hostConversionTarget: 'frame' },
@@ -243,6 +245,7 @@ export const NODE_TYPE_DEFINITIONS = {
         absorbsSiblingsOnPlace: true,
         unwrappable: true,
         hoverBehavior: 'label-only',
+        createsSelectionScope: false,
       },
       geometry: {
         alwaysPixelSnaps: true,

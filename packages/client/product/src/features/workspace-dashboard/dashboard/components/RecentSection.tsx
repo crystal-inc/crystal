@@ -1,6 +1,6 @@
 import type { TeamId } from '@repo/workspace';
 import { useRecentWorkspaces } from '@/features/workspace-catalog';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
 import { WorkspaceCard } from '../../workspace-collection/WorkspaceCard';
@@ -11,7 +11,7 @@ import { SectionEmpty } from './SectionEmpty';
 const TITLE = 'Recents';
 
 export function RecentSection({ teamId }: { teamId: TeamId | null }) {
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
   const recent = useRecentWorkspaces(teamId);
 
   if (recent.isPending) {

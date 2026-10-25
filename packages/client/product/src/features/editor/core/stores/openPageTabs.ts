@@ -89,7 +89,7 @@ export function openPageTab(
 interface OpenPageTabsState {
   workspaceId: string | null;
   open: readonly string[] | null;
-  setWorkspaceId: (workspaceId: string) => void;
+  setWorkspaceId: (workspaceId: string, legacyKey?: string) => void;
   /** Replace the open set — the result of `closePageTab` / `openPageTab`. */
   setOpen: (open: readonly string[] | null) => void;
 }
@@ -97,9 +97,14 @@ interface OpenPageTabsState {
 export const useOpenPageTabsStore = create<OpenPageTabsState>((set, get) => ({
   workspaceId: null,
   open: null,
-  setWorkspaceId: (workspaceId) => {
+  setWorkspaceId: (workspaceId, legacyKey) => {
     if (get().workspaceId === workspaceId) return;
-    set({ workspaceId, open: readAll()[workspaceId] ?? null });
+    const all = readAll();
+    set({
+      workspaceId,
+      open:
+        all[workspaceId] ?? (legacyKey ? all[legacyKey] : undefined) ?? null,
+    });
   },
   setOpen: (open) => {
     if (open === get().open) return;

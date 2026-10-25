@@ -98,6 +98,7 @@ function recordingHost(mirror: BoxMirror): RenderCoreHost {
     setModifierBox: () => {},
     setModifierCorner: () => {},
     registerFont: () => {},
+    registerAnimationClip: () => {},
     registerAsset: () => {},
     cleanModifiers: () => {},
     render: () => 0,

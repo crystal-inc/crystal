@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { transferableAbortController } from 'node:util';
 import {
   WorkspaceViewRevokedError,
@@ -21,7 +22,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceCatalog, WorkspaceSummary } from '@repo/workspace';
 import type { ResourceCatalogEvent } from '@repo/api-contracts';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -107,11 +108,11 @@ function renderEditorRoute(
   createWorkspaceCatalog: () => Promise<WorkspaceCatalog>,
 ) {
   window.history.replaceState(null, '', `/editor/${workspaceId}`);
-  const localServices = createLocalProductServices();
+  const localServices = createTestProductServices();
 
   return render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: {},
         services: {
           auth: signedInProductAuth(),
@@ -122,7 +123,7 @@ function renderEditorRoute(
           },
           workspacePreview: localServices.workspacePreview,
         },
-      }}
+      })}
     />,
   );
 }

@@ -52,6 +52,8 @@ pub fn fit_device_footprint(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AssetFootprint {
     pub max_w: f32,
+    /// Atlas UVs address immutable full-source pixels; no resampling or mip bleed.
+    pub atlas: bool,
     pub max_h: f32,
     pub min_w: f32,
     pub min_h: f32,
@@ -64,6 +66,7 @@ impl AssetFootprint {
     pub fn new() -> Self {
         Self {
             max_w: 0.0,
+            atlas: false,
             max_h: 0.0,
             min_w: f32::INFINITY,
             min_h: f32::INFINITY,

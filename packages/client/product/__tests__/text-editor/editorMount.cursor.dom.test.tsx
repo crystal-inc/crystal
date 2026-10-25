@@ -1313,3 +1313,57 @@ it.each([false, true])(
     );
   },
 );
+
+it('pauses real ProseMirror typing when the native journal is blocked, without throwing from a Yjs transaction', async () => {
+  const { WorkspaceDoc } = await import('@repo/workspace');
+  const { localLibraryFixture } =
+    await import('../features/workspace-runtime/_library');
+  const { WorkspaceWriteError } = await import('@repo/workspace/persistence');
+  const { createLocalWorkspaceEditAuthority } =
+    await import('@/features/editor/core/workspace/workspaceEditAuthority');
+  const lib = localLibraryFixture();
+  let full = false;
+  const append = lib.journal.append;
+  lib.journal.append = async (input) => {
+    if (full) throw new WorkspaceWriteError('not-committed', 'DISK_FULL');
+    return append(input);
+  };
+  const doc = await WorkspaceDoc.open({
+    workspaceId: 'same-id',
+    storage: lib.storage.forDocument('same-id'),
+  });
+  setCurrentDoc(doc);
+  const nodeId = await seedTextNode(doc, 'Original');
+  const scene = registerLiveTestScene(doc);
+  const authority = createLocalWorkspaceEditAuthority(doc);
+  bindWorkspaceEditAuthority(doc, authority);
+  const rendered = render(
+    <WorkspaceDocProvider value={doc}>
+      <TextEditorOverlay />
+    </WorkspaceDocProvider>,
+  );
+  try {
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+    const editor = useTextEditMode.getState().mountedEditor!.view;
+    await doc.flushPersistence();
+    full = true;
+    await act(async () => {
+      editor.dispatch(editor.state.tr.insertText('Accepted', 1));
+      await expect(doc.flushPersistence()).rejects.toThrow();
+      expect(authority.getSnapshot().status).toBe('view');
+      expect(editor.editable).toBe(false);
+      const revision = doc.getRevision();
+      editor.dispatch(editor.state.tr.insertText('Denied', 1));
+      expect(doc.getRevision()).toBe(revision);
+    });
+    expect(editor.state.doc.textContent).toBe('AcceptedOriginal');
+  } finally {
+    full = false;
+    rendered.unmount();
+    scene.release();
+    setCurrentDoc(null);
+    await doc.flushPersistence();
+    await doc.destroy();
+  }
+});

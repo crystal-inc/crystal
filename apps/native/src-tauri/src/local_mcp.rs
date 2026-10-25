@@ -128,7 +128,7 @@ impl LocalMcpState {
                 .env("LANG", "en_US.UTF-8")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
+                .stderr(Stdio::inherit())
                 .process_group(0);
             for name in ["CODEX_HOME", "CLAUDE_CONFIG_DIR"] {
                 if let Some(value) = std::env::var_os(name) {
@@ -147,13 +147,16 @@ impl LocalMcpState {
                             .map(|path| path.to_path_buf())
                     }),
                 });
+                #[cfg(feature = "e2e-runtime")]
+                let input = {
+                    let mut isolated = input;
+                    isolated["configureClients"] = serde_json::json!(false);
+                    isolated["port"] = serde_json::json!(0);
+                    isolated
+                };
                 let stdin = child.stdin.as_mut().ok_or("MCP_PROCESS_INPUT_MISSING")?;
                 writeln!(stdin, "{input}").map_err(|_| "MCP_PROCESS_INPUT_FAILED")?;
                 let stdout = child.stdout.take().ok_or("MCP_PROCESS_OUTPUT_MISSING")?;
-                let stderr = child.stderr.take().ok_or("MCP_PROCESS_OUTPUT_MISSING")?;
-                std::thread::spawn(move || {
-                    let _ = std::io::copy(&mut BufReader::new(stderr), &mut std::io::sink());
-                });
                 let (send, receive) = mpsc::channel();
                 std::thread::spawn(move || {
                     let mut output = BufReader::new(stdout);
@@ -212,12 +215,20 @@ impl Drop for LocalMcpState {
 
 #[tauri::command]
 pub async fn local_mcp_start(
+    app: tauri::AppHandle,
     api_origin: String,
     host_origin: String,
     web_origin: Option<String>,
     state: State<'_, LocalMcpState>,
 ) -> Result<McpConnection, String> {
+    crate::startup::activate(&app);
     state.start(api_origin, host_origin, web_origin).await
+}
+
+#[tauri::command]
+pub fn local_mcp_stop(app: tauri::AppHandle, state: State<'_, LocalMcpState>) {
+    crate::startup::deactivate(&app);
+    state.shutdown();
 }
 
 #[cfg(test)]

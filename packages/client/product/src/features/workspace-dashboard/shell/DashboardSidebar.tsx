@@ -1,3 +1,9 @@
+import { LocalRecoveryImport } from '@/features/local-library/LocalRecoveryImport';
+import { CurrentLocalLibraryLocation } from '@/features/local-library/LocalCatalogFailure';
+import { LegacyLibraryMigrationEntry } from '@/features/local-library-migration/LegacyLibraryMigrationEntry';
+import { useNavigation as useRootNavigation } from '@/navigation/RouterProvider';
+import { useProductCapability } from '@/features/product-access/useProductAccess';
+import { LocalLibraryEntry } from '@/features/product-access/LocalLibraryEntry';
 import { TeamSwitcher } from '@/features/teams/ui/TeamSwitcher';
 import { useTeamSelection } from '@/features/teams/queries/useTeamSelection';
 import { useState, type ReactNode } from 'react';
@@ -15,7 +21,7 @@ import {
 } from '@/shared/work-surface';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { type TeamId } from '@repo/workspace';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { type DashboardRoute } from '@/navigation/routes';
 import {
   useCurrentTeam,
@@ -47,8 +53,13 @@ import { APP_NAVIGATION_SIDEBAR_WIDTH } from '@/shared/app-shell';
 export const DASHBOARD_SIDEBAR_WIDTH = APP_NAVIGATION_SIDEBAR_WIDTH;
 
 export function DashboardSidebar({ route }: { route: DashboardRoute }) {
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
   const selection = useTeamSelection();
+  const catalog = useWorkspaceCatalog();
+  const full = useProductCapability('cloud-projects');
+  const rootNavigation = useRootNavigation();
+  const cloud =
+    useProductCapability('collaboration') && catalog.origin?.kind !== 'local';
 
   return (
     <nav
@@ -56,7 +67,22 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
       className='flex shrink-0 flex-col overflow-y-auto pb-3 pl-3 pr-1.5'
       style={{ width: DASHBOARD_SIDEBAR_WIDTH }}
     >
-      <RouteTeamSwitcher route={route} />
+      {cloud ? (
+        <RouteTeamSwitcher route={route} />
+      ) : (
+        <p className='px-2 py-3 text-label'>On this device</p>
+      )}
+      {cloud ? (
+        <LocalLibraryEntry />
+      ) : full ? (
+        <button
+          type='button'
+          className='px-2 py-2 text-left text-label'
+          onClick={() => rootNavigation.navigate({ screen: 'dashboard' })}
+        >
+          Cloud projects
+        </button>
+      ) : null}
       <SidebarRow
         icon={<Clock aria-hidden='true' size={15} strokeWidth={1.75} />}
         label='Recents'
@@ -72,12 +98,14 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
         active={route.screen === 'drafts'}
         onClick={selection.selectPersonalSpace}
       />
-      <SidebarRow
-        icon={<Folder size={15} />}
-        label='Shared with me'
-        active={route.screen === 'shared-with-me'}
-        onClick={() => navigate({ screen: 'shared-with-me' })}
-      />
+      {cloud ? (
+        <SidebarRow
+          icon={<Folder size={15} />}
+          label='Shared with me'
+          active={route.screen === 'shared-with-me'}
+          onClick={() => navigate({ screen: 'shared-with-me' })}
+        />
+      ) : null}
       <SidebarRow
         icon={<Folder size={15} />}
         label='Favorites'
@@ -90,9 +118,27 @@ export function DashboardSidebar({ route }: { route: DashboardRoute }) {
         active={route.screen === 'resource-trash'}
         onClick={() => navigate({ screen: 'resource-trash' })}
       />
-      <RouteTeamTree route={route} />
+      {cloud ? (
+        <RouteTeamTree route={route} />
+      ) : (
+        <LocalProjects route={route} />
+      )}
       <AccountRow />
     </nav>
+  );
+}
+
+function LocalProjects({ route }: { route: DashboardRoute }) {
+  const current = useCurrentTeam();
+  const teams = useTeams();
+  const team = current.data ?? teams.data?.[0];
+  if (!team) return null;
+  return (
+    <section className='mt-4'>
+      <h2 className='px-2 text-caption'>Projects</h2>
+      <ProjectRows teamId={team.id} local route={route} />
+      <NewProjectRow teamId={team.id} teamName='On this device' local />
+    </section>
   );
 }
 
@@ -365,7 +411,7 @@ function ProjectRows({
   local: boolean;
   route: DashboardRoute;
 }) {
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
   const selection = useTeamSelection();
   const projects = useProjects(teamId);
   const visible = (projects.data ?? []).filter(
@@ -412,6 +458,9 @@ function ProjectRows({
 function AccountRow() {
   return (
     <div className='mt-auto shrink-0 pb-1.5 pt-4'>
+      <LegacyLibraryMigrationEntry />
+      <LocalRecoveryImport />
+      <CurrentLocalLibraryLocation />
       <AccountMenu />
     </div>
   );
@@ -427,7 +476,7 @@ function NewProjectRow({
   teamName: string;
   local: boolean;
 }) {
-  const { captureNavigation } = useNavigation();
+  const { captureNavigation } = useCatalogNavigation();
   const selection = useTeamSelection();
   const [intent, setIntent] = useState<{
     navigate: ReturnType<typeof captureNavigation>;

@@ -13,9 +13,11 @@ import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceCont
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   editorTabAnchor,
+  editorTabWorkspaceKey,
   mainViewResource,
   type EditorTab,
 } from '@/features/editor/core/editor-tabs/editorTabs';
+import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { TOP_BAR_SEPARATOR_CLASS_NAME } from './topBarStyles';
 import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
 import { PageAgentWorkIndicator } from '@/features/agent/ui/PageAgentWorkIndicator';
@@ -37,12 +39,13 @@ export function TopBarPages() {
   const pageActions = usePageActions();
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
+  const identity = useWorkspaceViewIdentity();
   const { stripRef, zone, onDragStart, onDragEnd, consumedByDrag } =
     useEditorTabDrag();
   const [editing, setEditing] = useState<string | null>(null);
   const { pages, spaces, orderedTabs, shortcutNumbers } = projectTabStrip(
     tabs,
-    doc.id,
+    identity.key,
     doc.getPages().map((page) => page.id),
   );
   const showShortcuts = useEditorTabShortcuts((number) => {
@@ -87,10 +90,11 @@ export function TopBarPages() {
     const active = tab.id === activeTabId;
     const shortcutNumber = shortcutNumbers.get(tab.id);
     const editable =
-      resource.kind === 'canvas' && resource.workspaceId === doc.id;
+      resource.kind === 'canvas' &&
+      editorTabWorkspaceKey(resource) === identity.key;
     const main = mainViewResource(tab);
     const showsDocumentPage =
-      main.kind === 'canvas' && main.workspaceId === doc.id;
+      main.kind === 'canvas' && editorTabWorkspaceKey(main) === identity.key;
     // A page of another workspace sits among the spaces, named with its file.
     const name =
       resource.kind === 'split'
@@ -177,6 +181,7 @@ export function TopBarPages() {
                   tab.title,
                   tab.workspaceName,
                   'side',
+                  resource.reference,
                 )
               }
             >

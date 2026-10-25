@@ -53,6 +53,9 @@ export type {
 export {
   DEFAULT_WORKSPACE_NAME,
   createLocalWorkspaceCatalog,
+  flushRetainedLocalCatalogs,
+  getLocalWorkspaceCatalogBinding,
+  type LocalWorkspaceCatalogBinding,
   type LocalWorkspaceCatalogOptions,
 } from './catalog';
 export {
@@ -77,6 +80,8 @@ export {
   type WorkspaceFreshDocumentDecision,
   type WorkspaceDocumentSnapshot,
   type WorkspaceFontResource,
+  type WorkspaceFontMetadata,
+  type WorkspaceStoredFontResource,
   type WorkspaceImageResource,
 } from './doc/WorkspaceDoc';
 export {
@@ -238,3 +243,10 @@ export {
   type CompactConversion,
   type CompactConversionDiagnostic,
 } from './compact/compactFromWorkspace';
+
+export {
+  parseWorkspaceRef,
+  workspaceRefKey,
+  type WorkspaceRef,
+  type WorkspaceOrigin,
+} from './doc/WorkspaceRef';

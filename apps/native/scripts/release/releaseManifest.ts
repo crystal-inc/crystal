@@ -63,6 +63,7 @@ export function releaseFileNames(
 }
 
 interface ReleasePlatform {
+  readonly installerUrl: string;
   readonly url: string;
   readonly signature: string;
   readonly sha256: string;
@@ -106,6 +107,8 @@ export async function createReleaseManifest(
       throw new Error(`Release artifacts are incomplete for ${arch}`);
     }
     platforms[`darwin-${arch}`] = {
+      installerUrl: new URL(installer, `${baseUrl.href.replace(/\/$/u, '')}/`)
+        .href,
       url: new URL(updater, `${baseUrl.href.replace(/\/$/u, '')}/`).href,
       signature: signature.trim(),
       sha256: createHash('sha256').update(bytes).digest('hex'),

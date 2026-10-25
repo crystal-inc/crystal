@@ -56,6 +56,7 @@ describe('createWebHost', () => {
     });
     expect(host.configureViewport(document)).toBeTypeOf('function');
     expect(host.sessionCarrier).toEqual({ kind: 'cookie' });
+    expect(host.localLibrary).toBeUndefined();
   });
 
   it('installs the production detached web renderer by default', () => {

@@ -375,6 +375,11 @@ export async function runNativeLifecycle(
     remove(releaseBundlePath);
     await deps.run({
       command: 'cargo',
+      env: {
+        CRYSTAL_LOCAL_LIBRARY_API_URL:
+          (deps.env ?? process.env).VITE_API_URL ??
+          currentDevStack(deps.env ?? process.env).apiOrigin,
+      },
       args: [
         'tauri',
         'build',
@@ -423,6 +428,11 @@ export async function runNativeLifecycle(
     remove(artifact.sourceBundlePath);
     await deps.run({
       command: 'cargo',
+      env: {
+        CRYSTAL_LOCAL_LIBRARY_API_URL:
+          (deps.env ?? process.env).VITE_API_URL ??
+          currentDevStack(deps.env ?? process.env).apiOrigin,
+      },
       args: [
         'tauri',
         'build',
@@ -505,6 +515,11 @@ export async function runNativeLifecycle(
   remove(sourceBundlePath);
   await deps.run({
     command: 'cargo',
+    env: {
+      CRYSTAL_LOCAL_LIBRARY_API_URL:
+        (deps.env ?? process.env).VITE_API_URL ??
+        currentDevStack(deps.env ?? process.env).apiOrigin,
+    },
     args: [
       'tauri',
       'build',
@@ -579,9 +594,12 @@ export async function runNativeLifecycle(
   } finally {
     remove(stagedAppPath);
   }
+  // LaunchServices otherwise connects the app's stderr to /dev/null.
+  const stderrPath = join(stagingDirectory, 'native.stderr.log');
+  writeFile(stderrPath, '');
   await deps.run({
     command: 'open',
-    args: ['-W', appBundlePath],
+    args: ['-W', '--stderr', stderrPath, appBundlePath],
     cwd: tauriRoot,
   });
 }

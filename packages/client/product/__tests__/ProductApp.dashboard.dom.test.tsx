@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { hostedCreatedWorkspaceFixture } from './features/workspace-catalog/_hostedCreatedWorkspace';
 import {
   fakeTeamId,
@@ -14,12 +15,15 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { getClientHost, type LocalAiHost } from '@/platform';
 import type { AgentSessionService } from '@/features/agent/application/agentSessionService';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from './features/auth/_testProductRuntime';
-import { benchWorkspaceId } from '@/features/editor/bench/workspaces/benchWorkspaces';
+import { openBenchWorkspace } from '@/features/editor/bench/workspaces/openBenchWorkspace';
+vi.mock('@/features/editor/bench/workspaces/openBenchWorkspace', () => ({
+  openBenchWorkspace: vi.fn(),
+}));
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -60,11 +64,11 @@ function renderProduct(
 ) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
-  const localServices = createLocalProductServices();
+  const localServices = createTestProductServices();
 
   const view = render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: editorScreen },
         services: {
           auth: signedInProductAuth(),
@@ -77,7 +81,7 @@ function renderProduct(
           },
           workspacePreview: localServices.workspacePreview,
         },
-      }}
+      })}
     />,
   );
   return { ...view, catalog };
@@ -203,7 +207,7 @@ describe('ProductApp dashboard routing', () => {
   });
 
   it('opens the profiler and opens a benchmark workspace through the product router', async () => {
-    renderProduct('/');
+    const { catalog } = renderProduct('/');
     await screen.findByRole('region', { name: 'Workspace dashboard' });
 
     act(() => {
@@ -220,12 +224,18 @@ describe('ProductApp dashboard routing', () => {
       screen.getByRole('dialog', { name: 'Editor devtools' }),
     ).toBeTruthy();
     expect(screen.getByText(/canvas inactive/)).toBeTruthy();
-    // The scenes are the signed-in account's Performance workspaces.
-    fireEvent.click(screen.getByRole('button', { name: 'Modern · 1k' }));
+    await prepareEditor('prepared-bench-workspace');
+    vi.mocked(openBenchWorkspace).mockResolvedValue({
+      workspaceId: 'prepared-bench-workspace',
+      dispose: vi.fn(),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Modern · 1k' }));
     await waitFor(() =>
-      expect(window.location.pathname).toBe(
-        `/editor/${benchWorkspaceId('test-user', 'modern-1k')}`,
-      ),
+      expect(window.location.pathname).toBe('/editor/prepared-bench-workspace'),
+    );
+    expect(openBenchWorkspace).toHaveBeenCalledWith(
+      'modern-1k',
+      expect.objectContaining({ catalog }),
     );
     expect(
       screen.getByRole('dialog', { name: 'Editor devtools' }),

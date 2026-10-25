@@ -8,12 +8,15 @@ export function useWorkspaceCatalogResourceQuery<T>(
     key: readonly unknown[];
   },
 ) {
-  const { queryOptions } = useWorkspaceCatalog();
+  const { queryOptions, origin, scopeKey } = useWorkspaceCatalog();
   const { key, ...options } = input;
   return useQuery({
     ...queryOptions,
     ...options,
     // Last deliberately: callers cannot replace the owned namespace through spread options.
-    queryKey: [...workspaceCatalogQueryKeys.all, ...key],
+    queryKey: workspaceCatalogQueryKeys.resource(
+      key,
+      origin?.kind === 'local' ? scopeKey : undefined,
+    ),
   });
 }

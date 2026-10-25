@@ -8,7 +8,71 @@
 
 import type * as Y from 'yjs';
 
+export interface WorkspaceWriteReceipt {
+  readonly libraryId: string;
+  readonly workspaceId: string | null;
+  readonly operationId: string;
+  readonly sequence: string;
+}
+export interface WorkspaceWriteStatus {
+  readonly phase: 'ready' | 'writing' | 'blocked';
+  readonly pendingBytes: number;
+  readonly error: Error | null;
+}
+export interface WorkspaceJournal {
+  load(streamId: string): Promise<{
+    checkpoint: Uint8Array | null;
+    updates: readonly Uint8Array[];
+    sequence: string;
+  }>;
+  append(input: {
+    streamId: string;
+    operationId: string;
+    update: Uint8Array;
+  }): Promise<WorkspaceWriteReceipt>;
+  checkpoint(
+    streamId: string,
+    throughSequence: string,
+    snapshot: Uint8Array,
+  ): Promise<void>;
+  resolveReceipt(operationId: string): Promise<WorkspaceWriteReceipt | null>;
+  flush(): Promise<void>;
+}
+export class WorkspaceWriteError extends Error {
+  readonly outcome: 'not-committed' | 'unknown';
+  constructor(
+    outcome: 'not-committed' | 'unknown',
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'WorkspaceWriteError';
+    this.outcome = outcome;
+  }
+}
+export interface WorkspaceStorageBinding {
+  readonly poolKey: string;
+  readonly create: WorkspacePersistenceFactory;
+}
+export interface WorkspaceCommitPreparation {
+  pending(): boolean;
+  prepare(mode: 'atomic' | 'direct'): Promise<void>;
+}
 export interface WorkspacePersistenceProvider {
+  setCommitPreparation?(
+    preparation: WorkspaceCommitPreparation | undefined,
+  ): void;
+  prepareCommit?(mode: 'atomic' | 'direct'): Promise<void>;
+  assertCanCaptureBytes?(bytes: number): void;
+  readonly durability: 'browser' | 'disk';
+  flush(): Promise<void>;
+  beginAtomic(operationId: string): void;
+  finishAtomic(
+    operationId: string,
+    outcome: 'commit' | 'rollback',
+  ): Promise<WorkspaceWriteReceipt | null>;
+  getSnapshot(): WorkspaceWriteStatus;
+  subscribe(listener: () => void): () => void;
   whenSynced(): Promise<void>;
   destroy(): Promise<void>;
 }

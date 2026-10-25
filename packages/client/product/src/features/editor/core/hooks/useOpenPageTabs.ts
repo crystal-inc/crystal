@@ -6,7 +6,7 @@ import {
   useOpenPageTabsStore,
   visibleOpenPageIds,
 } from '../stores/openPageTabs';
-import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 import { useCanvasPorts } from './useCanvasState';
 import { usePageActions, usePages } from './usePage';
 import { neighborPageId } from '../operations/pages/neighborPageId';
@@ -19,7 +19,7 @@ import { neighborPageId } from '../operations/pages/neighborPageId';
  * always has a tab and keeps it after they move on.
  */
 export function useOpenPageTabs() {
-  const doc = useWorkspaceDoc();
+  const identity = useWorkspaceViewIdentity();
   const ports = useCanvasPorts();
   const { pages, activePageId } = usePages();
   const { setActivePage } = usePageActions();
@@ -28,7 +28,7 @@ export function useOpenPageTabs() {
   const setWorkspaceId = useOpenPageTabsStore((state) => state.setWorkspaceId);
 
   useMountEffect(() => {
-    setWorkspaceId(doc.id);
+    setWorkspaceId(identity.key, identity.legacyKey);
     const keepOpen = (pageId: string | null) => {
       if (!pageId) return;
       const store = useOpenPageTabsStore.getState();

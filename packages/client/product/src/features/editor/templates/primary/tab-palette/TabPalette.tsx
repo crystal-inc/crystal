@@ -144,7 +144,7 @@ function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
       autoFocus
       type='text'
       role='combobox'
-      aria-label='Search pages, workspaces or actions'
+      aria-label='Search projects, pages, workspaces or actions'
       aria-expanded={true}
       aria-autocomplete='list'
       aria-controls={id}
@@ -158,7 +158,7 @@ function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
       placeholder={
         props.mode.kind === 'pages'
           ? 'Search pages…'
-          : 'Search pages, workspaces or actions…'
+          : 'Search projects, pages, workspaces or actions…'
       }
       value={palette.query}
       onChange={(event) => palette.changeQuery(event.target.value)}
@@ -212,7 +212,7 @@ function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
       <div
         role='listbox'
         id={id}
-        aria-label='Pages, workspaces and actions'
+        aria-label='Projects, pages, workspaces and actions'
         className='min-h-0 overflow-y-auto px-2 pb-2'
       >
         {palette.items.map((item, index) => {
@@ -237,6 +237,21 @@ function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
             </div>
           );
         })}
+        {palette.projectsFailed ? (
+          <p
+            role='status'
+            className='px-2.5 py-2 text-label text-app-label-faint'
+          >
+            Local projects could not load. Reopen this menu to try again.
+          </p>
+        ) : palette.projectsLoading ? (
+          <p
+            role='status'
+            className='px-2.5 py-2 text-label text-app-label-faint'
+          >
+            Loading projects…
+          </p>
+        ) : null}
         {palette.loading ? (
           <p
             role='status'

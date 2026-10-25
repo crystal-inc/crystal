@@ -1,4 +1,6 @@
+import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
 import { generateId as defaultGenerateId } from '@repo/shared';
+import { acquireLocalImportedDocument } from '@/features/local-library/openLocalWorkspaceDocument';
 import type {
   Workspace,
   WorkspaceCatalog,
@@ -14,6 +16,8 @@ import {
 export interface MaterializeWorkspaceOptions {
   catalog: WorkspaceCatalog;
   workspaceName: string;
+  workspaceId?: string;
+  attemptId?: string;
   /** Hosted creation has already committed; materialize only its returned ID. */
   registeredWorkspace?: Workspace;
   cacheKey?: string;
@@ -41,6 +45,8 @@ export async function materializeWorkspace({
   catalog,
   workspaceName,
   registeredWorkspace,
+  workspaceId: requestedWorkspaceId,
+  attemptId,
   cacheKey,
   prepare,
   location,
@@ -52,21 +58,52 @@ export async function materializeWorkspace({
   assertCurrent?.();
   const identity = await catalog.getLocalIdentity();
   assertCurrent?.();
-  const workspaceId = registeredWorkspace?.id ?? (generateId() as WorkspaceId);
+  const workspaceId =
+    registeredWorkspace?.id ??
+    (requestedWorkspaceId as WorkspaceId | undefined) ??
+    (generateId() as WorkspaceId);
+  const local = getLocalWorkspaceCatalogBinding(catalog);
+  const namespace = local?.storage;
+  if (namespace && registeredWorkspace)
+    throw new Error('A hosted receipt cannot target a local library');
   const at = now();
-  let workspace: Workspace | undefined;
+  let workspace: Workspace | undefined =
+    registeredWorkspace ??
+    (namespace
+      ? ((await catalog.getWorkspace(workspaceId)) ?? undefined)
+      : undefined);
 
   const handoff = await createImportedWorkspace(
     {
       workspaceId,
       workspaceName,
       cacheKey,
-      prepare: assertCurrent
-        ? async (doc) => {
-            assertCurrent();
-            return (await prepare?.(doc)) ?? (() => {});
+      namespace,
+      acquireDocument: local
+        ? (document) => acquireLocalImportedDocument(local, document)
+        : undefined,
+      attemptId: namespace ? (attemptId ?? `import:${workspaceId}`) : undefined,
+      isRegistered: namespace
+        ? async () => {
+            const found = await catalog.getWorkspace(workspaceId);
+            if (found) workspace = found;
+            return found !== null;
           }
-        : prepare,
+        : undefined,
+      prepare: async (doc) => {
+        assertCurrent?.();
+        let retire: (() => void) | undefined;
+        const cleanup = () => {
+          retire?.();
+        };
+        try {
+          retire = await prepare?.(doc);
+          return cleanup;
+        } catch (error) {
+          cleanup();
+          throw error;
+        }
+      },
       register: async () => {
         // This is the local write admission boundary, after all setup awaits.
         assertCurrent?.();
