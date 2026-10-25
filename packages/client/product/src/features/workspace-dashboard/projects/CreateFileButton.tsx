@@ -9,7 +9,7 @@ import { useProjectRoute } from './queries/useProjectRoute';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import type { ProjectId, TeamId, UserId } from '@repo/workspace';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { APP_CORNER_RADIUS } from '@/shared/app-shell';
 
 export function NewFileButton({
@@ -154,7 +154,7 @@ function CreateFileInProject({
   label?: string;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { captureNavigation } = useNavigation();
+  const { captureNavigation } = useCatalogNavigation();
   const create = useCreateWorkspaceMutation(
     { kind: 'project', teamId, projectId },
     origin,
@@ -195,7 +195,7 @@ function CreateFileInProject({
   );
 }
 export function PersonalFileButton({ userId }: { userId: UserId }) {
-  const { captureNavigation } = useNavigation();
+  const { captureNavigation } = useCatalogNavigation();
   const create = useCreateWorkspaceMutation({ kind: 'draft', userId });
   const incomplete =
     create.error instanceof CommittedWorkspaceError ? create.error : null;

@@ -4,11 +4,31 @@ import { nextPageName } from '../operations/pages/nextPageName';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useEditorTabsOwner } from './useEditorTabs';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
-import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import {
+  useWorkspaceDoc,
+  useOptionalWorkspaceDocumentBinding,
+} from '../workspace/WorkspaceDocContext';
 import { useCanvasPorts } from './useCanvasState';
 import { usePageActions } from './usePage';
-import { editorTabAnchor, type EditorTab } from '../editor-tabs/editorTabs';
+import {
+  editorTabAnchor,
+  editorTabWorkspaceKey,
+  type EditorTab,
+} from '../editor-tabs/editorTabs';
 import { getClientHost } from '@/platform';
+import {
+  persistWorkspaceRef,
+  type StoredWorkspaceRef,
+} from '@/features/workspace-runtime/storedWorkspaceRef';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import {
+  useOptionalWorkspaceCatalog,
+  workspaceReferenceForCatalog,
+} from '@/features/workspace-catalog';
+import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
+import { workspaceRoute } from '@/navigation/workspaceRoutes';
+import { notify } from '@repo/ui-kit/feedback/notify';
 
 export function useEditorTabActions() {
   const owner = useEditorTabsOwner();
@@ -19,11 +39,51 @@ export function useEditorTabActions() {
   const ports = useCanvasPorts();
   const navigation = useNavigation();
   const pages = usePageActions();
+  const documents = useOptionalWorkspaceDocumentService();
+  const catalog = useOptionalWorkspaceCatalog();
+  const identity = useWorkspaceViewIdentity();
+  const currentRef =
+    useOptionalWorkspaceDocumentBinding()?.ref ?? getWorkspaceDocumentRef(doc);
+  const referenceFor = (id: string, supplied?: StoredWorkspaceRef) =>
+    supplied ??
+    (id === doc.id && currentRef
+      ? persistWorkspaceRef(currentRef)
+      : documents
+        ? persistWorkspaceRef(
+            catalog
+              ? workspaceReferenceForCatalog(catalog, id, documents)
+              : documents.reference(id),
+          )
+        : undefined);
   const activate = (tab: EditorTab) => {
+    let destination;
+    if (
+      (tab.resource.kind === 'canvas' || tab.resource.reference) &&
+      editorTabWorkspaceKey(tab.resource) !== identity.key
+    ) {
+      try {
+        if (tab.resource.reference) {
+          if (!documents) throw new Error('Document service is unavailable');
+          destination = workspaceRoute(
+            documents.restore(tab.resource.reference),
+          );
+        } else if (tab.resource.kind === 'canvas')
+          destination = {
+            screen: 'editor' as const,
+            workspaceId: tab.resource.workspaceId,
+          };
+      } catch {
+        notify('This file is unavailable for the current account.', {
+          severity: 'error',
+        });
+        return;
+      }
+    }
     controller.activate(tab.id);
     editor?.restore();
     if (
       tab.resource.kind === 'browser' &&
+      !tab.resource.reference &&
       tab.resource.workspaceId &&
       tab.resource.workspaceId !== doc.id
     )
@@ -31,15 +91,13 @@ export function useEditorTabActions() {
         screen: 'editor',
         workspaceId: tab.resource.workspaceId,
       });
+    if (tab.resource.kind === 'browser' && destination)
+      navigation.navigate(destination);
     if (tab.resource.kind === 'canvas') {
-      if (tab.resource.workspaceId === doc.id) {
+      if (editorTabWorkspaceKey(tab.resource) === identity.key) {
         if (doc.getPage(tab.resource.pageId))
           ports.page.getState().setActivePageId(tab.resource.pageId);
-      } else
-        navigation.navigate({
-          screen: 'editor',
-          workspaceId: tab.resource.workspaceId,
-        });
+      } else if (destination) navigation.navigate(destination);
     }
     editor?.mainFocus();
   };
@@ -51,15 +109,22 @@ export function useEditorTabActions() {
       title: string,
       workspaceName?: string,
       target: 'main' | 'side' = 'main',
+      suppliedReference?: StoredWorkspaceRef,
     ) => {
+      const reference = referenceFor(workspaceId, suppliedReference);
       if (target === 'side') {
-        const content = owner.createCanvas(workspaceId, pageId, title);
+        const content = owner.createCanvas(
+          workspaceId,
+          pageId,
+          title,
+          reference,
+        );
         if (content) editor?.open(content);
         return;
       }
       activate(
         controller.open(
-          { kind: 'canvas', workspaceId, pageId },
+          { kind: 'canvas', workspaceId, pageId, reference },
           title,
           workspaceName,
         ),
@@ -81,12 +146,22 @@ export function useEditorTabActions() {
       const page = doc.getPage(pageId);
       if (!page) return;
       if (target === 'side') {
-        const content = owner.createCanvas(doc.id, page.id, page.name);
+        const content = owner.createCanvas(
+          doc.id,
+          page.id,
+          page.name,
+          referenceFor(doc.id),
+        );
         if (content) editor?.open(content);
       } else
         activate(
           controller.open(
-            { kind: 'canvas', workspaceId: doc.id, pageId },
+            {
+              kind: 'canvas',
+              workspaceId: doc.id,
+              pageId,
+              reference: referenceFor(doc.id),
+            },
             page.name,
           ),
         );
@@ -104,6 +179,7 @@ export function useEditorTabActions() {
             kind: 'browser',
             contentViewId: content.adapter.descriptor.viewId,
             workspaceId: doc.id,
+            reference: referenceFor(doc.id),
           },
           'Browser',
         );
@@ -159,6 +235,7 @@ export function useEditorTabActions() {
             kind: 'browser',
             contentViewId: content.adapter.descriptor.viewId,
             workspaceId: project.workspaceId,
+            reference: referenceFor(project.workspaceId),
           },
           project.name,
         );
@@ -178,7 +255,13 @@ export function useEditorTabActions() {
       const leaving = snapshot.tabs.filter((tab) => ids.includes(tab.id));
       const next = controller.close(ids);
       for (const tab of leaving) editor?.closeOwned(editorTabAnchor(tab));
-      if (!next) navigation.navigate({ screen: 'dashboard' });
+      if (!next)
+        navigation.navigate({
+          screen: 'dashboard',
+          ...(currentRef?.origin.kind === 'local'
+            ? { libraryId: currentRef.origin.libraryId }
+            : {}),
+        });
       else if (activeClosing) activate(next);
     },
     rename: pages.renamePage,

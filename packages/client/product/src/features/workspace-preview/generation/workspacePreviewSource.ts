@@ -1,16 +1,25 @@
-import { WorkspaceDoc } from '@repo/workspace';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
+import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import type { WorkspacePreviewSource } from './types';
-
-/**
- * Opens workspaces for preview repair. It never seeds: an empty document has
- * nothing to render, and a local seed would later merge into the server's.
- */
-export function createWorkspacePreviewSource(): WorkspacePreviewSource {
+/** Every repair holds the service lease for its exact document origin. */
+export function createWorkspacePreviewSource(
+  documents: WorkspaceDocumentService,
+): WorkspacePreviewSource {
   return {
-    open: (workspaceId) =>
-      WorkspaceDoc.open({
-        workspaceId,
-        onFreshDocument: async () => 'await-authority',
-      }),
+    async open(ref, signal) {
+      const opened = await documents.open(
+        ref,
+        signal ?? AbortSignal.timeout(30_000),
+      );
+      try {
+        await opened.doc.flushPersistence();
+        await awaitWorkspaceActionsIdle(opened.doc);
+        await opened.doc.flushPersistence();
+        return opened;
+      } catch (error) {
+        await opened.close();
+        throw error;
+      }
+    },
   };
 }

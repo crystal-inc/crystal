@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import { editorStorage, EDITOR_STORAGE_KEYS } from './editorStorage';
+import { parseStoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 const id = z.string().min(1);
+const reference = z.unknown().transform((value, context) => {
+  try {
+    return parseStoredWorkspaceRef(value);
+  } catch {
+    context.addIssue({ code: 'custom', message: 'Invalid tab origin' });
+    return z.NEVER;
+  }
+});
 const schema = z
   .object({
     version: z.literal(1),
@@ -10,20 +19,37 @@ const schema = z
         title: z.string(),
         workspaceName: z.string().optional(),
         resource: z.discriminatedUnion('kind', [
-          z.object({ kind: z.literal('canvas'), workspaceId: id, pageId: id }),
+          z.object({
+            kind: z.literal('canvas'),
+            workspaceId: id,
+            pageId: id,
+            reference: reference.optional(),
+          }),
           z.object({
             kind: z.literal('browser'),
             contentViewId: id,
             workspaceId: id.optional(),
+            reference: reference.optional(),
           }),
         ]),
       }),
     ),
     activeTabId: id.nullable(),
     contextWorkspaceId: id.nullable().optional(),
+    contextWorkspaceKey: id.nullable().optional(),
   })
   .superRefine((value, context) => {
     const ids = new Set(value.tabs.map((tab) => tab.id));
+    for (const tab of value.tabs) {
+      if (
+        tab.resource.reference &&
+        tab.resource.reference.workspaceId !== tab.resource.workspaceId
+      )
+        context.addIssue({
+          code: 'custom',
+          message: 'Tab origin names another workspace',
+        });
+    }
     if (
       ids.size !== value.tabs.length ||
       (value.activeTabId !== null && !ids.has(value.activeTabId))
@@ -48,7 +74,7 @@ export function createEditorTabsStorage(ownerId: string) {
       };
     },
     write(snapshot: { tabs: readonly unknown[]; activeTabId: string | null }) {
-      editorStorage.set(key, { version: 1, ...snapshot });
+      editorStorage.set(key, schema.parse({ version: 1, ...snapshot }));
     },
   };
 }

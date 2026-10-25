@@ -1,3 +1,4 @@
+import { productAccessSchema } from '@repo/api-contracts/product-access';
 /**
  * Creates the E2E run's account the way a person would: register (email + name, no password),
  * open the mailed confirmation link, choose a password on confirm. There is no server-side
@@ -16,6 +17,9 @@ import type { RunningAuthStack } from './stack.ts';
 export interface E2ETestAccount {
   readonly email: string;
   readonly password: string;
+  readonly userId?: string;
+  readonly edition?: 'free' | 'pro';
+  readonly revision?: string;
 }
 
 // The subject apps/server's confirmation-mail.ts sends.
@@ -44,6 +48,7 @@ async function postJson(
 
 export async function provisionTestAccount(
   stack: RunningAuthStack,
+  options: { edition: 'free' | 'pro' } = { edition: 'pro' },
 ): Promise<E2ETestAccount> {
   // Fresh per run and never written anywhere: nothing in the repo can sign in as this account.
   const email = `e2e-${randomUUID()}@crystal.test`;
@@ -88,6 +93,22 @@ export async function provisionTestAccount(
     Origin: E2E_NATIVE_APP_ORIGIN,
     Authorization: `Bearer ${session.accessToken}`,
   };
+  let access = productAccessSchema.parse(
+    await (
+      await fetch(`${stack.apiOrigin}/auth/product-access`, { headers })
+    ).json(),
+  );
+  if (access.edition !== options.edition) {
+    if (!stack.setProductEdition)
+      throw Error(
+        'An isolated operator is required for explicit E2E product editions',
+      );
+    access = await stack.setProductEdition(
+      access.userId,
+      options.edition,
+      access.revision,
+    );
+  }
   const client = createORPCClient<
     ContractRouterClient<typeof onboardingContract>
   >(new RPCLink({ url: `${stack.apiOrigin}/rpc/onboarding`, headers }));
@@ -95,16 +116,18 @@ export async function provisionTestAccount(
     // Prepare the account once through the real account API. Scene/storage
     // resets never clear server completion, and editor specs do not replay UI
     // questions that they are not testing. No local completion flag or DB write.
-    const state = await client.get();
-    if (state.status === 'pending') {
-      const completed = await client.complete({
-        version: state.version,
-        answers: state.answers,
-      });
-      if (completed.status !== 'completed') {
-        throw new Error(
-          'E2E account onboarding completion was not acknowledged',
-        );
+    if (options.edition === 'pro') {
+      const state = await client.get();
+      if (state.status === 'pending') {
+        const completed = await client.complete({
+          version: state.version,
+          answers: state.answers,
+        });
+        if (completed.status !== 'completed') {
+          throw new Error(
+            'E2E account onboarding completion was not acknowledged',
+          );
+        }
       }
     }
   } finally {
@@ -120,5 +143,11 @@ export async function provisionTestAccount(
       );
     }
   }
-  return { email, password };
+  return {
+    email,
+    password,
+    userId: access.userId,
+    edition: access.edition,
+    revision: access.revision,
+  };
 }

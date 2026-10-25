@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-local-library-restore-copy"
+description = "Enables the local_library_restore_copy command without any pre-configured scope."
+commands.allow = ["local_library_restore_copy"]
+
+[[permission]]
+identifier = "deny-local-library-restore-copy"
+description = "Denies the local_library_restore_copy command without any pre-configured scope."
+commands.deny = ["local_library_restore_copy"]

@@ -81,6 +81,7 @@
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",
     "vitest": "catalog:testing",
+    "yjs": "catalog:",
     "zod": "catalog:",
     "tsx": "catalog:"
   }

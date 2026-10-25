@@ -1,3 +1,4 @@
+import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { SettingsSection, SettingsReturnRoute } from '@/navigation/routes';
@@ -34,6 +35,7 @@ export function SettingsSidebar({
   returnTo?: SettingsReturnRoute;
 }) {
   const { navigate } = useNavigation();
+  const ai = useProductCapability('crystal-ai');
   return (
     <nav
       aria-label='Settings navigation'
@@ -46,20 +48,22 @@ export function SettingsSidebar({
             {group.label}
           </div>
           <div className='flex flex-col gap-0.5'>
-            {group.items.map((item) => (
-              <SettingsLink
-                key={item.section}
-                label={item.label}
-                active={section === item.section}
-                onClick={() =>
-                  navigate({
-                    screen: 'settings',
-                    section: item.section,
-                    returnTo,
-                  })
-                }
-              />
-            ))}
+            {group.items
+              .filter((item) => item.section !== 'agents' || ai)
+              .map((item) => (
+                <SettingsLink
+                  key={item.section}
+                  label={item.label}
+                  active={section === item.section}
+                  onClick={() =>
+                    navigate({
+                      screen: 'settings',
+                      section: item.section,
+                      returnTo,
+                    })
+                  }
+                />
+              ))}
           </div>
         </div>
       ))}

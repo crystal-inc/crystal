@@ -52,7 +52,11 @@ const SESSION_STATES: ReadonlySet<string> = new Set([
   'unauthenticated',
   'failed',
 ]);
-const ACTIONS: ReadonlySet<string> = new Set(['sign-in', 'refresh', 'sign-out']);
+const ACTIONS: ReadonlySet<string> = new Set([
+  'sign-in',
+  'refresh',
+  'sign-out',
+]);
 const REQUEST_STATES: ReadonlySet<string> = new Set([
   'running',
   'succeeded',
@@ -66,7 +70,9 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 export function parseE2EAuthStatus(serialized: string): E2EAuthStatus {
   const value: unknown = JSON.parse(serialized);
   if (!isRecord(value) || !SESSION_STATES.has(String(value.session))) {
-    throw new Error(`E2E auth status has no known session state: ${serialized}`);
+    throw new Error(
+      `E2E auth status has no known session state: ${serialized}`,
+    );
   }
   const session = value.session as E2EAuthSessionState;
   if (value.request === null) return { session, request: null };
@@ -95,7 +101,11 @@ export function settledE2EAuthRequest(
   afterId: number,
 ): E2EAuthStatus | null {
   const { request } = status;
-  if (request === null || request.id <= afterId || request.state === 'running') {
+  if (
+    request === null ||
+    request.id <= afterId ||
+    request.state === 'running'
+  ) {
     return null;
   }
   if (request.action !== action) {
@@ -130,12 +140,16 @@ function nativeDriver(): ProductAuthDriver {
   return {
     async activate(controlName, textInput) {
       requireNativeRuntimeCommand(browser, 'crystalActivateAccessibleControl');
-      await browser.crystalActivateAccessibleControl({ controlName, textInput });
+      await browser.crystalActivateAccessibleControl({
+        controlName,
+        textInput,
+      });
     },
     async readStatus() {
       requireNativeRuntimeCommand(browser, 'crystalReadAccessibleControlValue');
-      return (await browser.crystalReadAccessibleControlValue(E2E_AUTH_CONTROL.status))
-        .value;
+      return (
+        await browser.crystalReadAccessibleControlValue(E2E_AUTH_CONTROL.status)
+      ).value;
     },
   };
 }
@@ -151,7 +165,9 @@ function webDriver(): ProductAuthDriver {
             );
             const element = matches[0];
             if (matches.length !== 1 || !(element instanceof HTMLElement)) {
-              throw new Error(`Expected one control named ${JSON.stringify(label)}`);
+              throw new Error(
+                `Expected one control named ${JSON.stringify(label)}`,
+              );
             }
             return element;
           };
@@ -185,10 +201,14 @@ function webDriver(): ProductAuthDriver {
 function driverFor(target: Readonly<E2ETarget>): ProductAuthDriver {
   if (target.os === 'macos') return nativeDriver();
   if (target.os === 'web') return webDriver();
-  throw new Error(`The E2E auth bridge has no driver for target ${JSON.stringify(target.id)}`);
+  throw new Error(
+    `The E2E auth bridge has no driver for target ${JSON.stringify(target.id)}`,
+  );
 }
 
-async function observeStatus(driver: ProductAuthDriver): Promise<E2EAuthStatus> {
+async function observeStatus(
+  driver: ProductAuthDriver,
+): Promise<E2EAuthStatus> {
   return waitUntilValue(
     async () => {
       try {
@@ -202,6 +222,13 @@ async function observeStatus(driver: ProductAuthDriver): Promise<E2EAuthStatus> 
     (status) => status.session !== 'bootstrapping',
     { description: 'the E2E auth bridge', timeout: 30_000 },
   );
+}
+
+/** A cold webview may exist before its lazy auth bridge mounts. */
+export async function waitForProductAuthReady(
+  target: Readonly<E2ETarget>,
+): Promise<E2EAuthStatus> {
+  return observeStatus(driverFor(target));
 }
 
 async function runAction(
@@ -228,7 +255,8 @@ async function runAction(
     (settled) => settled !== null,
     { description: `the product's E2E ${action}`, timeout: 30_000 },
   );
-  if (settled === null) throw new Error(`The product's E2E ${action} never settled`);
+  if (settled === null)
+    throw new Error(`The product's E2E ${action} never settled`);
   return settled;
 }
 

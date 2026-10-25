@@ -1,6 +1,8 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { WorkspaceSummary } from '@repo/workspace';
 import { routeToPath } from '@/navigation/routes';
+import { routeForCatalog } from '@/navigation/workspaceRoutes';
+import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import {
   WorkspaceActionsMenu,
   type WorkspaceActionSurface,
@@ -23,10 +25,11 @@ export function WorkspaceCard({
   actionSurface,
   children,
 }: WorkspaceCardProps) {
-  const editorRoute = {
-    screen: 'editor' as const,
-    workspaceId: workspace.id,
-  };
+  const catalog = useOptionalWorkspaceCatalog();
+  const editorRoute = routeForCatalog(
+    { screen: 'editor', workspaceId: workspace.id },
+    catalog?.origin,
+  );
 
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (

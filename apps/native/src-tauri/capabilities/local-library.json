@@ -1,0 +1,24 @@
+{
+  "identifier": "local-library",
+  "description": "Durable local libraries owned by the trusted macOS product webview.",
+  "platforms": ["macOS"],
+  "webviews": ["main"],
+  "permissions": [
+    "allow-local-close-arm",
+    "allow-local-close-disarm",
+    "allow-local-close-cancel",
+    "allow-local-close-complete",
+    "allow-local-library-verify-account",
+    "allow-local-library-read-identity",
+    "allow-local-library-create-migration",
+    "allow-local-library-recovery-copies",
+    "allow-local-library-restore-copy",
+    "allow-local-library-recovery-reveal",
+    "allow-local-library-remember-identity",
+    "allow-local-library-forget-identity",
+    "allow-local-library-open",
+    "allow-local-library-close",
+    "allow-local-library-io",
+    "allow-local-library-reveal"
+  ]
+}

@@ -3,7 +3,14 @@ import { decodeCanvasViewSnapshot } from '../workspace/canvasViewSnapshot';
 import { useMountEffect } from '@repo/shared/react';
 import { useEditorTabsOwner } from './useEditorTabs';
 import { useCanvasPorts } from './useCanvasState';
-import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import {
+  useWorkspaceDoc,
+  useOptionalWorkspaceDocumentBinding,
+} from '../workspace/WorkspaceDocContext';
+import { editorTabWorkspaceKey } from '../editor-tabs/editorTabs';
+import { persistWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 import { editorStorage, EDITOR_STORAGE_KEYS } from '../storage/editorStorage';
 
 /** Reconcile only the document whose authenticated editor is actually ready. */
@@ -12,7 +19,13 @@ export function useEditorTabsBinding() {
   const ports = useCanvasPorts();
   const doc = useWorkspaceDoc();
   const editor = useEditorSpace();
+  const ref =
+    useOptionalWorkspaceDocumentBinding()?.ref ?? getWorkspaceDocumentRef(doc);
+  const reference = ref ? persistWorkspaceRef(ref) : undefined;
+  const identity = useWorkspaceViewIdentity();
   useMountEffect(() => {
+    if (reference?.origin.kind === 'hosted')
+      controller.adoptLegacyWorkspace(doc.id, reference);
     // The descriptor and content checkpoints are independent. A missing native
     // browser (unsupported host or interrupted save) cannot stand in for a canvas.
     const stale = controller
@@ -39,7 +52,7 @@ export function useEditorTabsBinding() {
     )?.resource;
     if (
       target?.kind === 'canvas' &&
-      target.workspaceId === doc.id &&
+      editorTabWorkspaceKey(target) === identity.key &&
       doc.getPage(target.pageId)
     )
       ports.page.getState().setActivePageId(target.pageId);
@@ -48,27 +61,32 @@ export function useEditorTabsBinding() {
         EDITOR_STORAGE_KEYS.openPageTabs,
         {},
       );
-      const candidate = legacy[doc.id];
+      const candidate =
+        reference?.origin.kind === 'local' ? undefined : legacy[doc.id];
       const ids: unknown[] | null = Array.isArray(candidate) ? candidate : null;
       for (const page of doc.getPages()) {
         if (ids === null || ids.includes(page.id))
           controller.open(
-            { kind: 'canvas', workspaceId: doc.id, pageId: page.id },
+            { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
             page.name,
           );
       }
       const active = doc.getPage(ports.page.getState().activePageId ?? '');
       if (active)
         controller.open(
-          { kind: 'canvas', workspaceId: doc.id, pageId: active.id },
+          { kind: 'canvas', workspaceId: doc.id, pageId: active.id, reference },
           active.name,
         );
     } else if (
-      initial.contextWorkspaceId !== doc.id ||
+      (initial.contextWorkspaceKey ?? initial.contextWorkspaceId) !==
+        identity.key ||
       (target?.kind === 'canvas' && !doc.getPage(target.pageId))
     ) {
       const saved = decodeCanvasViewSnapshot(
-        editor?.getMainViewState(doc.id),
+        editor?.getMainViewState(identity.key) ??
+          (identity.legacyKey
+            ? editor?.getMainViewState(identity.legacyKey)
+            : undefined),
         doc.id,
       );
       const page =
@@ -77,13 +95,14 @@ export function useEditorTabsBinding() {
         doc.getPages()[0];
       if (page) {
         controller.open(
-          { kind: 'canvas', workspaceId: doc.id, pageId: page.id },
+          { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
           page.name,
         );
         ports.page.getState().setActivePageId(page.id);
       }
     }
-    const update = () => controller.updateWorkspace(doc.id, doc.getPages());
+    const update = () =>
+      controller.updateWorkspace(doc.id, doc.getPages(), undefined, reference);
     update();
     const releasePages = doc.subscribePages(update);
     const releaseActive = ports.page.subscribe((next, previous) => {
@@ -92,7 +111,7 @@ export function useEditorTabsBinding() {
       const page = doc.getPage(next.activePageId);
       if (page)
         controller.open(
-          { kind: 'canvas', workspaceId: doc.id, pageId: page.id },
+          { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
           page.name,
         );
     });

@@ -1,3 +1,5 @@
+import type { WorkspaceStorageNamespace } from '../persistence/WorkspaceStorageNamespace';
+import type { WorkspaceStorageBinding } from '../persistence/types';
 /**
  * Open a brand-new `WorkspaceDoc` for an import, let `populate` fill it, register
  * it in the product catalog, and hand the live doc off to the editor's navigation
@@ -48,13 +50,30 @@ const HANDOFF_SAFETY_NET_MS = 60_000;
 export function claimImportHandoff(
   workspaceId: string,
   cacheKey?: string,
+  storage?: WorkspaceStorageBinding,
 ): void {
-  importHandoffs.get(workspaceDbName(workspaceId, cacheKey))?.();
+  importHandoffs.get(
+    storage?.poolKey ?? workspaceDbName(workspaceId, cacheKey),
+  )?.();
 }
 
 export interface CreateImportedWorkspaceOptions {
+  /** Native resources must be bound before the pooled document is constructed. */
+  acquireDocument?: (input: {
+    workspaceId: string;
+    workspaceName: string;
+    storage: WorkspaceStorageBinding;
+  }) => Promise<{
+    doc: WorkspaceDoc;
+    prepareForPublication(): Promise<void>;
+    close(): Promise<void>;
+  }>;
   /** Canonical product WorkspaceId; this low-level helper never generates one. */
   workspaceId: string;
+  namespace?: WorkspaceStorageNamespace;
+  attemptId?: string;
+  /** Must read committed catalog metadata when resuming publication after a crash. */
+  isRegistered?: () => Promise<boolean>;
   /** Optional host-owned storage identity and temporary population guard. */
   cacheKey?: string;
   prepare?: (doc: WorkspaceDoc) => Promise<() => void>;
@@ -72,13 +91,17 @@ export interface CreateImportedWorkspaceResult {
    * doc doesn't linger until the safety net. Idempotent. Harmless to skip when
    * the user navigates into the editor (that path releases via the claim).
    */
-  dispose: () => void;
+  dispose: () => void | Promise<void>;
 }
 
 export async function createImportedWorkspace(
   opts: CreateImportedWorkspaceOptions,
   populate: (doc: WorkspaceDoc) => Promise<void>,
 ): Promise<CreateImportedWorkspaceResult> {
+  if (opts.acquireDocument && !opts.namespace)
+    throw new Error('A native document factory requires its native namespace');
+  if (opts.namespace)
+    return createDurableImport(opts, opts.namespace, populate);
   const { workspaceId } = opts;
   const dbName = workspaceDbName(workspaceId, opts.cacheKey);
   await reserveNewWorkspaceDatabase(dbName);
@@ -167,4 +190,207 @@ function deleteWorkspaceDatabase(dbName: string): Promise<void> {
         ),
       );
   });
+}
+
+/** In-flight imports are canonical operation owners, scoped to a native library and attempt. */
+const durableImports = new Map<
+  string,
+  { libraryId: string; promise: Promise<CreateImportedWorkspaceResult> }
+>();
+const durableHandoffs = new Map<
+  string,
+  { libraryId: string; release: () => Promise<void> }
+>();
+const retainedImports = new Map<
+  string,
+  { libraryId: string; close: () => Promise<void> }
+>();
+function retainImportOwner(
+  key: string,
+  libraryId: string,
+  close: () => Promise<void>,
+): void {
+  let closing: Promise<void> | undefined;
+  retainedImports.set(key, {
+    libraryId,
+    close: () => {
+      closing ??= Promise.resolve()
+        .then(close)
+        .catch((error) => {
+          closing = undefined;
+          throw error;
+        });
+      return closing;
+    },
+  });
+}
+async function drainRetainedImport(key: string): Promise<void> {
+  const retained = retainedImports.get(key);
+  if (!retained) return;
+  await retained.close();
+  if (retainedImports.get(key) === retained) retainedImports.delete(key);
+}
+/** Drain owned unpublished imports before a library is retired or its identity changes. */
+export async function flushPendingImports(libraryId: string): Promise<void> {
+  while (true) {
+    const active = [...durableImports.values()].filter(
+      (entry) => entry.libraryId === libraryId,
+    );
+    if (active.length)
+      await Promise.allSettled(active.map((entry) => entry.promise));
+    for (const [key, retained] of retainedImports)
+      if (retained.libraryId === libraryId) await drainRetainedImport(key);
+    const handoffs = [...durableHandoffs.values()].filter(
+      (entry) => entry.libraryId === libraryId,
+    );
+    await Promise.all(handoffs.map((entry) => entry.release()));
+    if (
+      ![
+        ...durableImports.values(),
+        ...retainedImports.values(),
+        ...durableHandoffs.values(),
+      ].some((entry) => entry.libraryId === libraryId)
+    )
+      return;
+  }
+}
+function createDurableImport(
+  opts: CreateImportedWorkspaceOptions,
+  namespace: WorkspaceStorageNamespace,
+  populate: (doc: WorkspaceDoc) => Promise<void>,
+): Promise<CreateImportedWorkspaceResult> {
+  const attemptId = opts.attemptId;
+  if (!attemptId)
+    return Promise.reject(new Error('Durable imports require an attempt ID'));
+  const key = JSON.stringify([
+    namespace.libraryId,
+    opts.workspaceId,
+    attemptId,
+  ]);
+  const existing = durableImports.get(key);
+  if (existing) return existing.promise;
+  const result = drainRetainedImport(key).then(() =>
+    runDurableImport(opts, namespace, attemptId, populate, key),
+  );
+  const operation = { libraryId: namespace.libraryId, promise: result };
+  durableImports.set(key, operation);
+  void result
+    .finally(() => {
+      if (durableImports.get(key) === operation) durableImports.delete(key);
+    })
+    .catch(() => {});
+  return result;
+}
+async function runDurableImport(
+  opts: CreateImportedWorkspaceOptions,
+  namespace: WorkspaceStorageNamespace,
+  attemptId: string,
+  populate: (doc: WorkspaceDoc) => Promise<void>,
+  key: string,
+): Promise<CreateImportedWorkspaceResult> {
+  const reservation = await namespace.reserve(opts.workspaceId, attemptId);
+  const storage = namespace.forDocument(opts.workspaceId);
+  let doc: WorkspaceDoc | undefined;
+  let retire: (() => void) | undefined;
+  let populated = false;
+  let ownedDocument:
+    | Awaited<
+        ReturnType<
+          NonNullable<CreateImportedWorkspaceOptions['acquireDocument']>
+        >
+      >
+    | undefined;
+  try {
+    const state = await namespace.inspect(reservation);
+    populated = state !== 'reserved';
+    if (!populated) await namespace.restartReserved(reservation);
+    const input = {
+      workspaceId: opts.workspaceId,
+      workspaceName: opts.workspaceName,
+      storage,
+    };
+    ownedDocument = await opts.acquireDocument?.(input);
+    doc = ownedDocument?.doc ?? (await WorkspaceDoc.open(input));
+    retire = await opts.prepare?.(doc);
+    if (!populated) {
+      await populate(doc);
+    }
+    // Resuming a populated reservation must prove its resources again too.
+    await ownedDocument?.prepareForPublication();
+    if (!populated) {
+      await doc.flushPersistence();
+      await namespace.markPopulated(reservation);
+      populated = true;
+    }
+    if (state !== 'published') {
+      if (!(await opts.isRegistered?.())) await opts.register();
+      await namespace.markPublished(reservation);
+    }
+  } catch (error) {
+    const cleanupErrors: unknown[] = [];
+    try {
+      retire?.();
+    } catch (cause) {
+      cleanupErrors.push(cause);
+    }
+    // Keep the actual pool handle when the drain is unknown or blocked. A retry
+    // must finish that lifetime before resetting private storage.
+    let drained = true;
+    try {
+      if (ownedDocument) await ownedDocument.close();
+      else await doc?.destroy();
+    } catch (cause) {
+      drained = false;
+      cleanupErrors.push(cause);
+      const pending = doc;
+      if (pending)
+        retainImportOwner(key, namespace.libraryId, () =>
+          ownedDocument ? ownedDocument.close() : pending.destroy(),
+        );
+    }
+    if (drained && !populated)
+      try {
+        await namespace.releaseOwned(reservation);
+      } catch (cause) {
+        cleanupErrors.push(cause);
+      }
+    if (
+      cleanupErrors.length &&
+      error instanceof Error &&
+      Object.isExtensible(error)
+    )
+      Object.defineProperty(error, 'cleanupErrors', {
+        value: cleanupErrors,
+        configurable: true,
+      });
+    throw error;
+  }
+  const owned = doc;
+  let released: Promise<void> | undefined;
+  const release = () => {
+    if (released) return released;
+    if (importHandoffs.get(storage.poolKey) === handoff)
+      importHandoffs.delete(storage.poolKey);
+    clearTimeout(timer);
+    retire?.();
+    released = (ownedDocument ? ownedDocument.close() : owned.destroy()).then(
+      () => {
+        if (durableHandoffs.get(key)?.release === release)
+          durableHandoffs.delete(key);
+      },
+    );
+    void released.catch(() => {
+      released = undefined;
+      retainImportOwner(key, namespace.libraryId, release);
+    });
+    return released;
+  };
+  const handoff = () => {
+    void release().catch(() => {});
+  };
+  const timer = setTimeout(handoff, HANDOFF_SAFETY_NET_MS);
+  (timer as unknown as { unref?: () => void }).unref?.();
+  importHandoffs.set(storage.poolKey, handoff);
+  durableHandoffs.set(key, { libraryId: namespace.libraryId, release });
+  return { workspaceId: opts.workspaceId, dispose: release };
 }

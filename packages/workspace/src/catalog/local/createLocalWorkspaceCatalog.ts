@@ -1,3 +1,9 @@
+import { validateCatalogRecovery } from './catalogRecovery';
+import * as Y from 'yjs';
+import {
+  registerLocalWorkspaceCatalogBinding,
+  getLocalWorkspaceCatalogBinding,
+} from './catalogBinding';
 import {
   decodeProject,
   decodeTeam,
@@ -39,14 +45,96 @@ export { inspectLocalWorkspaceCatalogResourcesForTests } from './catalogResource
 export async function createLocalWorkspaceCatalog(
   options: LocalWorkspaceCatalogOptions = {},
 ): Promise<WorkspaceCatalog> {
+  if (options.acquireDocument && !options.storage)
+    throw new Error('A native document lease requires native catalog storage');
+  if (options.origin && !options.storage)
+    throw new Error('Native catalog origin requires native storage');
   const resource = await acquireCatalogResource(options);
-  return buildCatalogFacade(resource);
+  const catalog = buildCatalogFacade(resource);
+  if (options.storage) {
+    // A joining facade releases its redundant native lease. Imports must use
+    // the shared resource's retained lease, just like catalog persistence.
+    if (!resource.storage) {
+      await catalog.destroy();
+      throw new Error('Native catalog storage is unavailable');
+    }
+    if (
+      options.origin &&
+      options.origin.libraryId !== options.storage.libraryId
+    ) {
+      await catalog.destroy();
+      throw new Error('Catalog origin does not match its storage');
+    }
+    registerLocalWorkspaceCatalogBinding(catalog, {
+      values: resource.values,
+      acquireDocument: options.acquireDocument,
+      flush: () => resource.persistence.flush(),
+      getSnapshot: () => resource.persistence.getSnapshot(),
+      subscribe: (listener) => resource.persistence.subscribe(listener),
+      validateRecovery: async (update, bootstrap) => {
+        await catalog.getLocalIdentity();
+        if (JSON.stringify(resource.bootstrap) !== JSON.stringify(bootstrap))
+          throw Error('Recovery belongs to a different library bootstrap');
+        return validateCatalogRecovery(resource.ydoc, update);
+      },
+      restoreRecovery: async (update, bootstrap) => {
+        await getLocalWorkspaceCatalogBinding(catalog)!.validateRecovery(
+          update,
+          bootstrap,
+        );
+        Y.applyUpdate(resource.ydoc, update);
+        await resource.persistence.flush();
+      },
+      captureRecovery: async () => ({
+        update: Y.encodeStateAsUpdate(resource.ydoc),
+        bootstrap: structuredClone(resource.bootstrap),
+      }),
+      trash: {
+        async list() {
+          await catalog.getLocalIdentity();
+          return sortedRecords(
+            resource.roots.workspaces,
+            decodeWorkspace,
+            'workspace',
+          ).filter((workspace) => workspace.trashedAt !== null);
+        },
+        async restore(id, actorId, at) {
+          await catalog.getLocalIdentity();
+          const current = resource.roots.workspaces.get(id);
+          if (!current) throw new Error('This local file is unavailable');
+          const workspace = decodeWorkspace(current.get('record'));
+          if (workspace.trashedAt !== null) {
+            const status = resource.persistence.getSnapshot();
+            if (status.phase === 'blocked')
+              throw status.error ?? new Error('Local storage is busy');
+            validateLocation(resource.roots, workspace.location);
+            writeWorkspace(resource.ydoc, catalog, resource.roots.workspaces, {
+              ...workspace,
+              trashedAt: null,
+              updatedBy: actorId,
+              updatedAt: at,
+            });
+          }
+          await resource.flushRemote();
+        },
+      },
+      storage: resource.storage,
+      origin: options.origin,
+    });
+  }
+  return catalog;
 }
 
 function buildCatalogFacade(
   resource: Awaited<ReturnType<typeof acquireCatalogResource>>,
 ): WorkspaceCatalog {
   const { ydoc, roots } = resource;
+  const assertWritable = () => {
+    assertActive(destroyed);
+    const status = resource.persistence.getSnapshot();
+    if (status.phase === 'blocked')
+      throw status.error ?? new Error('Local storage is busy');
+  };
   const facadeListeners = new Set<() => void>();
   const dispatch = () => {
     for (const listener of [...facadeListeners]) {
@@ -61,7 +149,7 @@ function buildCatalogFacade(
   let destroyed = false;
   const previews = new LocalWorkspacePreviewRepository({
     ydoc,
-    values: resource.persistence.customValues(),
+    values: resource.values,
     previews: roots.previews,
     generateId: resource.generateId,
     leaseNamespace: requireGeneratedId(
@@ -94,7 +182,7 @@ function buildCatalogFacade(
     },
 
     async setCurrentTeam(id) {
-      assertActive(destroyed);
+      assertWritable();
       if (id !== null) requireTeam(roots.teams, id);
       ydoc.transact(() => roots.identity.set('currentTeamId', id), catalog);
       await resource.flushRemote();
@@ -135,7 +223,7 @@ function buildCatalogFacade(
     },
 
     async createProject(input) {
-      assertActive(destroyed);
+      assertWritable();
       const name = requireName(input.name);
       requireTeam(roots.teams, input.teamId);
       if (roots.projects.has(input.id)) {
@@ -163,7 +251,7 @@ function buildCatalogFacade(
     },
 
     async createWorkspace(input) {
-      assertActive(destroyed);
+      assertWritable();
       const name = requireName(input.name);
       validateLocation(roots, input.location);
       if (roots.workspaces.has(input.id)) {
@@ -194,7 +282,7 @@ function buildCatalogFacade(
     },
 
     async renameWorkspace(input) {
-      assertActive(destroyed);
+      assertWritable();
       const name = requireName(input.name);
       const workspace = readMutableWorkspace(roots.workspaces, input.id);
       writeWorkspace(ydoc, catalog, roots.workspaces, {
@@ -207,7 +295,7 @@ function buildCatalogFacade(
     },
 
     async moveWorkspace(input) {
-      assertActive(destroyed);
+      assertWritable();
       validateLocation(roots, input.location);
       const workspace = readMutableWorkspace(roots.workspaces, input.id);
       writeWorkspace(ydoc, catalog, roots.workspaces, {
@@ -220,7 +308,7 @@ function buildCatalogFacade(
     },
 
     async trashWorkspace(id, actorId, at) {
-      assertActive(destroyed);
+      assertWritable();
       const workspace = readMutableWorkspace(roots.workspaces, id);
       writeWorkspace(ydoc, catalog, roots.workspaces, {
         ...workspace,
@@ -245,6 +333,7 @@ function buildCatalogFacade(
         at,
         () => options?.signal?.throwIfAborted(),
       );
+      await resource.flushRemote();
     },
 
     subscribe(listener) {
@@ -254,7 +343,6 @@ function buildCatalogFacade(
     },
 
     async destroy() {
-      if (destroyed) return;
       destroyed = true;
       resource.listeners.delete(dispatch);
       facadeListeners.clear();

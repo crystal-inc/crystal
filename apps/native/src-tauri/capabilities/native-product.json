@@ -1,0 +1,6 @@
+{
+  "identifier": "native-product",
+  "description": "Native application adapters owned by the trusted product webview.",
+  "webviews": ["main"],
+  "permissions": ["allow-native-product"]
+}

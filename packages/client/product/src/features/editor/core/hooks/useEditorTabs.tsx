@@ -13,6 +13,7 @@ import { createEditorTabs } from '../editor-tabs/editorTabs';
 import { createCommandKeyHints } from '../editor-tabs/commandKeyHints';
 import { createEditorTabsStorage } from '../storage/editorTabsStorage';
 import type { EditorPaneContent } from '../workspace/EditorSpaceContext';
+import type { StoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 
 interface EditorTabsValue {
   ownerId: string;
@@ -23,6 +24,7 @@ interface EditorTabsValue {
     workspaceId: string,
     pageId: string,
     title: string,
+    reference?: StoredWorkspaceRef,
   ) => EditorPaneContent | null;
   createBrowser: (
     paneId: string,

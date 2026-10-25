@@ -1,8 +1,9 @@
+import { createTestProductComposition } from '../../../features/product-access/_testProductComposition';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
 import '../../../features/onboarding/_existingAccountRpc';
 import * as resourceOrigins from '@/features/editor/core/workspace/createEditorResourceOrigin';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '../../../features/product-access/_testProductComposition';
 import { useZoomKeyboard } from '@/features/editor/core/hooks/useZoomKeyboard';
 import {
   EDITOR_STORAGE_KEYS,
@@ -751,7 +752,7 @@ export function renderWorkspacePair(
     <QueryClientProvider client={queryClient}>
       <WorkspaceCatalogProvider
         service={{
-          ...createLocalProductServices().workspaceCatalog,
+          ...createTestProductServices().workspaceCatalog,
           createWorkspaceCatalog: async () => catalog,
         }}
       >
@@ -849,7 +850,7 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
     }
   }
   vi.stubGlobal('WebSocket', OfflineSocket);
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   function RoutedEditor() {
     const doc = useWorkspaceDoc();
     return (
@@ -860,7 +861,7 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
   }
   return (
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: RoutedEditor },
         services: {
           ...local,
@@ -874,7 +875,7 @@ export function persistedProduct(docs: readonly WorkspaceDoc[]) {
             createRenderer: () => null,
           },
         },
-      }}
+      })}
     />
   );
 }

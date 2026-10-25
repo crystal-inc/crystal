@@ -1,9 +1,12 @@
+import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
+import { useWorkspaceCatalog } from '@/features/workspace-catalog';
+import { LocalTrashPage } from './LocalTrashPage';
 import { useResourceTrash } from './queries/useResourceTrash';
 import { useRestoreResource } from './mutations/useRestoreResource';
 
 import { Button } from '@repo/ui-kit/buttons/Button';
 
-export function ResourceTrashPage({
+function HostedResourceTrashPage({
   scope,
 }: {
   scope: 'personal' | { teamId: string };
@@ -86,5 +89,18 @@ export function ResourceTrashPage({
         </p>
       ) : null}
     </section>
+  );
+}
+
+export function ResourceTrashPage({
+  scope,
+}: {
+  scope: 'personal' | { teamId: string };
+}) {
+  const { catalog } = useWorkspaceCatalog();
+  return getLocalWorkspaceCatalogBinding(catalog) ? (
+    <LocalTrashPage />
+  ) : (
+    <HostedResourceTrashPage scope={scope} />
   );
 }

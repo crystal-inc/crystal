@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog/resourceLinkContext';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
@@ -13,7 +14,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
 import {
   RequireWorkspaceCatalog,
@@ -136,10 +137,10 @@ function EditorContent({ workspaceId }: { workspaceId: string }) {
 function fixture(auth = signedInProductAuth()) {
   const fake = createFakeWorkspaceCatalog();
   vi.mocked(fake.catalog.getCurrentTeam).mockResolvedValue(null);
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   return {
     fake,
-    composition: {
+    composition: createTestProductComposition({
       screens: { editor: Editor },
       services: {
         ...local,
@@ -149,7 +150,7 @@ function fixture(auth = signedInProductAuth()) {
           createWorkspaceCatalog: async () => fake.catalog,
         },
       },
-    },
+    }),
   };
 }
 it('deep link survives sign-in and selects its resource context; missing membership does not redirect a guest away', async () => {
@@ -299,12 +300,17 @@ function hostedFixture(
     runtime,
     composition: {
       ...f.composition,
-      services: {
-        ...f.composition.services,
-        workspaceCatalog: {
-          ...f.composition.services.workspaceCatalog,
-          getHostedRuntime: () => runtime,
-        },
+      createServices(
+        context: import('@/features/product-access/ProductAccessProvider').ProductRuntimeContext,
+      ) {
+        const services = f.composition.createServices(context);
+        return {
+          ...services,
+          workspaceCatalog: {
+            ...services.workspaceCatalog,
+            getHostedRuntime: () => runtime,
+          },
+        };
       },
     },
   };
@@ -689,12 +695,17 @@ it('keeps the legacy project collection and creation when a hosted runtime selec
   ]);
   const composition = {
     ...f.composition,
-    services: {
-      ...f.composition.services,
-      workspaceCatalog: {
-        ...f.composition.services.workspaceCatalog,
-        getHostedRuntime: () => ({ ...f.runtime, version: 1 as const }),
-      },
+    createServices(
+      context: import('@/features/product-access/ProductAccessProvider').ProductRuntimeContext,
+    ) {
+      const services = f.composition.createServices(context);
+      return {
+        ...services,
+        workspaceCatalog: {
+          ...services.workspaceCatalog,
+          getHostedRuntime: () => ({ ...f.runtime, version: 1 as const }),
+        },
+      };
     },
   };
   render(<ProductApp composition={composition} />);
@@ -918,10 +929,10 @@ it('carries a captured edit link through real hosted creation and the returned c
   disposals.push(() => {
     void opened.catalog.destroy();
   });
-  const local = createLocalProductServices();
+  const local = createTestProductServices();
   const mounted = render(
     <ProductApp
-      composition={{
+      composition={createTestProductComposition({
         screens: { editor: Editor },
         services: {
           ...local,
@@ -932,7 +943,7 @@ it('carries a captured edit link through real hosted creation and the returned c
             getHostedRuntime: () => opened.runtime,
           },
         },
-      }}
+      })}
     />,
   );
   try {

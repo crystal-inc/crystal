@@ -79,16 +79,16 @@ and network work. Quota and unrelated database errors remain failures.
 
 Consumers import through explicit subpaths — there is no root barrel.
 
-| Import                                     | What                                                                                                                                                                                                                    |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@repo/product/ProductApp`                 | the whole application, rendered by a host                                                                                                                                                                               |
-| `@repo/product/composition`                | service composition for the running app                                                                                                                                                                                 |
-| `@repo/product/createLocalProductServices` | the local (browser/native) service set                                                                                                                                                                                  |
-| `@repo/product/platform`                   | `ClientHost` contract + registry                                                                                                                                                                                        |
-| `@repo/product/editor-engine`              | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
-| `@repo/product/bench`                      | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
-| `@repo/product/testing`                    | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                                |
-| `@repo/product/styles.css`                 | the product stylesheet                                                                                                                                                                                                  |
+| Import                                | What                                                                                                                                                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@repo/product/ProductApp`            | the whole application, rendered by a host                                                                                                                                                                               |
+| `@repo/product/composition`           | service composition for the running app                                                                                                                                                                                 |
+| `@repo/product/createProductServices` | the account-scoped Pro/Free service factory                                                                                                                                                                             |
+| `@repo/product/platform`              | `ClientHost` contract + registry                                                                                                                                                                                        |
+| `@repo/product/editor-engine`         | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench`                 | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens                                                                                          |
+| `@repo/product/testing`               | `__resetForMeasurement` — puts the editor's module-level singletons back                                                                                                                                                |
+| `@repo/product/styles.css`            | the product stylesheet                                                                                                                                                                                                  |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots
 the real editor to count work. A harness supplying its own state provider or
@@ -171,7 +171,7 @@ implementations. Shared product code is the default, and a capability on
 src/
 ├── ProductApp.tsx        — the application root
 ├── composition.ts        — service composition
-├── createLocalProductServices.ts
+├── createProductServices.ts
 ├── navigation/           — router provider + route table
 ├── platform/             — ClientHost contract, registry, probes (.web / .tauri), saveFile
 ├── shared/               — cross-feature: api client, app-shell, panel, overlays,
@@ -443,11 +443,11 @@ FORMAT step is `@repo/crystal-format`'s; saving the file (`saveFile`) and
 registering the new workspace (`registerImportedWorkspace`) are this
 package's. Export (`Export .crystal` in the editor's workspace menu and on a
 dashboard card) is `fromWorkspace` → `print` → `collectAssets` → `pack` →
-`saveFile`. A dashboard export borrows the document without seeding it, so a
-workspace this device has never opened — one with no local copy — is refused
-(`CrystalExportError` `not-local`, shown as "Open this workspace once before
-exporting it.") rather than exported as an empty seed that would later merge
-into the server's document. Import (`Import .crystal` on the dashboard, or a
+`saveFile`. Dashboard exports borrow an explicit `WorkspaceRef` through the
+application document service, verify hosted export access, and drain the
+native persistence barrier before capturing bytes. Hosted acquisition waits
+for authenticated authority; the helper never guesses a document store from
+an ID. Import (`Import .crystal` on the dashboard, or a
 web drop on the workspace list) refuses a file over `MAX_CONTAINER_BYTES`
 before reading it, then runs `unpack` and a strict `parse`, and refuses a
 design with no pages, so a refused file creates no workspace; it then
@@ -532,7 +532,7 @@ scope.
   (1 px hairline), in the theme's `--selection` colour or the component accent
   (`COMPONENT_SELECTION_COLOR`) for a component-family layer, exactly as the
   canvas chrome picks them. The geometry is the twin's own (`crystal:inspect-
-  geometry`), not the canvas's, so it matches a device viewport, reflowed
+geometry`), not the canvas's, so it matches a device viewport, reflowed
   layout and live page state; `FocusTwin` sends the selection's occurrence keys
   (`twinOccurrenceKeys`) and the overlay maps each quad through
   `twinPointToCanvas` into an SVG layer above the twin, clipped to it and never
@@ -683,3 +683,25 @@ public application origin paired to its backend; missing/invalid configuration m
 unavailable. See the [Teams release checklist](../../../docs/audits/2026-10-07-teams-release-checklist.md)
 for exact evidence layers and deferred host acceptance. Local unit/DOM/backend checks do not
 establish browser/native runtime or production release readiness.
+
+## Free and Pro product access
+
+One composition supports two server-issued editions. `pro` retains cloud catalog/document synchronization, collaboration and Crystal AI. `free` creates native files and contacts only authentication and signed-update endpoints. Native local files are also available explicitly to Pro accounts and never join the cloud outbox. An unavailable or malformed access response never implies a Pro grant.
+
+The Pro agent origin owns one combined cancellation signal per verified hosted scope. Repeated document/catalog captures reuse that identity; a new capture must not reset the live conversation or its Undo history. Account/edition retirement aborts the same owner.
+
+`createProductServices` owns capability admission and origin-aware document services. UI capabilities, HTTP, realtime, resource links, autocomplete and AI all use the same access lifetime; the server independently enforces its current revision. A downgrade drains native work and retires cloud/AI lifetimes. A protected native library identity permits reopening its exact account/library offline without fabricating an authenticated cloud session.
+
+The macOS local catalog exposes its library location, retained trash, explicit legacy-browser migration and recovery import. Migration copies a claimed source into a separate verified native library and retains the original. Full-document emergency exports import as separate idempotent files; pending-state archives require the original account, library and bootstrap. Regular edits save continuously; only real storage failures present Retry and recovery actions.
+
+Native imports and editor views share the resource owner of the exact pooled
+document. Its storage lease survives catalog closure and import handoff. An
+ordinary reopen keeps the existing lazy resource bootstrap; complete resource
+audits run explicitly before import publication. Preview snapshots carry an
+in-memory reader for their native origin, including after the editor closes;
+their immutable scene checkpoint and the existing render queue stay unchanged.
+Font exchange retains subset coverage, axes and fallback metadata. Legacy
+compact storage, future schemas and incomplete resource bundles are refused
+without changing their original databases.
+
+Hosts without durable local storage show the macOS download screen. Installer links come only from explicit HTTPS `installerUrl` fields in the public release manifest. Enable new Free-account distribution only after a compatible native release and both supported installer links are published and verified.
