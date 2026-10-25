@@ -807,7 +807,7 @@ describe('PropertiesPanel — live authored edits', () => {
     expect(graph.getNode('contained')?.parentId).toBe(created.id);
   });
 
-  it('uses normal filled flow insertion when a frame is drawn inside auto-layout', async () => {
+  it('uses transparent flow insertion when a frame is drawn inside auto-layout', async () => {
     const rendered = await renderWithDoc(<CreationSurfaces />, {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
@@ -868,10 +868,10 @@ describe('PropertiesPanel — live authored edits', () => {
     expect(created.type).toBe('frame');
     expect(graph.getNode('flow-sibling')?.parentId).toBe('auto-layout-parent');
     expect(graph.getChildren(created.id)).toEqual([]);
-    expect(created.components.fills?.fills).toHaveLength(1);
+    expect(created.components.fills?.fills).toEqual([]);
     expect(
       context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
-    ).toHaveLength(1);
+    ).toEqual([]);
 
     await rendered.user.pointer({
       keys: '[/MouseLeft]',
@@ -888,7 +888,7 @@ describe('PropertiesPanel — live authored edits', () => {
     ]);
     expect(graph.getNode('flow-sibling')?.parentId).toBe('auto-layout-parent');
     expect(graph.getChildren(created.id)).toEqual([]);
-    expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);
+    expect(graph.getNode(created.id)?.components.fills?.fills).toEqual([]);
   });
 
   it('keeps held section surfaces authored and captures a legal nested section in one history step', async () => {

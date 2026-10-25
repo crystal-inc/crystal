@@ -169,6 +169,7 @@ beforeEach(() => {
           registerAsset(_id, bytes) {
             assets.push(bytes.slice());
           },
+          registerAnimationClip() {},
           render: () => 0,
           isContextLost: () => false,
           layoutSnapshot: () => null,

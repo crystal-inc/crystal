@@ -21,34 +21,23 @@ export function createAgentCanvasMotion(
   element.dataset.agentMotion = operation;
   const local = document.createElementNS(SVG, 'g');
   element.append(local);
-  const gradient = document.createElementNS(
-    SVG,
-    operation === 'look' ? 'radialGradient' : 'linearGradient',
-  );
+  const gradient = document.createElementNS(SVG, 'linearGradient');
   gradient.id = clipId + '-light';
-  if (operation !== 'look') {
-    gradient.setAttribute('x1', '0');
-    gradient.setAttribute('y1', '0');
-    gradient.setAttribute('x2', operation === 'review' ? '1' : '0');
-    gradient.setAttribute('y2', operation === 'review' ? '0' : '1');
-  }
+  gradient.setAttribute('x1', '0');
+  gradient.setAttribute('y1', '0');
+  gradient.setAttribute('x2', operation === 'review' ? '1' : '0');
+  gradient.setAttribute('y2', operation === 'review' ? '0' : '1');
   const stops =
     operation === 'read'
       ? [
           [0, 0],
           [1, 0.13],
         ]
-      : operation === 'look'
-        ? [
-            [0, 0.086],
-            [0.45, 0.047],
-            [1, 0],
-          ]
-        : [
-            [0, 0],
-            [0.55, 0.16],
-            [1, 0],
-          ];
+      : [
+          [0, 0],
+          [0.55, 0.16],
+          [1, 0],
+        ];
   for (const [offset, opacity] of stops) {
     const stop = document.createElementNS(SVG, 'stop');
     stop.setAttribute('offset', String(offset));
@@ -69,39 +58,34 @@ export function createAgentCanvasMotion(
   motion.dataset.operation = operation;
   motion.style.animationDuration = `${AGENT_CANVAS_SCAN_MS[operation]}ms`;
   local.append(motion);
-  if (operation === 'look') {
-    const light = document.createElementNS(SVG, 'ellipse');
-    light.setAttribute('cx', '500');
-    light.setAttribute('cy', '-350');
-    light.setAttribute('rx', '950');
-    light.setAttribute('ry', '300');
-    light.setAttribute('fill', `url(#${gradient.id})`);
-    motion.append(light);
+  const light = document.createElementNS(SVG, 'rect');
+  light.setAttribute('fill', `url(#${gradient.id})`);
+  if (operation === 'read') {
+    light.setAttribute('x', '0');
+    light.setAttribute('y', '-200');
+    light.setAttribute('width', '1000');
+    light.setAttribute('height', '200');
+    const line = document.createElementNS(SVG, 'line');
+    line.setAttribute('x1', '0');
+    line.setAttribute('x2', '1000');
+    line.setAttribute('stroke', 'currentColor');
+    line.setAttribute('stroke-width', '1');
+    line.setAttribute('vector-effect', 'non-scaling-stroke');
+    line.setAttribute('opacity', '.75');
+    motion.append(line);
+  } else if (operation === 'look') {
+    light.setAttribute('x', '-1000');
+    light.setAttribute('y', '-600');
+    light.setAttribute('width', '3000');
+    light.setAttribute('height', '330');
   } else {
-    const light = document.createElementNS(SVG, 'rect');
-    light.setAttribute('fill', `url(#${gradient.id})`);
-    if (operation === 'read') {
-      light.setAttribute('x', '0');
-      light.setAttribute('y', '-200');
-      light.setAttribute('width', '1000');
-      light.setAttribute('height', '200');
-      const line = document.createElementNS(SVG, 'line');
-      line.setAttribute('x1', '0');
-      line.setAttribute('x2', '1000');
-      line.setAttribute('stroke', 'currentColor');
-      line.setAttribute('stroke-width', '1');
-      line.setAttribute('vector-effect', 'non-scaling-stroke');
-      line.setAttribute('opacity', '.75');
-      motion.append(line);
-    } else {
-      local.setAttribute('color', 'var(--agent-review-light)');
-      light.setAttribute('x', '-600');
-      light.setAttribute('y', '-1000');
-      light.setAttribute('width', '330');
-      light.setAttribute('height', '3000');
-    }
-    motion.append(light);
+    local.setAttribute('color', 'var(--agent-review-light)');
+    light.setAttribute('x', '-600');
+    light.setAttribute('y', '-1000');
+    light.setAttribute('width', '330');
+    light.setAttribute('height', '3000');
   }
+  motion.append(light);
   return {
     element,
     paint([origin, right, , bottom]) {

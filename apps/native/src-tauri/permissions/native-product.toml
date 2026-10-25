@@ -42,6 +42,7 @@ commands.allow = [
   "set_phantom_check",
   "register_font",
   "register_asset",
+  "register_animation_clip",
   "register_asset_rgba",
   "text_layout_snapshot",
   "read_frame_metrics",

@@ -86,6 +86,7 @@ function setup() {
     cleanModifiers: unexpectedHostCall,
     registerFont: unexpectedHostCall,
     registerAssetRgba: registerRgba,
+    registerAnimationClip: () => {},
     registerAsset: registerEncoded,
     textLayoutMetrics: unexpectedHostCall,
     textLayoutSnapshot: unexpectedHostCall,
@@ -104,6 +105,7 @@ function setup() {
   const uninstall = channel.install();
   cleanups.push(() => {
     uninstall();
+    channel.dispose();
     first.dispose();
     second.dispose();
     assets.dispose();
@@ -159,6 +161,20 @@ afterEach(() => {
 });
 
 describe('asset identity across page switches', () => {
+  it('finishes an engine-owned decode across a page switch without starting it again', async () => {
+    const run = setup();
+    run.add(1);
+    const assetId = run.first.resolveAssetId('asset:0');
+    run.rebind();
+    expect(run.decodes).toHaveLength(1);
+    await run.drain();
+    await run.channel.awaitPending();
+    expect(run.registerRgba).toHaveBeenCalledTimes(1);
+    expect(run.registerRgba.mock.calls[0]![0]).toBe(assetId);
+    expect(run.second.resolveAssetId('asset:0')).toBe(assetId);
+    expect(decodeToRgba).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps pushed assets on the core instead of decoding them again per page', async () => {
     const run = setup();
     run.add(3);
@@ -186,6 +202,19 @@ describe('asset identity across page switches', () => {
 });
 
 describe('asset push decode permit lifecycle', () => {
+  it('rejects an in-flight decode from a previous context with the same serializer', async () => {
+    const run = setup();
+    run.add(1);
+    const previous = run.decodes.shift()!;
+    run.channel.pushAll();
+    previous.resolve(pixels);
+    await nextTurn();
+    expect(run.registerRgba).not.toHaveBeenCalled();
+    await run.drain();
+    await run.channel.awaitPending();
+    expect(run.registerRgba).toHaveBeenCalledTimes(1);
+  });
+
   it('skips queued old-page assets and drains the new page after rebinding', async () => {
     const run = setup();
     run.add(9);

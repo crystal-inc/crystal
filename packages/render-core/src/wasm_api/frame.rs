@@ -180,6 +180,15 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn needs_animation_frame() -> u32 {
+    with_state(|state| {
+        state.map_or(0, |state| {
+            state.needs_animation_frame(MonotonicClock.now_ms()) as u32
+        })
+    })
+}
+
+#[no_mangle]
 pub extern "C" fn saved_layer_count() -> u32 {
     save_layer_count()
 }

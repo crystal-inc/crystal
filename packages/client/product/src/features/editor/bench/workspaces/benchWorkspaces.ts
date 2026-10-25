@@ -2,9 +2,10 @@ import type { BenchSceneId } from '../buildBenchScene';
 import type { ModernBenchSceneId } from '../modern/catalog';
 
 /**
- * The stress scenes every local developer finds as ordinary workspaces in a
- * "Performance" project. The local development server stores one document per
- * scene and account; the editor opens them like any other workspace.
+ * Prepared stress scenes opened as ordinary editable workspaces. Devtools
+ * imports each scene once per backend/account through the normal file importer.
+ * The local v2 server also consumes the manifest prefixes below to provision
+ * its Performance project.
  *
  * `modern-100k` is about 136 MiB, over the production document limit
  * (128 MiB); the development stack raises that limit for it (`DOCUMENT_MAX_MIB`
@@ -35,16 +36,3 @@ export const BENCH_PROJECT_NAME = 'Performance';
 export const BENCH_PROJECT_ID_PREFIX = 'bench-project-';
 export const benchWorkspaceIdPrefix = (sceneId: BenchWorkspaceSceneId) =>
   `bench-${sceneId}-`;
-
-export function benchWorkspaceId(
-  userId: string,
-  sceneId: BenchWorkspaceSceneId,
-): string {
-  return benchWorkspaceIdPrefix(sceneId) + userId;
-}
-
-export function isBenchWorkspaceScene(
-  sceneId: string,
-): sceneId is BenchWorkspaceSceneId {
-  return BENCH_WORKSPACE_SCENES.some((scene) => scene.sceneId === sceneId);
-}

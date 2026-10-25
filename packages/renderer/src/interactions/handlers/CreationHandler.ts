@@ -49,6 +49,7 @@ import {
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
 import { resolveCreationStart } from '../helpers/resolveCreationStart';
+import { applyFramePlacementDefaults } from '../helpers/applyFramePlacementDefaults';
 import { CreationSnapSession } from '../helpers/CreationSnapSession';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { DragTracker } from '../helpers/DragTracker';
@@ -503,6 +504,7 @@ export class CreationHandler extends BaseInputHandler {
     const authoredNode = this.buildFinalNode(node, config.interaction);
     const nodeId = authoredNode.id;
     const parentId = this.parentFrameId;
+    applyFramePlacementDefaults(authoredNode, parentId, graph);
     const containedSiblingCaptureActivation =
       resolveContainedSiblingCaptureActivation(
         graph,
@@ -1049,6 +1051,7 @@ export class CreationHandler extends BaseInputHandler {
     const interactionId = options.interactionId ?? this.interactionId;
     const interactionGeneration = this.interactionGeneration;
     const state = this.context.state;
+    applyFramePlacementDefaults(localNode, parentId, state.getGraph());
     const label = `Create ${localNode.type}`;
     devTrace('creation.discrete-commit-requested', () => ({
       interactionId,

@@ -724,7 +724,11 @@ function ProductRuntime({ composition }: ProductAppProps) {
               <AgentSessionProvider
                 service={activeRuntime?.services.agent ?? null}
               >
-                <EditorDevtools />
+                <EditorDevtools
+                  workspaceCatalogService={
+                    activeRuntime?.services.workspaceCatalog
+                  }
+                />
               </AgentSessionProvider>
             </ProductAccessProvider>
           ) : null}

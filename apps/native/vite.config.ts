@@ -1,4 +1,5 @@
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
+import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -107,6 +108,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    benchWorkspaceFilesPlugin(),
     browserPreviewEnvPlugin(),
     {
       name: 'crystal:native-dev-profile',

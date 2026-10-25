@@ -39,6 +39,7 @@ const storageSources = [
   '../../engine/src',
   '../../workspace/src',
   '../../shared/src',
+  '../../crystal-format/src',
 ].map((relative) =>
   fileURLToPath(new URL(relative, new URL('../', import.meta.url))),
 );
@@ -62,6 +63,7 @@ async function sourceFiles(dir: string): Promise<string[]> {
 
 async function digest(): Promise<string> {
   const hash = createHash('sha256');
+  hash.update(await readFile(fileURLToPath(import.meta.url)));
   // Screens and launchers (.tsx) do not shape a scene's document.
   const sceneSources = (await sourceFiles(benchSources)).filter((file) =>
     file.endsWith('.ts'),
@@ -129,7 +131,11 @@ async function main(): Promise<void> {
   for (const [index, { sceneId }] of BENCH_WORKSPACE_SCENES.entries()) {
     process.stderr.write(`[bench workspaces] building ${sceneId}\n`);
     const template = await buildBenchWorkspaceTemplate(sceneId, resources);
-    await writeFile(join(staging, manifest.workspaces[index]!.file), template);
+    await writeFile(
+      join(staging, manifest.workspaces[index]!.file),
+      template.snapshot,
+    );
+    await writeFile(join(staging, `${sceneId}.crystal`), template.file);
   }
   await writeFile(
     join(staging, BENCH_WORKSPACE_MANIFEST_FILE),

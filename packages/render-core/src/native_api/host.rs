@@ -522,6 +522,10 @@ impl RenderHost {
         })
     }
 
+    pub fn register_animation_clip(&self, id: u32, bytes: Vec<u8>) -> Result<(), HostDead> {
+        self.request(|reply| Msg::RegisterAnimationClip { id, bytes, reply })
+    }
+
     pub fn register_asset(&self, id: u32, bytes: Vec<u8>) -> Result<(), HostDead> {
         self.request(|reply| Msg::RegisterAsset { id, bytes, reply })
     }

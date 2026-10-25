@@ -27,6 +27,7 @@ fn trusted_product_can_boot_and_use_native_rendering_and_services() {
         "frame_commit",
         "register_font",
         "register_asset",
+        "register_animation_clip",
         "create_canvas_output",
         "browser_create",
         "browser_screenshot",
@@ -54,6 +55,7 @@ fn product_commands_remain_unavailable_to_remote_and_embedded_webviews() {
     for command in [
         "host_platform",
         "register_asset",
+        "register_animation_clip",
         "local_mcp_start",
         "local_library_io",
         "local_code_project",

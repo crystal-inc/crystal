@@ -99,8 +99,8 @@ use messages::Msg;
 use present_metrics::PresentRecorder;
 #[cfg(test)]
 use r#loop::{
-    receive_strategy, render_until_full, reply_empty_to_unready_readback, run_thread,
-    ReceiveStrategy,
+    autonomous_frame_due, receive_strategy, render_until_full, reply_empty_to_unready_readback,
+    run_thread, ReceiveStrategy,
 };
 #[cfg(test)]
 use skia_safe::gpu::DirectContext;
@@ -139,6 +139,52 @@ mod protocol_tests {
     fn render_host_is_shareable_across_native_command_workers() {
         fn assert_sync<T: Sync>() {}
         assert_sync::<RenderHost>();
+    }
+
+    #[test]
+    fn animation_demand_obeys_native_drive_resource_and_drawable_policy() {
+        assert!(autonomous_frame_due(
+            false,
+            true,
+            true,
+            RenderDrivePolicy::Autonomous
+        ));
+        assert!(!autonomous_frame_due(
+            false,
+            true,
+            false,
+            RenderDrivePolicy::Autonomous
+        ));
+        assert!(!autonomous_frame_due(
+            false,
+            true,
+            true,
+            RenderDrivePolicy::Explicit
+        ));
+        assert!(!autonomous_frame_due(
+            false,
+            false,
+            true,
+            RenderDrivePolicy::Autonomous
+        ));
+        assert_eq!(
+            receive_strategy(
+                autonomous_frame_due(false, true, true, RenderDrivePolicy::Autonomous),
+                false,
+                true,
+                true
+            ),
+            ReceiveStrategy::Retry
+        );
+        assert_eq!(
+            receive_strategy(
+                autonomous_frame_due(false, false, true, RenderDrivePolicy::Autonomous),
+                false,
+                true,
+                true
+            ),
+            ReceiveStrategy::Block
+        );
     }
 
     #[test]

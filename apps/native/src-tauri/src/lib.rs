@@ -681,6 +681,7 @@ pub fn run() {
             commands::set_phantom_check,
             commands::register_font,
             commands::register_asset,
+            commands::register_animation_clip,
             commands::register_asset_rgba,
             commands::text_layout_snapshot,
             commands::read_frame_metrics,

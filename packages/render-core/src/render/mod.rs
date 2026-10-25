@@ -1,3 +1,4 @@
+pub mod animations;
 // The render loop: the timesliced frame scheduler that turns a stream of
 // scheduled tiles (D.2's `PendingTiles`) into per-frame work bounded by a time
 // budget. The actual tile painting is injected as a callback — D.5 plugs in the
