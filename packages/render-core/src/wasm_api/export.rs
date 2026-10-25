@@ -20,16 +20,22 @@ pub extern "C" fn export_node(
     format: u32,
     quality: u32,
     contents_only: u32,
+    text_working_bytes: u32,
 ) -> u32 {
+    // `text_working_bytes`: 0 = the default export text budget; see
+    // `export_text_working_bytes` for the clamp.
     with_state_mut(|state| {
         state.map_or(0, |state| {
-            state.begin_node_export(NodeExportRequest {
-                node_id: id,
-                scale,
-                format,
-                quality,
-                contents_only: contents_only != 0,
-            })
+            state.begin_node_export_with_text_budget(
+                NodeExportRequest {
+                    node_id: id,
+                    scale,
+                    format,
+                    quality,
+                    contents_only: contents_only != 0,
+                },
+                text_working_bytes as usize,
+            )
         })
     })
 }

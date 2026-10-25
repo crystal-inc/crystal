@@ -971,3 +971,20 @@ fn export_bounds_read_the_retained_shape_after_live_removal() {
         Some((10.0, 20.0, 40.0, 30.0)),
     );
 }
+
+#[test]
+fn export_text_budget_defaults_on_zero_and_clamps_to_its_ceiling() {
+    use super::request::{
+        export_text_working_bytes, DEFAULT_EXPORT_TEXT_WORKING_BYTES, MAX_EXPORT_TEXT_WORKING_BYTES,
+    };
+    assert_eq!(export_text_working_bytes(0), DEFAULT_EXPORT_TEXT_WORKING_BYTES);
+    assert_eq!(export_text_working_bytes(1), 1024 * 1024);
+    assert_eq!(export_text_working_bytes(96 * 1024 * 1024), 96 * 1024 * 1024);
+    assert_eq!(export_text_working_bytes(usize::MAX), MAX_EXPORT_TEXT_WORKING_BYTES);
+    let registry = PinRegistry::new();
+    assert_eq!(
+        accepted_node(&registry, 1).text_working_bytes,
+        DEFAULT_EXPORT_TEXT_WORKING_BYTES,
+        "an export that does not ask keeps the default budget",
+    );
+}
