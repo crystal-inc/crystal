@@ -84,6 +84,7 @@ function createFakeCatalog() {
   const unsubscribe = vi.fn();
   const catalog: WorkspaceCatalog = {
     previews: {} as WorkspaceCatalog['previews'],
+    pagePreviews: {} as WorkspaceCatalog['pagePreviews'],
     listTeams: vi.fn(async () => []),
     setCurrentTeam: vi.fn(async () => undefined),
     getWorkspace: vi.fn(async () => null),
