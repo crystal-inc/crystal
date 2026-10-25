@@ -163,6 +163,7 @@ function buildCatalogFacade(
     ydoc,
     values: resource.values,
     previews: roots.previews,
+    generateToken: () => globalThis.crypto.randomUUID(),
     assertActive: () => assertActive(destroyed),
   });
 

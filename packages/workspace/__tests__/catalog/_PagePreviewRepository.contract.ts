@@ -1,3 +1,4 @@
+import { WORKSPACE_PREVIEW_MAX_ASSET_BYTES } from '@repo/api-contracts';
 import { describe, expect, it } from 'vitest';
 import type {
   PagePreviewReader,
@@ -153,6 +154,27 @@ export function definePagePreviewWriterContract(
       });
     });
 
+    it('keeps the winner\'s bytes when two commits of one fingerprint race', async () => {
+      await within(open, 'writer-race', async ({ repository }) => {
+        const id = workspaceId('writer-race');
+        const [left, right] = await Promise.all([
+          repository.commit({
+            ...seedInput({ workspaceId: id, asset: asset(1), incomplete: false }),
+            expected: null,
+          }),
+          repository.commit({
+            ...seedInput({ workspaceId: id, asset: asset(2), incomplete: true }),
+            expected: null,
+          }),
+        ]);
+        const winner = left ?? right;
+        expect([left, right].filter(Boolean)).toHaveLength(1);
+        expect(await repository.list(id)).toEqual([winner]);
+        const bytes = Array.from((await repository.readAsset(winner!.reference))?.bytes ?? []);
+        expect(bytes).toEqual(winner!.incomplete ? [2] : [1]);
+      });
+    });
+
     it('keeps records of different pages side by side', async () => {
       await within(open, 'writer-pages', async ({ repository }) => {
         const id = workspaceId('writer-pages');
@@ -195,7 +217,7 @@ export function definePagePreviewWriterContract(
         await expect(
           repository.commit({
             ...seedInput({ workspaceId: workspaceId('writer-invalid') }),
-            asset: { bytes: new Uint8Array(1024 * 1024 + 1), mimeType: 'image/jpeg' },
+            asset: { bytes: new Uint8Array(WORKSPACE_PREVIEW_MAX_ASSET_BYTES + 1), mimeType: 'image/jpeg' },
             expected: null,
           }),
         ).rejects.toThrow(RangeError);
