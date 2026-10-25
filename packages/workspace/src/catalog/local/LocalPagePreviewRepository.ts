@@ -27,6 +27,8 @@ export interface LocalPagePreviewRepositoryOptions {
   ydoc: Y.Doc;
   values: KeyedValueStore;
   previews: Y.Map<unknown>;
+  /** A fresh token per commit, so no two commits ever share an asset key. */
+  generateToken: () => string;
   assertActive: () => void;
 }
 
@@ -41,12 +43,14 @@ export class LocalPagePreviewRepository
   private readonly ydoc: Y.Doc;
   private readonly values: KeyedValueStore;
   private readonly previews: Y.Map<unknown>;
+  private readonly generateToken: () => string;
   private readonly assertActive: () => void;
 
   constructor(options: LocalPagePreviewRepositoryOptions) {
     this.ydoc = options.ydoc;
     this.values = options.values;
     this.previews = options.previews;
+    this.generateToken = options.generateToken;
     this.assertActive = options.assertActive;
   }
 
@@ -88,6 +92,14 @@ export class LocalPagePreviewRepository
     assertTimestamp(input.at);
     assertAsset(input.asset);
 
+    // Cheap refusal before any bytes are written; the CAS below re-checks.
+    const before = (await this.list(input.workspaceId)).find(
+      (record) => record.pageId === input.pageId,
+    );
+    if ((before?.fingerprint ?? null) !== input.expected) return null;
+
+    const token = this.generateToken();
+    assertNonEmptyString(token, 'commit token');
     const record: PagePreviewRecord = {
       workspaceId: input.workspaceId,
       pageId: input.pageId,
@@ -97,6 +109,7 @@ export class LocalPagePreviewRepository
         input.workspaceId,
         input.pageId,
         input.fingerprint,
+        token,
       ),
       width: PAGE_PREVIEW_WIDTH,
       height: PAGE_PREVIEW_HEIGHT,
@@ -104,8 +117,9 @@ export class LocalPagePreviewRepository
       renderedAt: input.at,
     };
     const assetKey = assetKeyFromReference(record.reference)!;
-    // The bytes land first so a committed record never names a missing asset;
-    // a refused commit deletes them again.
+    // The bytes land first so a committed record never names a missing asset.
+    // The key is this commit's own, so a refused commit deletes only its own
+    // bytes and can never touch the bytes of a concurrent winner.
     await this.values.put(assetKey, new Uint8Array(input.asset.bytes));
 
     const replaced = await this.values.update<
@@ -124,20 +138,10 @@ export class LocalPagePreviewRepository
     });
 
     if (!replaced.committed) {
-      // Same fingerprint, same key: the stored record still names these bytes.
-      const stillReferenced = await this.listsReference(
-        input.workspaceId,
-        record.reference,
-      );
-      if (!stillReferenced) await this.deleteAsset(record.reference);
+      await this.deleteAsset(record.reference);
       return null;
     }
-    if (
-      replaced.previous &&
-      replaced.previous.reference !== record.reference
-    ) {
-      await this.deleteAsset(replaced.previous.reference);
-    }
+    if (replaced.previous) await this.deleteAsset(replaced.previous.reference);
     this.emitInvalidation(input.workspaceId);
     return record;
   }
@@ -184,17 +188,6 @@ export class LocalPagePreviewRepository
     return () => this.previews.unobserve(observer);
   }
 
-  private async listsReference(
-    workspaceId: WorkspaceId,
-    reference: ThumbnailReference,
-  ): Promise<boolean> {
-    const index = decodeIndex(
-      await this.values.get<unknown>(indexKey(workspaceId)),
-      workspaceId,
-    );
-    return Object.values(index).some((record) => record.reference === reference);
-  }
-
   private async deleteAsset(reference: ThumbnailReference): Promise<void> {
     const key = assetKeyFromReference(reference);
     if (key) await this.values.delete(key).catch(() => undefined);
@@ -239,7 +232,7 @@ function decodeRecord(
     typeof fingerprint !== 'string' ||
     fingerprint.length === 0 ||
     typeof reference !== 'string' ||
-    reference !== localReference(workspaceId, pageId, fingerprint) ||
+    !isLocalReferenceOf(reference, workspaceId, pageId, fingerprint) ||
     typeof incomplete !== 'boolean' ||
     typeof renderedAt !== 'number' ||
     !Number.isFinite(renderedAt) ||
@@ -268,8 +261,28 @@ function localReference(
   workspaceId: WorkspaceId,
   pageId: string,
   fingerprint: string,
+  token: string,
 ): ThumbnailReference {
-  return `${LOCAL_REFERENCE_PREFIX}${workspaceId}:${pageId}:${fingerprint}`;
+  return `${referenceStem(workspaceId, pageId, fingerprint)}${token}`;
+}
+
+function referenceStem(
+  workspaceId: WorkspaceId,
+  pageId: string,
+  fingerprint: string,
+): string {
+  return `${LOCAL_REFERENCE_PREFIX}${workspaceId}:${pageId}:${fingerprint}:`;
+}
+
+/** The reference the ids derive, followed by a non-empty commit token. */
+function isLocalReferenceOf(
+  reference: string,
+  workspaceId: WorkspaceId,
+  pageId: string,
+  fingerprint: string,
+): boolean {
+  const stem = referenceStem(workspaceId, pageId, fingerprint);
+  return reference.startsWith(stem) && reference.length > stem.length;
 }
 
 function assetKeyFromReference(reference: ThumbnailReference): string | null {
