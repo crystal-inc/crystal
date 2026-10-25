@@ -144,6 +144,38 @@ export const catalogPreviewsContract = {
     .output(workspacePreviewManifestSchema.nullable()),
 };
 
+/** The per-page picture a file's page picker shows; rendered by the server, never written by a client. */
+export const pagePreviewPresetSchema = z.literal('page-card-v1');
+export const PAGE_PREVIEW_RECORDS_MAX = 500;
+const pagePreviewPageIdSchema = z.string().min(1).max(256);
+export const pagePreviewRecordSchema = z
+  .object({
+    workspaceId: resourceIdSchema,
+    pageId: pagePreviewPageIdSchema,
+    preset: pagePreviewPresetSchema,
+    fingerprint: opaqueReferenceSchema,
+    reference: opaqueReferenceSchema,
+    width: z.literal(720),
+    height: z.literal(450),
+    incomplete: z.boolean(),
+    renderedAt: resourceTimestampSchema,
+  })
+  .strict();
+export type PagePreviewRecord = z.infer<typeof pagePreviewRecordSchema>;
+export const listPagePreviewsSchema = z
+  .object({ workspaceId: resourceIdSchema })
+  .strict();
+export const catalogPagePreviewsContract = {
+  list: oc
+    .input(listPagePreviewsSchema)
+    .output(z.array(pagePreviewRecordSchema).max(PAGE_PREVIEW_RECORDS_MAX)),
+  readAsset: oc
+    .input(readPreviewAssetSchema)
+    .output(workspacePreviewAssetSchema.nullable()),
+};
+
+export type ListPagePreviewsInput = z.infer<typeof listPagePreviewsSchema>;
+
 export type GetPreviewManifestInput = z.infer<typeof getPreviewManifestSchema>;
 
 export type GetPreviewManifestsInput = z.infer<

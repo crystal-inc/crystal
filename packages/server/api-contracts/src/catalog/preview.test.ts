@@ -4,6 +4,8 @@ import {
   workspacePreviewManifestSchema,
   getPreviewManifestsSchema,
   markPreviewStaleSchema,
+  pagePreviewRecordSchema,
+  listPagePreviewsSchema,
 } from './preview';
 
 it('bounds batches and validates canonical base64 JPEG transport', () => {
@@ -77,4 +79,30 @@ it('retains existing manifest fields and refuses a lease for another workspace',
       lease: { ...manifest.lease, workspaceId: 'other' },
     }).success,
   ).toBe(false);
+});
+
+it('describes one page preview record: the page-card preset at 720 × 450', () => {
+  const record = {
+    workspaceId: 'file',
+    pageId: 'page-1',
+    preset: 'page-card-v1',
+    fingerprint: 'pf1:abc',
+    reference: 'reference',
+    width: 720,
+    height: 450,
+    incomplete: false,
+    renderedAt: 1,
+  };
+  expect(pagePreviewRecordSchema.parse(record)).toEqual(record);
+  for (const invalid of [
+    { ...record, preset: 'workspace-card-v1' },
+    { ...record, width: 960 },
+    { ...record, height: 600 },
+    { ...record, reference: '' },
+    { ...record, extra: true },
+  ])
+    expect(pagePreviewRecordSchema.safeParse(invalid).success).toBe(false);
+  expect(listPagePreviewsSchema.safeParse({ workspaceId: 'file' }).success).toBe(
+    true,
+  );
 });
