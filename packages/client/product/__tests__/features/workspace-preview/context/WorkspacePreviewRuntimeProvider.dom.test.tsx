@@ -1,3 +1,5 @@
+import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -104,6 +106,13 @@ function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
   // One QueryClient for the whole fixture, so a rerender is an update rather
   // than a fresh provider tree.
   const queryClient = new QueryClient();
+  const documents = createWorkspaceDocumentService({
+    getDefaultOrigin: () => ({
+      kind: 'local',
+      libraryId: 'test-library',
+      accountId: 'test-user',
+    }),
+  });
   const tree = (
     children: ReactNode,
     catalogState: WorkspaceCatalogState | null = readyState,
@@ -111,9 +120,11 @@ function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <WorkspaceCatalogContext value={catalogState}>
-          <WorkspacePreviewRuntimeProvider service={service}>
-            {children}
-          </WorkspacePreviewRuntimeProvider>
+          <WorkspaceDocumentsProvider service={documents}>
+            <WorkspacePreviewRuntimeProvider service={service}>
+              {children}
+            </WorkspacePreviewRuntimeProvider>
+          </WorkspaceDocumentsProvider>
         </WorkspaceCatalogContext>
       </QueryClientProvider>
     </StrictMode>
@@ -284,11 +295,15 @@ describe('WorkspacePreviewRuntimeProvider', () => {
         update: new Uint8Array(),
         revision: 'revision-1',
       })),
-      getPages: vi.fn(() => [{ id: 'page-1' }]),
+      getPages: vi.fn(() => [{ id: 'page-1', name: 'Page 1' }]),
       destroy: vi.fn(async () => undefined),
     };
     const setup = fixture(() => renderer);
-    setup.source.open.mockResolvedValue(openedDocument as never);
+    setup.source.open.mockImplementation(async (ref) => ({
+      ref,
+      doc: openedDocument,
+      close: openedDocument.destroy,
+    }));
     let generator: WorkspacePreviewGenerator | null = null;
     const view = setup.renderTree(
       <RequireWorkspacePreviewRuntime>

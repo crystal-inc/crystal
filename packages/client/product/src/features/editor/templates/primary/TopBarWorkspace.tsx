@@ -1,4 +1,8 @@
 import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
+import {
+  workspaceReferenceForCatalog,
+  useOptionalWorkspaceCatalog,
+} from '@/features/workspace-catalog';
 import { Fragment, useState } from 'react';
 import { useOpenWorkspaceBeside } from '@/features/editor/ui/editor/components/useOpenCanvasBeside';
 import {
@@ -13,7 +17,7 @@ import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { ProjectId, TeamId, WorkspaceDoc } from '@repo/workspace';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import {
   useProjects,
   useWorkspaceCollection,
@@ -23,7 +27,12 @@ import {
   useWorkspaceNameAvailability,
 } from '@/features/editor/core/hooks';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { exportCrystalDocument } from '@/features/crystal-file/exportCrystal';
+import {
+  exportCrystalWorkspace,
+  exportCrystalDocument,
+} from '@/features/crystal-file/exportCrystal';
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import {
   EDITOR_BACK_BUTTON_LEADING_OFFSET,
@@ -74,7 +83,7 @@ export function TopBarWorkspace({
 }: {
   panelCloseVisible: boolean;
 }) {
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
 
   return (
     <div
@@ -116,7 +125,9 @@ function WorkspaceName() {
 }
 
 function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
-  const { navigate } = useNavigation();
+  const documents = useOptionalWorkspaceDocumentService();
+  const { navigate } = useCatalogNavigation();
+  const context = useOptionalWorkspaceCatalog();
   const docId = doc.id;
   const { name, rename, project, pending } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
@@ -201,7 +212,16 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                   currentId={docId}
                   onOpenBeside={(workspaceId, name) => {
                     setOpen(false);
-                    openBeside(workspaceId, name);
+                    openBeside(
+                      context && documents
+                        ? workspaceReferenceForCatalog(
+                            context,
+                            workspaceId,
+                            documents,
+                          )
+                        : workspaceId,
+                      name,
+                    );
                   }}
                   onPick={(workspaceId) => {
                     setOpen(false);
@@ -247,14 +267,17 @@ function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
                 setOpen(false);
                 // A failed save is reported by `saveFile`, a cancelled one
                 // needs no word; only a throw before it reaches here.
-                void exportCrystalDocument(doc, name).catch(
-                  (error: unknown) => {
-                    console.error('.crystal export error:', error);
-                    notify("Couldn't export workspace. Try again.", {
-                      severity: 'error',
-                    });
-                  },
-                );
+                const ref = getWorkspaceDocumentRef(doc);
+                const exported =
+                  ref && documents
+                    ? exportCrystalWorkspace(ref, name, documents)
+                    : exportCrystalDocument(doc, name);
+                void exported.catch((error: unknown) => {
+                  console.error('.crystal export error:', error);
+                  notify("Couldn't export workspace. Try again.", {
+                    severity: 'error',
+                  });
+                });
               }}
             >
               <Download aria-hidden='true' size={14} strokeWidth={1.75} />

@@ -17,7 +17,7 @@ import type { AgentModelCatalog } from '@/features/agent/application/agentSessio
 import { getClientHost, type LocalAiHost } from '@/platform';
 import { AgentsSettings } from '@/features/settings/AgentsSettings';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 
 const themeStyles = readFileSync(
   resolve(process.cwd(), 'src/styles/index.css'),
@@ -89,7 +89,7 @@ it('reads provider readiness and refreshes shared model discovery after a connec
     status: async () => null,
     dispose: async () => undefined,
   };
-  const service = createLocalProductServices().agent;
+  const service = createTestProductServices().agent;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -183,7 +183,7 @@ it('shows ready Codex while Claude is still being checked', async () => {
     prepareProvider: async () => undefined,
     connectProvider: async () => ({ phase: 'cancelled' }),
   } as LocalAiHost;
-  const service = createLocalProductServices().agent;
+  const service = createTestProductServices().agent;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });

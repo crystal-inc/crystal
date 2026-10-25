@@ -80,6 +80,8 @@ import {
   type OpeningMilestone,
 } from '@/features/editor/core/opening/openingProgress';
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { workspaceViewIdentity } from './workspaceViewIdentity';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
@@ -309,9 +311,13 @@ export function useCanvasEngine(
      */
     /** A milestone of opening the file this main canvas shows. */
     function markMainOpening(milestone: OpeningMilestone): void {
-      const workspaceId = session?.document.id ?? getCurrentDoc()?.id;
-      if (ownsMain() && workspaceId !== undefined)
-        markOpening(workspaceId, milestone);
+      const document = session?.document ?? getCurrentDoc();
+      if (ownsMain() && document)
+        markOpening(
+          workspaceViewIdentity(document.id, getWorkspaceDocumentRef(document))
+            .key,
+          milestone,
+        );
     }
 
     function recordMirror<Host extends RenderCoreHost>(
@@ -319,9 +325,8 @@ export function useCanvasEngine(
       canvas: HTMLCanvasElement,
     ): Host {
       const store = getSceneMirrorStore();
-      const workspaceId = session?.document.id ?? getCurrentDoc()?.id;
-      if (!ownsMain() || store === null || workspaceId === undefined)
-        return host;
+      const document = session?.document ?? getCurrentDoc();
+      if (!ownsMain() || store === null || !document) return host;
       const recorder = recordSceneMirror(host, {
         maxBytes: SCENE_MIRROR_MAX_BYTES,
       });
@@ -329,7 +334,8 @@ export function useCanvasEngine(
       mirrorRelease = persistSceneMirror({
         recorder,
         store,
-        workspaceId,
+        workspaceId: document.id,
+        reference: getWorkspaceDocumentRef(document),
         pageId: () => provider.getActivePageId() ?? null,
         frame: () => {
           const box = canvas.getBoundingClientRect();

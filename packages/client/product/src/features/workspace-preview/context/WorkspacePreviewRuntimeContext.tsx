@@ -1,5 +1,6 @@
 import type {
   WorkspacePreviewRepository,
+  WorkspaceOrigin,
   WorkspacePreviewStatus,
 } from '@repo/workspace';
 import type {
@@ -23,6 +24,7 @@ export interface WorkspacePreviewView {
 /** Everything a preview consumer reads, whether it bakes or only displays. */
 export interface WorkspacePreviewRuntime {
   repository: WorkspacePreviewRepository;
+  origin?: WorkspaceOrigin;
   policy?: 'hosted-passive';
   scopeKey?: string;
   assertActive?: () => void;

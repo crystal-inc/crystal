@@ -1,6 +1,6 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
-import { findDocumentFont } from '@repo/workspace/resources';
+import { findDocumentFonts } from '@repo/workspace/resources';
 import { fontTupleKey, nodeImageKeys, scanDocFonts } from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
@@ -13,10 +13,7 @@ import type {
   PreviewResources,
 } from './types';
 
-type PreviewResourceDocument = Pick<
-  WorkspaceDoc,
-  'getFonts' | 'loadImage'
->;
+type PreviewResourceDocument = Pick<WorkspaceDoc, 'getFonts' | 'loadImage'>;
 
 /**
  * Read the cloned document's first-page resources.
@@ -67,17 +64,17 @@ async function collectFonts(
 ): Promise<readonly PreviewFontResource[]> {
   const embedded = embeddedFontsByTuple(document);
   const used = scanDocFonts(page.sceneGraph);
-  const sourceFaces = [...embedded.values()];
+  const sourceFaces = [...embedded.values()].flat();
   for (const font of used) {
     const key = fontTupleKey(font.family, font.weight, font.italic);
     if (embedded.has(key)) continue;
-    const source = findDocumentFont(
+    const source = findDocumentFonts(
       sourceFaces,
       font.family,
       font.weight,
       font.italic,
     );
-    if (source) embedded.set(key, source);
+    if (source.length) embedded.set(key, [...source]);
   }
   const missing = used.filter(
     (font) =>
@@ -90,12 +87,17 @@ async function collectFonts(
     const key = fontTupleKey(font.family, font.weight, font.italic);
     const embeddedFont = embedded.get(key);
     if (embeddedFont) {
-      resolved.push({
-        family: font.family,
-        weight: font.weight,
-        italic: font.italic,
-        bytes: embeddedFont.bytes,
-      });
+      for (const face of embeddedFont)
+        resolved.push({
+          family: font.family,
+          weight: font.weight,
+          italic: font.italic,
+          bytes: face.bytes,
+          ...(face.subsetTag === undefined
+            ? {}
+            : { subsetTag: face.subsetTag }),
+          ...(face.isFallback ? { isFallback: true } : {}),
+        });
       continue;
     }
     for (const face of fonts.findAll(font.family, font.weight, font.italic)) {
@@ -108,7 +110,21 @@ async function collectFonts(
       });
     }
   }
-  for (const fallback of fonts.findFallbacks?.() ?? []) {
+  const embeddedFallbacks = sourceFaces.filter((font) => font.isFallback);
+  const fallbacks = [
+    ...embeddedFallbacks,
+    ...(fonts.findFallbacks?.() ?? []).filter(
+      (font) =>
+        !embeddedFallbacks.some(
+          (stored) =>
+            stored.family === font.family &&
+            stored.weight === font.weight &&
+            stored.italic === font.italic &&
+            stored.subsetTag === font.subsetTag,
+        ),
+    ),
+  ];
+  for (const fallback of fallbacks) {
     let mergedIntoSelectedTuple = false;
     for (const [index, font] of resolved.entries()) {
       if (
@@ -128,20 +144,23 @@ async function collectFonts(
 
 function embeddedFontsByTuple(
   document: PreviewResourceDocument,
-): Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number]> {
+): Map<string, ReturnType<PreviewResourceDocument['getFonts']>[number][]> {
   const byTuple = new Map<
     string,
-    ReturnType<PreviewResourceDocument['getFonts']>[number]
+    ReturnType<PreviewResourceDocument['getFonts']>[number][]
   >();
   for (const font of document.getFonts()) {
     const key = fontTupleKey(font.family, font.weight, font.italic);
     const existing = byTuple.get(key);
-    if (existing && !equalBytes(existing.bytes, font.bytes)) {
+    const sameSubset = existing?.find(
+      (face) => face.subsetTag === font.subsetTag,
+    );
+    if (sameSubset && !equalBytes(sameSubset.bytes, font.bytes)) {
       throw new Error(
         `Workspace preview found conflicting font resources for "${font.family}" ${font.weight}${font.italic ? ' italic' : ''}.`,
       );
     }
-    byTuple.set(key, font);
+    if (!sameSubset) byTuple.set(key, [...(existing ?? []), font]);
   }
   return byTuple;
 }

@@ -115,3 +115,43 @@ export function isWorkspaceEditable(doc: WorkspaceDoc | null): boolean {
     (authorities.get(doc)?.getSnapshot().status ?? 'edit') === 'edit'
   );
 }
+
+const localControls = new WeakMap<
+  WorkspaceDoc,
+  { retire(): void; resume(): void }
+>();
+export function retireLocalWorkspaceEditAuthority(doc: WorkspaceDoc): void {
+  localControls.get(doc)?.retire();
+}
+export function resumeLocalWorkspaceEditAuthority(doc: WorkspaceDoc): void {
+  localControls.get(doc)?.resume();
+}
+/** Local authoring follows its exact provider; retiring a borrower cannot re-enable stale callbacks. */
+export function createLocalWorkspaceEditAuthority(
+  doc: WorkspaceDoc,
+): WorkspaceEditAuthority {
+  const authority = createWorkspaceEditAuthority();
+  let retired = false;
+  const refresh = () =>
+    authority.update({
+      authorizationVersion: 'local-library',
+      capabilities: {
+        canView: true,
+        canEdit: !retired && doc.getPersistenceSnapshot().phase !== 'blocked',
+      },
+    });
+  const stop = doc.subscribePersistence(refresh);
+  doc.ydoc.once('destroy', stop);
+  localControls.set(doc, {
+    retire() {
+      retired = true;
+      refresh();
+    },
+    resume() {
+      retired = false;
+      refresh();
+    },
+  });
+  refresh();
+  return authority;
+}

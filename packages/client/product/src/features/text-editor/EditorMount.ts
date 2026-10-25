@@ -456,7 +456,19 @@ export function mountTextEditor(
     // (ySyncPlugin _forceRerender dispatches a transaction from inside
     // `new EditorView(...)`).
     dispatchTransaction(this: EditorView, tr: Transaction) {
-      if (tr.docChanged && !isPassiveYjsTransaction(tr) && !canEdit()) return;
+      if (tr.docChanged && !isPassiveYjsTransaction(tr)) {
+        if (!canEdit()) return;
+        try {
+          getCurrentDoc()?.assertPersistenceCapacity(
+            tr.steps.reduce(
+              (size, step) => size + JSON.stringify(step.toJSON()).length * 3,
+              0,
+            ),
+          );
+        } catch {
+          return;
+        }
+      }
       const marks = uniformSelectedMarks(this.state);
       const horizontalAlignment = uniformSelectedHorizontalAlignment(
         this.state,

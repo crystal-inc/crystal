@@ -46,7 +46,12 @@ export function e2eSpec(relativePath: string): string {
   return resolve(e2eRoot, relativePath);
 }
 
-export type PrimarySuiteName = 'editor' | 'renderer' | 'auth' | 'teams';
+export type PrimarySuiteName =
+  | 'editor'
+  | 'renderer'
+  | 'auth'
+  | 'teams'
+  | 'product-access';
 export type ComposedSuiteName =
   | 'full'
   | 'components'
@@ -70,6 +75,13 @@ interface PrimarySuiteDef {
  * Empty or expected-red product domains are deliberately not public CLI choices.
  */
 export const PRIMARY_SUITES = {
+  'product-access': {
+    dir: 'specs/product-access',
+    platforms: ['web'],
+    cost: 'cheap',
+    expectedRed: false,
+    execution: 'isolated',
+  },
   teams: {
     dir: 'specs/teams',
     platforms: ['web', 'macos'],
@@ -107,6 +119,7 @@ export const PRIMARY_SUITE_NAMES = [
   'renderer',
   'auth',
   'teams',
+  'product-access',
 ] as const satisfies readonly PrimarySuiteName[];
 
 export const COMPOSED_SUITE_NAMES = [
@@ -128,6 +141,7 @@ export const SUITE_NAMES = [
   'renderer',
   'auth',
   'teams',
+  'product-access',
 ] as const satisfies readonly SuiteName[];
 
 export const FULL_SUITE_MEMBERS = [
@@ -135,6 +149,7 @@ export const FULL_SUITE_MEMBERS = [
   'renderer',
   'auth',
   'teams',
+  'product-access',
 ] as const satisfies readonly PrimarySuiteName[];
 
 export interface SpecEligibility {
@@ -155,6 +170,7 @@ interface SpecProfileDomain {
  * second registry edit.
  */
 export const SPEC_PROFILE_DOMAINS = [
+  { dir: 'specs/product-access', automationProfiles: ['web-chromium'] },
   { dir: 'specs/teams', automationProfiles: WEB_OR_EMBEDDED_PROFILES },
   {
     dir: COMPONENT_SPECS_DIR,
@@ -649,7 +665,14 @@ export function wdioSuitesForTarget(
   const auth = primarySuitePatterns('auth', target, automationProfile) ?? [];
   const teams = primarySuitePatterns('teams', target, automationProfile) ?? [];
   return {
-    full: [...editor, ...renderer, ...auth, ...teams],
+    full: [
+      ...editor,
+      ...renderer,
+      ...auth,
+      ...teams,
+      ...(primarySuitePatterns('product-access', target, automationProfile) ??
+        []),
+    ],
     editor,
     components: domainSuitePatterns(
       COMPONENT_SPECS_DIR,
@@ -666,6 +689,8 @@ export function wdioSuitesForTarget(
     renderer,
     auth,
     teams,
+    'product-access':
+      primarySuitePatterns('product-access', target, automationProfile) ?? [],
   };
 }
 
@@ -696,5 +721,17 @@ export function specEntriesUseDocumentTransportFault(
         ['pending-origins.e2e.ts', 'native-links.e2e.ts'].some((file) =>
           entry.replaceAll('\\', '/').endsWith(`/teams/${file}`),
         ),
+    );
+}
+
+export function specEntriesUseDistribution(
+  entries: readonly (string | readonly string[])[],
+): boolean {
+  return entries
+    .flatMap((entry) => (typeof entry === 'string' ? [entry] : [...entry]))
+    .some(
+      (entry) =>
+        !entry.startsWith('!') &&
+        entry.replaceAll('\\', '/').includes('specs/product-access/'),
     );
 }

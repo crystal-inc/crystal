@@ -1,15 +1,19 @@
 import type { ProductComposition } from '@repo/product/composition';
-import { createLocalProductServices } from '@repo/product/createLocalProductServices';
+import {
+  createProductServices,
+  productAuth,
+} from '@repo/product/createProductServices';
 import { getClientHost } from '@repo/product/platform';
 
-/**
- * The native shell composes the shared product services unchanged: the same
- * session, realtime document and server-run design agent as the browser, so
- * nothing here is a second composition.
- */
+/** One auth owner; runtime access selects the shared product adapters after verification. */
 export const nativeProductComposition = {
   screens: {},
-  services: createLocalProductServices({
-    localHost: () => getClientHost().localAi,
-  }),
+  auth: productAuth,
+  createServices: (context) =>
+    createProductServices({
+      context,
+      localLibraryHost: getClientHost().localLibrary,
+      localLibraryIdentity: getClientHost().localLibraryIdentity,
+      localHost: () => getClientHost().localAi,
+    }),
 } satisfies ProductComposition;

@@ -17,10 +17,47 @@ import { EditorLoadingSurface } from '@/features/editor/templates/primary/Editor
 import { MainCanvasLoadingPlaceholder } from '@/features/editor/templates/primary/MainCanvasLoadingPlaceholder';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { APP_SHELL_BAR_HEIGHT, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
+import { installSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 
 afterEach(cleanup);
 
 describe('EditorLoadingSurface', () => {
+  it('reads only the selected native library picture when document ids coincide', async () => {
+    const reference = {
+      workspaceId: 'same-id',
+      origin: {
+        kind: 'local' as const,
+        accountId: 'reader',
+        libraryId: 'selected-library',
+      },
+    };
+    const read = vi.fn(async () => null);
+    const release = installSceneMirrorStore({
+      read,
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface
+        onBack={() => {}}
+        workspaceId='same-id'
+        reference={reference}
+      />,
+    );
+    try {
+      await vi.waitFor(() =>
+        expect(read).toHaveBeenCalledWith(
+          workspaceViewIdentity('same-id', reference).key,
+        ),
+      );
+      expect(read).not.toHaveBeenCalledWith('same-id');
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
   it('is the one announced loading state while a file opens', () => {
     render(<EditorLoadingSurface onBack={() => {}} />);
 
@@ -57,7 +94,9 @@ describe('EditorLoadingSurface', () => {
     const surface = screen.getByRole('status', { name: 'Opening file' });
 
     expect(screen.queryByRole('toolbar')).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Workspace actions' })).toBeNull();
+    expect(
+      screen.queryByRole('group', { name: 'Workspace actions' }),
+    ).toBeNull();
     expect(screen.queryByText('Layers')).toBeNull();
     expect(screen.queryByText('Share')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show inspector' })).toBeNull();

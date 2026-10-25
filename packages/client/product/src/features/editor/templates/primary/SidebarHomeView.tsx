@@ -1,3 +1,4 @@
+import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useCallback, useState } from 'react';
 import { ChatAdd, SelectPoint3d } from '@repo/ui-kit/icons';
@@ -283,11 +284,13 @@ export function WorkspaceActions({
   onShowTokens,
   onNewTask,
   canCreateTask,
+  tasksAvailable = true,
 }: {
   readonly tokensPressed: boolean;
   readonly onShowTokens?: () => void;
   readonly onNewTask?: () => void;
   readonly canCreateTask: boolean;
+  readonly tasksAvailable?: boolean;
 }) {
   return (
     <div
@@ -306,18 +309,20 @@ export function WorkspaceActions({
         <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
 
-      <button
-        type='button'
-        className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
-        style={{ height: CONTROL_HEIGHT }}
-        onClick={onNewTask}
-        disabled={!canCreateTask}
-      >
-        <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
-        <span className='truncate text-foreground-subtle font-medium'>
-          New task
-        </span>
-      </button>
+      {tasksAvailable ? (
+        <button
+          type='button'
+          className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
+          style={{ height: CONTROL_HEIGHT }}
+          onClick={onNewTask}
+          disabled={!canCreateTask}
+        >
+          <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
+          <span className='truncate text-foreground-subtle font-medium'>
+            New task
+          </span>
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -382,7 +387,8 @@ function SidebarHomeViewContent() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
-  const hasTasks = workSpace.sessions.length > 0;
+  const aiAvailable = useProductCapability('crystal-ai');
+  const hasTasks = aiAvailable && workSpace.sessions.length > 0;
 
   // What the Tokens module has to show, asked here as well as inside the module
   // because it is the COLUMN that has to know: a module with nothing in it
@@ -583,6 +589,7 @@ function SidebarHomeViewContent() {
           onShowTokens={workSpace.showTokens}
           onNewTask={() => workSpace.newChat()}
           canCreateTask={workSpace.canCreateChat}
+          tasksAvailable={aiAvailable}
         />
         {workSpace.modelCatalogNotice ? (
           <AiNotices

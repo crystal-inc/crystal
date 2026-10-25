@@ -1,5 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssToRgb24 } from '@repo/paint';
+import {
+  WorkspaceDoc,
+  installWorkspaceImageStoreProvider,
+} from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
+import { computeImageHash } from '@repo/shared';
+import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
+import { localLibraryFixture } from '../../workspace-runtime/_library';
+import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
+import { workspacePreviewCheckpoint } from '@/features/workspace-preview/lifecycle/connectWorkspacePreviewLifecycle';
+import { createProductServices } from '@/createProductServices';
+import { registerImportedWorkspace } from '@/features/workspace-catalog/application/registerImportedWorkspace';
+import { DefaultWorkspacePreviewGenerator } from '@/features/workspace-preview/generation/DefaultWorkspacePreviewGenerator';
+import { createWorkspacePreviewSource } from '@/features/workspace-preview/generation/workspacePreviewSource';
 import { createRenderCoreExportChannel } from '@repo/renderer';
 import {
   WebWorkspacePreviewRenderer,
@@ -127,9 +141,122 @@ function createFixture(
 
 afterEach(() => {
   vi.useRealTimers();
+  installWorkspaceImageStoreProvider(null);
 });
 
 describe('WebWorkspacePreviewRenderer', () => {
+  function nativeFixture() {
+    return createFixture({
+      createEphemeralFromSnapshot: WorkspaceDoc.createEphemeralFromSnapshot,
+      collectResources: (doc, page) =>
+        collectPreviewResources(doc, page, {
+          ensureResident: async () => {},
+          findAll: () => [],
+        }),
+    });
+  }
+  it('renders a native checkpoint after its source closes without consulting cloud images of the same id', async () => {
+    const lib = localLibraryFixture();
+    const documents = createWorkspaceDocumentService({
+      localLibrary: lib.host,
+    });
+    const opened = await documents.open(lib.ref, new AbortController().signal);
+    const bytes = new Uint8Array([81, 82, 83]),
+      key = computeImageHash(bytes);
+    const fixture = nativeFixture(),
+      renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+    const cloud = vi.fn(async () => new Uint8Array([99]));
+    try {
+      await opened.doc.atomic('Image', () => {
+        opened.doc.addImage(key, bytes);
+        opened.doc
+          .getPages()[0]!
+          .sceneGraph.addNode(
+            createNode('image', { image: { src: key, fit: 'cover' } }),
+          );
+      });
+      const checkpoint = workspacePreviewCheckpoint(opened.doc);
+      await opened.close();
+      installWorkspaceImageStoreProvider(() => ({
+        peek: () => null,
+        put: () => {},
+        load: cloud,
+      }));
+      await renderer.render({ ...request, ...checkpoint });
+      expect(fixture.host.registerAsset).toHaveBeenCalledWith(17, bytes);
+      expect(cloud).not.toHaveBeenCalled();
+    } finally {
+      await renderer.destroy();
+      await opened.close();
+      await documents.flush();
+    }
+  });
+
+  it('keeps the native image origin through the actual catalog repair generator and snapshot clone', async () => {
+    const lib = localLibraryFixture(crypto.randomUUID(), false);
+    const services = createProductServices({
+      context: {
+        kind: 'local-library',
+        accountId: 'test-user',
+        libraryId: lib.ref.origin.libraryId,
+      },
+      localLibraryHost: lib.host,
+    });
+    const catalog = await services.workspaceCatalog.createWorkspaceCatalog();
+    const identity = await catalog.getLocalIdentity();
+    const bytes = new Uint8Array([91, 92, 93]),
+      key = computeImageHash(bytes);
+    const fixture = nativeFixture(),
+      renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
+    const generator = new DefaultWorkspacePreviewGenerator({
+      repository: catalog.previews,
+      renderer,
+      source: createWorkspacePreviewSource(services.documents!),
+      reference: (id) => services.documents!.reference(id),
+    });
+    const cloud = vi.fn(async () => new Uint8Array([99]));
+    let imported:
+      | Awaited<ReturnType<typeof registerImportedWorkspace>>
+      | undefined;
+    try {
+      imported = await registerImportedWorkspace({
+        catalog,
+        workspaceId: 'same-id',
+        workspaceName: 'Native preview',
+        location: { kind: 'draft', userId: identity.userId },
+        populate: async (doc) => {
+          await doc.atomic('Image', () => {
+            doc.addImage(key, bytes);
+            doc
+              .getPages()[0]!
+              .sceneGraph.addNode(
+                createNode('image', { image: { src: key, fit: 'cover' } }),
+              );
+          });
+        },
+      });
+      await imported.dispose();
+      const [workspace] = await catalog.listWorkspaces({
+        kind: 'drafts',
+        userId: identity.userId,
+      });
+      if (!workspace) throw Error('Missing imported workspace');
+      installWorkspaceImageStoreProvider(() => ({
+        peek: () => null,
+        put: () => {},
+        load: cloud,
+      }));
+      await generator.repair(workspace.id);
+      expect(fixture.host.registerAsset).toHaveBeenCalledWith(17, bytes);
+      expect(cloud).not.toHaveBeenCalled();
+    } finally {
+      await generator.close();
+      await renderer.destroy();
+      await imported?.dispose();
+      await catalog.destroy();
+      await services.dispose?.();
+    }
+  });
   it('bakes every card through one drawing context', async () => {
     const fixture = createFixture();
     const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);

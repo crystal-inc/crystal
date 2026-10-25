@@ -275,12 +275,13 @@ export function createMainCanvasSession(
   document: WorkspaceDoc,
   signal: AbortSignal,
   acceptsCommands?: () => boolean,
+  resourceKey = document.id,
 ): CanvasSession {
   return createCanvasSession({
     descriptor: {
       viewId: 'main-canvas',
       paneId: 'main',
-      resource: { kind: 'canvas', key: document.id },
+      resource: { kind: 'canvas', key: resourceKey },
     },
     document,
     signal,

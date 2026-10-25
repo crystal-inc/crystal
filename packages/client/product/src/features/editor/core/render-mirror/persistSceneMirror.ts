@@ -1,5 +1,7 @@
 import type { SceneMirrorRecorder } from '@repo/renderer/render-core/mirror';
 import type { SceneMirrorFrame, SceneMirrorStore } from './sceneMirrorStore';
+import type { WorkspaceRef } from '@repo/workspace';
+import { workspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 
 /** Quiet time after the last recorded change before the picture is kept. */
 export const SCENE_MIRROR_SAVE_DELAY_MS = 4000;
@@ -14,6 +16,7 @@ export function persistSceneMirror(input: {
   readonly recorder: SceneMirrorRecorder;
   readonly store: SceneMirrorStore;
   readonly workspaceId: string;
+  readonly reference?: WorkspaceRef;
   readonly pageId: () => string | null;
   /** The canvas's box in the window; `null` while it is not laid out. */
   readonly frame: () => SceneMirrorFrame | null;
@@ -22,6 +25,7 @@ export function persistSceneMirror(input: {
   readonly delayMs?: number;
 }): () => void {
   const delay = input.delayMs ?? SCENE_MIRROR_SAVE_DELAY_MS;
+  const key = workspaceViewIdentity(input.workspaceId, input.reference).key;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   const save = (): void => {
@@ -31,7 +35,7 @@ export function persistSceneMirror(input: {
     const frame = input.frame();
     if (pageId === null || recording === null || frame === null) return;
     void input.store.write({
-      workspaceId: input.workspaceId,
+      workspaceId: key,
       pageId,
       savedAt: (input.now ?? Date.now)(),
       recording,

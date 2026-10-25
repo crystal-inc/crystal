@@ -1,6 +1,10 @@
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import {
   type HostedCatalogRuntime,
   useOptionalWorkspaceCatalog,
+  workspaceReferenceForCatalog,
+  type WorkspaceCatalogContextValue,
 } from '@/features/workspace-catalog';
 import { type ReactNode } from 'react';
 import { type WorkspaceCatalog } from '@repo/workspace';
@@ -25,6 +29,8 @@ interface WorkspacePreviewRuntimeProviderProps {
 interface AcquireRuntimeOptions {
   service: WorkspacePreviewService;
   catalog: WorkspaceCatalog;
+  context: WorkspaceCatalogContextValue;
+  documents: WorkspaceDocumentService | null;
   hosted?: HostedCatalogRuntime;
   invalidatePreviewQueries: () => Promise<void>;
   connectUrlLifecycle: (registry: WorkspacePreviewUrlRegistry) => () => void;
@@ -43,6 +49,7 @@ export function WorkspacePreviewRuntimeProvider({
   service,
   children,
 }: WorkspacePreviewRuntimeProviderProps) {
+  const documents = useOptionalWorkspaceDocumentService();
   const context = useOptionalWorkspaceCatalog();
   const catalog = context?.catalog ?? null;
   const invalidatePreviewQueries = useWorkspacePreviewInvalidation();
@@ -58,6 +65,8 @@ export function WorkspacePreviewRuntimeProvider({
               acquireRuntime({
                 service,
                 catalog,
+                context: context!,
+                documents,
                 hosted: context?.hosted,
                 invalidatePreviewQueries,
                 connectUrlLifecycle,
@@ -73,6 +82,8 @@ export function WorkspacePreviewRuntimeProvider({
 function acquireRuntime({
   service,
   catalog,
+  context,
+  documents,
   hosted,
   invalidatePreviewQueries,
   connectUrlLifecycle,
@@ -81,12 +92,16 @@ function acquireRuntime({
   // generated; only the generator is absent.
   const passive = hosted?.version === 2;
   const renderer = passive ? null : service.createRenderer();
+  if (renderer && !documents)
+    throw new Error('Workspace document service is missing');
   const urlRegistry = new WorkspacePreviewUrlRegistry();
   const generator = renderer
     ? new DefaultWorkspacePreviewGenerator({
         repository: catalog.previews,
         renderer,
-        source: service.createSource(),
+        source: service.createSource(documents!),
+        reference: (id) =>
+          workspaceReferenceForCatalog(context, id, documents!),
         getTheme: () => useAppThemeStore.getState().theme,
       })
     : null;
@@ -102,7 +117,8 @@ function acquireRuntime({
   hosted?.scope.signal.addEventListener('abort', retire, { once: true });
   const value: WorkspacePreviewRuntime = {
     policy: passive ? 'hosted-passive' : undefined,
-    scopeKey: hosted?.scope.key,
+    scopeKey: context.scopeKey ?? hosted?.scope.key,
+    origin: context.origin,
     assertActive,
     repository: catalog.previews,
     generator,

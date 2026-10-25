@@ -5,7 +5,7 @@ import {
   useCurrentTeam,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 
 export function ProjectBreadcrumbs({
   teamId,
@@ -17,7 +17,7 @@ export function ProjectBreadcrumbs({
   const teams = useTeams();
   const current = useCurrentTeam();
   const { hosted } = useWorkspaceCatalog();
-  const { navigate } = useNavigation();
+  const { navigate } = useCatalogNavigation();
   const team =
     teams.data?.find((entry) => entry.id === teamId) ??
     (hosted?.version !== 2 && current.data?.id === teamId

@@ -1,3 +1,4 @@
+import { createTestProductComposition } from '@test/features/product-access/_testProductComposition';
 import '../onboarding/_existingAccountRpc';
 import { webcrypto } from 'node:crypto';
 import { transferableAbortController } from 'node:util';
@@ -29,7 +30,7 @@ import { RouterProvider } from '@/navigation/RouterProvider';
 import { signedInProductAuth } from '../auth/_testProductRuntime';
 import { getClientHost } from '@/platform';
 import { ProductApp } from '@/ProductApp';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { WorkspaceAccessDeniedError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { createFakeWorkspaceCatalog } from '../workspace-catalog/_fakeCatalog';
 const realtime = vi.hoisted(() => ({ deny: false }));
@@ -239,10 +240,10 @@ function fixture(
           ? '/invitations?token=private-token'
           : '/workspace/file-private',
     );
-    const local = createLocalProductServices();
+    const local = createTestProductServices();
     const view = render(
       <ProductApp
-        composition={{
+        composition={createTestProductComposition({
           screens: {},
           services: {
             auth: signedInProductAuth(),
@@ -250,7 +251,7 @@ function fixture(
             workspacePreview: local.workspacePreview,
             workspaceCatalog: service,
           },
-        }}
+        })}
       />,
     );
     return {

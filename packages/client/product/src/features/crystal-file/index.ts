@@ -1,6 +1,5 @@
 export { CrystalImportError } from './crystalImportReport';
 export {
-  CrystalExportError,
   crystalFileName,
   exportCrystalDocument,
   exportCrystalWorkspace,

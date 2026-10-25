@@ -14,7 +14,7 @@ import {
 } from '@/features/agent/application/startAgentChat';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { WorkspaceEditDeniedError } from '@/features/editor/core/workspace/workspaceEditAuthority';
-import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
+import { useOptionalAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { useAgentQueryCache } from '@/features/agent/queries/useAgentQueryCache';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { useAgentSessions } from '@/features/agent/queries/useAgentSessions';
@@ -89,7 +89,7 @@ export function useWorkSpaceValue({
   documentId,
   initialSessionId,
 }: WorkSpacePanelControls): WorkSpaceValue {
-  const service = useAgentSessionService();
+  const service = useOptionalAgentSessionService();
   const documentSync = useDocumentSync();
   const queryCache = useAgentQueryCache();
   const modelsQuery = useAgentModels();
@@ -103,9 +103,10 @@ export function useWorkSpaceValue({
     () => ({
       open,
       documentId,
-      view: initialSessionId
-        ? { kind: 'chat', sessionId: initialSessionId }
-        : { kind: 'tokens' },
+      view:
+        service && initialSessionId
+          ? { kind: 'chat', sessionId: initialSessionId }
+          : { kind: 'tokens' },
     }),
   );
   if (presentation.open !== open || presentation.documentId !== documentId)
@@ -122,10 +123,10 @@ export function useWorkSpaceValue({
     },
     [],
   );
-  const catalog = modelsQuery.data;
+  const catalog = service ? modelsQuery.data : undefined;
   const catalogFailed = modelsQuery.isError;
   const refetchModels = modelsQuery.refetch;
-  const listed = sessionsQuery.data;
+  const listed = service ? sessionsQuery.data : undefined;
 
   return useMemo((): WorkSpaceValue => {
     const ensureOpen = () => {
@@ -153,13 +154,18 @@ export function useWorkSpaceValue({
       documentId,
       sessions,
       canCreateChat: available.length > 0,
-      modelCatalogNotice: modelCatalogNotice({
-        status,
-        models,
-        diagnostics: catalog?.diagnostics ?? [],
-      }),
-      reloadModels: () => void refetchModels(),
+      modelCatalogNotice: !service
+        ? null
+        : modelCatalogNotice({
+            status,
+            models,
+            diagnostics: catalog?.diagnostics ?? [],
+          }),
+      reloadModels: () => {
+        if (service) void refetchModels();
+      },
       newChat(modelId = null) {
+        if (!service) return;
         setView({ kind: 'new-chat', modelId });
         ensureOpen();
       },
@@ -169,6 +175,7 @@ export function useWorkSpaceValue({
         ensureOpen();
       },
       openSession(sessionId) {
+        if (!service) return;
         publishView(presentation, { kind: 'chat', sessionId });
       },
       startChat(content, modelId, onSettled) {
@@ -176,7 +183,7 @@ export function useWorkSpaceValue({
           available.find((candidate) => candidate.id === modelId) ??
           available[0];
         const text = content.trim();
-        if (!model || text.length === 0) {
+        if (!service || !model || text.length === 0) {
           onSettled?.(null);
           return false;
         }

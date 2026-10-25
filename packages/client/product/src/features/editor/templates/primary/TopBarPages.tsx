@@ -12,8 +12,10 @@ import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceCont
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   editorTabAnchor,
+  editorTabWorkspaceKey,
   type EditorTab,
 } from '@/features/editor/core/editor-tabs/editorTabs';
+import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
   requestDocumentPages,
   requestTabPalette,
@@ -37,6 +39,7 @@ export function TopBarPages() {
   const actions = useEditorTabActions();
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
+  const identity = useWorkspaceViewIdentity();
   const { stripRef, zone, onDragStart, onDragEnd, consumedByDrag } =
     useEditorTabDrag();
   const [editing, setEditing] = useState<string | null>(null);
@@ -60,7 +63,8 @@ export function TopBarPages() {
       (content) => content.adapter.descriptor.viewId === pane.activeViewId,
     )?.adapter.descriptor.resource.kind;
     const editable =
-      resource.kind === 'canvas' && resource.workspaceId === doc.id;
+      resource.kind === 'canvas' &&
+      editorTabWorkspaceKey(resource) === identity.key;
     const icon =
       count > 1 ? (
         <SideViewCount count={count} />
@@ -131,6 +135,7 @@ export function TopBarPages() {
                   tab.title,
                   tab.workspaceName,
                   'side',
+                  resource.reference,
                 )
               }
             >

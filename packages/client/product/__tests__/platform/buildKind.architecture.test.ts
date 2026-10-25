@@ -58,8 +58,9 @@ describe('product build-kind gates', () => {
     );
 
     expect(app).toContain('import { EditorDevtools }');
+    expect(app.match(/<EditorDevtools\s*\/>/g)).toHaveLength(1);
     expect(app).toMatch(
-      /import\.meta\.env\.DEV\s*\?\s*\(\s*<AgentSessionProvider\s+service=\{composition\.services\.agent\}>\s*<EditorDevtools\s*\/>\s*<\/AgentSessionProvider>\s*\)\s*:\s*null/,
+      /import\.meta\.env\.DEV\s*\?\s*\(\s*<ProductAccessProvider\b[^>]*>[\s\S]*?<AgentSessionProvider\b[^>]*>\s*<EditorDevtools\s*\/>\s*<\/AgentSessionProvider>\s*<\/ProductAccessProvider>\s*\)\s*:\s*null/,
     );
     expect(canvas).not.toContain('EditorDevtools');
     expect(devtools).toContain('className="fixed ');
@@ -81,7 +82,9 @@ describe('product build-kind gates', () => {
     const layout = readProductSource(
       'features/editor/templates/primary/Layout.tsx',
     );
-    const chat = readProductSource('features/editor/ui/agent-chat/AgentChat.tsx');
+    const chat = readProductSource(
+      'features/editor/ui/agent-chat/AgentChat.tsx',
+    );
 
     expect(layout).not.toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
     expect(chat).not.toMatch(/import\.meta\.env\.(?:DEV|PROD)/);

@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import type { CustomValueStore } from '../../persistence/CustomValueStore';
+import type { KeyedValueStore } from '../../persistence/KeyedValueStore';
 import {
   decodeWorkspacePreviewManifest,
   parseWorkspacePreviewLease,
@@ -18,7 +18,7 @@ const AUTHORITY_KEY_PREFIX = 'workspace-preview-authority:';
 
 export interface LocalWorkspacePreviewRepositoryOptions {
   ydoc: Y.Doc;
-  values: CustomValueStore;
+  values: KeyedValueStore;
   previews: Y.Map<unknown>;
   generateId: () => string;
   leaseNamespace: string;
@@ -26,11 +26,9 @@ export interface LocalWorkspacePreviewRepositoryOptions {
 }
 
 /** Local manifest/asset adapter; WorkspaceCatalog is the sole construction boundary. */
-export class LocalWorkspacePreviewRepository
-  implements WorkspacePreviewRepository
-{
+export class LocalWorkspacePreviewRepository implements WorkspacePreviewRepository {
   private readonly ydoc: Y.Doc;
-  private readonly values: CustomValueStore;
+  private readonly values: KeyedValueStore;
   private readonly previews: Y.Map<unknown>;
   private readonly generateId: () => string;
   private readonly leaseNamespace: string;
@@ -103,7 +101,9 @@ export class LocalWorkspacePreviewRepository
   }): Promise<WorkspacePreviewManifest> {
     this.assertActive();
     const result = await this.updateAuthority(input.workspaceId, (current) => {
-      const existing = current ? normalizeExpiredLease(current, input.at) : null;
+      const existing = current
+        ? normalizeExpiredLease(current, input.at)
+        : null;
       // The version includes the baked background. A previous appearance's
       // asset must not be relabelled as the new version while it is repaired.
       const appearanceChanged =
@@ -128,7 +128,7 @@ export class LocalWorkspacePreviewRepository
         targetRevision: input.sourceRevision,
         renderedRevision: existing?.renderedRevision ?? null,
         firstPageId: input.firstPageId,
-        reference: appearanceChanged ? null : existing?.reference ?? null,
+        reference: appearanceChanged ? null : (existing?.reference ?? null),
         status: 'stale',
         generatedAt: existing?.generatedAt ?? null,
         lastFailureAt: existing?.lastFailureAt ?? null,
@@ -424,13 +424,19 @@ function assertLease(lease: WorkspacePreviewLease): void {
   parseWorkspacePreviewLease(lease, lease.workspaceId);
 }
 
-function assertNonEmptyString(value: unknown, name: string): asserts value is string {
+function assertNonEmptyString(
+  value: unknown,
+  name: string,
+): asserts value is string {
   if (typeof value !== 'string' || value.length === 0) {
     throw new TypeError(`${name} must be a non-empty string`);
   }
 }
 
-function assertTimestamp(value: unknown, name: string): asserts value is number {
+function assertTimestamp(
+  value: unknown,
+  name: string,
+): asserts value is number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw new TypeError(`${name} must be a finite non-negative timestamp`);
   }

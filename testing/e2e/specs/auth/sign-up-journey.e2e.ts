@@ -4,8 +4,6 @@ import { $, browser, expect } from '@wdio/globals';
 
 import { readE2EAccount } from '../../config/e2eAccount.ts';
 import { signInPage } from '../../harness/core/lifecycle/signIn.ts';
-import { skipPendingAccountOnboarding } from '../../harness/core/lifecycle/onboarding.ts';
-import { createHarness } from '../../harness/index.ts';
 import { teamsUi } from '../../harness/teams/catalog.ts';
 import {
   AUTH_CONFIRM_PAGE_PATH,
@@ -32,25 +30,31 @@ function button(name: string) {
   return teamsUi().control(name);
 }
 
-/** Auth wraps labels; Settings associates them with `for`. Both are public labels. */
+/** Auth wraps labels; Settings associates them with `for`. */
 function field(label: string) {
   return teamsUi().field(label);
 }
 
-function accountEmail(email: string) {
-  return $(`//*[@role='menu']//*[@title=${literal(email)}]`);
-}
-
-const PRODUCT_NAVIGATION = '//nav[@aria-label="Dashboard navigation"]';
-
-async function waitForProduct(): Promise<void> {
-  const harness = createHarness();
-  await skipPendingAccountOnboarding(
-    harness.target,
-    harness.automationProfile,
-    harness.input,
-  );
-  await $(PRODUCT_NAVIGATION).waitForDisplayed({ timeout: SCREEN_TIMEOUT_MS });
+async function waitForLocalAccount(email: string): Promise<void> {
+  await $(
+    '//h1[normalize-space(.)="Open your local files in Crystal for Mac"]',
+  ).waitForDisplayed({ timeout: SCREEN_TIMEOUT_MS });
+  const actual = await browser.execute(async (origin: string) => {
+    const session = await (
+      await fetch(`${origin}/auth/session`, { credentials: 'include' })
+    ).json();
+    const access = await (
+      await fetch(`${origin}/auth/product-access`, { credentials: 'include' })
+    ).json();
+    return {
+      email: session.principal?.email,
+      userId: session.principal?.userId,
+      access,
+    };
+  }, readE2EAccount().apiOrigin);
+  expect(actual.email).toBe(email);
+  expect(actual.access.edition).toBe('free');
+  expect(actual.access.userId).toBe(actual.userId);
 }
 
 async function type(label: string, value: string): Promise<void> {
@@ -118,44 +122,16 @@ describe('auth sign-up journey', () => {
     await type('Password', password);
     await type('Repeat password', password);
     await button('Set password').click();
-    await waitForProduct();
-    // The product is drawn for THIS account, not for a session left over from the worker.
-    await button('Account menu').click();
-    await expect(accountEmail(email)).toHaveText(email);
-
-    // Profile: the name given at sign-up is there, and a changed one survives a reload —
-    // it was stored by the server, not held by the form.
-    await createHarness().editor.contextMenu.select(['Settings']);
-    await screen('Profile').waitForDisplayed({ timeout: SCREEN_TIMEOUT_MS });
-    await expect(field('Display name')).toHaveValue('Journey Tester');
-    await type('Display name', 'Renamed Tester');
-    await button('Save changes').click();
-    await $(
-      `//*[@role='status'][normalize-space(.)='Changes saved.']`,
-    ).waitForDisplayed({
-      timeout: SCREEN_TIMEOUT_MS,
-    });
-    await browser.refresh();
-    await screen('Profile').waitForDisplayed({ timeout: SCREEN_TIMEOUT_MS });
-    await field('Display name').waitForDisplayed({
-      timeout: SCREEN_TIMEOUT_MS,
-    });
-    await expect(field('Display name')).toHaveValue('Renamed Tester');
-
-    // Sign out ends the session, and the boundary draws sign-in in its place; the password
-    // chosen on the confirmation page is the one that opens the product again.
-    await button('Back').click();
-    await waitForProduct();
-    await button('Account menu').click();
-    await createHarness().editor.contextMenu.select(['Sign out']);
+    await waitForLocalAccount(email);
+    // Registration keeps its real Local default. A browser supplies the native
+    // download path; no cloud/profile API is required to enter or leave auth.
+    await button('Sign out').click();
     await screen('Welcome to Crystal').waitForDisplayed({
       timeout: SCREEN_TIMEOUT_MS,
     });
     await type('Email', email);
     await type('Password', password);
     await button('Sign in').click();
-    await waitForProduct();
-    await button('Account menu').click();
-    await expect(accountEmail(email)).toHaveText(email);
+    await waitForLocalAccount(email);
   });
 });

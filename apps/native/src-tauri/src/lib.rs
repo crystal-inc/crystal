@@ -18,6 +18,10 @@ mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
 #[cfg(target_os = "macos")]
+pub mod local_close;
+#[cfg(target_os = "macos")]
+pub mod local_library;
+#[cfg(target_os = "macos")]
 mod local_mcp;
 #[cfg(debug_assertions)]
 pub mod native_profile_trace;
@@ -344,6 +348,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(local_close::CloseGate::default())
         .manage(platform::macos::app_updates::UpdateState::default());
 
     builder
@@ -382,6 +387,20 @@ pub fn run() {
             let app_data_dir = app.path().app_data_dir().map_err(|error| {
                 std::io::Error::other(format!("failed to resolve application data directory: {error}"))
             })?;
+            #[cfg(target_os="macos")]
+            {
+                let production_root=app_data_dir.parent().ok_or_else(||std::io::Error::other("invalid app data root"))?.join(build_identity::CANONICAL_APP_BUNDLE_ID);
+                #[cfg(feature="e2e-runtime")]
+                let test_run=Some(app.state::<tauri_plugin_crystal_e2e_runtime::RuntimeState>().local_library_namespace().to_owned());
+                #[cfg(not(feature="e2e-runtime"))]
+                let test_run=None;
+                let profile=local_library::commands::LibraryProfile::new(app_data_dir.clone(),production_root,test_run)?;
+                let backend=option_env!("CRYSTAL_LOCAL_LIBRARY_API_URL").unwrap_or("https://api.crystal.design").to_owned();
+                app.manage(Arc::new(local_library::commands::LibraryCommandState::new(profile,backend)?.with_identity_store(Arc::new(tauri_plugin_crystal_credentials::KeychainIdentityStore::new(app.config().identifier.clone())))));
+                #[cfg(feature="e2e-runtime")]
+                app.add_capability(tauri::ipc::CapabilityBuilder::new("local-library-e2e").webview("main")
+                    .permission("allow-local-library-test-environment").permission("allow-local-library-test-cleanup").permission("allow-local-library-test-configure").permission("allow-local-library-test-clear-faults").permission("allow-local-library-test-crash-now").permission("allow-local-library-test-cleanup-run"))?;
+            }
             let plugin_artifact_store_root = app_data_dir.join("plugins");
             let plugin_artifact_store =
                 plugin_artifact_store::FileSystemPluginArtifactStore::open_or_create(
@@ -432,7 +451,7 @@ pub fn run() {
                     app.config().identifier.clone(),
                     app.config().main_binary_name.clone(),
                 ));
-                startup::start(app.handle());
+                app.manage(startup::FullStartupState::default());
             }
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -536,6 +555,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|_window, _event| {
+            #[cfg(target_os = "macos")]
+            if _window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
+                    if local_close::emit(_window.app_handle(), local_close::CloseKind::Window) { api.prevent_close(); }
+                }
+            }
             if should_shutdown_detached_sessions(_window.label(), _event) {
                 browser::shutdown(_window.app_handle());
                 let state = _window.app_handle().state::<AppState>();
@@ -574,6 +599,14 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            local_close::local_close_arm,
+            #[cfg(target_os = "macos")]
+            local_close::local_close_disarm,
+            #[cfg(target_os = "macos")]
+            local_close::local_close_cancel,
+            #[cfg(target_os = "macos")]
+            local_close::local_close_complete,
             browser::browser_create,
             browser::browser_update_view,
             browser::browser_navigate,
@@ -593,6 +626,42 @@ pub fn run() {
             browser::capture_session_snapshot,
             browser::capture_session_fetch,
             browser::capture_session_close,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_verify_account,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_read_identity,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_create_migration,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_recovery_copies,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_restore_copy,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_recovery_reveal,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_remember_identity,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_forget_identity,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_open,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_close,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_io,
+            #[cfg(target_os = "macos")]
+            local_library::commands::local_library_reveal,
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            local_library::commands::local_library_test_environment,
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            local_library::commands::local_library_test_configure,
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            local_library::commands::local_library_test_clear_faults,
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            local_library::commands::local_library_test_crash_now,
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            local_library::commands::local_library_test_cleanup,
+            #[cfg(all(target_os = "macos", feature = "e2e-runtime"))]
+            local_library::commands::local_library_test_cleanup_run,
             commands::app_update_ready,
             commands::app_update_restart,
             commands::frame_commit,
@@ -664,6 +733,8 @@ pub fn run() {
             local_ai::local_ai_dispose,
             #[cfg(target_os = "macos")]
             local_mcp::local_mcp_start,
+            #[cfg(target_os = "macos")]
+            local_mcp::local_mcp_stop,
             #[cfg(debug_assertions)]
             commands::profile_trace_start,
             #[cfg(debug_assertions)]
@@ -694,6 +765,10 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::ExitRequested { ref api, .. } = event {
+                if local_close::emit(app_handle, local_close::CloseKind::Quit) { api.prevent_exit(); }
+            }
             #[cfg(target_os = "macos")]
             if matches!(event, tauri::RunEvent::Ready) {
                 platform::macos::app_updates::start(app_handle);

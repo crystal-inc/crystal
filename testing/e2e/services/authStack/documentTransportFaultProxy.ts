@@ -101,6 +101,7 @@ interface Fault {
   refusedUpgrades: number;
 }
 export interface DocumentTransportFaultProxy {
+  setUnavailable?(unavailable: boolean): void;
   apiOrigin: string;
   publicPort: number;
   backendPort: number;
@@ -273,6 +274,7 @@ export async function startDocumentTransportFaultProxy(
     backendOrigin: string;
     webOrigin: string;
     nativeHandoff?: boolean;
+    allProductSurfaces?: boolean;
   }>,
 ): Promise<DocumentTransportFaultProxy> {
   const backend = new URL(input.backendOrigin),
@@ -291,6 +293,7 @@ export async function startDocumentTransportFaultProxy(
   const connections = new Set<Connection>();
   const sockets = new Set<Socket>();
   const faults = new Map<string, Fault>();
+  let unavailable = false;
   let stopping: Promise<void> | undefined;
   const handoffs = new Map<string, HandoffLease>();
   const tuples = new Map<string, HandoffLease>();
@@ -300,6 +303,10 @@ export async function startDocumentTransportFaultProxy(
   const preflightPath = '/__e2e/native-handoff-preflight';
   const frontend = createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+    if (unavailable) {
+      json(res, 503, { error: 'Owned test network unavailable' });
+      return;
+    }
     if (
       input.nativeHandoff &&
       req.method === 'GET' &&
@@ -329,7 +336,7 @@ export async function startDocumentTransportFaultProxy(
       res.end(body);
       return;
     }
-    if (!/^\/(?:auth|rpc)\//.test(req.url ?? '')) {
+    if (!input.allProductSurfaces && !/^\/(?:auth|rpc)\//.test(req.url ?? '')) {
       res.writeHead(404);
       res.end();
       return;
@@ -409,6 +416,34 @@ export async function startDocumentTransportFaultProxy(
           response.statusMessage,
           headers,
         );
+        if (
+          process.env.CRYSTAL_E2E_NATIVE_API_DIAGNOSTICS === '1' &&
+          req.url?.split('?')[0] === '/auth/native/sign-out' &&
+          (response.statusCode ?? 0) >= 400
+        ) {
+          let diagnostic = '';
+          response.on('data', (chunk: Buffer) => {
+            if (diagnostic.length < 4096) diagnostic += chunk.toString('utf8');
+          });
+          response.on('end', () => {
+            try {
+              const value: unknown = JSON.parse(diagnostic);
+              const code =
+                typeof value === 'object' &&
+                value !== null &&
+                'error' in value &&
+                typeof value.error === 'string' &&
+                /^[A-Z_]{1,80}$/.test(value.error)
+                  ? value.error
+                  : 'UNCLASSIFIED';
+              console.log(
+                `[native auth diagnostic] sign-out HTTP ${response.statusCode} ${code}`,
+              );
+            } catch {
+              /* Response bodies and credentials are never printed. */
+            }
+          });
+        }
         response.pipe(res);
       },
     );
@@ -430,6 +465,10 @@ export async function startDocumentTransportFaultProxy(
     sock.on('close', () => sockets.delete(sock));
   });
   frontend.on('upgrade', (req, client, head) => {
+    if (unavailable) {
+      client.destroy();
+      return;
+    }
     if (
       new URL(req.url ?? '/', 'http://localhost').pathname !==
       '/realtime/workspace'
@@ -719,6 +758,14 @@ export async function startDocumentTransportFaultProxy(
     throw error;
   }
   return {
+    setUnavailable(value) {
+      unavailable = value;
+      if (value)
+        for (const connection of connections) {
+          connection.client.destroy();
+          connection.upstream?.destroy();
+        }
+    },
     apiOrigin: `http://localhost:${publicPort}`,
     publicPort,
     backendPort: Number(backend.port),

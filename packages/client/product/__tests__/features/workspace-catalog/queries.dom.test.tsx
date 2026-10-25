@@ -28,7 +28,7 @@ import type {
   WorkspaceSummary,
 } from '@repo/workspace';
 import type { WorkspaceCatalogService } from '@/composition';
-import { createLocalProductServices } from '@/createLocalProductServices';
+import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   RequireWorkspaceCatalog,
   WorkspaceCatalogProvider,
@@ -141,7 +141,7 @@ function createFakeCatalog() {
 }
 
 function createService(catalog: WorkspaceCatalog): WorkspaceCatalogService {
-  const localService = createLocalProductServices().workspaceCatalog;
+  const localService = createTestProductServices().workspaceCatalog;
   return {
     ...localService,
     createWorkspaceCatalog: async () => catalog,

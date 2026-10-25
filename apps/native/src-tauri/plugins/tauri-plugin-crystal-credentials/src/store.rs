@@ -200,3 +200,66 @@ mod tests {
         );
     }
 }
+
+/// Separate from credentials: permits only opening one previously verified local library.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalLibraryIdentity {
+    pub version: u8,
+    pub account_id: String,
+    pub library_id: String,
+    pub verified_at: u64,
+}
+impl LocalLibraryIdentity {
+    pub fn validate(&self) -> Result<(), CredentialError> {
+        let valid = |id: &str| {
+            !id.is_empty()
+                && id.len() <= 128
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        };
+        if self.version != 1
+            || !valid(&self.account_id)
+            || !valid(&self.library_id)
+            || self.verified_at > 9_007_199_254_740_991
+        {
+            return Err(CredentialError::StoredValueUnreadable);
+        }
+        Ok(())
+    }
+}
+pub trait LocalLibraryIdentityStore: Send + Sync {
+    fn load(&self) -> Result<Option<LocalLibraryIdentity>, CredentialError>;
+    fn save(&self, identity: &LocalLibraryIdentity) -> Result<(), CredentialError>;
+    fn clear(&self) -> Result<(), CredentialError>;
+}
+
+#[cfg(test)]
+mod local_identity_tests {
+    use super::LocalLibraryIdentity;
+    #[test]
+    fn local_identity_is_minimal_and_rejects_credentials_and_grants() {
+        let good = serde_json::json!({"version":1,"accountId":"account-a","libraryId":"library-a","verifiedAt":123});
+        let identity: LocalLibraryIdentity = serde_json::from_value(good.clone()).unwrap();
+        identity.validate().unwrap();
+        for field in [
+            "authorization",
+            "refreshToken",
+            "edition",
+            "sessionId",
+            "roles",
+        ] {
+            let mut value = good.clone();
+            value[field] = serde_json::json!("not-a-grant");
+            assert!(serde_json::from_value::<LocalLibraryIdentity>(value).is_err());
+        }
+        for invalid in [
+            serde_json::json!({"version":2,"accountId":"account-a","libraryId":"library-a","verifiedAt":123}),
+            serde_json::json!({"version":1,"accountId":"account-a","libraryId":"../other","verifiedAt":123}),
+        ] {
+            let decoded: LocalLibraryIdentity = serde_json::from_value(invalid).unwrap();
+            assert!(decoded.validate().is_err());
+        }
+    }
+}

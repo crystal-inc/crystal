@@ -1,3 +1,5 @@
+import { productAccessSchema } from '@repo/api-contracts/product-access';
+import { grantFullE2EActor } from '../../services/authStack/actorProductAccess.ts';
 import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 import { createHarness } from '../index.ts';
 import { waitForUniqueByAccessibleName } from '../core/accessibility/element.ts';
@@ -40,6 +42,7 @@ export async function createConfirmedE2EAccount(
   await ui.fill('Password', credentials.password);
   await ui.fill('Repeat password', credentials.password);
   await ui.click('Set password');
+  await grantConfirmedActorFull(credentials.email, driver);
   await finishE2EOnboarding(driver);
   await ui.screen('Dashboard navigation');
   return credentials;
@@ -320,4 +323,40 @@ export async function signInTeamsAccount(
   await ui.fill('Password', credentials.password);
   await ui.click('Sign in');
   await finishE2EOnboarding(driver);
+}
+
+/** Match the actual authenticated mailbox before granting this throwaway actor. */
+export async function grantConfirmedActorFull(
+  email: string,
+  driver: TeamsBrowser = browser,
+): Promise<void> {
+  let access: unknown;
+  await driver.waitUntil(
+    async () => {
+      access = await driver.execute(
+        async (origin: string, email: string) => {
+          const response = await fetch(`${origin}/auth/session`, {
+            credentials: 'include',
+          });
+          if (!response.ok) return null;
+          const session = await response.json();
+          if (session.principal?.email?.toLowerCase() !== email.toLowerCase())
+            return null;
+          const granted = await fetch(`${origin}/auth/product-access`, {
+            credentials: 'include',
+          });
+          return granted.ok ? granted.json() : null;
+        },
+        readE2EAccount().apiOrigin,
+        email,
+      );
+      return access !== null;
+    },
+    {
+      timeout: TEAMS_TIMEOUT,
+      timeoutMsg: 'The confirmed actor must own its actual session',
+    },
+  );
+  await grantFullE2EActor(productAccessSchema.parse(access));
+  await driver.execute(() => window.dispatchEvent(new Event('focus')));
 }

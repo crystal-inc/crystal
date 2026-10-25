@@ -1,3 +1,10 @@
+import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
+import type { DocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
+import type { WorkspaceOrigin } from '@repo/workspace';
+import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
+import { prepareNativeScenario } from './prepareNativeScenario';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
@@ -39,12 +46,18 @@ interface LauncherSnapshot {
 }
 
 interface LauncherOwner {
+  documents: WorkspaceDocumentService | null;
+  sync: DocumentSyncRuntime | null;
+  origin?: WorkspaceOrigin;
   navigate: (workspaceId: string) => void;
   catalog: WorkspaceCatalog;
   userId: UserId;
 }
 
 interface WorkspaceOperation {
+  documents: WorkspaceDocumentService | null;
+  sync: DocumentSyncRuntime | null;
+  origin?: WorkspaceOrigin;
   readonly owner: OwnerToken;
   readonly scenario: E2EScenarioEntry;
   readonly catalog: WorkspaceCatalog;
@@ -93,8 +106,11 @@ function registerOwner(
   navigate: (workspaceId: string) => void,
   catalog: WorkspaceCatalog,
   userId: UserId,
+  documents: WorkspaceDocumentService | null,
+  sync: DocumentSyncRuntime | null,
+  origin?: WorkspaceOrigin,
 ): () => void {
-  owners.set(owner, { navigate, catalog, userId });
+  owners.set(owner, { navigate, catalog, userId, documents, sync, origin });
   return () => {
     // Removing the component-owned navigation callback is synchronous. The
     // operation retains only catalog data while a non-cancellable IDB request
@@ -248,6 +264,33 @@ async function runWorkspaceOperation(
 
   try {
     const entry = await resolveCatalogEntry(operation);
+    const native = getLocalWorkspaceCatalogBinding(operation.catalog);
+    if (native?.origin) {
+      const imported = await prepareNativeScenario({
+        namespace: native.storage,
+        workspaceId: E2E_WORKSPACE.id,
+        workspaceName: E2E_WORKSPACE.name,
+        register: () => ensureCatalogEntry(operation, entry),
+        isRegistered: async () =>
+          !!(await operation.catalog.getWorkspace(
+            E2E_WORKSPACE.id as WorkspaceId,
+          )),
+        populate: async (doc) => {
+          await runWorkspaceAction(
+            doc,
+            'Prepare native E2E scenario',
+            (mutation) => {
+              rebuildE2EScenario(doc, mutation, scenario);
+            },
+          );
+        },
+      });
+      await imported.dispose();
+      assertActiveOwner(operation);
+      useViewportStore.getState().setViewport(scenario.viewport);
+      owners.get(operation.owner)?.navigate(E2E_WORKSPACE.id);
+      return;
+    }
     if (entry.exists) {
       // Metadata identifies the server-owned history. The editor must hydrate
       // it before its ordinary scenario reset; a new local seed would fork it.
@@ -314,6 +357,9 @@ function startWorkspace(owner: OwnerToken): void {
     owner,
     scenario: INITIAL_E2E_SCENARIO,
     catalog: launcherOwner.catalog,
+    documents: launcherOwner.documents,
+    sync: launcherOwner.sync,
+    origin: launcherOwner.origin,
     userId: launcherOwner.userId,
     promise: null,
   };
@@ -328,7 +374,9 @@ function startWorkspace(owner: OwnerToken): void {
 
 export function E2EWorkspaceLauncher() {
   const { navigate } = useNavigation();
-  const { catalog, identity } = useWorkspaceCatalog();
+  const { catalog, identity, origin } = useWorkspaceCatalog();
+  const documents = useOptionalWorkspaceDocumentService(),
+    sync = useDocumentSync();
   const owner = useRef<OwnerToken>(
     Symbol('E2E workspace launcher owner'),
   ).current;
@@ -342,9 +390,22 @@ export function E2EWorkspaceLauncher() {
   useMountEffect(() =>
     registerOwner(
       owner,
-      (workspaceId) => navigate({ screen: 'editor', workspaceId }),
+      (workspaceId) =>
+        navigate({
+          screen: 'editor',
+          workspaceId,
+          ...(getLocalWorkspaceCatalogBinding(catalog)?.origin
+            ? {
+                libraryId:
+                  getLocalWorkspaceCatalogBinding(catalog)!.origin!.libraryId,
+              }
+            : {}),
+        }),
       catalog,
       identity.userId,
+      documents,
+      sync,
+      origin,
     ),
   );
 
@@ -393,7 +454,11 @@ export function E2EWorkspaceLauncher() {
           Waiting for E2E workspace database deletion to finish…
         </InlineNotice>
       )}
-      {error && <InlineNotice appearance='surface' severity='error'>{error}</InlineNotice>}
+      {error && (
+        <InlineNotice appearance='surface' severity='error'>
+          {error}
+        </InlineNotice>
+      )}
     </>
   );
 }
