@@ -135,6 +135,7 @@ export {
   type NodeHitContour,
 } from './shapeHit';
 export { getVisibleContentBounds } from './contentBounds';
+export { getPrimaryContent, type PrimaryContent } from './primaryContent';
 export {
   findClickTarget,
   resolveClickTarget,

@@ -90,7 +90,9 @@ src/
 │   │                              and a slice's band, in the node's OWN space;
 │   │                              distanceToPlacedBox: the bare measurement used by
 │   │                              nodeBoxDistance
-│   └── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
+│   ├── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
+│   ├── contentBounds.ts       — getVisibleContentBounds: everything a page paints
+│   └── primaryContent.ts      — getPrimaryContent: the page's main content cluster
 ├── tokens/                — the whole Token domain: registry + store
 │   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
 │   ├── registry.ts            — stable 18-type catalog and declarative definitions
@@ -1388,6 +1390,14 @@ resolveDropPoint(graph, worldX, worldY, parentPredicate?)
   // deepest frame containing the point that passes `parentPredicate`
   // (e.g. skip ComponentSets), then subtracts the parent's world offset.
 ```
+
+`getVisibleContentBounds(graph)` is the union of everything a page paints, and
+`getPrimaryContent(graph)` is the part a viewer would call the work: each
+visible root is one unit (an inert component set measured by its painted
+variants), units within `1.5 × √area` of the larger one cluster transitively,
+and the cluster with the largest summed area wins — its `bounds` and its
+`rootIds` in page order, or `null` for an empty page — so a page preview frames
+the main screens rather than a far-off sketch or a stray marker.
 
 ## Operations (`@repo/engine/operations`)
 
