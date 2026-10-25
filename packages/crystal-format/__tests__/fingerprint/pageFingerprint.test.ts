@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInstanceNode, createNode } from '@repo/engine/nodes';
+import { componentLayerId } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { pagePreviewBackground, type WorkspaceDoc } from '@repo/workspace';
 import { workspacePageFingerprint, workspacePageFingerprints } from '../../src/fingerprint/pageFingerprint';
@@ -141,5 +142,116 @@ describe('pagePreviewBackground', () => {
     expect(pagePreviewBackground({ canvasBackground: null })).toBe('#fafafa');
     expect(pagePreviewBackground(undefined)).toBe('#fafafa');
     expect(pagePreviewBackground({ canvasBackground: { color: '#123456', pattern: 'dots' } })).toBe('#123456');
+  });
+});
+
+/** Adds Set `core` with `size.box` and returns a writer that changes some token. */
+async function addTokens(): Promise<(source: string) => Promise<void>> {
+  const [tokenId] = doc.tokenStore.allocateTokenIdentities(1);
+  const write = async (source: string): Promise<void> => {
+    await doc.atomic('token', () =>
+      doc.tokenStore.setToken('core', tokenId!, {
+        path: 'size.box',
+        name: 'box',
+        type: 'dimension',
+        value: { type: 'dimension', source },
+      }),
+    );
+  };
+  await doc.atomic('set', () => doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} }));
+  await write('40');
+  return write;
+}
+
+describe('workspacePageFingerprint — token reach', () => {
+  it('a token bound only through an instance override moves the instancing page', async () => {
+    const { a, c } = await seed();
+    const writeToken = await addTokens();
+    await doc.atomic('override', () =>
+      doc.getPage(a)!.sceneGraph.updateComponent('instance', 'instanceOverrides', {
+        properties: [
+          {
+            layerPath: [componentLayerId('label-layer')],
+            property: { kind: 'component-field', component: 'appearance', path: ['opacity'] },
+            value: { kind: 'value', value: 0.5, valueSource: { source: '{size.box}' } },
+          },
+        ],
+      }),
+    );
+    const beforeA = workspacePageFingerprint(doc, a);
+    const beforeC = workspacePageFingerprint(doc, c);
+    await writeToken('48');
+    expect(workspacePageFingerprint(doc, a)).not.toBe(beforeA);
+    expect(workspacePageFingerprint(doc, c)).toBe(beforeC);
+  });
+
+  it('theme overrides make a page depend on tokens', async () => {
+    const { a, c } = await seed();
+    const writeToken = await addTokens();
+    await doc.atomic('themes', () =>
+      doc.getPage(c)!.sceneGraph.updateComponent('box', 'themeOverrides', { overrides: { scheme: 'dark' } }),
+    );
+    const beforeA = workspacePageFingerprint(doc, a);
+    const beforeC = workspacePageFingerprint(doc, c);
+    await writeToken('48');
+    expect(workspacePageFingerprint(doc, c)).not.toBe(beforeC);
+    expect(workspacePageFingerprint(doc, a)).toBe(beforeA);
+  });
+
+  it("a text mark's tokenRef makes a page depend on tokens", async () => {
+    const { a, c } = await seed();
+    const writeToken = await addTokens();
+    await doc.atomic('text', () => {
+      const graph = doc.getPage(c)!.sceneGraph;
+      const text = createNode('text', { transform: { x: 0, y: 100, width: 120, height: 24 } });
+      text.id = 'text';
+      graph.addNode(text, null);
+      graph.editTextBody('text', (body) => {
+        body.setPlainText('Hello');
+        body.applyMark('fontSize', 20, { tokenRef: 'size.box' });
+      });
+    });
+    const beforeA = workspacePageFingerprint(doc, a);
+    const beforeC = workspacePageFingerprint(doc, c);
+    await writeToken('48');
+    expect(workspacePageFingerprint(doc, c)).not.toBe(beforeC);
+    expect(workspacePageFingerprint(doc, a)).toBe(beforeA);
+  });
+});
+
+describe('workspacePageFingerprint — transitive sets', () => {
+  it('an edit to a set instanced inside a variant moves the outer instancing page', async () => {
+    const { a, b, c } = await seed();
+    const d = doc.addPage('D');
+    await doc.atomic('inner set', () => {
+      const graph = doc.getPage(d)!.sceneGraph;
+      const set = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
+        componentSet: { defaultVariantId: 'inner-variant', variantAxes: [] },
+      });
+      set.id = 'inner-set';
+      graph.addNode(set, null);
+      const variant = createNode('frame', {
+        transform: { x: 10, y: 10, width: 80, height: 80 },
+        componentVariant: { coordinates: {} },
+      });
+      variant.id = 'inner-variant';
+      graph.addNode(variant, 'inner-set');
+      const dot = createNode('rect', { transform: { x: 0, y: 0, width: 5, height: 5 } });
+      dot.id = 'dot';
+      graph.addNode(dot, 'inner-variant');
+      const nested = createInstanceNode({
+        transform: { x: 50, y: 0, width: 80, height: 80, rotation: 0 },
+        componentSetId: 'inner-set',
+        variantId: 'inner-variant',
+      });
+      nested.id = 'nested';
+      doc.getPage(b)!.sceneGraph.addNode(nested, 'variant');
+    });
+    const beforeA = workspacePageFingerprint(doc, a);
+    const beforeC = workspacePageFingerprint(doc, c);
+    await doc.atomic('edit inner', () => doc.getPage(d)!.sceneGraph.updateComponent('dot', 'transform', { x: 2 }));
+    expect(workspacePageFingerprint(doc, a)).not.toBe(beforeA);
+    expect(workspacePageFingerprint(doc, c)).toBe(beforeC);
   });
 });

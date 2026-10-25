@@ -128,6 +128,8 @@ export {
   type WorkspaceImageStoreProvider,
 } from './doc/workspaceImageStore';
 export {
+  DEFAULT_PAGE_CANVAS_COLOR,
+  pagePreviewBackground,
   parsePageCanvasBackground,
   type PageCanvasBackground,
   type PageCanvasBackgroundPattern,
@@ -136,8 +138,6 @@ export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
   flattenPageStrip,
-  DEFAULT_PAGE_CANVAS_COLOR,
-  pagePreviewBackground,
   groupMembers,
   lastRootIndex,
   nextUnusedGroupColor,

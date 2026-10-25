@@ -1,7 +1,7 @@
 import { fontTupleKey, hasComponent, scanTextNodeFonts } from '@repo/engine/nodes';
 import { serializeTokenStore } from '@repo/engine/tokens';
 import { canonicalJsonStringify, sha256 } from '@repo/shared';
-import { pagePreviewBackground, type WorkspaceDoc } from '@repo/workspace';
+import { PAGE_PREVIEW_PRESET, pagePreviewBackground, type WorkspaceDoc } from '@repo/workspace';
 import { canonicalString } from '../model/canonical';
 import { emptyDocument, parentKey } from '../model/document';
 import type { CrystalAttrValue, CrystalDocument, CrystalNode } from '../model/types';
@@ -13,9 +13,6 @@ import { fromSceneGraph } from '../scene/fromWorkspace';
  * for a change to the preset, the framing or to what this module hashes.
  */
 export const PAGE_PREVIEW_VERSION = 1;
-
-/** The preset every page preview is rendered with (720 × 450 JPEG, 16:10). */
-const PAGE_PREVIEW_PRESET = 'page-card-v1';
 
 /** The workspace surface a fingerprint reads — nothing that a view or a peer owns. */
 export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts'>;
@@ -64,6 +61,28 @@ function collectStrings(value: CrystalAttrValue | undefined, into: string[]): vo
     for (const item of Object.values(value as Record<string, CrystalAttrValue>)) collectStrings(item, into);
 }
 
+/**
+ * An instance override that binds a token carries `valueSource` ownership
+ * metadata beside its resolved value (`SerializedPropertyValue`), so the
+ * rendered value follows the token even though the node's own `bind` is empty.
+ * Component property values (`props`) are plain strings and booleans and carry
+ * no source.
+ */
+function overridesBindToken(value: CrystalAttrValue | undefined): boolean {
+  if (Array.isArray(value)) return value.some(overridesBindToken);
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Record<string, CrystalAttrValue>;
+  if (record.valueSource !== undefined && record.valueSource !== null) return true;
+  return Object.values(record).some(overridesBindToken);
+}
+
+/**
+ * Strings that can name a node: non-empty, no whitespace, bounded. Ids come
+ * from several minting schemes (generated, imported, UUIDs), so this only
+ * spares the swap-target scan the override text and layer paths no graph holds.
+ */
+const NODE_ID_SHAPE = /^\S{1,256}$/;
+
 function textBindsToken(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(textBindsToken);
   if (value === null || typeof value !== 'object') return false;
@@ -82,6 +101,7 @@ class FingerprintRun {
   private readonly setReadings = new Map<string, SubtreeReading | null>();
   private tokenDigest: string | undefined;
   private fonts: readonly { readonly key: string; readonly digest: string }[] | undefined;
+  private pageOrder: readonly string[] | undefined;
 
   private readonly workspace: PageFingerprintWorkspace;
 
@@ -148,7 +168,13 @@ class FingerprintRun {
     const visit = (node: CrystalNode): void => {
       digests.push(nodeDigest(node));
       const { attrs } = node;
-      if (attrs.bind !== undefined || attrs.themes !== undefined || textBindsToken(node.text)) usesTokens = true;
+      if (
+        attrs.bind !== undefined ||
+        attrs.themes !== undefined ||
+        overridesBindToken(attrs.overrides) ||
+        textBindsToken(node.text)
+      )
+        usesTokens = true;
       if (attrs.ofSet !== undefined || attrs.of !== undefined) {
         collectStrings(attrs.ofSet, candidates);
         collectStrings(attrs.of, candidates);
@@ -193,9 +219,11 @@ class FingerprintRun {
    * instance lives on is asked first, then every page in document order.
    */
   private resolveSet(id: string, fromPageId: string): SetAddress | null {
-    if (id.length === 0) return null;
-    const pageIds = [fromPageId, ...this.workspace.getPages().map((page) => page.id).filter((p) => p !== fromPageId)];
-    for (const pageId of pageIds) {
+    if (!NODE_ID_SHAPE.test(id)) return null;
+    this.pageOrder ??= this.workspace.getPages().map((page) => page.id);
+    for (let i = -1; i < this.pageOrder.length; i++) {
+      const pageId = i < 0 ? fromPageId : this.pageOrder[i]!;
+      if (i >= 0 && pageId === fromPageId) continue;
       const graph = this.workspace.getPage(pageId)?.sceneGraph;
       const node = graph?.getNode(id);
       if (!graph || !node) continue;
@@ -214,7 +242,13 @@ class FingerprintRun {
     return this.tokenDigest;
   }
 
-  /** Registered fonts by text tuple, each digested from its metadata (ids are durable storage identities). */
+  /**
+   * Registered fonts by text tuple, each digested from its METADATA rather than
+   * its bytes. A font resource id is a durable storage identity whose body never
+   * changes under it (new bytes are a new resource), so id + tuple + subset and
+   * axis metadata identify what renders; hashing the bytes would copy and scan
+   * every font on every call (`getFonts` returns defensive copies).
+   */
   private readFonts(): readonly { readonly key: string; readonly digest: string }[] {
     if (this.fonts === undefined) {
       this.fonts = this.workspace
