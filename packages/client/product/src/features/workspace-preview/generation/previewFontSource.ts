@@ -5,11 +5,15 @@ import {
   onFontRegistered,
 } from '@repo/renderer';
 import type { CandidateResourceDigestV1 } from '@repo/engine/serialization';
-import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
+import {
+  fontTupleKey,
+  scanDocFontUsages,
+  type UsedFontUsage,
+} from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
 import type { PreviewFontResource } from './types';
 import {
-  ensureDocumentFontsResident,
+  ensureFontsResident,
   getSharedFontLoader,
 } from '@/features/editor/core/fonts/bootstrapWebFonts';
 
@@ -49,6 +53,14 @@ interface PreviewFontFace {
  * loading strategy costs.
  */
 type EditorPreviewFontSource = PreviewFontSource & {
+  /**
+   * `ensureResident` for usages already scanned elsewhere — a page preview
+   * worker scans its own replica and asks only for what its text draws.
+   */
+  ensureUsagesResident(
+    usages: readonly UsedFontUsage[],
+    options?: Readonly<{ signal: AbortSignal }>,
+  ): Promise<void>;
   /** Exact resident body identified by its authoritative transport digest. */
   findByDigest(digest: CandidateResourceDigestV1): Readonly<{
     digest: CandidateResourceDigestV1;
@@ -72,7 +84,15 @@ type EditorPreviewFontSource = PreviewFontSource & {
 };
 
 export const editorPreviewFontSource: EditorPreviewFontSource = {
-  async ensureResident(page, options) {
+  ensureResident(page, options) {
+    // One scan of the cloned page's text answers both waits; the clone does
+    // not change in between.
+    return editorPreviewFontSource.ensureUsagesResident(
+      scanDocFontUsages(page.sceneGraph),
+      options,
+    );
+  },
+  async ensureUsagesResident(usages, options) {
     const signal = options?.signal;
     const aborted = () => new Error('Preview font residency was aborted');
     const wait = <T>(work: Promise<T>): Promise<T> => {
@@ -95,10 +115,7 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
       });
     };
     const loader = getSharedFontLoader();
-    // One scan of the cloned page's text answers both waits below; the clone
-    // does not change in between.
-    const usages = scanDocFontUsages(page.sceneGraph);
-    await wait(ensureDocumentFontsResident(page, loader, usages));
+    await wait(ensureFontsResident(usages, loader));
 
     // The canonical/eager face is not enough for scripts hosted in deferred
     // Fontsource subsets. Preview baking has no live editor observer of its
