@@ -123,7 +123,7 @@ fingerprint it was rendered from and whether something was missing
 (`incomplete`). `commit` replaces a page's record only while its stored
 fingerprint still equals `expected` (`null` = none), so a late render never
 overwrites a newer one; `retain(workspaceId, pageIds)` deletes the records and
-pictures of every other page.
+pictures of every other page, and `remove(workspaceId, pageId)` those of one.
 
 The local adapter keeps a file's records under one key,
 `page-preview-index:<workspaceId>`, so listing is one read and a commit one

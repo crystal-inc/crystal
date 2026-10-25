@@ -49,6 +49,8 @@ export interface PagePreviewWriter {
   }): Promise<PagePreviewRecord | null>;
   /** Deletes the records (and pictures) of every page not listed. */
   retain(workspaceId: WorkspaceId, pageIds: readonly string[]): Promise<void>;
+  /** Deletes one page's record (and picture); a page without one is left as it is. */
+  remove(workspaceId: WorkspaceId, pageId: string): Promise<void>;
 }
 
 /** A catalog that renders its own pages (local) also writes; a hosted one only reads. */

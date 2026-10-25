@@ -75,7 +75,7 @@ function LocalPagePreviewBaker({
 function writableRepository(
   repository: PagePreviewReader & Partial<PagePreviewWriter>,
 ): (PagePreviewReader & PagePreviewWriter) | null {
-  return repository.commit && repository.retain
+  return repository.commit && repository.retain && repository.remove
     ? (repository as PagePreviewReader & PagePreviewWriter)
     : null;
 }

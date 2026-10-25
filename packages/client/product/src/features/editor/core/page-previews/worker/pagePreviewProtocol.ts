@@ -80,6 +80,12 @@ export type PagePreviewWorkerReply =
       readonly pageId: string;
       readonly fingerprint: string;
     }
+  /** The page has nothing to show: its stored picture, if any, is dropped. */
+  | {
+      readonly type: 'empty';
+      readonly pageId: string;
+      readonly fingerprint: string;
+    }
   | {
       readonly type: 'failed';
       readonly pageId: string;

@@ -2,6 +2,7 @@ import * as Y from 'yjs';
 // Imported with the worker, not on demand: an inlined worker loads no chunks.
 import createRenderCore from '@repo/render-core/dist/render_core.js';
 import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
+import { getPrimaryContent } from '@repo/engine/scene';
 import { workspacePageFingerprints } from '@repo/crystal-format';
 import { pagePreviewBackground, WorkspaceDoc } from '@repo/workspace';
 import {
@@ -177,6 +178,11 @@ export function createPagePreviewWorkerRuntime(
       const page = document.getPage(pageId);
       // A page removed since the editor asked has nothing to show.
       if (fingerprint === undefined || !page) continue;
+      // An empty page shows "Empty page", not a picture of its background.
+      if (getPrimaryContent(page.sceneGraph) === null) {
+        post({ type: 'empty', pageId, fingerprint });
+        continue;
+      }
       if (message.known[pageId] === fingerprint) {
         post({ type: 'unchanged', pageId, fingerprint });
         continue;
