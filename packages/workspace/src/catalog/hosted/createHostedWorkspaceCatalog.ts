@@ -60,6 +60,8 @@ export async function createHostedWorkspaceCatalog(input: {
   api: Pick<ApiContractClient, 'catalog' | 'teams'>;
   session: HostedCatalogSession;
   previews: WorkspacePreviewRepository;
+  /** The server-rendered page pictures; a hosted client only reads them. */
+  pagePreviews: PagePreviewReader;
   signal?: AbortSignal;
   /** Release only this catalog subscription when the actor feed is shared. */
   subscribeEvents?: (
@@ -206,7 +208,7 @@ export async function createHostedWorkspaceCatalog(input: {
       ({ ...value, authority: 'hosted' }) as TeamSummary;
     return {
       previews: input.previews,
-      pagePreviews: NO_HOSTED_PAGE_PREVIEWS,
+      pagePreviews: input.pagePreviews,
       getLocalIdentity: () =>
         read(async () => ({ userId: identity.userId as UserId })),
       getWorkspace: (id) =>
@@ -364,12 +366,3 @@ export async function createHostedWorkspaceCatalog(input: {
   }
 }
 
-/**
- * The server does not serve page previews yet, so a hosted catalog reads none
- * and its page picker shows each page's own placeholder.
- */
-const NO_HOSTED_PAGE_PREVIEWS: PagePreviewReader = {
-  list: async () => [],
-  readAsset: async () => null,
-  subscribe: () => () => {},
-};

@@ -132,7 +132,12 @@ compare-and-swap, and each picture under
 retained-away picture is deleted. It invalidates through the catalog's
 `previews` map under `page:<workspaceId>`, which catalog and file-preview
 listeners ignore, since no listing changes with a page picture. The hosted
-catalog reads no page previews yet.
+catalog only reads them, through `HostedPagePreviewRepository` over
+`catalog.pagePreviews`: a response that is not a valid record list for the
+requested file reads as none and an invalid asset as absent, so the picker
+shows placeholders rather than failing. The server renders and commits them;
+its commit reaches clients as the workspace's catalog `changed` event, which
+the host routes to `notify(workspaceId)`.
 
 ## Testing subpath
 
