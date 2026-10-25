@@ -51,6 +51,18 @@ describe('getPrimaryContent', () => {
     expect(primary.rootIds).toEqual(near.map((node) => node.id));
   });
 
+  it('measures an ordinary root by its own box, not its overflowing children', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = frame(0, 0, 1000, 800);
+    graph.addNode(root);
+    graph.addNode(frame(50000, 0, 100, 100), root.id);
+
+    const primary = getPrimaryContent(graph)!;
+    expect(primary.rootIds).toEqual([root.id]);
+    expect(primary.bounds).toEqual(getNodeRotatedVisualBounds(graph, root.id));
+    expect(primary.bounds.x + primary.bounds.width).toBeLessThanOrEqual(1000);
+  });
+
   it('component set at root counts by its painted variants', () => {
     const graph = createStandaloneSceneGraph();
     const set = createNode('frame', {
