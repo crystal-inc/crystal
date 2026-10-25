@@ -1741,7 +1741,7 @@ Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
 `crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
 `crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`,
 `crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input` — a
-forwarded key (Escape, Shift+F and the editor's zoom shortcuts; none of them
+forwarded key (Escape, Alt+F and the editor's zoom shortcuts; none of them
 while a text field has focus, except the Cmd/Ctrl zoom keys) or wheel.
 `crystal:pan-hold` reports the canvas's pan modifier, Space, held or released
 with focus in the twin (released too on blur, hiding or uninstall); Space typed

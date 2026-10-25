@@ -41,6 +41,7 @@ export function useWorkSurfaceLayout(inset: number): WorkSurfaceLayout | null {
     layout,
     side,
     inset,
+    editor.mainSide,
   );
   return {
     workArea,

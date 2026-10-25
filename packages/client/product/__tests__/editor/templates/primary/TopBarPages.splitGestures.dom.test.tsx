@@ -12,123 +12,107 @@ afterEach(() => {
   cleanup();
   useActivePageStore.setState({ activePageId: null });
 });
-const renderAnchored = () =>
+const renderTwoPages = () =>
   renderTopBar({ setup: (doc) => void doc.addPage('Page 2') });
+type User = Awaited<ReturnType<typeof renderTwoPages>>['user'];
 
-describe('a split belongs to its page', () => {
-  it('closes the side content when its owning page is deleted', async () => {
-    const { user, space, doc } = await renderAnchored();
-    const closed = vi.fn();
-    act(() =>
-      space().open({ ...sideView('docs', 'Agentic docs'), close: closed }),
-    );
-    const dialog = await openDocumentPages(user);
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: within(dialog).getByRole('button', { name: 'Page 1' }),
-    });
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Delete page' }),
-    );
-    await waitFor(() => expect(doc.getPages()).toHaveLength(1));
-    expect(closed).toHaveBeenCalledOnce();
-    expect(space().sidePane).toBeUndefined();
-    expect(screen.queryByRole('button', { name: 'Side views' })).toBeNull();
-  });
+async function dragTab(
+  user: User,
+  name: string,
+  to: { clientX: number; clientY: number },
+) {
+  await user.pointer([
+    {
+      keys: '[MouseLeft>]',
+      target: within(strip()).getByRole('tab', { name }),
+      coords: { clientX: 40, clientY: 20 },
+    },
+    { coords: { clientX: 60, clientY: 40 } },
+    { coords: to },
+    { coords: { clientX: to.clientX + 1, clientY: to.clientY } },
+  ]);
+}
+const spaces = () => screen.queryByRole('group', { name: 'Spaces' });
+const activeTab = (tabs: ReturnType<Awaited<ReturnType<typeof renderTwoPages>>['tabs']>) => {
+  const snapshot = tabs.getSnapshot();
+  return snapshot.tabs.find((tab) => tab.id === snapshot.activeTabId);
+};
 
-  it('hides a page’s side views when leaving and restores them when returning', async () => {
-    const { user, space } = await renderAnchored();
-    act(() => space().open(sideView('docs', 'Agentic docs')));
-    await user.click(within(strip()).getByRole('tab', { name: 'Page 2' }));
-    expect(space().sidePaneVisible).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Agentic docs' })).toBeNull();
-    await user.click(within(strip()).getByRole('tab', { name: 'Page 1' }));
-    expect(space().sidePaneVisible).toBe(true);
-    expect(screen.getByRole('button', { name: 'Agentic docs' })).toBeTruthy();
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
-  });
-
-  it('returns keyboard focus to Main when leaving the page with the focused side view', async () => {
-    const { user, space } = await renderAnchored();
-    act(() => space().open(sideView('docs', 'Agentic docs')));
-    await user.click(screen.getByRole('button', { name: 'Side views' }));
-    await user.click(
-      within(
-        await screen.findByRole('dialog', { name: 'Side views' }),
-      ).getByRole('button', { name: 'Agentic docs' }),
-    );
-    expect(space().space.getFocusedViewId()).toBe('docs');
-    await user.click(within(strip()).getByRole('tab', { name: 'Page 2' }));
-    expect(space().space.getFocusedViewId()).toBe('main-canvas');
-  });
-});
-
-describe('dragging a tab onto the canvas', () => {
-  async function dragTab(
-    user: Awaited<ReturnType<typeof renderAnchored>>['user'],
-    name: string,
-    to: { clientX: number; clientY: number },
-  ) {
-    await user.pointer([
-      {
-        keys: '[MouseLeft>]',
-        target: within(strip()).getByRole('tab', { name }),
-        coords: { clientX: 40, clientY: 20 },
-      },
-      { coords: { clientX: 60, clientY: 40 } },
-      { coords: to },
-      { coords: { clientX: to.clientX + 1, clientY: to.clientY } },
-    ]);
-  }
-
-  it('opens a side copy of the dropped page while preserving the current main view', async () => {
-    const { user, space, doc, createCanvas } = await renderAnchored();
+describe('dragging a tab onto one half of the canvas', () => {
+  it('splits the view on screen with an inactive page dropped on the right', async () => {
+    const { user, space, tabs, doc, createCanvas } = await renderTwoPages();
     act(() =>
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
     await dragTab(user, 'Page 2', { clientX: 900, clientY: 400 });
     await waitFor(() =>
       expect(
-        document.querySelector('[data-split-drop-preview]'),
-      ).not.toBeNull(),
+        document
+          .querySelector('[data-split-drop-preview]')
+          ?.getAttribute('data-split-drop-preview'),
+      ).toBe('right'),
     );
     await user.pointer({ keys: '[/MouseLeft]' });
+
     const [page1, page2] = doc.getPages();
     expect(createCanvas).toHaveBeenCalledExactlyOnceWith(
       doc.id,
       page2!.id,
       'Page 2',
     );
+    expect(activeTab(tabs())?.resource).toMatchObject({
+      kind: 'split',
+      primary: { kind: 'canvas', pageId: page1!.id },
+      mainSide: 'left',
+    });
     expect(useActivePageStore.getState().activePageId).toBe(page1!.id);
     expect(space().sidePane?.tabs[0]?.adapter.descriptor.resource.kind).toBe(
       'canvas',
     );
+    // The split is a space on the right; both pages keep their own tabs.
+    expect(
+      within(spaces()!).getByRole('tab', { name: 'Page 1 · Page 2' }),
+    ).toBeTruthy();
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(3);
     expect(document.querySelector('[data-split-drop-preview]')).toBeNull();
   });
 
-  it('activates a page dropped on Main without inventing a side view', async () => {
-    const { user, space, doc, createCanvas } = await renderAnchored();
+  it('puts Main on the right when a page is dropped on the left half', async () => {
+    const { user, space, tabs } = await renderTwoPages();
     act(() =>
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
     await dragTab(user, 'Page 2', { clientX: 200, clientY: 400 });
-    await waitFor(() =>
-      expect(
-        document
-          .querySelector('[data-split-drop-preview]')
-          ?.getAttribute('data-split-drop-preview'),
-      ).toBe('main'),
-    );
     await user.pointer({ keys: '[/MouseLeft]' });
-    expect(useActivePageStore.getState().activePageId).toBe(
-      doc.getPages()[1]!.id,
+    expect(activeTab(tabs())?.resource).toMatchObject({
+      kind: 'split',
+      mainSide: 'right',
+    });
+    expect(space().mainSide).toBe('right');
+    expect(
+      within(spaces()!).getByRole('tab', { name: 'Page 2 · Page 1' }),
+    ).toBeTruthy();
+  });
+
+  it('moves the page on screen to that half and leaves the other half to choose', async () => {
+    const { user, space, tabs, createCanvas } = await renderTwoPages();
+    act(() =>
+      space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
+    await dragTab(user, 'Page 1', { clientX: 900, clientY: 400 });
+    await user.pointer({ keys: '[/MouseLeft]' });
+    expect(activeTab(tabs())?.resource).toMatchObject({
+      kind: 'split',
+      mainSide: 'right',
+    });
     expect(createCanvas).not.toHaveBeenCalled();
+    // Nothing chosen yet, but the empty half is on screen.
     expect(space().sidePane).toBeUndefined();
+    expect(space().sidePaneShown).toBe(true);
   });
 
   it('abandons a pending split drop on Escape', async () => {
-    const { user, space, createCanvas } = await renderAnchored();
+    const { user, space, createCanvas } = await renderTwoPages();
     act(() =>
       space().publishWorkArea({ x: 0, y: 100, width: 1000, height: 600 }),
     );
@@ -141,7 +125,72 @@ describe('dragging a tab onto the canvas', () => {
     await user.keyboard('{Escape}');
     await user.pointer({ keys: '[/MouseLeft]' });
     expect(createCanvas).not.toHaveBeenCalled();
-    expect(space().sidePane).toBeUndefined();
+    expect(spaces()).toBeNull();
     expect(document.querySelector('[data-split-drop-preview]')).toBeNull();
+  });
+});
+
+describe('a split is a place of its own', () => {
+  it('shows a page alone from its tab and both views from the split tab', async () => {
+    const { user, space } = await renderTwoPages();
+    act(() => space().open(sideView('docs', 'Agentic docs')));
+    expect(
+      within(spaces()!).getByRole('tab', {
+        name: 'Page 1 · Agentic docs',
+        selected: true,
+      }),
+    ).toBeTruthy();
+    await user.click(within(strip()).getByRole('tab', { name: 'Page 1' }));
+    expect(space().sidePaneVisible).toBe(false);
+    await user.click(
+      within(spaces()!).getByRole('tab', { name: 'Page 1 · Agentic docs' }),
+    );
+    expect(space().sidePaneVisible).toBe(true);
+    expect(space().side?.adapter.descriptor.viewId).toBe('docs');
+  });
+
+  it('shows one view beside Main: new side content replaces the old', async () => {
+    const { space } = await renderTwoPages();
+    const first = vi.fn();
+    act(() => space().open({ ...sideView('docs', 'Docs'), close: first }));
+    act(() => space().open(sideView('preview', 'Preview')));
+    expect(first).toHaveBeenCalledOnce();
+    expect(space().sidePane?.tabs).toHaveLength(1);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(3);
+  });
+
+  it('closes its second view with the split tab', async () => {
+    const { user, space } = await renderTwoPages();
+    const closed = vi.fn();
+    act(() => space().open({ ...sideView('docs', 'Docs'), close: closed }));
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(spaces()!).getByRole('tab', { name: 'Page 1 · Docs' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Close split' }),
+    );
+    expect(closed).toHaveBeenCalledOnce();
+    expect(spaces()).toBeNull();
+    expect(
+      within(strip()).getByRole('tab', { name: 'Page 1', selected: true }),
+    ).toBeTruthy();
+  });
+
+  it('closes with the page it shows in Main when that page is deleted', async () => {
+    const { user, space, doc } = await renderTwoPages();
+    const closed = vi.fn();
+    act(() => space().open({ ...sideView('docs', 'Docs'), close: closed }));
+    const dialog = await openDocumentPages(user);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: within(dialog).getByRole('button', { name: 'Page 1' }),
+    });
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Delete page' }),
+    );
+    await waitFor(() => expect(doc.getPages()).toHaveLength(1));
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    expect(spaces()).toBeNull();
   });
 });

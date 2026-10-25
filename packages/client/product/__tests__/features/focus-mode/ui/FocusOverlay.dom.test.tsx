@@ -318,7 +318,7 @@ describe('the Focus shortcut', () => {
     return null;
   }
 
-  it('Shift+F opens the selected frame in Focus, and Shift+F again leaves it', async () => {
+  it('Alt+F opens the selected frame in Focus, and Alt+F again leaves it', async () => {
     const { user } = await renderWithDoc(
       <>
         <EditorShortcuts />
@@ -346,33 +346,36 @@ describe('the Focus shortcut', () => {
       useSelectionStore.getState().setSelection([nodeSceneTarget('f-child')]),
     );
     await user.keyboard('{Shift>}F{/Shift}');
+    expect(useFocusModeStore.getState().frameId).toBeNull();
+    await user.keyboard('{Alt>}f{/Alt}');
     expect(useFocusModeStore.getState().frameId).toBe('f');
     expect(useToolStore.getState().activeTool).not.toBe('frame');
     expect(twin()).toBeTruthy();
-    await user.keyboard('{Shift>}F{/Shift}');
+    await user.keyboard('{Alt>}f{/Alt}');
     expect(useFocusModeStore.getState().frameId).toBeNull();
   });
 
-  it('Shift+F typed into an input stays there', async () => {
+  it('Alt+F typed into an input stays there', async () => {
     const { user } = await renderFocus();
     const input = document.body.appendChild(document.createElement('input'));
-    await user.type(input, '{Shift>}F{/Shift}');
+    await user.type(input, '{Alt>}f{/Alt}');
     expect(useFocusModeStore.getState().frameId).toBe('f');
     input.remove();
   });
 
-  it('Shift+F forwarded from the twin leaves Focus', async () => {
+  it('Alt+F forwarded from the twin leaves Focus', async () => {
     await renderFocus();
+    // Option+F on macOS: the key is the symbol it types, matched by its code.
     fromTwin({
       type: 'crystal:input',
       input: {
         kind: 'key',
-        key: 'F',
+        key: 'ƒ',
         code: 'KeyF',
         metaKey: false,
         ctrlKey: false,
-        altKey: false,
-        shiftKey: true,
+        altKey: true,
+        shiftKey: false,
       },
     });
     expect(useFocusModeStore.getState().frameId).toBeNull();

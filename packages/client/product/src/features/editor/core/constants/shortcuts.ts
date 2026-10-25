@@ -36,14 +36,15 @@ export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
 export const FOCUS_SHORTCUT_ID = 'focus';
 
 /**
- * Shift+F opens the selection's top-level frame in Focus. Inside Focus the
- * same key leaves it — `useFocusKeyboardGuard` (and the twin, which forwards
- * it) reads this entry, so the binding is stated once. `F` alone is the Frame
- * tool; `matchesShortcut` requires an exact modifier match.
+ * Alt+F (Option+F on macOS) opens the selection's top-level frame in Focus.
+ * Inside Focus the same key leaves it — `useFocusKeyboardGuard` reads this
+ * entry, and the twin forwards the same key. `F` alone is the Frame tool;
+ * `matchesShortcut` requires an exact modifier match, and matches by key code
+ * when Option turns the key into a symbol (`ƒ`).
  */
 export const FOCUS_SHORTCUT: Shortcut = {
   key: 'f',
-  modifiers: ['shift'],
+  modifiers: ['alt'],
   tool: 'move',
   subTool: FOCUS_SHORTCUT_ID,
   onSelect: () => void openSelectionInFocus(),

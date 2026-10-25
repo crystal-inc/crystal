@@ -5,7 +5,6 @@ import { renderWithDoc, type RenderWithDocOptions } from '../../../_test-utils';
 import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { DocumentPagesDialog } from '@/features/editor/templates/primary/page-tabs/DocumentPagesDialog';
-import { SideViewNavigation } from '@/features/editor/templates/primary/side-views/SideViewNavigation';
 import {
   EditorTabsProvider,
   useEditorTabs,
@@ -116,7 +115,6 @@ export async function renderTopBar(options?: RenderWithDocOptions) {
             <PageTabWorkSurfaceBridge canvasColor='#f7f7f7'>
               <TopBarPages />
             </PageTabWorkSurfaceBridge>
-            <SideViewNavigation />
             <DocumentPagesDialog />
           </Bindings>
         </EditorSpaceProvider>

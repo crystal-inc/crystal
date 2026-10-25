@@ -15,7 +15,7 @@ describe('titlebar surface layers', () => {
   it('is one solid layer while no tab is connected', () => {
     expect(titlebarSurfaceLayers(null)).toEqual({
       backgroundImage:
-        'linear-gradient(var(--app-surface-bg), var(--app-surface-bg))',
+        'linear-gradient(var(--app-shell-bg), var(--app-shell-bg))',
     });
   });
 

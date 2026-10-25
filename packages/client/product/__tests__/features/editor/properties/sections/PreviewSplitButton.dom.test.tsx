@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import { screen, waitFor, cleanup } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { createNode } from '@repo/engine/nodes';
 import { renderWithDoc } from '../../../../_test-utils';
@@ -27,7 +28,7 @@ afterEach(() => {
   useFocusModeStore.setState(useFocusModeStore.getInitialState());
 });
 
-it('on a host with a browser the menu lists Focus and Open in browser, and opens the frame without an export setting or file save', async () => {
+it('on a host with a browser the main button opens the frame in the browser, the menu lists both, and nothing is exported or saved', async () => {
   const browser = installEmbeddedBrowserFixture();
   save.mockClear();
   const { user, doc } = await renderWithDoc(
@@ -53,9 +54,12 @@ it('on a host with a browser the menu lists Focus and Open in browser, and opens
   );
   const graph = doc.getPages()[0]!.sceneGraph;
   const version = graph.getVersion();
+  expect(screen.queryByRole('button', { name: 'Focus' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Preview options' }));
   expect(screen.getByRole('menuitem', { name: 'Focus' })).toBeTruthy();
-  await user.click(screen.getByRole('menuitem', { name: 'Open in browser' }));
+  expect(screen.getByRole('menuitem', { name: 'Open in browser' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Open in browser' }));
   await waitFor(() =>
     expect(browser.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -144,15 +148,21 @@ it('offers the control once, in the alignment header, for a multi-selection; Foc
       },
     },
   );
-  const [focus, ...rest] = screen.getAllByRole('button', { name: 'Focus' });
+  const [open, ...rest] = screen.getAllByRole('button', {
+    name: 'Open in browser',
+  });
   expect(rest).toHaveLength(0);
-  expect((focus as HTMLButtonElement).disabled).toBe(true);
   // The alignment strip's trailing action slot holds it, on the same row as
   // the distribute buttons.
   const strip = screen.getByRole('button', {
     name: 'Distribute vertical',
   }).parentElement!;
-  expect(strip.contains(focus!)).toBe(true);
+  expect(strip.contains(open!)).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: 'Preview options' }));
+  expect(
+    (screen.getByRole('menuitem', { name: 'Focus' }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
   expect(
     screen.queryByRole('button', { name: 'Rename selected layer' }),
   ).toBeNull();

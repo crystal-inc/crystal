@@ -1,5 +1,5 @@
 import type { ExportResult } from '@repo/engine/export';
-import type { ExportNodeOptions } from '@repo/renderer';
+import type { ExportNodeOptions, ExportRegionOptions } from '@repo/renderer';
 import { createPublishedCapability } from '@/shared/capability/createPublishedCapability';
 
 export interface RasterExportChannel {
@@ -7,6 +7,8 @@ export interface RasterExportChannel {
     nodeId: string,
     opts: ExportNodeOptions,
   ): ExportResult | Promise<ExportResult>;
+  /** A world region through a camera, as the canvas would draw it. */
+  exportRegion?(opts: ExportRegionOptions): Promise<ExportResult>;
 }
 
 const editorExportCapability =

@@ -106,3 +106,23 @@ it.each([
     ).toBeTruthy();
   },
 );
+
+it.each([
+  ['local', 'On this device'],
+  ['crystal', 'AI Crystal'],
+] as const)(
+  'names the chosen %s model alone and marks where it runs with a labelled icon',
+  (value, location) => {
+    render(
+      <AiModelSelect
+        models={models}
+        value={value}
+        onChange={() => undefined}
+      />,
+    );
+    const trigger = screen.getByRole('combobox', { name: 'AI model' });
+    expect(within(trigger).getByLabelText(location)).toBeTruthy();
+    expect(trigger.textContent).toContain('Same name');
+    expect(trigger.textContent).not.toContain('/');
+  },
+);

@@ -1,3 +1,4 @@
+import { usePageThumbnailBaking } from '@/features/editor/core/hooks/usePageThumbnailBaking';
 import { useEditorTabsBinding } from '@/features/editor/core/hooks/useEditorTabsBinding';
 import {
   EditorTabsProvider,
@@ -98,5 +99,6 @@ function PageAnchor({
 }) {
   useEditorTabsBinding();
   usePageEditorSpaceAnchor(documentId, binding);
+  usePageThumbnailBaking();
   return null;
 }

@@ -13,7 +13,7 @@ export function SplitDropPreview({ zone }: { zone: SplitDropZone | null }) {
   return createPortal(
     <div
       aria-hidden='true'
-      data-split-drop-preview={zone.pane}
+      data-split-drop-preview={zone.side}
       className='pointer-events-none fixed z-[60] border-2 border-[var(--selection)] bg-[color-mix(in_srgb,var(--selection)_12%,transparent)] transition-[left,top,width,height]'
       style={{
         left: zone.rect.x,

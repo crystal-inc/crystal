@@ -41,6 +41,12 @@ interface SelectBaseProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-de
   menuMinWidth?: number;
   /** Optional icon before the current selection. */
   leadingIcon?: ReactNode;
+  /**
+   * How the closed trigger names a nested selection: its whole `/`-joined
+   * group path (the default, unambiguous), or just the chosen option when
+   * something else — a `leadingIcon` — already says which group it is in.
+   */
+  selectionLabel?: 'path' | 'option';
   /** Inline z-index for the portaled menu when nested inside another overlay. */
   menuZIndex?: number;
   /** Shown on the trigger when nothing is selected. */
@@ -120,6 +126,7 @@ export function Select(props: SelectProps): JSX.Element {
     menuSurface = 'panel',
     menuMinWidth = 0,
     leadingIcon,
+    selectionLabel = 'path',
     disabled = false,
     menuZIndex,
     placeholder = '',
@@ -140,6 +147,10 @@ export function Select(props: SelectProps): JSX.Element {
   const selectedValues = props.multiple ? props.values : [props.value];
   const selected = new Set(selectedValues);
   const selectedPaths = selectedValues.flatMap((selectedValue) => {
+    if (selectionLabel === 'option') {
+      const label = leafLabels[leafValues.indexOf(selectedValue)];
+      return label === undefined ? [] : [label];
+    }
     const path = findSelectPath(options, selectedValue);
     return path === undefined ? [] : [path];
   });

@@ -1,5 +1,8 @@
 import { useWorkSurfaceLayout } from '@/features/editor/core/workspace/useWorkSurfacePanes';
-import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
+import {
+  WORK_SURFACE_PANE_INSET,
+  WORK_SURFACE_TRAY_RADIUS,
+} from '@/shared/app-shell/metrics';
 import { useId, useState, type CSSProperties } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
@@ -19,6 +22,14 @@ import {
   type TabPaletteTarget,
 } from '@/features/editor/core/editor-tabs/tabPalette';
 import { TabPaletteRow } from './TabPaletteRow';
+
+/** The editor's floating surface — the toolbar's fill, shadow and the
+ *  canvas container's radius — so the palette reads as part of the chrome. */
+const TAB_PALETTE_SURFACE_STYLE: CSSProperties = {
+  background: 'var(--floating-bg)',
+  boxShadow: 'var(--floating-shadow)',
+  borderRadius: WORK_SURFACE_TRAY_RADIUS,
+};
 
 export function TabPalette() {
   const [target, setTarget] = useState<TabPaletteTarget | null>(null);
@@ -43,14 +54,20 @@ function OpenTabPalette({
   const actions = useEditorTabActions();
   const doc = useWorkspaceDoc();
   const layout = useWorkSurfaceLayout(WORK_SURFACE_PANE_INSET);
-  const side = target === 'side' ? layout?.panes.side : null;
+  // Centred on the canvas it opens over — Main's pane, or the side pane —
+  // rather than on the window, which the panels beside the canvas skew.
+  const pane = layout
+    ? target === 'side'
+      ? layout.panes.side
+      : layout.panes.main
+    : null;
   const bounds =
-    side && layout
+    pane && layout
       ? {
-          x: layout.workArea.x + side.left,
-          y: layout.workArea.y + side.top,
-          width: side.width,
-          height: side.height,
+          x: layout.workArea.x + pane.left,
+          y: layout.workArea.y + pane.top,
+          width: pane.width,
+          height: pane.height,
         }
       : null;
   const backdropStyle:
@@ -75,12 +92,12 @@ function OpenTabPalette({
   const body = (
     <RequireWorkspaceCatalog
       pending={
-        <p className='p-5 text-label text-foreground-secondary' role='status'>
+        <p className='p-4 text-label text-app-label-faint' role='status'>
           Loading workspaces…
         </p>
       }
       failed={() => (
-        <p className='p-5 text-label text-foreground-secondary' role='alert'>
+        <p className='p-4 text-label text-app-label-faint' role='alert'>
           Workspaces are unavailable. Try opening the palette again.
         </p>
       )}
@@ -88,15 +105,25 @@ function OpenTabPalette({
       <PaletteBody key={workspaceId ?? mode.kind} {...props} />
     </RequireWorkspaceCatalog>
   );
+  const content =
+    workspaceId && workspaceId !== doc.id ? (
+      <WorkspaceCanvasDocument key={workspaceId} workspaceId={workspaceId}>
+        {body}
+      </WorkspaceCanvasDocument>
+    ) : (
+      body
+    );
   return (
     <Dialog
       open
       onClose={onClose}
       closeOnOutsideClick
       ariaLabel={target === 'main' ? 'Open a tab' : 'Open a side view'}
-      className='w-[min(560px,var(--tab-palette-available-width,calc(100vw-32px)))] overflow-hidden rounded-2xl'
+      className='w-[min(520px,var(--tab-palette-available-width,calc(100vw-32px)))] overflow-hidden'
+      surface='bare'
+      style={TAB_PALETTE_SURFACE_STYLE}
       backdropClassName={cn(
-        'bg-background/25',
+        'bg-transparent',
         bounds && [
           'pl-[calc(var(--tab-palette-pane-left)+12px)] pr-[max(12px,calc(100vw-var(--tab-palette-pane-left)-var(--tab-palette-pane-width)+12px))]',
           'pt-[calc(var(--tab-palette-pane-top)+12px)] pb-[max(12px,calc(100dvh-var(--tab-palette-pane-top)-var(--tab-palette-pane-height)+12px))]',
@@ -105,13 +132,7 @@ function OpenTabPalette({
       )}
       backdropStyle={backdropStyle}
     >
-      {workspaceId && workspaceId !== doc.id ? (
-        <WorkspaceCanvasDocument key={workspaceId} workspaceId={workspaceId}>
-          {body}
-        </WorkspaceCanvasDocument>
-      ) : (
-        body
-      )}
+      {content}
     </Dialog>
   );
 }
@@ -151,35 +172,40 @@ function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
           if (palette.active) palette.select(palette.active);
         }
       }}
-      className='h-full min-w-0 flex-1 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-foreground-secondary'
+      className='h-full min-w-0 flex-1 border-0 bg-transparent text-title text-foreground outline-none placeholder:text-app-label-faint'
     />
   );
   return (
-    <div className='flex max-h-[min(600px,80dvh)] flex-col'>
-      <div className='flex h-14 shrink-0 items-center gap-3 border-b border-[var(--panel-separator)] px-5'>
+    <div className='flex max-h-[min(440px,70dvh)] flex-col'>
+      <div className='flex h-12 shrink-0 items-center gap-3 px-4'>
         {props.mode.kind === 'start' ? (
           <Search
-            size={16}
+            size={15}
+            strokeWidth={1.6}
             aria-hidden='true'
-            className='shrink-0 text-foreground-secondary'
+            className='shrink-0 text-app-label-faint'
           />
         ) : (
           <button
             type='button'
             aria-label='Back to tab menu'
             onClick={() => props.onMode({ kind: 'start' })}
-            className='flex size-5 shrink-0 items-center justify-center rounded text-foreground-secondary hover:bg-app-control-hover'
+            className='flex size-5 shrink-0 items-center justify-center rounded text-app-label-muted hover:bg-app-control-hover hover:text-foreground'
           >
-            <ChevronLeft size={16} aria-hidden='true' />
+            <ChevronLeft size={14} aria-hidden='true' />
           </button>
         )}
         {input}
-        <kbd className='rounded-[5px] border border-[var(--panel-border)] px-1.5 py-0.5 text-[10px] text-foreground-secondary'>
+        <kbd className='shrink-0 font-sans text-caption text-app-label-faint'>
           esc
         </kbd>
       </div>
+      <div
+        aria-hidden='true'
+        className='mx-4 h-px shrink-0 bg-[var(--panel-separator)]'
+      />
       {props.mode.kind === 'pages' && props.mode.workspace ? (
-        <div className='px-5 pt-3 text-[11px] text-foreground-secondary'>
+        <div className='px-4 pt-3 text-label text-app-label-muted'>
           {props.mode.workspace.name}
         </div>
       ) : null}
@@ -187,28 +213,34 @@ function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
         role='listbox'
         id={id}
         aria-label='Pages, workspaces and actions'
-        className='min-h-0 overflow-y-auto p-2 pt-0'
+        className='min-h-0 overflow-y-auto px-2 pb-2'
       >
-        {palette.items.map((item, index) => (
-          <div key={item.id}>
-            {index === 0 ||
-            palette.items[index - 1]?.section !== item.section ? (
-              <div className='flex h-7 items-center px-3 text-[10px] text-foreground-secondary'>
-                {item.section}
-              </div>
-            ) : null}
-            <TabPaletteRow
-              id={`${id}-${encodeURIComponent(item.id)}`}
-              item={item}
-              active={palette.active?.id === item.id}
-              onSelect={() => palette.select(item)}
-            />
-          </div>
-        ))}
+        {palette.items.map((item, index) => {
+          const startsSection =
+            index === 0 || palette.items[index - 1]?.section !== item.section;
+          return (
+            // 6px between the rows of a section, so a hovered and a selected row
+            // never touch.
+            <div key={item.id} className={startsSection ? undefined : 'pt-1.5'}>
+              {startsSection ? (
+                // Headed like the editor's own modules (Tasks, Layers).
+                <div className='px-2.5 pt-3.5 pb-1.5 text-label font-normal text-app-label-faint'>
+                  {item.section}
+                </div>
+              ) : null}
+              <TabPaletteRow
+                id={`${id}-${encodeURIComponent(item.id)}`}
+                item={item}
+                active={palette.active?.id === item.id}
+                onSelect={() => palette.select(item)}
+              />
+            </div>
+          );
+        })}
         {palette.loading ? (
           <p
             role='status'
-            className='px-3 py-2 text-label text-foreground-secondary'
+            className='px-2.5 py-2 text-label text-app-label-faint'
           >
             Loading workspaces…
           </p>
@@ -216,13 +248,13 @@ function PaletteBody(props: Parameters<typeof useTabPalette>[0]) {
         {palette.failed ? (
           <p
             role='status'
-            className='px-3 py-2 text-label text-foreground-secondary'
+            className='px-2.5 py-2 text-label text-app-label-faint'
           >
             Some workspaces could not load.
           </p>
         ) : null}
         {!palette.items.length && !palette.loading ? (
-          <p className='px-3 py-4 text-label text-foreground-secondary'>
+          <p className='px-2.5 py-6 text-center text-label text-app-label-faint'>
             No matches.
           </p>
         ) : null}

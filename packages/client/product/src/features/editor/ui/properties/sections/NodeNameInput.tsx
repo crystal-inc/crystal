@@ -57,8 +57,13 @@ export function NodeNameInput({
     requestAnimationFrame(() => inputRef.current?.select());
   };
 
+  // Sticky at the top of the panel's scroller, on the panel's own surface, so
+  // the selection's name and actions stay in view while its sections scroll.
   return (
-    <div className='flex shrink-0 items-center gap-2.5 px-3 pt-2'>
+    <div
+      className='sticky top-0 z-10 flex shrink-0 items-center gap-2.5 px-3 pt-2 pb-2'
+      style={{ background: 'var(--floating-bg)' }}
+    >
       <NodeTypeIcon type={resolved?.node.type} />
       <div className='flex min-w-0 flex-1 flex-col'>
         <PropertyDecisionBoundary

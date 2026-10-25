@@ -82,8 +82,11 @@ export async function renderWorkspacePreviewJob({
       signal,
       async (lateClone) => lateClone.destroy(),
     );
-    const page = clone.getPages()[0];
-    if (!page) throw new Error('Workspace preview clone has no first page.');
+    const pages = clone.getPages();
+    const page = input.pageId
+      ? pages.find((value) => value.id === input.pageId)
+      : pages[0];
+    if (!page) throw new Error('Workspace preview clone has no such page.');
     throwIfAborted(signal);
     const localScene = dependencies.createLocalScene(page.sceneGraph);
     serializer = dependencies.createSerializer(page.sceneGraph, localScene);
