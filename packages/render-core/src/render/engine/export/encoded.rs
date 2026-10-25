@@ -13,7 +13,9 @@ use super::job::{
     ResourceOccurrenceStep, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
     EXPORT_WALK_POPS_PER_CHUNK,
 };
-use super::request::AcceptedExport;
+use super::request::{
+    export_text_working_bytes, AcceptedExport, DEFAULT_EXPORT_TEXT_WORKING_BYTES,
+};
 use super::{
     compute_node_export_geometry, export_encoded_format, parent_world_matrix,
     region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest,
@@ -181,6 +183,22 @@ impl RenderState {
         self.accept_export(ExportRequest::from(request), self.modifiers.clone())
     }
 
+    /// [`RenderState::begin_node_export`] with its own text-layout working
+    /// budget (`export_text_working_bytes`; `0` = the default). A caller drawing
+    /// a whole page off any frame — the server's page previews — sizes it to the
+    /// page instead of to an interactive export.
+    pub fn begin_node_export_with_text_budget(
+        &mut self,
+        request: NodeExportRequest,
+        text_working_bytes: usize,
+    ) -> ExportRequestId {
+        self.accept_export_with(
+            ExportRequest::from(request),
+            self.modifiers.clone(),
+            export_text_working_bytes(text_working_bytes),
+        )
+    }
+
     /// ENQUEUE an export of the complete ordered root list through the same
     /// resource preparation, offscreen paint and encoder as node export.
     /// `viewport_*` is a world-to-screen camera, so this never observes the live
@@ -203,7 +221,17 @@ impl RenderState {
     ///
     /// Starts the first accepted request eagerly and leaves later requests queued.
     fn accept_export(&mut self, request: ExportRequest, modifiers: Modifiers) -> ExportRequestId {
-        let accepted = AcceptedExport::new(request, self.pool.pin(), modifiers);
+        self.accept_export_with(request, modifiers, DEFAULT_EXPORT_TEXT_WORKING_BYTES)
+    }
+
+    fn accept_export_with(
+        &mut self,
+        request: ExportRequest,
+        modifiers: Modifiers,
+        text_working_bytes: usize,
+    ) -> ExportRequestId {
+        let mut accepted = AcceptedExport::new(request, self.pool.pin(), modifiers);
+        accepted.text_working_bytes = text_working_bytes;
         let id = self.export_queue.accept(accepted);
         self.start_next_export();
         id
@@ -394,6 +422,7 @@ impl RenderState {
             format,
             quality,
         } = start;
+        let text_working_remaining_bytes = accepted.text_working_bytes;
         let (roots, resource_snapshot_remaining_bytes) = {
             let shapes = self.pool.pinned(&accepted.pin);
             let single;
@@ -449,7 +478,7 @@ impl RenderState {
             effective_override_text: Vec::new(),
             effective_override_laid_out: 0,
             effective_override_text_keys: std::collections::HashSet::new(),
-            text_working_remaining_bytes: 32 * 1024 * 1024,
+            text_working_remaining_bytes,
             resources_snapshotted: false,
             resources_finalized: false,
             snapshotted_assets: 0,

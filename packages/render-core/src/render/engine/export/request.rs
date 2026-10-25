@@ -3,6 +3,24 @@ use crate::scene::versioned::ScenePin;
 
 pub type ExportRequestId = u32;
 
+/// Text-layout working memory one raster export admits unless its caller asks
+/// for another budget: every constructed paragraph is charged a conservative
+/// allowance (see `text_layout_working_bytes`), so this admits ~500
+/// paragraphs — sized for the editor's interactive exports.
+pub const DEFAULT_EXPORT_TEXT_WORKING_BYTES: usize = 32 * 1024 * 1024;
+/// The most text-layout working memory any caller may ask one export to admit.
+pub const MAX_EXPORT_TEXT_WORKING_BYTES: usize = 512 * 1024 * 1024;
+
+/// The text budget an export runs with: `0` asks for the default; anything
+/// else is clamped to `1 MiB ..= MAX_EXPORT_TEXT_WORKING_BYTES`.
+pub fn export_text_working_bytes(requested: usize) -> usize {
+    if requested == 0 {
+        DEFAULT_EXPORT_TEXT_WORKING_BYTES
+    } else {
+        requested.clamp(1024 * 1024, MAX_EXPORT_TEXT_WORKING_BYTES)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NodeExportRequest {
     pub node_id: u32,
@@ -29,6 +47,8 @@ pub(super) struct AcceptedExport {
     pub request: ExportRequest,
     pub pin: ScenePin,
     pub modifiers: Modifiers,
+    /// Text-layout working memory the job may admit (`export_text_working_bytes`).
+    pub text_working_bytes: usize,
 }
 
 impl AcceptedExport {
@@ -38,6 +58,7 @@ impl AcceptedExport {
             request,
             pin,
             modifiers,
+            text_working_bytes: DEFAULT_EXPORT_TEXT_WORKING_BYTES,
         }
     }
 }
