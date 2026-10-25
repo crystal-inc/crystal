@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import {
   workspaceRefKey,
   type PagePreviewReader,
@@ -25,11 +25,7 @@ import { startPagePreviewWorker } from './startPagePreviewWorker';
 export function LocalPagePreviewBaking({ doc }: { doc: WorkspaceDoc }) {
   const catalog = useOptionalWorkspaceCatalog();
   const binding = useOptionalWorkspaceDocumentBinding();
-  const current = binding?.ref ?? getWorkspaceDocumentRef(doc);
-  const key = current ? workspaceRefKey(current) : null;
-  // One baker per document identity, however often the binding is rebuilt.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const ref = useMemo(() => current, [key]);
+  const ref = binding?.ref ?? getWorkspaceDocumentRef(doc);
   const repository =
     catalog &&
     ref &&
@@ -37,8 +33,15 @@ export function LocalPagePreviewBaking({ doc }: { doc: WorkspaceDoc }) {
     catalogHoldsDocument(catalog.origin, ref)
       ? writableRepository(catalog.catalog.pagePreviews)
       : null;
+  // Keyed by the document's identity: one baker per document, however often
+  // the binding object is rebuilt.
   return repository && ref ? (
-    <LocalPagePreviewBaker doc={doc} docRef={ref} repository={repository} />
+    <LocalPagePreviewBaker
+      key={workspaceRefKey(ref)}
+      doc={doc}
+      docRef={ref}
+      repository={repository}
+    />
   ) : null;
 }
 
@@ -51,19 +54,21 @@ function LocalPagePreviewBaker({
   docRef: WorkspaceRef;
   repository: PagePreviewReader & PagePreviewWriter;
 }) {
+  // The identity this baker was mounted for; a different one remounts it.
+  const [ref] = useState(docRef);
   // In the layout phase, as the file-card lifecycle is: the editor bootstrap
   // destroys the document in a passive cleanup, after this has let it go.
   useLayoutEffect(() => {
     const baker = localPagePreviewBaker({
       doc,
-      ref: docRef,
+      ref,
       repository,
       createWorker: startPagePreviewWorker,
       resources: createPagePreviewMainResources(doc),
       createFallbackRenderer: createPagePreviewFallbackRenderer,
     });
     return () => void baker.stop();
-  }, [doc, docRef, repository]);
+  }, [doc, ref, repository]);
   return null;
 }
 

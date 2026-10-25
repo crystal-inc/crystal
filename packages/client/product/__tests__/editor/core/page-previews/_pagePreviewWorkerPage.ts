@@ -1,6 +1,7 @@
-// Loaded by pagePreviewWorker.webkit.test.ts into a page on ANOTHER origin than
-// the one serving this module, as `native:dev` serves the app: it starts the
-// app's real page preview worker and has it render a two-page document.
+// The page the apps' page preview worker tests load (native:
+// `pagePreviewWorker.webkit.test.ts`, web: `pagePreviewWorker.chromium.test.ts`),
+// built or served by each app's own Vite config: it starts that app's real page
+// preview worker and has it render a two-page document.
 import { createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { WorkspaceDoc } from '@repo/workspace';

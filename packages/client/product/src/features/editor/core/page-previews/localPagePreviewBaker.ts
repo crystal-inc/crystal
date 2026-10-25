@@ -1,10 +1,10 @@
-import * as Y from 'yjs';
 import { workspacePageFingerprint } from '@repo/crystal-format';
 import {
   pagePreviewBackground,
   type PagePreviewReader,
   type PagePreviewWriter,
   type WorkspaceDoc,
+  type WorkspaceDocumentSnapshot,
   type WorkspaceId,
   type WorkspaceRef,
 } from '@repo/workspace';
@@ -72,11 +72,15 @@ interface StoredPreview {
  * document's updates (coalesced per frame) and says which pages to look at — all
  * of them on start, an edited page once it has been quiet for 2.5 s. The worker
  * answers each page as unchanged or with a new picture, which is committed
- * against the fingerprint the store held, so a late picture never replaces a
- * newer one. A page that is deleted loses its record.
+ * against the fingerprint the store held, in the order the pictures arrive, so
+ * a late picture never replaces a newer one. A page that is deleted loses its
+ * record.
  *
- * Where the worker cannot render (no WebGL2 `OffscreenCanvas`), the same pages
- * are fingerprinted and rendered on this thread instead, one page per idle slice.
+ * Every page is looked at after an edit, not only the edited one: a page that
+ * instances a component set on another page changes with it, and the worker's
+ * fingerprints say which pages did. Where the worker cannot render (no WebGL2
+ * `OffscreenCanvas`), the same pages are fingerprinted and rendered on this
+ * thread instead, one page per idle slice.
  */
 export function localPagePreviewBaker(
   options: LocalPagePreviewBakerOptions,
@@ -88,8 +92,14 @@ export function localPagePreviewBaker(
   const now = options.now ?? Date.now;
 
   const stored = new Map<string, StoredPreview>();
-  const dirty = new Set<string>();
   const cleanups: (() => void)[] = [];
+  /** Commits run one at a time, in the order their pictures arrived. */
+  let commits: Promise<void> = Promise.resolve();
+  let detachUpdates = (): void => {};
+  /** Pages asked for again after a refused commit; asked at most once in a row. */
+  const refused = new Set<string>();
+  /** The fallback's snapshot, reused while the document has not moved. */
+  let fallbackSnapshot: WorkspaceDocumentSnapshot | null = null;
   let pendingUpdates: Uint8Array[] = [];
   let cancelFrame: (() => void) | null = null;
   let quietTimer: ReturnType<typeof setTimeout> | null = null;
@@ -112,27 +122,53 @@ export function localPagePreviewBaker(
     return record;
   };
 
-  const commit = async (
+  const commit = (
     pageId: string,
     fingerprint: string,
     incomplete: boolean,
     bytes: Uint8Array,
   ): Promise<void> => {
-    const record = await repository.commit({
-      workspaceId,
-      pageId,
-      expected: stored.get(pageId)?.fingerprint ?? null,
-      fingerprint,
-      incomplete,
-      asset: { bytes, mimeType: 'image/jpeg' },
-      at: now(),
-    });
+    const run = commits.then(() =>
+      commitNow(pageId, fingerprint, incomplete, bytes),
+    );
+    commits = run.catch((error: unknown) =>
+      console.warn(`[page-previews] page ${pageId} was not stored`, error),
+    );
+    return commits;
+  };
+
+  const commitNow = async (
+    pageId: string,
+    fingerprint: string,
+    incomplete: boolean,
+    bytes: Uint8Array,
+  ): Promise<void> => {
+    if (stopped) return;
+    const write = () =>
+      repository.commit({
+        workspaceId,
+        pageId,
+        expected: stored.get(pageId)?.fingerprint ?? null,
+        fingerprint,
+        incomplete,
+        asset: { bytes, mimeType: 'image/jpeg' },
+        at: now(),
+      });
+    let record = await write();
+    if (!record) {
+      // Another writer got there first. The picture is of this document as it
+      // is now, so it is written again over what that writer stored.
+      await readStored();
+      record = await write();
+    }
     if (record) {
       stored.set(pageId, { fingerprint, incomplete });
-      return;
+      refused.delete(pageId);
+    } else if (!refused.has(pageId)) {
+      // Still refused: ask for the page once more rather than guess.
+      refused.add(pageId);
+      requestBake([pageId]);
     }
-    // Another writer got there first: read what it stored and carry on.
-    await readStored();
   };
 
   const readStored = async (): Promise<void> => {
@@ -148,13 +184,11 @@ export function localPagePreviewBaker(
     cancelFrame?.();
     cancelFrame = null;
     if (!worker || pendingUpdates.length === 0) return;
-    const update =
-      pendingUpdates.length === 1
-        ? pendingUpdates[0]!
-        : Y.mergeUpdates(pendingUpdates);
+    const updates = pendingUpdates;
     pendingUpdates = [];
-    // Not transferred: Yjs hands every update listener the same bytes.
-    worker.postMessage({ type: 'update', update });
+    // Not transferred: Yjs hands every update listener the same bytes. The
+    // worker applies them in one transaction.
+    worker.postMessage({ type: 'update', updates });
   };
 
   const requestBake = (pageIds: readonly string[]): void => {
@@ -170,14 +204,12 @@ export function localPagePreviewBaker(
     worker.postMessage({ type: 'bake', pageIds, known: known(pageIds) });
   };
 
-  const markDirty = (pageIds: Iterable<string>): void => {
-    for (const pageId of pageIds) dirty.add(pageId);
+  /** After 2.5 s of quiet, every live page is looked at again. */
+  const documentChanged = (): void => {
     if (quietTimer !== null) clearTimeout(quietTimer);
     quietTimer = setTimeout(() => {
       quietTimer = null;
-      const pageIds = [...dirty].filter((pageId) => livePages.has(pageId));
-      dirty.clear();
-      requestBake(pageIds);
+      requestBake([...livePages]);
     }, PAGE_PREVIEW_QUIET_MS);
   };
 
@@ -236,6 +268,10 @@ export function localPagePreviewBaker(
   const startFallback = (): void => {
     worker?.terminate();
     worker = null;
+    // The fallback reads the document itself: nothing is forwarded any more.
+    detachUpdates();
+    cancelFrame?.();
+    cancelFrame = null;
     pendingUpdates = [];
     const create = options.createFallbackRenderer;
     if (!create) return;
@@ -247,8 +283,18 @@ export function localPagePreviewBaker(
     if (cancelFallbackSlice || fallbackQueue.length === 0) return;
     cancelFallbackSlice = scheduleIdle(() => {
       cancelFallbackSlice = null;
-      void bakeOnThisThread().finally(scheduleFallbackSlice);
+      void bakeOnThisThread().finally(() => {
+        if (fallbackQueue.length === 0) fallbackSnapshot = null;
+        scheduleFallbackSlice();
+      });
     });
+  };
+
+  /** One snapshot per drain of the queue, captured again only if the document moved. */
+  const currentSnapshot = (): WorkspaceDocumentSnapshot => {
+    if (fallbackSnapshot?.revision !== doc.getRevision())
+      fallbackSnapshot = doc.captureSnapshot();
+    return fallbackSnapshot;
   };
 
   /** One page, rendered here: the fallback does what the worker would. */
@@ -262,7 +308,7 @@ export function localPagePreviewBaker(
     if (known([pageId])[pageId] === fingerprint) return;
     try {
       const result = await renderer.render({
-        snapshot: doc.captureSnapshot(),
+        snapshot: currentSnapshot(),
         imageReader: (key) => resources.image(key),
         ...PAGE_PREVIEW_FRAMING,
         background: pagePreviewBackground(page),
@@ -287,14 +333,11 @@ export function localPagePreviewBaker(
       const pages = doc.getPages();
       const next = new Set(pages.map((page) => page.id));
       const removed = [...livePages].some((pageId) => !next.has(pageId));
-      const added: string[] = [];
+      let added = false;
       for (const page of pages) {
         if (graphs.has(page.id)) continue;
-        if (livePages.size > 0) added.push(page.id);
-        graphs.set(
-          page.id,
-          page.sceneGraph.subscribeAll(() => markDirty([page.id])),
-        );
+        if (livePages.size > 0) added = true;
+        graphs.set(page.id, page.sceneGraph.subscribeAll(documentChanged));
       }
       for (const [pageId, unsubscribe] of graphs) {
         if (next.has(pageId)) continue;
@@ -304,16 +347,15 @@ export function localPagePreviewBaker(
       }
       livePages = next;
       if (removed) void retain();
-      if (added.length) markDirty(added);
+      if (added) documentChanged();
     };
     sync();
     cleanups.push(doc.subscribePages(sync), () => {
       for (const unsubscribe of graphs.values()) unsubscribe();
       graphs.clear();
     });
-    // A Token edit can change any page that binds one; the worker's
-    // fingerprints tell which did.
-    cleanups.push(doc.tokenStore.subscribe(() => markDirty(livePages)));
+    // A Token edit can change any page that binds one.
+    cleanups.push(doc.tokenStore.subscribe(documentChanged));
   };
 
   const retain = async (): Promise<void> => {
@@ -360,7 +402,11 @@ export function localPagePreviewBaker(
       cancelFrame ??= scheduleFrame(flushUpdates);
     };
     doc.ydoc.on('update', onUpdate);
-    cleanups.push(() => doc.ydoc.off('update', onUpdate));
+    detachUpdates = () => {
+      detachUpdates = () => {};
+      doc.ydoc.off('update', onUpdate);
+    };
+    cleanups.push(() => detachUpdates());
     // `loadWasm` answers a buffer of this call's own, so it can move.
     worker.postMessage(
       { type: 'init', wasm, bundledFonts, snapshot },
@@ -392,6 +438,8 @@ export function localPagePreviewBaker(
         worker = null;
       }
       fallbackQueue = [];
+      fallbackSnapshot = null;
+      await commits;
       await fallback?.destroy();
       fallback = null;
     },
