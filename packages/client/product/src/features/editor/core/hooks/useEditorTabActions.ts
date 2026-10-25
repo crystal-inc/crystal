@@ -4,11 +4,15 @@ import { nextPageName } from '../operations/pages/nextPageName';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useEditorTabsOwner } from './useEditorTabs';
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
-import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import {
+  useWorkspaceDoc,
+  useOptionalWorkspaceDocumentBinding,
+} from '../workspace/WorkspaceDocContext';
 import { useCanvasPorts } from './useCanvasState';
 import { usePageActions } from './usePage';
 import {
   editorTabAnchor,
+  editorTabWorkspaceKey,
   mainViewResource,
   oppositeSide,
   tabsClosedBy,
@@ -16,6 +20,19 @@ import {
   type SplitSide,
 } from '../editor-tabs/editorTabs';
 import { getClientHost } from '@/platform';
+import {
+  persistWorkspaceRef,
+  type StoredWorkspaceRef,
+} from '@/features/workspace-runtime/storedWorkspaceRef';
+import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import {
+  useOptionalWorkspaceCatalog,
+  workspaceReferenceForCatalog,
+} from '@/features/workspace-catalog';
+import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
+import { workspaceRoute } from '@/navigation/workspaceRoutes';
+import { notify } from '@repo/ui-kit/feedback/notify';
 
 export function useEditorTabActions() {
   const owner = useEditorTabsOwner();
@@ -26,6 +43,22 @@ export function useEditorTabActions() {
   const ports = useCanvasPorts();
   const navigation = useNavigation();
   const pages = usePageActions();
+  const documents = useOptionalWorkspaceDocumentService();
+  const catalog = useOptionalWorkspaceCatalog();
+  const identity = useWorkspaceViewIdentity();
+  const currentRef =
+    useOptionalWorkspaceDocumentBinding()?.ref ?? getWorkspaceDocumentRef(doc);
+  const referenceFor = (id: string, supplied?: StoredWorkspaceRef) =>
+    supplied ??
+    (id === doc.id && currentRef
+      ? persistWorkspaceRef(currentRef)
+      : documents
+        ? persistWorkspaceRef(
+            catalog
+              ? workspaceReferenceForCatalog(catalog, id, documents)
+              : documents.reference(id),
+          )
+        : undefined);
   /** A split nothing was chosen for: it shows no second view. */
   const isEmptySplit = (tab: EditorTab) =>
     tab.resource.kind === 'split' &&
@@ -35,6 +68,29 @@ export function useEditorTabActions() {
         (content) => content.adapter.descriptor.resource.kind !== 'tools',
       );
   const activate = (tab: EditorTab) => {
+    // A split activates as the view it shows in Main.
+    const main = mainViewResource(tab);
+    let destination;
+    if (
+      (main.kind === 'canvas' || main.reference) &&
+      editorTabWorkspaceKey(main) !== identity.key
+    ) {
+      try {
+        if (main.reference) {
+          if (!documents) throw new Error('Document service is unavailable');
+          destination = workspaceRoute(documents.restore(main.reference));
+        } else if (main.kind === 'canvas')
+          destination = {
+            screen: 'editor' as const,
+            workspaceId: main.workspaceId,
+          };
+      } catch {
+        notify('This file is unavailable for the current account.', {
+          severity: 'error',
+        });
+        return;
+      }
+    }
     // Leaving a split nothing was chosen for discards it; it was never a place.
     const snapshot = controller.getSnapshot();
     const leaving = snapshot.tabs.find(
@@ -46,16 +102,23 @@ export function useEditorTabActions() {
     }
     controller.activate(tab.id);
     editor?.restore();
-    const main = mainViewResource(tab);
+    if (
+      main.kind === 'browser' &&
+      !main.reference &&
+      main.workspaceId &&
+      main.workspaceId !== doc.id
+    )
+      navigation.navigate({
+        screen: 'editor',
+        workspaceId: main.workspaceId,
+      });
+    if (main.kind === 'browser' && destination)
+      navigation.navigate(destination);
     if (main.kind === 'canvas') {
-      if (main.workspaceId === doc.id) {
+      if (editorTabWorkspaceKey(main) === identity.key) {
         if (doc.getPage(main.pageId))
           ports.page.getState().setActivePageId(main.pageId);
-      } else
-        navigation.navigate({
-          screen: 'editor',
-          workspaceId: main.workspaceId,
-        });
+      } else if (destination) navigation.navigate(destination);
     }
     editor?.mainFocus();
   };
@@ -78,7 +141,13 @@ export function useEditorTabActions() {
     const leaving = tabsClosedBy(snapshot.tabs, ids);
     const next = controller.close(ids);
     for (const tab of leaving) editor?.closeOwned(editorTabAnchor(tab));
-    if (!next) navigation.navigate({ screen: 'dashboard' });
+    if (!next)
+      navigation.navigate({
+        screen: 'dashboard',
+        ...(currentRef?.origin.kind === 'local'
+          ? { libraryId: currentRef.origin.libraryId }
+          : {}),
+      });
     else if (
       activeClosing ||
       leaving.some((tab) => tab.id === snapshot.activeTabId)
@@ -97,12 +166,13 @@ export function useEditorTabActions() {
         resource.workspaceId,
         resource.pageId,
         tab.title,
+        resource.reference,
       );
       if (content) editor?.open(content);
     } else if (resource.kind === 'browser') {
       const url = browserUrl(resource.contentViewId);
       const content = getClientHost().browser
-        ? owner.createBrowser('side', url)
+        ? owner.createBrowser('side', url, resource.workspaceId ?? doc.id)
         : null;
       if (!content) return;
       editor?.open(content);
@@ -127,15 +197,22 @@ export function useEditorTabActions() {
       title: string,
       workspaceName?: string,
       target: 'main' | 'side' = 'main',
+      suppliedReference?: StoredWorkspaceRef,
     ) => {
+      const reference = referenceFor(workspaceId, suppliedReference);
       if (target === 'side') {
-        const content = owner.createCanvas(workspaceId, pageId, title);
+        const content = owner.createCanvas(
+          workspaceId,
+          pageId,
+          title,
+          reference,
+        );
         if (content) editor?.open(content);
         return;
       }
       activate(
         controller.open(
-          { kind: 'canvas', workspaceId, pageId },
+          { kind: 'canvas', workspaceId, pageId, reference },
           title,
           workspaceName,
         ),
@@ -157,12 +234,22 @@ export function useEditorTabActions() {
       const page = doc.getPage(pageId);
       if (!page) return;
       if (target === 'side') {
-        const content = owner.createCanvas(doc.id, page.id, page.name);
+        const content = owner.createCanvas(
+          doc.id,
+          page.id,
+          page.name,
+          referenceFor(doc.id),
+        );
         if (content) editor?.open(content);
       } else
         activate(
           controller.open(
-            { kind: 'canvas', workspaceId: doc.id, pageId },
+            {
+              kind: 'canvas',
+              workspaceId: doc.id,
+              pageId,
+              reference: referenceFor(doc.id),
+            },
             page.name,
           ),
         );
@@ -172,15 +259,82 @@ export function useEditorTabActions() {
       url: string | null = null,
     ) => {
       if (!getClientHost().browser || !editor) return false;
-      const content = owner.createBrowser(target, url);
+      const content = owner.createBrowser(target, url, doc.id);
       if (!content) return false;
       if (target === 'main')
         controller.open(
-          { kind: 'browser', contentViewId: content.adapter.descriptor.viewId },
+          {
+            kind: 'browser',
+            contentViewId: content.adapter.descriptor.viewId,
+            workspaceId: doc.id,
+            reference: referenceFor(doc.id),
+          },
           'Browser',
         );
       editor.open(content);
       if (target === 'main') editor.mainFocus();
+      return true;
+    },
+    openCodeProject: (
+      project: { id: string; name: string; workspaceId: string },
+      target: 'main' | 'side' = 'main',
+    ) => {
+      if (!getClientHost().browser || !editor) return false;
+      const paneId = project.workspaceId === doc.id ? target : 'main';
+      const existing = editor
+        .getPanes()
+        .flatMap((pane) =>
+          pane.id === paneId &&
+          (paneId === 'main' || pane.anchor === editor.getAnchor())
+            ? pane.tabs
+            : [],
+        )
+        .find(
+          (content) =>
+            content.adapter.browser?.workspaceId === project.workspaceId &&
+            content.adapter.browser.codeProject?.id === project.id,
+        );
+      if (existing) {
+        if (paneId === 'main') {
+          const tab = controller
+            .getSnapshot()
+            .tabs.find(
+              (tab) =>
+                tab.resource.kind === 'browser' &&
+                tab.resource.contentViewId ===
+                  existing.adapter.descriptor.viewId,
+            );
+          if (tab) activate(tab);
+        } else {
+          editor.show(paneId);
+          editor.select(existing.adapter.descriptor.viewId);
+        }
+        owner.previews.entry(project).open();
+        return true;
+      }
+      const content = owner.createBrowser(paneId, null, project.workspaceId, {
+        id: project.id,
+        name: project.name,
+      });
+      if (!content) return false;
+      if (paneId === 'main')
+        controller.open(
+          {
+            kind: 'browser',
+            contentViewId: content.adapter.descriptor.viewId,
+            workspaceId: project.workspaceId,
+            reference: referenceFor(project.workspaceId),
+          },
+          project.name,
+        );
+      editor.open(content);
+      if (paneId === 'main') editor.mainFocus();
+      if (project.workspaceId !== doc.id)
+        navigation.navigate({
+          screen: 'editor',
+          workspaceId: project.workspaceId,
+        });
+      owner.previews.entry(project).open();
       return true;
     },
     close,

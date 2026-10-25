@@ -1,4 +1,9 @@
-import { CHROME_SELECTION_OFFSETS } from '../../../../src/render-core/generated/deltaLayoutV2';
+import {
+  ANIMATION_INSTANCE_SIZE,
+  ANIMATION_INSTANCE_OFFSET_TINT_COUNT,
+  CHROME_SCENE_REVEAL_RECORD_SIZE,
+  CHROME_SELECTION_OFFSETS,
+} from '../../../../src/render-core/generated/deltaLayoutV2';
 /**
  * An INDEPENDENT reader for the chrome wire's label records.
  *
@@ -138,6 +143,11 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
   off +=
     u16('componentSetOutlineCount') * CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
   off += u16('autoLayoutMarkCount') * 40;
+  off += u16('sceneRevealCount') * CHROME_SCENE_REVEAL_RECORD_SIZE;
+  for (let n = 0; n < u16('animationCount'); n++)
+    off +=
+      ANIMATION_INSTANCE_SIZE +
+      view.getUint32(off + ANIMATION_INSTANCE_OFFSET_TINT_COUNT, true) * 4;
   let blobAt = off;
 
   const labels: DecodedChromeLabel[] = [];
@@ -187,7 +197,7 @@ export function readAutoLayoutMarks(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = view.getUint16(36, true);
   const u16 = (offset: number) => view.getUint16(offset, true);
-  let off = 40;
+  let off = CHROME_HEADER_SIZE;
   for (let n = 0; n < u16(0); n++) {
     off += 28 + view.getUint16(off + 26, true) * 28;
   }
@@ -197,9 +207,12 @@ export function readAutoLayoutMarks(bytes: Uint8Array) {
       view.getUint16(off + CHROME_SNAP_LINE_OFFSETS.contactCount, true) *
         CHROME_SNAP_CONTACT_RECORD_SIZE;
   }
-  off += u16(8) & CHROME_HEADER_FLAGS.HAS_MARQUEE ? CHROME_MARQUEE_RECT_SIZE : 0;
   off +=
-    u16(8) & CHROME_HEADER_FLAGS.HAS_FOCUS_DIM ? CHROME_FOCUS_DIM_RECORD_SIZE : 0;
+    u16(8) & CHROME_HEADER_FLAGS.HAS_MARQUEE ? CHROME_MARQUEE_RECT_SIZE : 0;
+  off +=
+    u16(8) & CHROME_HEADER_FLAGS.HAS_FOCUS_DIM
+      ? CHROME_FOCUS_DIM_RECORD_SIZE
+      : 0;
   off += u16(34) * 28;
   off += u16(4) * 44 + u16(6) * 16 + u16(20) * 40;
   off += u16(22) * 28 + u16(24) * 20 + u16(26) * 24;

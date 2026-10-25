@@ -36,7 +36,7 @@ function readAll(): CollapseByWorkspace {
 interface PageGroupCollapseState {
   workspaceId: string | null;
   collapsed: CollapseMap;
-  setWorkspaceId: (workspaceId: string) => void;
+  setWorkspaceId: (workspaceId: string, legacyKey?: string) => void;
   toggle: (groupId: string) => void;
   setCollapsed: (groupId: string, collapsed: boolean) => void;
 }
@@ -56,9 +56,14 @@ export const usePageGroupCollapseStore = create<PageGroupCollapseState>(
     return {
       workspaceId: null,
       collapsed: {},
-      setWorkspaceId: (workspaceId) => {
+      setWorkspaceId: (workspaceId, legacyKey) => {
         if (get().workspaceId === workspaceId) return;
-        set({ workspaceId, collapsed: readAll()[workspaceId] ?? {} });
+        const all = readAll();
+        set({
+          workspaceId,
+          collapsed:
+            all[workspaceId] ?? (legacyKey ? all[legacyKey] : undefined) ?? {},
+        });
       },
       toggle: (groupId) =>
         write({

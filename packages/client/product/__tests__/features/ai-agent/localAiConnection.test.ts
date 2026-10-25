@@ -1,10 +1,18 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { ApiClient } from '@/shared/api/client';
 import { createLocalAiConnection } from '@/features/ai-agent/localAiConnection';
 
-it('claims once, acknowledges only after a server receipt, and retires the helper on disposal', async () => {
+afterEach(() => vi.restoreAllMocks());
+
+it.each([
+  { failure: null, code: null },
+  { failure: 'LOCAL_AI_INVALID_BROWSER_REQUEST', code: 'LOCAL_AI_INVALID_BROWSER_REQUEST' },
+  { failure: 'Provider error containing private payload', code: 'LOCAL_AI_EXECUTION_FAILED' },
+])(
+  'claims once, acknowledges only receipted results, reports $code, and retires on disposal', async ({ failure, code }) => {
+  const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   const assignment = {
     fence: {
       assignmentId: 'assignment',
@@ -32,6 +40,7 @@ it('claims once, acknowledges only after a server receipt, and retires the helpe
   });
   const execute = vi.fn(async function* () {
     order.push('execute');
+    if (failure) throw new Error(failure);
     yield publication;
   });
   const bindPrincipal = vi.fn(async (value: string | null) => {
@@ -105,6 +114,18 @@ it('claims once, acknowledges only after a server receipt, and retires the helpe
   });
   expect(await connection.start()).toEqual(connection.current());
   releaseAssignment();
+  if (failure) {
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith('Local AI assignment failed', {
+      assignmentId: 'assignment', command: 'session.close', code,
+    }));
+    expect(execute).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+    expect(acknowledge).not.toHaveBeenCalled();
+    expect(connection.current()).not.toBeNull();
+    await connection.dispose();
+    expect(bindPrincipal).toHaveBeenCalledWith(null);
+    return;
+  }
   await vi.waitFor(() => expect(publish).toHaveBeenCalledOnce());
   expect(acknowledge).not.toHaveBeenCalled();
   releaseReceipt();

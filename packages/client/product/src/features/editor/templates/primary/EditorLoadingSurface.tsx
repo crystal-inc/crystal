@@ -1,4 +1,6 @@
 import type { CSSProperties } from 'react';
+import type { WorkspaceRef } from '@repo/workspace';
+import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import {
   AppShell,
   APP_SHELL_BAR_HEIGHT,
@@ -68,11 +70,17 @@ const SHELL_META = {};
 export function EditorLoadingSurface({
   onBack,
   workspaceId,
+  reference,
 }: {
   readonly onBack: () => void;
   /** The file being opened, when known: its last picture stands in for the canvas. */
   readonly workspaceId?: string;
+  readonly reference?: WorkspaceRef;
 }) {
+  const openingKey =
+    workspaceId === undefined
+      ? undefined
+      : workspaceViewIdentity(workspaceId, reference).key;
   return (
     <AppShell.Provider
       state={SHELL_STATE}
@@ -85,7 +93,7 @@ export function EditorLoadingSurface({
         aria-busy='true'
         className='bg-app-shell'
       >
-        <LoadingCanvas workspaceId={workspaceId} />
+        <LoadingCanvas workspaceId={openingKey} />
         <AppShell.Main
           className='pointer-events-none'
           style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}

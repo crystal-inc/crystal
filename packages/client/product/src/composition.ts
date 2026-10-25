@@ -1,3 +1,6 @@
+import type { ProductRuntimeContext } from './features/product-access/ProductAccessProvider';
+import type { ProductAccessApi } from './features/product-access/productAccessApi';
+import type { WorkspaceDocumentService } from './features/workspace-runtime/types';
 import { type HostedCatalogRuntime } from './features/workspace-catalog';
 import { type ComponentType, type LazyExoticComponent } from 'react';
 import { type WorkspaceCatalog } from '@repo/workspace';
@@ -34,7 +37,10 @@ export interface ProductScreens {
 }
 
 export interface WorkspaceCatalogService {
-  createWorkspaceCatalog(signal?: AbortSignal): Promise<WorkspaceCatalog>;
+  createWorkspaceCatalog(
+    signal?: AbortSignal,
+    selection?: import('./navigation/workspaceRoutes').CatalogSelection,
+  ): Promise<WorkspaceCatalog>;
   getHostedRuntime?(
     catalog: WorkspaceCatalog,
   ): HostedCatalogRuntime | undefined;
@@ -48,12 +54,13 @@ export interface WorkspacePreviewService {
    * already-generated preview stays available either way.
    */
   createRenderer(): WorkspacePreviewRenderer | null;
-  createSource(): WorkspacePreviewSource;
+  createSource(documents: WorkspaceDocumentService): WorkspacePreviewSource;
   queryOptions: ProductQueryOptions;
   mutationOptions: ProductMutationOptions;
 }
 
 export interface ProductAuthService {
+  readonly access?: ProductAccessApi;
   readonly session: BrowserAuthSession;
   /**
    * The password endpoints, supplied beside the session so the two always speak to the same
@@ -64,18 +71,16 @@ export interface ProductAuthService {
 }
 
 export interface ProductServices {
-  /**
-   * The browser session the whole product is gated on, and the realtime document the editor
-   * opens over. Every composition supplies it: there is no unauthenticated product.
-   */
-  auth: ProductAuthService;
+  documents?: WorkspaceDocumentService;
   /** Application-lifetime authenticated sync, independent of editor navigation. */
   createDocumentSync?: DocumentSyncFactory;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
   aiExecution?: AiExecutionService;
   /** The unified agent's sessions and their live event streams. */
-  agent: AgentSessionService;
+  agent?: AgentSessionService;
+  exportRecovery?(): Promise<void>;
+  dispose?(): Promise<void>;
 }
 
 /**
@@ -86,5 +91,6 @@ export interface ProductServices {
  */
 export interface ProductComposition {
   screens: ProductScreens;
-  services: ProductServices;
+  auth: ProductAuthService;
+  createServices(context: ProductRuntimeContext): ProductServices;
 }

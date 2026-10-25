@@ -1,3 +1,4 @@
+import { FullProductAccess } from '@test/features/product-access/_fullProductAccess';
 import { transferableAbortController } from 'node:util';
 import {
   QueryClient,
@@ -76,13 +77,15 @@ function renderSettings(
   window.history.replaceState(null, '', path);
   const auth = signedInProductAuth();
   render(
-    <RouterProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthServicesProvider session={auth.session} api={auth.api}>
-          <RouteSurface />
-        </AuthServicesProvider>
-      </QueryClientProvider>
-    </RouterProvider>,
+    <FullProductAccess>
+      <RouterProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthServicesProvider session={auth.session} api={auth.api}>
+            <RouteSurface />
+          </AuthServicesProvider>
+        </QueryClientProvider>
+      </RouterProvider>
+    </FullProductAccess>,
   );
   return userEvent.setup();
 }
@@ -326,13 +329,15 @@ describe('Settings navigation and account menu', () => {
     window.history.replaceState(null, '', '/settings/profile');
     const auth = signedInProductAuth();
     render(
-      <RouterProvider>
-        <ApiProvider>
-          <AuthServicesProvider session={auth.session} api={auth.api}>
-            <RouteSurface />
-          </AuthServicesProvider>
-        </ApiProvider>
-      </RouterProvider>,
+      <FullProductAccess>
+        <RouterProvider>
+          <ApiProvider>
+            <AuthServicesProvider session={auth.session} api={auth.api}>
+              <RouteSurface />
+            </AuthServicesProvider>
+          </ApiProvider>
+        </RouterProvider>
+      </FullProductAccess>,
     );
     expect(await screen.findByText('test@crystal.local')).toBeTruthy();
     expect(document.visibilityState).toBe('visible');

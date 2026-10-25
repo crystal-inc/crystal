@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { WorkspacePreviewCheckpoint } from '../generation/types';
 import type { WorkspacePreviewCheckpointScheduler } from './WorkspacePreviewCheckpointScheduler';
+export { workspacePreviewCheckpoint } from '../generation/workspacePreviewCheckpoint';
 
 type LifecycleWorkspace = Pick<
   WorkspaceDoc,
@@ -12,20 +12,6 @@ export interface ConnectWorkspacePreviewLifecycleOptions {
   scheduler: WorkspacePreviewCheckpointScheduler;
   document?: Document;
   window?: Window;
-}
-
-/**
- * Materialize the render payload plus the first-page identity observed with it.
- * Keeping those together stops a later page reorder from being committed under
- * bytes captured for an earlier document state.
- */
-export function workspacePreviewCheckpoint(
-  workspace: LifecycleWorkspace,
-): WorkspacePreviewCheckpoint {
-  return {
-    snapshot: workspace.captureSnapshot(),
-    firstPageId: workspace.getPages()[0]?.id ?? null,
-  };
 }
 
 /** Attach a document to one scheduler without introducing a React lifecycle. */

@@ -1,3 +1,8 @@
+import { useOptionalProductRuntimeContext } from '@/features/product-access/ProductAccessProvider';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { useAuthServices } from '../core/authServices';
+import { useProductCapability } from '@/features/product-access/useProductAccess';
+import type { Profile } from '@repo/api-contracts';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { ChevronDown, LogOut, Settings2 } from '@repo/ui-kit/icons';
 import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
@@ -17,22 +22,42 @@ import { Avatar } from '@/features/profile/avatar/Avatar';
  */
 export function AccountMenu({ compact = false }: { compact?: boolean }) {
   const session = useSession();
+  const cloud = useProductCapability('cloud-account');
+  const identity = useOptionalProductRuntimeContext();
+  if (identity?.kind === 'local-library')
+    return <OfflineAccountMenu compact={compact} />;
   if (session.status !== 'authenticated') return null;
-  return (
+  return cloud ? (
+    <ProfileAccountMenu email={session.principal.email} compact={compact} />
+  ) : (
     <SignedInAccountMenu email={session.principal.email} compact={compact} />
   );
 }
 
-function SignedInAccountMenu({
+function ProfileAccountMenu({
   email,
   compact,
 }: {
   email: string;
   compact: boolean;
 }) {
+  const { data: profile } = useProfileData();
+  return (
+    <SignedInAccountMenu email={email} compact={compact} profile={profile} />
+  );
+}
+
+function SignedInAccountMenu({
+  email,
+  compact,
+  profile,
+}: {
+  email: string;
+  compact: boolean;
+  profile?: Profile;
+}) {
   const openSettings = useOpenSettings();
   const { signOut } = useAuthActions();
-  const { data: profile } = useProfileData();
   const name = profile?.displayName || email;
 
   return (
@@ -89,6 +114,35 @@ function SignedInAccountMenu({
         </ContextMenu.Item>
         {/* The result is not shown: the session is dropped on this device whether or not the
             server heard, and the menu is gone with the product the moment it is. */}
+        <ContextMenu.Item onSelect={() => void signOut()} icon={<LogOut />}>
+          Sign out
+        </ContextMenu.Item>
+      </ContextMenu.Content>
+    </ContextMenu>
+  );
+}
+
+function OfflineAccountMenu({ compact }: { compact: boolean }) {
+  const { navigate } = useNavigation();
+  const { session } = useAuthServices();
+  const { signOut } = useAuthActions();
+  return (
+    <ContextMenu appearance='toolbar'>
+      <ContextMenu.ButtonTrigger
+        label='Account menu'
+        className={compact ? 'size-[30px]' : 'h-9 w-full px-2 text-left'}
+      >
+        Local files
+      </ContextMenu.ButtonTrigger>
+      <ContextMenu.Content>
+        <ContextMenu.Item
+          onSelect={() => {
+            session.invalidate();
+            navigate({ screen: 'sign-in' });
+          }}
+        >
+          Sign in
+        </ContextMenu.Item>
         <ContextMenu.Item onSelect={() => void signOut()} icon={<LogOut />}>
           Sign out
         </ContextMenu.Item>

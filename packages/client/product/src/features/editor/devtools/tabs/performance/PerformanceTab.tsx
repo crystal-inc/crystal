@@ -34,11 +34,17 @@ import { ModernBenchLauncher } from '@/features/editor/bench/ModernBenchLauncher
 const SPARK_W = 320;
 const SPARK_H = 44;
 
+import type { WorkspaceCatalogService } from '@/composition';
+
 interface PerformanceTabProps {
+  workspaceCatalogService?: WorkspaceCatalogService;
   state: PerformanceTabState;
 }
 
-export function PerformanceTab({ state }: PerformanceTabProps) {
+export function PerformanceTab({
+  state,
+  workspaceCatalogService,
+}: PerformanceTabProps) {
   const {
     backend,
     view,
@@ -106,7 +112,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
 
   return (
     <div className='max-h-[80vh] overflow-y-auto overscroll-contain p-3'>
-      <ModernBenchLauncher />
+      <ModernBenchLauncher service={workspaceCatalogService} />
       <section aria-label='Continuous profile recording' className='mb-3'>
         <div className='flex items-center justify-between gap-2'>
           <div>

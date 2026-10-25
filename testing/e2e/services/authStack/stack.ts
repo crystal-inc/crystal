@@ -1,3 +1,13 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { productAccessSchema } from '@repo/api-contracts/product-access';
+import { provisionTestAccount } from './testAccount.ts';
+import {
+  startDistributionControl,
+  DISTRIBUTION_ORIGIN_ENV,
+  DISTRIBUTION_KEY_ENV,
+  type DistributionControl,
+} from './distributionControl.ts';
 /**
  * Starts one isolated, throwaway server stack for an E2E auth run: its own Postgres, Redis,
  * MinIO and Mailpit containers on random host ports, and the real API server process in
@@ -46,6 +56,11 @@ export interface RunningAuthStack {
   readonly mailpitApiOrigin: string;
   readonly localOidc?: LocalOidcProvider;
   readonly documentTransportFault?: DocumentTransportFaultProxy;
+  setProductEdition?(
+    userId: string,
+    edition: 'free' | 'pro',
+    revision: string,
+  ): Promise<import('@repo/api-contracts/product-access').ProductAccess>;
   stop(): Promise<void>;
 }
 
@@ -303,6 +318,7 @@ export async function startAuthStack(
     teams?: boolean;
     nativeProvider?: boolean;
     documentTransportFault?: boolean;
+    distribution?: boolean;
     localOidc?:
       | boolean
       | Readonly<{ coop: 'same-origin' | 'same-origin-allow-popups' }>;
@@ -328,6 +344,8 @@ export async function startAuthStack(
 
   log('starting postgres, redis, minio and mailpit containers');
   const containers = await startContainers({ minioUser, minioPassword });
+  let distribution: DistributionControl | undefined;
+  let operatorEnv: Readonly<Record<string, string>> | undefined;
   let localOidc: LocalOidcProvider | undefined;
   let documentTransportFault: DocumentTransportFaultProxy | undefined;
   const previousFaultEnv = {
@@ -347,6 +365,11 @@ export async function startAuthStack(
       disarmExitGuard?.();
       await localOidc?.close();
       await documentTransportFault?.stop();
+      await distribution?.close();
+      if (process.env[DISTRIBUTION_ORIGIN_ENV] === distribution?.origin)
+        delete process.env[DISTRIBUTION_ORIGIN_ENV];
+      if (process.env[DISTRIBUTION_KEY_ENV] === distribution?.key)
+        delete process.env[DISTRIBUTION_KEY_ENV];
       if (documentTransportFault)
         for (const [name, owned, previous] of [
           [
@@ -381,7 +404,7 @@ export async function startAuthStack(
         ...(typeof input.localOidc === 'object' ? input.localOidc : {}),
       });
 
-    if (input.documentTransportFault) {
+    if (input.documentTransportFault || input.distribution) {
       const inner = createServer();
       const innerPort = await new Promise<number>((resolve, reject) => {
         inner.once('error', reject);
@@ -392,6 +415,7 @@ export async function startAuthStack(
       });
       documentTransportFault = await startDocumentTransportFaultProxy({
         publicPort: api.port,
+        allProductSurfaces: input.distribution,
         backendOrigin: `http://127.0.0.1:${innerPort}`,
         webOrigin,
         nativeHandoff: input.nativeProvider === true && !!input.localOidc,
@@ -430,6 +454,7 @@ export async function startAuthStack(
       },
     });
 
+    operatorEnv = env;
     log(`starting the API server on ${api.origin}`);
     // Only the composed environment plus PATH: inheriting process.env would let a developer's
     // own server .env (or a stray DATABASE_URL) point this run at somebody else's data.
@@ -443,7 +468,10 @@ export async function startAuthStack(
     if (child.pid !== undefined) {
       disarmExitGuard = killProcessGroupOnExit(child.pid);
     }
-    const outputTail = captureOutput(child, log);
+    const outputTail = captureOutput(child, (line) => {
+      distribution?.record(line);
+      log(line);
+    });
     // An 'error' event with no listener would crash the whole WDIO launcher; record it so
     // the readiness loop reports it like any other failed start instead.
     child.once('error', (error) => {
@@ -469,7 +497,27 @@ export async function startAuthStack(
     throw error;
   }
 
-  return {
+  const stack: RunningAuthStack = {
+    async setProductEdition(userId, edition, revision) {
+      if (!operatorEnv) throw Error('Test database is not initialized');
+      const { stdout } = await promisify(execFile)(
+        SERVER_TSX,
+        [
+          'scripts/set-product-edition.ts',
+          '--user-id',
+          userId,
+          '--edition',
+          edition,
+          '--expected-revision',
+          revision,
+        ],
+        {
+          cwd: SERVER_DIRECTORY,
+          env: { ...operatorEnv, PATH: process.env.PATH ?? '' },
+        },
+      );
+      return productAccessSchema.parse(JSON.parse(stdout));
+    },
     localOidc,
     documentTransportFault,
     apiOrigin: api.origin,
@@ -477,4 +525,17 @@ export async function startAuthStack(
     mailpitApiOrigin: `http://${containers.mailpit.getHost()}:${containers.mailpit.getMappedPort(MAILPIT_HTTP_PORT)}`,
     stop,
   };
+  distribution = await startDistributionControl({
+    setNetwork: (available) => {
+      if (!documentTransportFault?.setUnavailable)
+        throw Error('Network proxy is unavailable');
+      documentTransportFault.setUnavailable(!available);
+    },
+    provision: (edition) => provisionTestAccount(stack, { edition }),
+    setEdition: (input) =>
+      stack.setProductEdition!(input.userId, input.edition, input.revision),
+  });
+  process.env[DISTRIBUTION_ORIGIN_ENV] = distribution.origin;
+  process.env[DISTRIBUTION_KEY_ENV] = distribution.key;
+  return stack;
 }

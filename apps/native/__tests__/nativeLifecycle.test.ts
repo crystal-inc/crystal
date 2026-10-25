@@ -181,6 +181,7 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'http://localhost:3111' },
         args: [
           'tauri',
           'build',
@@ -263,9 +264,17 @@ describe('native lifecycle', () => {
       ],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
+    expect(files).toContain(
+      'write /tmp/crystal-dev-app-bundles/s1/native.stderr.log: ',
+    );
     expect(steps.at(-1)).toEqual({
       command: 'open',
-      args: ['-W', '/Applications/Crystal 3111.app'],
+      args: [
+        '-W',
+        '--stderr',
+        '/tmp/crystal-dev-app-bundles/s1/native.stderr.log',
+        '/Applications/Crystal 3111.app',
+      ],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
   });
@@ -285,6 +294,7 @@ describe('native lifecycle', () => {
       worktreeLabel: () => 'main',
       signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
       uniqueId: () => 'slot-zero',
+      tmpDirectory: '/tmp',
       makeDirectory: () => {},
       writeFile: (_path, content) => files.push(content),
       copy: () => {},
@@ -304,6 +314,8 @@ describe('native lifecycle', () => {
     );
     expect(steps.at(-1)?.args).toEqual([
       '-W',
+      '--stderr',
+      '/tmp/crystal-dev-app-bundles/s0/native.stderr.log',
       '/Applications/Crystal 3011.app',
     ]);
   });
@@ -466,6 +478,7 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'https://api.example.test' },
         args: ['tauri', 'build', '--no-sign'],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
@@ -662,6 +675,7 @@ describe('native lifecycle', () => {
       },
       {
         command: 'cargo',
+        env: { CRYSTAL_LOCAL_LIBRARY_API_URL: 'http://localhost:3011' },
         args: [
           'tauri',
           'build',

@@ -1,0 +1,73 @@
+import { useMountEffect } from '@repo/shared/react';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { useOptionalAuthServices } from '@/features/auth/core/authServices';
+import { getClientHost } from '@/platform';
+import { getCurrentDoc } from '../engine/currentDoc';
+import { useEditorTabActions } from '../hooks/useEditorTabActions';
+import {
+  useEditorTabsOwner,
+  useOptionalEditorTabsOwner,
+} from '../hooks/useEditorTabs';
+import { useEditorSpace } from '../workspace/EditorSpaceContext';
+import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
+
+/** The current workspace owns preview openings for both native agent and MCP calls. */
+export function CodeProjectWorkspaceAttachment({
+  document,
+}: {
+  document: WorkspaceDoc;
+}) {
+  const owner = useOptionalEditorTabsOwner();
+  const editor = useEditorSpace();
+  return owner && editor ? (
+    <BoundAttachment key={document.id} document={document} />
+  ) : null;
+}
+
+function BoundAttachment({ document }: { document: WorkspaceDoc }) {
+  const auth = useOptionalAuthServices();
+  const actions = useEditorTabActions();
+  const owner = useEditorTabsOwner();
+  const editor = useEditorSpace();
+  useMountEffect(() => {
+    const snapshot = auth?.session.getSnapshot();
+    if (snapshot?.status !== 'authenticated') return;
+    const principalId = snapshot.principal.userId;
+    return getClientHost().localAi?.registerCodeProjectWorkspace?.(
+      document.id,
+      principalId,
+      (project, signal) => {
+        signal.throwIfAborted();
+        const current = auth?.session.getSnapshot();
+        if (
+          current?.status !== 'authenticated' ||
+          current.principal.userId !== principalId ||
+          getCurrentDoc() !== document ||
+          project.workspaceId !== document.id
+        )
+          throw new Error('workspace-unavailable: preview workspace changed');
+        assertWorkspaceCanEdit(document);
+        const existingMain = editor
+          ?.getPanes()
+          .some(
+            (pane) =>
+              pane.id === 'main' &&
+              pane.tabs.some(
+                (content) =>
+                  content.adapter.browser?.workspaceId === document.id &&
+                  content.adapter.browser.codeProject?.id === project.id,
+              ),
+          );
+        const ref = {
+          id: project.id,
+          name: project.name,
+          workspaceId: document.id,
+        };
+        if (!actions.openCodeProject(ref, existingMain ? 'main' : 'side'))
+          throw new Error('The project preview could not be opened.');
+        owner.previews.entry(ref).opened(project);
+      },
+    );
+  });
+  return null;
+}

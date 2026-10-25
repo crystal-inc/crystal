@@ -14,7 +14,10 @@ export function WorkspaceCanvas({
   request: WorkspaceCanvasRequest;
 }) {
   return (
-    <WorkspaceCanvasDocument workspaceId={request.workspaceId}>
+    <WorkspaceCanvasDocument
+      workspaceId={request.workspaceId}
+      reference={request.reference}
+    >
       <ReadyWorkspaceCanvas request={request} />
     </WorkspaceCanvasDocument>
   );

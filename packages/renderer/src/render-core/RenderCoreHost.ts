@@ -116,6 +116,8 @@ export interface RenderCoreHost {
    * construction, not by accident.
    */
   render(nowMs: number, budgetMs: number): number;
+  /** Only synchronous caller-driven hosts expose this. Autonomous hosts own phase cadence. */
+  needsAnimationFrame?(): boolean;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
   setChrome(bytes: Uint8Array): void;
   /** Push the canvas background: page color + dot color (0xRRGGBB) + pattern (0/1). */
@@ -177,6 +179,8 @@ export interface RenderCoreHost {
    * first paint; re-registering an id replaces it (stale-asset recovery).
    */
   registerAsset(assetId: number, bytes: Uint8Array): void;
+  /** Immutable clip definition; ordered before any frame that references it. */
+  registerAnimationClip(clipId: number, bytes: Uint8Array): void;
   /**
    * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under the
    * serializer's `assetId` — the OFF-THREAD-DECODE web fast path that kills the

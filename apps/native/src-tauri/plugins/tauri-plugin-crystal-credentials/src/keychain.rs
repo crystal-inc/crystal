@@ -119,3 +119,45 @@ mod tests {
 
     const KEYCHAIN_TEST_SERVICE: &str = "crystal-credentials-plugin-test";
 }
+
+/// Uses a different Keychain account from the refresh token. No generic renderer write command.
+pub struct KeychainIdentityStore {
+    service: String,
+}
+impl KeychainIdentityStore {
+    pub fn new(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+    fn entry(&self) -> Result<Entry, CredentialError> {
+        Entry::new(&self.service, "local-library-identity-v1").map_err(|e| credential_error(&e))
+    }
+}
+impl crate::store::LocalLibraryIdentityStore for KeychainIdentityStore {
+    fn load(&self) -> Result<Option<crate::store::LocalLibraryIdentity>, CredentialError> {
+        match self.entry()?.get_password() {
+            Ok(raw) => {
+                let identity: crate::store::LocalLibraryIdentity = serde_json::from_str(&raw)
+                    .map_err(|_| CredentialError::StoredValueUnreadable)?;
+                identity.validate()?;
+                Ok(Some(identity))
+            }
+            Err(KeyringError::NoEntry) => Ok(None),
+            Err(e) => Err(credential_error(&e)),
+        }
+    }
+    fn save(&self, identity: &crate::store::LocalLibraryIdentity) -> Result<(), CredentialError> {
+        identity.validate()?;
+        let raw = serde_json::to_string(identity).map_err(|_| CredentialError::StoreFailure)?;
+        self.entry()?
+            .set_password(&raw)
+            .map_err(|e| credential_error(&e))
+    }
+    fn clear(&self) -> Result<(), CredentialError> {
+        match self.entry()?.delete_credential() {
+            Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
+            Err(e) => Err(credential_error(&e)),
+        }
+    }
+}

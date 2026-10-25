@@ -347,6 +347,9 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        if !crate::startup::is_active(&app) {
+            return;
+        }
         // Only selected verified paths; future app prefetch cannot bind them.
         if app
             .state::<super::LocalAiProcessState>()
@@ -354,7 +357,11 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
             .await
             .is_ok()
         {
-            let _ = app.emit("crystal://provider-tools-ready", ());
+            if crate::startup::is_active(&app) {
+                let _ = app.emit("crystal://provider-tools-ready", ());
+            } else {
+                app.state::<super::LocalAiProcessState>().shutdown();
+            }
         }
     });
 }

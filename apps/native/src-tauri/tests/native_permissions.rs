@@ -1,0 +1,104 @@
+#![cfg(all(target_os = "macos", not(feature = "e2e-runtime")))]
+
+use std::{collections::BTreeMap, fs, path::Path};
+use tauri::{
+    ipc::{Origin, RuntimeAuthority},
+    utils::{
+        acl::{capability::Capability, manifest::Manifest, resolved::Resolved},
+        platform::Target,
+    },
+};
+
+fn authority() -> RuntimeAuthority {
+    let out = Path::new(env!("OUT_DIR"));
+    let manifests: BTreeMap<String, Manifest> =
+        serde_json::from_str(&fs::read_to_string(out.join("acl-manifests.json")).unwrap()).unwrap();
+    let capabilities: BTreeMap<String, Capability> =
+        serde_json::from_str(&fs::read_to_string(out.join("capabilities.json")).unwrap()).unwrap();
+    let resolved = Resolved::resolve(&manifests, capabilities, Target::MacOS).unwrap();
+    RuntimeAuthority::new(manifests, resolved)
+}
+
+#[test]
+fn trusted_product_can_boot_and_use_native_rendering_and_services() {
+    let authority = authority();
+    for command in [
+        "host_platform",
+        "frame_commit",
+        "register_font",
+        "register_asset",
+        "register_animation_clip",
+        "create_canvas_output",
+        "browser_create",
+        "browser_screenshot",
+        "browser_cancel_screenshot",
+        "local_ai_browser_response",
+        "local_project_create",
+        "local_code_project",
+        "local_ai_status",
+        "local_mcp_start",
+        "detached_renderer_create_session",
+        "plugin_artifact_store_read",
+    ] {
+        assert!(
+            authority
+                .resolve_access(command, "main", "main", &Origin::Local)
+                .is_some(),
+            "trusted product cannot invoke {command}"
+        );
+    }
+}
+
+#[test]
+fn product_commands_remain_unavailable_to_remote_and_embedded_webviews() {
+    let authority = authority();
+    for command in [
+        "host_platform",
+        "register_asset",
+        "register_animation_clip",
+        "local_mcp_start",
+        "local_library_io",
+        "local_code_project",
+        "browser_screenshot",
+    ] {
+        assert!(
+            authority
+                .resolve_access(command, "main", "browser", &Origin::Local)
+                .is_none(),
+            "embedded webview can invoke {command}"
+        );
+        assert!(
+            authority
+                .resolve_access(
+                    command,
+                    "main",
+                    "main",
+                    &Origin::Remote {
+                        url: "https://example.test/".parse().unwrap()
+                    }
+                )
+                .is_none(),
+            "remote page can invoke {command}"
+        );
+    }
+}
+
+#[test]
+fn library_commands_keep_their_trusted_product_grant_without_test_or_unknown_commands() {
+    let authority = authority();
+    for command in [
+        "local_library_verify_account",
+        "local_library_open",
+        "local_library_io",
+        "local_close_arm",
+    ] {
+        assert!(authority
+            .resolve_access(command, "main", "main", &Origin::Local)
+            .is_some());
+    }
+    for command in ["local_library_test_crash_now", "unregistered_command"] {
+        assert!(authority
+            .resolve_access(command, "main", "main", &Origin::Local)
+            .is_none());
+    }
+}

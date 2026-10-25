@@ -1,0 +1,35 @@
+import {
+  hasProductCapability,
+  type ProductCapability,
+} from '@repo/api-contracts';
+import { useOptionalWorkspaceDocumentBinding } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  useOptionalProductRuntimeContext,
+  useProductRuntimeContext,
+} from './ProductAccessProvider';
+export function useProductAccess() {
+  const context = useProductRuntimeContext();
+  if (context.kind !== 'online')
+    throw new Error('An offline library is not a server access grant');
+  return context.access;
+}
+export function useProductCapability(capability: ProductCapability): boolean {
+  const context = useOptionalProductRuntimeContext();
+  const document = useOptionalWorkspaceDocumentBinding();
+  if (
+    document?.ref.origin.kind === 'local' &&
+    ['crystal-ai', 'collaboration', 'server-capture'].includes(capability)
+  )
+    return false;
+  return (
+    context?.kind === 'online' &&
+    hasProductCapability(context.access, capability)
+  );
+}
+export class ProductCapabilityUnavailableError extends Error {
+  readonly code = 'PRODUCT_ACCESS_REQUIRED';
+  constructor() {
+    super('This feature requires full access.');
+    this.name = 'ProductCapabilityUnavailableError';
+  }
+}

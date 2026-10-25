@@ -1,4 +1,5 @@
 import { renderSignedInWithRouter as render } from '@test/_helpers/renderSignedInWithRouter';
+import { FullProductAccess } from '../../features/product-access/_fullProductAccess';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +8,10 @@ import {
   registerFrameMetricsHandler,
   setProfilerBackend,
 } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
-import { DEFAULT_CANVAS_PREFERENCES, useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import {
+  DEFAULT_CANVAS_PREFERENCES,
+  useCanvasPreferencesStore,
+} from '@/features/editor/core/stores/canvasPreferences';
 import type { ProfileRecordingHost } from '@/platform';
 
 function fakeProfileRecordingHost(): ProfileRecordingHost {
@@ -55,7 +59,9 @@ describe('EditorDevtools', () => {
     const watching: boolean[] = [];
     registerFrameMetricsHandler((next) => watching.push(next));
     try {
-      render(<EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />);
+      render(
+        <EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />,
+      );
       // Mounted but closed: nothing arms the engine's frame sampling.
       expect(watching).toEqual([false]);
       openDevtools();
@@ -70,12 +76,16 @@ describe('EditorDevtools', () => {
   it('is hidden until Cmd+Shift+P opens it and Ctrl+Shift+P closes it', () => {
     render(<EditorDevtools />);
 
-    expect(screen.queryByRole('dialog', { name: 'Editor devtools' })).toBeNull();
+    expect(
+      screen.queryByRole('dialog', { name: 'Editor devtools' }),
+    ).toBeNull();
 
     openDevtools();
     toggleDevtools('ctrl');
 
-    expect(screen.queryByRole('dialog', { name: 'Editor devtools' })).toBeNull();
+    expect(
+      screen.queryByRole('dialog', { name: 'Editor devtools' }),
+    ).toBeNull();
   });
 
   it('renders one named dialog with a draggable header and close button', () => {
@@ -87,14 +97,20 @@ describe('EditorDevtools', () => {
     expect(screen.getByText('Editor devtools')).toBeTruthy();
     expect(screen.getByLabelText('Editor devtools drag handle')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close editor devtools' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Close editor devtools' }),
+    );
 
-    expect(screen.queryByRole('dialog', { name: 'Editor devtools' })).toBeNull();
+    expect(
+      screen.queryByRole('dialog', { name: 'Editor devtools' }),
+    ).toBeNull();
   });
 
   it('keeps the active Performance controller alive across close and reopen', async () => {
     setProfilerBackend('render-core');
-    render(<EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />);
+    render(
+      <EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />,
+    );
     openDevtools();
 
     await act(async () => {
@@ -112,7 +128,9 @@ describe('EditorDevtools', () => {
 
   it('keeps active Performance recording through a Performance → Logs → Performance switch', async () => {
     setProfilerBackend('render-core');
-    render(<EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />);
+    render(
+      <EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />,
+    );
     openDevtools();
 
     await act(async () => {
@@ -120,11 +138,17 @@ describe('EditorDevtools', () => {
     });
     fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
 
-    expect(screen.getByRole('tab', { name: 'Logs' }).getAttribute('aria-selected')).toBe('true');
+    expect(
+      screen.getByRole('tab', { name: 'Logs' }).getAttribute('aria-selected'),
+    ).toBe('true');
 
     fireEvent.click(screen.getByRole('tab', { name: 'Performance' }));
 
-    expect(screen.getByRole('tab', { name: 'Performance' }).getAttribute('aria-selected')).toBe('true');
+    expect(
+      screen
+        .getByRole('tab', { name: 'Performance' })
+        .getAttribute('aria-selected'),
+    ).toBe('true');
     expect(screen.getByRole('button', { name: 'stop' })).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'stop' }));
@@ -132,11 +156,15 @@ describe('EditorDevtools', () => {
   });
 
   it('keeps recording controls available without a canvas backend', async () => {
-    render(<EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />);
+    render(
+      <EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />,
+    );
     openDevtools();
 
     expect(screen.getByText(/canvas inactive/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'record' }).hasAttribute('disabled')).toBe(false);
+    expect(
+      screen.getByRole('button', { name: 'record' }).hasAttribute('disabled'),
+    ).toBe(false);
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'record' }));
@@ -154,14 +182,18 @@ describe('EditorDevtools', () => {
     openDevtools();
 
     expect(screen.getByText(/continuous recording unavailable/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'record' }).hasAttribute('disabled')).toBe(true);
+    expect(
+      screen.getByRole('button', { name: 'record' }).hasAttribute('disabled'),
+    ).toBe(true);
   });
 
   it('defaults to the Performance tab with connected tab semantics', () => {
     render(<EditorDevtools />);
     openDevtools();
 
-    expect(screen.getByRole('tablist', { name: 'Editor devtools panels' })).toBeTruthy();
+    expect(
+      screen.getByRole('tablist', { name: 'Editor devtools panels' }),
+    ).toBeTruthy();
 
     const performanceTab = screen.getByRole('tab', { name: 'Performance' });
     const logsTab = screen.getByRole('tab', { name: 'Logs' });
@@ -173,9 +205,13 @@ describe('EditorDevtools', () => {
     const performancePanel = screen.getByRole('tabpanel', {
       name: 'Performance',
     });
-    const logsPanel = document.getElementById(logsTab.getAttribute('aria-controls')!)!;
+    const logsPanel = document.getElementById(
+      logsTab.getAttribute('aria-controls')!,
+    )!;
     expect(logsPanel.getAttribute('role')).toBe('tabpanel');
-    expect(performanceTab.getAttribute('aria-controls')).toBe(performancePanel.id);
+    expect(performanceTab.getAttribute('aria-controls')).toBe(
+      performancePanel.id,
+    );
     expect(logsTab.getAttribute('aria-controls')).toBe(logsPanel.id);
     expect(logsPanel.hidden).toBe(true);
   });
@@ -190,7 +226,9 @@ describe('EditorDevtools', () => {
 
     expect(performanceTab.getAttribute('aria-selected')).toBe('false');
     expect(logsTab.getAttribute('aria-selected')).toBe('true');
-    const performancePanel = document.getElementById(performanceTab.getAttribute('aria-controls')!)!;
+    const performancePanel = document.getElementById(
+      performanceTab.getAttribute('aria-controls')!,
+    )!;
     expect(performancePanel.getAttribute('role')).toBe('tabpanel');
     expect(performancePanel.hidden).toBe(true);
     expect(screen.getByRole('tabpanel', { name: 'Logs' }).hidden).toBe(false);
@@ -237,18 +275,30 @@ describe('EditorDevtools', () => {
 
   it('turns the autocomplete propagation measurement flag on and off from its tab', async () => {
     const user = userEvent.setup();
-    render(<EditorDevtools />);
+    render(
+      <FullProductAccess>
+        <EditorDevtools />
+      </FullProductAccess>,
+    );
     openDevtools();
 
     await user.click(screen.getByRole('tab', { name: 'Autocomplete' }));
-    const flag = screen.getByRole('checkbox', { name: 'Propagation (edit endpoint)' });
-    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(true);
+    const flag = screen.getByRole('checkbox', {
+      name: 'Propagation (edit endpoint)',
+    });
+    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(
+      true,
+    );
 
     await user.click(flag);
-    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(false);
+    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(
+      false,
+    );
 
     await user.click(flag);
-    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(true);
+    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(
+      true,
+    );
   });
 
   it('opens animation previews and explains how to choose a frame without a canvas', () => {
@@ -257,9 +307,15 @@ describe('EditorDevtools', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Animations' }));
 
-    expect(screen.getByRole('tabpanel', { name: 'Animations' }).hidden).toBe(false);
-    expect(screen.getByText('Select a frame or an element inside it on the canvas.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Read' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('tabpanel', { name: 'Animations' }).hidden).toBe(
+      false,
+    );
+    expect(
+      screen.getByText('Select a frame or an element inside it on the canvas.'),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Read' }).hasAttribute('disabled'),
+    ).toBe(true);
   });
 
   it('moves the dialog when the header is dragged', () => {

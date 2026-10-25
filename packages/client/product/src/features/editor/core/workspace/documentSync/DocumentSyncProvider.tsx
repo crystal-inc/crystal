@@ -13,6 +13,10 @@ export type DocumentSyncFactory = (
   session: BrowserAuthSession,
 ) => DocumentSyncRuntime;
 const DocumentSyncContext = createContext<DocumentSyncRuntime | null>(null);
+/** A local document never inherits the surrounding full application's outbox. */
+export function WithoutDocumentSync({ children }: { children: ReactNode }) {
+  return <DocumentSyncContext value={null}>{children}</DocumentSyncContext>;
+}
 export function useDocumentSync() {
   return use(DocumentSyncContext);
 }

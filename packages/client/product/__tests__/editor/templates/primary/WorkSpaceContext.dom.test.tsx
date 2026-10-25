@@ -8,6 +8,7 @@ import {
 } from '../../../features/agent/_fakeAgentSessionService';
 import { WorkSpaceHarness, WorkSpaceProbe } from './_workSpaceHarness';
 import { useWorkSpace } from '@/features/editor/templates/primary/WorkSpaceContext';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useAgentChatCore } from '@/features/agent/hooks/useAgentChatCore';
 
 const documentSync = vi.hoisted(() => ({
@@ -28,6 +29,45 @@ afterEach(() => {
 
 const view = () =>
   screen.getByRole('status', { name: 'Workspace view' }).textContent;
+
+it('captures the chat launch before sync and does not send after navigation', async () => {
+  let release!: () => void;
+  documentSync.current = {
+    waitForReady: () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  };
+  const fake = createFakeAgentSessionService();
+  const capture = vi.spyOn(fake.service, 'captureLaunch');
+  const { user, doc } = await renderWithProductData(
+    <WorkSpaceHarness>
+      <WorkSpaceProbe />
+    </WorkSpaceHarness>,
+    { agentService: fake.service },
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole('status', { name: 'Can create chat' }).textContent,
+    ).toBe('true'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Probe start chat' }));
+  expect(capture).toHaveBeenCalledWith(doc.id);
+  expect(fake.service.createSession).not.toHaveBeenCalled();
+  setCurrentDoc(null);
+  try {
+    await act(async () => release());
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'Draft error' }).textContent,
+      ).not.toBe(''),
+    );
+    expect(fake.service.createSession).not.toHaveBeenCalled();
+    expect(fake.service.sendMessage).not.toHaveBeenCalled();
+  } finally {
+    setCurrentDoc(doc);
+  }
+});
 
 async function render(
   fake = createFakeAgentSessionService(),
@@ -399,4 +439,99 @@ describe('canvas prompt publication ownership', () => {
       ).toBe(String(reopen));
     },
   );
+});
+
+function RecoverySubmissionProbe({
+  onSettled,
+}: {
+  onSettled(sessionId: string | null): void;
+}) {
+  const workSpace = useWorkSpace();
+  return (
+    <button
+      type='button'
+      onClick={() =>
+        workSpace.startChat(
+          'Recover the project preview',
+          SCRIPTED_MODEL.id,
+          onSettled,
+        )
+      }
+    >
+      Start recovery chat
+    </button>
+  );
+}
+
+describe('recovery submission completion', () => {
+  it.each(['success', 'failure', 'unavailable'] as const)(
+    'settles its caller on %s',
+    async (outcome) => {
+      const fake = createFakeAgentSessionService({
+        models: outcome === 'unavailable' ? [] : [SCRIPTED_MODEL],
+      });
+      if (outcome === 'failure')
+        fake.service.sendMessage = vi.fn(async () => {
+          throw new TypeError('Failed to fetch');
+        });
+      const onSettled = vi.fn();
+      const { user } = await renderWithProductData(
+        <WorkSpaceHarness>
+          <WorkSpaceProbe />
+          <RecoverySubmissionProbe onSettled={onSettled} />
+        </WorkSpaceHarness>,
+        { agentService: fake.service },
+      );
+      await waitFor(() => expect(fake.service.listModels).toHaveBeenCalled());
+      if (outcome !== 'unavailable')
+        await waitFor(() =>
+          expect(
+            screen.getByRole('status', { name: 'Can create chat' }).textContent,
+          ).toBe('true'),
+        );
+      await user.click(
+        screen.getByRole('button', { name: 'Start recovery chat' }),
+      );
+      await waitFor(() =>
+        expect(onSettled).toHaveBeenCalledWith(
+          outcome === 'success' ? 's1' : null,
+        ),
+      );
+      expect(onSettled).toHaveBeenCalledOnce();
+    },
+  );
+});
+
+it('captures the original recovery launch before sync and does not send after navigation', async () => {
+  let release!: () => void;
+  documentSync.current = {
+    waitForReady: () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  };
+  const fake = createFakeAgentSessionService();
+  const capture = vi.spyOn(fake.service, 'captureLaunch');
+  const onSettled = vi.fn();
+  const { user, doc } = await renderWithProductData(
+    <WorkSpaceHarness>
+      <WorkSpaceProbe />
+      <RecoverySubmissionProbe onSettled={onSettled} />
+    </WorkSpaceHarness>,
+    { agentService: fake.service },
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole('status', { name: 'Can create chat' }).textContent,
+    ).toBe('true'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Start recovery chat' }));
+  expect(capture).toHaveBeenCalledWith(doc.id);
+  expect(fake.service.createSession).not.toHaveBeenCalled();
+  setCurrentDoc(null);
+  await act(async () => release());
+  await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null));
+  expect(fake.service.createSession).not.toHaveBeenCalled();
+  expect(fake.service.sendMessage).not.toHaveBeenCalled();
+  setCurrentDoc(doc);
 });

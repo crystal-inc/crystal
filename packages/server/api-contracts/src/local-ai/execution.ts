@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
+import { CodeProjectCallSchema, CodeProjectWireResultSchema } from './code-project-wire';
 import { AgentModelDiscoverySchema } from './discovery';
 import { AiOfferingIdSchema } from './offering';
 import { LocalAiIdSchema } from './id';
@@ -88,6 +90,8 @@ export const LocalAiTurnSchema = z
   .strict();
 export type LocalAiTurn = z.infer<typeof LocalAiTurnSchema>;
 export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
+  BrowserCallSchema.extend({ kind: z.literal('browser.execute') }),
+  CodeProjectCallSchema.extend({ kind: z.literal('project.execute') }),
   z
     .object({
       kind: z.literal('session.open'),
@@ -96,6 +100,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
       interaction: z.literal('bounded-turn'),
       displayName: LocalAiIdSchema.optional(),
       tools: LocalAiTurnSchema.shape.tools,
+      projectWorkspaceId: z.string().min(1).max(512).optional(),
     })
     .strict(),
   z
@@ -166,6 +171,10 @@ export const LocalAiFailureCodeSchema = z.enum([
   'STALE_CONTROL_FENCE',
 ]);
 export const LocalAiEventSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('browser-result'), result: BrowserExecutionWireSchema }).strict(),
+  z.object({ kind: z.literal('browser-error'), message: z.string().max(2000) }).strict(),
+  z.object({ kind: z.literal('project-result'), result: CodeProjectWireResultSchema }).strict(),
+  z.object({ kind: z.literal('project-error'), message: z.string().max(2000) }).strict(),
   z
     .object({
       kind: z.literal('opened'),

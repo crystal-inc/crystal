@@ -15,8 +15,11 @@ use tauri::{
     Manager, Runtime, State,
 };
 
-pub use keychain::{KeychainStore, REFRESH_TOKEN_ACCOUNT};
-pub use store::{CredentialError, RefreshToken, RefreshTokenStore};
+pub use keychain::{KeychainIdentityStore, KeychainStore, REFRESH_TOKEN_ACCOUNT};
+pub use store::{
+    CredentialError, LocalLibraryIdentity, LocalLibraryIdentityStore, RefreshToken,
+    RefreshTokenStore,
+};
 
 struct CredentialsState(Arc<dyn RefreshTokenStore>);
 

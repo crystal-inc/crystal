@@ -11,6 +11,8 @@ import {
 import { WORK_SURFACE_PANE_INSET } from '@/shared/app-shell/metrics';
 import { sameStripList } from '../editor-tabs/tabStripProjection';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
+import { editorTabWorkspaceKey } from '../editor-tabs/editorTabs';
 import { usePageActions } from './usePage';
 
 export function useEditorTabDrag() {
@@ -18,6 +20,7 @@ export function useEditorTabDrag() {
   const actions = useEditorTabActions();
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
+  const identity = useWorkspaceViewIdentity();
   const pageActions = usePageActions();
   const stripRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; x: number; y: number } | null>(null);
@@ -102,13 +105,13 @@ export function useEditorTabDrag() {
         .getSnapshot()
         .tabs.find((value) => value.id === target?.dataset.pageTabId);
       // Pages reorder among pages, spaces among spaces.
-      if (!targetTab || !sameStripList(tab, targetTab, doc.id)) return;
+      if (!targetTab || !sameStripList(tab, targetTab, identity.key)) return;
       // The open document's pages follow its own order: moving one reorders
       // the document's pages.
       if (
         tab.resource.kind === 'canvas' &&
         targetTab.resource.kind === 'canvas' &&
-        tab.resource.workspaceId === doc.id
+        editorTabWorkspaceKey(tab.resource) === identity.key
       ) {
         const ids = doc
           .getPages()

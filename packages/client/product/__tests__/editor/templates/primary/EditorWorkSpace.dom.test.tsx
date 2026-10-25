@@ -26,12 +26,18 @@ const navigation = vi.hoisted(() => ({
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => ({ state: 'ready', doc: {}, surface: {} }),
 }));
-vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  useOptionalWorkspaceDoc: () => null,
-  WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
-    children,
-  useWorkspaceDoc: () => ({ id: 'workspace-1' }),
-}));
+vi.mock(
+  '@/features/editor/core/workspace/WorkspaceDocContext',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
+    >()),
+    useOptionalWorkspaceDoc: () => null,
+    WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
+      children,
+    useWorkspaceDoc: () => ({ id: 'workspace-1' }),
+  }),
+);
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
   WorkspaceSurfaceProvider: ({ children }: { children: React.ReactNode }) =>
     children,
@@ -58,7 +64,8 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
   useWorkspaceSyncStatus: () => null,
 }));
-vi.mock('@/navigation/RouterProvider', () => ({
+vi.mock('@/navigation/RouterProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/navigation/RouterProvider')>()),
   useNavigation: () => ({
     route: { screen: 'editor', workspaceId: 'workspace-1' },
     ...navigation,

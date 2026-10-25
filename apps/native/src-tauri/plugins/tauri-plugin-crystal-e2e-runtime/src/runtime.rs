@@ -10,6 +10,7 @@ pub const RUNTIME_PROTOCOL_VERSION: u8 = 1;
 
 pub struct RuntimeState {
     boot_id: String,
+    local_library_run_id: String,
 }
 
 impl RuntimeState {
@@ -18,9 +19,18 @@ impl RuntimeState {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
+        let boot_id = format!("{}-{started_at}", process::id());
+        let local_library_run_id =
+            std::env::var("CRYSTAL_E2E_STORAGE_RUN_ID").unwrap_or_else(|_| boot_id.clone());
         Self {
-            boot_id: format!("{}-{started_at}", process::id()),
+            boot_id,
+            local_library_run_id,
         }
+    }
+
+    /// The harness can preserve one run namespace across deliberate process restarts.
+    pub fn local_library_namespace(&self) -> &str {
+        &self.local_library_run_id
     }
 
     fn identity(&self) -> RuntimeIdentity {

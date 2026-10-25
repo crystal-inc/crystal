@@ -1,12 +1,25 @@
 import type {
-  WorkspaceDoc,
+  WorkspaceRef,
   WorkspaceDocumentSnapshot,
   WorkspaceId,
   WorkspacePreviewAsset,
 } from '@repo/workspace';
+import type { WorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
 
+export interface WorkspacePreviewDocument {
+  readonly ref: WorkspaceRef;
+  readonly doc: {
+    isAwaitingAuthority(): boolean;
+    captureSnapshot(): WorkspaceDocumentSnapshot;
+    getPages(): readonly { id: string; name: string }[];
+  };
+  close(): Promise<void>;
+}
 export interface WorkspacePreviewSource {
-  open(workspaceId: WorkspaceId): Promise<WorkspaceDoc>;
+  open(
+    ref: WorkspaceRef,
+    signal?: AbortSignal,
+  ): Promise<WorkspacePreviewDocument>;
 }
 
 /**
@@ -17,6 +30,8 @@ export interface WorkspacePreviewSource {
 export interface WorkspacePreviewCheckpoint {
   snapshot: WorkspaceDocumentSnapshot;
   firstPageId: string | null;
+  /** In-memory capability only; never persisted in the preview manifest. */
+  imageReader?: WorkspaceDocumentImageReader;
 }
 
 export interface WorkspacePreviewRenderer {
@@ -26,6 +41,7 @@ export interface WorkspacePreviewRenderer {
 
 export interface WorkspacePreviewRenderInput {
   snapshot: WorkspaceDocumentSnapshot;
+  imageReader?: WorkspaceDocumentImageReader;
   width: number;
   height: number;
   fillRatio: number;

@@ -16,6 +16,9 @@ export const targets = [
 ] as const;
 
 export const forbiddenMarkers = [
+  '/__dev/bench-workspaces/',
+  'crystal.dev.prepared-bench.v1:',
+  'Editable stress scenes',
   '__resetForMeasurement',
   '__resetThemeCacheForMeasurement',
   'CRYSTAL_DEV_AI_EXPERIMENTS',
@@ -30,6 +33,11 @@ export const forbiddenMarkers = [
   'E2E reset status',
   'E2E auth status',
   'Sign in E2E account',
+  'E2E committed route',
+  'E2E product access',
+  'E2E distribution command',
+  'crystal:e2e:reset-network-recording',
+  'local_library_test_environment',
   '__CANDIDATE_RENDER_E2E_BRIDGE_V1__',
   'Render candidate capability corpus',
   'Render candidate missing-font readiness',

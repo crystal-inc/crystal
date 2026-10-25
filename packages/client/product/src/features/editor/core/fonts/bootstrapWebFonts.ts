@@ -1,5 +1,5 @@
-import { findDocumentFont } from './findDocumentFont';
-export { findDocumentFont } from './findDocumentFont';
+import { findDocumentFonts } from '@repo/workspace/resources';
+import { registerDocumentFonts } from './findDocumentFont';
 import {
   createFontLoader,
   loadCachedFonts,
@@ -142,18 +142,15 @@ export function createDocObserverHandle(
   const documentLoader: FontLoader = {
     ...loader,
     async ensureFontLoaded(family, weight, italic) {
-      const stored = findDocumentFont(
+      const stored = findDocumentFonts(
         getEmbeddedFonts(),
         family,
         weight,
         italic,
       );
-      if (!stored) return loader.ensureFontLoaded(family, weight, italic);
-      await registerFont(family, stored.bytes.slice().buffer, {
-        weight,
-        italic,
-        axes: { wght: weight },
-      });
+      if (!stored.length)
+        return loader.ensureFontLoaded(family, weight, italic);
+      await registerDocumentFonts(stored, family, weight, italic);
     },
   };
   const token: object = {};
@@ -244,7 +241,9 @@ export async function loadDocumentFonts(
   scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
 ): Promise<DocumentFontBootstrapResult> {
   const fontCount = new Set(
-    scanned.map((f) => fontTupleKey(f.family, f.weight, f.italic)),
+    documentFontRequirements(scanned, embedded).map((f) =>
+      fontTupleKey(f.family, f.weight, f.italic),
+    ),
   ).size;
 
   // Ownership gate for the shared font-count write below. A StrictMode loser
@@ -263,6 +262,30 @@ export async function loadDocumentFonts(
   }
 
   return ensureDocumentFontsResident(page, loader, scanned, embedded);
+}
+
+/** Saved fallback faces participate in shaping without being named by a text node. */
+function documentFontRequirements(
+  scanned: readonly UsedFont[],
+  embedded: readonly WorkspaceFontResource[],
+): readonly UsedFont[] {
+  if (scanned.length === 0 || !embedded.some((font) => font.isFallback))
+    return scanned;
+  const seen = new Set(
+    scanned.map((font) => fontTupleKey(font.family, font.weight, font.italic)),
+  );
+  const fallbacks: UsedFont[] = [];
+  for (const font of embedded) {
+    const key = fontTupleKey(font.family, font.weight, font.italic);
+    if (!font.isFallback || seen.has(key)) continue;
+    seen.add(key);
+    fallbacks.push({
+      family: font.family,
+      weight: font.weight,
+      italic: font.italic,
+    });
+  }
+  return fallbacks.length ? [...scanned, ...fallbacks] : scanned;
 }
 
 /**
@@ -284,7 +307,8 @@ export async function ensureDocumentFontsResident(
   scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
   embedded: readonly WorkspaceFontResource[] = [],
 ): Promise<DocumentFontBootstrapResult> {
-  if (scanned.length === 0) return { scanned, failed: [] };
+  const required = documentFontRequirements(scanned, embedded);
+  if (required.length === 0) return { scanned, failed: [] };
 
   // Hybrid lazy load: pull every font the IndexedDB cache already has
   // (across BOTH stores) and eagerly register the ones the open doc
@@ -321,20 +345,21 @@ export async function ensureDocumentFontsResident(
 
   const failed: UsedFont[] = [];
   await Promise.all(
-    scanned.map(async (font) => {
-      const exact = findDocumentFont(
+    required.map(async (font) => {
+      const exact = findDocumentFonts(
         embedded,
         font.family,
         font.weight,
         font.italic,
       );
-      if (exact) {
+      if (exact.length) {
         try {
-          await registerFont(font.family, exact.bytes.slice().buffer, {
-            weight: font.weight,
-            italic: font.italic,
-            axes: { wght: font.weight },
-          });
+          await registerDocumentFonts(
+            exact,
+            font.family,
+            font.weight,
+            font.italic,
+          );
         } catch (error) {
           failed.push(font);
           console.warn(

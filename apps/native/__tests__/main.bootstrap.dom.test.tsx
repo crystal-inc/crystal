@@ -1,4 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+// Compile host dependencies during collection. Each case still evaluates a fresh
+// main module after resetModules; its deadline measures bootstrap sequencing.
+import '../src/host/createNativeHost';
 
 const ports = vi.hoisted(() => {
   let finishCold!: (urls: string[]) => void;
@@ -6,23 +9,40 @@ const ports = vi.hoisted(() => {
   const render = vi.fn();
   return {
     render,
-    getCurrent: vi.fn(() => new Promise<string[]>((resolve) => { finishCold = resolve; })),
-    onOpenUrl: vi.fn(async (next: (urls: string[]) => void) => { listener = next; return vi.fn(); }),
+    getCurrent: vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          finishCold = resolve;
+        }),
+    ),
+    onOpenUrl: vi.fn(async (next: (urls: string[]) => void) => {
+      listener = next;
+      return vi.fn();
+    }),
     complete: (urls: string[]) => finishCold(urls),
     emit: (urls: string[]) => listener(urls),
   };
 });
-vi.mock('react-dom/client', () => ({ createRoot: () => ({ render: ports.render, unmount: vi.fn() }) }));
+vi.mock('react-dom/client', () => ({
+  createRoot: () => ({ render: ports.render, unmount: vi.fn() }),
+}));
 vi.mock('@repo/product/styles.css', () => ({}));
 vi.mock('@repo/product/ProductApp', () => ({ ProductApp: () => null }));
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({ Toaster: () => null }));
 vi.mock('../src/productComposition', () => ({ nativeProductComposition: {} }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => 'ios'), convertFileSrc: vi.fn() }));
-vi.mock('@tauri-apps/plugin-deep-link', () => ({ getCurrent: ports.getCurrent, onOpenUrl: ports.onOpenUrl }));
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(async () => 'ios'),
+  convertFileSrc: vi.fn(),
+}));
+vi.mock('@tauri-apps/plugin-deep-link', () => ({
+  getCurrent: ports.getCurrent,
+  onOpenUrl: ports.onOpenUrl,
+}));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
 beforeEach(() => {
-  vi.resetModules(); vi.clearAllMocks();
+  vi.resetModules();
+  vi.clearAllMocks();
   document.body.innerHTML = '<div id="root"></div>';
   window.history.replaceState(null, '', '/');
 });

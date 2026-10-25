@@ -39,6 +39,7 @@ export const SUITE_TREE = [
           { kind: 'suite', name: 'renderer' },
           { kind: 'suite', name: 'auth' },
           { kind: 'suite', name: 'teams' },
+          { kind: 'suite', name: 'product-access' },
         ],
       },
     ],

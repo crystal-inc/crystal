@@ -660,8 +660,25 @@ export function createBrowserAuthSession(
     },
     refresh,
     async signOut() {
-      const proof = await getRequestAuthorization();
       const current = carrier();
+      const clearKeptToken = async (
+        bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
+      ) => {
+        const clearing = bearerWriteInFlight.then(() =>
+          bearer.clearRefreshToken(),
+        );
+        bearerWriteInFlight = clearing.catch(() => {});
+        await clearing;
+      };
+      let proof: RequestAuthorization;
+      try {
+        proof = await getRequestAuthorization();
+      } catch (error) {
+        if (current.kind !== 'bearer') throw error;
+        clearAuthority(UNAUTHENTICATED);
+        await clearKeptToken(current);
+        return;
+      }
       clearAuthority(UNAUTHENTICATED);
       if (current.kind === 'cookie') {
         await fetchRequest(`${input.baseUrl}/auth/sign-out`, {
@@ -681,7 +698,7 @@ export function createBrowserAuthSession(
       } finally {
         // Forgotten whether or not the server heard: this device no longer speaks for the
         // account either way, and a kept token would quietly sign it back in at next launch.
-        await current.clearRefreshToken();
+        await clearKeptToken(current);
       }
     },
     requireRequestAuthorization,

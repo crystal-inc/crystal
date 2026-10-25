@@ -1,11 +1,22 @@
+import {
+  storedWorkspaceRefKey,
+  type StoredWorkspaceRef,
+} from '@/features/workspace-runtime/storedWorkspaceRef';
+
 /** A view that can fill Main on its own: a page, or a browser. */
 export type EditorViewResource =
   | {
       readonly kind: 'canvas';
       readonly workspaceId: string;
       readonly pageId: string;
+      readonly reference?: StoredWorkspaceRef;
     }
-  | { readonly kind: 'browser'; readonly contentViewId: string };
+  | {
+      readonly kind: 'browser';
+      readonly contentViewId: string;
+      readonly workspaceId?: string;
+      readonly reference?: StoredWorkspaceRef;
+    };
 export type SplitSide = 'left' | 'right';
 /**
  * A split: Main's view (`primary`) on `mainSide`, the second view on the
@@ -29,10 +40,24 @@ export interface EditorTabsSnapshot {
   readonly tabs: readonly EditorTab[];
   readonly activeTabId: string | null;
   readonly contextWorkspaceId: string | null;
+  readonly contextWorkspaceKey?: string | null;
+}
+/** The document a resource names, by origin; a split names its Main view's. */
+export function editorTabWorkspaceKey(
+  resource: Extract<EditorTabResource, { kind: 'canvas' }>,
+): string;
+export function editorTabWorkspaceKey(
+  resource: EditorTabResource,
+): string | undefined;
+export function editorTabWorkspaceKey(resource: EditorTabResource) {
+  const view = resource.kind === 'split' ? resource.primary : resource;
+  return view.reference
+    ? storedWorkspaceRefKey(view.reference)
+    : view.workspaceId;
 }
 function resourceAnchor(resource: EditorTabResource) {
   return resource.kind === 'canvas'
-    ? `page:${resource.workspaceId}:${resource.pageId}`
+    ? `page:${editorTabWorkspaceKey(resource)}:${resource.pageId}`
     : resource.kind === 'browser'
       ? `browser:${resource.contentViewId}`
       : `split:${resource.splitId}`;
@@ -56,12 +81,21 @@ export function sameViewResource(
   b: EditorTabResource,
 ): boolean {
   if (a.kind === 'canvas' && b.kind === 'canvas')
-    return a.workspaceId === b.workspaceId && a.pageId === b.pageId;
+    return (
+      editorTabWorkspaceKey(a) === editorTabWorkspaceKey(b) &&
+      a.pageId === b.pageId
+    );
   if (a.kind === 'browser' && b.kind === 'browser')
     return a.contentViewId === b.contentViewId;
   return a.kind === 'split' && b.kind === 'split' && a.splitId === b.splitId;
 }
 const sameResource = sameViewResource;
+/** A view's origin always names the document the view itself names. */
+function assertOwnReference(resource: EditorTabResource) {
+  const view = resource.kind === 'split' ? resource.primary : resource;
+  if (view.reference && view.reference.workspaceId !== view.workspaceId)
+    throw new Error('Tab reference names another workspace');
+}
 /**
  * The tabs closing `ids` takes with it: the tabs themselves, and every split
  * whose Main is a browser among them — that browser's content closes with its
@@ -123,6 +157,7 @@ export function createEditorTabs(
       };
     },
     open(resource: EditorTabResource, title: string, workspaceName?: string) {
+      assertOwnReference(resource);
       const existing = snapshot.tabs.find((tab) =>
         sameResource(tab.resource, resource),
       );
@@ -137,9 +172,11 @@ export function createEditorTabs(
       publish({
         ...snapshot,
         contextWorkspaceId:
-          main.kind === 'canvas'
-            ? main.workspaceId
+          main.kind === 'canvas' || main.workspaceId
+            ? (main.workspaceId ?? snapshot.contextWorkspaceId)
             : snapshot.contextWorkspaceId,
+        contextWorkspaceKey:
+          editorTabWorkspaceKey(main) ?? snapshot.contextWorkspaceKey,
         tabs: existing
           ? snapshot.tabs.map((value) => (value.id === tab.id ? tab : value))
           : [...snapshot.tabs, tab],
@@ -154,13 +191,15 @@ export function createEditorTabs(
     ensurePages(
       workspaceId: string,
       pages: readonly { id: string; name: string }[],
+      reference?: StoredWorkspaceRef,
     ) {
+      const key = reference ? storedWorkspaceRefKey(reference) : workspaceId;
       const missing = pages.filter(
         (page) =>
           !snapshot.tabs.some(
             (tab) =>
               tab.resource.kind === 'canvas' &&
-              tab.resource.workspaceId === workspaceId &&
+              editorTabWorkspaceKey(tab.resource) === key &&
               tab.resource.pageId === page.id,
           ),
       );
@@ -172,7 +211,12 @@ export function createEditorTabs(
           ...missing.map(
             (page): EditorTab => ({
               id: crypto.randomUUID(),
-              resource: { kind: 'canvas', workspaceId, pageId: page.id },
+              resource: {
+                kind: 'canvas',
+                workspaceId,
+                pageId: page.id,
+                reference,
+              },
               title: page.name,
             }),
           ),
@@ -204,20 +248,25 @@ export function createEditorTabs(
         tab &&
         main &&
         (id !== snapshot.activeTabId ||
-          (main.kind === 'canvas' &&
-            snapshot.contextWorkspaceId !== main.workspaceId))
+          ((main.kind === 'canvas' || main.workspaceId) &&
+            snapshot.contextWorkspaceId !== main.workspaceId) ||
+          (main.workspaceId &&
+            snapshot.contextWorkspaceKey !== editorTabWorkspaceKey(main)))
       )
         publish({
           ...snapshot,
           activeTabId: id,
           contextWorkspaceId:
-            main.kind === 'canvas'
-              ? main.workspaceId
+            main.kind === 'canvas' || main.workspaceId
+              ? (main.workspaceId ?? snapshot.contextWorkspaceId)
               : snapshot.contextWorkspaceId,
+          contextWorkspaceKey:
+            editorTabWorkspaceKey(main) ?? snapshot.contextWorkspaceKey,
         });
     },
     /** Opens a new split and activates it. A split is never deduplicated. */
     openSplit(primary: EditorViewResource, mainSide: SplitSide, title: string) {
+      assertOwnReference(primary);
       const tab: EditorTab = {
         id: crypto.randomUUID(),
         resource: {
@@ -246,9 +295,11 @@ export function createEditorTabs(
         tabs,
         activeTabId: tab.id,
         contextWorkspaceId:
-          primary.kind === 'canvas'
-            ? primary.workspaceId
+          primary.kind === 'canvas' || primary.workspaceId
+            ? (primary.workspaceId ?? snapshot.contextWorkspaceId)
             : snapshot.contextWorkspaceId,
+        contextWorkspaceKey:
+          editorTabWorkspaceKey(primary) ?? snapshot.contextWorkspaceKey,
       });
       return tab;
     },
@@ -261,6 +312,7 @@ export function createEditorTabs(
         title?: string;
       },
     ) {
+      if (patch.primary) assertOwnReference(patch.primary);
       let updated: EditorTab | null = null;
       const tabs = snapshot.tabs.map((tab) => {
         if (tab.id !== id || tab.resource.kind !== 'split') return tab;
@@ -310,11 +362,16 @@ export function createEditorTabs(
       workspaceId: string,
       pages: readonly { id: string; name: string }[],
       workspaceName?: string,
+      reference?: StoredWorkspaceRef,
     ) {
       let changed = false;
       const tabs = snapshot.tabs.flatMap((tab) => {
         const main = mainViewResource(tab);
-        if (main.kind !== 'canvas' || main.workspaceId !== workspaceId)
+        if (
+          main.kind !== 'canvas' ||
+          editorTabWorkspaceKey(main) !==
+            (reference ? storedWorkspaceRefKey(reference) : workspaceId)
+        )
           return [tab];
         const pageId = main.pageId;
         const page = pages.find((page) => page.id === pageId);
@@ -343,6 +400,37 @@ export function createEditorTabs(
           activeTabId: tabs.some((tab) => tab.id === snapshot.activeTabId)
             ? snapshot.activeTabId
             : (tabs[0]?.id ?? null),
+        });
+    },
+    /** Only an already-opened hosted file can adopt the previous Full-only tab format. */
+    adoptLegacyWorkspace(workspaceId: string, reference: StoredWorkspaceRef) {
+      if (
+        reference.origin.kind !== 'hosted' ||
+        reference.workspaceId !== workspaceId
+      )
+        throw new Error('Legacy tabs belong to the hosted workspace');
+      let changed = false;
+      const tabs = snapshot.tabs.map((tab): EditorTab => {
+        const view = mainViewResource(tab);
+        if (view.workspaceId !== workspaceId || view.reference) return tab;
+        changed = true;
+        const adopted = { ...view, reference };
+        return {
+          ...tab,
+          resource:
+            tab.resource.kind === 'split'
+              ? { ...tab.resource, primary: adopted }
+              : adopted,
+        };
+      });
+      if (changed)
+        publish({
+          ...snapshot,
+          tabs,
+          contextWorkspaceKey:
+            snapshot.contextWorkspaceId === workspaceId
+              ? storedWorkspaceRefKey(reference)
+              : snapshot.contextWorkspaceKey,
         });
     },
     move(id: string, beforeId: string) {

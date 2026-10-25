@@ -51,3 +51,10 @@ export {
 } from './ClientHost';
 export { getClientHost, installClientHost } from './clientHostRegistry';
 export { pickFiles } from './pickFiles';
+
+export type {
+  LocalLibraryHost,
+  LocalLibraryHandle,
+  LocalLibraryRecoveryCopy,
+} from './localLibrary';
+export * from './localLibraryIdentity';

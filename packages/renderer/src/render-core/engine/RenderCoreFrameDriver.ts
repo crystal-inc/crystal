@@ -25,6 +25,7 @@ import {
 export interface RenderCoreFrameResult {
   rendered: boolean;
   partial: boolean;
+  animationDemand?: boolean;
   /** Exact input identity claimed by this concrete pixel frame, if any. */
   visualIdentity: InputVisualIdentity | null;
   tsEngine?: TsEngineTiming;
@@ -96,6 +97,11 @@ export class RenderCoreFrameDriver {
    * @param wake `false` signals the latch without arming the loop (the surface
    *   resize path, which drives its own frame immediately afterwards).
    */
+  requestComposition(): void {
+    this.scheduler.invalidate();
+    this.wake('resource-push');
+  }
+
   signalStateChange(source: WakeSource, wake = true): void {
     this.stateDirtySignaled = true;
     this.scheduler.invalidate();
@@ -212,6 +218,9 @@ export class RenderCoreFrameDriver {
       this.host.renderCoreFrame(),
     );
     this.corePartialPending = result.partial;
+    if (result.animationDemand)
+      this.scheduler.addAnimation('canvas-animations');
+    else this.scheduler.removeAnimation('canvas-animations');
     // EVERY tick emits, rendered or not. A tick that woke the loop and produced
     // no frame is the state most worth seeing: it is what an awake-but-idle
     // canvas is made of, and emitting only on `rendered` made it invisible.

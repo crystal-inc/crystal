@@ -1,5 +1,12 @@
 import { useCallback } from 'react';
-import { File, Folder, Globe, MoreHorizontal, Plus } from '@repo/ui-kit/icons';
+import {
+  Code,
+  File,
+  Folder,
+  Globe,
+  MoreHorizontal,
+  Plus,
+} from '@repo/ui-kit/icons';
 import type { TabPaletteItem } from '@/features/editor/core/hooks/useTabPalette';
 import { cn } from '@repo/ui-kit/utils/cn';
 export function TabPaletteRow({
@@ -20,15 +27,19 @@ export function TabPaletteRow({
     [active],
   );
   const Icon =
-    item.kind === 'new-page'
-      ? Plus
-      : item.kind === 'new-browser'
-        ? Globe
-        : item.kind === 'workspace'
-          ? Folder
-          : item.kind === 'other-workspaces' || item.kind === 'more-pages'
-            ? MoreHorizontal
-            : File;
+    item.kind === 'code-project'
+      ? Code
+      : item.kind === 'new-page'
+        ? Plus
+        : item.kind === 'new-browser'
+          ? Globe
+          : item.kind === 'workspace'
+            ? Folder
+            : item.kind === 'other-workspaces' ||
+                item.kind === 'more-pages' ||
+                item.kind === 'more-code-projects'
+              ? MoreHorizontal
+              : File;
   // One line, like a Tasks or Layers row: a quiet glyph, the title, and its
   // context trailing in the faint label grey.
   return (

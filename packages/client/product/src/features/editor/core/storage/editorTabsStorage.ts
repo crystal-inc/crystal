@@ -1,12 +1,27 @@
 import { z } from 'zod';
 import { editorStorage, EDITOR_STORAGE_KEYS } from './editorStorage';
+import { parseStoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 const id = z.string().min(1);
+const reference = z.unknown().transform((value, context) => {
+  try {
+    return parseStoredWorkspaceRef(value);
+  } catch {
+    context.addIssue({ code: 'custom', message: 'Invalid tab origin' });
+    return z.NEVER;
+  }
+});
 const canvas = z.object({
   kind: z.literal('canvas'),
   workspaceId: id,
   pageId: id,
+  reference: reference.optional(),
 });
-const browser = z.object({ kind: z.literal('browser'), contentViewId: id });
+const browser = z.object({
+  kind: z.literal('browser'),
+  contentViewId: id,
+  workspaceId: id.optional(),
+  reference: reference.optional(),
+});
 const schema = z
   .object({
     version: z.literal(1),
@@ -29,9 +44,19 @@ const schema = z
     ),
     activeTabId: id.nullable(),
     contextWorkspaceId: id.nullable().optional(),
+    contextWorkspaceKey: id.nullable().optional(),
   })
   .superRefine((value, context) => {
     const ids = new Set(value.tabs.map((tab) => tab.id));
+    for (const tab of value.tabs) {
+      const view =
+        tab.resource.kind === 'split' ? tab.resource.primary : tab.resource;
+      if (view.reference && view.reference.workspaceId !== view.workspaceId)
+        context.addIssue({
+          code: 'custom',
+          message: 'Tab origin names another workspace',
+        });
+    }
     if (
       ids.size !== value.tabs.length ||
       (value.activeTabId !== null && !ids.has(value.activeTabId))
@@ -60,7 +85,7 @@ export function createEditorTabsStorage(ownerId: string) {
       };
     },
     write(snapshot: { tabs: readonly unknown[]; activeTabId: string | null }) {
-      editorStorage.set(key, { version: 1, ...snapshot });
+      editorStorage.set(key, schema.parse({ version: 1, ...snapshot }));
     },
   };
 }

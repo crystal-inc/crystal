@@ -1,3 +1,4 @@
+import { devTrace } from '@repo/shared';
 import type { ApiClient } from '@/shared/api/client';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { LocalAiHost } from '@/platform';
@@ -62,18 +63,32 @@ export function createLocalAiConnection({
     const key = JSON.stringify(assignment.fence);
     if (owned.has(key)) return;
     const work = (async () => {
-      if (!assignment.settlementOnly) {
-        const claimed = await api.localAi.claim(assignment.fence);
-        if (claimed.stage === 'terminal') return;
-        await api.localAi.started(assignment.fence);
-      }
-      for await (const publication of host.execute(assignment, signal)) {
-        if (!samePrincipal(userId, sessionId) || active !== binding)
-          throw new Error('LOCAL_AI_STALE_CONNECTION');
-        const receipt = await api.localAi.publish(publication, { signal });
-        if (receipt.lastSequence !== publication.sequence)
-          throw new Error('LOCAL_AI_BAD_RECEIPT');
-        await host.acknowledge(publication.fence, publication.sequence);
+      try {
+        if (!assignment.settlementOnly) {
+          const claimed = await api.localAi.claim(assignment.fence);
+          if (claimed.stage === 'terminal') return;
+          await api.localAi.started(assignment.fence);
+        }
+        for await (const publication of host.execute(assignment, signal)) {
+          if (!samePrincipal(userId, sessionId) || active !== binding)
+            throw new Error('LOCAL_AI_STALE_CONNECTION');
+          const receipt = await api.localAi.publish(publication, { signal });
+          if (receipt.lastSequence !== publication.sequence)
+            throw new Error('LOCAL_AI_BAD_RECEIPT');
+          await host.acknowledge(publication.fence, publication.sequence);
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          const diagnostic = {
+            assignmentId: assignment.fence.assignmentId,
+            command: assignment.command.kind,
+            code: error instanceof Error && /^LOCAL_AI_[A-Z0-9_]{1,96}$/.test(error.message)
+              ? error.message : 'LOCAL_AI_EXECUTION_FAILED',
+          };
+          devTrace('design-agent.local-assignment-failed', () => diagnostic);
+          console.error('Local AI assignment failed', diagnostic);
+        }
+        throw error;
       }
     })().finally(() => owned.delete(key));
     owned.set(key, work);

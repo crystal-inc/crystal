@@ -59,6 +59,7 @@ describe('dragging a tab onto one half of the canvas', () => {
       doc.id,
       page2!.id,
       'Page 2',
+      undefined,
     );
     expect(activeTab(tabs())?.resource).toMatchObject({
       kind: 'split',
