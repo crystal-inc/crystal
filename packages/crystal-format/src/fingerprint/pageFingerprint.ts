@@ -1,0 +1,259 @@
+import { fontTupleKey, hasComponent, scanTextNodeFonts } from '@repo/engine/nodes';
+import { serializeTokenStore } from '@repo/engine/tokens';
+import { canonicalJsonStringify, sha256 } from '@repo/shared';
+import { pagePreviewBackground, type WorkspaceDoc } from '@repo/workspace';
+import { canonicalString } from '../model/canonical';
+import { emptyDocument, parentKey } from '../model/document';
+import type { CrystalAttrValue, CrystalDocument, CrystalNode } from '../model/types';
+import { fromSceneGraph } from '../scene/fromWorkspace';
+
+/**
+ * The version of what a page preview is a picture OF. Folded into every
+ * fingerprint, so bumping it re-renders every stored preview once — the lever
+ * for a change to the preset, the framing or to what this module hashes.
+ */
+export const PAGE_PREVIEW_VERSION = 1;
+
+/** The preset every page preview is rendered with (720 × 450 JPEG, 16:10). */
+const PAGE_PREVIEW_PRESET = 'page-card-v1';
+
+/** The workspace surface a fingerprint reads — nothing that a view or a peer owns. */
+export type PageFingerprintWorkspace = Pick<WorkspaceDoc, 'getPage' | 'getPages' | 'tokenStore' | 'getFonts'>;
+
+/**
+ * A digest of each node's printed form, memoised per immutable node value. A
+ * `CrystalNode` is never mutated, so a digest stays valid for the value's life;
+ * the weak key releases it with the node (cache-lifecycle: owner-keyed weak cache).
+ */
+const nodeDigests = new WeakMap<CrystalNode, string>();
+
+function nodeDigest(node: CrystalNode): string {
+  let digest = nodeDigests.get(node);
+  if (digest === undefined) {
+    digest = sha256(
+      canonicalString({ id: node.id, type: node.type, parentId: node.parentId, attrs: node.attrs, text: node.text }),
+    );
+    nodeDigests.set(node, digest);
+  }
+  return digest;
+}
+
+/** What a subtree contributes to a fingerprint, beyond its own node digests. */
+interface SubtreeReading {
+  readonly digests: readonly string[];
+  /** Ids an instance in it may render: its set, its variant, swap targets in its overrides and props. */
+  readonly candidates: readonly string[];
+  /** Any node binds a token (a Property source, a Theme override, a text mark's `tokenRef`). */
+  readonly usesTokens: boolean;
+  /** The `(family, weight, italic)` keys its text uses. */
+  readonly fontKeys: ReadonlySet<string>;
+}
+
+/** A component set a page renders, addressed by the page that holds it. */
+interface SetAddress {
+  readonly pageId: string;
+  readonly setId: string;
+}
+
+const setKey = (address: SetAddress): string => `${address.pageId}\u0000${address.setId}`;
+
+function collectStrings(value: CrystalAttrValue | undefined, into: string[]): void {
+  if (typeof value === 'string') into.push(value);
+  else if (Array.isArray(value)) for (const item of value) collectStrings(item, into);
+  else if (value !== null && typeof value === 'object')
+    for (const item of Object.values(value as Record<string, CrystalAttrValue>)) collectStrings(item, into);
+}
+
+function textBindsToken(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(textBindsToken);
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  if (typeof record.tokenRef === 'string' && record.tokenRef.length > 0) return true;
+  return Object.values(record).some(textBindsToken);
+}
+
+/**
+ * One fingerprinting pass. Everything that is the same for every page of the
+ * call — page projections, referenced-set readings, the token digest and the
+ * registered fonts — is read once and shared; nothing outlives the call.
+ */
+class FingerprintRun {
+  private readonly projections = new Map<string, CrystalDocument>();
+  private readonly setReadings = new Map<string, SubtreeReading | null>();
+  private tokenDigest: string | undefined;
+  private fonts: readonly { readonly key: string; readonly digest: string }[] | undefined;
+
+  private readonly workspace: PageFingerprintWorkspace;
+
+  constructor(workspace: PageFingerprintWorkspace) {
+    this.workspace = workspace;
+  }
+
+  fingerprint(pageId: string): string | null {
+    const page = this.workspace.getPage(pageId);
+    if (!page) return null;
+    const own = this.readSubtree(pageId, null);
+    if (!own) return null;
+
+    let usesTokens = own.usesTokens;
+    const fontKeys = new Set(own.fontKeys);
+    const sets = new Map<string, string>();
+    const queue: { readonly id: string; readonly pageId: string }[] = own.candidates.map((id) => ({ id, pageId }));
+    for (let i = 0; i < queue.length; i++) {
+      const { id, pageId: from } = queue[i]!;
+      const address = this.resolveSet(id, from);
+      if (!address) continue;
+      const key = setKey(address);
+      if (sets.has(key)) continue;
+      const reading = this.readSet(address);
+      if (!reading) continue;
+      sets.set(key, sha256(canonicalJsonStringify(reading.digests)));
+      usesTokens ||= reading.usesTokens;
+      for (const fontKey of reading.fontKeys) fontKeys.add(fontKey);
+      for (const candidate of reading.candidates) queue.push({ id: candidate, pageId: address.pageId });
+    }
+
+    const payload = [
+      PAGE_PREVIEW_VERSION,
+      PAGE_PREVIEW_PRESET,
+      pagePreviewBackground(page),
+      own.digests,
+      [...sets.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      usesTokens ? this.readTokenDigest() : null,
+      fontKeys.size === 0 ? [] : this.readFonts().filter((font) => fontKeys.has(font.key)).map((font) => font.digest),
+    ];
+    return `pf1:${sha256(canonicalJsonStringify(payload))}`;
+  }
+
+  private projection(pageId: string): CrystalDocument | null {
+    let doc = this.projections.get(pageId);
+    if (doc === undefined) {
+      const page = this.workspace.getPage(pageId);
+      if (!page) return null;
+      doc = fromSceneGraph(page.sceneGraph, pageId, emptyDocument());
+      this.projections.set(pageId, doc);
+    }
+    return doc;
+  }
+
+  /** The page's roots (`rootId === null`) or one subtree, in pre-order. */
+  private readSubtree(pageId: string, rootId: string | null): SubtreeReading | null {
+    const doc = this.projection(pageId);
+    const graph = this.workspace.getPage(pageId)?.sceneGraph;
+    if (!doc || !graph) return null;
+    const digests: string[] = [];
+    const candidates: string[] = [];
+    const fontKeys = new Set<string>();
+    let usesTokens = false;
+    const visit = (node: CrystalNode): void => {
+      digests.push(nodeDigest(node));
+      const { attrs } = node;
+      if (attrs.bind !== undefined || attrs.themes !== undefined || textBindsToken(node.text)) usesTokens = true;
+      if (attrs.ofSet !== undefined || attrs.of !== undefined) {
+        collectStrings(attrs.ofSet, candidates);
+        collectStrings(attrs.of, candidates);
+        collectStrings(attrs.overrides, candidates);
+        collectStrings(attrs.props, candidates);
+      }
+      if (node.text !== null) {
+        const base = graph.getNode(node.id);
+        if (base) for (const font of scanTextNodeFonts(base)) fontKeys.add(fontTupleKey(font.family, font.weight, font.italic));
+      }
+      for (const childId of doc.childOrder.get(parentKey(pageId, node.id)) ?? []) {
+        const child = doc.nodes.get(childId);
+        if (child) visit(child);
+      }
+    };
+    if (rootId === null) {
+      for (const id of doc.childOrder.get(parentKey(pageId, null)) ?? []) {
+        const node = doc.nodes.get(id);
+        if (node) visit(node);
+      }
+    } else {
+      const root = doc.nodes.get(rootId);
+      if (!root) return null;
+      visit(root);
+    }
+    return { digests, candidates, usesTokens, fontKeys };
+  }
+
+  private readSet(address: SetAddress): SubtreeReading | null {
+    const key = setKey(address);
+    let reading = this.setReadings.get(key);
+    if (reading === undefined) {
+      reading = this.readSubtree(address.pageId, address.setId);
+      this.setReadings.set(key, reading);
+    }
+    return reading;
+  }
+
+  /**
+   * The component set an id names: the set itself, or the set holding a
+   * variant. A Yjs document may repeat a node id across pages, so the page the
+   * instance lives on is asked first, then every page in document order.
+   */
+  private resolveSet(id: string, fromPageId: string): SetAddress | null {
+    if (id.length === 0) return null;
+    const pageIds = [fromPageId, ...this.workspace.getPages().map((page) => page.id).filter((p) => p !== fromPageId)];
+    for (const pageId of pageIds) {
+      const graph = this.workspace.getPage(pageId)?.sceneGraph;
+      const node = graph?.getNode(id);
+      if (!graph || !node) continue;
+      if (hasComponent(node, 'componentSet')) return { pageId, setId: node.id };
+      const parent = node.parentId === null ? undefined : graph.getNode(node.parentId);
+      if (parent && hasComponent(parent, 'componentSet')) return { pageId, setId: parent.id };
+    }
+    return null;
+  }
+
+  private readTokenDigest(): string {
+    if (this.tokenDigest === undefined) {
+      const store = this.workspace.tokenStore;
+      this.tokenDigest = sha256(canonicalString([serializeTokenStore(store), store.getBaseFontSize()]));
+    }
+    return this.tokenDigest;
+  }
+
+  /** Registered fonts by text tuple, each digested from its metadata (ids are durable storage identities). */
+  private readFonts(): readonly { readonly key: string; readonly digest: string }[] {
+    if (this.fonts === undefined) {
+      this.fonts = this.workspace
+        .getFonts()
+        .map(({ bytes: _bytes, ...metadata }) => ({
+          key: fontTupleKey(metadata.family, metadata.weight, metadata.italic),
+          digest: sha256(canonicalString(metadata)),
+        }))
+        .sort((a, b) => (a.digest < b.digest ? -1 : a.digest > b.digest ? 1 : 0));
+    }
+    return this.fonts;
+  }
+}
+
+/**
+ * A fingerprint of what one page RENDERS as a preview, or `null` for a missing
+ * page: the preset, the page's background, its nodes in pre-order, every
+ * component set its instances render (transitively, wherever it lives), the
+ * token store when anything binds a token, and the registered fonts its text
+ * uses. The page's name is not part of it. Equal fingerprints mean the stored
+ * preview still shows the page; `"pf1:"` plus 64 hex.
+ */
+export function workspacePageFingerprint(workspace: PageFingerprintWorkspace, pageId: string): string | null {
+  return new FingerprintRun(workspace).fingerprint(pageId);
+}
+
+/**
+ * Fingerprints of several pages (every page, in document order, by default) in
+ * one pass that reads the shared inputs once. Missing pages are left out.
+ */
+export function workspacePageFingerprints(
+  workspace: PageFingerprintWorkspace,
+  pageIds?: readonly string[],
+): ReadonlyMap<string, string> {
+  const run = new FingerprintRun(workspace);
+  const result = new Map<string, string>();
+  for (const pageId of pageIds ?? workspace.getPages().map((page) => page.id)) {
+    const fingerprint = run.fingerprint(pageId);
+    if (fingerprint !== null) result.set(pageId, fingerprint);
+  }
+  return result;
+}

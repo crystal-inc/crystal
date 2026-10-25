@@ -21,6 +21,7 @@ import type {
   TeamId,
 } from '../types';
 import type { WorkspacePreviewRepository } from '../../preview/types';
+import type { PagePreviewReader } from '../../preview/pagePreviewTypes';
 
 function workspace<T extends WorkspaceRecord>(value: T) {
   const location: WorkspaceLocation =
@@ -205,6 +206,7 @@ export async function createHostedWorkspaceCatalog(input: {
       ({ ...value, authority: 'hosted' }) as TeamSummary;
     return {
       previews: input.previews,
+      pagePreviews: NO_HOSTED_PAGE_PREVIEWS,
       getLocalIdentity: () =>
         read(async () => ({ userId: identity.userId as UserId })),
       getWorkspace: (id) =>
@@ -361,3 +363,13 @@ export async function createHostedWorkspaceCatalog(input: {
     throw error;
   }
 }
+
+/**
+ * The server does not serve page previews yet, so a hosted catalog reads none
+ * and its page picker shows each page's own placeholder.
+ */
+const NO_HOSTED_PAGE_PREVIEWS: PagePreviewReader = {
+  list: async () => [],
+  readAsset: async () => null,
+  subscribe: () => () => {},
+};

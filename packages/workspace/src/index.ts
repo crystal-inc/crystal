@@ -59,11 +59,19 @@ export {
   type LocalWorkspaceCatalogOptions,
 } from './catalog';
 export {
+  PAGE_PREVIEW_HEIGHT,
+  PAGE_PREVIEW_PRESET,
+  PAGE_PREVIEW_WIDTH,
   WorkspacePreviewCodecError,
   decodeWorkspacePreviewManifest,
   parseWorkspacePreviewLease,
 } from './preview';
 export type {
+  PagePreviewPreset,
+  PagePreviewReader,
+  PagePreviewRecord,
+  PagePreviewRepository,
+  PagePreviewWriter,
   WorkspacePreviewAsset,
   WorkspacePreviewLease,
   WorkspacePreviewManifest,
@@ -128,6 +136,8 @@ export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
   flattenPageStrip,
+  DEFAULT_PAGE_CANVAS_COLOR,
+  pagePreviewBackground,
   groupMembers,
   lastRootIndex,
   nextUnusedGroupColor,

@@ -105,6 +105,28 @@ and requires no active renderer. Product-owned geometry can enrich those patches
 with its available metrics before publication; missing text metrics preserve the
 previous box.
 
+## Page previews
+
+`WorkspaceCatalog.pagePreviews` holds one picture per page of a file (preset
+`page-card-v1`, 720 × 450 JPEG, at most 1 MiB), next to the file's own preview.
+Every catalog reads them (`PagePreviewReader`: `list(workspaceId)`, `readAsset`,
+`subscribe` reporting the file whose records changed); a catalog that renders
+its own pages also writes them (`PagePreviewWriter`). A record carries the
+fingerprint it was rendered from and whether something was missing
+(`incomplete`). `commit` replaces a page's record only while its stored
+fingerprint still equals `expected` (`null` = none), so a late render never
+overwrites a newer one; `retain(workspaceId, pageIds)` deletes the records and
+pictures of every other page.
+
+The local adapter keeps a file's records under one key,
+`page-preview-index:<workspaceId>`, so listing is one read and a commit one
+compare-and-swap, and each picture under
+`page-preview-asset:<workspaceId>:<pageId>:<fingerprint>`; a replaced or
+retained-away picture is deleted. It invalidates through the catalog's
+`previews` map under `page:<workspaceId>`, which catalog and file-preview
+listeners ignore, since no listing changes with a page picture. The hosted
+catalog reads no page previews yet.
+
 ## Testing subpath
 
 ```ts
@@ -330,6 +352,10 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 `doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside history: immutable, content-addressed resources may outlive the node that currently references them.
 
 **Images outside the document.** An image key is its bytes' SHA-256 (`computeImageHash`, 64 hex). When the host installs a store with `installWorkspaceImageStoreProvider(provider)`, `addImage` hands bytes under such a key to that document's `WorkspaceImageStore` instead of the `images` map, so they are never part of a snapshot, a bootstrap or the document's IndexedDB copy; images staged by an atomic action go the same way and need no rollback, an orphan under its own digest being harmless. `getImage` answers from the map, then from the store's memory; `loadImage(key)` also lets the store fetch. Keys minted before SHA-256 (40-hex FNV) stay in the map and are read from there. An entry of the map may instead hold a marker (`encodeStoredImageRef`) naming the SHA-256 its bytes moved to; `getImage` / `loadImage` resolve it through the store, so references to the old key keep working without rewriting any node. `hasImage` answers whether a key is referenced at all, held or moved, and is what producers dedup on. `loadWorkspaceImage(workspaceId, key)` reads a store without an open document. Without a provider every image stays in the document, as before.
+
+## Page canvas background
+
+`WorkspacePage.canvasBackground` is the page's own stored background (`parsePageCanvasBackground` refuses anything that is not a whole one), or `null`. `DEFAULT_PAGE_CANVAS_COLOR` (`#fafafa`) is the light-theme colour a page without one is drawn on — the product's default work surface is this constant — and `pagePreviewBackground(page)` is the colour a page preview is drawn on: the stored colour, else that default, never the viewer's theme or preference.
 
 ## Revisions and snapshots
 

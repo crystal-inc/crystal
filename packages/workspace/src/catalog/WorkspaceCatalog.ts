@@ -15,6 +15,7 @@ import type {
   WorkspaceSummary,
 } from './types';
 import type { WorkspacePreviewRepository } from '../preview/types';
+import type { PagePreviewRepository } from '../preview/pagePreviewTypes';
 
 /**
  * Product-domain boundary for workspace metadata.
@@ -24,6 +25,8 @@ import type { WorkspacePreviewRepository } from '../preview/types';
  */
 export interface WorkspaceCatalog {
   readonly previews: WorkspacePreviewRepository;
+  /** Per-page pictures for the page picker; a catalog that renders its pages also writes them. */
+  readonly pagePreviews: PagePreviewRepository;
   getLocalIdentity(): Promise<LocalIdentity>;
   listTeams(): Promise<readonly TeamSummary[]>;
   /** Local records retain their persisted shape; hosted projections may have unknown attribution. */

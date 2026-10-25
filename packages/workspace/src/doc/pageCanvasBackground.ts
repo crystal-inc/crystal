@@ -22,3 +22,20 @@ export function parsePageCanvasBackground(
   if (pattern !== 'dots' && pattern !== 'plain') return null;
   return { color, pattern };
 }
+
+/**
+ * The colour a page without a background of its own is drawn on, in the light
+ * theme. The editor's default work surface and every page preview share it.
+ */
+export const DEFAULT_PAGE_CANVAS_COLOR = '#fafafa';
+
+/**
+ * The colour a page's preview is drawn on: the page's stored canvas colour, or
+ * the light-theme default. Never the viewer's theme or preference — a preview
+ * is one picture of the document, the same for every reader.
+ */
+export function pagePreviewBackground(
+  page: { readonly canvasBackground: PageCanvasBackground | null } | undefined,
+): string {
+  return page?.canvasBackground?.color ?? DEFAULT_PAGE_CANVAS_COLOR;
+}

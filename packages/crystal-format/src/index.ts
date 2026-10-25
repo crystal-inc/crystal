@@ -59,3 +59,9 @@ export {
   type CrystalManifest,
   type UnpackOptions,
 } from './container/container';
+export {
+  PAGE_PREVIEW_VERSION,
+  workspacePageFingerprint,
+  workspacePageFingerprints,
+  type PageFingerprintWorkspace,
+} from './fingerprint/pageFingerprint';
