@@ -7,6 +7,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   getInlineEditMode,
+  createsSelectionScope,
   hasComponent,
   isInertContainer,
   type BaseNode,
@@ -162,6 +163,7 @@ export function resolveGuardedBodyTarget(
     target: child.parentTarget,
   });
   if (parent === undefined) return unguarded;
+  if (!createsSelectionScope(parent.node)) return unguarded;
   // Inert containers stay pass-through until selected by their label, layers
   // or marquee. Once selected, their box is a grab surface like any parent's;
   // coincident children must then use the same completed-second-click entry.

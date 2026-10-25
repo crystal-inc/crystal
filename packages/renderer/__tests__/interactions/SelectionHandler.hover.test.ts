@@ -402,11 +402,12 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     handler.onPointerMove(move(100, 100), canvas);
     expect(h.selection.hoveredId).toBe(frame.id);
 
-    // And it keeps agreeing once the click has landed.
+    // The initial coincident guard selects the root; once selected, the
+    // ordinary workspace rule exposes its direct child to the next click.
     handler.onPointerDown(down(100, 100), canvas);
     await handler.onPointerUp(up(100, 100), canvas);
     expect(h.selection.selectedIds).toEqual(new Set([frame.id]));
-    expect(h.selection.hoveredId).toBe(frame.id);
+    expect(h.selection.hoveredId).toBe(full.id);
   });
 
   it('keeps hover and ordinary clicks on a full-size child after entering it', async () => {

@@ -54,7 +54,21 @@ export class DeltaWireRegistry {
     string,
     Set<string>
   >();
+  // Canonical reverse index of live scene demand; node retirement and bulk reset
+  // release it alongside nodeAssetSources. Resource-only lookups do not enter it.
+  private readonly sceneAssetRefCounts = this.cacheScope.map<string, number>();
   private writingAssetSources: Set<string> | null = null;
+
+  private releaseNodeAssets(nodeId: string): void {
+    const previous = this.nodeAssetSources.get(nodeId);
+    if (previous)
+      for (const src of previous) {
+        const count = this.sceneAssetRefCounts.get(src)! - 1;
+        if (count === 0) this.sceneAssetRefCounts.delete(src);
+        else this.sceneAssetRefCounts.set(src, count);
+      }
+    this.nodeAssetSources.delete(nodeId);
+  }
 
   /** Track the exact image references emitted by each live node's wire record. */
   recordNodeAssets<T>(nodeId: string, write: () => T): T {
@@ -63,11 +77,22 @@ export class DeltaWireRegistry {
     this.writingAssetSources = sources;
     try {
       const result = write();
+      this.releaseNodeAssets(nodeId);
       this.nodeAssetSources.set(nodeId, sources);
+      for (const src of sources)
+        this.sceneAssetRefCounts.set(
+          src,
+          (this.sceneAssetRefCounts.get(src) ?? 0) + 1,
+        );
       return result;
     } finally {
       this.writingAssetSources = previous;
     }
+  }
+
+  referencesAsset(src: string): boolean {
+    if (this.writingAssetSources?.has(src)) return true;
+    return this.sceneAssetRefCounts.has(src);
   }
 
   async awaitReferencedAssets(): Promise<boolean> {
@@ -199,12 +224,23 @@ export class DeltaWireRegistry {
    * best-effort and never throws into the serialize path.
    */
   assetIdFor(src: string): number {
+    const firstSceneReference =
+      this.writingAssetSources !== null && !this.referencesAsset(src);
     this.writingAssetSources?.add(src);
-    const existing = this.assetIds.get(src);
-    if (existing !== undefined) return existing;
-    const id = this.assets?.assetIdFor(src) ?? this.nextAssetId++;
-    this.assetIds.set(src, id);
-    void this.assets?.ensureLoaded(src);
+    let id = this.assetIds.get(src);
+    if (id === undefined) {
+      id = this.assets?.assetIdFor(src) ?? this.nextAssetId++;
+      this.assetIds.set(src, id);
+      void this.assets?.ensureLoaded(src);
+    }
+    // A cached animation source may have been skipped before this page had any
+    // scene references. Publish once at its first scene use, after recording
+    // demand and assigning the ID. The channel deduplicates an already-pushed
+    // registration. Resource-only ID lookups never create scene demand.
+    if (firstSceneReference) {
+      const bytes = this.assets?.get(src);
+      if (bytes) this.assets?.register(src, bytes);
+    }
     return id;
   }
 
@@ -264,6 +300,7 @@ export class DeltaWireRegistry {
    */
   resetIdSpace(): void {
     this.nodeAssetSources.clear();
+    this.sceneAssetRefCounts.clear();
     this.projectedTransforms.clear();
     this.interned.clear();
     this.nextInternId = 1;
@@ -291,7 +328,7 @@ export class DeltaWireRegistry {
    * subtree on the reader and survives the REMOVE, so it keeps its id.
    */
   retireSubtree(nodeId: string): void {
-    this.nodeAssetSources.delete(nodeId);
+    this.releaseNodeAssets(nodeId);
     this.projectedTransforms.delete(nodeId);
     const children = this.childOrder.get(nodeId);
     if (children !== undefined) {

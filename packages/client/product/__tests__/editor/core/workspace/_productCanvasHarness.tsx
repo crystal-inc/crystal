@@ -311,6 +311,7 @@ export function setupProductCanvasHarness(
             registerAsset(_id, bytes) {
               work.assets.push(bytes.slice());
             },
+            registerAnimationClip() {},
             render: () => {
               work.renders++;
               return 0;

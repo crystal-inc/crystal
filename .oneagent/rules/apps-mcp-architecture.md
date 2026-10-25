@@ -89,7 +89,7 @@ the existing `CRYSTAL_MCP_*` environment settings.
 
 Relevant document tools start session-owned canvas/page working indicators.
 They stay active between calls, including reasoning and work in other services.
-As a presentation fallback, indicators hide after 40 seconds without a new Crystal
+As a presentation fallback, indicators hide after 50 seconds without a new Crystal
 MCP tool call from the same connection. Every tool call resets that connection's
 clock; response chunks do not. Expiry does not cancel calls, close the MCP session,
 or affect the internal Crystal agent. New calls can show indicators again.

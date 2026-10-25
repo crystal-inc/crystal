@@ -353,6 +353,12 @@ pub struct RenderState {
     /// generation. Exact source/revision/geometry/stroke keys are shared with
     /// paint and pinned export; live ownership and readiness stay in the plan.
     text_override_layout: OverrideTextLayoutCache,
+    /// Immutable definitions live with this resource owner/context, across node bulk resets.
+    animation_player: crate::render::animations::player::AnimationPlayer,
+    animation_instances_pending: bool,
+    animation_frame_ms: f64,
+    pub(crate) animation_clips:
+        std::collections::HashMap<u32, crate::render::animations::AnimationClip>,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
     /// (selection + handles, snap guides, marquee, hover, container labels,
     /// remote cursors), pushed each frame via `set_chrome`. Skia-free — the 7a.3
@@ -632,6 +638,10 @@ impl RenderState {
             text_layout: TextLayoutCache::new(),
             retained_text_layout: Default::default(),
             text_override_layout: OverrideTextLayoutCache::new(),
+            animation_player: Default::default(),
+            animation_instances_pending: false,
+            animation_frame_ms: 0.,
+            animation_clips: std::collections::HashMap::new(),
             chrome: ChromeState::default(),
             background: BackgroundSlot::default(),
             effect_executor: None,

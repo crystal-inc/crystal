@@ -1,6 +1,6 @@
 {
   "_versionComment": "THE BUNDLE-COMPATIBILITY STAMP FOR BOTH CHANNELS. Bump it for ANY wire-shape change, scene or chrome. The scene channel checks magic+version and recovers through deltaApplyRecovery -> signalReloadRequired; the chrome channel has neither, and set_chrome silently keeps the previous frame on a decode failure, so a chrome-only skew freezes the canvas chrome with no error anywhere. Deltas are pushed on any scene change, so bumping this is what makes a chrome skew surface at all. Three chrome wire changes (8937142f6, 172bd8af3, and the label-placement record) shipped without a bump before this note existed.",
-  "magic": "GLZD", "version": 13,
+  "magic": "GLZD", "version": 14,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
@@ -126,7 +126,9 @@
       { "name": "componentSetOutlineCount", "type": "u16" },
       { "name": "hoverVertexCount", "type": "u16" },
       { "name": "autoLayoutMarkCount", "type": "u16" },
-      { "name": "sceneRevealCount", "type": "u16" }
+      { "name": "sceneRevealCount", "type": "u16" },
+      { "name": "animationCount", "type": "u16" },
+      { "name": "animationVersion", "type": "u16" }
     ],
     "sceneRevealRecord": [
       { "name": "id", "type": "u32" },
@@ -281,5 +283,187 @@
     "lodSolidFills": 0.35,
     "lodHideText": 0.12,
     "lodMinLabel": 0.2
+  },
+  "animationVersion": 2,
+  "animationMagic": 1296649793,
+  "animationLimits": {
+    "BYTES": 16777216,
+    "PRIMITIVES": 256,
+    "VARIANTS": 16,
+    "SAMPLES": 100000,
+    "FRAMES": 100000,
+    "POINTS": 65536,
+    "CLIPS": 1024,
+    "INSTANCES": 4096,
+    "TINTS": 256
+  },
+  "animationLayout": {
+    "instance": [
+      { "name": "id", "type": "u32" },
+      { "name": "generation", "type": "u32" },
+      { "name": "clipId", "type": "u32" },
+      { "name": "elapsedMs", "type": "f32" },
+      { "name": "flags", "type": "u32" },
+      { "name": "placement0", "type": "f32x4" },
+      { "name": "placement1", "type": "f32x4" },
+      { "name": "tintCount", "type": "u32" }
+    ],
+    "header": [
+      {
+        "name": "magic",
+        "type": "u32"
+      },
+      {
+        "name": "version",
+        "type": "u32"
+      },
+      {
+        "name": "byteLength",
+        "type": "u32"
+      },
+      {
+        "name": "durationMs",
+        "type": "f32"
+      },
+      {
+        "name": "introDurationMs",
+        "type": "f32"
+      },
+      {
+        "name": "flags",
+        "type": "u32"
+      },
+      {
+        "name": "bounds",
+        "type": "f32x4"
+      },
+      {
+        "name": "clip",
+        "type": "f32x4"
+      },
+      {
+        "name": "primitiveCount",
+        "type": "u32"
+      },
+      {
+        "name": "reducedPrimitiveCount",
+        "type": "u32"
+      }
+    ],
+    "primitive": [
+      {
+        "name": "kind",
+        "type": "u32"
+      },
+      {
+        "name": "tintSlot",
+        "type": "u32"
+      },
+      {
+        "name": "bounds",
+        "type": "f32x4"
+      },
+      {
+        "name": "sampleCount",
+        "type": "u32"
+      },
+      {
+        "name": "variantCount",
+        "type": "u32"
+      },
+      {
+        "name": "pointCount",
+        "type": "u32"
+      },
+      {
+        "name": "closed",
+        "type": "u32"
+      },
+      {
+        "name": "widthCssPx",
+        "type": "f32"
+      },
+      { "name": "radius", "type": "f32" }
+    ],
+    "sample": [
+      {
+        "name": "timeMs",
+        "type": "f32"
+      },
+      {
+        "name": "a",
+        "type": "f32"
+      },
+      {
+        "name": "b",
+        "type": "f32"
+      },
+      {
+        "name": "c",
+        "type": "f32"
+      },
+      {
+        "name": "d",
+        "type": "f32"
+      },
+      {
+        "name": "e",
+        "type": "f32"
+      },
+      {
+        "name": "f",
+        "type": "f32"
+      },
+      {
+        "name": "opacity",
+        "type": "f32"
+      }
+    ],
+    "variant": [
+      {
+        "name": "density",
+        "type": "f32"
+      },
+      {
+        "name": "assetId",
+        "type": "u32"
+      },
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "height",
+        "type": "u32"
+      },
+      {
+        "name": "padding",
+        "type": "u32"
+      },
+      {
+        "name": "frameCount",
+        "type": "u32"
+      }
+    ],
+    "frame": [
+      {
+        "name": "timeMs",
+        "type": "f32"
+      },
+      {
+        "name": "rect",
+        "type": "f32x4"
+      }
+    ],
+    "point": [
+      {
+        "name": "x",
+        "type": "f32"
+      },
+      {
+        "name": "y",
+        "type": "f32"
+      }
+    ]
   }
 }

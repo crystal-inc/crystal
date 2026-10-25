@@ -94,6 +94,11 @@ impl From<Result<PdfExport, PdfExportFailure>> for PdfExportOutcome {
 /// One variant per wasm export (see the module doc for the exclusions).
 pub(crate) enum Msg {
     // ── mutations (fire-and-forget) ──────────────────────────────────────────
+    RegisterAnimationClip {
+        id: u32,
+        bytes: Vec<u8>,
+        reply: Reply<()>,
+    },
     RegisterAsset {
         id: u32,
         bytes: Vec<u8>,

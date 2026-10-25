@@ -4,15 +4,16 @@ import {
   containerLabelAccessoryPlacement,
   type ContainerLabelPresentation,
   type SceneReveal,
+  type CanvasAnimationPort,
+  type CanvasAnimationInstance,
 } from '@repo/renderer';
+import { AGENT_CANVAS_SCAN_MS } from './agentCanvasMotion';
 import {
-  createAgentCanvasMotion,
-  AGENT_CANVAS_SCAN_MS,
-  type AgentCanvasMotion,
-} from './agentCanvasMotion';
-import { AGENT_WORK_CELL_DELAYS_MS } from './agentWorkIndicatorTiming';
+  createAgentCanvasAnimations,
+  agentCanvasWorldPlacement,
+  agentCanvasTintAlpha,
+} from './agentCanvasAnimations';
 import { createCacheScope } from '@repo/shared';
-import type { ViewportState } from '@repo/engine/geometry';
 import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 import type {
   AgentCanvasActivityStore,
@@ -28,19 +29,21 @@ import {
 export interface AgentCanvasPresentationSource {
   readonly documentVisibility?: 'browser' | 'native-window';
   readonly store: AgentCanvasActivityStore;
+  getAnimationPort(): CanvasAnimationPort | undefined;
+  subscribeRenderer?(listener: () => void): () => void;
+  getTints(): readonly number[];
+  subscribeTints?(listener: () => void): () => void;
   getGeometry(id: string): CanvasQuad | null;
   captureGeometry(): (id: string) => CanvasQuad | null;
   captureChanges?(isGrowing: (id: string) => boolean): ScenePresentationReader;
   getAncestorIds?(id: string): readonly string[];
   setReveals?(reveals: readonly SceneReveal[]): void;
   getRootIds(): readonly string[];
-  getFrameLabel?(id: string): ContainerLabelPresentation | null;
+  getFrameLabel(id: string): ContainerLabelPresentation | null;
   subscribeFrameLabels?(listener: () => void): () => void;
   getFrameIds(ids: readonly string[]): readonly string[];
   getPageId(): string;
-  getViewport(): ViewportState;
   subscribeGeometry(listener: () => void): () => void;
-  subscribeViewport(listener: () => void): () => void;
   subscribeCanonical(
     listener: (event: WorkspaceCanonicalActivity) => void,
   ): () => void;
@@ -50,10 +53,9 @@ interface Effect {
   readonly key: string;
   readonly owner: string;
   readonly id: string;
-  readonly group: SVGGElement;
-  readonly polygon: SVGPolygonElement;
-  readonly clip: SVGPolygonElement;
-  readonly motion: AgentCanvasMotion | null;
+  readonly animationId: string;
+  readonly animationStart: number;
+  opacity: number;
   readonly operation: CanvasActivity['operation'];
   readonly preview: boolean;
   readonly created: boolean;
@@ -69,11 +71,8 @@ interface Effect {
   moving: boolean;
   working: boolean;
 }
-const SVG = 'http://www.w3.org/2000/svg';
-let presentationId = 0;
 const keyOf = (r: CanvasCommitReceipt) =>
   `${r.generation}:${r.serverSequence}:${r.stateHash}`;
-const points = (q: CanvasQuad) => q.map((p) => `${p.x},${p.y}`).join(' ');
 const bounds = (q: CanvasQuad) => ({
   x: Math.min(...q.map((p) => p.x)),
   y: Math.min(...q.map((p) => p.y)),
@@ -83,35 +82,29 @@ const bounds = (q: CanvasQuad) => ({
 const same = (a: CanvasQuad, b: CanvasQuad) =>
   a.every((p, i) => p.x === b[i]?.x && p.y === b[i]?.y);
 
-/** Owned DOM chrome shared by WASM and native; never mutates content or selection. */
+/** View-owned activity and geometry; playback belongs to the shared renderer. */
 export function mountAgentCanvasPresentation(
   root: HTMLElement,
   source: AgentCanvasPresentationSource,
 ): () => void {
-  const prefix = `agent-canvas-${++presentationId}`;
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('width', '100%');
-  svg.setAttribute('height', '100%');
-  svg.setAttribute('aria-hidden', 'true');
-  const defs = document.createElementNS(SVG, 'defs');
-  svg.append(defs);
-  const world = document.createElementNS(SVG, 'g');
-  const frameWork = document.createElementNS(SVG, 'g');
-  world.append(frameWork);
-  // View-owned DOM records: at most one outline for each active root frame.
-  const workingFrames = new Map<string, SVGPolygonElement>();
-  svg.append(world);
-  root.append(svg);
-  const loader = document.createElement('div');
-  loader.className = 'agent-canvas-loader';
-  loader.dataset.agentLoader = '';
-  loader.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 9; i++) {
-    const cell = document.createElement('i');
-    cell.style.setProperty('--cell-delay', `${AGENT_WORK_CELL_DELAYS_MS[i]}ms`);
-    loader.append(cell);
-  }
-  root.append(loader);
+  const animations = createAgentCanvasAnimations(
+    source.getAnimationPort,
+    () => performance.now(),
+    () => update(),
+  );
+  let loaderStart: number | undefined;
+  let loaderGeneration = 0;
+  const workingFrames = new Map<
+    string,
+    { quad: CanvasQuad; start: number; visible: boolean }
+  >();
+  let loader:
+    | {
+        placement: CanvasAnimationInstance['placement'];
+        opacity: number;
+        visibility: 'labels' | 'always';
+      }
+    | undefined;
   const media =
     typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -160,16 +153,8 @@ export function mountAgentCanvasPresentation(
           )
         : quad;
     effect.displayed = visible;
-    const value = points(visible);
-    if (effect.polygon.getAttribute('points') === value) return;
-    effect.polygon.setAttribute('points', value);
-    effect.clip.setAttribute('points', value);
-    effect.motion?.paint(visible);
   };
   const remove = (effect: Effect) => {
-    effect.motion?.dispose();
-    effect.group.remove();
-    effect.clip.parentElement?.remove();
     effects.delete(effect.key);
   };
   let workingTop: ({ id: string } & ReturnType<typeof bounds>) | undefined;
@@ -179,15 +164,16 @@ export function mountAgentCanvasPresentation(
     const pageId = source.getPageId();
     if (pageId === attachedPageId) return false;
     attachedPageId = pageId;
+    animations.clearPage();
     clearSceneMotion();
     pendingEffects.clear();
     for (const effect of [...effects.values()]) remove(effect);
     before.clear();
     runFrames.clear();
-    frameWork.replaceChildren();
     workingFrames.clear();
     workingTop = undefined;
     hasVisibleWork = false;
+    loaderStart = undefined;
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
     return true;
@@ -215,9 +201,9 @@ export function mountAgentCanvasPresentation(
     if (active.length === 0 && settling.length === 0) {
       runFrames.clear();
       hasVisibleWork = false;
+      loaderStart = undefined;
       workingTop = undefined;
-      loader.hidden = true;
-      frameWork.replaceChildren();
+      loader = undefined;
       workingFrames.clear();
       return;
     }
@@ -264,92 +250,128 @@ export function mountAgentCanvasPresentation(
       .sort((a, b) => a.y - b.y || a.x - b.x);
     const outlined = hinted.length ? roots : roots.slice(0, 1);
     const visibleFrames = new Set(outlined.map((frame) => frame.id));
-    for (const [id, outline] of workingFrames) {
+    for (const id of workingFrames.keys()) {
       if (!visibleFrames.has(id)) {
-        outline.remove();
         workingFrames.delete(id);
       }
     }
     for (const frame of outlined) {
       const quad = frame.quad;
-      let outline = workingFrames.get(frame.id);
-      if (!outline) {
-        outline = document.createElementNS(SVG, 'polygon');
-        outline.classList.add('agent-canvas-working-frame');
-        outline.dataset.agentWorkingFrame = frame.id;
-        outline.setAttribute('vector-effect', 'non-scaling-stroke');
-        frameWork.append(outline);
-        workingFrames.set(frame.id, outline);
-      }
-      const value = points(quad);
-      if (outline.getAttribute('points') !== value)
-        outline.setAttribute('points', value);
-      outline.style.visibility =
-        sceneMotion.readyAt(frame.id, true, performance.now(), 'edit') >
-        performance.now()
-          ? 'hidden'
-          : 'visible';
+      const previous = workingFrames.get(frame.id);
+      workingFrames.set(frame.id, {
+        quad,
+        start: previous?.start ?? performance.now(),
+        visible:
+          sceneMotion.readyAt(frame.id, true, performance.now(), 'edit') <=
+          performance.now(),
+      });
     }
     workingTop = roots[0];
   };
-  const positionLoader = (x: number, y: number, angleRad = 0) => {
-    const transform = `translate3d(${x}px, ${y}px, 0) rotate(${angleRad}rad)`;
-    if (loader.style.transform !== transform)
-      loader.style.transform = transform;
+  const publish = () => {
+    const now = performance.now();
+    const tints = source.getTints();
+    const values: CanvasAnimationInstance[] = [];
+    if (!hidden) {
+      for (const [id, frame] of workingFrames)
+        if (frame.visible)
+          values.push({
+            id: `working:${id}`,
+            generation: 1,
+            clipId: 'breathe',
+            elapsedMs: now - frame.start,
+            placement: agentCanvasWorldPlacement(frame.quad),
+            tints,
+            reducedMotion: reduced(),
+          });
+      for (const effect of effects.values()) {
+        const value = {
+          generation: 1,
+          elapsedMs: now - effect.animationStart,
+          placement: agentCanvasWorldPlacement(effect.displayed),
+          reducedMotion: reduced(),
+        };
+        const alpha =
+          effect.operation === 'edit'
+            ? 1
+            : effect.operation === 'read'
+              ? 0.27
+              : effect.operation === 'look'
+                ? 0
+                : 0.32;
+        values.push({
+          ...value,
+          id: `${effect.animationId}:outline`,
+          clipId: 'outline',
+          tints: tints.map((tint) =>
+            agentCanvasTintAlpha(tint, effect.opacity * alpha),
+          ),
+        });
+        if (
+          effect.operation !== 'edit' &&
+          effect.activity.animate &&
+          !reduced()
+        )
+          values.push({
+            ...value,
+            id: `${effect.animationId}:motion`,
+            clipId: effect.operation,
+            tints: tints.map((tint) =>
+              agentCanvasTintAlpha(tint, effect.opacity),
+            ),
+          });
+      }
+      const currentLoader = loader;
+      if (currentLoader)
+        values.push({
+          id: 'loader',
+          generation: loaderGeneration,
+          clipId: 'loader',
+          elapsedMs: now - (loaderStart ?? now),
+          placement: currentLoader.placement,
+          visibility: currentLoader.visibility,
+          tints: tints.map((tint) =>
+            agentCanvasTintAlpha(tint, currentLoader.opacity),
+          ),
+          reducedMotion: reduced(),
+        });
+    }
+    animations.set(values);
   };
-  const updateViewport = () => {
-    if (rebindPage()) updateWorkingFrames();
-    const vp = source.getViewport();
-    const transform = `translate(${vp.x} ${vp.y}) scale(${vp.scale})`;
-    if (world.getAttribute('transform') !== transform)
-      world.setAttribute('transform', transform);
-    if (!hasVisibleWork) {
-      loader.hidden = true;
+  const updateLoader = () => {
+    loader = undefined;
+    if (!hasVisibleWork || hidden) {
+      publish();
       return;
     }
-    const top = workingTop;
-    const label = top && source.getFrameLabel?.(top.id);
-    if (source.getFrameLabel) {
-      // The renderer owns eligibility, LOD, collision and rotation. No sticky
-      // viewport fallback: when the frame name disappears, its accessory does too.
-      if (!label) {
-        loader.hidden = true;
-        return;
+    const label = workingTop && source.getFrameLabel(workingTop.id);
+    // The renderer owns eligibility/collision and resolves this accessory in
+    // the same chrome frame. Both anchors come from its original world placement.
+    if (label) {
+      if (loaderStart === undefined) {
+        loaderStart = performance.now();
+        loaderGeneration++;
       }
-      const b = label.bounds.aabb;
-      loader.hidden =
-        hidden ||
-        (root.clientWidth > 0 &&
-          (b.x + b.width <= 0 || b.x >= root.clientWidth)) ||
-        (root.clientHeight > 0 &&
-          (b.y + b.height <= 0 || b.y >= root.clientHeight));
-      const { origin, angleRad } = containerLabelAccessoryPlacement(label, 8);
-      positionLoader(origin.x, origin.y, angleRad);
-      loader.style.opacity = String(label.opacity);
-    } else {
-      // Standalone adapters without renderer label readback retain their
-      // existing geometry fallback. Product canvases always supply the port.
-      loader.hidden = hidden;
-      if (top) {
-        const left = (top.x + top.width) * vp.scale + vp.x - 11;
-        const y = top.y * vp.scale + vp.y - 19;
-        positionLoader(
-          root.clientWidth > 0
-            ? Math.max(8, Math.min(left, root.clientWidth - 19))
-            : left,
-          root.clientHeight > 0
-            ? Math.max(8, Math.min(y, root.clientHeight - 19))
-            : y,
-        );
-      } else {
-        positionLoader(Math.max(8, root.clientWidth - 19), 8);
-      }
+      const { worldAnchor, offsetCssPx, angleRad } =
+        containerLabelAccessoryPlacement(label, 8);
+      loader = {
+        placement: {
+          kind: 'screen',
+          worldAnchor: [worldAnchor.x, worldAnchor.y],
+          offsetCssPx: [offsetCssPx.x, offsetCssPx.y],
+          sizeCssPx: [8, 8],
+          rotation: angleRad,
+        },
+        opacity: label.opacity,
+        visibility: 'labels',
+      };
     }
+    publish();
   };
   const updateChrome = () => {
     rebindPage();
     updateWorkingFrames();
-    updateViewport();
+    updateLoader();
   };
   const tick = (now: number) => {
     raf = null;
@@ -409,13 +431,12 @@ export function mountAgentCanvasPresentation(
           : Math.min(1, (now - effect.start) / effect.duration);
         const ease = 1 - Math.pow(1 - progress, 3);
         paint(effect, interpolateCanvasQuad(effect.from, effect.to, ease));
-        if (effect.removed) effect.group.style.opacity = String(1 - ease);
+        if (effect.removed) effect.opacity = 1 - ease;
         if (progress === 1) effect.moving = false;
       }
       if (!effect.working && !effect.removed) {
         const remaining = effect.expires - now;
-        if (remaining < 150)
-          effect.group.style.opacity = String(reduced() ? 1 : remaining / 150);
+        if (remaining < 150) effect.opacity = reduced() ? 1 : remaining / 150;
       }
       next ||= effect.moving || !effect.working;
     }
@@ -470,34 +491,6 @@ export function mountAgentCanvasPresentation(
       if (!earlier) return null;
       remove(earlier);
     }
-    const group = document.createElementNS(SVG, 'g');
-    group.dataset.agentEffect = activity.operation;
-    const clipPath = document.createElementNS(SVG, 'clipPath');
-    clipPath.id = `${prefix}-${++effectCounter}`;
-    const clip = document.createElementNS(SVG, 'polygon');
-    clipPath.append(clip);
-    defs.append(clipPath);
-    const polygon = document.createElementNS(SVG, 'polygon');
-    polygon.setAttribute('fill', 'none');
-    polygon.setAttribute('stroke', 'currentColor');
-    polygon.setAttribute('stroke-width', '1');
-    polygon.setAttribute('vector-effect', 'non-scaling-stroke');
-    group.append(polygon);
-    const motion =
-      activity.operation !== 'edit' && activity.animate && !reduced()
-        ? createAgentCanvasMotion(defs, clipPath.id, activity.operation)
-        : null;
-    if (motion) group.append(motion.element);
-    polygon.setAttribute(
-      'opacity',
-      activity.operation === 'edit'
-        ? '1'
-        : activity.operation === 'read'
-          ? '.27'
-          : activity.operation === 'look'
-            ? '0'
-            : '.32',
-    );
     const now = performance.now();
     const changed = !same(from, to);
     const duration =
@@ -514,10 +507,9 @@ export function mountAgentCanvasPresentation(
       key,
       owner: activity.owner,
       id,
-      group,
-      polygon,
-      clip,
-      motion,
+      animationId: `effect:${activity.operation}:${++effectCounter}`,
+      animationStart: now,
+      opacity: 1,
       operation: activity.operation,
       preview: activity.previewGeometry !== undefined,
       created,
@@ -535,7 +527,6 @@ export function mountAgentCanvasPresentation(
     };
     if (removed) effect.expires = now + (duration || 1);
     effects.set(key, effect);
-    world.append(group);
     paint(effect, duration ? from : to);
     wake();
     return effect;
@@ -735,11 +726,14 @@ export function mountAgentCanvasPresentation(
   });
   const offStore = source.store.subscribe(update);
   const offGeometry = source.subscribeGeometry(updateGeometry);
-  const offViewport = source.subscribeViewport(updateViewport);
-  const offFrameLabels = source.subscribeFrameLabels?.(updateViewport);
+  const offFrameLabels = source.subscribeFrameLabels?.(updateLoader);
+  const offRenderer = source.subscribeRenderer?.(() => {
+    animations.rebind(true);
+    updateChrome();
+  });
+  const offTints = source.subscribeTints?.(publish);
   const onVisibility = () => {
     hidden = documentIsHidden();
-    root.hidden = hidden;
     if (hidden) {
       clearSceneMotion();
       pendingEffects.clear();
@@ -751,9 +745,9 @@ export function mountAgentCanvasPresentation(
       update();
       wake();
     }
+    publish();
   };
   const onMotion = () => {
-    root.classList.toggle('agent-canvas-reduced', reduced());
     if (reduced()) clearSceneMotion();
     for (const effect of effects.values()) {
       effect.moving = false;
@@ -778,7 +772,8 @@ export function mountAgentCanvasPresentation(
     if (raf !== null) cancelAnimationFrame(raf);
     offStore();
     offGeometry();
-    offViewport();
+    offRenderer?.();
+    offTints?.();
     offFrameLabels?.();
     offCanonical();
     clearSceneMotion();
@@ -790,6 +785,6 @@ export function mountAgentCanvasPresentation(
     cache.dispose();
     effects.clear();
     workingFrames.clear();
-    root.replaceChildren();
+    animations.dispose();
   };
 }

@@ -202,7 +202,11 @@ interface Setup {
  * Zoom separates the drag threshold (world units) from the snap band (screen
  * px), so a sub-threshold nudge can be a real write. See {@link pressAt}.
  */
-function setup(initialSelection: string[] = [], scale = 1): Setup {
+function setup(
+  initialSelection: string[] = [],
+  scale = 1,
+  nestedParents: readonly string[] = [],
+): Setup {
   const graph = createStandaloneSceneGraph();
   const add = (
     id: string,
@@ -297,6 +301,12 @@ function setup(initialSelection: string[] = [], scale = 1): Setup {
       componentVariant: { coordinates: {} },
     },
   );
+
+  for (const id of nestedParents) {
+    const wrapperId = `workspace-${id}`;
+    add(wrapperId, 'frame', { x: 0, y: 0, width: 4000, height: 4000 });
+    graph.moveNode(id, wrapperId);
+  }
 
   const selectedIds = new Set<string>(initialSelection);
   const selectedTargets: SceneTarget[] = initialSelection.map(nodeSceneTarget);
@@ -538,8 +548,8 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     },
   );
 
-  it('keeps a selected frame closed, enters a smaller child only after the second release, and closes again on parent selection', async () => {
-    const s = setup(['loose']);
+  it('keeps a selected nested frame closed, enters a smaller child only after the second release, and closes again on parent selection', async () => {
+    const s = setup(['loose'], 1, ['loose']);
     const at = { clientX: PRESS.small.x, clientY: PRESS.small.y };
     s.handler.onPointerMove(pointerEvent('pointermove', at), s.canvas);
     expect(s.state.setHovered).toHaveBeenLastCalledWith(
@@ -569,7 +579,7 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
   ])(
     'enters $mode children before a separate double-click edits them',
     async ({ parent, child, point, mode }) => {
-      const s = setup([parent]);
+      const s = setup([parent], 1, [parent]);
       const enterEditing = vi.fn();
       s.ctx.textEditing = {
         enterEditing,
@@ -590,7 +600,7 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
   );
 
   it('does not enter a smaller child when the second press is cancelled or becomes a drag', async () => {
-    const s = setup(['loose']);
+    const s = setup(['loose'], 1, ['loose']);
     await click(s, PRESS.small);
     await pressThenCancel(s, PRESS.small);
     expect(s.selectedIds).toEqual(new Set(['loose']));
@@ -618,12 +628,8 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
-  it('guards the same way when the parent frame was already selected', async () => {
+  it('reaches a full-size child directly when its ordinary root frame is already selected', async () => {
     const s = setup(['frame']);
-
-    await click(s, PRESS.full);
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
@@ -750,7 +756,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
   });
 
   it('keeps a Shift press on the guarded parent when it follows a first click', async () => {
-    const s = setup();
+    const s = setup([], 1, ['frame']);
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['frame']));
 
@@ -888,22 +894,13 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(behind.selectedIds).toEqual(new Set(['stack']));
   });
 
-  it('keeps a selected coincident component set until a completed second click enters its variant', async () => {
+  it('reaches a variant directly through a selected organizational component set', async () => {
     const s = setup(['soloSet']);
     const at = { clientX: PRESS.soloVariant.x, clientY: PRESS.soloVariant.y };
     s.handler.onPointerMove(pointerEvent('pointermove', at), s.canvas);
     expect(s.state.setHovered).toHaveBeenLastCalledWith(
-      nodeSceneTarget('soloSet'),
+      nodeSceneTarget('soloVariant'),
     );
-
-    await click(s, PRESS.soloVariant);
-    expect(s.selectedIds).toEqual(new Set(['soloSet']));
-
-    s.handler.onPointerDown(pointerEvent('pointerdown', at), s.canvas);
-    expect(s.selectedIds).toEqual(new Set(['soloSet']));
-    await s.handler.onPointerUp(pointerEvent('pointerup', at), s.canvas);
-    expect(s.selectedIds).toEqual(new Set(['soloVariant']));
-
     await click(s, PRESS.soloVariant);
     expect(s.selectedIds).toEqual(new Set(['soloVariant']));
   });
@@ -1090,12 +1087,8 @@ describe('SelectionHandler — the deferred selection-box click obeys the guard'
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
-  it('keeps a smaller child behind double-click entry through the selection box', async () => {
+  it('reaches a smaller child of a selected root frame through the selection box', async () => {
     const s = setup(['loose', 'group']);
-
-    await click(s, PRESS.small);
-
-    expect(s.selectedIds).toEqual(new Set(['loose']));
     await click(s, PRESS.small);
     expect(s.selectedIds).toEqual(new Set(['small']));
   });
@@ -1140,4 +1133,12 @@ describe('SelectionHandler — the guard reaches logical instance layers', () =>
     await click(s, PRESS.small);
     expect(s.selectedTargets).toEqual([nodeSceneTarget('loose')]);
   });
+});
+
+it('keeps the selected root frame grabbable on its blank body', async () => {
+  const s = setup(['loose']);
+  await drag(s, { x: 430, y: 100 }, { x: 30, y: 20 });
+  expect(s.selectedIds).toEqual(new Set(['loose']));
+  expect(transformOf(s, 'loose')).toMatchObject({ x: 430, y: 20 });
+  expect(transformOf(s, 'small')).toMatchObject({ x: 50, y: 50 });
 });
