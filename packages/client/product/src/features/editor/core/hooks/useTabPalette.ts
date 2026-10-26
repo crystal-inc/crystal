@@ -1,4 +1,4 @@
-import { useCodeProjectOptions } from './useCodeProjectOptions';
+import { useCodeProjectOptions } from '../queries/useCodeProjectOptions';
 import { detectBrowserUrl } from '../browser/detectBrowserUrl';
 import { palettePreview } from '../editor-tabs/palettePreview';
 import { useOpenEditorPages } from './useOpenEditorPages';

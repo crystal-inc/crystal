@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import { cssToRgba, solidFill } from '@repo/paint';
 import { textSchema } from '@repo/engine/nodes';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
@@ -203,12 +204,12 @@ describe('layoutTextDoc — wrapping edge cases', () => {
     });
   });
 
-  describe('wrap with color mark', () => {
-    it('color mark preserved across wrap boundary', () => {
+  describe('wrap with Fill mark', () => {
+    it('Fill mark preserved across wrap boundary', () => {
       const fragment = makeFragmentFromSpec([
         {
           type: 'paragraph',
-          runs: [{ text: 'red text that will wrap across lines', marks: { color: '#FF0000' } }],
+          runs: [{ text: 'red text that will wrap across lines', marks: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } }],
         },
       ]);
       const opts: LayoutOptions = { ...NO_WRAP_OPTS, autoResize: 'fixed', boxWidth: 80, boxHeight: 1000 };
@@ -216,7 +217,7 @@ describe('layoutTextDoc — wrapping edge cases', () => {
       expect(layout.lines.length).toBeGreaterThan(1);
       for (const line of layout.lines) {
         for (const run of line.runs) {
-          expect(run.color).toBe('#FF0000');
+          expect(cssToRgba(run.color)).toEqual({ r: 1, g: 0, b: 0, a: 1 });
         }
       }
     });

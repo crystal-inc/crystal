@@ -538,7 +538,7 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
       presence: false,
     });
 
-    // Each request is 580 bytes (80 bytes of records + 500 bytes of text), so
+    // Each request is 582 bytes (82 bytes of records + 500 bytes of text), so
     // exactly seven fit (4,060 bytes); the eighth exhausts the 4,096-byte pass
     // and the loop stops before flattening or mutating nodes nine and ten.
     expect(provider.requests).toHaveLength(7);
@@ -553,8 +553,8 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
       expect.objectContaining({
         kind: 'text-measurement-limit',
         maxBytes: 4096,
-        admittedBytes: 4060,
-        firstRejectedBytes: 580,
+        admittedBytes: 4074,
+        firstRejectedBytes: 582,
         // The untouched tail is named, so the next frame projects exactly it.
         deferredIds: nodeIds
           .filter(
@@ -591,7 +591,7 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     });
     install(provider);
 
-    // 10 × 580 bytes: over the interactive 4,096-byte ceiling, inside 8 KiB.
+    // 10 × 582 bytes: over the interactive 4,096-byte ceiling, inside 8 KiB.
     const result = new SceneGeometryProjection({
       maxTextMeasurementBytesPerPass: 8 * 1024,
     }).project(graphGeometryRead(graph));

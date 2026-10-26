@@ -17,7 +17,7 @@ import {
   variantAxisId,
   type SceneGraphLike,
 } from '@repo/engine/scene';
-import type { Effect, Fill, Stroke } from '@repo/paint';
+import { solidFill, type Effect, type Fill, type Stroke } from '@repo/paint';
 import {
   parseTokenId,
   type ColorModifier,
@@ -819,7 +819,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
           paragraphSpacing: 37,
           paragraphIndent: 23,
           extraMarks: [
-            mark('color', '#ff00ff'),
+            mark('fills', [solidFill({ r: 1, g: 0, b: 1, a: 1 })]),
             mark('textCase', 'upper'),
             mark('textDecoration', 'underline'),
             mark('textDecorationStyle', 'wavy'),

@@ -15,6 +15,9 @@ const packageJson = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
 ) as { scripts: Record<string, string> };
 const expectedForbiddenMarkers = [
+  '/__dev/bench-workspaces/',
+  'crystal.dev.prepared-bench.v1:',
+  'Editable stress scenes',
   '__resetForMeasurement',
   '__resetThemeCacheForMeasurement',
   'CRYSTAL_DEV_AI_EXPERIMENTS',

@@ -5,12 +5,12 @@ import {
   createResourceOriginTransport,
   hostedWorkspaceCacheKey,
   subscribeHostedCatalogEvents,
+  recordDocumentCacheOwner,
 } from '@/features/workspace-catalog';
 import { decodeHostedCatalogBootstrap } from '@repo/workspace/catalog';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import { env } from '@/env';
 import { workspaceDbName } from '@repo/workspace';
-import { recordDocumentCacheOwner } from '@/features/workspace-catalog/documentCaches/documentCacheRegistry';
 /** Capture one exact account/session/link origin before its canonical resource is acquired. */
 export function createEditorResourceOrigin(
   session: BrowserAuthSession,

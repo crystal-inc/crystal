@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { createCacheScope } from '@repo/shared';
 // Imported with the worker, not on demand: an inlined worker loads no chunks.
 import createRenderCore from '@repo/render-core/dist/render_core.js';
 import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
@@ -20,11 +21,12 @@ import {
   PAGE_PREVIEW_FRAMING,
   pagePreviewRenderDependencies,
 } from '../pagePreviewRendering';
-import type {
-  PagePreviewFontFace,
-  PagePreviewFontTuple,
-  PagePreviewWorkerReply,
-  PagePreviewWorkerRequest,
+import {
+  pagePreviewFontFaceKey,
+  type PagePreviewFontFace,
+  type PagePreviewFontTuple,
+  type PagePreviewWorkerReply,
+  type PagePreviewWorkerRequest,
 } from './pagePreviewProtocol';
 
 /** The origin the replica applies the editor's updates under. */
@@ -64,8 +66,10 @@ export function createPagePreviewWorkerRuntime(
   let doc: WorkspaceDoc | null = null;
   let lease: PreviewHostLease | null = null;
   let bundled: readonly PagePreviewFontFace[] = [];
-  /** Faces the editor answered with, by tuple; a tuple asked once is not asked again. */
-  const answeredFaces = new Map<string, readonly PagePreviewFontFace[]>();
+  const fontScope = createCacheScope();
+  // Worker-owned physical faces, capped by the current page's used tuples.
+  // Every bake rechecks residency; digests suppress only duplicate transfers.
+  const answeredFaces = fontScope.map<string, readonly PagePreviewFontFace[]>();
   const pending = new Map<number, (answer: unknown) => void>();
   let nextRequestId = 1;
   let chain: Promise<void> = Promise.resolve();
@@ -86,7 +90,7 @@ export function createPagePreviewWorkerRuntime(
       const wanted: PagePreviewFontTuple[] = [];
       for (const usage of scanDocFontUsages(page.sceneGraph)) {
         const key = fontTupleKey(usage.family, usage.weight, usage.italic);
-        if (answeredFaces.has(key) || facesOf(bundled, key).length) continue;
+        if (facesOf(bundled, key).length) continue;
         wanted.push({
           family: usage.family,
           weight: usage.weight,
@@ -94,15 +98,32 @@ export function createPagePreviewWorkerRuntime(
           text: String.fromCodePoint(...usage.codepoints),
         });
       }
+      const wantedKeys = new Set(
+        wanted.map((usage) =>
+          fontTupleKey(usage.family, usage.weight, usage.italic),
+        ),
+      );
+      for (const key of answeredFaces.keys())
+        if (!wantedKeys.has(key)) answeredFaces.delete(key);
       if (wanted.length === 0) return;
+      const generation = fontScope.capture();
       const faces = await ask<readonly PagePreviewFontFace[]>((requestId) => ({
         type: 'needFonts',
         requestId,
         tuples: wanted,
+        knownFonts: [...answeredFaces.values()].flatMap((faces) =>
+          faces.map(pagePreviewFontFaceKey),
+        ),
       }));
+      if (!fontScope.isCurrent(generation)) return;
       for (const tuple of wanted) {
         const key = fontTupleKey(tuple.family, tuple.weight, tuple.italic);
-        answeredFaces.set(key, facesOf(faces, key));
+        const merged = new Map(
+          (answeredFaces.get(key) ?? []).map((face) => [face.subsetTag, face]),
+        );
+        for (const face of facesOf(faces, key))
+          merged.set(face.subsetTag, face);
+        answeredFaces.set(key, [...merged.values()]);
       }
     },
     findAll(family, weight, italic) {
@@ -222,6 +243,8 @@ export function createPagePreviewWorkerRuntime(
 
   const dispose = async (): Promise<void> => {
     controller.abort(new Error('Page preview worker is disposed.'));
+    fontScope.dispose();
+    bundled = [];
     lease?.destroy();
     lease = null;
     const document = doc;

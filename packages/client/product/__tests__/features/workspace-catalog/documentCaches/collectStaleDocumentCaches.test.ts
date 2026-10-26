@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { createTestWebLocks } from '@repo/workspace/testing';
+beforeEach(() => vi.stubGlobal('navigator', { locks: createTestWebLocks() }));
 import { Persistence, workspaceDbName } from '@repo/workspace';
 import { collectStaleDocumentCaches } from '@/features/workspace-catalog/documentCaches/collectStaleDocumentCaches';
 import { createDocumentCacheRegistry } from '@/features/workspace-catalog/documentCaches/documentCacheRegistry';
@@ -33,6 +35,7 @@ async function run(pending: ReadonlySet<string> = new Set()) {
 
 afterEach(async () => {
   for (const name of await names()) indexedDB.deleteDatabase(name);
+  vi.unstubAllGlobals();
 });
 
 describe('collecting ended sessions’ document caches', () => {

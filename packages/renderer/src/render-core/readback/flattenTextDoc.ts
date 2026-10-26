@@ -91,8 +91,9 @@ const utf8 = new TextEncoder();
 
 /**
  * Prove that flattening can fit before materialising PM JSON or the wire
- * buffer. The fixed record sizes mirror `measureText`; text is the only
- * variable-width field. Wrapper nodes are also counted and depth-limited even
+ * buffer. Fixed records and text give a cheap lower bound; the request builder
+ * checks the exact encoded size, including Fill payloads, before allocation.
+ * Wrapper nodes are also counted and depth-limited even
  * though they disappear from the wire, so a list-shaped tree cannot bypass the
  * synchronous-work admission gate. The index stack avoids first allocating an
  * unbounded sibling array or recursively overflowing while proving the bound.

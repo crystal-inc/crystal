@@ -148,10 +148,10 @@ it('uses the candidate pass ledger for baseline measurements instead of opening 
 
   const result = prepareCandidateRenderGeometryWithMetrics(graph, provider);
 
-  // An empty paragraph is 80 encoded bytes. Fifty-one fit in the one shared
-  // 4,096-byte pass ledger (4,080); the 52nd baseline must not get a fresh
+  // An empty paragraph is 82 encoded bytes. Forty-nine fit in the one shared
+  // 4,096-byte pass ledger (4,018); the 50th baseline must not get a fresh
   // candidate-only budget.
-  expect(provider.calls).toHaveBeenCalledTimes(51);
+  expect(provider.calls).toHaveBeenCalledTimes(49);
   expect(result).toMatchObject({
     ok: false,
     failure: {

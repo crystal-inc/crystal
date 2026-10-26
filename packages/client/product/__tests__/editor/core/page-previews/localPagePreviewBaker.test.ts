@@ -525,6 +525,67 @@ describe('localPagePreviewBaker', () => {
     await baker.stop();
   });
 
+  it('ignores a baked reply for a deleted page', async () => {
+    const worker = new FakeWorker();
+    const { repository, records } = memoryRepository([record(pageB, 'old')]);
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    doc.removePage(pageB);
+    await settle();
+    worker.reply({
+      type: 'baked',
+      pageId: pageB,
+      fingerprint: 'late',
+      incomplete: false,
+      jpeg: new Uint8Array([5]),
+    });
+    await settle();
+    expect([...records.keys()]).toEqual([]);
+    await baker.stop();
+  });
+
+  it('removes a deleted page after its in-flight commit finishes', async () => {
+    const worker = new FakeWorker();
+    const { repository, records } = memoryRepository();
+    const write = repository.commit;
+    let finishWrite!: () => void;
+    const writing = new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    });
+    repository.commit = async (input) => {
+      await writing;
+      return write(input);
+    };
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    worker.reply({
+      type: 'baked',
+      pageId: pageB,
+      fingerprint: 'late',
+      incomplete: false,
+      jpeg: new Uint8Array([5]),
+    });
+    await settle();
+    doc.removePage(pageB);
+    await settle();
+    finishWrite();
+    await settle();
+    expect([...records.keys()]).toEqual([]);
+    await baker.stop();
+  });
+
   it('drops the stored picture of a page the worker answers as empty', async () => {
     const worker = new FakeWorker();
     const { repository, records } = memoryRepository([
@@ -697,8 +758,9 @@ describe('localPagePreviewBaker', () => {
       await settle();
       return worker
         .of('bake')
-        .filter((bake) => bake.pageIds.length === 1 && bake.pageIds[0] === pageA)
-        .length;
+        .filter(
+          (bake) => bake.pageIds.length === 1 && bake.pageIds[0] === pageA,
+        ).length;
     };
     expect(await refusedBakes()).toBe(1);
     // The re-request answers unchanged: the page is no longer held as refused.

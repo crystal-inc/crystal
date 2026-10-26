@@ -271,6 +271,10 @@ describe('mutation boundary architecture invariant', () => {
         'packages/client/product/src/features/editor/core/clipboard/createWorkspaceClipboardTransfer.ts',
         // Prepares exact font bytes inside the already-active native write.
         'packages/client/product/src/features/local-library/localResourceOwner.ts',
+        // Source import stages inside its WorkspaceActionRunner action; browser
+        // capture stages inside state.commit. Both share that atomic's rollback.
+        'packages/workspace/src/import/finalizeSourceImport.ts',
+        'packages/client/product/src/features/editor/core/operations/insertCapturedLayers.ts',
       ],
     );
     expect(stagingCallers).toEqual([]);

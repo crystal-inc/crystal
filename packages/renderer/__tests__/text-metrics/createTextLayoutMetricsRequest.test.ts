@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { solidFill } from '@repo/paint';
 import { describe, expect, it, vi } from 'vitest';
 import {
   encodeText,
@@ -303,9 +304,9 @@ describe('createTextLayoutMetricsRequest', () => {
   });
 
   it.each([
-    { textBytes: 4_015, accepted: true },
-    { textBytes: 4_016, accepted: true },
-    { textBytes: 4_017, accepted: false },
+    { textBytes: 4_013, accepted: true },
+    { textBytes: 4_014, accepted: true },
+    { textBytes: 4_015, accepted: false },
   ])(
     'applies the inclusive wire boundary to a $textBytes-byte ASCII run',
     ({ textBytes, accepted }) => {
@@ -320,11 +321,32 @@ describe('createTextLayoutMetricsRequest', () => {
         );
 
       if (accepted) {
-        expect(build().document.byteLength).toBe(80 + textBytes);
+        expect(build().document.byteLength).toBe(82 + textBytes);
       } else {
         expect(build).toThrow(
           expect.objectContaining({ kind: 'measurement-limit-exceeded' }),
         );
+      }
+    },
+  );
+
+  it.each([{ textBytes: 3975, accepted: true }, { textBytes: 3976, accepted: false }])(
+    'counts full run Fill payloads at the wire boundary ($textBytes bytes)',
+    ({ textBytes, accepted }) => {
+      // Container/paragraph/span + u16 count = 82; each solid Fill is 8 + 1 + 4.
+      const fills = Array.from({ length: 3 }, () => solidFill({ r: 1, g: 0, b: 0, a: 1 }));
+      const input = baseInput({ text: { ...BASE_TEXT, doc: makeFragmentFromSpec([
+        { type: 'paragraph', runs: [{ text: 'x'.repeat(textBytes), marks: { fills } }] },
+      ]) } });
+      if (accepted) expect(createTextLayoutMetricsRequest(input).document.byteLength).toBe(4096);
+      else {
+        const nativeArrayBuffer = globalThis.ArrayBuffer;
+        const allocate = vi.fn((size: number) => Reflect.construct(nativeArrayBuffer, [size]));
+        vi.stubGlobal('ArrayBuffer', allocate);
+        try {
+          expect(() => createTextLayoutMetricsRequest(input)).toThrow(expect.objectContaining({ kind: 'measurement-limit-exceeded' }));
+          expect(allocate).not.toHaveBeenCalled();
+        } finally { vi.unstubAllGlobals(); }
       }
     },
   );
