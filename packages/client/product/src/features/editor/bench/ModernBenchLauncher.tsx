@@ -7,7 +7,7 @@ import {
   useOptionalWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 import type { WorkspaceCatalogService } from '@/composition';
-import type { WorkspaceCatalogContextValue } from '@/features/workspace-catalog/context/WorkspaceCatalogContext';
+import type { WorkspaceCatalogContextValue } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
 import {
   BENCH_WORKSPACE_SCENES,

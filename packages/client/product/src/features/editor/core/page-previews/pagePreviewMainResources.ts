@@ -5,7 +5,10 @@ import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBun
 import { editorPreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
 import { getWorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { PagePreviewMainResources } from './localPagePreviewBaker';
-import type { PagePreviewFontFace } from './worker/pagePreviewProtocol';
+import {
+  pagePreviewFontFaceKey,
+  type PagePreviewFontFace,
+} from './worker/pagePreviewProtocol';
 import { loadPagePreviewWasm } from './pagePreviewWasm';
 
 /**
@@ -31,6 +34,7 @@ export function createPagePreviewMainResources(
             weight: font.weight,
             italic: font.italic,
             bytes: new Uint8Array(font.buffer),
+            hash: font.hash,
             ...(font.subsetTag === undefined
               ? {}
               : { subsetTag: font.subsetTag }),
@@ -38,7 +42,7 @@ export function createPagePreviewMainResources(
           }),
         );
     },
-    async fonts(tuples) {
+    async fonts(tuples, knownFonts = []) {
       await editorPreviewFontSource.ensureUsagesResident(
         tuples.map((tuple) => ({
           family: tuple.family,
@@ -49,26 +53,30 @@ export function createPagePreviewMainResources(
           ],
         })),
       );
+      const known = new Set(knownFonts);
+      const wanted = new Set(
+        tuples.map((tuple) =>
+          fontTupleKey(tuple.family, tuple.weight, tuple.italic),
+        ),
+      );
       const faces: PagePreviewFontFace[] = [];
-      const seen = new Set<string>();
-      for (const tuple of tuples) {
-        const key = fontTupleKey(tuple.family, tuple.weight, tuple.italic);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        for (const face of editorPreviewFontSource.findAll(
-          tuple.family,
-          tuple.weight,
-          tuple.italic,
-        ))
-          faces.push({
-            family: tuple.family,
-            weight: tuple.weight,
-            italic: tuple.italic,
-            bytes: face.bytes,
-            ...(face.subsetTag === undefined
-              ? {}
-              : { subsetTag: face.subsetTag }),
-          });
+      for (const font of getAllRegistered()) {
+        if (
+          !wanted.has(fontTupleKey(font.family, font.weight, font.italic)) ||
+          known.has(pagePreviewFontFaceKey(font))
+        )
+          continue;
+        // The message clones the registry buffer only for a missing face.
+        faces.push({
+          family: font.family,
+          weight: font.weight,
+          italic: font.italic,
+          hash: font.hash,
+          bytes: new Uint8Array(font.buffer),
+          ...(font.subsetTag === undefined
+            ? {}
+            : { subsetTag: font.subsetTag }),
+        });
       }
       return faces;
     },

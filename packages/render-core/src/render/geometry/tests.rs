@@ -785,12 +785,10 @@ fn a_lines_polyline_follows_a_resize_box_override() {
     assert_has_point(&sil, 300.0, 100.0, 1e-3);
 }
 
-/// An AUTHORED path is not derived from its box — the engine leaves its
-/// vertices alone when the box changes, so the preview must leave them alone
-/// too. Scaling one here would make the drag show something the release then
-/// undoes.
+/// A path preview refits its committed vertices to the effective box, matching
+/// the engine's commit-time resize of anchors and Bezier handles.
 #[test]
-fn an_authored_paths_contour_ignores_a_resize_box_override() {
+fn a_paths_contour_follows_a_resize_box_override() {
     let shape = Shape {
         id: 1,
         kind: Kind::Path,
@@ -803,7 +801,7 @@ fn an_authored_paths_contour_ignores_a_resize_box_override() {
     mods.set_box(1, 0.0, 0.0, 200.0, 50.0, 0.0, 0.0, false);
     let eff = mods.effective_local(&shape);
     let sil = silhouette(&shape, &eff).expect("silhouette");
-    assert_eq!(silhouette_bounds(&sil), (0.0, 0.0, 100.0, 100.0));
+    assert_eq!(silhouette_bounds(&sil), (0.0, 0.0, 200.0, 50.0));
 }
 
 /// A zero committed extent carries no ratio to scale by (the same guard the
@@ -1279,7 +1277,7 @@ fn geometry_registry_covers_the_frozen_kind_inventory() {
         ),
         (
             Kind::Path,
-            GeometryOwnership::Authored,
+            GeometryOwnership::BoxDerived,
             GeometryBuilder::Path,
             true,
         ),

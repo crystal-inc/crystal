@@ -9,6 +9,7 @@ pub mod color_sampler;
 pub mod cursor;
 pub mod sandbox;
 pub mod toolbar_glass;
+pub mod window_geometry;
 
 #[cfg(feature = "e2e-runtime")]
 pub mod own_window_capture;

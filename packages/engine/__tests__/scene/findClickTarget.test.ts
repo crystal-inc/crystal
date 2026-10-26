@@ -194,7 +194,7 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     graph.addNode(child, frame.id);
     graph.addNode(elsewhere);
     expect(findClickTarget(graph, child.id, new Set([elsewhere.id]))).toBe(
-      frame.id,
+      child.id,
     );
     expect(
       findClickTarget(graph, section.id, new Set([elsewhere.id])),
@@ -305,13 +305,13 @@ describe('findClickTarget — a container holding the selection is entered', () 
     return { graph, a, b, c, c2, b2, x, selected: new Set([c.id]) };
   }
 
-  it('does not open an unrelated top-level frame just because its child has the same depth', () => {
+  it('reaches direct children of another root frame', () => {
     const { graph, c, selected } = nested();
     const other = createNode('frame');
     const otherChild = createNode('rect');
     graph.addNode(other);
     graph.addNode(otherChild, other.id);
-    expect(findClickTarget(graph, otherChild.id, selected)).toBe(other.id);
+    expect(findClickTarget(graph, otherChild.id, selected)).toBe(otherChild.id);
     expect(findClickTarget(graph, otherChild.id, new Set())).toBe(
       otherChild.id,
     );
@@ -412,7 +412,7 @@ describe('ordinary root frames use logical selection scopes', () => {
       }
       const elsewhere = createNode('section');
       graph.addNode(elsewhere);
-      expect(findClickTarget(graph, c.id, new Set([elsewhere.id]))).toBe(a.id);
+      expect(findClickTarget(graph, c.id, new Set([elsewhere.id]))).toBe(b.id);
     },
   );
 

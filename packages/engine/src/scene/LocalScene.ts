@@ -1,4 +1,5 @@
 import type { BaseNode, NodeId } from '../nodes/types';
+import { safeEmit } from '../crdt/observerDispatch';
 import type { SceneGraphLike } from './SceneGraphLike';
 import {
   createCacheScope,
@@ -315,13 +316,7 @@ export class LocalScene implements LocalSceneView {
       kind,
       affectedIds: Object.freeze([...new Set(affectedIds)]),
     });
-    for (const listener of this.subscribers) {
-      try {
-        listener(change);
-      } catch (error) {
-        console.error('[LocalScene] subscriber threw', error);
-      }
-    }
+    safeEmit(this.subscribers, change, '[LocalScene] subscriber threw');
   }
 
   private addGhost(

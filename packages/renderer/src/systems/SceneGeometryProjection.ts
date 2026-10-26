@@ -64,6 +64,8 @@ import {
   type GeometryProjectionEnvironment,
 } from '../geometry-projection/environment';
 import {
+  withResizedGeometry,
+  resizedGeometryPlan,
   collectGeometryInvalidation,
   geometryPlansEqual,
   graphGeometryRead,
@@ -930,7 +932,7 @@ export class SceneGeometryProjection {
       }
       if (geometryPlansEqual(beforePass, patches)) {
         return {
-          patches,
+          patches: resizedGeometryPlan(read, patches),
           passes,
           diagnostics: Object.freeze(passDiagnostics),
           stageDurations: collectStageDurations(stageMs),
@@ -1139,7 +1141,7 @@ export function materializeSceneGeometry(
       const transform: NonNullable<LocalSceneComponentPatch['transform']> = {};
       collectGeometryTransformWrites(node, patch, outputs, transform);
       if (!Object.keys(transform).length) continue;
-      const retained = { transform };
+      const retained = withResizedGeometry(node, { transform });
       owned.set(
         id,
         isCurrentFlexFractionalTransform(patch)
@@ -2002,7 +2004,7 @@ export class SceneGeometrySystem implements EngineSystem {
         privateTransform,
       );
       if (Object.keys(owned).length) {
-        const ownedPatch = { transform: owned };
+        const ownedPatch = withResizedGeometry(node, { transform: owned });
         publish.set(
           id,
           isCurrentFlexFractionalTransform(patch)
@@ -2041,7 +2043,12 @@ export class SceneGeometrySystem implements EngineSystem {
     try {
       this.background?.batch(() => {
         for (const id of examined) {
-          const patch = next.get(id) ?? {};
+          const node = graph.getNode(id);
+          const sourcePatch = next.get(id) ?? {};
+          const patch = node
+            ? withResizedGeometry(node, sourcePatch)
+            : sourcePatch;
+          if (next.has(id)) next.set(id, patch);
           if (geometryValueEqual(this.privatePatches.get(id) ?? {}, patch))
             continue;
           this.background!.replaceOverride(id, patch);

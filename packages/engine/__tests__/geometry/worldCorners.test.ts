@@ -182,3 +182,27 @@ describe('getNodeWorldCorners', () => {
     expect(getNodeWorldCorners(graph, invalidNode.id)).toBeNull();
   });
 });
+
+
+it('maps asymmetric stroke outsets through the same rotated local box', () => {
+  const graph = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 100, height: 50, rotation: 90 },
+  });
+  graph.addNode(frame);
+  // Rotation about (50,25): (x,y) -> (75-y, x-25).
+  expect(
+    getNodeWorldCorners(graph, frame.id, {
+      left: 1,
+      top: 2,
+      right: 3,
+      bottom: 4,
+    }),
+  ).toEqual([
+    { x: 77, y: -26 },
+    { x: 77, y: 78 },
+    { x: 21, y: 78 },
+    { x: 21, y: -26 },
+  ]);
+  graph.destroy();
+});

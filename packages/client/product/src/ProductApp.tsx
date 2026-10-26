@@ -150,7 +150,7 @@ import {
 import { BrowserView } from '@/features/editor/ui/editor/components/BrowserView';
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { workspaceIdFromPageEditorSpaceAnchor } from '@/features/editor/core/workspace/usePageEditorSpaceAnchor';
-import { useStaleDocumentCacheCollection } from '@/features/workspace-catalog/documentCaches/useStaleDocumentCacheCollection';
+import { StaleDocumentCacheCollection } from '@/features/workspace-catalog';
 import { EditorSpaceProvider } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
@@ -409,15 +409,13 @@ function ProductEditorLifetime({
   const cloud = useProductCapability('cloud-projects');
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
   const session = useSession();
-  useStaleDocumentCacheCollection(
-    cloud && session.status === 'authenticated'
+  const cacheOwner = cloud && session.status === 'authenticated'
       ? {
           endpoint: new URL(env.VITE_API_URL).href,
           accountId: session.principal.userId,
           sessionId: session.principal.sessionId,
         }
-      : null,
-  );
+      : null;
   const identity = useProductRuntimeContext();
   const ownerId =
     identity.kind === 'local-library'
@@ -502,6 +500,12 @@ function ProductEditorLifetime({
         },
       }}
     >
+      {cacheOwner && (
+        <StaleDocumentCacheCollection
+          key={JSON.stringify(cacheOwner)}
+          owner={cacheOwner}
+        />
+      )}
       {editor}
     </WorkspaceRealtimeScope>
   );

@@ -17,7 +17,6 @@ import { createImportedWorkspace } from '@repo/workspace/operations';
 import { atomicWithBinaryResources } from '@repo/workspace';
 import {
   createNode,
-  setPlainTextOnYFragment,
   DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
 import { getAllRegistered } from '@repo/renderer';
@@ -541,9 +540,8 @@ export function E2EDistributionBridge({
             doc,
             'Measured text and drag',
             () => {
-              setPlainTextOnYFragment(
-                text.components.text!.doc,
-                `Zażółć gęślą jaźń العربية ${index}`,
+              graph.editTextBody(text.id, (body) =>
+                body.setPlainText(`Zażółć gęślą jaźń العربية ${index}`),
               );
               graph.updateComponent(image.id, 'transform', {
                 x: 100 + index,

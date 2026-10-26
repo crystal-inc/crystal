@@ -7,23 +7,27 @@
  * box is not offered, so a shift-press inside it still rubber-bands from here.
  * Tracks the drag rectangle in world space. Childless nodes need overlap;
  * nodes with children require full enclosure, except coincident parent entry.
- * Shift-click preserves the existing selection.
+ * A whole-frame hit makes other touched frames select as wholes too.
+ * Shift-drag preserves the existing selection.
  * The rectangle itself is rendered by RenderLoop via the `marquee` getter
  * on SelectionHandler.
  */
 import {
   getIntersectionArea,
+  boundsOverlapQuad,
+  getNodeStrokeOutsetPerSide,
   getNodeWorldCorners,
   marqueeOverlapsOutline,
   type Bounds,
   type Point,
 } from '@repo/engine/geometry';
-import { getHitTestConfig } from '@repo/engine/nodes';
+import { getHitTestConfig, isInertContainer } from '@repo/engine/nodes';
 import {
   collectTopLevelSceneTargets,
   nodeSceneTargets,
   sceneTargetKey,
   type SceneTarget,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -135,6 +139,18 @@ export class MarqueeInteraction implements CanvasInteraction {
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
     const { graph, candidateIds, nodeBounds } =
       this.sceneQuery.query(marqueeBounds);
+    const overlaps = (id: string): boolean => {
+      const node = graph.getNode(id);
+      if (node?.type === 'frame') {
+        const corners = getNodeWorldCorners(
+          graph,
+          id,
+          getNodeStrokeOutsetPerSide(node),
+        );
+        return corners !== null && boundsOverlapQuad(marqueeBounds, corners);
+      }
+      return getIntersectionArea(nodeBounds(id), marqueeBounds) > 0;
+    };
     // The index is broad phase only; ancestor coverage requires a precise hit.
     const input = {
       pageId: this.context.state.getActivePageId(),
@@ -174,9 +190,7 @@ export class MarqueeInteraction implements CanvasInteraction {
             )
           );
         }
-        return (
-          getIntersectionArea(nodeBounds(target.nodeId), marqueeBounds) > 0
-        );
+        return overlaps(target.nodeId);
       },
     );
     // Only actual top-level marquee hits need the same coincident parent entry
@@ -186,10 +200,11 @@ export class MarqueeInteraction implements CanvasInteraction {
         return target;
       return resolveGuardedBodyTarget(target, input, prior).target;
     });
-    const selected = collectTopLevelSceneTargets(
+    const selected = preferWholeMarqueeFrames(
       graph,
-      guardedHits,
-      () => true,
+      collectTopLevelSceneTargets(graph, guardedHits, () => true),
+      candidateIds,
+      overlaps,
     );
     const current = this.context.state.getSelection();
     if (
@@ -200,4 +215,47 @@ export class MarqueeInteraction implements CanvasInteraction {
       return;
     this.context.state.select(selected, 'preview');
   }
+}
+
+/** Apply frame preference only after ordinary, order-independent marquee hits. */
+function preferWholeMarqueeFrames(
+  graph: SceneGraphLike,
+  selected: SceneTarget[],
+  candidateIds: readonly string[],
+  overlaps: (id: string) => boolean,
+): SceneTarget[] {
+  const ancestors = new Set<string>();
+  const frames = new Set<string>();
+  for (const target of selected) {
+    const node =
+      target.kind === 'node' ? graph.getNode(target.nodeId) : undefined;
+    if (node?.type !== 'frame') continue;
+    frames.add(node.id);
+    // A selected nested frame must not promote itself into its outer frame.
+    // Shared ancestor chains are visited once per query.
+    let parentId = node.parentId;
+    while (parentId !== null && !ancestors.has(parentId)) {
+      ancestors.add(parentId);
+      parentId = graph.getNode(parentId)?.parentId ?? null;
+    }
+  }
+  if (frames.size === 0) return selected;
+
+  const preferred = [...selected];
+  for (const id of candidateIds) {
+    if (frames.has(id)) continue;
+    const node = graph.getNode(id);
+    if (
+      node?.type === 'frame' &&
+      !isInertContainer(node) &&
+      !ancestors.has(id) &&
+      overlaps(id)
+    ) {
+      frames.add(id);
+      preferred.push({ kind: 'node', nodeId: id });
+    }
+  }
+  return preferred.length === selected.length
+    ? selected
+    : collectTopLevelSceneTargets(graph, preferred, () => true);
 }

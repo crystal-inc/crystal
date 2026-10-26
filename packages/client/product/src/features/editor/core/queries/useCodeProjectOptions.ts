@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getClientHost } from '@/platform';
-import { useEditorTabsOwner } from './useEditorTabs';
+import { useEditorTabsOwner } from '../hooks/useEditorTabs';
 
 /** Account-scoped local metadata; project contents stay in ordinary local directories. */
 export function useCodeProjectOptions(workspaceId: string) {

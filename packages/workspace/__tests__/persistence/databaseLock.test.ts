@@ -1,5 +1,8 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestWebLocks } from '../../src/testing';
+beforeEach(() => vi.stubGlobal('navigator', { locks: createTestWebLocks() }));
+afterEach(() => vi.unstubAllGlobals());
 import * as Y from 'yjs';
 import { deleteWorkspaceDatabaseIfUnused } from '../../src/persistence/databaseLock';
 import { Persistence } from '../../src/persistence/Persistence';

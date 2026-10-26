@@ -1,3 +1,4 @@
+import { fontTupleKey } from '@repo/engine/nodes';
 import type { WorkspaceDocumentSnapshot } from '@repo/workspace';
 
 /**
@@ -13,6 +14,7 @@ export interface PagePreviewFontFace {
   readonly weight: number;
   readonly italic: boolean;
   readonly bytes: Uint8Array;
+  readonly hash: string;
   readonly subsetTag?: string;
   readonly isFallback?: boolean;
 }
@@ -62,6 +64,8 @@ export type PagePreviewWorkerReply =
       readonly type: 'needFonts';
       readonly requestId: number;
       readonly tuples: readonly PagePreviewFontTuple[];
+      /** Physical faces already held by this worker; only missing bodies move. */
+      readonly knownFonts?: readonly string[];
     }
   | {
       readonly type: 'needImage';
@@ -101,4 +105,18 @@ export interface PagePreviewWorkerLike {
     options?: { transfer?: Transferable[] },
   ): void;
   terminate(): void;
+}
+
+/** One physical face within a logical tuple, versioned by its registry digest. */
+export function pagePreviewFontFaceKey(
+  face: Pick<
+    PagePreviewFontFace,
+    'family' | 'weight' | 'italic' | 'subsetTag' | 'hash'
+  >,
+): string {
+  return JSON.stringify([
+    fontTupleKey(face.family, face.weight, face.italic),
+    face.subsetTag ?? null,
+    face.hash,
+  ]);
 }

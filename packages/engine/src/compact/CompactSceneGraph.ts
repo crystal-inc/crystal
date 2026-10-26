@@ -53,7 +53,7 @@ import { RecentChanges, type RecentNodeChange } from '../scene/RecentChanges';
 import { SubscriptionHub } from '../scene/SubscriptionHub';
 import { rebuildNodePlacement, rebuildPositionShadow, rebuildShadow } from '../scene/shadow';
 import { placementOfNode, type NodePlacement } from '../scene/nodePlacement';
-import { projectParentLinks } from '../scene/hierarchyProjection';
+import { preservesCanonicalForest, projectParentLinks } from '../scene/hierarchyProjection';
 import { buildNodeYMap, clearComponent, populateNestedYTypes, writeComponentPartial } from '../scene/nodeWrites';
 import {
   clearCollectionItemField as clearCollectionItemFieldIn,
@@ -999,7 +999,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     try {
       const hierarchyChanged = batch.hierarchyChanged;
       const previousParents =
-        hierarchyChanged && !this.canAppendToCanonicalForest(batch)
+        hierarchyChanged && !this.canApplyToCanonicalForest(batch)
           ? new Map([...this.shadow].map(([id, node]) => [id, node.parentId]))
           : undefined;
       let summary: ShadowChangeSummary;
@@ -1281,15 +1281,17 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     return !previous || rawEngineParent(this.store, id) !== previous.parentId;
   }
 
-  private canAppendToCanonicalForest(batch: CompactObserverBatch): boolean {
-    if (this.hasProjectedParentLinks) return false;
-    for (const [id, { op }] of batch.nodeChanges) {
-      if (op !== 'added') return false;
-      const parentId = rawEngineParent(this.store, id);
-      if (parentId === null) continue;
-      if (parentId === id || !this.shadow.has(parentId)) return false;
-    }
-    return true;
+  private canApplyToCanonicalForest(batch: CompactObserverBatch): boolean {
+    return (
+      !this.hasProjectedParentLinks &&
+      this.shadowProjectionComplete &&
+      preservesCanonicalForest(
+        batch.nodeChanges,
+        this.shadow,
+        (id) => rawEngineParent(this.store, id),
+        (id) => this.nodeIndex.childSetSize(id) > 0,
+      )
+    );
   }
 
   private applyShadowChanges(batch: CompactObserverBatch): ShadowChangeSummary {

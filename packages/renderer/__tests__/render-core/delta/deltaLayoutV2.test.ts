@@ -90,7 +90,7 @@ import {
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(13);
+    expect(DELTA_V2_VERSION).toBe(14);
     expect(OPS.POSITION).toBe(4);
     expect(POSITION_RECORD_SIZE).toBe(12);
     expect(POSITION_OFFSETS).toEqual({ id: 0, x: 4, y: 8 });
@@ -215,7 +215,7 @@ describe('delta layout v2', () => {
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
     // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
     // is variable and hand-walked, indexed by each record's *ByteLen.
-    expect(CHROME_HEADER_SIZE).toBe(40);
+    expect(CHROME_HEADER_SIZE).toBe(44);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(16);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);

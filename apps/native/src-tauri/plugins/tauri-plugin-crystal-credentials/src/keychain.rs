@@ -1,3 +1,4 @@
+use apple_native_keyring_store::protected::{AccessPolicy, Cred};
 use keyring::{Entry, Error as KeyringError};
 
 use crate::store::{CredentialError, RefreshToken, RefreshTokenStore};
@@ -5,7 +6,21 @@ use crate::store::{CredentialError, RefreshToken, RefreshTokenStore};
 /// The Keychain account the refresh token is filed under, within its service.
 pub const REFRESH_TOKEN_ACCOUNT: &str = "refresh-token";
 
-/// The refresh token in the macOS Keychain, as a generic password.
+/// One policy for both native credentials. No cloud sync, shared group or
+/// user-presence requirement. Never query the legacy login keychain: doing so
+/// could reopen its access-confirmation dialog after a rebuild.
+fn protected_entry(service: &str, account: &str) -> Result<Entry, CredentialError> {
+    Cred::build(
+        service,
+        account,
+        AccessPolicy::WhenUnlockedThisDeviceOnly,
+        None,
+        false,
+    )
+    .map_err(|error| credential_error(&error))
+}
+
+/// The refresh token in the macOS Data Protection Keychain.
 ///
 /// `service` is the application's bundle identifier. That is what keeps two
 /// builds apart: release is `com.crystal.design`, each dev-stack slot is
@@ -26,7 +41,7 @@ impl KeychainStore {
     }
 
     fn entry(&self) -> Result<Entry, CredentialError> {
-        Entry::new(&self.service, REFRESH_TOKEN_ACCOUNT).map_err(|error| credential_error(&error))
+        protected_entry(&self.service, REFRESH_TOKEN_ACCOUNT)
     }
 }
 
@@ -68,7 +83,7 @@ fn credential_error(error: &KeyringError) -> CredentialError {
 mod tests {
     use keyring::Error as KeyringError;
 
-    use super::{credential_error, KeychainStore};
+    use super::{credential_error, KeychainIdentityStore, KeychainStore};
     use crate::store::{testing::assert_store_contract, CredentialError, RefreshTokenStore};
 
     const SECRET: &str = "rt_secret_value_123";
@@ -93,6 +108,30 @@ mod tests {
     }
 
     #[test]
+    fn entries_are_device_bound_and_do_not_require_user_presence() {
+        let token_entry = KeychainStore::new("com.crystal.design.dev.s1").entry();
+        let identity_entry = KeychainIdentityStore::new("com.crystal.design.dev.s1").entry();
+        for (entry, account) in [
+            (token_entry, "refresh-token"),
+            (identity_entry, "local-library-identity-v1"),
+        ] {
+            let entry = entry.expect("build entry without accessing Keychain");
+            let credential = entry
+                .as_any()
+                .downcast_ref::<apple_native_keyring_store::protected::Cred>()
+                .expect("Data Protection Keychain only");
+            assert_eq!(
+                credential.access_policy,
+                apple_native_keyring_store::protected::AccessPolicy::WhenUnlockedThisDeviceOnly
+            );
+            assert!(!credential.cloud_synchronize);
+            assert_eq!(credential.service, "com.crystal.design.dev.s1");
+            assert_eq!(credential.account, account);
+            assert_eq!(credential.access_group, None);
+        }
+    }
+
+    #[test]
     fn debug_output_names_the_service_only() {
         let store = KeychainStore::new("com.crystal.design");
         assert_eq!(
@@ -101,14 +140,15 @@ mod tests {
         );
     }
 
-    /// Writes, reads and deletes a REAL Keychain item. Run by hand on macOS:
-    /// `cargo test -p tauri-plugin-crystal-credentials -- --ignored`.
+    /// Writes, reads and deletes a REAL Keychain item. The test harness must
+    /// run inside a provisioned macOS app with its private credential entitlement;
+    /// an unsigned `cargo test -- --ignored` process cannot access this store.
     ///
     /// The service is a test-only name, never an application identifier, so
     /// the test cannot touch a real session. It clears before and after so an
     /// interrupted earlier run cannot fail it or be left behind by it.
     #[test]
-    #[ignore = "touches the real macOS Keychain"]
+    #[ignore = "requires a provisioned macOS test host and touches real Keychain"]
     fn keychain_store_satisfies_the_store_contract() {
         let store = KeychainStore::new(KEYCHAIN_TEST_SERVICE);
         store.clear().expect("clear leftovers from an earlier run");
@@ -131,7 +171,7 @@ impl KeychainIdentityStore {
         }
     }
     fn entry(&self) -> Result<Entry, CredentialError> {
-        Entry::new(&self.service, "local-library-identity-v1").map_err(|e| credential_error(&e))
+        protected_entry(&self.service, "local-library-identity-v1")
     }
 }
 impl crate::store::LocalLibraryIdentityStore for KeychainIdentityStore {

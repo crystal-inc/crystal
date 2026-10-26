@@ -788,7 +788,9 @@ function projectSceneGeometryUncached(
   const invalidIds: string[] = [];
   const patches: SceneGeometryTransformPatch[] = [];
   for (const [nodeId, patch] of projected.patches) {
-    const normalized = readTransformOnlyPatch(patch);
+    // Stages were admitted as transform-only above. The solver also derives
+    // resized contours for its internal writers; the public ABI returns boxes.
+    const normalized = readTransformOnlyPatch({ transform: patch.transform });
     if (!allowed.has(nodeId) || !normalized) {
       invalidIds.push(nodeId);
       continue;

@@ -458,6 +458,10 @@ pub fn run() {
             {
                 let window = app.get_webview_window("main").expect("main window");
                 #[cfg(target_os = "macos")]
+                platform::macos::window_geometry::initialize(
+                    &<tauri::WebviewWindow as AsRef<tauri::Webview>>::as_ref(&window).window(),
+                );
+                #[cfg(target_os = "macos")]
                 // Keep the WebView transparent for the Metal canvas, but give the native
                 // window an opaque fallback. A failed top-level navigation can replace
                 // the app document with unstyled JSON before React can draw a background.
@@ -552,9 +556,12 @@ pub fn run() {
                     }
                 }
             }
+            app.get_webview_window("main").expect("main window").show()?;
             Ok(())
         })
         .on_window_event(|_window, _event| {
+            #[cfg(target_os = "macos")]
+            platform::macos::window_geometry::on_window_event(_window, _event);
             #[cfg(target_os = "macos")]
             if _window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = _event {
@@ -802,6 +809,8 @@ pub fn run() {
             // remains the backstop, but draining here guarantees the render thread
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "macos")]
+                platform::macos::window_geometry::save(app_handle);
                 #[cfg(target_os = "macos")]
                 app_handle.state::<local_mcp::LocalMcpState>().shutdown();
                 #[cfg(target_os = "macos")]

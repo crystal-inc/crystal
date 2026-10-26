@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   overlapsFrame,
   getIntersectionArea,
+  boundsOverlapQuad,
   marqueeOverlapsOutline,
 } from '../../src/geometry/bounds';
 
@@ -65,5 +66,58 @@ describe('marqueeOverlapsOutline', () => {
   it('returns true when marquee touches an edge exactly (not strictly inside)', () => {
     // Marquee left edge sits on slice's left edge — outline touched
     expect(marqueeOverlapsOutline(slice, { x: 0, y: 10, width: 50, height: 50 })).toBe(true);
+  });
+});
+
+
+describe('boundsOverlapQuad', () => {
+  const diamond = [
+    { x: 0, y: -10 },
+    { x: 10, y: 0 },
+    { x: 0, y: 10 },
+    { x: -10, y: 0 },
+  ] as const;
+
+  it.each([
+    [{ x: -1, y: -9, width: 2, height: 2 }, true],
+    [{ x: -20, y: -20, width: 40, height: 40 }, true],
+    [{ x: -1, y: -1, width: 2, height: 2 }, true],
+    [{ x: 8, y: 8, width: 1, height: 1 }, false],
+    [{ x: 10, y: -1, width: 2, height: 2 }, false],
+    [{ x: -1, y: -1, width: 0, height: 2 }, false],
+  ] as const)('tests positive area for %j', (bounds, expected) => {
+    expect(boundsOverlapQuad(bounds, diamond)).toBe(expected);
+    expect(
+      boundsOverlapQuad(bounds, [
+        diamond[3],
+        diamond[2],
+        diamond[1],
+        diamond[0],
+      ]),
+    ).toBe(expected);
+  });
+
+  it('detects crossed edges even when neither shape contains the other’s corners', () => {
+    const quad = [
+      { x: -10, y: -1 },
+      { x: 10, y: -1 },
+      { x: 10, y: 1 },
+      { x: -10, y: 1 },
+    ] as const;
+    expect(
+      boundsOverlapQuad({ x: -1, y: -10, width: 2, height: 20 }, quad),
+    ).toBe(true);
+  });
+
+  it('rejects a collapsed quad', () => {
+    const quad = [
+      { x: 0, y: -1 },
+      { x: 0, y: -1 },
+      { x: 0, y: 1 },
+      { x: 0, y: 1 },
+    ] as const;
+    expect(
+      boundsOverlapQuad({ x: -1, y: -10, width: 2, height: 20 }, quad),
+    ).toBe(false);
   });
 });

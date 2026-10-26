@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
 import { hostedWorkspaceCacheKey } from '../resourceLinkContext';
 import { collectStaleDocumentCaches } from './collectStaleDocumentCaches';
@@ -9,19 +9,18 @@ import {
 
 /**
  * Collect ended sessions' document caches once per signed-in session, when the browser is idle —
- * never in the way of opening a document.
+ * never in the way of opening a document. The caller keys this lifetime by owner.
  */
-export function useStaleDocumentCacheCollection(
-  current: DocumentCacheOwner | null,
-): void {
-  const endpoint = current?.endpoint;
-  const accountId = current?.accountId;
-  const sessionId = current?.sessionId;
-  useEffect(() => {
+export function StaleDocumentCacheCollection({
+  owner,
+}: {
+  owner: DocumentCacheOwner;
+}) {
+  useMountEffect(() => {
+    const { endpoint, accountId, sessionId } = owner;
     if (!endpoint || !accountId || !sessionId) return;
     const registry = sharedDocumentCacheRegistry();
     if (!registry || typeof indexedDB.databases !== 'function') return;
-    const owner = { endpoint, accountId, sessionId };
     let cancelled = false;
     const run = () => {
       if (cancelled) return;
@@ -30,13 +29,16 @@ export function useStaleDocumentCacheCollection(
         current: owner,
         registry,
         databaseNames: async () =>
-          (await indexedDB.databases()).flatMap(({ name }) => (name ? [name] : [])),
+          (await indexedDB.databases()).flatMap(({ name }) =>
+            name ? [name] : [],
+          ),
         currentCacheKey: (workspaceId) =>
           hostedWorkspaceCacheKey({
             ...owner,
             resource: { kind: 'workspace', id: workspaceId },
           }),
-        hasPendingForWorkspace: (workspaceId) => outbox.hasPendingForWorkspace(workspaceId),
+        hasPendingForWorkspace: (workspaceId) =>
+          outbox.hasPendingForWorkspace(workspaceId),
       }).catch(() => undefined);
     };
     if (typeof requestIdleCallback === 'function') {
@@ -51,5 +53,6 @@ export function useStaleDocumentCacheCollection(
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [endpoint, accountId, sessionId]);
+  });
+  return null;
 }
