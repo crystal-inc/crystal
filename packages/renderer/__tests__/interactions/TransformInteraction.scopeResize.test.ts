@@ -2759,73 +2759,85 @@ describe('TransformInteraction — path resize lifecycle', () => {
     },
   );
 
-  it('previews successive samples from baseline and cancels without changing the path', async () => {
-    const graph = createStandaloneSceneGraph();
-    const path = createNode('path', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      path: {
-        fillRule: 'nonzero',
-        subPaths: [
-          {
-            closed: false,
-            vertices: [
-              {
-                x: 0,
-                y: 0,
-                handleIn: null,
-                handleOut: { x: 25, y: 10 },
-                vertexType: 'straight',
-              },
-              {
-                x: 100,
-                y: 100,
-                handleIn: null,
-                handleOut: null,
-                vertexType: 'straight',
-              },
-            ],
-          },
-        ],
-      },
-    });
-    graph.addNode(path);
-    const ids = new Set([path.id]);
-    const { ctx, commits } = makeCtx(graph, ids);
-    const interaction = new TransformInteraction(ctx);
-    const start = handlePoint(graph, ctx, ids, 'e');
-    try {
-      expect(
-        interaction.onPointerDown(
-          ptr('pointerdown', start.x, start.y),
-          start,
-          RECT,
-        ),
-      ).toBe(true);
-      for (const offset of [100, 200, 50]) {
-        const end = { x: start.x + offset, y: start.y };
-        interaction.onPointerMove(ptr('pointermove', end.x, end.y), end, RECT);
-        const preview = projectAuthoredEditNode(
-          graph,
-          ctx.worldTransformCache,
-          path,
-          ctx.presence.getLocalPresence(),
-        );
-        expect(preview.components.path?.subPaths[0]?.vertices[1]?.x).toBe(
-          100 + offset,
-        );
+  it.each(['pointercancel', 'pointerup'] as const)(
+    'previews successive samples from baseline through %s',
+    async (terminal) => {
+      const graph = createStandaloneSceneGraph();
+      const path = createNode('path', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        path: {
+          fillRule: 'nonzero',
+          subPaths: [
+            {
+              closed: false,
+              vertices: [
+                {
+                  x: 0,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: { x: 25, y: 10 },
+                  vertexType: 'straight',
+                },
+                {
+                  x: 100,
+                  y: 100,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
+              ],
+            },
+          ],
+        },
+      });
+      graph.addNode(path);
+      const ids = new Set([path.id]);
+      const { ctx, commits } = makeCtx(graph, ids);
+      const interaction = new TransformInteraction(ctx);
+      const start = handlePoint(graph, ctx, ids, 'e');
+      try {
+        expect(
+          interaction.onPointerDown(
+            ptr('pointerdown', start.x, start.y),
+            start,
+            RECT,
+          ),
+        ).toBe(true);
+        for (const offset of [100, 0, 200, 0, 50]) {
+          const end = { x: start.x + offset, y: start.y };
+          interaction.onPointerMove(ptr('pointermove', end.x, end.y), end, RECT);
+          const preview = projectAuthoredEditNode(
+            graph,
+            ctx.worldTransformCache,
+            path,
+            ctx.presence.getLocalPresence(),
+          );
+          expect(preview.components.path?.subPaths[0]?.vertices[1]?.x).toBe(
+            100 + offset,
+          );
+        }
+        await interaction.onPointerUp(ptr(terminal, start.x + 50, start.y));
+        if (terminal === 'pointercancel') {
+          expect(graph.getNode(path.id)?.components.path).toEqual(
+            path.components.path,
+          );
+          expect(graph.getNode(path.id)?.components.transform.width).toBe(100);
+          expect(commits).toEqual([]);
+        } else {
+          expect(
+            graph.getNode(path.id)?.components.path?.subPaths[0]?.vertices[1]?.x,
+          ).toBe(150);
+          expect(graph.getNode(path.id)?.components.transform.width).toBe(150);
+          expect(commits).toHaveLength(1);
+        }
+        expect(ctx.presence.getLocalPresence()).toBeNull();
+      } finally {
+        interaction.destroy();
+        graph.destroy();
       }
-      await interaction.onPointerUp(ptr('pointercancel', start.x, start.y));
-      expect(graph.getNode(path.id)?.components.path).toEqual(
-        path.components.path,
-      );
-      expect(graph.getNode(path.id)?.components.transform.width).toBe(100);
-      expect(ctx.presence.getLocalPresence()).toBeNull();
-      expect(commits).toEqual([]);
-    } finally {
-      interaction.destroy();
-      graph.destroy();
-    }
-  });
+    },
+  );
+
 });
 
 describe('TransformInteraction — continuous proportional resize', () => {

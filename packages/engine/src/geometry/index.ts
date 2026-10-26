@@ -44,6 +44,7 @@ export {
   overlapsFrame,
   distanceToBounds,
   getIntersectionArea,
+  boundsOverlapQuad,
   getNodeWorldBounds,
   getNodeStrokeOutset,
   getNodeStrokeOutsetPerSide,

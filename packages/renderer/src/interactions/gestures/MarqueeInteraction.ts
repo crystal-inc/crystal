@@ -14,6 +14,8 @@
  */
 import {
   getIntersectionArea,
+  boundsOverlapQuad,
+  getNodeStrokeOutsetPerSide,
   getNodeWorldCorners,
   marqueeOverlapsOutline,
   type Bounds,
@@ -137,8 +139,18 @@ export class MarqueeInteraction implements CanvasInteraction {
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
     const { graph, candidateIds, nodeBounds } =
       this.sceneQuery.query(marqueeBounds);
-    const overlaps = (id: string) =>
-      getIntersectionArea(nodeBounds(id), marqueeBounds) > 0;
+    const overlaps = (id: string): boolean => {
+      const node = graph.getNode(id);
+      if (node?.type === 'frame') {
+        const corners = getNodeWorldCorners(
+          graph,
+          id,
+          getNodeStrokeOutsetPerSide(node),
+        );
+        return corners !== null && boundsOverlapQuad(marqueeBounds, corners);
+      }
+      return getIntersectionArea(nodeBounds(id), marqueeBounds) > 0;
+    };
     // The index is broad phase only; ancestor coverage requires a precise hit.
     const input = {
       pageId: this.context.state.getActivePageId(),

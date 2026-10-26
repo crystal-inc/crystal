@@ -1318,6 +1318,7 @@ export class TransformInteraction implements CanvasInteraction {
     // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
     const feedbackPoints: Point[] = [];
+    const overrides = new Map<string, NodeComponentOverride>();
     for (const id of previewIds) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -1397,15 +1398,15 @@ export class TransformInteraction implements CanvasInteraction {
       // the same atomic (see onPointerUp); `markConstraintSizesCommitted` then
       // advances SceneGeometrySystem's baseline so its next poll does not reflow
       // them a second time.
-      gesture.preview({
-        kind: 'node',
-        id,
-        patch: {
-          transform,
-          ...geometryUpdates.get(id),
-        },
-      });
+      overrides.set(id, { transform, ...geometryUpdates.get(id) });
     }
+    // A pointer sample replaces the complete frame: components no longer
+    // overridden (including a contour back at its baseline) must disappear.
+    gesture.previewPresenceFrame({
+      nodeIds: [...overrides.keys()],
+      overrides,
+      transformSpace: 'world',
+    });
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     const guides = feedbackPoints.length
       ? reconcileSnapGuides(boundsFromPoints(feedbackPoints), snapFeedback)

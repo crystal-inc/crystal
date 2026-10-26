@@ -12,6 +12,7 @@
  *   - shift-drag preserves the prior selection (union).
  */
 import { describe, it, expect, vi } from 'vitest';
+import { uniformValue } from '@repo/shared';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode, NODE_TYPES, type NodeType } from '@repo/engine/nodes';
 import {
@@ -510,3 +511,125 @@ describe('MarqueeInteraction — consistent whole-frame selection', () => {
     );
   });
 });
+
+
+describe('MarqueeInteraction — transformed whole-frame overlap', () => {
+  it.each([false, true])(
+    'reaches the visible frame when rotation comes from its parent=%s',
+    (rotatedParent) => {
+      const f = setup((graph) => {
+        graph.addNode({
+          ...createNode('frame', {
+            transform: { x: 800, y: -150, width: 100, height: 50, rotation: 0 },
+          }),
+          id: 'anchor',
+        });
+        if (rotatedParent)
+          graph.addNode({
+            ...createNode('group', {
+              transform: {
+                x: 1000,
+                y: 0,
+                width: 200,
+                height: 50,
+                rotation: 90,
+              },
+            }),
+            id: 'parent',
+          });
+        graph.addNode(
+          {
+            ...createNode('frame', {
+              transform: {
+                x: rotatedParent ? 0 : 1000,
+                y: 0,
+                width: 200,
+                height: 50,
+                rotation: rotatedParent ? 0 : 90,
+              },
+            }),
+            id: 'rotated',
+          },
+          rotatedParent ? 'parent' : null,
+        );
+        graph.addNode(
+          {
+            ...createNode('rect', {
+              transform: { x: 80, y: 10, width: 20, height: 20, rotation: 0 },
+            }),
+            id: 'child',
+          },
+          'rotated',
+        );
+      });
+      // The visible frame occupies x=1075..1125, y=-75..125.
+      expect(f.drag({ x: 790, y: -160, width: 330, height: 120 })).toEqual(
+        new Set(['anchor', 'rotated']),
+      );
+    },
+  );
+
+  it('does not promote a rotated frame through an empty corner of its bounding box', () => {
+    const f = setup((graph) => {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 800, y: -150, width: 100, height: 50, rotation: 0 },
+        }),
+        id: 'anchor',
+      });
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 1000, y: 0, width: 200, height: 200, rotation: 45 },
+        }),
+        id: 'rotated',
+      });
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 80, y: 80, width: 20, height: 20, rotation: 0 },
+          }),
+          id: 'child',
+        },
+        'rotated',
+      );
+    });
+    expect(f.drag({ x: 790, y: -160, width: 220, height: 170 })).toEqual(
+      new Set(['anchor']),
+    );
+  });
+});
+
+it.each([
+  [0, { x: 790, y: -160, width: 205, height: 180 }],
+  [90, { x: 790, y: -160, width: 330, height: 80 }],
+] as const)(
+  'keeps outside stroke reachable at rotation %s',
+  (rotation, area) => {
+    const f = setup((graph) => {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 800, y: -150, width: 100, height: 50, rotation: 0 },
+        }),
+        id: 'anchor',
+      });
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 1000, y: 0, width: 200, height: 50, rotation },
+          strokes: {
+            strokes: [
+              {
+                paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+                weight: uniformValue(10),
+                opacity: 1,
+                position: 'outside',
+                visible: true,
+              },
+            ],
+          },
+        }),
+        id: 'rotated',
+      });
+    });
+    expect(f.drag(area)).toEqual(new Set(['anchor', 'rotated']));
+  },
+);
