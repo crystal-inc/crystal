@@ -2,7 +2,7 @@ import { usePageTabWorkSurfaceExtension } from './PageTabWorkSurfaceBridge';
 
 // The titlebar paints behind the entire tab strip. Paint the connected tab's
 // silhouette here too, above the workspace outline, so its lower border cannot
-// cross the tab. The shared contour shadow remains above this opaque surface.
+// cross the tab. The card-and-tab outline (`ContourStroke`) draws above it.
 export function ConnectedPageTabSurface() {
   const { topExtension } = usePageTabWorkSurfaceExtension();
   if (!topExtension) return null;

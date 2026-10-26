@@ -26,6 +26,7 @@ src/
 ├── diff/        patch types, diff, applyPatchToModel (pure), merge3, reorder (sibling-order + fewest-moves)
 ├── scene/       fromWorkspace, nodeConversion, tokensConversion, applyPatch, CrystalProjection, assets
 ├── window/      readWindow(): focus + ancestors + nearest siblings expanded, the rest collapsed to one line
+├── fingerprint/ workspacePageFingerprint(s): a digest of what a page renders, for page previews
 └── container/   pack / unpack of the .crystal zip (design.crystal + manifest.json + assets/)
 ```
 
@@ -59,6 +60,10 @@ src/
 Inline data is shown as a handle, not as bytes. An Image node imported from the web stores its `src` as a `data:` URL, and one photo can be megabytes of base64 a reader can do nothing with. `readWindow(doc, { …, inlineData: 'elide' })` prints every data URL longer than `MAX_VERBATIM_DATA_URL_CHARS` (256) — in any string attribute, including inside JSON-valued ones — as `asset:<media type>;sha256=<24 hex>;bytes=<decoded size>`, and measures its budget on that text; the default `'keep'` prints values verbatim (canvas autocomplete keeps it). `model/inlineData.ts` owns both directions: `elideInlineData` / `elideDocumentInlineData` (memoized per immutable node in a `WeakMap`, so a node without a long data URL comes back as the same object), and `resolveInlineData(fragment, sources)`, which rewrites the handles in text a reader wrote back to the data URLs they name in the documents it was shown, and lists any handle that names nothing. The storage model is unchanged: only the printed text differs.
 
 `pack` / `unpack` (in `container/`) round-trip a `CrystalBundle` (`.crystal` text + images + fonts) through a zip with a `manifest.json` that hashes and sizes every entry. `unpack` never throws: a hostile or malformed container is rejected as `{ ok: false, error }`. The manifest shape is validated structurally before anything in it is trusted, decompression is bounded per entry (`MAX_ENTRY_BYTES`, overridable per call via `unpack(bytes, { maxEntryBytes })`) as well as in total (`MAX_CONTAINER_BYTES`), and the manifest and the zip's actual entries must agree in both directions — an asset the zip carries but the manifest never listed is rejected, and so is one the manifest lists but the zip never carries.
+
+## Page fingerprint
+
+`workspacePageFingerprint(workspace, pageId)` answers whether a stored page preview still shows its page: `"pf1:"` plus the SHA-256 of one canonical JSON array of `PAGE_PREVIEW_VERSION`, the preset id `page-card-v1`, the page's preview background (`pagePreviewBackground` from `@repo/workspace`), its nodes in pre-order as printed by `fromSceneGraph` (`{ id, type, parentId, attrs, text }`, each node's digest memoised per immutable node), the subtrees of every component set its instances render — through `of` / `ofSet` and any id in an instance's `overrides` / `props`, transitively, resolved on the instance's own page first and then the pages in document order, since a Yjs document may repeat a node id — the token store (with the base font size) only when one of those nodes binds a token (`bind`, `themes`, or a text mark's `tokenRef`), and the metadata of the registered fonts whose `(family, weight, italic)` its text uses. The page's name is not in it, and an edit on another page moves it only when that page holds a set this one renders. `workspacePageFingerprints(workspace, pageIds?)` fingerprints several pages in one pass that reads the token digest, the fonts and each referenced set once. Both backends give the same value for the same content (`__tests__/fingerprint/invariants`); bump `PAGE_PREVIEW_VERSION` to re-render every stored preview.
 
 ## Known follow-ups
 

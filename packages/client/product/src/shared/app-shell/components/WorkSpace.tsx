@@ -94,7 +94,11 @@ export function AppShellWorkSpace({
         className='absolute inset-0 overflow-hidden'
       >
         <div
-          className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
+          className={`absolute flex min-h-0 min-w-0 flex-col overflow-hidden ${
+            // A flush space is painted in the shell's colour, exactly as the
+            // titlebar above it is. Only a framed one is a surface of its own.
+            variant === 'flush' ? 'bg-app-shell' : 'bg-app-surface'
+          }`}
           style={{ ...surfaceBounds, width: surfaceWidth }}
         >
           {children}

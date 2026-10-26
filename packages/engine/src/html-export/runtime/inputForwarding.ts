@@ -24,19 +24,21 @@ function isModifiedZoom(event: KeyFields): boolean {
   return (event.metaKey || event.ctrlKey) && ZOOM_CODES.has(event.code);
 }
 
-/** Shift+F, the editor's Focus toggle: pressed in the twin, it leaves Focus. */
+/**
+ * Alt+F, the editor's Focus toggle: pressed in the twin, it leaves Focus.
+ * Option turns the key into a symbol on macOS (`ƒ`), so a key that is not a
+ * plain letter or digit is matched by its code, as the editor matches it.
+ */
 function isFocusToggle(event: KeyFields): boolean {
-  return (
-    event.shiftKey &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey &&
-    event.key.toLowerCase() === 'f'
-  );
+  if (!event.altKey || event.shiftKey || event.metaKey || event.ctrlKey) {
+    return false;
+  }
+  const key = event.key.toLowerCase();
+  return key === 'f' || (!/^[a-z0-9]$/.test(key) && event.code === 'KeyF');
 }
 
 /**
- * Keys the twin hands to the editor: Escape and Shift+F (leave Focus) and the
+ * Keys the twin hands to the editor: Escape and Alt+F (leave Focus) and the
  * editor's zoom shortcuts. Everything else stays with the page.
  */
 export function isForwardedKey(event: KeyFields): boolean {

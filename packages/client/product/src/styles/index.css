@@ -58,6 +58,7 @@
   --color-app-option-label: var(--app-ink);
   --color-app-option-selected-label: var(--app-ink);
   --color-app-label-muted: var(--app-label-muted);
+  --color-app-label-faint: var(--app-label-faint);
 
   /* The purple a component wears: the same as the canvas's component outline
      and label (`COMPONENT_SELECTION_COLOR` in @repo/renderer). */
@@ -410,6 +411,27 @@
   --app-work-surface-inset-shadow:
     inset 0 0 2px var(--app-work-surface-shadow-tight),
     inset 0 0 16px var(--app-work-surface-shadow-ambient);
+  /* Avatar fallbacks: one colour per person (`avatarColor`), white initials. */
+  --avatar-color-1: #e5484d;
+  --avatar-color-2: #f76b15;
+  --avatar-color-3: #30a46c;
+  --avatar-color-4: #12a594;
+  --avatar-color-5: #0090ff;
+  --avatar-color-6: #6e56cf;
+  --avatar-color-7: #d6409f;
+  --avatar-color-8: #8e4ec6;
+  --avatar-foreground: #ffffff;
+  /* The soft shadow the editor's white card and its connected tab cast onto
+     the shell — the strongest layer's colour; `ContourStroke` adds fainter,
+     wider ones and keeps all of them off the card itself. */
+  --app-work-surface-contour: rgba(0, 0, 0, 0.018);
+  /* The same falloff as a box shadow, for a raised control on the shell that
+     should read as the tab and the card do (the strokes' widths halved, as
+     only the outside half of each falls on the shell). */
+  --app-contour-shadow:
+    0 0 0 1px var(--app-work-surface-contour),
+    0 0 0 2px color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
+    0 0 0 3.5px color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   --app-toolbar-active-bg: #f1f1f1;
   --page-group-bg: var(--panel-input-bg);
   --workspace-tab-group-bg: var(--app-surface-bg);
@@ -448,6 +470,8 @@
   /* The container a split work surface's panes sit in — and the tab merged
      into it. A breath off the white bar, so the container still reads. */
   --app-split-tray-bg: #ffffff;
+  /* The tray an AI prompt card rests on, showing beneath it. */
+  --app-prompt-tray-bg: #fafafa;
   /* Tight on purpose: the tray margin it falls on is only a few px wide. */
   --app-split-pane-shadow:
     0 0 1px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
@@ -460,6 +484,8 @@
   --app-inverted-foreground: #ffffff;
   --app-ink: #1f1f1f;
   --app-label-muted: #737373;
+  /* The third text step, below muted: quiet affordances like "New page". */
+  --app-label-faint: #a3a3a3;
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.55);
@@ -489,10 +515,11 @@
      .dark) so the icon needs only single-level color-mix, never nested. */
   --constraint-idle: #171e3c;
 
-  /* Scrollbar (light) */
-  --scrollbar-thumb: var(--panel-input-bg);
-  --scrollbar-thumb-hover: var(--panel-input-bg);
-  --scrollbar-thumb-active: var(--panel-input-bg);
+  /* Scrollbar (light) — the label greys, so a thumb reads like the chrome's
+     own secondary text rather than a system control. */
+  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 14%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 24%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--foreground) 32%, transparent);
 
   /* Primary active */
   --primary-gradient: linear-gradient(
@@ -542,33 +569,40 @@
 }
 
 /*
- * Themed thin scrollbar — used by ScrollArea. Track is transparent; thumb
- * uses the same `--panel-input-bg` surface as property inputs in every state.
- * Lives here rather than inline on the component so the consumer's theme
- * drives the color, and so the @repo/ui-kit ScrollArea source stays short.
+ * The app's scrollbar, everywhere: a thin rounded thumb in the label greys on a
+ * transparent track. The 8px bar carries a 2px transparent border clipped out
+ * of the thumb, so the thumb reads as 4px but stays easy to grab.
+ * `.scrollbar-themed` (ScrollArea) is now just this default.
+ *
+ * WebKit and Chromium draw the `::-webkit-scrollbar` parts — but Chromium
+ * ignores them on any element that sets `scrollbar-width`/`scrollbar-color`,
+ * so the standard properties are given only where those parts do not exist.
  */
-.scrollbar-themed {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
-.scrollbar-themed::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
 }
-.scrollbar-themed::-webkit-scrollbar-track,
-.scrollbar-themed::-webkit-scrollbar-corner {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
-.scrollbar-themed::-webkit-scrollbar-thumb {
+::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+  border: 2px solid transparent;
   border-radius: 9999px;
-  transition: background-color 150ms;
 }
-.scrollbar-themed:hover::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb-hover);
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
 }
-.scrollbar-themed::-webkit-scrollbar-thumb:active {
-  background: var(--scrollbar-thumb-active);
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-active);
 }
 
 .dark {
@@ -629,6 +663,14 @@
   --app-work-surface-inset-shadow:
     inset 0 0 2px var(--app-work-surface-shadow-tight),
     inset 0 0 16px var(--app-work-surface-shadow-ambient);
+  --app-work-surface-contour: rgba(0, 0, 0, 0.15);
+  /* The same falloff as a box shadow, for a raised control on the shell that
+     should read as the tab and the card do (the strokes' widths halved, as
+     only the outside half of each falls on the shell). */
+  --app-contour-shadow:
+    0 0 0 1px var(--app-work-surface-contour),
+    0 0 0 2px color-mix(in srgb, var(--app-work-surface-contour) 50%, transparent),
+    0 0 0 3.5px color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   --app-toolbar-active-bg: rgba(255, 255, 255, 0.08);
   --page-group-bg: var(--panel-input-bg);
   --workspace-tab-group-bg: var(--app-surface-bg);
@@ -654,6 +696,7 @@
   --app-surface-bg: #151515;
   --app-control-bg: #2b2b2d;
   --app-split-tray-bg: #202022;
+  --app-prompt-tray-bg: #1a1a1c;
   --app-split-pane-shadow:
     0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
   --app-control-hover-bg: #343436;
@@ -665,6 +708,7 @@
   --app-inverted-foreground: #ffffff;
   --app-ink: #e8e8e8;
   --app-label-muted: #a8a8a8;
+  --app-label-faint: #6b6b6b;
 
   /* Glass */
   --glass-bg: rgba(21, 21, 21, 0.93);

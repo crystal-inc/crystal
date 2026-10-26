@@ -72,9 +72,11 @@ describe('isForwardedKey', () => {
     [{ key: '=', code: 'Equal' }, false],
     [{ key: 'a', code: 'KeyA' }, false],
     [{ key: 'z', code: 'KeyZ', metaKey: true }, false],
-    [{ key: 'F', code: 'KeyF', shiftKey: true }, true],
+    [{ key: 'ƒ', code: 'KeyF', altKey: true }, true],
+    [{ key: 'f', code: 'KeyF', altKey: true }, true],
+    [{ key: 'F', code: 'KeyF', shiftKey: true }, false],
     [{ key: 'f', code: 'KeyF' }, false],
-    [{ key: 'F', code: 'KeyF', shiftKey: true, metaKey: true }, false],
+    [{ key: 'ƒ', code: 'KeyF', altKey: true, metaKey: true }, false],
     [{ key: 'Ï', code: 'KeyF', shiftKey: true, altKey: true }, false],
   ])('isForwardedKey(%j) is %s', (event, expected) =>
     expect(isForwardedKey(withDefaults(event))).toBe(expected),
@@ -429,39 +431,54 @@ describe('installInputForwarding', () => {
   });
 });
 
-describe('Shift+F from the twin', () => {
+describe('Alt+F from the twin', () => {
   it('posts the Focus toggle outside a field, and keeps it in a text field', () => {
     const posted = install();
-    const shiftF = () =>
+    // Option+F on macOS reports the symbol it types, not the letter.
+    const altF = () =>
+      new KeyboardEvent('keydown', {
+        key: 'ƒ',
+        code: 'KeyF',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+    window.dispatchEvent(altF());
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.dispatchEvent(altF());
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    document.body.append(checkbox);
+    checkbox.dispatchEvent(altF());
+    const altKey = {
+      type: 'crystal:input',
+      input: {
+        kind: 'key',
+        key: 'ƒ',
+        code: 'KeyF',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: true,
+        shiftKey: false,
+      },
+    };
+    // Window, then the checkbox — never the text field.
+    expect(posted).toEqual([altKey, altKey]);
+  });
+
+  it('no longer forwards Shift+F', () => {
+    const posted = install();
+    window.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'F',
         code: 'KeyF',
         shiftKey: true,
         bubbles: true,
         cancelable: true,
-      });
-    window.dispatchEvent(shiftF());
-    const input = document.createElement('input');
-    document.body.append(input);
-    input.dispatchEvent(shiftF());
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    document.body.append(checkbox);
-    checkbox.dispatchEvent(shiftF());
-    const shiftKey = {
-      type: 'crystal:input',
-      input: {
-        kind: 'key',
-        key: 'F',
-        code: 'KeyF',
-        metaKey: false,
-        ctrlKey: false,
-        altKey: false,
-        shiftKey: true,
-      },
-    };
-    // Window, then the checkbox — never the text field.
-    expect(posted).toEqual([shiftKey, shiftKey]);
+      }),
+    );
+    expect(posted).toEqual([]);
   });
 });
 

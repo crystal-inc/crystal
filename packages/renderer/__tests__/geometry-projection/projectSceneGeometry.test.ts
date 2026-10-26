@@ -1066,4 +1066,33 @@ describe("projectSceneGeometry", () => {
     expect(graphRead).not.toHaveBeenCalled();
     expect(rejectedFactory).not.toHaveBeenCalled();
   });
+
+  it("lets an off-frame caller raise the node bound up to 100,000, and no further", () => {
+    const source = createNode("rect");
+    source.id = "shared-source";
+    const graph = {
+      getNode: () => source,
+      getChildIds: () => [],
+    } as unknown as Parameters<typeof projectSceneGeometry>[0];
+    const ids = (count: number) =>
+      Array.from({ length: count }, (_, index) => `node-${index}`);
+    const project = (allowedNodeIds: readonly string[], maxNodes?: number) =>
+      projectSceneGeometry(graph, {
+        environment: makeEnvironment({ createStages: () => [] }),
+        allowedNodeIds,
+        ...(maxNodes === undefined ? {} : { maxNodes }),
+        maxPasses: 1,
+      });
+
+    expect(() => project(ids(14_623), 20_000)).not.toThrow();
+    expect(() => project(ids(20_001), 20_000)).toThrow(
+      "allowedNodeIds must contain at most 20000 ids",
+    );
+    expect(() => project(ids(1), 100_001)).toThrow(
+      "maxNodes must be an integer from 1 to 100000",
+    );
+    expect(() => project(ids(1), 0)).toThrow(
+      "maxNodes must be an integer from 1 to 100000",
+    );
+  });
 });

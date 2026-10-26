@@ -4,13 +4,13 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { registerFont } from '@repo/renderer';
 
 const fontBootstrap = vi.hoisted(() => ({
-  ensureDocumentFontsResident: vi.fn(async () => ({ scanned: [], failed: [] })),
+  ensureFontsResident: vi.fn(async () => ({ scanned: [], failed: [] })),
   ensureFontLoaded: vi.fn(async () => undefined),
   ensureSubsetForCodepoint: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
-  ensureDocumentFontsResident: fontBootstrap.ensureDocumentFontsResident,
+  ensureFontsResident: fontBootstrap.ensureFontsResident,
   getSharedFontLoader: () => ({
     ensureFontLoaded: fontBootstrap.ensureFontLoaded,
     ensureSubsetForCodepoint: fontBootstrap.ensureSubsetForCodepoint,
@@ -52,7 +52,7 @@ describe('editorPreviewFontSource', () => {
 
     await editorPreviewFontSource.ensureResident({ sceneGraph });
 
-    expect(fontBootstrap.ensureDocumentFontsResident).toHaveBeenCalledOnce();
+    expect(fontBootstrap.ensureFontsResident).toHaveBeenCalledOnce();
     expect(fontBootstrap.ensureSubsetForCodepoint).toHaveBeenCalledWith(
       'Roboto',
       400,
@@ -63,7 +63,7 @@ describe('editorPreviewFontSource', () => {
 
   it('settles cancellation before late residency can start subset loading', async () => {
     let release!: () => void;
-    fontBootstrap.ensureDocumentFontsResident.mockImplementationOnce(
+    fontBootstrap.ensureFontsResident.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           release = () => resolve({ scanned: [], failed: [] });

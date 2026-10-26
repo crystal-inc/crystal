@@ -8,13 +8,16 @@ import {
   createPreviewHostLease,
   type PreviewHostLease,
   type PreviewHostLeaseDependencies,
+  type PreviewHostLeaseSize,
 } from './PreviewHostLease';
 import { createPreviewJobQueue, type PreviewJobQueue } from './PreviewJobQueue';
 import {
   renderWorkspacePreviewJob,
   type RenderWorkspacePreviewJobDependencies,
 } from './renderWorkspacePreviewJob';
+import { editorPreviewFontSource } from './previewFontSource';
 import type {
+  PreviewRenderResult,
   WorkspacePreviewRenderInput,
   WorkspacePreviewRenderer,
 } from './types';
@@ -26,12 +29,19 @@ export interface WebWorkspacePreviewRendererDependencies
 /** A small facade over renderer-lifetime queueing, host ownership, and one job. */
 export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
   private readonly hostLease: PreviewHostLease;
-  private readonly queue: PreviewJobQueue;
+  private readonly queue: PreviewJobQueue<PreviewRenderResult>;
+  private readonly size: PreviewHostLeaseSize;
 
   constructor(
     dependencies: WebWorkspacePreviewRendererDependencies = browserDependencies,
+    /** The one size this renderer bakes: a file card's unless told otherwise. */
+    size: PreviewHostLeaseSize = {
+      width: WORKSPACE_PREVIEW_WIDTH,
+      height: WORKSPACE_PREVIEW_HEIGHT,
+    },
   ) {
-    this.hostLease = createPreviewHostLease(dependencies);
+    this.size = size;
+    this.hostLease = createPreviewHostLease(dependencies, size);
     this.queue = createPreviewJobQueue((input, signal) =>
       renderWorkspacePreviewJob({
         input,
@@ -42,15 +52,11 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
     );
   }
 
-  render(input: WorkspacePreviewRenderInput) {
-    if (
-      input.width !== WORKSPACE_PREVIEW_WIDTH ||
-      input.height !== WORKSPACE_PREVIEW_HEIGHT
-    ) {
+  render(input: WorkspacePreviewRenderInput): Promise<PreviewRenderResult> {
+    const { width, height } = this.size;
+    if (input.width !== width || input.height !== height) {
       return Promise.reject(
-        new Error(
-          `Workspace previews require ${WORKSPACE_PREVIEW_WIDTH}×${WORKSPACE_PREVIEW_HEIGHT}.`,
-        ),
+        new Error(`This preview renderer requires ${width}×${height}.`),
       );
     }
     return this.queue.enqueue(input);
@@ -82,6 +88,7 @@ const browserDependencies: WebWorkspacePreviewRendererDependencies = {
   createLocalScene: (graph) => new LocalScene(graph),
   createSerializer: (graph, localScene) =>
     new DeltaSerializerV2(graph, localScene),
-  collectResources: collectPreviewResources,
+  collectResources: (document, page) =>
+    collectPreviewResources(document, page, editorPreviewFontSource),
   resolveViewport: workspacePreviewViewport,
 };

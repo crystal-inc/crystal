@@ -1,9 +1,9 @@
-/* The full-width host leaves the plus after short lists and pins its column
+/* The full-width host leaves "New page" after short lists and pins its column
    beside the scroll viewport when the tabs exhaust the available space. */
 .editor-tab-strip {
   --tab-strip-paint-gutter: 12px;
   display: grid;
-  grid-template-columns: minmax(0, max-content) 30px;
+  grid-template-columns: minmax(0, max-content) max-content;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   align-items: center;

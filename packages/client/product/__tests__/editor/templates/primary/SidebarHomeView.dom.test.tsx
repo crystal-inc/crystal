@@ -73,11 +73,11 @@ describe('editor sidebar', () => {
     expect(screen.getByRole('heading', { name: 'Layers' })).toBeTruthy();
   });
 
-  it('names the page whose layers it lists in the Layers heading', async () => {
+  it('keeps the Layers heading plain with one canvas on screen', async () => {
     const { doc } = await renderView({ layers: true });
     act(() => useActivePageStore.setState({ activePageId: doc.getPages()[0]!.id }));
     expect(
-      await screen.findByRole('heading', { name: 'Layers (Page 1)' }),
+      await screen.findByRole('heading', { name: 'Layers' }),
     ).toBeTruthy();
     useActivePageStore.setState({ activePageId: null });
   });

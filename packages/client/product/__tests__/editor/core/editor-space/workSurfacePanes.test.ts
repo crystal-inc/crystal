@@ -22,6 +22,19 @@ describe('splitPaneGeometry', () => {
     });
   });
 
+  it('mirrors a split with Main on the right, each pane keeping its share', () => {
+    const geometry = splitPaneGeometry(1018, 700, LAYOUT, 6, 'right');
+
+    expect(geometry.side).toEqual({ left: 6, top: 6, width: 400, height: 688 });
+    expect(geometry.gap).toEqual({ left: 406, width: 6 });
+    expect(geometry.main).toEqual({
+      left: 412,
+      top: 6,
+      width: 600,
+      height: 688,
+    });
+  });
+
   it('leaves the same margin on the right as on the left', () => {
     const { side } = splitPaneGeometry(1337, 500, LAYOUT, 6);
     expect(1337 - (side.left + side.width)).toBeCloseTo(6, 9);
@@ -93,6 +106,22 @@ describe('canvasChromeInsets', () => {
 
   it('spans both panes when the side is a canvas too', () => {
     expect(canvasChromeInsets(1018, 700, split, true)).toEqual({
+      top: 6,
+      left: 6,
+      right: 6,
+      bottom: 6,
+    });
+  });
+
+  it("stops at Main's own pane on the right of a mirrored split", () => {
+    const mirrored = workSurfacePanes(1018, 700, LAYOUT, 'split', 6, 'right');
+    expect(canvasChromeInsets(1018, 700, mirrored, false)).toEqual({
+      top: 6,
+      left: 412,
+      right: 6,
+      bottom: 6,
+    });
+    expect(canvasChromeInsets(1018, 700, mirrored, true)).toEqual({
       top: 6,
       left: 6,
       right: 6,

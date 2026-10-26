@@ -128,7 +128,7 @@ function LayersTreeContent({
         // that wrong leaves the scroller shorter than the space it was given —
         // the list looks correct and simply stops, with the panel's background
         // below it. Filling as a flex item asks no such question.
-        className='min-h-0 flex-1 overflow-auto scrollbar-themed'
+        className='min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-themed'
       >
         {selectionReveal && revealIndex >= 0 && (
           <SelectionReveal
@@ -144,16 +144,13 @@ function LayersTreeContent({
           The spacer carries the full scroll height; the block inside holds only
           the rows in the window and is translated to where they belong.
 
-          Translating ONE block rather than positioning each row absolutely is
-          what keeps `w-max` working: absolutely positioned children contribute
-          nothing to intrinsic width, so the horizontal scroll a long layer name
-          needs would collapse. The width now tracks the widest row IN VIEW,
-          which is the one thing virtualization cannot preserve — nothing can
-          measure a row it has not rendered.
+          Rows are exactly the panel's width: a long name ends in an ellipsis
+          and the row's trailing controls stay in view, so the tree never
+          scrolls sideways.
         */}
         <div
           style={{ height: virtualizer.getTotalSize() }}
-          className='px-1 pb-2 w-max min-w-full'
+          className='px-1 pb-2 w-full'
         >
           <div
             className='flex flex-col'

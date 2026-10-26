@@ -82,6 +82,9 @@ const actions: TabActions = {
   openBrowser: vi.fn(() => true),
   openCodeProject,
   close: vi.fn(),
+  placeBeside: vi.fn(),
+  openSplit: vi.fn(),
+  dropOnSide: vi.fn(),
   rename: vi.fn(),
   duplicate: vi.fn(async () => 'copy'),
 };

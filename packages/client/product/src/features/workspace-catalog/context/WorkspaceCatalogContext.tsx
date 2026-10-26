@@ -1,7 +1,7 @@
 import { LocalLibraryOpenError } from '@/features/local-library/localLibraryOpenError';
 import { LocalLibraryRecovery } from '@/features/local-library/LocalLibraryRecovery';
 import type { ComponentProps } from 'react';
-import { parseWorkspaceRef } from '@repo/workspace';
+import { parseWorkspaceRef, workspaceRefKey } from '@repo/workspace';
 import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
 import type { HostedCatalogRuntime } from '../hostedCatalogApi';
 import type {
@@ -100,6 +100,27 @@ export function RequireWorkspaceCatalog(
         )
       }
     />
+  );
+}
+
+/**
+ * Whether the document a ref opened is one of the files this catalog lists —
+ * the same account and library, or the same hosted session. The share link a
+ * hosted document was opened by does not change whose file it is. A catalog
+ * that states no origin holds every document.
+ */
+export function catalogHoldsDocument(
+  origin: WorkspaceOrigin | undefined,
+  ref: WorkspaceRef,
+): boolean {
+  if (!origin) return true;
+  const withoutLink = (value: WorkspaceOrigin): WorkspaceOrigin =>
+    value.kind === 'hosted' ? { ...value, linkId: undefined } : value;
+  return (
+    workspaceRefKey({
+      workspaceId: ref.workspaceId,
+      origin: withoutLink(origin),
+    }) === workspaceRefKey({ ...ref, origin: withoutLink(ref.origin) })
   );
 }
 

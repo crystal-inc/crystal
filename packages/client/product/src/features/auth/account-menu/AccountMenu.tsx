@@ -68,7 +68,7 @@ function SignedInAccountMenu({
       >
         <Avatar
           profile={profile ?? { email, displayName: name, avatarUrl: null }}
-          size={26}
+          size={compact ? 22 : 26}
           alt='Account picture'
         />
         {!compact ? (

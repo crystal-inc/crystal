@@ -25,7 +25,10 @@ import { createCacheScope } from '@repo/shared';
 const MAX_PUBLIC_DIAGNOSTIC_IDS = 1_024;
 const MAX_PUBLIC_DIAGNOSTIC_STAGES = 64;
 const MAX_PUBLIC_DIAGNOSTIC_TEXT = 256;
+/** Nodes one projection settles unless its caller asks for more: the interactive bound. */
 const MAX_ALLOWED_NODE_IDS = 10_000;
+/** The most nodes any caller may ask one projection to settle. */
+const MAX_PROJECTED_NODES = 100_000;
 const MAX_PROJECTION_PASSES = 64;
 const MAX_GEOMETRY_STAGES = 64;
 const MAX_STAGE_NAME_CODE_UNITS = 256;
@@ -151,6 +154,12 @@ export interface ProjectSceneGeometryOptions {
   /** Canonical sizing authority; omission leaves intrinsic text boxes unchanged. */
   readonly textLayoutMetrics?: TextLayoutMetricsProvider;
   readonly allowedNodeIds: readonly string[];
+  /**
+   * The most `allowedNodeIds` this projection accepts. Omitted: the
+   * interactive bound of 10 000. An off-thread caller settling a whole page may
+   * raise it, up to `MAX_PROJECTED_NODES`.
+   */
+  readonly maxNodes?: number;
   readonly maxPasses: number;
   readonly maxTasks?: number;
   /**
@@ -244,10 +253,18 @@ export function assertProjectSceneGeometryOptions(
   if (!Array.isArray(options.allowedNodeIds)) {
     throw new TypeError('allowedNodeIds must be an array');
   }
-  if (options.allowedNodeIds.length > MAX_ALLOWED_NODE_IDS) {
+  const maxNodes = options.maxNodes ?? MAX_ALLOWED_NODE_IDS;
+  if (
+    !Number.isSafeInteger(maxNodes) ||
+    maxNodes < 1 ||
+    maxNodes > MAX_PROJECTED_NODES
+  ) {
     throw new RangeError(
-      `allowedNodeIds must contain at most ${MAX_ALLOWED_NODE_IDS} ids`,
+      `maxNodes must be an integer from 1 to ${MAX_PROJECTED_NODES}`,
     );
+  }
+  if (options.allowedNodeIds.length > maxNodes) {
+    throw new RangeError(`allowedNodeIds must contain at most ${maxNodes} ids`);
   }
   const ids = new Set(options.allowedNodeIds);
   if (ids.size !== options.allowedNodeIds.length) {
@@ -507,7 +524,7 @@ function validateRawStagePlan(
   if (
     !Number.isSafeInteger(size) ||
     size < 0 ||
-    size > Math.min(context.affectedIds.size, MAX_ALLOWED_NODE_IDS)
+    size > Math.min(context.affectedIds.size, MAX_PROJECTED_NODES)
   ) {
     recordInvalid(INVALID_STAGE_PLAN_ID);
     return new Map();

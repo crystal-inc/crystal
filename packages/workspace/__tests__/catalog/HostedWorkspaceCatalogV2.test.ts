@@ -65,11 +65,16 @@ function fixture() {
     failGeneration: vi.fn(),
     subscribe: vi.fn(() => () => {}),
   };
+  const pagePreviews = new catalog.HostedPagePreviewRepository(
+    { list: vi.fn(async () => []), readAsset: vi.fn(async () => null) },
+    { assertActive: () => {} },
+  );
   return {
     api,
     get,
     list,
     previews,
+    pagePreviews,
     bootstrap,
     controller,
     session: {

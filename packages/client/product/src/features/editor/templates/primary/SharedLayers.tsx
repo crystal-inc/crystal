@@ -29,13 +29,16 @@ function LayersTitle() {
 }
 
 /**
- * The panel's heading, naming the page whose layers it lists — the focused
- * canvas's page: "Layers (Page 1)". Read inside that canvas's own scope, so
- * a side canvas on another page or document names ITS page.
+ * The panel's heading. With one canvas on screen it is just "Layers" — the
+ * page is the tab the user is looking at. In a split it names the page whose
+ * layers it lists, the focused canvas's: "Layers (Page 1)", read inside that
+ * canvas's own scope, so a side canvas on another page or document names ITS
+ * page.
  */
 export function SharedLayersTitle() {
   const main = useOptionalCanvasSession();
   const layers = useSharedLayers();
+  if (!layers.split) return 'Layers';
   const session = layers.showsSide && layers.side ? layers.side : main;
   return session ? (
     <ScopedLayers session={session}>

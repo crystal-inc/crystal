@@ -37,6 +37,7 @@ function value(): AgentChatContextValue {
       attachments: [],
       notices: [],
       title: null,
+      loading: false,
     },
     actions,
     meta: {
@@ -216,7 +217,7 @@ describe('AgentChat compounds', () => {
     ['warning', 'status'],
     ['error', 'alert'],
   ] as const)(
-    'keeps a completed tool %s visible outside collapsed history',
+    'keeps a completed tool %s inside its collapsed history step',
     async (severity, role) => {
       const user = userEvent.setup();
       const chat = value();
@@ -256,52 +257,64 @@ describe('AgentChat compounds', () => {
         name: 'Agent activity',
       }) as HTMLDetailsElement;
       expect(activity.open).toBe(false);
-      const action = screen.getByRole('button', { name: 'View activity' });
-      const notice = action.closest(`[role="${role}"]`);
-      expect(notice?.textContent).toContain(tool.detail);
-      expect(notice?.closest('details')).toBeNull();
-      await user.click(action);
-      expect(activity.open).toBe(true);
-      const step = within(activity).getByRole('group', {
-        name: 'Editing: Hero (Done)',
-      }) as HTMLDetailsElement;
-      expect(step.open).toBe(true);
-      expect(within(step).getByRole(role).textContent).toContain(tool.detail);
-      expect(notice?.isConnected).toBe(false);
-      await user.click(within(activity).getByText('Worked', { exact: true }));
-      expect(activity.open).toBe(false);
-      expect(
-        screen.getByRole('button', { name: 'View activity' }),
-      ).toBeTruthy();
+      // No separate notice repeats the detail outside the collapsed history.
+      expect(screen.queryByRole('button', { name: 'View activity' })).toBeNull();
       expect(
         screen
-          .getByRole('button', { name: 'View activity' })
-          .closest(`[role="${role}"]`)?.textContent,
-      ).toContain(tool.detail);
+          .queryAllByRole(role)
+          .filter((notice) => notice.closest('details') === null),
+      ).toHaveLength(0);
+      await user.click(within(activity).getByText('Worked', { exact: true }));
+      const step = within(activity).getByRole('group', {
+        name: 'Editing: Hero (Done)',
+      });
+      await user.click(
+        within(step).getByText('Editing: Hero (Done)', { exact: true }),
+      );
+      expect(within(step).getByRole(role).textContent).toContain(tool.detail);
     },
   );
-  it('offers a starting prompt without sending it before the user reviews it', async () => {
-    const user = userEvent.setup();
+  it('opens an empty conversation on the composer alone', () => {
     render(
       <AgentChat.Provider value={value()}>
         <AgentChat.Timeline />
         <AgentChat.Composer />
       </AgentChat.Provider>,
     );
+    expect(screen.queryByRole('heading')).toBeNull();
     expect(
-      screen.getByRole('heading', { name: 'Create with AI' }),
-    ).toBeTruthy();
-    expect(
-      screen
-        .getByRole('heading', { name: 'Create with AI' })
-        .closest('[role="log"]'),
-    ).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Design a screen' }));
-    expect(actions.setDraft).toHaveBeenCalledWith('Design a screen for ');
-    expect(actions.send).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(
-      screen.getByRole('textbox', { name: 'Ask AI' }),
+      screen.getByRole('log', { name: 'Agent conversation' }).children,
+    ).toHaveLength(0);
+    const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(prompt.getAttribute('placeholder')).toBe(
+      'What do you want to create?',
     );
+    expect(document.activeElement).toBe(prompt);
+    expect(
+      screen.getByRole('button', { name: 'Add images or files' }),
+    ).toBeTruthy();
+    expect(actions.send).not.toHaveBeenCalled();
+  });
+
+  it('tells the user a reopened conversation is still loading', () => {
+    const chat = value();
+    const view = render(
+      <AgentChat.Provider
+        value={{ ...chat, state: { ...chat.state, loading: true } }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    const log = screen.getByRole('log', { name: 'Agent conversation' });
+    expect(within(log).getByRole('status').textContent).toBe(
+      'Loading conversation…',
+    );
+    view.rerender(
+      <AgentChat.Provider value={chat}>
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    expect(screen.queryByText('Loading conversation…')).toBeNull();
   });
 
   it('describes composer failures at the prompt field', () => {
@@ -690,7 +703,7 @@ describe('AgentChat compounds', () => {
     expect(actions.zoomToFrame).toHaveBeenCalledWith('variant-calm');
   });
   it.each(['nested tool error', 'failed child without details'] as const)(
-    'keeps a %s visible outside collapsed subagent history',
+    'keeps a %s inside collapsed subagent history',
     async (scenario) => {
       const user = userEvent.setup();
       const chat = value();
@@ -763,27 +776,19 @@ describe('AgentChat compounds', () => {
         name: 'Agent activity',
       }) as HTMLDetailsElement;
       expect(history.open).toBe(false);
-      const alert = screen
-        .getAllByRole('alert')
-        .find((notice) => notice.closest('details') === null);
-      expect(alert).toBeDefined();
-      expect(alert?.textContent).toContain('Calm');
-      if (scenario === 'nested tool error') {
-        expect(alert?.textContent).toContain('Editing: Hero');
-        expect(alert?.textContent).toContain('Could not update the hero.');
-      } else {
-        expect(alert?.textContent).toMatch(/failed/i);
-      }
-      await user.click(
-        within(alert!).getByRole('button', { name: 'View activity' }),
-      );
-      expect(history.open).toBe(true);
+      expect(
+        screen
+          .queryAllByRole('alert')
+          .filter((notice) => notice.closest('details') === null),
+      ).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: 'View activity' })).toBeNull();
+      await user.click(within(history).getByText('Worked', { exact: true }));
       expect(
         within(history).getByRole('group', { name: 'Calm (Failed)' }),
       ).toBeTruthy();
     },
   );
-  it('offers link attachment from the composer and shows its chip', async () => {
+  it('shows an attached link as a chip without offering to attach another', async () => {
     const user = userEvent.setup();
     const chat = value();
     const link = {
@@ -807,10 +812,7 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>,
     );
     expect(screen.getByText('stripe.com/pricing')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Attach link' }));
-    await user.type(screen.getByLabelText('Link'), 'pexels.com');
-    await user.click(screen.getByRole('button', { name: 'Attach' }));
-    expect(actions.attachLink).toHaveBeenCalledWith('https://pexels.com/');
+    expect(screen.queryByRole('button', { name: 'Attach link' })).toBeNull();
     await user.click(
       screen.getByRole('button', { name: 'Remove stripe.com/pricing' }),
     );
@@ -1015,7 +1017,7 @@ describe('AgentChat compounds', () => {
     ).toBe('Editing: Card…');
   });
 
-  it('renders a turn with a tool, nested child, review and look thumbnail', async () => {
+  it('renders a turn with a tool, nested child and review, without look screenshots', async () => {
     const user = userEvent.setup();
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
@@ -1075,8 +1077,7 @@ describe('AgentChat compounds', () => {
       </AgentChat.Provider>,
     );
     expect(screen.getByText('Make a hero')).toBeTruthy();
-    const preview = screen.getByText('asset-1');
-    expect(preview.closest('details')).toBeNull();
+    expect(screen.queryByText('asset-1')).toBeNull();
     const activity = screen.getByRole('group', {
       name: 'Agent activity',
     }) as HTMLDetailsElement;
@@ -1236,5 +1237,93 @@ describe('AgentChat compounds', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(actions.retryTurn).toHaveBeenCalledWith('t1');
+  });
+
+  it('writes the outcome as the agent\'s closing line, an alert only for an error', () => {
+    const chat = value();
+    const turn = (
+      severity: 'info' | 'error',
+    ): AgentChatContextValue['state']['turns'][number] => ({
+      turnId: 't1',
+      userText: 'Make a hero',
+      attachmentCount: 0,
+      pending: false,
+      phase: severity === 'error' ? 'failed' : 'cancelled',
+      timing: null,
+      items: [],
+      review: null,
+      outcome: {
+        id: severity,
+        severity,
+        message: severity === 'error' ? 'Model unavailable' : 'Stopped.',
+      },
+    });
+    const view = render(
+      <AgentChat.Provider
+        value={{ ...chat, state: { ...chat.state, turns: [turn('info')] } }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    const stopped = screen.getByText('Stopped.');
+    expect(stopped.tagName).toBe('P');
+    expect(stopped.getAttribute('role')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.rerender(
+      <AgentChat.Provider
+        value={{ ...chat, state: { ...chat.state, turns: [turn('error')] } }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.tagName).toBe('P');
+    expect(alert.textContent).toBe('Model unavailable');
+  });
+
+  it('offers Try again and Undo turn side by side for one turn', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    const turn: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 't1',
+      userText: 'Make a hero',
+      attachmentCount: 0,
+      pending: false,
+      phase: 'failed',
+      timing: null,
+      items: [],
+      review: null,
+      outcome: {
+        id: 'failed',
+        severity: 'error',
+        message: 'Model unavailable',
+        action: 'retry-turn',
+      },
+    };
+    render(
+      <AgentChat.Provider
+        value={{
+          ...chat,
+          state: { ...chat.state, turns: [turn] },
+          meta: {
+            ...chat.meta,
+            retryableTurnId: 't1',
+            undoableTurnIds: new Set(['t1']),
+          },
+        }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    const undo = screen.getByRole('button', { name: 'Undo turn' });
+    expect(retry.parentElement).toBe(undo.parentElement);
+    expect(
+      retry.compareDocumentPosition(undo) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    await user.click(retry);
+    expect(actions.retryTurn).toHaveBeenCalledWith('t1');
+    await user.click(undo);
+    expect(actions.undoTurn).toHaveBeenCalledWith('t1');
   });
 });

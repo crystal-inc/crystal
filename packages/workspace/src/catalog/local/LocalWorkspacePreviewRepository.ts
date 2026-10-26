@@ -11,6 +11,7 @@ import type {
   WorkspacePreviewRepository,
 } from '../../preview/types';
 import type { ThumbnailReference, WorkspaceId } from '../types';
+import { onlyPagePreviewInvalidations } from '../catalogKeys';
 
 const LOCAL_REFERENCE_PREFIX = 'local-workspace-preview:';
 const ASSET_KEY_PREFIX = 'workspace-preview-asset:';
@@ -292,7 +293,10 @@ export class LocalWorkspacePreviewRepository implements WorkspacePreviewReposito
 
   subscribe(listener: () => void): () => void {
     this.assertActive();
-    const observer = () => listener();
+    const observer = (events: Y.YEvent<Y.AbstractType<unknown>>[]) => {
+      if (onlyPagePreviewInvalidations(events, this.previews)) return;
+      listener();
+    };
     this.previews.observeDeep(observer);
     return () => this.previews.unobserveDeep(observer);
   }
