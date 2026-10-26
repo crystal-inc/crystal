@@ -19,7 +19,7 @@ it('waits for the live writer and coalesces repeated native close deliveries', a
         return () => {};
       },
     },
-    drain,
+    { beforeClose: vi.fn(), drain },
   );
   receive({ owner: 'owner', ticket: 'close' });
   receive({ owner: 'owner', ticket: 'close' });
@@ -53,7 +53,7 @@ it('cancels a failed close while retaining the guard, and ignores retired delive
         return () => {};
       },
     },
-    drain,
+    { beforeClose: vi.fn(), drain },
   );
   receive({ owner: 'old', ticket: 'stale' });
   expect(drain).not.toHaveBeenCalled();
@@ -68,4 +68,36 @@ it('cancels a failed close while retaining the guard, and ignores retired delive
     expect.anything(),
   );
   dispose();
+});
+
+it('drains before unregistering without preparing a close, and unregisters only once', async () => {
+  let finishWriting!: () => void;
+  const writing = new Promise<void>((resolve) => {
+    finishWriting = resolve;
+  });
+  const beforeClose = vi.fn();
+  const drain = vi.fn(() => writing);
+  const stop = vi.fn();
+  const invoke = vi.fn(async (command: string) =>
+    command === 'local_close_arm'
+      ? { owner: 'owner', pending: null }
+      : undefined,
+  );
+  const release = await registerLocalCloseBarrier(
+    { invoke, listen: async () => stop },
+    { beforeClose, drain },
+  );
+  release();
+  release();
+  await Promise.resolve();
+  expect(beforeClose).not.toHaveBeenCalled();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(drain).toHaveBeenCalledOnce();
+  expect(invoke).not.toHaveBeenCalledWith(
+    'local_close_disarm',
+    expect.anything(),
+  );
+  finishWriting();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(invoke).toHaveBeenCalledWith('local_close_disarm', { owner: 'owner' });
 });

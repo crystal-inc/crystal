@@ -638,21 +638,14 @@ function ProductRuntime({ composition }: ProductAppProps) {
     let disposed = false,
       stop: (() => void) | undefined;
     void getClientHost()
-      .registerCloseBarrier?.(
-        async () => {
-          flushSync(() => transitions.beginLocalChange());
-          try {
-            await transitions.drain();
-          } catch (error) {
-            transitions.afterChange();
-            throw error;
-          }
-        },
-        (error) => {
+      .registerCloseBarrier?.({
+        beforeClose: () => flushSync(() => transitions.beginLocalChange()),
+        drain: () => transitions.drain(),
+        failed: (error) => {
           transitions.report(error);
           transitions.afterChange();
         },
-      )
+      })
       .then(
         (release) => {
           if (disposed) release();

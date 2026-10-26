@@ -200,10 +200,7 @@ export function createNativeHost(
   return {
     ...(options.enableLocalLibrary
       ? {
-          registerCloseBarrier: (
-            handler: () => Promise<void>,
-            failed?: (error: unknown) => void,
-          ) =>
+          registerCloseBarrier: (handlers) =>
             registerLocalCloseBarrier(
               {
                 invoke: (command, args) => invoke(command, args),
@@ -212,8 +209,7 @@ export function createNativeHost(
                     listener(event.payload),
                   ),
               },
-              handler,
-              failed,
+              handlers,
             ),
         }
       : {}),
