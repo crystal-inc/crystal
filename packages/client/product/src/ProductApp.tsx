@@ -305,7 +305,12 @@ function AppRoutes({
               ) : (
                 <EditorFailureScreen
                   title='File failed to open'
-                  message={workspaceOpenErrorMessage(error)}
+                  // TEMP diagnostic: show the raw cause in development.
+                  message={
+                    import.meta.env.DEV
+                      ? `${workspaceOpenErrorMessage(error)} [${error.name}: ${error.message}${error.cause instanceof Error ? ` ← ${error.cause.name}: ${error.cause.message}` : error.cause ? ` ← ${String(error.cause)}` : ''}]`
+                      : workspaceOpenErrorMessage(error)
+                  }
                   onBack={backToDashboard}
                   action={
                     retry

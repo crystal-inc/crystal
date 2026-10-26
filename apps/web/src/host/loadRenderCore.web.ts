@@ -217,6 +217,7 @@ export interface RenderCoreModule {
     format: number,
     quality: number,
     contentsOnly: number,
+    textWorkingBytes: number,
   ) => number;
   _export_region: (
     viewportX: number,

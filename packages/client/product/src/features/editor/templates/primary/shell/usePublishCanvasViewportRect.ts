@@ -14,6 +14,7 @@ export function usePublishCanvasViewportRect(
   const editor = useEditorSpace();
   const session = useOptionalCanvasSession();
   const split = editor?.sidePaneShown ?? false;
+  const mainSide = editor?.mainSide ?? 'left';
   const publishWorkArea = editor?.publishWorkArea;
   const layoutOwner = editor?.layoutOwner;
   useMountEffect(() => () => {
@@ -40,6 +41,7 @@ export function usePublishCanvasViewportRect(
           layout,
           !split ? 'none' : maximized ? 'maximized' : 'split',
           WORK_SURFACE_PANE_INSET,
+          mainSide,
         );
         const pane = panes.mainVisible
           ? panes.main
@@ -67,6 +69,6 @@ export function usePublishCanvasViewportRect(
         window.removeEventListener('resize', publish);
       };
     },
-    [dockedLeadingInset, split, publishWorkArea, session, layoutOwner],
+    [dockedLeadingInset, split, mainSide, publishWorkArea, session, layoutOwner],
   );
 }

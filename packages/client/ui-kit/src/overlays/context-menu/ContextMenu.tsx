@@ -64,7 +64,12 @@ const MENU_SURFACE_STYLE: CSSProperties = {
   boxShadow: 'var(--glass-shadow)',
 };
 
-type MenuAppearance = 'glass' | 'toolbar';
+/**
+ * `glass` is the original translucent menu; `toolbar` the light chrome card;
+ * `inverted` the dark card the editor's floating menus use (the zoom menu, a
+ * floating `Select`).
+ */
+type MenuAppearance = 'glass' | 'toolbar' | 'inverted';
 const MenuAppearanceCtx = createContext<MenuAppearance>('glass');
 
 type GetProps = (userProps?: Record<string, unknown>) => Record<string, unknown>;
@@ -554,13 +559,14 @@ function Content({
         modal={false}
         initialFocus={focusEnd ? itemRef : -1}
       >
-        {appearance === 'toolbar' ? (
+        {appearance !== 'glass' ? (
           <FloatingContainer
             elementRef={setFloating}
             radius={MENU_SURFACE_RADIUS}
+            tone={appearance === 'inverted' ? 'inverted' : 'light'}
             data-context-menu-content
             data-context-menu-portal=""
-            className={cn('z-50 flex min-w-40 flex-col gap-0.5 outline-none', MENU_SURFACE_PADDING_CLASS_NAME, className)}
+            className={cn('z-50 flex min-w-40 flex-col gap-0.5 outline-none', surfacePaddingClass(appearance), className)}
             style={level.floatingStyles}
             {...floatingProps}
           >
@@ -601,12 +607,33 @@ const MENU_ROW_DESTRUCTIVE =
  *  submenu it owns is open. A disabled row is never lit. */
 const MENU_ROW_HIGHLIGHTED = 'bg-foreground/8';
 
+/** The inverted card's padding is the zoom menu's; the light card keeps its own. */
+function surfacePaddingClass(appearance: MenuAppearance): string {
+  return appearance === 'inverted' ? 'p-1.5' : MENU_SURFACE_PADDING_CLASS_NAME;
+}
+
+/** Rows on the inverted card: the same row a floating `Select` option wears. */
+const INVERTED_ROW_BASE =
+  'flex w-full min-h-8 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-section-label font-medium text-app-inverted-foreground outline-none transition-colors cursor-default';
+const INVERTED_ROW_ENABLED =
+  'hover:bg-app-inverted-foreground/10 focus-visible:bg-app-inverted-foreground/10';
+const INVERTED_ROW_DISABLED = 'opacity-40';
+const INVERTED_ROW_HIGHLIGHTED = 'bg-app-inverted-foreground/10';
+
 function menuRowClass(options: {
   disabled?: boolean;
   destructive?: boolean;
   highlighted: boolean;
   appearance: MenuAppearance;
 }): string {
+  if (options.appearance === 'inverted') {
+    return cn(
+      INVERTED_ROW_BASE,
+      options.disabled ? INVERTED_ROW_DISABLED : INVERTED_ROW_ENABLED,
+      options.destructive && !options.disabled && 'text-red-400',
+      !options.disabled && options.highlighted && INVERTED_ROW_HIGHLIGHTED,
+    );
+  }
   if (options.appearance === 'toolbar') {
     return cn(
       menuItemClassName(options.disabled ? 'disabled' : 'interactive', undefined, {
@@ -719,7 +746,13 @@ function Item({
       {children}
       {shortcut !== undefined && (
         <span
-          className={appearance === 'toolbar' ? 'ml-auto' : 'ml-auto pl-6 text-foreground-muted'}
+          className={
+            appearance === 'toolbar'
+              ? 'ml-auto'
+              : appearance === 'inverted'
+                ? 'ml-auto pl-6 text-app-inverted-foreground/50'
+                : 'ml-auto pl-6 text-foreground-muted'
+          }
           aria-hidden
         >
           {shortcut}
@@ -819,13 +852,14 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
         modal={false}
         initialFocus={itemRef}
       >
-        {appearance === 'toolbar' ? (
+        {appearance !== 'glass' ? (
           <FloatingContainer
             elementRef={setFloating}
             radius={MENU_SURFACE_RADIUS}
+            tone={appearance === 'inverted' ? 'inverted' : 'light'}
             role="menu"
             data-context-menu-portal=""
-            className={cn('z-50 flex min-w-[200px] flex-col gap-0.5 outline-none', MENU_SURFACE_PADDING_CLASS_NAME)}
+            className={cn('z-50 flex min-w-[200px] flex-col gap-0.5 outline-none', surfacePaddingClass(appearance))}
             style={level.floatingStyles}
             {...level.getFloatingProps()}
           >

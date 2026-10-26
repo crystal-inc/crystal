@@ -75,7 +75,7 @@ export function AgentChatWork({
     >
       <summary
         aria-expanded={open}
-        className='flex w-fit cursor-pointer list-none items-center gap-2 rounded-[8px] py-1 pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'
+        className='flex w-fit cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'
       >
         <WorkDuration
           key={`${phase}:${timing?.startedAtMs ?? ''}`}

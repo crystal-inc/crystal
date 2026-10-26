@@ -10,12 +10,14 @@ import { decodeRasterExportStatus } from '../rasterExportStatus';
 import { ExportStepScheduler } from './ExportStepScheduler';
 
 export interface RenderCoreExportExports {
+  /** `textWorkingBytes`: the export's text-layout budget; 0 = render-core's default. */
   _export_node(
     id: number,
     scale: number,
     format: number,
     quality: number,
     contentsOnly: number,
+    textWorkingBytes: number,
   ): number;
   _export_region(
     viewportX: number,
@@ -93,6 +95,8 @@ export class WasmExportTransport implements ExportTransport {
           request.format,
           request.quality,
           request.contentsOnly ? 1 : 0,
+          // The editor's exports keep render-core's default text budget.
+          0,
         )
       : this.mod._export_region(
           request.viewportX,

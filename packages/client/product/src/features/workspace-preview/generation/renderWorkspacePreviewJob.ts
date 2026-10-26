@@ -12,11 +12,14 @@ import {
   type WorkspaceDocumentSnapshot,
   type WorkspaceDocOptions,
   type WorkspacePage,
-  type WorkspacePreviewAsset,
 } from '@repo/workspace';
 import { debugWorkspacePreview } from '../debug';
 import type { PreviewHostLease } from './PreviewHostLease';
-import type { PreviewResources, WorkspacePreviewRenderInput } from './types';
+import type {
+  PreviewRenderResult,
+  PreviewResources,
+  WorkspacePreviewRenderInput,
+} from './types';
 import type { WorkspacePreviewFraming } from './workspacePreviewViewport';
 
 export type PreviewClone = Pick<WorkspaceDoc, 'getPages' | 'destroy'>;
@@ -70,9 +73,8 @@ export async function renderWorkspacePreviewJob({
   dependencies,
   hostLease,
   signal,
-}: RenderWorkspacePreviewJobOptions): Promise<WorkspacePreviewAsset> {
+}: RenderWorkspacePreviewJobOptions): Promise<PreviewRenderResult> {
   let clone: PreviewClone | null = null;
-  let serializer: PreviewSerializer | null = null;
   let hasPrimaryError = false;
   try {
     debugWorkspacePreview('renderer.start', {
@@ -94,13 +96,81 @@ export async function renderWorkspacePreviewJob({
       signal,
       async (lateClone) => lateClone.destroy(),
     );
-    const page = clone.getPages()[0];
-    if (!page) throw new Error('Workspace preview clone has no first page.');
+    const pages = clone.getPages();
+    const page = input.pageId
+      ? pages.find((value) => value.id === input.pageId)
+      : pages[0];
+    if (!page) throw new Error('Workspace preview clone has no such page.');
+    const result = await renderPreviewPage({
+      document: clone as WorkspaceDoc,
+      page,
+      framing: input,
+      background: input.background,
+      dependencies,
+      hostLease,
+      signal,
+    });
+    debugWorkspacePreview('renderer.export', {
+      workspaceId: input.snapshot.workspaceId,
+      sourceRevision: input.snapshot.revision,
+      byteLength: result.bytes.byteLength,
+    });
+    return result;
+  } catch (error) {
+    hasPrimaryError = true;
+    throw error;
+  } finally {
+    try {
+      await clone?.destroy();
+    } catch (cleanupError) {
+      // `hasPrimaryError` is exactly the guard the rule asks for: a cleanup
+      // failure is only raised when there is no in-flight exception for it to
+      // swallow.
+      // eslint-disable-next-line no-unsafe-finally
+      if (!hasPrimaryError) throw cleanupError;
+    }
+  }
+}
+
+export interface RenderPreviewPageOptions {
+  /** The open document the page belongs to: a clone, or a worker's replica. */
+  document: WorkspaceDoc;
+  page: WorkspacePage;
+  framing: WorkspacePreviewFraming;
+  background: string;
+  dependencies: Pick<
+    RenderWorkspacePreviewJobDependencies,
+    | 'createLocalScene'
+    | 'createSerializer'
+    | 'collectResources'
+    | 'resolveViewport'
+  >;
+  hostLease: PreviewHostLease;
+  signal: AbortSignal;
+}
+
+/**
+ * Render one page of an open document through a leased host: serialize it,
+ * push its resources, frame it and export the region as a JPEG. The document
+ * is the caller's and outlives the call.
+ */
+export async function renderPreviewPage({
+  document,
+  page,
+  framing,
+  background,
+  dependencies,
+  hostLease,
+  signal,
+}: RenderPreviewPageOptions): Promise<PreviewRenderResult> {
+  let serializer: PreviewSerializer | null = null;
+  let hasPrimaryError = false;
+  try {
     throwIfAborted(signal);
     const localScene = dependencies.createLocalScene(page.sceneGraph);
     serializer = dependencies.createSerializer(page.sceneGraph, localScene);
     const resources = await awaitAbortable(
-      dependencies.collectResources(clone as WorkspaceDoc, page),
+      dependencies.collectResources(document, page),
       signal,
     );
     const { host, channel } = await awaitAbortable(hostLease.acquire(), signal);
@@ -119,17 +189,16 @@ export async function renderWorkspacePreviewJob({
     }
 
     const viewport = dependencies.resolveViewport(page.sceneGraph, {
-      width: input.width,
-      height: input.height,
-      fillRatio: input.fillRatio,
-      maxScale: input.maxScale,
+      width: framing.width,
+      height: framing.height,
+      fillRatio: framing.fillRatio,
+      maxScale: framing.maxScale,
     });
     debugWorkspacePreview('renderer.channel', {
-      workspaceId: input.snapshot.workspaceId,
       hasRegionExport: typeof host.rasterExport?._export_region === 'function',
     });
     const result = await awaitAbortable(
-      exportRegion(channel, input, viewport, signal),
+      exportRegion(channel, framing, background, viewport, signal),
       signal,
     );
     if (!result.ok) {
@@ -138,49 +207,40 @@ export async function renderWorkspacePreviewJob({
         `Workspace preview region export failed: ${result.error.kind}${detail ? ` (${detail})` : ''}.`,
       );
     }
-    debugWorkspacePreview('renderer.export', {
-      workspaceId: input.snapshot.workspaceId,
-      sourceRevision: input.snapshot.revision,
-      byteLength: result.bytes.byteLength,
-    });
-    return { bytes: result.bytes, mimeType: 'image/jpeg' };
+    return {
+      bytes: result.bytes,
+      mimeType: 'image/jpeg',
+      ...(resources.missingImages
+        ? { incomplete: resources.missingImages.length > 0 }
+        : {}),
+    };
   } catch (error) {
     hasPrimaryError = true;
     throw error;
   } finally {
-    const cleanupErrors: unknown[] = [];
     hostLease.releaseWhenIdle();
     try {
       serializer?.dispose();
     } catch (cleanupError) {
-      cleanupErrors.push(cleanupError);
-    }
-    try {
-      await clone?.destroy();
-    } catch (cleanupError) {
-      cleanupErrors.push(cleanupError);
-    }
-    if (!hasPrimaryError && cleanupErrors.length > 0) {
-      // `hasPrimaryError` is exactly the guard the rule asks for: a cleanup failure
-      // is only raised when there is no in-flight exception for it to swallow.
       // eslint-disable-next-line no-unsafe-finally
-      throw cleanupErrors[0];
+      if (!hasPrimaryError) throw cleanupError;
     }
   }
 }
 
 function exportRegion(
   channel: ExportChannel,
-  input: WorkspacePreviewRenderInput,
+  framing: WorkspacePreviewFraming,
+  background: string,
   viewport: ViewportState,
   signal: AbortSignal,
 ) {
   return channel.exportRegion({
     viewport,
-    width: input.width,
-    height: input.height,
+    width: framing.width,
+    height: framing.height,
     dpr: 1,
-    background: cssToRgb24(input.background),
+    background: cssToRgb24(background),
     signal,
   });
 }

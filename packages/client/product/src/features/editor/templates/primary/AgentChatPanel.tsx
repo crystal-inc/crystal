@@ -77,7 +77,7 @@ export function AgentChatPanel(input: UseAgentChatInput) {
     <section
       ref={panelRef}
       aria-label='AI conversation'
-      className='relative flex min-h-0 flex-1 flex-col bg-app-surface'
+      className='relative flex min-h-0 flex-1 flex-col'
     >
       <AgentChat.Provider
         value={{
@@ -91,7 +91,7 @@ export function AgentChatPanel(input: UseAgentChatInput) {
         }}
       >
         <AgentChat.Timeline key={input.sessionId ?? 'draft'} />
-        <div className='shrink-0 bg-app-surface px-3 pb-3 pt-3'>
+        <div className='shrink-0 px-1.5 pb-1.5 pt-1.5'>
           <AgentChat.Composer />
         </div>
       </AgentChat.Provider>

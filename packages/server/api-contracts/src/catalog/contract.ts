@@ -2,7 +2,7 @@ import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
 import { resourceCatalogEventSchema } from '../notifications/types';
 import { transferImpactSchema } from '../sharing/types';
-import { catalogPreviewsContract } from './preview';
+import { catalogPagePreviewsContract, catalogPreviewsContract } from './preview';
 import {
   catalogScopeSchema,
   createLocationSchema,
@@ -174,6 +174,7 @@ export const catalogContract = {
     .input(catalogEventsInputSchema)
     .output(eventIterator(resourceCatalogEventSchema)),
   previews: catalogPreviewsContract,
+  pagePreviews: catalogPagePreviewsContract,
 };
 
 export type CatalogPageInput = z.infer<typeof catalogPageInputSchema>;

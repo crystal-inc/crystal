@@ -83,7 +83,9 @@ src/
 │   │                              and a slice's band, in the node's OWN space;
 │   │                              distanceToPlacedBox: the bare measurement used by
 │   │                              nodeBoxDistance
-│   └── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
+│   ├── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
+│   ├── contentBounds.ts       — getVisibleContentBounds: everything a page paints
+│   └── primaryContent.ts      — getPrimaryContent: the page's main content cluster
 ├── tokens/                — the whole Token domain: registry + store
 │   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
 │   ├── registry.ts            — stable 18-type catalog and declarative definitions
@@ -1382,6 +1384,14 @@ resolveDropPoint(graph, worldX, worldY, parentPredicate?)
   // (e.g. skip ComponentSets), then subtracts the parent's world offset.
 ```
 
+`getVisibleContentBounds(graph)` is the union of everything a page paints, and
+`getPrimaryContent(graph)` is the part a viewer would call the work: each
+visible root is one unit (an inert component set measured by its painted
+variants), units within `1.5 × √area` of the larger one cluster transitively,
+and the cluster with the largest summed area wins — its `bounds` and its
+`rootIds` in page order, or `null` for an empty page — so a page preview frames
+the main screens rather than a far-off sketch or a stray marker.
+
 ## Operations (`@repo/engine/operations`)
 
 Higher-level scene mutations composed from `SceneGraph` primitives. `wrapInContainer` and `absorbOverlappingNodes` wrap their multi-write work in `graph.batchUpdate(...)` so they emit a single shadow rebuild. `unwrapContainer` and `moveNodePreservingWorldPosition` do NOT batch internally — the caller is expected to wrap them in `await doc.atomic(...)` (or another outer `batchUpdate`) when single-undo-step semantics are needed.
@@ -1734,7 +1744,7 @@ Twin → host: `crystal:ready`, `crystal:navigate { frameId, entryId }`,
 `crystal:patch-failed { message }`, `crystal:select { key, nodeId }`,
 `crystal:modifier { primary }`, `crystal:inspect-geometry { hover, selection }`,
 `crystal:pan-hold { held }`, `crystal:pan { dx, dy }` and `crystal:input` — a
-forwarded key (Escape, Shift+F and the editor's zoom shortcuts; none of them
+forwarded key (Escape, Alt+F and the editor's zoom shortcuts; none of them
 while a text field has focus, except the Cmd/Ctrl zoom keys) or wheel.
 `crystal:pan-hold` reports the canvas's pan modifier, Space, held or released
 with focus in the twin (released too on blur, hiding or uninstall); Space typed

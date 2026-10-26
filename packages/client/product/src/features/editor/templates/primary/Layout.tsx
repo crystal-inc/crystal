@@ -56,6 +56,7 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
+import { LocalPagePreviewBaking } from '@/features/editor/core/page-previews/LocalPagePreviewBaking';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
@@ -67,7 +68,6 @@ import { TopBarPages } from './TopBarPages';
 import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarShare } from './TopBarShare';
-import { TopBarTools } from './TopBarTools';
 import { TOP_BAR_SEPARATOR_CLASS_NAME } from './topBarStyles';
 
 import {
@@ -88,7 +88,6 @@ import {
   useEditorChromeEntrance,
 } from './shell/useEditorChromeEntrance';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
-import { SideViewNavigation } from './side-views/SideViewNavigation';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
 import {
   PageTabConnectedWorkSurfaceFrame,
@@ -136,17 +135,9 @@ const UNMEASURED_PANE_INSETS = {
 };
 const EMPTY_AGENT_DIAGNOSTICS = [] as const;
 
-interface EditorWorkSurfaceStyle extends CSSProperties {
-  '--app-shell-bg': string;
-}
-
 interface AppShellPanelEnterStyle extends CSSProperties {
   '--app-shell-panel-entry-width': string;
 }
-
-const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
-  '--app-shell-bg': 'var(--app-surface-bg)',
-};
 
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
@@ -197,6 +188,7 @@ export function PrimaryLayout({
       */}
       <RequireWorkspaceCatalog>
         <WorkspaceVisitRecorder workspaceId={workspaceId} />
+        <LocalPagePreviewBaking doc={boot.doc} />
       </RequireWorkspaceCatalog>
       <RequireWorkspacePreviewRuntime>
         <WorkspacePreviewLifecycle workspace={boot.doc} />
@@ -397,7 +389,6 @@ function PrimaryEditorBody({
               frame's inner box reports the visible hole left by opaque chrome.
               */}
           <EditorCanvases
-            paneNavigation={<SideViewNavigation />}
             main={
               <>
                 <Editor.Canvas>
@@ -509,8 +500,12 @@ function PrimaryEditorBody({
                           aria-orientation='vertical'
                           className={`pointer-events-none ml-3 ${TOP_BAR_SEPARATOR_CLASS_NAME}`}
                         />
+                        {/* ml-1.5 + the strip's 12px paint gutter puts the
+                          first tab 18px from the separator — the same as the
+                          workspace name's chevron before it (its 6px padding
+                          + the separator's ml-3). */}
                         <div
-                          className='pointer-events-none flex h-full min-w-0 grow items-center'
+                          className='pointer-events-none ml-1.5 flex h-full min-w-0 grow items-center'
                           data-editor-chrome-enter='top'
                         >
                           <div className='pointer-events-auto h-full min-w-0 flex-1'>
@@ -536,7 +531,6 @@ function PrimaryEditorBody({
                             <TopBarPlay />
                           </div>
                           <AccountMenu compact />
-                          <TopBarTools />
                         </div>
                       </div>
                     </div>
@@ -588,7 +582,6 @@ function PrimaryEditorBody({
                       contentInset={canvasChrome}
                       leftInset={WORK_SURFACE_GUTTER}
                       shadow='inset'
-                      style={EDITOR_WORK_SURFACE_STYLE}
                       surfaceRef={canvasViewportRef}
                     >
                       <div

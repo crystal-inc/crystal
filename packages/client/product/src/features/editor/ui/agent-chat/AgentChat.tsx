@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { ChevronDown } from '@repo/ui-kit/icons';
+import { ChevronDown, Replace, Undo } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   AGENT_LOOK_IMAGE_ALT,
@@ -17,6 +17,7 @@ import {
   AGENT_SUBAGENTS_LIST_LABEL,
   AGENT_TURN_ACTION_LABELS,
   AGENT_ZOOM_FRAME_LABEL,
+  AI_NOTICE_ACTION_LABELS,
 } from '@/features/ai-agent/domain/aiNotices';
 import { AiModelSelect } from '@/features/ai-agent/ui/AiModelSelect';
 import type {
@@ -26,18 +27,11 @@ import type {
   AgentChatValue,
   AgentReviewView,
 } from '@/features/agent/domain/agentChatView';
-import {
-  AiChatInput,
-  AiNotices,
-  AttachLinkControl,
-  aiNoticeDomId,
-} from '@/features/editor/ui/ai';
+import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
 import { AiChatMessageContent } from '@/features/editor/ui/ai/AiChatMessageContent';
 import { ActivityDot } from '@/shared/components/ActivityDot';
-import { AgentChatEmptyState } from './AgentChatEmptyState';
 import { AgentChatWork, AgentChatCurrentActivity } from './AgentChatWork';
 import { buildAgentActivityView } from '@/features/agent/domain/agentActivityView';
-import { collectAgentActivityNotices } from '@/features/agent/domain/agentActivityNotices';
 import './AgentChat.css';
 
 /** Layout for an agent session; data and behavior come through the provider. */
@@ -76,7 +70,7 @@ function Provider({
 }
 
 function Timeline() {
-  const { state, actions, composerRef } = useAgentChatContext();
+  const { state } = useAgentChatContext();
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   useMountEffect(() => {
@@ -126,46 +120,43 @@ function Timeline() {
       ref={scrollRef}
       className='min-h-0 flex-1 overflow-y-auto overscroll-contain select-text selection:bg-foreground/15 selection:text-foreground'
     >
-      {state.turns.length === 0 ? (
-        <AgentChatEmptyState
-          onChoose={(prompt) => {
-            actions.setDraft(prompt);
-            composerRef.current?.focus();
-          }}
-        />
-      ) : null}
       <ol
         ref={listRef}
         role='log'
         aria-label='Agent conversation'
         aria-live='polite'
-        className='flex flex-col gap-7 pl-6 pr-3 pb-6 pt-7'
+        className='flex flex-col gap-7 pl-[18px] pr-3 pb-6 pt-7'
       >
         {state.turns.map((turn) => (
           <li key={turn.turnId}>
             <Turn turn={turn} />
           </li>
         ))}
+        {state.loading ? (
+          <li
+            role='status'
+            className='text-title leading-6 text-app-label-muted'
+          >
+            <span className='agent-chat-current-label'>
+              Loading conversation…
+            </span>
+          </li>
+        ) : null}
       </ol>
     </div>
   );
 }
 
 function Turn({ turn }: { turn: AgentChatTurnView }) {
-  const { actions, meta } = useAgentChatContext();
   const [historyOpen, setHistoryOpen] = useState(false);
   const activity = useMemo(() => buildAgentActivityView(turn), [turn]);
   const running = turn.phase === 'running' || turn.phase === 'queued';
   const tools = turn.items.filter((item) => item.kind === 'tool');
   const messages = turn.items.filter((item) => item.kind === 'text');
-  const notices = useMemo(
-    () => collectAgentActivityNotices(turn.items, historyOpen),
-    [turn.items, historyOpen],
-  );
   return (
-    <article data-agent-turn={turn.turnId} className='flex flex-col gap-3'>
+    <article data-agent-turn={turn.turnId} className='flex flex-col gap-[18px]'>
       {turn.userText !== null ? (
-        <div className='ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--panel-input-bg)] px-4 py-2.5 text-title leading-6 text-foreground'>
+        <div className='ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground'>
           <p className='whitespace-pre-wrap break-words'>{turn.userText}</p>
           {turn.attachmentCount > 0 ? (
             <span className='text-label text-foreground-secondary'>
@@ -175,7 +166,7 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
           ) : null}
         </div>
       ) : null}
-      <div className='flex min-w-0 flex-col gap-2'>
+      <div className='flex min-w-0 flex-col gap-1.5'>
         <div className='flex flex-col gap-2'>
           <AgentChatWork
             phase={turn.phase}
@@ -214,32 +205,14 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
             <AgentChatCurrentActivity label={activity.current.label} />
           ) : null}
         </div>
-        {notices.map((notice) => (
-          <InlineNotice
-            key={notice.id}
-            severity={notice.severity}
-            action={
-              historyOpen
-                ? undefined
-                : {
-                    label: 'View activity',
-                    onClick: () => setHistoryOpen(true),
-                  }
-            }
-          >
-            {notice.message}
-          </InlineNotice>
-        ))}
         {turn.outcome ? (
-          <AiNotices
-            scope={`agent-turn-${turn.turnId}`}
-            notices={[turn.outcome]}
-            handlers={
-              meta.retryableTurnId === turn.turnId
-                ? { 'retry-turn': () => void actions.retryTurn(turn.turnId) }
-                : {}
-            }
-          />
+          // How the turn ended reads as the agent's own closing line.
+          <p
+            role={turn.outcome.severity === 'error' ? 'alert' : undefined}
+            className='min-w-0 text-title leading-6 text-foreground'
+          >
+            {turn.outcome.message}
+          </p>
         ) : null}
         {tools.map((item) => (
           <ToolResults key={item.key} item={item} />
@@ -448,27 +421,14 @@ function ToolResults({
 }: {
   item: Extract<AgentChatItemView, { kind: 'tool' }>;
 }) {
-  const { meta } = useAgentChatContext();
   const credits = item.photoAttributions?.length
     ? item.photoAttributions
     : item.photoAttribution
       ? [item.photoAttribution]
       : [];
-  if (
-    item.lookAssetRefs.length === 0 &&
-    credits.length === 0 &&
-    item.name !== 'search_images'
-  )
-    return null;
+  if (credits.length === 0 && item.name !== 'search_images') return null;
   return (
     <div className='flex min-w-0 flex-col gap-2'>
-      {item.lookAssetRefs.length > 0 ? (
-        <div className='flex flex-wrap gap-2'>
-          {item.lookAssetRefs.map((assetRef) => (
-            <Fragment key={assetRef}>{meta.renderLookImage(assetRef)}</Fragment>
-          ))}
-        </div>
-      ) : null}
       {item.name === 'search_images' || credits.length > 0 ? (
         <div className='flex flex-wrap gap-x-3 gap-y-1 text-label leading-5 text-foreground-secondary'>
           {item.name === 'search_images' ? (
@@ -559,18 +519,40 @@ function ReviewCard({ review }: { review: AgentReviewView }) {
   );
 }
 
+const TURN_ACTION_CLASS =
+  'flex w-fit cursor-pointer items-center gap-1.5 rounded-[8px] text-title leading-6 text-app-label-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground';
+
+/** What can still be done with a finished turn, written like its "Worked"
+ *  summary and kept on one line. */
 function TurnActions({ turn }: { turn: AgentChatTurnView }) {
   const { actions, meta } = useAgentChatContext();
-  if (!meta.undoableTurnIds.has(turn.turnId)) return null;
+  const retry =
+    turn.outcome?.action === 'retry-turn' &&
+    meta.retryableTurnId === turn.turnId;
+  const undo = meta.undoableTurnIds.has(turn.turnId);
+  if (!retry && !undo) return null;
   return (
-    <div className='flex gap-2'>
-      <button
-        type='button'
-        className='rounded-[8px] px-2 py-1 text-label text-foreground-secondary hover:bg-app-control-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground'
-        onClick={() => void actions.undoTurn(turn.turnId)}
-      >
-        {AGENT_TURN_ACTION_LABELS.undo}
-      </button>
+    <div className='flex flex-wrap items-center gap-x-4'>
+      {retry ? (
+        <button
+          type='button'
+          className={TURN_ACTION_CLASS}
+          onClick={() => void actions.retryTurn(turn.turnId)}
+        >
+          <Replace aria-hidden='true' size={13} strokeWidth={1.7} />
+          {AI_NOTICE_ACTION_LABELS['retry-turn']}
+        </button>
+      ) : null}
+      {undo ? (
+        <button
+          type='button'
+          className={TURN_ACTION_CLASS}
+          onClick={() => void actions.undoTurn(turn.turnId)}
+        >
+          <Undo aria-hidden='true' size={13} strokeWidth={1.7} />
+          {AGENT_TURN_ACTION_LABELS.undo}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -608,7 +590,6 @@ function Composer() {
         attachments={state.attachments}
         onAddAttachments={() => void actions.addAttachments()}
         onRemoveAttachment={actions.removeAttachment}
-        attachmentActions={<AttachLinkControl onAttach={actions.attachLink} />}
         actionLeading={
           <div className='flex min-w-0 items-center gap-1'>
             <AiModelSelect
@@ -620,6 +601,8 @@ function Composer() {
             />
           </div>
         }
+        surface='work-surface'
+        placeholder='What do you want to create?'
         autoFocus
       />
     </>

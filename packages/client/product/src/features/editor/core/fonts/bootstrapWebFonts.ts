@@ -301,10 +301,19 @@ function documentFontRequirements(
  * document's fonts resident without touching the editor's registry policy.
  * `loadDocumentFonts` is the editor's wrapper that adds that policy.
  */
-export async function ensureDocumentFontsResident(
+export function ensureDocumentFontsResident(
   page: Pick<WorkspacePage, 'sceneGraph'>,
   loader: FontLoader = getSharedFontLoader(),
   scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
+  embedded: readonly WorkspaceFontResource[] = [],
+): Promise<DocumentFontBootstrapResult> {
+  return ensureFontsResident(scanned, loader, embedded);
+}
+
+/** `ensureDocumentFontsResident` for fonts already scanned, with no page at hand. */
+export async function ensureFontsResident(
+  scanned: readonly UsedFont[],
+  loader: FontLoader = getSharedFontLoader(),
   embedded: readonly WorkspaceFontResource[] = [],
 ): Promise<DocumentFontBootstrapResult> {
   const required = documentFontRequirements(scanned, embedded);

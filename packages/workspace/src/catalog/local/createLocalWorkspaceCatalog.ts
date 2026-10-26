@@ -14,6 +14,7 @@ import {
 import { workspaceVisitKey } from '../catalogKeys';
 import type { WorkspaceCatalog } from '../WorkspaceCatalog';
 import { LocalWorkspacePreviewRepository } from './LocalWorkspacePreviewRepository';
+import { LocalPagePreviewRepository } from './LocalPagePreviewRepository';
 import { readCurrentTeamId, readIdentity } from './catalogBootstrap';
 import {
   acquireCatalogResource,
@@ -158,9 +159,17 @@ function buildCatalogFacade(
     ),
     assertActive: () => assertActive(destroyed),
   });
+  const pagePreviews = new LocalPagePreviewRepository({
+    ydoc,
+    values: resource.values,
+    previews: roots.previews,
+    generateToken: () => globalThis.crypto.randomUUID(),
+    assertActive: () => assertActive(destroyed),
+  });
 
   const catalog: WorkspaceCatalog = {
     previews,
+    pagePreviews,
     async getLocalIdentity() {
       assertActive(destroyed);
       return readIdentity(roots.identity);

@@ -138,6 +138,7 @@ it('publishes the complete catalog and preview procedure registry', () => {
     'drafts',
     'events',
     'favorites',
+    'pagePreviews',
     'preferences',
     'previews',
     'projects',
@@ -154,6 +155,10 @@ it('publishes the complete catalog and preview procedure registry', () => {
     'getManifest',
     'getManifests',
     'markStale',
+    'readAsset',
+  ]);
+  expect(Object.keys(catalogContract.pagePreviews).sort()).toEqual([
+    'list',
     'readAsset',
   ]);
 });

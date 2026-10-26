@@ -1,5 +1,5 @@
 import type { EditorPaneLayout } from './editorPaneLayout';
-import { splitPaneGeometry } from './workSurfacePanes';
+import { splitPaneGeometry, type MainPaneSide } from './workSurfacePanes';
 
 /** A rectangle in window (client) coordinates. */
 export interface ClientRect {
@@ -9,28 +9,28 @@ export interface ClientRect {
   readonly height: number;
 }
 
-/** Which pane a page released over the work area would open in. */
+/** The half of the work area a view released here would take. */
 export interface SplitDropZone {
-  readonly pane: 'main' | 'side';
-  /** That pane's rectangle in window coordinates — where it will be. */
+  readonly side: MainPaneSide;
+  /** That half's pane in window coordinates — where the view will be. */
   readonly rect: ClientRect;
 }
 
 /**
- * Where a page dragged out of the strip would open if released here: the
- * leading half of the work area offers MAIN, the trailing half the SIDE pane,
- * each answered with the rectangle that pane will have — or `null` when the
- * pointer is not over the work area.
+ * Where a view dragged out of the strip would land if released here: the
+ * LEFT or RIGHT half of the work area, answered with the rectangle the view
+ * will have once split — or `null` when the pointer is not over the work area.
  *
- * The answer IS the pane the page would land in (the same nesting and shares
- * the split will use), so the preview drawn from it and the split that follows
- * the drop are one rectangle rather than two that merely agree.
+ * The rectangle is read from the split geometry itself (`mainSide` says which
+ * pane is Main's today), so the preview and the split that follows the drop
+ * are one rectangle rather than two that merely agree.
  */
 export function resolveSplitDropZone(
   pointer: { readonly x: number; readonly y: number },
   workArea: ClientRect,
   layout: EditorPaneLayout | undefined,
   inset: number,
+  mainSide: MainPaneSide = 'left',
 ): SplitDropZone | null {
   if (workArea.width <= 0 || workArea.height <= 0) return null;
   const inside =
@@ -44,12 +44,14 @@ export function resolveSplitDropZone(
     workArea.height,
     layout ? { ...layout, maximizedPaneId: null } : undefined,
     inset,
+    mainSide,
   );
-  const pane = pointer.x < workArea.x + workArea.width / 2 ? 'main' : 'side';
-  const box = geometry[pane];
+  const side: MainPaneSide =
+    pointer.x < workArea.x + workArea.width / 2 ? 'left' : 'right';
+  const box = side === mainSide ? geometry.main : geometry.side;
   if (box.width <= 0 || box.height <= 0) return null;
   return {
-    pane,
+    side,
     rect: {
       x: workArea.x + box.left,
       y: workArea.y + box.top,
