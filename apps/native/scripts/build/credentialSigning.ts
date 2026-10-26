@@ -12,7 +12,12 @@ const profileSchema = z.object({
   teamIdentifier: z.string().regex(/^[A-Z0-9]+$/u),
   expiresAt: z.string(),
   platforms: z.array(z.string()),
-  certificateSha1: z.array(z.string().regex(/^[A-F0-9]{40}$/u)),
+  certificates: z.array(
+    z.object({
+      sha1: z.string().regex(/^[A-F0-9]{40}$/u),
+      teamIdentifier: z.string().regex(/^[A-Z0-9]+$/u),
+    }),
+  ),
   provisionedDevices: z.array(z.string()),
   provisionsAllDevices: z.boolean(),
 });
@@ -71,9 +76,12 @@ export function authorizeCredentialSigning(
     ...request.identities.matchAll(/\b([A-F0-9]{40})\s+"([^"\n]+)"/gu),
   ].filter(
     ([, fingerprint, name]) =>
-      profile.certificateSha1.includes(fingerprint) &&
+      profile.certificates.some(
+        (certificate) =>
+          certificate.sha1 === fingerprint &&
+          certificate.teamIdentifier === profile.teamIdentifier,
+      ) &&
       name.startsWith(identityPrefix) &&
-      name.endsWith(`(${profile.teamIdentifier})`) &&
       (!request.identity ||
         request.identity === fingerprint ||
         request.identity === name),

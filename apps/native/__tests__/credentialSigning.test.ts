@@ -11,7 +11,7 @@ const profile: CredentialSigningProfile = {
   teamIdentifier: 'TEAM',
   expiresAt: '2030-01-01T00:00:00Z',
   platforms: ['OSX'],
-  certificateSha1: ['A'.repeat(40)],
+  certificates: [{ sha1: 'A'.repeat(40), teamIdentifier: 'TEAM' }],
   provisionedDevices: ['THIS-MAC'],
   provisionsAllDevices: false,
 };
@@ -38,6 +38,15 @@ describe('credential signing authorization', () => {
     expect(signing.credentials.entitlements).not.toContain('*');
   });
 
+  it('authorizes the profile certificate when its display name contains a team member ID', () => {
+    const signing = authorizeCredentialSigning(profile, {
+      ...request,
+      identities: `1) ${'A'.repeat(40)} "Apple Development: Developer (MEMBER)"`,
+    });
+    expect(signing.identity).toBe('A'.repeat(40));
+    expect(signing.credentials.entitlements).toContain('<string>TEAM</string>');
+  });
+
   it.each([
     ['expired', { expiresAt: '2026-01-01T00:00:00Z' }],
     ['invalid expiry', { expiresAt: 'not-a-date' }],
@@ -45,7 +54,14 @@ describe('credential signing authorization', () => {
     ['different app', { applicationIdentifier: 'PREFIX.com.other.*' }],
     ['not a bundle wildcard', { applicationIdentifier: 'PREFIX.com.crystal*' }],
     ['unregistered Mac', { provisionedDevices: ['OTHER-MAC'] }],
-    ['wrong certificate', { certificateSha1: ['B'.repeat(40)] }],
+    [
+      'wrong certificate',
+      { certificates: [{ sha1: 'B'.repeat(40), teamIdentifier: 'TEAM' }] },
+    ],
+    [
+      'certificate from another team',
+      { certificates: [{ sha1: 'A'.repeat(40), teamIdentifier: 'OTHERTEAM' }] },
+    ],
     ['wrong team', { teamIdentifier: 'OTHERTEAM' }],
   ])('rejects %s before replacing the installed app', (_, replacement) => {
     expect(() =>
@@ -99,7 +115,10 @@ it('rejects ambiguous signing identities unless one is explicitly selected', () 
   };
   const multiple = {
     ...profile,
-    certificateSha1: ['A'.repeat(40), 'B'.repeat(40)],
+    certificates: [
+      { sha1: 'A'.repeat(40), teamIdentifier: 'TEAM' },
+      { sha1: 'B'.repeat(40), teamIdentifier: 'TEAM' },
+    ],
   };
   expect(() => authorizeCredentialSigning(multiple, input)).toThrow(
     /one valid/,
