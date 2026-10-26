@@ -11,6 +11,7 @@ import type {
   WorkspaceRef,
 } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { workspacePageFingerprint } from '@repo/crystal-format';
 import { localPagePreviewBaker } from '@/features/editor/core/page-previews/localPagePreviewBaker';
 import type {
   PagePreviewWorkerLike,
@@ -583,6 +584,52 @@ describe('localPagePreviewBaker', () => {
     finishWrite();
     await settle();
     expect([...records.keys()]).toEqual([]);
+    await baker.stop();
+  });
+
+  it('rebakes a restored page when a conflict read raced with its removal', async () => {
+    const worker = new FakeWorker();
+    const { repository, records } = memoryRepository();
+    const baker = localPagePreviewBaker({
+      doc,
+      ref: REF,
+      repository,
+      createWorker: () => worker,
+      resources: resources(),
+    });
+    await start(worker);
+    addRect(doc, pageB, 0);
+    await settle();
+    // Another writer wins, so this baker refreshes its view of the store.
+    const fingerprint = workspacePageFingerprint(doc, pageB)!;
+    records.set(pageB, record(pageB, fingerprint));
+    let finishRead!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      finishRead = resolve;
+    });
+    repository.list = async () => {
+      const snapshot = [...records.values()];
+      await reading;
+      return snapshot;
+    };
+    worker.reply({
+      type: 'baked',
+      pageId: pageB,
+      fingerprint: 'rendered',
+      incomplete: false,
+      jpeg: new Uint8Array([5]),
+    });
+    await settle();
+    await doc.atomic('Remove page', () => doc.removePage(pageB));
+    finishRead();
+    await settle();
+    expect(records.has(pageB)).toBe(false);
+    doc.undo.undo();
+    await settle(2_500);
+    expect(doc.getPage(pageB)).toBeDefined();
+    expect(workspacePageFingerprint(doc, pageB)).toBe(fingerprint);
+    expect(worker.of('bake').at(-1)!.pageIds).toContain(pageB);
+    expect(worker.of('bake').at(-1)!.known).not.toHaveProperty(pageB);
     await baker.stop();
   });
 

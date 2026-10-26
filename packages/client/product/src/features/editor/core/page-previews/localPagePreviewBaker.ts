@@ -234,12 +234,19 @@ export function localPagePreviewBaker(
   };
 
   const readStored = async (): Promise<void> => {
+    const records = await repository.list(workspaceId);
+    if (stopped) return;
+    // Pages may disappear while the store is read. Publish only records of
+    // pages still present, including during the initial read before watching.
+    const currentPages = new Set(doc.getPages().map((page) => page.id));
     stored.clear();
-    for (const record of await repository.list(workspaceId))
+    for (const record of records) {
+      if (!currentPages.has(record.pageId)) continue;
       stored.set(record.pageId, {
         fingerprint: record.fingerprint,
         incomplete: record.incomplete,
       });
+    }
   };
 
   const flushUpdates = (): void => {
