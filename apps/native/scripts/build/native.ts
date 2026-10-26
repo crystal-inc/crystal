@@ -27,12 +27,15 @@ import {
 import { plistStringValue } from './macos/plist.ts';
 import { signMacosApp, type MacosAppSigning } from './macosSigning.ts';
 import {
+  resolveCredentialSigning,
+  type ProvisionedMacosAppSigning,
+} from './credentialSigning.ts';
+import {
   writeProviderCatalog,
   type ProviderCatalogDeps,
 } from './providers/catalog.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
-const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
 
 export interface NativeWorktreeProfile {
   readonly workspaceDigest: string;
@@ -91,6 +94,10 @@ interface NativeLifecycleDeps
   readonly rename?: (source: string, destination: string) => void;
   readonly uniqueId?: () => string;
   readonly signingIdentities?: () => string;
+  readonly credentialSigning?: (
+    identifier: string,
+    signing?: MacosAppSigning,
+  ) => ProvisionedMacosAppSigning;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly release?: Readonly<{
     version: string;
@@ -292,9 +299,18 @@ export async function runNativeLifecycle(
   const exists = deps.exists ?? existsSync;
   const rename = deps.rename ?? renameSync;
   const writeFile = deps.writeFile ?? writeFileSync;
+  const credentialSigning = (identifier: string, signing?: MacosAppSigning) =>
+    deps.credentialSigning?.(identifier, signing) ??
+    resolveCredentialSigning({
+      identifier,
+      signing,
+      env: deps.env ?? process.env,
+      identities: deps.signingIdentities,
+    });
   const publishSignedArtifact = async (
     sourceBundlePath: string,
     appBundlePath: string,
+    signing: ProvisionedMacosAppSigning,
   ): Promise<void> => {
     remove(appBundlePath);
     makeDirectory(dirname(appBundlePath));
@@ -306,7 +322,7 @@ export async function runNativeLifecycle(
       app: appBundlePath,
       repoRoot,
       run: deps.run,
-      signing: deps.release?.signing ?? { kind: 'adhoc' },
+      signing,
       refreshManifest: deps.refreshLocalAiManifest,
     });
   };
@@ -353,6 +369,10 @@ export async function runNativeLifecycle(
           'Crystal.app',
         );
 
+    const signing = credentialSigning(
+      canonicalNativeIdentifier(repoRoot, readFile),
+      deps.release?.signing,
+    );
     // An explicit VITE_API_URL (a real release) passes through untouched;
     // a local release build talks to the local dev stack.
     const env = deps.env ?? process.env;
@@ -396,7 +416,7 @@ export async function runNativeLifecycle(
       ],
       cwd: tauriRoot,
     });
-    await publishSignedArtifact(releaseBundlePath, appBundlePath);
+    await publishSignedArtifact(releaseBundlePath, appBundlePath, signing);
     return;
   }
   if (mode === 'e2e') {
@@ -413,6 +433,7 @@ export async function runNativeLifecycle(
       ...artifact.profile.configOverlay,
     };
 
+    const signing = credentialSigning(artifact.profile.identifier);
     await prepareFrontend();
     await prepareLocalAi();
     await deps.run({
@@ -447,6 +468,7 @@ export async function runNativeLifecycle(
     await publishSignedArtifact(
       artifact.sourceBundlePath,
       artifact.appBundlePath,
+      signing,
     );
     assertNativeE2EArtifact(artifact, { readFile });
     return;
@@ -480,19 +502,7 @@ export async function runNativeLifecycle(
     'Crystal.app',
   );
   const appBundlePath = join('/Applications', `${profile.appName}.app`);
-  const signingIdentities =
-    deps.signingIdentities ??
-    (() =>
-      execFileSync(
-        '/usr/bin/security',
-        ['find-identity', '-v', '-p', 'codesigning'],
-        { encoding: 'utf8' },
-      ));
-  if (!signingIdentities().includes(`"${DEV_SIGNING_IDENTITY}"`)) {
-    throw new Error(
-      `Create the ${DEV_SIGNING_IDENTITY} code-signing certificate in Keychain Access before running native:dev (see apps/native/README.md).`,
-    );
-  }
+  const signing = credentialSigning(profile.identifier);
   makeDirectory(stagingDirectory);
   writeFile(
     infoPlistPath,
@@ -560,7 +570,7 @@ export async function runNativeLifecycle(
       app: stagedAppPath,
       repoRoot,
       run: deps.run,
-      signing: { kind: 'development', identity: DEV_SIGNING_IDENTITY },
+      signing,
       refreshManifest: deps.refreshLocalAiManifest,
     });
     await deps.run({
