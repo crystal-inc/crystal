@@ -103,3 +103,41 @@ export const WorkspaceTesting = {
     return new SceneGraph(ydoc, yNodes, { kind: 'test' });
   },
 } as const;
+
+/** In-memory Web Locks port for Node unit tests; held callbacks own their lease. */
+export function createTestWebLocks() {
+  const held = new Map<
+    string,
+    { readers: number; writer: boolean; waiters: (() => void)[] }
+  >();
+  return {
+    async request<T>(
+      name: string,
+      options: { mode?: 'shared' | 'exclusive'; ifAvailable?: boolean },
+      callback: (
+        lock: { name: string; mode: 'shared' | 'exclusive' } | null,
+      ) => T | PromiseLike<T>,
+    ): Promise<T> {
+      const state = held.get(name) ?? {
+        readers: 0,
+        writer: false,
+        waiters: [],
+      };
+      held.set(name, state);
+      const mode = options.mode ?? 'exclusive';
+      while (state.writer || (mode === 'exclusive' && state.readers > 0)) {
+        if (options.ifAvailable) return await callback(null);
+        await new Promise<void>((resolve) => state.waiters.push(resolve));
+      }
+      if (mode === 'shared') state.readers += 1;
+      else state.writer = true;
+      try {
+        return await callback({ name, mode });
+      } finally {
+        if (mode === 'shared') state.readers -= 1;
+        else state.writer = false;
+        for (const wake of state.waiters.splice(0)) wake();
+      }
+    },
+  };
+}

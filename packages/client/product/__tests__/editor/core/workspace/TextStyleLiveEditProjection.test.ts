@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { solidFill } from '@repo/paint';
 import {
   applyMarkToYFragment,
   buildTextDocFragment,
@@ -573,8 +574,8 @@ describe('TextStyleLiveEditSession', () => {
     });
     applyMarkToYFragment(
       page.sceneGraph.getNode('text')!.components.text!.doc,
-      'color',
-      '#ff0000',
+      'fills',
+      [solidFill({ r: 1, g: 0, b: 0, a: 1 })],
     );
     doc.undo.stopCapturing();
 
@@ -584,7 +585,7 @@ describe('TextStyleLiveEditSession', () => {
       page.sceneGraph.getNode('text')!.components.text!.doc,
     );
     expect(markValue(canonical, 'fontSize')).toBe(24);
-    expect(markValue(canonical, 'color')).toBe('#ff0000');
+    expect(markValue(canonical, 'fills')).toEqual([solidFill({ r: 1, g: 0, b: 0, a: 1 })]);
     expect(doc.undo.undoStackLength).toBe(beforeUndo + 1);
     expect(localScene.isEmpty()).toBe(true);
     await doc.destroy();

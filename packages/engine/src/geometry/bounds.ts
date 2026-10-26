@@ -66,6 +66,39 @@ export function getIntersectionArea(a: Bounds, b: Bounds): number {
   return x2 > x && y2 > y ? (x2 - x) * (y2 - y) : 0;
 }
 
+/** Positive-area overlap with a convex quad in world space, including skew/reflection.
+ * Separating axes reject the empty corners of the quad's surrounding AABB. */
+export function boundsOverlapQuad(
+  bounds: Bounds,
+  corners: readonly [Point, Point, Point, Point],
+): boolean {
+  if (bounds.width <= 0 || bounds.height <= 0) return false;
+  const centerX = bounds.x + bounds.width / 2;
+  const centerY = bounds.y + bounds.height / 2;
+  const separated = (axisX: number, axisY: number): boolean => {
+    const radius =
+      (Math.abs(axisX) * bounds.width) / 2 +
+      (Math.abs(axisY) * bounds.height) / 2;
+    let min = Infinity;
+    let max = -Infinity;
+    for (const corner of corners) {
+      const projection =
+        (corner.x - centerX) * axisX + (corner.y - centerY) * axisY;
+      min = Math.min(min, projection);
+      max = Math.max(max, projection);
+    }
+    return min >= max || min >= radius || max <= -radius;
+  };
+  if (separated(1, 0) || separated(0, 1)) return false;
+  for (let i = 0; i < corners.length; i++) {
+    const start = corners[i]!;
+    const end = corners[(i + 1) % corners.length]!;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    if ((dx !== 0 || dy !== 0) && separated(-dy, dx)) return false;
+  }
+  return true;
+}
 /**
  * Returns true when `marquee` overlaps the rectangular outline of `nodeBounds`
  * — i.e. either crosses any edge or fully encloses it. Returns false when

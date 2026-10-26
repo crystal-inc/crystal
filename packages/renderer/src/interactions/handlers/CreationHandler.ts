@@ -41,7 +41,6 @@ import {
   type ReversibleSiblingReparent,
 } from '@repo/engine/operations';
 import { hasAutoLayout } from '@repo/engine/layout';
-import { uniformResizeFactor } from '@repo/engine/selection';
 import type {
   CanvasHistoryReceipt,
   InteractionMode,
@@ -677,8 +676,7 @@ export class CreationHandler extends BaseInputHandler {
       this.shiftConstrained &&
       this.config?.interaction.kind === 'viewport-box'
     ) {
-      const side =
-        MIN_SIZE * uniformResizeFactor(width / MIN_SIZE, height / MIN_SIZE);
+      const side = Math.max(width, height);
       width = side;
       height = side;
       x = worldPoint.x < this.startX ? this.startX - width : this.startX;

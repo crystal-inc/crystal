@@ -214,6 +214,117 @@ async function typeInto(
 describe('TransformInputs — a multi-selection field writes per element', () => {
   afterEach(() => cleanup());
 
+  it.each([false, true])(
+    'resizes authored path geometry from W with ratio locked: %s',
+    async (locked) => {
+      const rendered = await renderWithDoc(<div />);
+      const graph = rendered.doc.getPages()[0]!.sceneGraph;
+      attachSceneGraph(graph);
+      const path = createNode('path', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        path: {
+          fillRule: 'evenodd',
+          subPaths: [
+            {
+              closed: true,
+              vertices: [
+                {
+                  x: 0,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: { x: 25, y: 10 },
+                  vertexType: 'straight',
+                },
+                {
+                  x: 100,
+                  y: 100,
+                  handleIn: { x: -25, y: -10 },
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
+              ],
+            },
+          ],
+        },
+      });
+      graph.addNode(path);
+      rendered.rerender(
+        <PropertyPanelSelectionHarness
+          ids={[path.id]}
+          component={TransformAndSize}
+        />,
+      );
+      if (locked)
+        await rendered.user.click(
+          screen.getByRole('button', { name: 'Lock aspect ratio' }),
+        );
+      await typeInto(rendered.user, 'W', 200);
+      await awaitWorkspaceActionsIdle(rendered.doc);
+      await waitFor(() => {
+        const updated = graph.getNode(path.id)!;
+        expect(updated.components.transform.width).toBe(200);
+        expect(updated.components.transform.height).toBe(locked ? 200 : 100);
+        expect(updated.components.path?.subPaths[0]?.vertices[1]).toMatchObject(
+          { x: 200, y: locked ? 200 : 100 },
+        );
+        expect(
+          updated.components.path?.subPaths[0]?.vertices[0]?.handleOut,
+        ).toEqual({ x: 50, y: locked ? 20 : 10 });
+      });
+      act(() => rendered.doc.undo.undo());
+      expect(graph.getNode(path.id)?.components.path).toEqual(
+        path.components.path,
+      );
+      expect(graph.getNode(path.id)?.components.transform.width).toBe(100);
+      act(() => rendered.doc.undo.redo());
+      expect(
+        graph.getNode(path.id)?.components.path?.subPaths[0]?.vertices[1]?.x,
+      ).toBe(200);
+    },
+  );
+
+  it.each(['line', 'arrow'] as const)(
+    'resizes actual %s points when W is typed for a mixed selection',
+    async (type) => {
+      const rendered = await renderWithDoc(<div />);
+      const graph = rendered.doc.getPages()[0]!.sceneGraph;
+      attachSceneGraph(graph);
+      const node = createNode(type, {
+        transform: { x: 0, y: 0, width: 100, height: 1, rotation: 0 },
+        points: {
+          points: [
+            [0, 0.5],
+            [100, 0.5],
+          ],
+        },
+      });
+      graph.addNode(node);
+      const rect = createNode('rect', {
+        transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      graph.addNode(rect);
+      rendered.rerender(
+        <PropertyPanelSelectionHarness
+          ids={[node.id, rect.id]}
+          component={TransformAndSize}
+        />,
+      );
+      await typeInto(rendered.user, 'W', 200);
+      await awaitWorkspaceActionsIdle(rendered.doc);
+      await waitFor(() =>
+        expect(graph.getNode(node.id)?.components.points?.points).toEqual([
+          [0, 0.5],
+          [200, 0.5],
+        ]),
+      );
+      act(() => rendered.doc.undo.undo());
+      expect(graph.getNode(node.id)?.components.points?.points).toEqual([
+        [0, 0.5],
+        [100, 0.5],
+      ]);
+    },
+  );
+
   it('X gives EVERY element the typed coordinate, stacking them on it', async () => {
     const golden = PANEL_X_PER_ELEMENT;
     const { doc, user } = await renderSelection(golden.members);

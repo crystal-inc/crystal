@@ -13,7 +13,7 @@ import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
 } from '@repo/engine/testing';
-import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS, SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
 import { drainNodeChanges } from '../_nodeChanges';
 
@@ -107,7 +107,9 @@ function wrappingSections(measuredHeight: number) {
       tokens: false,
       presence: false,
     });
-    expect(measuredBytes).toBeLessThanOrEqual(4096);
+    expect(measuredBytes).toBeLessThanOrEqual(
+      nodes.has('__all__') ? MAX_TEXT_MEASUREMENT_BYTES_PER_PASS : 4096,
+    );
     return true;
   };
   return {

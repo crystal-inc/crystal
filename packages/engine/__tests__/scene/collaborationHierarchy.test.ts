@@ -17,6 +17,47 @@ function frame(id: string) {
 }
 
 describe('collaborative hierarchy', () => {
+  it.each([10, 100, 1000])(
+    'deletes a canonical leaf with bounded hierarchy reads beside %s unrelated roots',
+    (rootCount) => {
+      const { graph, nodes, doc } = peer();
+      graph.batchUpdate(() => {
+        for (let i = 0; i < rootCount; i++) graph.addNode(frame(`other-${i}`));
+        graph.addNode(frame('parent'));
+        graph.addNode(frame('leaf'), 'parent');
+      });
+      const parent = graph.getNode('parent');
+      const reads = vi.spyOn(nodes, 'get');
+      let count = 0;
+      try {
+        graph.removeNode('leaf');
+        count = reads.mock.calls.length;
+      } finally {
+        reads.mockRestore();
+      }
+      expect(graph.getNode('leaf')).toBeUndefined();
+      expect(graph.getNode('parent')).toBe(parent);
+      expect(graph.getChildIds('parent')).toEqual([]);
+      expect(graph.getRootIds()).toHaveLength(rootCount + 1);
+      expect(count).toBeLessThan(30);
+      doc.destroy();
+    },
+  );
+
+  it('projects a new child as a root when its formerly empty parent is deleted in the same batch', () => {
+    const { graph, nodes, doc } = peer();
+    graph.addNode(frame('parent'));
+    graph.batchUpdate(() => {
+      graph.addNode(frame('child'), 'parent');
+      graph.removeNodeOnly('parent');
+    });
+    expect(graph.getNode('parent')).toBeUndefined();
+    expect(nodes.get('child')?.get(SYS_PARENT_ID)).toBe('parent');
+    expect(graph.getNode('child')?.parentId).toBeNull();
+    expect(graph.getRootIds()).toEqual(['child']);
+    doc.destroy();
+  });
+
   it('projects concurrent opposite moves to the same rooted tree without repairing the CRDT', () => {
     const left = peer();
     left.graph.addNode({ ...createNode('frame'), id: 'a' });

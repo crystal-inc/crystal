@@ -1,3 +1,6 @@
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { WorkspaceActionRunner } from '@repo/workspace';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createInstanceNode,
@@ -347,6 +350,114 @@ describe('handleEnterEditing', () => {
 });
 
 describe('handleDelete', () => {
+  const deletionScenarios = (['yjs', 'compact'] as const).flatMap((backend) =>
+    ([
+      { containerType: 'frame', direction: 'plain' },
+      { containerType: 'frame', direction: 'horizontal' },
+      { containerType: 'frame', direction: 'vertical' },
+      { containerType: 'group', direction: 'plain' },
+    ] as const).flatMap(({ containerType, direction }) =>
+      (['text', 'rect'] as const).flatMap((type) =>
+        [1, 3].flatMap((count) =>
+          [1, 2].map((depth) => ({ backend, containerType, direction, type, count, depth })),
+        ),
+      ),
+    ),
+  );
+
+  it.each(deletionScenarios)(
+    'deletes and restores $type in $backend/$containerType/$direction: $count children, depth $depth',
+    async ({ backend, containerType, direction, type, count, depth }) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: crypto.randomUUID(),
+        backend,
+      });
+      try {
+        const page = doc.getPages()[0]!;
+        const graph = page.sceneGraph;
+        const containers: string[] = [];
+        let parentId: string | null = null;
+        for (let level = 0; level < depth; level++) {
+          const frame = createTestNode(containerType, {
+            children: {
+              clipContent: false,
+              ...(direction === 'plain'
+                ? {}
+                : {
+                    flexLayout: {
+                      ...DEFAULT_FLEX_LAYOUT,
+                      direction,
+                      sizing: { horizontal: 'hug', vertical: 'hug' },
+                    },
+                  }),
+            },
+          });
+          graph.addNode(frame, parentId);
+          containers.push(frame.id);
+          parentId = frame.id;
+        }
+        const children = Array.from({ length: count }, () => {
+          const child = createTestNode(type);
+          graph.addNode(child, parentId);
+          if (type === 'text')
+            graph.editTextBody(child.id, (body) => {
+              body.setPlainText('Formatted text');
+              body.applyMark('fontWeight', 800);
+            });
+          return child.id;
+        });
+        const deletedId = children[0]!;
+        const selection = new Set([deletedId]);
+        const fixture = deleteContext(graph, selection);
+        const runner = new WorkspaceActionRunner(doc);
+        fixture.context.state.getActivePageId = () => page.id;
+        fixture.context.state.getComponentIndex = () => doc.componentIndex;
+        fixture.context.state.commit = async (label, action) => {
+          const result = await runner.run(label, (mutation) =>
+            action(mutation.scene(page.id), mutation),
+          );
+          if (!result.ok) throw new Error(result.error.message);
+        };
+        doc.undo.clear();
+
+        await handleDelete(fixture.context);
+
+        expect(graph.getNode(deletedId)).toBeUndefined();
+        expect(selection.size).toBe(0);
+        expect(graph.getChildIds(parentId)).toEqual(children.slice(1));
+        for (const id of containers)
+          expect(graph.getNode(id) === undefined).toBe(
+            containerType === 'group' && count === 1,
+          );
+        expect(doc.undo.undoStackLength).toBe(1);
+
+        await doc.undo.undoAsync();
+        expect(graph.getChildIds(parentId)).toEqual(children);
+        expect(graph.getNode(deletedId)?.type).toBe(type);
+        if (type === 'text')
+          expect(
+            graph.readTextBody(deletedId)?.content?.[0]?.content,
+          ).toMatchObject([
+            {
+              type: 'text',
+              text: 'Formatted text',
+              marks: [{ type: 'fontWeight', attrs: { value: 800 } }],
+            },
+          ]);
+
+        await doc.undo.redoAsync();
+        expect(graph.getNode(deletedId)).toBeUndefined();
+        expect(graph.getChildIds(parentId)).toEqual(children.slice(1));
+        for (const id of containers)
+          expect(graph.getNode(id) === undefined).toBe(
+            containerType === 'group' && count === 1,
+          );
+      } finally {
+        await doc.destroy();
+      }
+    },
+  );
+
   it('settles a current Hug parent inside the Delete action', async () => {
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {

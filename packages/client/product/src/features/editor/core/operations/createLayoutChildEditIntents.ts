@@ -8,9 +8,16 @@ import {
   type FlexLayout,
   type PhysicalSizing,
 } from '@repo/engine/layout';
-import { componentFieldTarget, type BaseNode } from '@repo/engine/nodes';
+import {
+  componentFieldTarget,
+  normalizeTransformForWrite,
+  type BaseNode,
+  type TransformComponent,
+} from '@repo/engine/nodes';
+import { resizeNodeGeometry } from '@repo/engine/geometry';
 import {
   createSetPropertyIntent,
+  createSetStructureIntent,
   type LayoutEditIntent,
 } from '@repo/engine/operations';
 import { propertyTargetToBindingTarget } from '@repo/engine/tokens';
@@ -159,30 +166,63 @@ export function createAutoLayoutResizeEditIntents(
   target: SceneTarget,
   node: BaseNode,
   parentLayout: FlexLayout | null,
-  field: 'width' | 'height',
-  value: number,
+  size: Partial<Pick<TransformComponent, 'width' | 'height'>>,
 ): LayoutEditIntent[] {
-  const axis = field === 'width' ? 'horizontal' : 'vertical';
-  const intents: LayoutEditIntent[] = [
-    createSetPropertyIntent(
-      target,
-      SIZE_PROPERTIES[field],
-      clampLayoutChildSize(node.components.layoutChild, field, value),
-    ),
-  ];
-  const sizing = manualResizeSizing(node, parentLayout, axis);
-  if (sizing.container) {
+  const nextSize: Partial<Pick<TransformComponent, 'width' | 'height'>> = {};
+  for (const field of ['width', 'height'] as const) {
+    const value = size[field];
+    if (value !== undefined) {
+      nextSize[field] = clampLayoutChildSize(
+        node.components.layoutChild,
+        field,
+        value,
+      );
+    }
+  }
+  const normalized = normalizeTransformForWrite(node.type, nextSize);
+  const intents: LayoutEditIntent[] = [];
+  for (const field of ['width', 'height'] as const) {
+    const value = normalized[field];
+    if (value === undefined) continue;
     intents.push(
-      createSetPropertyIntent(
+      createSetPropertyIntent(target, SIZE_PROPERTIES[field], value),
+    );
+    const axis = field === 'width' ? 'horizontal' : 'vertical';
+    const sizing = manualResizeSizing(node, parentLayout, axis);
+    if (sizing.container) {
+      intents.push(
+        createSetPropertyIntent(
+          target,
+          AUTO_LAYOUT_PROPERTY_TARGETS.flexLayoutLeaf.sizing[axis],
+          sizing.container,
+        ),
+      );
+    }
+    if (sizing.item) {
+      intents.push(
+        createLayoutChildSizingIntent(target, node, axis, sizing.item),
+      );
+    }
+  }
+  // Plan both axes together: two separate full-path writes would overwrite
+  // each other when the panel's aspect-ratio lock changes W and H at once.
+  const geometry = resizeNodeGeometry(node, normalized);
+  if (geometry?.points) {
+    intents.push(
+      createSetStructureIntent(
         target,
-        AUTO_LAYOUT_PROPERTY_TARGETS.flexLayoutLeaf.sizing[axis],
-        sizing.container,
+        componentFieldTarget('points', ['points']),
+        geometry.points.points,
       ),
     );
   }
-  if (sizing.item) {
+  if (geometry?.path) {
     intents.push(
-      createLayoutChildSizingIntent(target, node, axis, sizing.item),
+      createSetStructureIntent(
+        target,
+        componentFieldTarget('path', ['subPaths']),
+        geometry.path.subPaths,
+      ),
     );
   }
   return intents;

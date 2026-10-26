@@ -54,17 +54,6 @@ export function resolveClickTarget(
 
     const scopeParentId = getSelectionScopeParentId(graph, current);
 
-    // With a selection in another branch, a root frame is a closed target.
-    // With no selection its existing click-through workspace behavior remains.
-    if (
-      childEntry !== null &&
-      selectedIds.size > 0 &&
-      scopeParentId === null &&
-      !isInertContainer(current) &&
-      getParentingConfig(current).hoverBehavior === 'body-when-empty'
-    )
-      return { target: current.id, childEntry };
-
     if (getHoverBehavior(graph, current) === 'label-only') {
       currentId = scopeParentId;
       continue;
@@ -76,8 +65,8 @@ export function resolveClickTarget(
     const parent = graph.getNode(parentId);
     if (!parent) return null;
 
-    // Initial pointing can enter root frames. Once a selection establishes a
-    // scope, another branch stays closed. Sections and inert wrappers stay pass-through.
+    // Ordinary root workspaces keep their direct children reachable; nested
+    // containers retain their entry scope. Sections and inert wrappers pass through.
     const parentParenting = getParentingConfig(parent);
     const parentSelected = selectedIds.has(parentId);
     const parentIsRoot = getSelectionScopeParentId(graph, parent) === null;
@@ -92,7 +81,8 @@ export function resolveClickTarget(
       !hasComponent(parent, 'instance') &&
       parentParenting.acceptsChildren &&
       !parentParenting.selectsAsUnit &&
-      (selectedIds.size === 0 ||
+      (parentIsWorkspace ||
+        selectedIds.size === 0 ||
         hasSelectedOrganizationalAncestor(graph, parent, selectedIds) ||
         parentParenting.hoverBehavior === 'label-only' ||
         isInertContainer(parent));

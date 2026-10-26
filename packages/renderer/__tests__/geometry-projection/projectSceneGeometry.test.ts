@@ -187,6 +187,45 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("projectSceneGeometry", () => {
+  it.each(['path', 'line'] as const)(
+    'returns a transform-only plan for a resized %s',
+    (type) => {
+      const graph = createStandaloneSceneGraph();
+      const node = createNode(type, {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      graph.addNode(node);
+      const stage: GeometryStage = {
+        name: 'resize',
+        project: ({ read }) =>
+          new Map([
+            [
+              node.id,
+              {
+                transform: {
+                  ...read.getNode(node.id)!.components.transform,
+                  width: 20,
+                },
+              },
+            ],
+          ]),
+      };
+      const result = projectSceneGeometry(graph, {
+        environment: makeEnvironment({ createStages: () => [stage] }),
+        allowedNodeIds: [node.id],
+        maxPasses: 3,
+      });
+      expect(result.diagnostics).toEqual([]);
+      expect(result.patches).toEqual([
+        {
+          nodeId: node.id,
+          transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+        },
+      ]);
+      expect(graph.getNode(node.id)?.components.transform.width).toBe(10);
+    },
+  );
+
   it("keeps an explicit projection unchanged when it has no canonical text metrics authority", () => {
     const graph = createStandaloneSceneGraph();
     const text = createNode("text", {

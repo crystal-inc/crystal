@@ -1,6 +1,6 @@
 //! One exhaustive geometry definition for every Rust scene kind.
 //!
-//! Polygon/star use their validated radial model, authored path stays unscaled,
+//! Polygon/star use their validated radial model, baked paths refit to the live box,
 //! line/arrow retain exact refit, and instance keeps its inert generic rounded-
 //! box silhouette while its real body remains variant-backed.
 
@@ -32,8 +32,8 @@ const RADIAL: GeometryDefinition = GeometryDefinition {
     supports_lod: true,
 };
 
-const AUTHORED_PATH: GeometryDefinition = GeometryDefinition {
-    ownership: GeometryOwnership::Authored,
+const BEZIER_PATH: GeometryDefinition = GeometryDefinition {
+    ownership: GeometryOwnership::BoxDerived,
     builder: GeometryBuilder::Path,
     supports_lod: true,
 };
@@ -63,7 +63,7 @@ pub(super) const fn definition_of(kind: &Kind) -> &'static GeometryDefinition {
         Kind::Rect | Kind::Frame | Kind::Section | Kind::Image => &ROUNDED_BOX,
         Kind::Ellipse => &ELLIPSE,
         Kind::Line | Kind::Arrow => &POLYLINE,
-        Kind::Path => &AUTHORED_PATH,
+        Kind::Path => &BEZIER_PATH,
         Kind::Slice => &SLICE,
         Kind::Instance => &INSTANCE,
         Kind::Text | Kind::Group => &NON_GEOMETRIC,

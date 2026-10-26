@@ -63,3 +63,6 @@ export { collectResourcePages } from './application/collectResourcePages';
 export { useWorkspaceImport } from './mutations/useWorkspaceImport';
 
 export { useCatalogNavigation } from './context/useCatalogNavigation';
+
+export { recordDocumentCacheOwner } from './documentCaches/documentCacheRegistry';
+export { StaleDocumentCacheCollection } from './documentCaches/StaleDocumentCacheCollection';

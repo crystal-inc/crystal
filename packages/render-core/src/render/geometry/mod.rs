@@ -201,21 +201,19 @@ fn fit_for_ownership(
 ) -> Path {
     match ownership {
         GeometryOwnership::BoxDerived => fit_to_box(path, shape, eff),
-        GeometryOwnership::Authored
-        | GeometryOwnership::NonGeometric
-        | GeometryOwnership::Special => path,
+        GeometryOwnership::NonGeometric | GeometryOwnership::Special => path,
     }
 }
 
 /// The factor a BAKED local contour has to be scaled by to sit in the
 /// gesture-effective box, or `None` when it already does.
 ///
-/// WHY A BAKED CONTOUR NEEDS THIS AT ALL. Line/arrow points are committed at
+/// WHY A BAKED CONTOUR NEEDS THIS AT ALL. Path vertices and line/arrow points are committed at
 /// the document box but a gesture previews through an effective box override.
 ///
 /// WHICH KINDS ASK FOR IT is the caller's decision and it follows one rule: the
 /// box owns baked geometry iff the engine itself rescales it when the box
-/// changes. Line and arrow do; authored path does not. Polygon/star are no
+/// changes. Path, line and arrow do. Polygon/star are no
 /// longer baked and derive directly from the live effective box above.
 ///
 /// A zero committed extent carries no ratio (mirroring the engine's own

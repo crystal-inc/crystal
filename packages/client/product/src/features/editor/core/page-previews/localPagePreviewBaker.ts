@@ -37,6 +37,7 @@ export interface PagePreviewMainResources {
   bundledFonts(): Promise<readonly PagePreviewFontFace[]>;
   fonts(
     tuples: readonly PagePreviewFontTuple[],
+    knownFonts?: readonly string[],
   ): Promise<readonly PagePreviewFontFace[]>;
   image(key: string): Promise<Uint8Array | null>;
 }
@@ -162,6 +163,7 @@ export function localPagePreviewBaker(
     incomplete: boolean,
     bytes: Uint8Array,
   ): Promise<void> => {
+    if (stopped || !livePages.has(pageId)) return Promise.resolve();
     countIncomplete(pageId, fingerprint, incomplete);
     return serialize(pageId, () =>
       commitNow(pageId, fingerprint, incomplete, bytes),
@@ -201,7 +203,7 @@ export function localPagePreviewBaker(
     incomplete: boolean,
     bytes: Uint8Array,
   ): Promise<void> => {
-    if (stopped) return;
+    if (stopped || !livePages.has(pageId)) return;
     const write = () =>
       repository.commit({
         workspaceId,
@@ -217,8 +219,10 @@ export function localPagePreviewBaker(
       // Another writer got there first. The picture is of this document as it
       // is now, so it is written again over what that writer stored.
       await readStored();
+      if (stopped || !livePages.has(pageId)) return;
       record = await write();
     }
+    if (stopped || !livePages.has(pageId)) return;
     if (record) {
       stored.set(pageId, { fingerprint, incomplete });
       refused.delete(pageId);
@@ -230,12 +234,19 @@ export function localPagePreviewBaker(
   };
 
   const readStored = async (): Promise<void> => {
+    const records = await repository.list(workspaceId);
+    if (stopped) return;
+    // Pages may disappear while the store is read. Publish only records of
+    // pages still present, including during the initial read before watching.
+    const currentPages = new Set(doc.getPages().map((page) => page.id));
     stored.clear();
-    for (const record of await repository.list(workspaceId))
+    for (const record of records) {
+      if (!currentPages.has(record.pageId)) continue;
       stored.set(record.pageId, {
         fingerprint: record.fingerprint,
         incomplete: record.incomplete,
       });
+    }
   };
 
   const flushUpdates = (): void => {
@@ -281,7 +292,7 @@ export function localPagePreviewBaker(
       case 'needFonts': {
         let faces: readonly PagePreviewFontFace[] = [];
         try {
-          faces = await resources.fonts(message.tuples);
+          faces = await resources.fonts(message.tuples, message.knownFonts);
         } catch (error) {
           console.warn('[page-previews] fonts unavailable', error);
         }
@@ -407,6 +418,8 @@ export function localPagePreviewBaker(
         unsubscribe();
         graphs.delete(pageId);
         stored.delete(pageId);
+        refused.delete(pageId);
+        incompleteAttempts.delete(pageId);
       }
       livePages = next;
       if (removed) void retain();
@@ -426,13 +439,12 @@ export function localPagePreviewBaker(
     cleanups.push(doc.tokenStore.subscribe(documentChanged));
   };
 
-  const retain = async (): Promise<void> => {
-    try {
+  // Removal waits for earlier writes, including one already inside the store.
+  // Later replies for deleted pages are rejected before entering this queue.
+  const retain = (): Promise<void> =>
+    serialize('<removed-pages>', async () => {
       await repository.retain(workspaceId, [...livePages]);
-    } catch (error) {
-      console.warn('[page-previews] could not drop removed pages', error);
-    }
-  };
+    });
 
   /**
    * Bakes on this thread from the start. A compact document's changes are
