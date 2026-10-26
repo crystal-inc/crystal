@@ -1,5 +1,18 @@
-import { preparePropertySource, type BindingTarget, type PreparedPropertySource, type PropertySourceError, type PropertySourceResult, type PropertySourceSceneTarget, type PropertySourceTarget, type PropertySourceTokenSnapshot, type ColorModifier } from '@repo/engine/tokens';
-import { resolveSceneTarget } from '@repo/engine/scene';
+import {
+  preparePropertySource,
+  type BindingTarget,
+  type PreparedPropertySource,
+  type PropertySourceError,
+  type PropertySourceResult,
+  type PropertySourceSceneTarget,
+  type PropertySourceTarget,
+  type PropertySourceTokenSnapshot,
+  type ColorModifier,
+} from '@repo/engine/tokens';
+import {
+  resolveSceneTarget,
+  textRangeReferenceForTarget,
+} from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
@@ -23,6 +36,8 @@ export interface SetPropertySourceInput {
   /** Propagation may supply its owner-filtered / mode-aware resolution view. */
   readonly tokenSnapshot?: PropertySourceTokenSnapshot;
   readonly modifier?: ColorModifier;
+  /** Normalize an explicit edit of the displayed text Fill scope before binding. */
+  readonly textFillScope?: true;
 }
 
 export interface SetPropertySourcesInput {
@@ -56,11 +71,7 @@ export function setPropertySources(
     target: input.sceneTarget,
   })?.node;
   const tokenSnapshot = toPropertySourceTokenSnapshot(
-    getNodeAwareResolutionSnapshot(
-      doc,
-      input.pageId,
-      input.sceneTarget,
-    ),
+    getNodeAwareResolutionSnapshot(doc, input.pageId, input.sceneTarget),
   );
   const prepared: PreparedPropertySource[] = [];
   for (const bindingTarget of input.bindingTargets) {
@@ -119,20 +130,17 @@ export function setPropertySource(
 ): PropertySourceResult {
   const tokens = mutation.tokens();
   const graph = mutation.scene(input.pageId);
-  const currentNode = resolveSceneTarget({
+  const resolvedTarget = resolveSceneTarget({
     pageId: input.pageId,
     graph,
     components: doc.componentIndex,
     target: input.sceneTarget,
-  })?.node;
+  });
+  const currentNode = resolvedTarget?.node;
   const tokenSnapshot =
     input.tokenSnapshot ??
     toPropertySourceTokenSnapshot(
-      getNodeAwareResolutionSnapshot(
-        doc,
-        input.pageId,
-        input.sceneTarget,
-      ),
+      getNodeAwareResolutionSnapshot(doc, input.pageId, input.sceneTarget),
     );
   const prepared = preparePropertySource({
     sceneTarget: input.sceneTarget,
@@ -142,11 +150,24 @@ export function setPropertySource(
     environment: { baseFontSize: tokens.getBaseFontSize() },
     ...(currentNode ? { currentNode } : {}),
     ...(input.modifier === undefined ? {} : { modifier: input.modifier }),
+    ...(input.textFillScope === true ? { textFillScope: true } : {}),
+    ...(resolvedTarget && textRangeReferenceForTarget(resolvedTarget)
+      ? { textRangeReference: textRangeReferenceForTarget(resolvedTarget) }
+      : {}),
   });
-  const address = consumerAddress(input);
+  const address = consumerAddress(
+    prepared.ok
+      ? { ...input, bindingTarget: prepared.value.bindingTarget }
+      : input,
+  );
   if (!prepared.ok) {
     if (input.authoredSource === null) return prepared;
     const source = sourceMetadata(input);
+    if (input.textFillScope === true) {
+      if (address && carriesSource(doc, address, source))
+        doc.propertySourceDiagnostics.record(address, source, prepared.error);
+      return prepared;
+    }
     // Which of the two refusals is this? A Set that withholds its Tokens has
     // said no to the declaration itself, and recording it anyway is the
     // half-write this fork exists to rule out: the layer would point at a Token
@@ -227,12 +248,14 @@ function materializedConsumers(
   input: SetPropertySourceInput,
   prepared: Extract<PropertySourceResult, { readonly ok: true }>['value'],
 ): ConsumerAddress[] {
-  if (input.bindingTarget.kind !== 'composite') {
-    return [{
-      pageId: input.pageId,
-      sceneTarget: input.sceneTarget,
-      bindingTarget: input.bindingTarget,
-    }];
+  if (prepared.bindingTarget.kind !== 'composite') {
+    return [
+      {
+        pageId: input.pageId,
+        sceneTarget: input.sceneTarget,
+        bindingTarget: prepared.bindingTarget,
+      },
+    ];
   }
   const consumers: ConsumerAddress[] = [];
   for (const intent of prepared.intents) {

@@ -34,24 +34,10 @@ function makeNode(overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
   } as FigmaNodeChange;
 }
 
-describe('convertText — color from fill', () => {
-  it('maps the text node solid fill to a color mark (hex)', () => {
+describe('convertText — node Fill inheritance', () => {
+  it('leaves base text unmarked so it inherits the node Fill', () => {
     const node = makeNode({ fillPaints: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: true }] });
-    expect(findMark(getRunMarks(convertText(node)), 'color')?.value).toBe('#ffffff');
-  });
-
-  it('skips hidden fills and uses the first visible solid fill', () => {
-    const node = makeNode({
-      fillPaints: [
-        { type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: false },
-        { type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 }, visible: true },
-      ],
-    });
-    expect(findMark(getRunMarks(convertText(node)), 'color')?.value).toBe('#ff0000');
-  });
-
-  it('defaults to black when the text node has no fill', () => {
-    expect(findMark(getRunMarks(convertText(makeNode())), 'color')?.value).toBe('#000000');
+    expect(findMark(getRunMarks(convertText(node)), 'fills')).toBeUndefined();
   });
 });
 

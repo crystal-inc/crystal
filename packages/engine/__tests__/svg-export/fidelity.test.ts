@@ -1,6 +1,6 @@
+import { solidFill, hexToRgba, type Fill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
-import { type Fill } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
@@ -162,12 +162,12 @@ describe('SVG fidelity — omitted (dropped) features', () => {
     expect(omittedReasons(report)).toEqual(['blend-mode-unsupported']);
   });
 
-  it('arrowheads are OMITTED + arrowhead-unsupported', () => {
+  it('endpoints are OMITTED + arrowhead-unsupported', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
       transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
       points: { points: [[0, 0], [100, 0]] },
-      arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
+      endpoints: { start: 'none', end: 'arrow' },
       strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(2), opacity: 1, position: 'center', visible: true }] },
     });
     graph.addNode(arrow);
@@ -203,7 +203,7 @@ describe('SVG fidelity — omitted (dropped) features', () => {
 describe('SVG fidelity — text', () => {
   const provider: TextGeometryProvider = {
     getPositionedText: () => [
-      { x: 0, baseline: 16, runs: [{ xOffset: 0, text: 'Hello', fontFamily: 'Inter', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fill: '#111111' }] },
+      { x: 0, baseline: 16, runs: [{ xOffset: 0, text: 'Hello', fontFamily: 'Inter', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fills: [solidFill(hexToRgba('#111111'))] }] },
     ],
   };
 
@@ -234,7 +234,7 @@ describe('SVG fidelity — escaping', () => {
         {
           x: 0,
           baseline: 16,
-          runs: [{ xOffset: 0, text: 'A <b> & "q"', fontFamily: '"Weird" & Font', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fill: '#000000' }],
+          runs: [{ xOffset: 0, text: 'A <b> & "q"', fontFamily: '"Weird" & Font', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fills: [solidFill(hexToRgba('#000000'))] }],
         },
       ],
     };

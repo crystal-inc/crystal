@@ -1,3 +1,4 @@
+import { solidFill, hexToRgba } from '@repo/paint';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
@@ -22,14 +23,14 @@ describe('serializeNodeToSvg — headless text fallback preserves mixed runs', (
             marks: [
               { type: 'fontSize', attrs: { value: 16 } },
               { type: 'fontWeight', attrs: { value: 700 } },
-              { type: 'color', attrs: { value: '#ff0000' } },
+              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#ff0000'))] } },
             ],
           },
           {
             text: 'Normal',
             marks: [
               { type: 'fontSize', attrs: { value: 16 } },
-              { type: 'color', attrs: { value: '#0000ff' } },
+              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#0000ff'))] } },
             ],
           },
         ],
@@ -92,7 +93,7 @@ describe('serializeNodeToSvg — headless text fallback preserves mixed runs', (
 });
 
 describe('serializeNodeToSvg — headless text fallback paints the node fill on glyphs', () => {
-  it('overrides every run colour with the first visible solid fill', () => {
+  it('lets run fills override the node default fill', () => {
     const graph = createStandaloneSceneGraph();
     const textNode = createNode('text', {
       transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
@@ -111,7 +112,7 @@ describe('serializeNodeToSvg — headless text fallback paints the node fill on 
         runs: [
           {
             text: 'Save',
-            marks: [{ type: 'color', attrs: { value: '#ff0000' } }],
+            marks: [{ type: 'fills', attrs: { value: [solidFill(hexToRgba('#ff0000'))] } }],
           },
         ],
       },
@@ -120,8 +121,8 @@ describe('serializeNodeToSvg — headless text fallback paints the node fill on 
 
     const { svg } = serializeNodeToSvg(graph, textNode.id);
 
-    expect(svg).toContain('fill="#ffffff" fill-opacity="0.5"');
-    expect(svg).not.toContain('#ff0000');
+    expect(svg).toContain('fill="#ff0000"');
+    expect(svg).not.toContain('#ffffff');
     expect(svg).not.toContain('<rect');
   });
 });

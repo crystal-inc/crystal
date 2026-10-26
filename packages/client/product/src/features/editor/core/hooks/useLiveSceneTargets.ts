@@ -11,6 +11,7 @@ import {
   getActiveAuthoredEditProjection,
   createEffectiveTransformFrame,
   projectAuthoredEditNode,
+  resolveEffectiveWorldAffine,
 } from '@repo/renderer';
 import { useSceneGraph } from '@/features/editor/core/hooks/useSelectedScene';
 import { useCanvasPorts, useCanvasPageStore } from './useCanvasState';
@@ -151,6 +152,12 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
           target.target.kind === 'node'
             ? {
                 ...target,
+                worldAffine: resolveEffectiveWorldAffine(
+                  source,
+                  world,
+                  target.node.id,
+                  frame,
+                ),
                 node: projectAuthoredEditNode(
                   source,
                   world,

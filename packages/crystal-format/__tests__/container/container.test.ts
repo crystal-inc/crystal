@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { pack, unpack } from '../../src/container/container';
@@ -168,6 +168,7 @@ describe('container', () => {
   it('collects only referenced images plus every font, and restores them', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'assets-1' });
     doc.addImage('used', new Uint8Array([1]));
+    doc.addImage('text-used', new Uint8Array([4]));
     doc.addImage('unused', new Uint8Array([2]));
     doc.addFont({
       id: 'inter-700',
@@ -184,9 +185,12 @@ describe('container', () => {
       image.id = 'i';
       image.name = 'I';
       doc.getPages()[0]!.sceneGraph.addNode(image, null);
+      const text = createNode('text');
+      text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Image', marks: [{ type: 'fills', attrs: { value: [{ paint: { type: 'image', imageHash: 'text-used', scaleMode: 'fill' }, opacity: 1, visible: true }] } }] }] }]);
+      doc.getPages()[0]!.sceneGraph.addNode(text, null);
     });
     const assets = await collectAssets(doc, fromWorkspace(doc));
-    expect([...assets.images.keys()]).toEqual(['used']);
+    expect([...assets.images.keys()]).toEqual(['used', 'text-used']);
     expect(assets.fonts.map((f) => f.id)).toEqual(['inter-700']);
 
     const fresh = await WorkspaceTesting.open({ workspaceId: 'assets-2' });

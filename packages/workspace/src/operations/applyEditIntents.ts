@@ -99,6 +99,10 @@ function applyPlannedEditIntent(
     return;
   }
   if (write.kind === 'node-binding') {
+    if (isTextFillProperty(plan.property)) {
+      applyPlannedTextFills(graph, write.nodeId, plan);
+      return;
+    }
     if (plan.intent.kind === 'clear-binding') {
       clearValueSourceEntries(graph, write.nodeId, [write.bindingKey]);
       return;
@@ -135,16 +139,8 @@ function applyNodeProperty(
     case 'text-field': {
       const text = plan.effectiveNode.components.text;
       if (text !== undefined) {
-        if (property.field === 'color' || property.field === 'colorOpacity') {
-          // Diff marks into the live body: replacing the document would
-          // delete the CRDT items its range bindings and open editors anchor to.
-          const json = textFragmentToPmJson(text.doc);
-          if (!graph.editTextBody(nodeId, (body) => body.replaceContent(json)))
-            return;
-          const sources = plan.effectiveNode.components.valueSources?.sources;
-          if (sources === undefined)
-            graph.removeComponent(nodeId, 'valueSources');
-          else graph.updateComponent(nodeId, 'valueSources', { sources });
+        if (property.field === 'fills') {
+          applyPlannedTextFills(graph, nodeId, plan);
         } else {
           graph.updateComponent(nodeId, 'text', { doc: text.doc });
         }
@@ -152,6 +148,45 @@ function applyNodeProperty(
       return;
     }
   }
+}
+
+function isTextFillProperty(property: PropertyTarget): boolean {
+  return (
+    (property.kind === 'text-field' && property.field === 'fills') ||
+    (property.kind === 'collection-item-field' &&
+      property.component === 'fills' &&
+      property.range !== undefined)
+  );
+}
+
+/** Diff into the live CRDT body so ranges and active editors retain their anchors. */
+function applyPlannedTextFills(
+  graph: SceneGraphLike,
+  nodeId: string,
+  plan: PlannedEditIntent,
+): void {
+  const text = plan.effectiveNode.components.text;
+  if (text === undefined) return;
+  if (
+    !graph.editTextBody(nodeId, (body) =>
+      body.replaceContent(textFragmentToPmJson(text.doc)),
+    )
+  )
+    return;
+  if (
+    plan.property.kind === 'text-field' &&
+    plan.property.field === 'fills' &&
+    plan.property.range === undefined
+  ) {
+    graph.replaceCollectionItems(
+      nodeId,
+      'fills',
+      plan.effectiveNode.components.fills?.fills ?? [],
+    );
+  }
+  const sources = plan.effectiveNode.components.valueSources?.sources;
+  if (sources === undefined) graph.removeComponent(nodeId, 'valueSources');
+  else graph.updateComponent(nodeId, 'valueSources', { sources });
 }
 
 function applyComponentField(
@@ -311,6 +346,10 @@ function applyCollectionItemField(
   property: Extract<PropertyTarget, { readonly kind: 'collection-item-field' }>,
   plan: PlannedEditIntent,
 ): void {
+  if (isTextFillProperty(property)) {
+    applyPlannedTextFills(graph, nodeId, plan);
+    return;
+  }
   const collection = property.component;
   const itemId = resolveCollectionItemId(
     graph,

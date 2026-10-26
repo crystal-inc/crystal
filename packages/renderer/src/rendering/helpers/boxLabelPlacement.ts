@@ -23,7 +23,7 @@
  * 11 px and 2.74 at 12 px for a label with no descenders, and near zero for one
  * that has them, so the error also VARIES BY STRING.
  *
- * Clicking never misses on it — `GRAB_HIT_PADDING` is 5 px and absorbs the
+ * Clicking never misses on it — `GRAB_HIT_PADDING` is 10 px and absorbs the
  * whole of it with room to spare. The collision pass has no such padding and is
  * narrowly exposed, and `projectLabelBoxes`' 3 DEVICE px would not cover it at
  * dpr 2, which is worth knowing before that module is wired to anything.

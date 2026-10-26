@@ -78,6 +78,20 @@ describe('PenCreationHandler — staged path creation', () => {
     canvas = canvasWithRect();
   });
 
+  it('keeps the existing Shift-constrained mirrored Pen handles after sharing angle geometry', async () => {
+    handler.onPointerDown(new PointerEvent('pointerdown', {clientX: 100, clientY: 100}), canvas);
+    handler.onPointerMove(new PointerEvent('pointermove', {clientX: 180, clientY: 160, shiftKey: true}), canvas);
+    handler.onPointerUp(new PointerEvent('pointerup', {clientX: 180, clientY: 160}), canvas);
+    click(handler, canvas, 300, 100);
+    const resolution = handler.onEscape(escapeContext(canvas, 300, 100));
+    await resolution.task;
+    const vertex = [...harness.graph.getAllNodes().values()][0]!.components.path!.subPaths[0]!.vertices[0]!;
+    expect(vertex.handleOut!.x).toBeCloseTo(70.71067811865476, 10);
+    expect(vertex.handleOut!.y).toBeCloseTo(70.71067811865476, 10);
+    expect(vertex.handleIn!.x).toBeCloseTo(-70.71067811865476, 10);
+    expect(vertex.handleIn!.y).toBeCloseTo(-70.71067811865476, 10);
+  });
+
   it('declines Escape with no active Pen draft', async () => {
     const resolution = handler.onEscape(escapeContext(canvas, 0, 0));
     await resolution.task;

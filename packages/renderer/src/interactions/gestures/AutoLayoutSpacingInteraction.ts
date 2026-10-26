@@ -1,3 +1,4 @@
+import type { CursorManager } from '../../systems/CursorManager';
 import {
   invertAffine,
   mapAffinePoint,
@@ -255,6 +256,10 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       )
         this.cancel();
     });
+    this.context
+      .getPlugin<CursorManager>('cursorManager')
+      ?.setTemporary(spacingCursor(state, hit));
+    this.cursorSet = true;
     this.context.requestRender();
     return true;
   }
@@ -264,15 +269,13 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
    * passes the state only when its press arbitration gave the knob the win.
    */
   updateHoverCursor(state: AutoLayoutCanvasState | null): void {
-    const cursorManager = this.context.getPlugin<{
-      setTemporary(cursor: string): void;
-      resetTemporary(): void;
-    }>('cursorManager');
+    const cursorManager =
+      this.context.getPlugin<CursorManager>('cursorManager');
     if (state?.editHit) {
-      cursorManager?.setTemporary(spacingCursor(state, state.editHit));
+      cursorManager?.setHoverCursor(spacingCursor(state, state.editHit));
       this.cursorSet = true;
     } else if (this.cursorSet) {
-      cursorManager?.resetTemporary();
+      cursorManager?.setHoverCursor(null);
       this.cursorSet = false;
     }
   }

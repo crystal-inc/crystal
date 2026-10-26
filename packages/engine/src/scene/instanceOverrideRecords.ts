@@ -32,9 +32,9 @@ import {
   normalizeInstancePropertyOverrides,
 } from './instanceOverrideStorage';
 import {
-  dehydrateTextColorRange,
+  dehydrateTextRange,
   readTextRangeAnchor,
-  rehydrateTextColorRange,
+  rehydrateTextRange,
   writeInitialTextRangeAnchors,
   writeTextRangeAnchors,
 } from './textRangeAnchorStorage';
@@ -42,25 +42,22 @@ import { deepClone } from '../utils/clone';
 
 type Overrides = readonly InstancePropertyOverride[];
 
-function textColorRangeOf(override: InstancePropertyOverride) {
+function textRangeOf(override: InstancePropertyOverride) {
   const property = override.property;
-  return property.kind === 'text-field' &&
-    (property.field === 'color' || property.field === 'colorOpacity')
-    ? property.range
-    : undefined;
+  return 'range' in property ? property.range : undefined;
 }
 
 function dehydrateOverride(
   override: InstancePropertyOverride,
   anchors: Map<string, string>,
 ): InstancePropertyOverride {
-  const range = textColorRangeOf(override);
+  const range = textRangeOf(override);
   if (range?.anchor === undefined) return override;
   return {
     ...override,
     property: {
       ...override.property,
-      range: dehydrateTextColorRange(range, anchors),
+      range: dehydrateTextRange(range, anchors),
     },
   } as InstancePropertyOverride;
 }
@@ -69,9 +66,9 @@ function rehydrateOverride(
   yNode: Y.Map<unknown>,
   override: InstancePropertyOverride,
 ): InstancePropertyOverride {
-  const range = textColorRangeOf(override);
+  const range = textRangeOf(override);
   if (range === undefined) return override;
-  const hydrated = rehydrateTextColorRange(range, (id) =>
+  const hydrated = rehydrateTextRange(range, (id) =>
     readTextRangeAnchor(yNode, INSTANCE_OVERRIDES_RANGE_ANCHOR_PREFIX, id),
   );
   return hydrated === range

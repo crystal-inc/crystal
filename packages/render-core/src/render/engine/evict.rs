@@ -416,6 +416,7 @@ fn evict_cold_images(
         if freed >= need {
             break;
         }
+        super::resource_needs::release_text_image_paints(state, id);
         if let Some(entry) = state.assets.get_mut(&id) {
             if let Some(tex) = entry.gpu_texture.take() {
                 // Estimated VRAM the dropped texture held (mip overhead ×1.33),
@@ -470,6 +471,7 @@ fn shrink_oversized_images(state: &mut RenderState, need: usize, report: &mut Ev
         if freed >= need {
             break;
         }
+        super::resource_needs::release_text_image_paints(state, id);
         let RenderState { assets, ctx, .. } = &mut *state;
         let Some(entry) = assets.get_mut(&id) else { continue };
         if let Some(bytes) = super::raster::shrink_to_target(entry, ctx) {

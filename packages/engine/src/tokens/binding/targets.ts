@@ -6,7 +6,7 @@ import type {
 } from '../../nodes/propertySchema/types';
 import type { BindablePropertyTarget } from '../../nodes/propertySchema/schema';
 import type { PropertyTarget } from '../../nodes/propertySchema/types';
-import type { TextColorRange } from '../../nodes/text/textColorRange';
+import type { TextRange } from '../../nodes/text/textRange';
 
 type DirectPathField<Path> = Path extends readonly [infer Field]
   ? Field
@@ -80,6 +80,7 @@ export type BindingTarget =
   | {
       kind: 'fill';
       fillKey: string;
+      range?: TextRange;
       field: FillBindingField;
       itemIndex?: number;
       stopId?: string;
@@ -103,9 +104,8 @@ export type BindingTarget =
     }
   | {
       kind: 'text';
-      field: Exclude<CanonicalTextField, 'color' | 'colorOpacity'>;
+      field: CanonicalTextField;
     }
-  | { kind: 'text'; field: 'color' | 'colorOpacity'; range?: TextColorRange }
   | { kind: 'layout'; field: LayoutBindingField }
   | {
       kind: 'borderSide';
@@ -181,6 +181,7 @@ export function bindingTargetToPropertyTarget(
           kind: 'collection-item-field',
           component: 'fills',
           itemId: target.fillKey,
+          ...(target.range === undefined ? {} : { range: target.range }),
           field: 'paint',
           stopId: target.stopId,
         };
@@ -188,6 +189,7 @@ export function bindingTargetToPropertyTarget(
         kind: 'collection-item-field',
         component: 'fills',
         itemId: target.fillKey,
+        ...(target.range === undefined ? {} : { range: target.range }),
         field: target.field,
       } as BindablePropertyTarget;
     case 'stroke':
@@ -236,10 +238,6 @@ export function bindingTargetToPropertyTarget(
       return {
         kind: 'text-field',
         field: target.field,
-        ...((target.field === 'color' || target.field === 'colorOpacity') &&
-        target.range !== undefined
-          ? { range: target.range }
-          : {}),
       };
     case 'layout': {
       const path = (() => {
@@ -287,10 +285,6 @@ export function propertyTargetToBindingTarget(
       ? {
           kind: 'text',
           field: target.field,
-          ...((target.field === 'color' || target.field === 'colorOpacity') &&
-          target.range !== undefined
-            ? { range: target.range }
-            : {}),
         }
       : null;
   }
@@ -300,6 +294,7 @@ export function propertyTargetToBindingTarget(
         ? {
             kind: 'fill',
             fillKey: target.itemId,
+            ...(target.range === undefined ? {} : { range: target.range }),
             field: target.field,
             ...('stopId' in target ? { stopId: target.stopId } : {}),
           }
@@ -419,7 +414,9 @@ export function bindingTargetKey(target: BindingTarget): string {
     case 'appearance-visibility':
       return 'appearance-visibility';
     case 'fill':
-      return `fill:${target.fillKey}:${target.stopId !== undefined ? `paint-stop:${JSON.stringify(target.stopId)}` : target.field}`;
+      return target.range === undefined
+        ? `fill:${target.fillKey}:${target.stopId !== undefined ? `paint-stop:${JSON.stringify(target.stopId)}` : target.field}`
+        : `fill-range:${JSON.stringify({ fillKey: target.fillKey, field: target.field, ...(target.stopId === undefined ? {} : { stopId: target.stopId }), range: target.range })}`;
     case 'stroke':
       return `stroke:${target.strokeKey}:${target.stopId !== undefined ? `paint-stop:${JSON.stringify(target.stopId)}` : target.field}`;
     case 'effect':
@@ -427,7 +424,7 @@ export function bindingTargetKey(target: BindingTarget): string {
     case 'cornerRadius':
       return `cornerRadius:${target.field}`;
     case 'text':
-      return `text:${target.field}${(target.field === 'color' || target.field === 'colorOpacity') && target.range !== undefined ? `:${JSON.stringify(target.range)}` : ''}`;
+      return `text:${target.field}`;
     case 'layout':
       return `layout:${target.field}`;
     case 'borderSide':
@@ -555,17 +552,47 @@ function validateField<T extends string>(
  * Returns `null` when:
  *   - `kind` is unknown,
  *   - `kind` requires a `field` but it's missing or invalid for the kind,
- *   - `kind` is collection-keyed (`fill`/`stroke`/`effect`) — those need an
- *     item key that the simplified `{ kind, field }` shape doesn't carry.
+ *   - a Fill address omits its item identity or carries an invalid range,
+ *   - `kind` is stroke/effect, which this surface does not accept.
  *
  * Use this at trust boundaries (surface adapters, plugin entry points).
  */
-export function narrowBindingTarget(raw: {
-  kind: string;
-  field?: string;
-}): BindingTarget | null {
+export function narrowBindingTarget(
+  raw: {
+    kind: string;
+    field?: string;
+  } & Partial<Omit<Extract<BindingTarget, { kind: 'fill' }>, 'kind' | 'field'>>,
+): BindingTarget | null {
   const { kind, field } = raw;
   switch (kind) {
+    case 'fill': {
+      if (
+        typeof raw.fillKey !== 'string' ||
+        !raw.fillKey ||
+        (field !== 'paint' && field !== 'opacity') ||
+        (raw.itemIndex !== undefined &&
+          (!Number.isInteger(raw.itemIndex) || raw.itemIndex < 0)) ||
+        (raw.stopId !== undefined &&
+          (field !== 'paint' || typeof raw.stopId !== 'string' || !raw.stopId))
+      )
+        return null;
+      const candidate: Extract<BindingTarget, { kind: 'fill' }> = {
+        kind: 'fill',
+        fillKey: raw.fillKey,
+        field,
+        ...(raw.stopId === undefined ? {} : { stopId: raw.stopId }),
+        ...(raw.range === undefined ? {} : { range: raw.range }),
+      };
+      try {
+        const parsed = parseBindingTargetKey(bindingTargetKey(candidate));
+        return {
+          ...parsed,
+          ...(raw.itemIndex === undefined ? {} : { itemIndex: raw.itemIndex }),
+        };
+      } catch {
+        return null;
+      }
+    }
     case 'transform':
       return field !== undefined &&
         TRANSFORM_FIELDS.has(field as TransformField)
@@ -591,7 +618,7 @@ export function narrowBindingTarget(raw: {
       return field !== undefined && LAYOUT_FIELDS.has(field as LayoutField)
         ? { kind: 'layout', field: field as LayoutField }
         : null;
-    // fill / stroke / effect require an item key not present in this shape.
+    // Stroke and effect addresses are not accepted by this surface shape.
     // borderSide takes side+aspect, not a single field.
     default:
       return null;
@@ -661,29 +688,41 @@ export function parseBindingTargetKey(key: string): BindingTarget {
       };
       break;
     case 'text':
+      if (parts.length !== 2) throw new Error(`Invalid text target: ${key}`);
       target = {
         kind: 'text',
         field: validateField(parts[1], TEXT_FIELDS, 'text'),
-        ...(parts.length > 2
-          ? { range: JSON.parse(parts.slice(2).join(':')) }
-          : {}),
       };
-      if (
-        'range' in target &&
-        target.range !== undefined &&
-        ((target.field !== 'color' && target.field !== 'colorOpacity') ||
-          !Number.isInteger(target.range.from) ||
-          !Number.isInteger(target.range.to) ||
-          target.range.from < 0 ||
-          target.range.to <= target.range.from ||
-          (target.range.anchor !== undefined &&
-            typeof target.range.anchor !== 'string') ||
-          (target.range.id !== undefined &&
-            typeof target.range.id !== 'string'))
-      ) {
-        throw new Error(`Invalid text color range key: ${key}`);
-      }
       break;
+    case 'fill-range': {
+      const value = JSON.parse(parts.slice(1).join(':'));
+      const range = value.range;
+      if (
+        !range ||
+        !Number.isInteger(range.from) ||
+        !Number.isInteger(range.to) ||
+        range.from < 0 ||
+        range.to <= range.from ||
+        (range.anchor !== undefined && typeof range.anchor !== 'string') ||
+        (range.id !== undefined && typeof range.id !== 'string')
+      )
+        throw new Error(`Invalid text fill range: ${key}`);
+      if (
+        typeof value.fillKey !== 'string' ||
+        !value.fillKey ||
+        (value.stopId !== undefined &&
+          (value.field !== 'paint' || typeof value.stopId !== 'string'))
+      )
+        throw new Error(`Invalid fill range target: ${key}`);
+      target = {
+        kind: 'fill',
+        fillKey: value.fillKey,
+        field: validateField(value.field, FILL_FIELDS, 'fill'),
+        range,
+        ...(value.stopId === undefined ? {} : { stopId: value.stopId }),
+      };
+      break;
+    }
     case 'layout':
       target = {
         kind: 'layout',

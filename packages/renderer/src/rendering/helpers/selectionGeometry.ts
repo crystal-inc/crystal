@@ -1,3 +1,4 @@
+import { isLinearSegmentNode } from '../../selection/linearSegmentSelection';
 /**
  * Shared selection-chrome geometry — the SINGLE source of truth for the
  * selection box corners, the 8 transform handles, and which handles a node
@@ -37,6 +38,9 @@ export const HANDLE_BIT: Record<HandlePosition, number> = {
 
 /** All eight handles active. */
 export const ALL_HANDLES_MASK = 0xff;
+
+/** The zero-height axis uses its first two corners as directed endpoints. */
+export const SEGMENT_ENDPOINT_MASK = HANDLE_BIT.nw | HANDLE_BIT.ne;
 
 const CORNER_HANDLES_MASK =
   HANDLE_BIT.nw | HANDLE_BIT.ne | HANDLE_BIT.se | HANDLE_BIT.sw;
@@ -92,6 +96,7 @@ export type ChromeWorldBox = AffineBox;
  * Uses the same allow-lists as the selection chrome producer.
  */
 export function handleMaskForNode(node: BaseNode): number {
+  if (isLinearSegmentNode(node)) return SEGMENT_ENDPOINT_MASK;
   if (!hasComponent(node, 'text')) return ALL_HANDLES_MASK;
   const autoResize = node.components.text?.autoResize ?? 'auto-width';
   if (autoResize === 'fixed') return ALL_HANDLES_MASK;
@@ -101,7 +106,12 @@ export function handleMaskForNode(node: BaseNode): number {
   }
   // auto-height: sides + corners, no n/s mid.
   return (
-    HANDLE_BIT.e | HANDLE_BIT.w | HANDLE_BIT.nw | HANDLE_BIT.ne | HANDLE_BIT.se | HANDLE_BIT.sw
+    HANDLE_BIT.e |
+    HANDLE_BIT.w |
+    HANDLE_BIT.nw |
+    HANDLE_BIT.ne |
+    HANDLE_BIT.se |
+    HANDLE_BIT.sw
   );
 }
 
@@ -133,7 +143,9 @@ export function screenBoxFromWorld(
  * to match the body's exactly, and the two would only disagree on the sheared
  * and mirrored cases nobody checks by hand.
  */
-export function rotatedScreenCorners(box: ChromeScreenBox): [Point, Point, Point, Point] {
+export function rotatedScreenCorners(
+  box: ChromeScreenBox,
+): [Point, Point, Point, Point] {
   const [nw, ne, se, sw] = getRotatedCornersWorld(
     box.x,
     box.y,
@@ -150,7 +162,10 @@ export function handlePointsFromCorners(
   corners: [Point, Point, Point, Point],
 ): Record<HandlePosition, Point> {
   const [nw, ne, se, sw] = corners;
-  const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const mid = (a: Point, b: Point): Point => ({
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+  });
   return {
     nw,
     ne,

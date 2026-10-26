@@ -1,3 +1,6 @@
+import { createStrokeEndpointRow } from './createStrokeEndpointRow';
+import { useEndpoints } from '../hooks/useEndpoints';
+import type { SplitFieldRow } from '../components/SplitFields';
 import { sideValueAt, uniformValue, type Side } from '@repo/shared';
 import { useState, type JSX } from 'react';
 import {
@@ -16,6 +19,7 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
   StrokeWidthIcon,
+  SquareDashedBottom,
   LinkCornersIcon,
   UnlinkCornersIcon,
   PaddingTopIcon,
@@ -97,6 +101,10 @@ export function StrokeInputs({
     clearAll,
   } = useStroke(selection.targets);
   const nodeId = selection.bindingNodeId ?? '';
+  const endpointRow = createStrokeEndpointRow(
+    selection,
+    useEndpoints(selection.targets),
+  );
 
   // Which stroke the settings below the list describe. Clamped on read, so a
   // removed stroke falls back to the last remaining one without an effect.
@@ -130,61 +138,67 @@ export function StrokeInputs({
         ) : null
       }
     >
-      {showMixed ? (
-        <MixedPaintRow
-          onCollapse={collapseTo}
-          onClearAll={clearAll}
-          onPickerOpenChange={setCollapsing}
-        />
-      ) : (
-        <Properties.Stack gap='2'>
-          <Properties.Stack gap='1'>
-            {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning
+      <Properties.Stack gap='2'>
+        {showMixed ? (
+          <MixedPaintRow
+            onCollapse={collapseTo}
+            onClearAll={clearAll}
+            onPickerOpenChange={setCollapsing}
+          />
+        ) : (
+          <Properties.Stack gap='2'>
+            <Properties.Stack gap='1'>
+              {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning
                 as FillInputs: a stroke gains a `referenceId` mid-session on the
                 first bind / colour modifier from the OPEN picker, and a
                 referenceId-derived key would flip there → remount → close the
                 popover. */}
-            {strokes.map((stroke, i) => (
-              <StrokePaintRow
-                key={i}
-                index={i}
+              {strokes.map((stroke, i) => (
+                <StrokePaintRow
+                  key={i}
+                  index={i}
+                  nodeId={nodeId}
+                  stroke={stroke}
+                  selectable={strokes.length > 1}
+                  active={i === activeIndex}
+                  onActivate={() => setChosenIndex(i)}
+                  onPaintChange={(paint, opacity) =>
+                    updateStroke(i, { paint, opacity })
+                  }
+                  onOpacityChange={(opacity) => updateStroke(i, { opacity })}
+                  onToggleVisibility={() => toggleStrokeVisibility(i)}
+                  onRemove={() => removeStroke(i)}
+                />
+              ))}
+            </Properties.Stack>
+            {active && (
+              <StrokeSettings
+                key={activeIndex}
+                index={activeIndex}
                 nodeId={nodeId}
-                stroke={stroke}
-                selectable={strokes.length > 1}
-                active={i === activeIndex}
-                onActivate={() => setChosenIndex(i)}
-                onPaintChange={(paint, opacity) =>
-                  updateStroke(i, { paint, opacity })
+                stroke={active}
+                supportsPerSide={supportsPerSide}
+                endpointRow={endpointRow}
+                onWidthChange={(width) =>
+                  updateStroke(activeIndex, { weight: uniformValue(width) })
                 }
-                onOpacityChange={(opacity) => updateStroke(i, { opacity })}
-                onToggleVisibility={() => toggleStrokeVisibility(i)}
-                onRemove={() => removeStroke(i)}
+                onSideChange={(side, v) => setStrokeSide(activeIndex, side, v)}
+                onToggleWeightMode={() => toggleStrokeWeightMode(activeIndex)}
+                onPositionChange={(position) =>
+                  updateStroke(activeIndex, { position })
+                }
+                onBlendModeChange={(blendMode) =>
+                  updateStroke(activeIndex, { blendMode })
+                }
+                onPatch={(patch) => updateStroke(activeIndex, patch)}
               />
-            ))}
+            )}
           </Properties.Stack>
-          {active && (
-            <StrokeSettings
-              key={activeIndex}
-              index={activeIndex}
-              nodeId={nodeId}
-              stroke={active}
-              supportsPerSide={supportsPerSide}
-              onWidthChange={(width) =>
-                updateStroke(activeIndex, { weight: uniformValue(width) })
-              }
-              onSideChange={(side, v) => setStrokeSide(activeIndex, side, v)}
-              onToggleWeightMode={() => toggleStrokeWeightMode(activeIndex)}
-              onPositionChange={(position) =>
-                updateStroke(activeIndex, { position })
-              }
-              onBlendModeChange={(blendMode) =>
-                updateStroke(activeIndex, { blendMode })
-              }
-              onPatch={(patch) => updateStroke(activeIndex, patch)}
-            />
-          )}
-        </Properties.Stack>
-      )}
+        )}
+        {(showMixed || !active) && endpointRow && (
+          <Properties.SplitFields rows={[endpointRow]} />
+        )}
+      </Properties.Stack>
     </Properties.Section>
   );
 }
@@ -292,6 +306,7 @@ function StrokeSettings({
   nodeId,
   stroke,
   supportsPerSide,
+  endpointRow,
   onWidthChange,
   onSideChange,
   onToggleWeightMode,
@@ -304,6 +319,7 @@ function StrokeSettings({
   stroke: Stroke;
   /** Rect-only: offer the uniform↔per-side width toggle + the 4-side grid. */
   supportsPerSide: boolean;
+  endpointRow?: SplitFieldRow;
   onWidthChange: (width: number) => void;
   onSideChange: (side: Side, value: number) => void;
   onToggleWeightMode: () => void;
@@ -362,70 +378,76 @@ function StrokeSettings({
   const gutterSpacer = (
     <>
       <span aria-hidden className='size-5' />
-      <span aria-hidden className='size-5' />
+      {supportsPerSide && <span aria-hidden className='size-5' />}
     </>
   );
 
   return (
     <Properties.Stack gap='1.5'>
-      <Properties.Field
-        gutter={
-          <>
-            <IconButton
-              icon={SlidersHorizontal}
-              variant='compact'
-              size={14}
-              ariaLabel='More stroke options'
-              ariaPressed={advancedOpen}
-              onClick={() => setAdvancedOpen((open) => !open)}
-            />
-            {supportsPerSide ? (
-              <button
-                type='button'
-                onClick={onToggleWeightMode}
-                aria-label={
-                  perSide ? 'Uniform stroke width' : 'Per-side stroke width'
+      <Properties.SplitFields
+        rows={[
+          {
+            id: 'stroke-settings',
+            left: (
+              <Select
+                aria-label={`Stroke ${position} position`}
+                leadingIcon={
+                  <SquareDashedBottom
+                    size={12}
+                    className='text-foreground-muted'
+                  />
                 }
-                title={
-                  perSide ? 'Uniform stroke width' : 'Per-side stroke width'
-                }
-                aria-pressed={perSide}
-                className='flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground'
-              >
-                {perSide ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
-              </button>
+                value={stroke.position}
+                onChange={(v) => onPositionChange(v as Stroke['position'])}
+                options={POSITION_OPTIONS}
+                className='min-w-0 w-full'
+              />
+            ),
+            right: showPerSide ? (
+              <InputRow className='text-app-label-muted'>Per side</InputRow>
             ) : (
-              <span aria-hidden className='size-5' />
-            )}
-          </>
-        }
-      >
-        <div
-          data-stroke-primary-row=''
-          className='grid min-w-0 grid-cols-2 items-center gap-1.5'
-        >
-          <Select
-            aria-label={`Stroke ${position} position`}
-            value={stroke.position}
-            onChange={(v) => onPositionChange(v as Stroke['position'])}
-            options={POSITION_OPTIONS}
-            className='min-w-0 w-full'
-          />
-          {showPerSide ? (
-            <InputRow className='text-app-label-muted'>Per side</InputRow>
-          ) : (
-            <PropertyInput
-              nodeId={nodeId}
-              target={widthTarget}
-              label={<StrokeWidthIcon />}
-              ariaLabel={`Stroke ${position} width`}
-              value={strokeScalarWidth(stroke.weight)}
-              onChange={onWidthChange}
-              min={0}
-            />
-          )}
-        </div>
-      </Properties.Field>
+              <PropertyInput
+                nodeId={nodeId}
+                target={widthTarget}
+                label={<StrokeWidthIcon />}
+                ariaLabel={`Stroke ${position} width`}
+                value={strokeScalarWidth(stroke.weight)}
+                onChange={onWidthChange}
+                min={0}
+              />
+            ),
+            gutter: (
+              <>
+                <IconButton
+                  icon={SlidersHorizontal}
+                  variant='compact'
+                  size={14}
+                  ariaLabel='More stroke options'
+                  ariaPressed={advancedOpen}
+                  onClick={() => setAdvancedOpen((open) => !open)}
+                />
+                {supportsPerSide ? (
+                  <button
+                    type='button'
+                    onClick={onToggleWeightMode}
+                    aria-label={
+                      perSide ? 'Uniform stroke width' : 'Per-side stroke width'
+                    }
+                    title={
+                      perSide ? 'Uniform stroke width' : 'Per-side stroke width'
+                    }
+                    aria-pressed={perSide}
+                    className='flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground-muted transition-colors hover:bg-surface-hover hover:text-foreground'
+                  >
+                    {perSide ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
+                  </button>
+                ) : null}
+              </>
+            ),
+          },
+          ...(endpointRow ? [endpointRow] : []),
+        ]}
+      />
       {showPerSide && (
         <Properties.Grid>
           {STROKE_SIDES.map(({ side, Icon }) => (

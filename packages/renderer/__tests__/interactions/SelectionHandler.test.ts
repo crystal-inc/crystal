@@ -633,6 +633,9 @@ describe('SelectionHandler — rotation session ownership', () => {
             setTemporary: (value: string) => {
               cursor = value;
             },
+            setHoverCursor: (value: string | null) => {
+              cursor = value;
+            },
             resetTemporary: () => {
               cursor = null;
             },
@@ -674,6 +677,9 @@ describe('SelectionHandler — rotation session ownership', () => {
             setTemporary: (value: string) => {
               cursor = value;
             },
+            setHoverCursor: (value: string | null) => {
+              cursor = value;
+            },
             resetTemporary: () => {
               cursor = null;
             },
@@ -698,6 +704,9 @@ describe('SelectionHandler — rotation session ownership', () => {
       name === 'cursorManager'
         ? ({
             setTemporary: (value: string) => {
+              cursor = value;
+            },
+            setHoverCursor: (value: string | null) => {
               cursor = value;
             },
             resetTemporary: () => {
@@ -2856,7 +2865,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
   });
   it('chooses the nearer resize handle where spacing hit slop overlaps it', async () => {
     const t = spacing();
-    await send(t, 'pointerdown', 402, 500);
+    await send(t, 'pointerdown', 400, 500);
     await send(t, 'pointermove', 390, 500);
     await send(t, 'pointerup', 390, 500);
     expect(padding(t).left).toBe(20);
@@ -2898,6 +2907,9 @@ describe('SelectionHandler Auto Layout spacing', () => {
       name === 'cursorManager'
         ? ({
             setTemporary: (value: string) => {
+              cursor.current = value;
+            },
+            setHoverCursor: (value: string | null) => {
               cursor.current = value;
             },
             resetTemporary: () => {
@@ -2968,12 +2980,12 @@ describe('SelectionHandler Auto Layout spacing', () => {
   it('keeps the resize cursor where the resize handle wins the press', async () => {
     const t = spacing();
     const cursor = trackCursor(t);
-    await send(t, 'pointermove', 402, 500);
+    await send(t, 'pointermove', 400, 500);
     expect(cursor.current).toBe(resizeCursorValue(0));
-    await send(t, 'pointerdown', 402, 500);
+    await send(t, 'pointerdown', 400, 500);
     expect(t.handler.autoLayoutPointer?.activeHit).toBeNull();
     expect(t.handler.isTransforming).toBe(true);
-    await send(t, 'pointercancel', 402, 500);
+    await send(t, 'pointercancel', 400, 500);
     t.handler.destroy();
   });
   it('uses a full inverse transform for rotated and sheared padding drags', async () => {
@@ -3311,11 +3323,11 @@ describe('SelectionHandler Auto Layout spacing', () => {
 
   it('keeps band hover when a nearer transform control wins the press', async () => {
     const t = spacing();
-    await send(t, 'pointermove', 402, 500);
+    await send(t, 'pointermove', 400, 500);
     expect(t.handler.autoLayoutPointer?.target?.handle.id).toBe('padding:left');
-    await send(t, 'pointerdown', 402, 500);
+    await send(t, 'pointerdown', 400, 500);
     expect(t.handler.autoLayoutPointer?.activeHit).toBeNull();
-    await send(t, 'pointercancel', 402, 500);
+    await send(t, 'pointercancel', 400, 500);
     await send(t, 'pointermove', 410, 500);
     expect(t.handler.autoLayoutPointer?.target?.handle.id).toBe('padding:left');
     t.handler.destroy();

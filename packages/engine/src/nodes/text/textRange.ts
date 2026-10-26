@@ -1,5 +1,4 @@
 import * as Y from 'yjs';
-import { cssToRgba, isRGBA, type RGBA } from '@repo/paint';
 import { sha256 } from '@repo/shared';
 import { textSchema } from './schema';
 import {
@@ -19,7 +18,7 @@ import {
  * on read (`scene/textRangeAnchorStorage.ts`), so no map key or property value
  * embeds CRDT item ids.
  */
-export interface TextColorRange extends TextAbsoluteRange {
+export interface TextRange extends TextAbsoluteRange {
   /** Stable range identity. Derived from `anchor` when that is present. */
   readonly id?: string;
   /** JSON-encoded Yjs relative endpoints; numeric endpoints are the portable fallback. */
@@ -32,19 +31,19 @@ export interface TextColorRange extends TextAbsoluteRange {
  * rather than two overlapping ones. After capture it is an opaque token: it
  * is never parsed back into CRDT positions.
  */
-export function textColorRangeId(anchor: string): string {
+export function textRangeId(anchor: string): string {
   return `r${sha256(anchor).slice(0, 24)}`;
 }
 
 /** Logical range identity stays stable when source insertions move its endpoints. */
-export function textColorRangeIdentity(range: TextColorRange): string {
+export function textRangeIdentity(range: TextRange): string {
   if (range.id !== undefined) return range.id;
   return range.anchor !== undefined
-    ? textColorRangeId(range.anchor)
+    ? textRangeId(range.anchor)
     : JSON.stringify([range.from, range.to]);
 }
 
-export function subtractTextColorRange(
+export function subtractTextRange(
   previous: TextAbsoluteRange,
   edited: TextAbsoluteRange,
 ): readonly TextAbsoluteRange[] {
@@ -54,10 +53,10 @@ export function subtractTextColorRange(
   ].filter((range) => range.to > range.from);
 }
 
-export function captureTextColorRange(
+export function captureTextRange(
   fragment: Y.XmlFragment,
   range: TextAbsoluteRange,
-): TextColorRange {
+): TextRange {
   const relative = captureTextRelativeRange(fragment, range);
   return {
     from: range.from,
@@ -69,9 +68,9 @@ export function captureTextColorRange(
   };
 }
 
-export function resolveTextColorRange(
+export function resolveTextRange(
   fragment: Y.XmlFragment,
-  range: TextColorRange,
+  range: TextRange,
 ): TextAbsoluteRange {
   if (range.anchor !== undefined) {
     try {
@@ -92,9 +91,9 @@ export function resolveTextColorRange(
 }
 
 /** Active picker pins never fall back onto unrelated replacement content. */
-export function resolvePinnedTextColorRange(
+export function resolvePinnedTextRange(
   fragment: Y.XmlFragment,
-  range: TextColorRange,
+  range: TextRange,
 ): TextAbsoluteRange | null {
   if (range.anchor === undefined) return null;
   try {
@@ -107,79 +106,4 @@ export function resolvePinnedTextColorRange(
   } catch {
     return null;
   }
-}
-
-export function readTextRangeOpacity(
-  fragment: Y.XmlFragment,
-  range?: TextColorRange,
-  reference = fragment,
-): number | undefined {
-  const doc = textSchema.nodeFromJSON(textFragmentToPmJson(fragment));
-  const addressed =
-    range === undefined
-      ? { from: 0, to: doc.content.size }
-      : resolveTextColorRange(reference, range);
-  let opacity: number | undefined;
-  let mixed = false;
-  doc.nodesBetween(
-    Math.min(addressed.from, doc.content.size),
-    Math.min(addressed.to, doc.content.size),
-    (node) => {
-      if (!node.isText) return;
-      const authored = node.marks.find(
-        (mark) => mark.type.name === 'colorOpacity',
-      )?.attrs.value;
-      const current =
-        typeof authored === 'number' && Number.isFinite(authored)
-          ? Math.max(0, Math.min(1, authored))
-          : 1;
-      if (opacity !== undefined && opacity !== current) mixed = true;
-      opacity = current;
-    },
-  );
-  return mixed ? undefined : opacity;
-}
-
-/** Read one uniform color without depending on authored CSS spelling. */
-export function readTextRangeColor(
-  fragment: Y.XmlFragment,
-  range?: TextColorRange,
-  reference = fragment,
-): RGBA | undefined {
-  const doc = textSchema.nodeFromJSON(textFragmentToPmJson(fragment));
-  const resolved =
-    range === undefined
-      ? { from: 0, to: doc.content.size }
-      : resolveTextColorRange(reference, range);
-  let color: RGBA | undefined;
-  let mixed = false;
-  doc.nodesBetween(
-    Math.min(resolved.from, doc.content.size),
-    Math.min(resolved.to, doc.content.size),
-    (node) => {
-      if (!node.isText) return;
-      const authored = node.marks.find((mark) => mark.type.name === 'color')
-        ?.attrs.value;
-      const current =
-        typeof authored === 'string'
-          ? cssToRgba(authored)
-          : isRGBA(authored)
-            ? authored
-            : { r: 0, g: 0, b: 0, a: 1 };
-      if (current === undefined) {
-        mixed = true;
-        return;
-      }
-      if (color !== undefined && !colorsEqual(color, current)) mixed = true;
-      color = current;
-    },
-  );
-  return mixed ? undefined : color;
-}
-
-export function colorsEqual(left: RGBA, right: RGBA): boolean {
-  return (['r', 'g', 'b', 'a'] as const).every(
-    (channel) =>
-      Math.round(left[channel] * 255) === Math.round(right[channel] * 255),
-  );
 }

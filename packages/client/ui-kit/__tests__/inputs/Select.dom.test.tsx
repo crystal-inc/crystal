@@ -407,3 +407,36 @@ describe('Select (multiple)', () => {
     expect(trigger().textContent).not.toContain('Compact');
   });
 });
+
+
+it('skips separators during keyboard navigation and retains selected option labels', async () => {
+  const user = userEvent.setup();
+  render(
+    <Harness
+      initial='round'
+      options={[
+        { value: 'none', label: 'Square' },
+        { value: 'round', label: 'Round' },
+        { type: 'separator' },
+        { value: 'arrow', label: 'Arrow' },
+      ]}
+    />,
+  );
+  await user.click(trigger());
+  expect(screen.getByRole('separator')).toBeTruthy();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('option', { name: 'Round' }),
+    ),
+  );
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(trigger().textContent).toContain('Arrow');
+  await user.click(trigger());
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('option', { name: 'Arrow' }),
+    ),
+  );
+  await user.keyboard('{ArrowUp}{Enter}');
+  expect(trigger().textContent).toContain('Round');
+});

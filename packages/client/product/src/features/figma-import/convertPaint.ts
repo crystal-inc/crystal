@@ -179,6 +179,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
 export function convertFills(
   paints: FigmaPaint[] | undefined,
   push?: PushWarning,
+  resolveImage?: (paint: FigmaPaint) => string | null,
 ): Fill[] {
   if (!paints) return [];
 
@@ -186,7 +187,15 @@ export function convertFills(
   for (const p of paints) {
     // Image fills aren't dropped — the node is promoted to an engine `image`
     // node instead (see convertNode), so no warning here.
-    if (p.type === 'IMAGE') continue;
+    if (p.type === 'IMAGE') {
+      const src = resolveImage?.(p);
+      if (src) {
+        const fit = convertImageFit(p.imageScaleMode);
+        const extras = convertImageCropTile(p, fit, push);
+        fills.push({ paint: { type: 'image', imageHash: src, scaleMode: fit === 'contain' ? 'fit' : fit === 'cover' ? 'fill' : fit, ...(extras.cropTransform ? { cropTransform: [...extras.cropTransform] as [number, number, number, number, number, number] } : {}), ...(extras.tileScale !== undefined ? { tileScale: extras.tileScale } : {}) }, opacity: p.opacity ?? 1, visible: p.visible !== false, blendMode: convertBlendMode(p.blendMode, push) });
+      }
+      continue;
+    }
     // Emoji-sticker paints have no engine equivalent — surface the drop.
     if (p.type === 'EMOJI') {
       push?.(

@@ -1,3 +1,4 @@
+import { solidFill, hexToRgba } from '@repo/paint';
 import { describe, it, expect } from 'vitest';
 import { parseSvg } from '../../src/svg-import';
 import { SVG_TEXT_ASCENT_RATIO } from '../../src/svg-import/convertText';
@@ -36,7 +37,7 @@ describe('svg-import — <text> → native text node', () => {
     expect(readPlainText(text.components.text.doc)).toBe('Hello');
 
     const run = runsOf(text)[0];
-    expect(markValue(run, 'color')).toBe('#ff0000');
+    expect(markValue(run, 'fills')).toMatchObject([solidFill(hexToRgba('#ff0000'))]);
     expect(markValue(run, 'fontSize')).toBe(16);
     expect(markValue(run, 'fontFamily')).toBe('Inter');
   });
@@ -64,10 +65,10 @@ describe('svg-import — <text> → native text node', () => {
     const runs = runsOf(firstText(tree));
     expect(runs).toHaveLength(2);
     expect(runs[0].text).toBe('Bold');
-    expect(markValue(runs[0], 'color')).toBe('#ff0000');
+    expect(markValue(runs[0], 'fills')).toMatchObject([solidFill(hexToRgba('#ff0000'))]);
     expect(markValue(runs[0], 'fontWeight')).toBe(700);
     expect(runs[1].text).toBe('Blue');
-    expect(markValue(runs[1], 'color')).toBe('#0000ff');
+    expect(markValue(runs[1], 'fills')).toMatchObject([solidFill(hexToRgba('#0000ff'))]);
     // A run with no explicit weight inherits the schema default (no mark).
     expect(markValue(runs[1], 'fontWeight')).toBeUndefined();
   });
@@ -142,4 +143,16 @@ describe('svg-import — <text> unsupported features (never silent)', () => {
       skipReport.skipped.some((s) => s.kind === 'text-feature' && s.details?.includes('textPath')),
     ).toBe(true);
   });
+});
+
+
+it('imports transparent text as an explicit empty Fill list', async () => {
+  const { tree } = await parseSvg(IDENTITY_SVG('<text fill="none">Clear</text>'));
+  expect(markValue(runsOf(firstText(tree))[0], 'fills')).toEqual([]);
+});
+
+it('imports text gradients through the same Fill model as shape paints', async () => {
+  const { tree, skipReport } = await parseSvg(IDENTITY_SVG('<defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><text fill="url(#g)">Gradient</text>'));
+  expect(markValue(runsOf(firstText(tree))[0], 'fills')).toMatchObject([{ paint: { type: 'linear-gradient', stops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] } }]);
+  expect(skipReport.skipped.some((entry) => entry.details?.includes('gradientFill'))).toBe(false);
 });

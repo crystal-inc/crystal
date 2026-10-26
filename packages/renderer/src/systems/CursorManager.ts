@@ -1,6 +1,7 @@
 // packages/renderer/src/systems/CursorManager.ts
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
+import { DwellTimer } from '../interactions/helpers/DwellTimer';
 import {
   CREATION_CURSOR,
   DUPLICATE_CURSOR,
@@ -17,6 +18,21 @@ export class CursorManager implements EngineSystem {
   readonly name = 'cursorManager';
   private context!: SharedEngineContext;
   private temporaryCursor: string | null = null;
+  private readonly hoverDwell = new DwellTimer(20, (cursor) => {
+    this.temporaryCursor = cursor || null;
+    this.update();
+  });
+  private readonly onPointerLeave = (): void => {
+    this.hoverDwell.cancel();
+    this.cancelNativeRefresh();
+  };
+  private readonly onPointerDown = (): void => {
+    const cursor = this.hoverDwell.flush();
+    if (cursor !== null) {
+      this.temporaryCursor = cursor || null;
+      this.update();
+    }
+  };
   /**
    * The last value actually written to the canvas, so an unchanged cursor is
    * not written again.
@@ -50,10 +66,13 @@ export class CursorManager implements EngineSystem {
   };
   private readonly onOptionKey = (event: KeyboardEvent): void => {
     if (event.key !== 'Alt') return;
+    this.hoverDwell.cancel();
     this.optionDown = event.altKey;
     this.update();
   };
   private readonly onWindowBlur = (): void => {
+    this.hoverDwell.cancel();
+    this.cancelNativeRefresh();
     if (!this.optionDown) return;
     this.optionDown = false;
     this.update();
@@ -63,8 +82,10 @@ export class CursorManager implements EngineSystem {
     this.context = context;
     this.destroyed = false;
     this.optionDown = false;
-    context.canvas.addEventListener('pointermove', this.cancelNativeRefresh);
-    context.canvas.addEventListener('pointerleave', this.cancelNativeRefresh);
+    const surface = context.interactionSurface ?? context.canvas;
+    surface.addEventListener('pointermove', this.cancelNativeRefresh);
+    surface.addEventListener('pointerleave', this.onPointerLeave);
+    surface.addEventListener('pointerdown', this.onPointerDown, true);
     this.unsubscribeOptionDown = context.keyboard.onKeydown(this.onOptionKey);
     this.unsubscribeOptionUp = context.keyboard.onKeyup(this.onOptionKey);
     window.addEventListener('blur', this.onWindowBlur);
@@ -82,6 +103,15 @@ export class CursorManager implements EngineSystem {
 
   update(): void {
     const { activeTool, activeSubTool } = this.context.state.getActiveTool();
+    if (activeTool !== 'move' || activeSubTool === 'hand')
+      this.hoverDwell.cancel();
+    if (
+      activeSubTool === 'hand' &&
+      this.temporaryCursor !== 'grab' &&
+      this.temporaryCursor !== 'grabbing' &&
+      this.temporaryCursor !== 'none'
+    )
+      this.temporaryCursor = null;
     // Creation owns the pointer even when selection still has hover feedback.
     // Navigation and sampling can temporarily borrow it.
     if (
@@ -105,12 +135,24 @@ export class CursorManager implements EngineSystem {
     this.write(this.getCursorForTool(activeTool, activeSubTool));
   }
 
+  /** Hover changes settle once per stable target; gestures bypass this delay. */
+  setHoverCursor(cursor: string | null): void {
+    if (cursor === this.temporaryCursor) {
+      this.hoverDwell.cancel();
+      return;
+    }
+    const key = cursor ?? '';
+    if (this.hoverDwell.pending !== key) this.hoverDwell.schedule(key);
+  }
+
   setTemporary(cursor: string): void {
+    this.hoverDwell.cancel();
     this.temporaryCursor = cursor;
     this.update();
   }
 
   resetTemporary(): void {
+    this.hoverDwell.cancel();
     this.temporaryCursor = null;
     this.update();
   }
@@ -197,15 +239,12 @@ export class CursorManager implements EngineSystem {
 
   destroy(): void {
     this.destroyed = true;
+    this.hoverDwell.cancel();
     this.cancelNativeRefresh();
-    this.context.canvas.removeEventListener(
-      'pointermove',
-      this.cancelNativeRefresh,
-    );
-    this.context.canvas.removeEventListener(
-      'pointerleave',
-      this.cancelNativeRefresh,
-    );
+    const surface = this.context.interactionSurface ?? this.context.canvas;
+    surface.removeEventListener('pointermove', this.cancelNativeRefresh);
+    surface.removeEventListener('pointerleave', this.onPointerLeave);
+    surface.removeEventListener('pointerdown', this.onPointerDown, true);
     this.unsubscribeOptionDown?.();
     this.unsubscribeOptionUp?.();
     this.unsubscribeOptionDown = null;

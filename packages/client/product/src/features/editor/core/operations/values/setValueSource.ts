@@ -1,3 +1,4 @@
+import { resolveSceneTarget } from '@repo/engine/scene';
 import type { WorkspaceSceneContext } from '../../workspace/workspaceSceneContext';
 import type { SelectionSnapshot } from '../../workspace/selectionSnapshot';
 /**
@@ -136,6 +137,17 @@ export async function setNumericPropertySource(
           ? { ok: true as const, value: result.value[0]! }
           : result;
       }
+      // A Fill control addresses its displayed text scope. Normalize that
+      // scope atomically with an explicit binding; later Token refreshes keep
+      // their default-vs-range ownership and never run this UI preparation.
+      const textFillScope =
+        input.target.kind === 'fill' &&
+        resolveSceneTarget({
+          pageId: input.pageId,
+          graph: mutation.scene(input.pageId),
+          components: input.doc.componentIndex,
+          target: input.sceneTarget,
+        })?.node.components.text !== undefined;
       const result = setWorkspacePropertySource(
         input.doc,
         mutation,
@@ -144,6 +156,7 @@ export async function setNumericPropertySource(
           sceneTarget: input.sceneTarget,
           bindingTarget: input.target,
           authoredSource: input.text,
+          ...(textFillScope ? { textFillScope: true } : {}),
         },
         TOKEN_GEOMETRY_PROPAGATION,
       );

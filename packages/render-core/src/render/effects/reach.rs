@@ -28,7 +28,7 @@
 //! affects render-core's internal dirty space.
 
 use crate::render::arrows::ARROWHEAD_LENGTH;
-use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
+use crate::scene::paint_data::{EndpointKind, StrokePosition};
 
 use super::registry::{claims_bleed_margin, reach_contribution, wraps_subtree, ReachContribution};
 use crate::scene::shape::{Kind, Shape};
@@ -276,8 +276,8 @@ fn painted_outset_per_side_where(
     // stack on the effect extent.
     if include_body_reach && has_paintable_stroke {
         if let Some(points) = &shape.points {
-            if points.start_arrowhead != ArrowheadKind::None
-                || points.end_arrowhead != ArrowheadKind::None
+            if points.start_endpoint != EndpointKind::None
+                || points.end_endpoint != EndpointKind::None
             {
                 for side in &mut reach {
                     *side = side.max(ARROWHEAD_LENGTH);

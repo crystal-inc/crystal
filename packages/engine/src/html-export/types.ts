@@ -15,6 +15,7 @@ export interface HtmlFontSource {
 /** Resolvers read local bytes only. Non-data URLs are rejected by the emitter. */
 export interface HtmlExportResources {
   image?(source: string): string | null;
+  imageSize?(source: string): { readonly width: number; readonly height: number } | null;
   font?(tuple: HtmlFontTuple): readonly HtmlFontSource[];
 }
 

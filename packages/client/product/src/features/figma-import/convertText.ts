@@ -1,4 +1,4 @@
-import { rgbaToHex, rgbaToHex8 } from '@repo/paint';
+import { rgbaToHex8 } from '@repo/paint';
 import type { FigmaFontName, FigmaNodeChange as NodeChange, FigmaNumberValue, FigmaPaint } from './parseFigFile';
 import {
   buildTextDocFragment,
@@ -14,6 +14,7 @@ import {
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import type { PushWarning } from './importWarnings';
 import { buildStyledParagraphs } from './convertTextRuns';
+import { convertFills } from './convertPaint';
 
 // Order matters: substring matching means longer/more-specific keys must come
 // first so e.g. "ExtraBold" doesn't get short-circuited by "Bold".
@@ -110,18 +111,6 @@ function convertLetterSpacing(ls: FigmaNumberValue | undefined): LetterSpacingVa
     case 'PIXELS':
     default:        return { unit: 'px', value: ls.value };
   }
-}
-
-/**
- * Text color is a *fill* on the Figma text node, but the engine stores it as a
- * `color` mark (hex). Use the first visible solid fill; default to black so
- * unfilled text matches the schema default rather than rendering invisibly.
- */
-function convertTextColor(paints: FigmaPaint[] | undefined): string {
-  const solid = paints?.find((p) => p.type === 'SOLID' && p.visible !== false && p.color);
-  if (!solid?.color) return '#000000';
-  const c = solid.color;
-  return rgbaToHex({ r: c.r, g: c.g, b: c.b, a: c.a ?? 1 });
 }
 
 function convertTextAlign(align: string | undefined): 'left' | 'center' | 'right' | 'justify' {
@@ -238,6 +227,8 @@ export interface TextStyleSource {
 }
 
 export interface BuildRunMarksOptions {
+  includeFills?: boolean;
+  resolveImage?: (paint: FigmaPaint) => string | null;
   push?: PushWarning;
   /**
    * Dedupe set for font-substitution warnings, so a substituted family is
@@ -277,7 +268,6 @@ export function buildRunMarks(source: TextStyleSource, opts: BuildRunMarksOption
   const letterSpacing = convertLetterSpacing(source.letterSpacing);
   const textDecoration = convertTextDecoration(source.textDecoration);
   const textCase = convertTextCase(source.textCase);
-  const color = convertTextColor(source.fillPaints);
 
   // Decoration sub-marks default null (= no override).
   const textDecorationStyle = convertDecorationStyle(source.textDecorationStyle);
@@ -292,12 +282,15 @@ export function buildRunMarks(source: TextStyleSource, opts: BuildRunMarksOption
     { type: 'fontFamily',     attrs: { value: fontFamily,     tokenRef: null } },
     { type: 'fontWeight',     attrs: { value: fontWeight,     tokenRef: null } },
     { type: 'fontStyle',      attrs: { value: fontStyle,      tokenRef: null } },
-    { type: 'color',          attrs: { value: color,          tokenRef: null } },
     { type: 'lineHeight',     attrs: { value: lineHeight,     tokenRef: null } },
     { type: 'letterSpacing',  attrs: { value: letterSpacing,  tokenRef: null } },
     { type: 'textDecoration', attrs: { value: textDecoration, tokenRef: null } },
     { type: 'textCase',       attrs: { value: textCase,       tokenRef: null } },
   ];
+
+  if (opts.includeFills && source.fillPaints !== undefined) {
+    marks.push({ type: 'fills', attrs: { value: convertFills(source.fillPaints, push, opts.resolveImage), tokenRef: null } });
+  }
 
   // Only push sub-decoration marks when they carry a real override — null is
   // the schema default and PM does fine without explicit null marks.
@@ -401,11 +394,11 @@ function buildLineMetas(node: NodeChange, count: number, push?: PushWarning): Li
   return metas;
 }
 
-export function convertText(node: NodeChange, push?: PushWarning): TextComponent {
+export function convertText(node: NodeChange, push?: PushWarning, resolveImage?: (paint: FigmaPaint) => string | null): TextComponent {
   // One paragraph per hard-break line, each carrying its per-run marks (mixed
   // inline styles). A doc with no per-run style data collapses to one run per
   // line with the node's base marks — identical to the pre-mixed-run behavior.
-  const paragraphs = buildStyledParagraphs(node, push);
+  const paragraphs = buildStyledParagraphs(node, push, resolveImage);
 
   // List metadata routes the paragraphs through the list-aware builder; an
   // all-plain doc stays flat (regression-safe).

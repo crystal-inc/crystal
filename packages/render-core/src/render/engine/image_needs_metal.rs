@@ -158,7 +158,7 @@ fn fixture_unprepared_with_budget(budget: crate::budget::VramBudget) -> RenderSt
         text: "Ordered tile text".into(),
         font_size: 26.,
         font_weight: 400,
-        color: 0x101018ff,
+        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x101018ff } }],
         letter_spacing: 0.,
         letter_spacing_unit: Default::default(),
         line_height: 0.,

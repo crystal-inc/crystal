@@ -2,6 +2,7 @@ import type { LayoutLine, LayoutResult, LayoutRun } from './types';
 import { APPROXIMATE_LINE_HEIGHT_RATIO, DEFAULT_FONT_SIZE } from './measure';
 import { lineStartX } from './layout';
 import { graphemeBoundaries } from './graphemeBoundaries';
+import { rgbaToCss, type Fill } from '@repo/paint';
 
 const DEFAULT_COLOR = '#000000';
 
@@ -71,7 +72,7 @@ export function mapPMPosToLayout(opts: MapPMPosToLayoutOptions): CaretPosition {
     // state. Same sampling shape as `emptyDocFallback`.
     const fontSizeFromMarks = readFontSizeFromMarks(storedMarks);
     const fontSize = fontSizeFromMarks ?? DEFAULT_FONT_SIZE;
-    const color = readColorFromMarks(storedMarks) ?? DEFAULT_COLOR;
+    const color = readFillColorFromMarks(storedMarks) ?? DEFAULT_COLOR;
     // When storedMarks override the font size, the layout's measured
     // `line.blockSize` (derived from the paragraph's default font) no longer
     // reflects the caret's actual height. Synthesize from the mark instead so
@@ -109,7 +110,7 @@ function emptyDocFallback(
   storedMarks: readonly CaretMarkLike[] | null,
 ): CaretPosition {
   const fontSize = readFontSizeFromMarks(storedMarks) ?? DEFAULT_FONT_SIZE;
-  const color = readColorFromMarks(storedMarks) ?? DEFAULT_COLOR;
+  const color = readFillColorFromMarks(storedMarks) ?? DEFAULT_COLOR;
   return {
     line: 0,
     inlineStart: 0,
@@ -133,14 +134,18 @@ function readFontSizeFromMarks(
   return null;
 }
 
-function readColorFromMarks(
+function readFillColorFromMarks(
   marks: readonly CaretMarkLike[] | null,
 ): string | null {
   if (!marks) return null;
   for (const mark of marks) {
-    if (mark.type.name === 'color') {
+    if (mark.type.name === 'fills') {
       const value = (mark.attrs as { value?: unknown }).value;
-      if (typeof value === 'string') return value;
+      if (!Array.isArray(value)) return null;
+      const fill = [...value as Fill[]].reverse().find((fill) => fill.visible && fill.paint.type === 'solid');
+      return fill?.paint.type === 'solid'
+        ? rgbaToCss({ ...fill.paint.color, a: fill.paint.color.a * fill.opacity })
+        : null;
     }
   }
   return null;

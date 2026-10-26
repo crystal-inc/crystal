@@ -202,3 +202,8 @@ features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]
+
+# AppKit file panels must be exercised on the process main thread.
+[[test]]
+name = "macos_panel_failure"
+harness = false

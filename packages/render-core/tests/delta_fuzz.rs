@@ -24,6 +24,9 @@
 // every platform (`cargo test --test delta_fuzz`, no `--features metal`
 // needed).
 
+#[path = "support/text_fixture.rs"]
+mod text_fixture;
+
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -31,17 +34,15 @@ use std::time::Duration;
 use proptest::prelude::*;
 
 use render_core::delta::generated_layout_v2::{
-    AUTO_RESIZE_FIXED, BLEND_MULTIPLY, BLEND_NORMAL, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
+    BLEND_MULTIPLY, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
     EFFECT_DROP_SHADOW, FILL_RULE_EVENODD, HANDLE_FLAG_OUT, HEADER_FLAG_BULK, HEADER_SIZE,
     IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT,
-    KIND_TEXT, LETTER_SPACING_UNIT_PX, LINE_HEIGHT_UNIT_AUTO, LIST_STYLE_NONE, OFFSET_BLENDMODE,
-    OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
-    OFFSET_Y, OP_REMOVE, OP_REORDER, OP_UPSERT, PAINT_SOLID, REMOVE_SIZE, SECTION_BIT_EFFECTS,
-    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS,
-    SECTION_BIT_STROKES, SECTION_BIT_TEXT, STROKE_POSITION_INSIDE, TEXT_ALIGN_LEFT,
-    TEXT_CASE_NONE, TEXT_DECORATION_NONE, TEXT_TRUNCATION_NONE, UPSERT_CORE_SIZE, VERTEX_MIRRORED,
-    VERTEX_STRAIGHT, VERTICAL_ALIGN_TOP, CORE_FLAG_VISIBLE, RECORD_TAG_V2_SIZE,
+    KIND_TEXT, OFFSET_BLENDMODE, OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS,
+    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION,
+    OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_REMOVE, OP_REORDER, OP_UPSERT,
+    PAINT_SOLID, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
+    SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
+    STROKE_POSITION_INSIDE, UPSERT_CORE_SIZE, VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
 use render_core::scene::{apply_delta_v2, AppliedDelta, DeltaError, Kind, Shape, ShapesPool};
 
@@ -377,52 +378,18 @@ fn buffer_reorder_frame_children() -> Vec<u8> {
     buf
 }
 
-/// Minimal TEXT section builder — NOT present in `apply_delta_v2.rs`'s inline
-/// test helpers (which stop at IMAGE); written fresh from the `TEXT_*`
-/// offsets/sizes in `generated_layout_v2.rs`. Fixed shape: one paragraph, one
-/// span. `declared_len` is the span's wire `byteLen` field — independent of
-/// `blob`'s ACTUAL length, which is exactly the gap the #12 regression case
-/// (below) exploits.
-#[allow(clippy::vec_init_then_push)] // incremental wire-field-by-wire-field builder, like the copied ones above
+/// Use the shared valid TEXT fixture, then overwrite only the declared text
+/// length. Keeping that length independent of the actual blob preserves the
+/// overflow/truncation regression cases below.
 fn text_section_one_span(declared_len: u32, blob: &[u8]) -> Vec<u8> {
-    let mut b = Vec::new();
-    // container header (12 B)
-    b.push(AUTO_RESIZE_FIXED);
-    b.push(VERTICAL_ALIGN_TOP);
-    b.push(TEXT_TRUNCATION_NONE);
-    b.push(0); // pad
-    b.extend_from_slice(&(-1i32).to_le_bytes()); // maxLines: none
-    b.extend_from_slice(&1u16.to_le_bytes()); // paragraphCount
-    b.extend_from_slice(&[0u8; 2]); // pad2
-    // paragraph header (16 B)
-    b.extend_from_slice(&1u16.to_le_bytes()); // spanCount
-    b.push(TEXT_ALIGN_LEFT);
-    b.push(LIST_STYLE_NONE);
-    b.extend_from_slice(&0f32.to_le_bytes()); // paragraphSpacing
-    b.extend_from_slice(&0f32.to_le_bytes()); // paragraphIndent
-    b.extend_from_slice(&0u16.to_le_bytes()); // listLevel
-    b.extend_from_slice(&[0u8; 2]); // pad
-    // span record (52 B)
-    b.extend_from_slice(&1u32.to_le_bytes()); // fontId
-    b.extend_from_slice(&0u32.to_le_bytes()); // pmStart
-    b.extend_from_slice(&declared_len.to_le_bytes()); // byteLen — the field under test
-    b.extend_from_slice(&16f32.to_le_bytes()); // fontSize
-    b.extend_from_slice(&400i32.to_le_bytes()); // fontWeight
-    b.extend_from_slice(&0x000000FFu32.to_le_bytes()); // color
-    b.extend_from_slice(&0f32.to_le_bytes()); // letterSpacing
-    b.extend_from_slice(&0f32.to_le_bytes()); // lineHeight
-    b.push(LINE_HEIGHT_UNIT_AUTO);
-    b.push(LETTER_SPACING_UNIT_PX);
-    b.push(0); // fontStyle: normal
-    b.push(TEXT_CASE_NONE);
-    b.push(TEXT_DECORATION_NONE);
-    b.push(0); // decorationStyle
-    b.extend_from_slice(&[0u8; 2]); // pad
-    b.extend_from_slice(&0u32.to_le_bytes()); // decorationColor
-    b.extend_from_slice(&0f32.to_le_bytes()); // decorationThickness
-    b.extend_from_slice(&0f32.to_le_bytes()); // decorationOffset
-    b.extend_from_slice(blob);
-    b
+    use render_core::delta::generated_layout_v2::{
+        TEXT_CONTAINER_HEADER_SIZE, TEXT_PARAGRAPH_HEADER_SIZE, TEXT_SPAN_OFFSET_BYTELEN,
+    };
+    let mut section = text_fixture::solid_text_section(blob, 1, 16.0, 0x000000ff, 1);
+    let byte_len = TEXT_CONTAINER_HEADER_SIZE + TEXT_PARAGRAPH_HEADER_SIZE + TEXT_SPAN_OFFSET_BYTELEN;
+    // Preserve the adversarial length independently of the actual blob bytes.
+    section[byte_len..byte_len + 4].copy_from_slice(&declared_len.to_le_bytes());
+    section
 }
 
 /// A single UPSERT with a normal, well-formed TEXT section ("hi").

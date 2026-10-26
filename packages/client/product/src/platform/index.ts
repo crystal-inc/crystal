@@ -15,6 +15,7 @@ export {
 } from './BrowserHost';
 export type {
   ClientHost,
+  CloseBarrierHandlers,
   ColorSamplerHost,
   FilePickerFilter,
   FileHost,

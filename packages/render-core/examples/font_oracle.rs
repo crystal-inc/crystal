@@ -37,7 +37,7 @@ fn probe_text(alias: &str) -> TextData {
                 text: PROBE.to_string(),
                 font_size: 96.0,
                 font_weight: 400,
-                color: 0x000000FF,
+                fills: vec![render_core::scene::paint_data::Fill { visible: true, opacity: 1., blend_mode: render_core::scene::paint_data::BlendMode::Normal, paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
                 letter_spacing: 0.0,
                 letter_spacing_unit: LetterSpacingUnit::default(),
                 line_height: 0.0,

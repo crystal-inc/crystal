@@ -26,6 +26,8 @@ use crate::scene::paint_data::StrokePosition;
 use crate::text::doc::{TextData, TextParagraph};
 
 mod fractional;
+mod fills;
+pub use fills::{prepare_text_paints, release_text_paints, release_text_paints_for_image, text_paints_need_refresh, text_paints_ready};
 mod ink;
 mod layout;
 mod lists;
@@ -131,6 +133,8 @@ pub struct OccurrenceTextLayoutKey {
     pub source: OccurrenceTextSource,
     pub box_w: u32,
     pub box_h: u32,
+    pub paint_box_w: u32,
+    pub paint_box_h: u32,
     pub stroke: Option<(u32, u32, u8)>,
 }
 
@@ -165,8 +169,16 @@ impl OccurrenceTextLayoutKey {
             source,
             box_w: box_w.to_bits(),
             box_h: box_h.to_bits(),
+            paint_box_w: box_w.to_bits(),
+            paint_box_h: box_h.to_bits(),
             stroke,
         }
+    }
+
+    pub fn with_paint_box(mut self, width: f32, height: f32) -> Self {
+        self.paint_box_w = width.to_bits();
+        self.paint_box_h = height.to_bits();
+        self
     }
 }
 
@@ -281,6 +293,7 @@ pub struct TextStroke {
 /// paragraph; both handles share the same input validity and retention budget.
 pub struct ListPrefix {
     pub paragraph: Paragraph,
+    text: String,
     /// Paragraph-local origin inside the indent gutter, aligned to the body baseline.
     pub x: f32,
     pub y: f32,
@@ -306,6 +319,8 @@ pub struct DecorationOverlay {
     pub thickness: f32,
     /// Premultiplied-source ARGB color for the line.
     pub color: Color,
+    inherited_span: Option<usize>,
+    fill_paints: Option<Vec<skia_safe::Paint>>,
 }
 
 /// PM-position → paragraph mapping for one cached paragraph (C.1). A text node's
@@ -377,6 +392,11 @@ pub struct CachedText {
     pub box_h: f32,
     /// One laid-out paragraph per logical paragraph, in document order.
     pub paragraphs: Vec<Paragraph>,
+    fill_layers: Vec<Vec<fills::FillParagraph>>,
+    fill_paint_key: Option<fills::FillPaintKey>,
+    fill_paint_simple: bool,
+    fill_decorations: Vec<fills::FillDecoration>,
+    fill_prefixes: Vec<Vec<Paragraph>>,
     /// Optional exact fractional line replay; owned and invalidated with this layout.
     fractional_paragraphs: Vec<Option<fractional::FractionalParagraph>>,
     fractional_stroke_paragraphs: Vec<Option<fractional::FractionalParagraph>>,

@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::delta::generated_layout_v2::{
-    ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL,
+    ENDPOINT_ARROW, ENDPOINT_NONE, BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL,
     CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE,
     FILL_RULE_EVENODD, HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE,
     KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
@@ -12,7 +12,7 @@ use crate::delta::generated_layout_v2::{
 };
 use crate::scene::apply_delta_v2::apply_delta_v2;
 use crate::scene::paint_data::{
-    ArrowheadKind, BlendMode, EffectKind, FillRule, GradientStop, ImageFit, ImageRef, Paint,
+    EndpointKind, BlendMode, EffectKind, FillRule, GradientStop, ImageFit, ImageRef, Paint,
     StrokePosition, VertexType,
 };
 use crate::scene::shape::Kind;
@@ -213,8 +213,8 @@ fn full_section_record_round_trips_all_fields() {
     ));
     sections.extend_from_slice(&points_section(
         &[(0.0, 0.0), (100.0, 50.0)],
-        ARROWHEAD_NONE,
-        ARROWHEAD_ARROW,
+        ENDPOINT_NONE,
+        ENDPOINT_ARROW,
     ));
     write_upsert(&mut buf, &spec, &sections);
 
@@ -258,8 +258,8 @@ fn full_section_record_round_trips_all_fields() {
 
     // Points.
     let points = s.points.as_ref().unwrap();
-    assert_eq!(points.start_arrowhead, ArrowheadKind::None);
-    assert_eq!(points.end_arrowhead, ArrowheadKind::Arrow);
+    assert_eq!(points.start_endpoint, EndpointKind::None);
+    assert_eq!(points.end_endpoint, EndpointKind::Arrow);
     assert_eq!(points.points, vec![(0.0, 0.0), (100.0, 50.0)]);
     assert!(s.path.is_none() && s.image.is_none());
 }

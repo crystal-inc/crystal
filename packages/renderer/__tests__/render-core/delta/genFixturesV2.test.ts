@@ -122,8 +122,8 @@ function reconcileFixture(name: string, fixture: Fixture): void {
  *     TUPLE + smoothing, blend 'multiply', non-zero rotation AND skew;
  *   ellipse — RADIAL gradient fill, flipHorizontal, OUTSIDE stroke, blur
  *     effect;
- *   line — explicit 3-point polyline + circle/arrow arrowheads;
- *   arrow — factory defaults (points + none/arrow arrowheads + center stroke);
+ *   line — explicit 3-point polyline + circle/arrow endpoints;
+ *   arrow — factory defaults (points + none/arrow endpoints + center stroke);
  *   path — 2 sub-paths (closed + open), a null handle mid-path, evenodd,
  *     DIAMOND gradient fill;
  *   slice — bare marker;
@@ -291,7 +291,7 @@ function buildMixedKinds(): Fixture {
         [120, 0],
       ],
     },
-    arrowheads: { startArrowhead: 'circle', endArrowhead: 'arrow' },
+    endpoints: { start: 'circle', end: 'arrow' },
   });
   g.addNode(line, null);
 
@@ -537,7 +537,7 @@ function buildRemoveCascadeWithSections(): Fixture {
         [100, 0],
       ],
     },
-    arrowheads: { startArrowhead: 'none', endArrowhead: 'circle' },
+    endpoints: { start: 'none', end: 'circle' },
   });
   g.addNode(polyline, frame.id);
 
@@ -639,7 +639,7 @@ function buildText(): Fixture {
           text: 'Bold ',
           marks: [
             { type: 'fontWeight', attrs: { value: 700 } },
-            { type: 'color', attrs: { value: '#ff0000' } },
+            { type: 'fills', attrs: { value: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } },
           ],
         },
         {
@@ -661,7 +661,7 @@ function buildText(): Fixture {
       runs: [
         {
           text: 'green',
-          marks: [{ type: 'color', attrs: { value: '#00ff00' } }],
+          marks: [{ type: 'fills', attrs: { value: [solidFill({ r: 0, g: 1, b: 0, a: 1 })] } }],
         },
       ],
     },

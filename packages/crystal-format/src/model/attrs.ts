@@ -1,4 +1,6 @@
 import {
+  ENDPOINT_STYLES,
+  createDefaultEndpoints,
   canNodeTypeCarryComponent,
   createNode,
   createInstanceNode,
@@ -188,7 +190,7 @@ const seeds = {
     },
   }),
   constraints: () => ({ horizontal: 'min' as const, vertical: 'min' as const }),
-  arrowheads: () => ({ startArrowhead: 'none' as const, endArrowhead: 'none' as const }),
+  endpoints: createDefaultEndpoints,
   image: () => ({ src: '', fit: 'fill' as const }),
   path: () => ({ subPaths: [], fillRule: 'nonzero' as const }),
   radialShape: () => ({ pointCount: 3 }),
@@ -286,33 +288,41 @@ function hexRoundTrips(color: { r: number; g: number; b: number; a: number }): b
 
 const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
+/** Shared node/span Fill syntax. Rich spans preserve item ids for range bindings. */
+export function fillsToAttrValue(fills: readonly Fill[]): CrystalAttrValue {
+  const only = fills.length === 1 ? fills[0]! : null;
+  if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
+    const canonical = canonicalColor(only.paint.color);
+    if (hexRoundTrips(canonical)) return hexOf(canonical);
+  }
+  return fills as unknown as CrystalAttrValue;
+}
+
+export function fillsFromAttrValue(value: CrystalAttrValue): { fills: Fill[]; error?: never } | { error: string; fills?: never } {
+  if (isStr(value)) {
+    if (!HEX.test(value)) return { error: `fill: not a hex color: ${value}` };
+    return { fills: [solidFill(hexToRgba(value))] };
+  }
+  if (isArr(value)) {
+    const error = listError(value, 'fill', fillError);
+    return error ? { error } : { fills: value as unknown as Fill[] };
+  }
+  return { error: 'fill: expected a hex string or an array of fills' };
+}
+
 const fillSpec: AttrSpec<'fills'> = {
   attr: 'fill',
   component: 'fills',
+  alwaysPrint: true,
   read(components) {
     const stored = components.fills?.fills;
-    if (stored === undefined) return undefined;
-    const fills = printedItems(components, 'fill', stored);
-    const only = fills.length === 1 ? fills[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
-      const canonical = canonicalColor(only.paint.color);
-      if (hexRoundTrips(canonical)) return hexOf(canonical);
-    }
-    return fills as unknown as CrystalAttrValue;
+    return stored === undefined ? undefined : fillsToAttrValue(printedItems(components, 'fill', stored));
   },
   write(value, draft) {
-    if (isStr(value)) {
-      if (!HEX.test(value)) return `fill: not a hex color: ${value}`;
-      draft.fills = { fills: [solidFill(hexToRgba(value))] };
-      return undefined;
-    }
-    if (isArr(value)) {
-      const error = listError(value, 'fill', fillError);
-      if (error) return error;
-      draft.fills = { fills: value as unknown as Fill[] };
-      return undefined;
-    }
-    return 'fill: expected a hex string or an array of fills';
+    const parsed = fillsFromAttrValue(value);
+    if (parsed.error !== undefined) return parsed.error;
+    draft.fills = { fills: parsed.fills };
+    return undefined;
   },
 };
 
@@ -708,8 +718,8 @@ export const ATTR_SPECS = [
   field('hangingPunct', 'text', 'hangingPunctuation', isBool, textSeed),
   field('hangingList', 'text', 'hangingList', isBool, textSeed),
   field('points', 'points', 'points', (v) => isArr(v) && v.every((p) => isArr(p) && p.length === 2 && p.every(isNum)), seeds.points),
-  field('startHead', 'arrowheads', 'startArrowhead', oneOf(['none', 'arrow', 'circle'] as const), seeds.arrowheads),
-  field('endHead', 'arrowheads', 'endArrowhead', oneOf(['none', 'arrow', 'circle'] as const), seeds.arrowheads),
+  field('startHead', 'endpoints', 'start', oneOf(ENDPOINT_STYLES), seeds.endpoints),
+  field('endHead', 'endpoints', 'end', oneOf(ENDPOINT_STYLES), seeds.endpoints),
   field('src', 'image', 'src', isStr, seeds.image),
   field('fit', 'image', 'fit', oneOf(['fill', 'contain', 'cover', 'crop', 'tile'] as const), seeds.image),
   field('adjustments', 'image', 'adjustments', isObj, seeds.image),

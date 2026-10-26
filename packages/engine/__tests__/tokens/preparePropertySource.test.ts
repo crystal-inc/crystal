@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { canBindToken, type BindingTarget, type Token, TOKEN_DOMAIN, isPropertySourceTarget, preparePropertySource, propertyContractForBindingTarget, type PreparePropertySourceInput, type TokenPropertyTarget, type TokenType, type TokenValue, resolveFromContext, type ColorModifier } from '@repo/engine/tokens';
+import {
+  canBindToken,
+  type BindingTarget,
+  type Token,
+  TOKEN_DOMAIN,
+  isPropertySourceTarget,
+  preparePropertySource,
+  propertyContractForBindingTarget,
+  type PreparePropertySourceInput,
+  type TokenPropertyTarget,
+  type TokenType,
+  type TokenValue,
+  resolveFromContext,
+  type ColorModifier,
+} from '@repo/engine/tokens';
 import { createTestNode } from '@repo/engine/testing';
 const WIDTH_INPUT = {
   sceneTarget: { kind: 'node', nodeId: 'card' },
@@ -55,7 +69,6 @@ const NUMERIC_TARGETS = [
   ['cornerRadius.bottomLeft', { kind: 'cornerRadius', field: 'bottomLeft' }],
   ['text.fontWeight', { kind: 'text', field: 'fontWeight' }],
   ['text.fontSize', { kind: 'text', field: 'fontSize' }],
-  ['text.colorOpacity', { kind: 'text', field: 'colorOpacity' }],
   ['text.lineHeight', { kind: 'text', field: 'lineHeight' }],
   ['text.letterSpacing', { kind: 'text', field: 'letterSpacing' }],
   ['text.paragraphSpacing', { kind: 'text', field: 'paragraphSpacing' }],
@@ -724,7 +737,10 @@ describe('a no-op arithmetic term cannot step around a Property policy', () => {
       const bare = prepare(ROTATION, source);
       expect(bare).toMatchObject({
         ok: false,
-        error: { code: 'unsupported-unit', propertyTarget: 'geometry.rotation' },
+        error: {
+          code: 'unsupported-unit',
+          propertyTarget: 'geometry.rotation',
+        },
       });
       for (const spelling of [
         `${source} * 1`,
@@ -794,7 +810,9 @@ describe('a no-op arithmetic term cannot step around a Property policy', () => {
         ...WIDTH_INPUT,
         authoredSource,
         tokenSnapshot: {
-          values: new Map([['card.percent', { type: 'sizing', source: '50%' }]]),
+          values: new Map([
+            ['card.percent', { type: 'sizing', source: '50%' }],
+          ]),
           enabledPaths: new Set(['card.percent']),
         },
       });

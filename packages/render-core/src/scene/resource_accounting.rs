@@ -40,7 +40,10 @@ fn text_paragraph_payload_header_bytes(
 }
 
 fn text_span_payload_bytes(span: &crate::text::doc::TextSpan) -> Option<usize> {
-    span.font_alias.len().checked_add(span.text.len())
+    let mut bytes = span.font_alias.len().checked_add(span.text.len())?
+        .checked_add(vec_storage::<super::paint_data::Fill>(span.fills.len())?)?;
+    for fill in &span.fills { bytes = bytes.checked_add(paint_payload_bytes(&fill.paint)?)?; }
+    Some(bytes)
 }
 
 fn prop_value_payload_bytes(value: &PropValue) -> usize {
@@ -414,7 +417,7 @@ pub(crate) fn shape_payload_bytes(shape: &Shape) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::scene::paint_data::{
-        ArrowheadKind, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop, Paint,
+        EndpointKind, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop, Paint,
         PathData, PathVertex, PointsData, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
     };
     use crate::scene::shape::{InstanceOverrides, PropValue};
@@ -453,7 +456,7 @@ mod tests {
                     text: "glyphs".to_string(),
                     font_size: 16.0,
                     font_weight: 400,
-                    color: 0,
+                    fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0 } }],
                     letter_spacing: 0.0,
                     letter_spacing_unit: Default::default(),
                     line_height: 0.0,
@@ -527,8 +530,8 @@ mod tests {
                 spread: 0.0,
             }],
             points: Some(PointsData {
-                start_arrowhead: ArrowheadKind::None,
-                end_arrowhead: ArrowheadKind::Arrow,
+                start_endpoint: EndpointKind::None,
+                end_endpoint: EndpointKind::Arrow,
                 points: vec![(1.0, 2.0), (3.0, 4.0)],
             }),
             path: Some(path()),
@@ -559,6 +562,7 @@ mod tests {
             + std::mem::size_of::<f32>()
             + std::mem::size_of::<TextParagraph>()
             + std::mem::size_of::<TextSpan>()
+            + std::mem::size_of::<Fill>()
             + "font-alias".len()
             + "glyphs".len()
             + std::mem::size_of::<(u32, PropValue)>()

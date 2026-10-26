@@ -19,6 +19,7 @@ import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 import { KeyboardEmitter } from '../../src/core/KeyboardEmitter';
 import { nodeSelection } from '../_sceneSelection';
 import { testCanvasStateProvider } from './_testCanvasStateProvider';
@@ -270,9 +271,16 @@ describe('TransformInteraction rotate modifiers', () => {
   it('Shift snaps rotation to 15° increments', () => {
     const { ctx, getPresence } = setup();
     const t = new TransformInteraction(ctx);
-    // Grab a rotate handle just outside the nw corner (world 100,50 → screen 94,44).
-    t.onPointerDown(ptr('pointerdown', 94, 44), { x: 94, y: 44 }, RECT);
-    // Node center is (150,90). Start angle ≈ atan2(44-90, 94-150). Rotate to a
+    // Grab the rotation band beyond the resize reach at the NW corner.
+    const start = rotationControlScreenPoint({
+      pos: { x: 100, y: 50 },
+      outX: -Math.SQRT1_2,
+      outY: -Math.SQRT1_2,
+    });
+    expect(
+      t.onPointerDown(ptr('pointerdown', start.x, start.y), start, RECT),
+    ).toBe(true);
+    // Node center is (150,90). Rotate to a
     // cursor that yields ~20° of delta WITHOUT shift → unsnapped (not a multiple
     // of 15). WITH shift it snaps to the nearest 15° multiple.
     // Place the cursor straight left of center for a clean angle.

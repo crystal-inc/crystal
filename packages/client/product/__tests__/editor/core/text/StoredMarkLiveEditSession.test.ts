@@ -1,15 +1,21 @@
+import { textFills } from '@test/_textFills';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import * as Y from 'yjs';
 import { textSchema } from '@repo/engine/nodes';
 import { StoredMarkLiveEditSession } from '@/features/editor/core/text/applyTextEdit';
-import { clearActiveTextEditingContext, setActiveTextEditingContext } from '@/features/text-editor/activeContext';
+import {
+  clearActiveTextEditingContext,
+  setActiveTextEditingContext,
+} from '@/features/text-editor/activeContext';
 
 afterEach(() => clearActiveTextEditingContext());
 
 function setup() {
-  const doc = textSchema.nodes.doc!.create(null, [textSchema.nodes.paragraph!.create()]);
+  const doc = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(),
+  ]);
   let state = EditorState.create({ schema: textSchema, doc });
   const view = {
     get state() {
@@ -28,7 +34,8 @@ function setup() {
 }
 
 function storedValue(view: EditorView, markName: string): unknown {
-  return view.state.storedMarks?.find((mark) => mark.type.name === markName)?.attrs.value;
+  return view.state.storedMarks?.find((mark) => mark.type.name === markName)
+    ?.attrs.value;
 }
 
 describe('StoredMarkLiveEditSession', () => {
@@ -88,7 +95,10 @@ describe('StoredMarkLiveEditSession', () => {
     view.dispatch(
       view.state.tr.setStoredMarks([
         textSchema.marks.fontSize.create({ value: 18, tokenRef: null }),
-        textSchema.marks.color.create({ value: '#123456', tokenRef: null }),
+        textSchema.marks.fills.create({
+          value: textFills('#123456'),
+          tokenRef: null,
+        }),
       ]),
     );
     const before = view.state.storedMarks;

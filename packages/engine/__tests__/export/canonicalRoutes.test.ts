@@ -75,10 +75,18 @@ describe('canonical SVG serializer route', () => {
       .filter((file) => readFileSync(file, 'utf8').includes(SVG_DOC_NAMESPACE))
       .map((file) => relative(REPO_ROOT, file).replaceAll('\\', '/'));
 
-    // Cursor artwork is imported from static SVG assets. React's inline SVG
-    // icons do not emit serialized documents. Any TS namespace emitter must
-    // remain the one canonical document serializer.
-    expect(emitters).toEqual(['packages/engine/src/svg-export/serialize.ts']);
+    // Standalone paint textures and UI artwork are SVG assets, not serializers
+    // of a canvas subtree. Keep these exceptions explicit so a new export route
+    // cannot silently bypass the canonical document serializer.
+    const assetOwners = new Set([
+      'packages/engine/src/html-export/emitTextPaint.ts',
+      'packages/client/product/src/features/agent/ui/agentCanvasMotion.ts',
+      'packages/client/product/src/features/agent/ui/agentCanvasPresentation.ts',
+      'apps/native/src/host/createNativeHost.ts',
+    ]);
+    expect(emitters.filter((file) => !assetOwners.has(file))).toEqual([
+      'packages/engine/src/svg-export/serialize.ts',
+    ]);
   });
 
   it('has no second `*ToSvg` serializer function defined anywhere', () => {

@@ -51,7 +51,7 @@
 
 use skia_safe::{
     canvas::SaveLayerRec, dash_path_effect, paint::Cap as SkCap, BlendMode as SkBlend, Canvas,
-    ClipOp, Paint, PaintStyle, Path, RRect, Rect,
+    ClipOp, Paint, PaintStyle, Path, PathBuilder, PathOp, RRect, Rect,
 };
 
 use crate::render::arrows::draw_polyline_arrowheads;
@@ -60,7 +60,7 @@ use crate::render::geometry::{
 };
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::{ArrowheadKind, BlendMode, StrokeCap, StrokePosition};
+use crate::scene::paint_data::{EndpointKind, BlendMode, PointsData, StrokeCap, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
 
 /// Map our wire `StrokeCap` to Skia's `PaintCap`.
@@ -120,11 +120,11 @@ pub fn draw_shape_strokes_dashed(
     let closed = silhouette_is_closed(shape);
     // Arrowheads (B.5, ArrowShape.ts): data-driven off the polyline's per-end
     // kinds — only line/arrow carry `points`, and the wire writes
-    // ARROWHEAD_NONE for lines, so this fires for arrows with heads only.
+    // ENDPOINT_NONE for lines, so this fires for arrows with heads only.
     let heads = shape.points.as_ref().filter(|p| {
         p.points.len() >= 2
-            && (p.start_arrowhead != ArrowheadKind::None
-                || p.end_arrowhead != ArrowheadKind::None)
+            && (p.start_endpoint != EndpointKind::None
+                || p.end_endpoint != EndpointKind::None)
     });
 
     for stroke in shape
@@ -194,7 +194,19 @@ pub fn draw_shape_strokes_dashed(
             StrokePosition::Center => {
                 apply_user_blend(&mut paint, stroke.blend_mode);
                 set_stroke_geometry(&mut paint, stroke.width, cap, effective_dash);
-                canvas.draw_path(&path, &paint);
+                if let Some(points) = heads.filter(|p| {
+                    p.start_endpoint == EndpointKind::Round || p.end_endpoint == EndpointKind::Round
+                }) {
+                    if let Some(outline) = stroke_outline(&path, &paint, Some(points)) {
+                        paint.set_style(PaintStyle::Fill);
+                        paint.set_path_effect(None);
+                        canvas.draw_path(&outline, &paint);
+                    } else {
+                        canvas.draw_path(&path, &paint);
+                    }
+                } else {
+                    canvas.draw_path(&path, &paint);
+                }
             }
             StrokePosition::Inside => {
                 apply_user_blend(&mut paint, stroke.blend_mode);
@@ -229,6 +241,41 @@ pub fn draw_shape_strokes_dashed(
             draw_polyline_arrowheads(canvas, points, &hp);
         }
     }
+}
+
+/// One filled stroke silhouette, including independently rounded endpoints.
+/// Union before painting keeps opacity/shaders continuous at the cap/shaft join.
+/// Read endpoint positions from the prepared path so effective-box refits stay shared.
+pub(crate) fn stroke_outline(path: &Path, paint: &Paint, endpoints: Option<&PointsData>) -> Option<Path> {
+    let mut builder = PathBuilder::new();
+    if !skia_safe::path_utils::fill_path_with_paint(path, paint, &mut builder, None, None) {
+        return None;
+    }
+    let mut outline = builder.detach();
+    let Some(ends) = endpoints else { return Some(outline) };
+    let vertices = path.points();
+    if vertices.len() < 2 { return Some(outline); }
+    let radius = paint.stroke_width() / 2.0;
+    let first = vertices[0];
+    let last = vertices[vertices.len() - 1];
+    let start_from = vertices.iter().skip(1).find(|&&point| point != first).copied();
+    let end_from = vertices.iter().rev().skip(1).find(|&&point| point != last).copied();
+    for (kind, tip, from) in [
+        (ends.start_endpoint, first, start_from),
+        (ends.end_endpoint, last, end_from),
+    ] {
+        if kind != EndpointKind::Round { continue; }
+        let mut cap = PathBuilder::new();
+        if let Some(from) = from {
+            let angle = (tip.y - from.y).atan2(tip.x - from.x).to_degrees();
+            cap.add_arc(Rect::from_xywh(tip.x - radius, tip.y - radius, radius * 2.0, radius * 2.0), angle - 90.0, 180.0);
+            cap.close();
+        } else {
+            cap.add_circle(tip, radius, None);
+        }
+        outline = outline.op(&cap.detach(), PathOp::Union)?;
+    }
+    Some(outline)
 }
 
 /// Configure stroke style + width + cap + the optional dash effect on `paint`.
@@ -321,7 +368,7 @@ mod tests {
         Stroke, StrokeCap, SubPath, VertexType,
     };
     use crate::scene::shape::RadialShapeData;
-    use crate::scene::paint_data::ArrowheadKind;
+    use crate::scene::paint_data::EndpointKind;
     use skia_safe::{surfaces, Color, Surface};
 
     const RED: u32 = 0xFF0000FF;
@@ -769,8 +816,8 @@ mod tests {
                 ..Shape::default()
             };
             s.points = Some(PointsData {
-                start_arrowhead: ArrowheadKind::None,
-                end_arrowhead: ArrowheadKind::None,
+                start_endpoint: EndpointKind::None,
+                end_endpoint: EndpointKind::None,
                 points: vec![(0.0, 0.0), (100.0, 0.0)],
             });
             s.strokes = vec![solid_stroke(RED, 8.0, position)];

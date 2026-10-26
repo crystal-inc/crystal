@@ -21,7 +21,6 @@ export type PropertyPanelSectionId =
   | 'effects'
   | 'appearance'
   | 'behavior'
-  | 'arrowheads'
   | 'image'
   | 'export';
 
@@ -82,7 +81,11 @@ export const PROPERTY_PANEL_SECTIONS = [
   },
   {
     id: 'stroke',
-    properties: [PROPERTY_TARGET.strokes],
+    properties: [
+      PROPERTY_TARGET.strokes,
+      PROPERTY_TARGET.endpoints.start,
+      PROPERTY_TARGET.endpoints.end,
+    ],
   },
   {
     id: 'cornerRadius',
@@ -108,10 +111,6 @@ export const PROPERTY_PANEL_SECTIONS = [
   {
     id: 'behavior',
     properties: [PROPERTY_TARGET.behavior],
-  },
-  {
-    id: 'arrowheads',
-    properties: [PROPERTY_TARGET.arrowheads.start],
   },
   {
     id: 'image',

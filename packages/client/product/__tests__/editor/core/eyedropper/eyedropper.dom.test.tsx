@@ -1,16 +1,28 @@
+import * as Y from 'yjs';
+import { applyEditIntents, WorkspaceActionRunner } from '@repo/workspace';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { bindingTargetKey } from '@repo/engine/tokens';
+import { textFills } from '@test/_textFills';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
   createNode,
+  resolveTextRange,
+  captureTextRange,
   buildTextDocFragment,
-  readTextRangeColor,
+  readTextRangeFills,
   textFragmentToPmJson,
   textSchema,
 } from '@repo/engine/nodes';
 import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
 import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  nodeSceneTarget,
+  resolveSceneTarget,
+  textRangeReferenceForTarget,
+} from '@repo/engine/scene';
 import type { EyedropperSession } from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
@@ -457,6 +469,16 @@ describe('editor eyedropper', () => {
         const graph = doc.getPages()[0]!.sceneGraph;
         const node = createTestNode('text', { fills: { fills: [] } });
         node.id = 'text';
+        node.components.valueSources = {
+          sources: {
+            [bindingTargetKey({
+              kind: 'fill',
+              fillKey: 'text-fill',
+              field: 'paint',
+              range: { from: 1, to: 4 },
+            })]: { source: '{color.red}' },
+          },
+        };
         node.components.text!.doc = buildTextDocFragment([
           {
             runs: [
@@ -464,8 +486,8 @@ describe('editor eyedropper', () => {
                 text: 'red',
                 marks: [
                   {
-                    type: 'color',
-                    attrs: { value: '#ff0000', tokenRef: 'color.red' },
+                    type: 'fills',
+                    attrs: { value: textFills('#ff0000'), tokenRef: null },
                   },
                   { type: 'fontSize', attrs: { value: 24 } },
                 ],
@@ -473,7 +495,10 @@ describe('editor eyedropper', () => {
               {
                 text: 'blue',
                 marks: [
-                  { type: 'color', attrs: { value: '#0000ff' } },
+                  {
+                    type: 'fills',
+                    attrs: { value: textFills('#0000ff'), tokenRef: null },
+                  },
                   { type: 'fontSize', attrs: { value: 30 } },
                 ],
               },
@@ -517,8 +542,11 @@ describe('editor eyedropper', () => {
     });
     expect(sizes).toEqual([24, 30]);
     expect(
-      readTextRangeColor(graph.getNode('text')!.components.text!.doc),
-    ).toEqual({ r: 0, g: 1, b: 0, a: 1 });
+      readTextRangeFills(
+        graph.getNode('text')!.components.text!.doc,
+        graph.getNode('text')!.components.fills?.fills ?? [],
+      ),
+    ).toEqual(textFills('#00ff00'));
     expect(doc.undo.undoStackLength).toBe(before + 1);
     await doc.undo.undo();
     expect(
@@ -556,19 +584,34 @@ describe('editor eyedropper', () => {
           });
           const node = createTestNode('text', { fills: { fills: [] } });
           node.id = 'text-source';
+          node.components.valueSources = {
+            sources: {
+              [bindingTargetKey({
+                kind: 'fill',
+                fillKey: 'text-fill',
+                field: 'paint',
+                range: { from: 4, to: 8 },
+              })]: { source: '{color.blue}' },
+            },
+          };
           node.components.text!.doc = buildTextDocFragment([
             {
               runs: [
                 {
                   text: 'red',
-                  marks: [{ type: 'color', attrs: { value: '#ff0000' } }],
+                  marks: [
+                    {
+                      type: 'fills',
+                      attrs: { value: textFills('#ff0000'), tokenRef: null },
+                    },
+                  ],
                 },
                 {
                   text: 'blue',
                   marks: [
                     {
-                      type: 'color',
-                      attrs: { value: '#0000ff', tokenRef: 'color.blue' },
+                      type: 'fills',
+                      attrs: { value: textFills('#0000ff'), tokenRef: null },
                     },
                   ],
                 },
@@ -626,4 +669,173 @@ describe('editor eyedropper', () => {
       }),
     );
   });
+});
+
+async function seedSampledTextInstance(
+  doc: WorkspaceDoc,
+  overrideContent: boolean,
+) {
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+  useActivePageStore.getState().setActivePageId(page.id);
+  const graph = page.sceneGraph;
+  const layerId = componentLayerId('label');
+  graph.addNode({
+    ...createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }),
+    id: 'set',
+  });
+  graph.addNode(
+    {
+      ...createTestNode('frame', { componentVariant: { coordinates: {} } }),
+      id: 'variant',
+    },
+    'set',
+  );
+  const text = createTestNode('text', { componentLayer: { id: layerId } });
+  text.id = 'source-label';
+  text.components.text!.doc = buildTextDocFragment([
+    {
+      runs: [
+        {
+          text: 'red',
+          marks: [{ type: 'fills', attrs: { value: textFills('#ff0000') } }],
+        },
+        {
+          text: 'blue',
+          marks: [{ type: 'fills', attrs: { value: textFills('#0000ff') } }],
+        },
+      ],
+    },
+  ]);
+  graph.addNode(text, 'variant');
+  graph.addNode({
+    ...createTestNode('frame', {
+      instance: { componentSetId: 'set', variantId: 'variant' },
+      instanceOverrides: { properties: [] },
+    }),
+    id: 'instance',
+  });
+  const target = {
+    kind: 'instance-layer',
+    instanceId: 'instance',
+    layerPath: [layerId],
+  } as const;
+  await new WorkspaceActionRunner(doc).run(
+    'Materialize text style',
+    (mutation) =>
+      applyEditIntents(doc, mutation, {
+        pageId: page.id,
+        intents: [
+          createSetPropertyIntent(
+            target,
+            { kind: 'text-field', field: 'fontSize' },
+            24,
+          ),
+          ...(overrideContent
+            ? [
+                createSetPropertyIntent(
+                  target,
+                  { kind: 'text-field', field: 'content' },
+                  'different',
+                ),
+              ]
+            : []),
+        ],
+      }),
+  );
+  useSelectionStore.getState().setSelection([target]);
+}
+
+it('keeps sampled instance Fill ranges anchored to matching source text after insertion', async () => {
+  const { doc, user } = await renderWithDoc(<ShortcutHost />, {
+    setup: (doc) => seedSampledTextInstance(doc, false),
+  });
+  const sampler = publishSampler();
+  await user.keyboard('i');
+  act(() =>
+    sampler
+      .sample()
+      .onPick(
+        { r: 0, g: 1, b: 0, a: 1 },
+        {
+          color: { r: 0, g: 1, b: 0, a: 1 },
+          clientX: 10,
+          clientY: 10,
+          shiftKey: false,
+        },
+      ),
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  const graph = doc.getPages()[0]!.sceneGraph;
+  const ranges = graph
+    .getNode('instance')!
+    .components.instanceOverrides!.properties.flatMap((override) =>
+      override.property.kind === 'text-field' &&
+      override.property.field === 'fills' &&
+      override.property.range
+        ? [override.property.range]
+        : [],
+    );
+  expect(ranges).toHaveLength(2);
+  const source = graph.getNode('source-label')!.components.text!.doc;
+  const paragraph = source.get(0) as Y.XmlElement;
+  const text = paragraph.get(0) as Y.XmlText;
+  act(() => text.insert(0, 'xx'));
+  expect(ranges.map((range) => resolveTextRange(source, range))).toEqual([
+    { from: 3, to: 6 },
+    { from: 6, to: 10 },
+  ]);
+});
+
+it('anchors sampled content overrides to the stable override text reference', async () => {
+  const { doc, user } = await renderWithDoc(<ShortcutHost />, {
+    setup: (doc) => seedSampledTextInstance(doc, true),
+  });
+  const sampler = publishSampler();
+  await user.keyboard('i');
+  act(() =>
+    sampler
+      .sample()
+      .onPick(
+        { r: 0, g: 1, b: 0, a: 1 },
+        {
+          color: { r: 0, g: 1, b: 0, a: 1 },
+          clientX: 10,
+          clientY: 10,
+          shiftKey: false,
+        },
+      ),
+  );
+  await awaitWorkspaceActionsIdle(doc);
+  const page = doc.getPages()[0]!;
+  const ranges = page.sceneGraph
+    .getNode('instance')!
+    .components.instanceOverrides!.properties.flatMap((override) =>
+      override.property.kind === 'text-field' &&
+      override.property.field === 'fills' &&
+      override.property.range
+        ? [override.property.range]
+        : [],
+    );
+  const resolved = resolveSceneTarget({
+    pageId: page.id,
+    graph: page.sceneGraph,
+    components: doc.componentIndex,
+    target: {
+      kind: 'instance-layer',
+      instanceId: 'instance',
+      layerPath: [componentLayerId('label')],
+    },
+  })!;
+  const reference = textRangeReferenceForTarget(resolved)!;
+  expect(
+    textSchema.nodeFromJSON(textFragmentToPmJson(reference)).textContent,
+  ).toBe('different');
+  expect(ranges.length).toBeGreaterThan(0);
+  for (const range of ranges)
+    expect(range.anchor).toBe(
+      captureTextRange(reference, { from: range.from, to: range.to }).anchor,
+    );
 });

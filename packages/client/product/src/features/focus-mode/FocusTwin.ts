@@ -37,6 +37,7 @@ import {
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
 import { createHtmlExportResources } from '@/features/html-export/createHtmlExportResources';
+import { loadHtmlImageSize } from '@/features/html-export/loadHtmlImageSize';
 import { focusDevice, type FocusDeviceId } from './core/focusDevices';
 import { resolveFocusFrame } from './core/resolveFocusFrame';
 import { beginFocusAssetSession, focusAssetCache } from './core/focusAssetCache';
@@ -298,6 +299,13 @@ export class FocusTwin {
   };
 
   private running = false;
+  private assetEpoch = 0;
+  private readonly pendingImageSizes = new Set<string>();
+  private imageSizeDecoding = false;
+  // Retain active sources independently of the bounded document reuse cache;
+  // otherwise a preview above its cache capacity would endlessly rediscover sizes.
+  private readonly imageSizes = new Map<string, { width: number; height: number }>();
+  private readonly imageSizesRead = new Set<string>();
   private ready = false;
   private expectedLoads = 0;
   private patchFailures = 0;
@@ -449,12 +457,15 @@ export class FocusTwin {
     this.mutableCounters.serializations += 1;
     const reader = effectiveExportReader(doc, page.sceneGraph);
     const device = focusDevice(this.device);
+    this.imageSizesRead.clear();
     try {
-      return serializeTwin(reader, this.frameId, {
+      const result = serializeTwin(reader, this.frameId, {
         layout: 'responsive',
         title: page.sceneGraph.getNode(this.frameId)?.name ?? 'Focus',
         resources: createHtmlExportResources(doc, {
           cache: focusAssetCache(doc),
+          imageSizes: this.imageSizes,
+          onImageSizeRequested: (source) => this.requestImageSize(source),
         }),
         scene: svgExportSceneContext(doc, page.sceneGraph),
         behavior: { host: 'twin' },
@@ -463,6 +474,13 @@ export class FocusTwin {
             ? undefined
             : { width: device.width, height: device.height },
       });
+      if (result.ok) this.decodeNextImageSize();
+      else this.pendingImageSizes.clear();
+      for (const source of this.imageSizes.keys())
+        if (!this.imageSizesRead.has(source)) this.imageSizes.delete(source);
+      for (const source of this.pendingImageSizes)
+        if (!this.imageSizesRead.has(source)) this.pendingImageSizes.delete(source);
+      return result;
     } catch (error) {
       return {
         ok: false,
@@ -474,6 +492,34 @@ export class FocusTwin {
         warnings: [],
       };
     }
+  }
+
+  private requestImageSize(source: string): void {
+    this.imageSizesRead.add(source);
+    const cached = focusAssetCache(this.options.doc).imageSizes?.get(source);
+    if (cached) this.imageSizes.set(source, cached);
+    if (this.imageSizes.has(source) || this.pendingImageSizes.has(source)) return;
+    this.pendingImageSizes.add(source);
+  }
+
+  private decodeNextImageSize(): void {
+    if (this.imageSizeDecoding || !this.running) return;
+    const source = this.pendingImageSizes.values().next().value;
+    if (source === undefined) return;
+    const epoch = this.assetEpoch;
+    this.imageSizeDecoding = true;
+    void loadHtmlImageSize(this.options.doc, source).then((size) => {
+      if (epoch !== this.assetEpoch || !this.running) return;
+      this.pendingImageSizes.delete(source);
+      if (!size || !this.imageSizesRead.has(source)) return;
+      this.imageSizes.set(source, size);
+      focusAssetCache(this.options.doc).imageSizes?.set(source, size);
+      this.forceRelevant = true;
+      this.markDirty();
+    }).finally(() => {
+      this.imageSizeDecoding = false;
+      this.decodeNextImageSize();
+    });
   }
 
   /** Serialize and load the result; on failure report without loading. */
@@ -887,6 +933,10 @@ export class FocusTwin {
 
   /** Unsubscribe everything; idempotent. */
   private teardown(): void {
+    this.assetEpoch += 1;
+    this.pendingImageSizes.clear();
+    this.imageSizes.clear();
+    this.imageSizesRead.clear();
     if (this.inspecting) this.options.onInspect?.(null);
     this.inspecting = false;
     this.hostPrimary = false;

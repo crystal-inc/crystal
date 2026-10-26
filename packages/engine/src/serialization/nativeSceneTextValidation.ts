@@ -1,3 +1,4 @@
+import { validateFill } from './nativeSceneComponentValidation';
 import { textSchema } from '../nodes/text/schema';
 import {
   createStandaloneTextFragment,
@@ -289,9 +290,14 @@ function validatePmMarkValue(
   value: unknown,
   label: string,
 ): void {
-  if (['fontSize', 'fontWeight', 'colorOpacity'].includes(type))
+  if (type === 'fills') {
+    assertArray(value, label);
+    value.forEach((fill, index) => validateFill(fill, `${label}[${index}]`));
+    return;
+  }
+  if (['fontSize', 'fontWeight'].includes(type))
     return assertNumber(value, label);
-  if (['fontFamily', 'color'].includes(type)) return assertString(value, label);
+  if (['fontFamily'].includes(type)) return assertString(value, label);
   if (type === 'fontStyle')
     return assertEnum(value, ['normal', 'italic'], label);
   if (type === 'textDecoration')

@@ -21,7 +21,7 @@
  *                 draws as a plain rounded corner → `approximated` (still drawn, not
  *                 exact). Angular / diamond gradients have no SVG vector equivalent
  *                 and the pure engine can't bake them → `omitted` (dropped). Backdrop
- *                 blur, an unapplied blend mode, arrowheads, and dropped image
+ *                 blur, an unapplied blend mode, endpoints, and dropped image
  *                 attributes are likewise `omitted`.
  *  - `png`/`jpg`— render-core paints every feature natively to pixels → always
  *                 `vector` (faithful; there is no per-element loss in a raster paint).

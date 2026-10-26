@@ -60,7 +60,7 @@ describe('canonical property targets', () => {
     expectTypeOf<PropertyValue<typeof _fillPaint>>().toEqualTypeOf<Paint>();
     expectTypeOf<PropertyValue<typeof _textContent>>().toEqualTypeOf<string>();
     expectTypeOf<TextField>().toEqualTypeOf<
-      Exclude<keyof TextFieldValues, 'textAlign' | 'listStyle'>
+      Exclude<keyof TextFieldValues, 'textAlign' | 'listStyle' | 'fills'>
     >();
   });
 

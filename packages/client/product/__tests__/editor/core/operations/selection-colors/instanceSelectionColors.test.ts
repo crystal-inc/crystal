@@ -1,10 +1,12 @@
+import { textFills, textFillColor, textFillOpacity } from '@test/_textFills';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
-  captureTextColorRange,
+  captureTextRange,
   createStandaloneTextFragment,
   textFragmentToPmJson,
   textSchema,
+  resolveTextRange,
 } from '@repo/engine/nodes';
 import {
   componentLayerId,
@@ -14,7 +16,11 @@ import {
   textRangeReferenceForTarget,
 } from '@repo/engine/scene';
 import { createSetPropertyIntent } from '@repo/engine/operations';
-import { parseTokenId } from '@repo/engine/tokens';
+import {
+  asPureReference,
+  parseBindingTargetKey,
+  parseTokenId,
+} from '@repo/engine/tokens';
 import {
   applyEditIntents,
   propagateValueSources,
@@ -81,7 +87,15 @@ async function importedInstanceFixture(boundRange = { from: 8, to: 11 }) {
                     {
                       type: 'text',
                       text: 'source',
-                      marks: [{ type: 'color', attrs: { value: '#ff0000' } }],
+                      marks: [
+                        {
+                          type: 'fills',
+                          attrs: {
+                            value: textFills('#ff0000'),
+                            tokenRef: null,
+                          },
+                        },
+                      ],
                     },
                   ],
                 },
@@ -142,9 +156,10 @@ async function importedInstanceFixture(boundRange = { from: 8, to: 11 }) {
       pageId: page.id,
       sceneTarget: target,
       bindingTarget: {
-        kind: 'text',
-        field: 'color',
-        range: captureTextColorRange(reference, boundRange),
+        kind: 'fill',
+        fillKey: 'text-fill',
+        field: 'paint',
+        range: captureTextRange(reference, boundRange),
       },
       authoredSource: '{brand.green}',
     }),
@@ -166,8 +181,9 @@ async function importedInstanceFixture(boundRange = { from: 8, to: 11 }) {
   };
   const collect = () => collectSelectionColors(scope);
   const runs = () => {
-    const text = resolveSceneTarget({ ...scope, target })!.node.components
-      .text!;
+    const resolved = resolveSceneTarget({ ...scope, target })!;
+    const text = resolved.node.components.text!;
+    const reference = textRangeReferenceForTarget(resolved)!;
     const output: {
       text: string;
       color: unknown;
@@ -176,15 +192,40 @@ async function importedInstanceFixture(boundRange = { from: 8, to: 11 }) {
     }[] = [];
     textSchema
       .nodeFromJSON(textFragmentToPmJson(text.doc))
-      .descendants((run) => {
+      .descendants((run, pos) => {
         if (!run.isText) return;
-        const color = run.marks.find((mark) => mark.type.name === 'color');
+        const marks = run.marks.map((mark) => ({
+          type: mark.type.name,
+          attrs: mark.attrs,
+        }));
+        let token: string | null = null;
+        for (const [key, source] of Object.entries(
+          resolved.node.components.valueSources?.sources ?? {},
+        )) {
+          const binding = parseBindingTargetKey(key);
+          if (
+            binding.kind !== 'fill' ||
+            binding.fillKey !== 'text-fill' ||
+            binding.field !== 'paint' ||
+            binding.stopId !== undefined
+          )
+            continue;
+          const range =
+            binding.range === undefined
+              ? undefined
+              : resolveTextRange(reference, binding.range);
+          if (
+            range !== undefined &&
+            range.from <= pos &&
+            range.to >= pos + run.nodeSize
+          )
+            token = asPureReference(source.source);
+        }
         output.push({
           text: run.text ?? '',
-          color: color?.attrs.value,
-          token: color?.attrs.tokenRef,
-          opacity: run.marks.find((mark) => mark.type.name === 'colorOpacity')
-            ?.attrs.value,
+          color: textFillColor(marks),
+          token,
+          opacity: textFillOpacity(marks),
         });
       });
     return output;
@@ -253,7 +294,7 @@ describe('instance selection colors', () => {
       return propagateValueSources(doc, mutation, new Set(['brand.green']));
     });
     expect(runs()).toEqual([
-      { text: 'HELLOWO', color: '#ff0000', token: null, opacity: undefined },
+      { text: 'HELLOWO', color: '#ff0000ff', token: null, opacity: 1 },
       { text: 'RLD', color: '#ffff0080', token: 'brand.green', opacity: 0.5 },
     ]);
 
@@ -297,8 +338,8 @@ describe('instance selection colors', () => {
     edit.preview({ type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } }, 1);
     await edit.commit();
     expect(runs()).toEqual([
-      { text: 'HELLOWO', color: '#ff0000', token: null, opacity: undefined },
-      { text: 'RLD', color: '#0000ffff', token: null, opacity: undefined },
+      { text: 'HELLOWO', color: '#ff0000ff', token: null, opacity: 1 },
+      { text: 'RLD', color: '#0000ffff', token: null, opacity: 1 },
     ]);
     expect(collect().every((color) => color.boundPath === null)).toBe(true);
     expect(doc.undo.undoStackLength).toBe(undoCount + 1);
@@ -323,8 +364,10 @@ describe('instance selection colors', () => {
           createSetPropertyIntent(
             target,
             {
-              kind: 'text-field',
-              field: 'colorOpacity',
+              kind: 'collection-item-field',
+              component: 'fills',
+              itemId: 'text-fill',
+              field: 'opacity',
               range: { from: 8, to: 11 },
             },
             0.5,
@@ -356,7 +399,7 @@ describe('instance selection colors', () => {
         text: 'HELLOWO',
         color: '#00ff0080',
         token: 'brand.green',
-        opacity: undefined,
+        opacity: 1,
       },
       { text: 'RLD', color: '#0000ffff', token: null, opacity: 0.5 },
     ]);
@@ -376,7 +419,7 @@ describe('instance selection colors', () => {
         text: 'HELLOWO',
         color: '#ffff0080',
         token: 'brand.green',
-        opacity: undefined,
+        opacity: 1,
       },
       { text: 'RLD', color: '#0000ffff', token: null, opacity: 0.5 },
     ]);

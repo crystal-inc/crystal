@@ -1,10 +1,11 @@
 import {
   textFragmentToPmJson,
   textSchema,
-  captureTextColorRange,
-  textColorRangeIdentity,
+  readTextFillRuns,
+  resolveTextRange,
+  captureTextRange,
   type ValueSource,
-  type TextColorRange,
+  type TextRange,
   type TextAbsoluteRange,
 } from '@repo/engine/nodes';
 import {
@@ -23,7 +24,7 @@ import {
   parseBindingTargetKey,
   type BindingTarget,
 } from '@repo/engine/tokens';
-import { cssToRgba, equalPaint, isRGBA, type Paint } from '@repo/paint';
+import { equalPaint, type Paint } from '@repo/paint';
 import { canonicalJsonStringify, generateId } from '@repo/shared';
 
 export interface SelectionColorScope {
@@ -49,9 +50,14 @@ export type SelectionColorOccurrence =
   | {
       readonly kind: 'text';
       readonly target: SceneTarget;
-      readonly range: TextColorRange;
-      readonly tokenRef: string | null;
-      readonly paintBinding: BindingTarget;
+      readonly range: TextRange;
+      readonly itemId: string;
+      readonly itemIndex: number;
+      readonly persistedItemId: boolean;
+      readonly collectionLength: number;
+      readonly gradientStopIds?: readonly string[];
+      readonly opacityBinding: Extract<BindingTarget, { kind: 'fill' }>;
+      readonly paintBinding: Extract<BindingTarget, { kind: 'fill' }>;
       readonly displayedRange: TextAbsoluteRange;
       readonly textContentAtCapture: string;
     };
@@ -74,7 +80,7 @@ export function selectionColorOccurrenceKey(
     occurrence.kind,
     occurrence.kind === 'collection'
       ? [occurrence.collection, occurrence.itemId]
-      : occurrence.range,
+      : [occurrence.itemId, occurrence.range],
   ]);
 }
 
@@ -88,9 +94,12 @@ export function selectionColorOccurrenceMatches(
   )
     return false;
   if (a.kind === 'text' && b.kind === 'text')
-    return a.range.anchor !== undefined && b.range.anchor !== undefined
-      ? a.range.anchor === b.range.anchor
-      : a.range.from === b.range.from && a.range.to === b.range.to;
+    return (
+      a.itemId === b.itemId &&
+      (a.range.anchor !== undefined && b.range.anchor !== undefined
+        ? a.range.anchor === b.range.anchor
+        : a.range.from === b.range.from && a.range.to === b.range.to)
+    );
   if (
     a.kind !== 'collection' ||
     b.kind !== 'collection' ||
@@ -276,6 +285,7 @@ export function collectSelectionColors(
   for (const resolved of resolveScope(input)) {
     const { target, node } = resolved;
     for (const collection of ['fills', 'strokes'] as const) {
+      if (collection === 'fills' && node.components.text) continue;
       const items =
         collection === 'fills'
           ? node.components.fills?.fills
@@ -326,92 +336,92 @@ export function collectSelectionColors(
       });
     }
     const text = node.components.text;
-    // Renderer uses a visible solid node fill in preference to run marks.
-    if (
-      !text ||
-      node.components.fills?.fills.some(
-        (fill) => fill.visible && fill.paint.type === 'solid',
-      )
-    )
-      continue;
-    const pm = textSchema.nodeFromJSON(textFragmentToPmJson(text.doc));
+    if (!text) continue;
     const sourceFragment = textRangeReferenceForTarget(resolved) ?? text.doc;
     const sourceText = textSchema.nodeFromJSON(
       textFragmentToPmJson(sourceFragment),
     ).textContent;
-    const textContent = pm.textContent;
-    pm.descendants((run, position) => {
-      if (!run.isText) return;
-      const mark = run.marks.find(
-        (candidate) => candidate.type.name === 'color',
-      );
-      const value: unknown = mark?.attrs.value ?? '#000000';
-      const color =
-        typeof value === 'string'
-          ? cssToRgba(value)
-          : isRGBA(value)
-            ? value
-            : null;
-      if (!color) return;
-      const tokenRef: string | null =
-        typeof mark?.attrs.tokenRef === 'string' ? mark.attrs.tokenRef : null;
-      const displayedRange = { from: position, to: position + run.nodeSize };
-      const range: TextColorRange =
+    const textContent = textSchema.nodeFromJSON(
+      textFragmentToPmJson(text.doc),
+    ).textContent;
+    for (const run of readTextFillRuns(
+      text.doc,
+      node.components.fills?.fills ?? [],
+    )) {
+      const displayedRange = { from: run.from, to: run.to };
+      const range: TextRange =
         sourceText === textContent
-          ? captureTextColorRange(sourceFragment, displayedRange)
+          ? captureTextRange(sourceFragment, displayedRange)
           : displayedRange;
-      let paintBinding: BindingTarget = { kind: 'text', field: 'color', range };
-      let source =
-        node.components.valueSources?.sources[bindingTargetKey(paintBinding)];
-      // Keep the stored portable fallback while CRDT endpoints follow the run.
-      for (const [key, candidate] of Object.entries(
-        node.components.valueSources?.sources ?? {},
-      )) {
-        if (!key.startsWith('text:color:')) continue;
-        let stored: BindingTarget;
-        try {
-          stored = parseBindingTargetKey(key);
-        } catch {
-          continue;
-        }
-        if (
-          stored.kind === 'text' &&
-          stored.field === 'color' &&
-          stored.range !== undefined &&
-          textColorRangeIdentity(stored.range) === textColorRangeIdentity(range)
-        ) {
-          paintBinding = stored;
-          source = candidate;
-          break;
-        }
-      }
-      add(
-        { type: 'solid', color },
-        typeof run.marks.find(
-          (candidate) => candidate.type.name === 'colorOpacity',
-        )?.attrs.value === 'number'
-          ? Math.max(
-              0,
-              Math.min(
-                1,
-                run.marks.find(
-                  (candidate) => candidate.type.name === 'colorOpacity',
-                )!.attrs.value,
-              ),
-            )
-          : 1,
-        source ?? (tokenRef ? { source: `{${tokenRef}}` } : undefined),
-        {
-          kind: 'text',
-          target,
+      run.fills.forEach((fill, itemIndex) => {
+        if (!fill.visible || fill.paint.type === 'image') return;
+        const itemId = fill.referenceId ?? generateId();
+        const paintBinding: BindingTarget = {
+          kind: 'fill',
+          fillKey: itemId,
+          field: 'paint',
+          itemIndex,
           range,
-          tokenRef,
-          paintBinding,
-          displayedRange,
-          textContentAtCapture: textContent,
-        },
-      );
-    });
+        };
+        const opacityBinding: BindingTarget = {
+          ...paintBinding,
+          field: 'opacity',
+        };
+        const sourceFor = (
+          binding: Extract<BindingTarget, { kind: 'fill' }>,
+        ) => {
+          const sources = node.components.valueSources?.sources ?? {};
+          for (const [key, value] of Object.entries(sources)) {
+            let candidate: BindingTarget;
+            try {
+              candidate = parseBindingTargetKey(key);
+            } catch {
+              continue;
+            }
+            if (
+              candidate.kind !== 'fill' ||
+              candidate.fillKey !== binding.fillKey ||
+              candidate.field !== binding.field ||
+              candidate.stopId !== binding.stopId ||
+              candidate.range === undefined
+            )
+              continue;
+            const covered = resolveTextRange(sourceFragment, candidate.range);
+            if (covered.from <= run.from && covered.to >= run.to) return value;
+          }
+          return run.inherited
+            ? sources[bindingTargetKey({ ...binding, range: undefined })]
+            : undefined;
+        };
+        add(
+          fill.paint,
+          fill.opacity,
+          sourceFor(paintBinding),
+          {
+            kind: 'text',
+            target,
+            range,
+            itemId,
+            itemIndex,
+            persistedItemId: fill.referenceId !== undefined,
+            collectionLength: run.fills.length,
+            ...(fill.paint.type === 'solid'
+              ? {}
+              : { gradientStopIds: fill.paint.stops.map((stop) => stop.id) }),
+            paintBinding,
+            opacityBinding,
+            displayedRange,
+            textContentAtCapture: textContent,
+          },
+          fill.paint.type === 'solid'
+            ? null
+            : fill.paint.stops.map(
+                (stop) =>
+                  sourceFor({ ...paintBinding, stopId: stop.id }) ?? null,
+              ),
+        );
+      });
+    }
   }
   const order = { token: 0, style: 1, paint: 2 };
   return groups
