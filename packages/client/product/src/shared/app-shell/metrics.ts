@@ -5,7 +5,7 @@ export const TITLEBAR_CONTROLS_GAP = 6;
 
 /** Leading edge of the macOS traffic lights — mirrors `trafficLightPosition.x`
  *  in `apps/native/src-tauri/tauri.conf.json`. Change one and change the other. */
-export const TRAFFIC_LIGHT_INSET = 24;
+export const TRAFFIC_LIGHT_INSET = 18;
 
 /**
  * Extra leading padding for a left-panel content root, so the panel's items

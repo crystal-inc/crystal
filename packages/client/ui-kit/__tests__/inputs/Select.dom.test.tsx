@@ -199,6 +199,20 @@ describe('Select (custom dropdown)', () => {
     expect(trigger().textContent).toContain('primitives/brand');
   });
 
+  it('can name a nested selection by its option alone', () => {
+    render(
+      <Select
+        aria-label='Test'
+        value='brand'
+        options={NESTED}
+        selectionLabel='option'
+        onChange={() => undefined}
+      />,
+    );
+    expect(trigger().textContent).toContain('brand');
+    expect(trigger().textContent).not.toContain('primitives');
+  });
+
   it('marks the listbox single-selectable', async () => {
     const user = userEvent.setup();
     render(<Harness options={FLAT} initial='normal' />);

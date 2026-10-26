@@ -6,11 +6,11 @@ const AREA = { x: 100, y: 50, width: 1000, height: 600 };
 const LAYOUT = { shares: { main: 2 / 3, side: 1 / 3 }, maximizedPaneId: null };
 
 describe('resolveSplitDropZone', () => {
-  it('answers the side pane over the trailing half, in window coordinates', () => {
+  it('answers the right half over the trailing half, in window coordinates', () => {
     const zone = resolveSplitDropZone({ x: 900, y: 300 }, AREA, LAYOUT, 6);
     const { side } = splitPaneGeometry(1000, 600, LAYOUT, 6);
     expect(zone).toEqual({
-      pane: 'side',
+      side: 'right',
       rect: {
         x: 100 + side.left,
         y: 50 + side.top,
@@ -20,11 +20,11 @@ describe('resolveSplitDropZone', () => {
     });
   });
 
-  it('answers Main over the leading half', () => {
+  it('answers the left half over the leading half', () => {
     const zone = resolveSplitDropZone({ x: 300, y: 300 }, AREA, LAYOUT, 6);
     const { main } = splitPaneGeometry(1000, 600, LAYOUT, 6);
     expect(zone).toEqual({
-      pane: 'main',
+      side: 'left',
       rect: {
         x: 100 + main.left,
         y: 50 + main.top,
@@ -32,6 +32,17 @@ describe('resolveSplitDropZone', () => {
         height: main.height,
       },
     });
+  });
+
+  it('reads each half from the mirrored split when Main sits on the right', () => {
+    const geometry = splitPaneGeometry(1000, 600, LAYOUT, 6, 'right');
+    const left = resolveSplitDropZone({ x: 300, y: 300 }, AREA, LAYOUT, 6, 'right');
+    const right = resolveSplitDropZone({ x: 900, y: 300 }, AREA, LAYOUT, 6, 'right');
+    expect(left?.side).toBe('left');
+    expect(left?.rect.x).toBe(100 + geometry.side.left);
+    expect(left?.rect.width).toBe(geometry.side.width);
+    expect(right?.side).toBe('right');
+    expect(right?.rect.width).toBe(geometry.main.width);
   });
 
   it('offers nothing outside the work area', () => {

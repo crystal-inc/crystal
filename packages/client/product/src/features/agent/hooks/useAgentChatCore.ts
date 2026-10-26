@@ -40,7 +40,10 @@ import { activeAgentTurn } from '../domain/agentTimeline';
 import { useAgentQueryCache } from '../queries/useAgentQueryCache';
 import { useAgentModels } from '../queries/useAgentModels';
 import { useAgentSessions } from '../queries/useAgentSessions';
-import { useAgentTimeline } from './useAgentTimeline';
+import {
+  useAgentTimeline,
+  useAgentTimelineReplaying,
+} from './useAgentTimeline';
 
 export interface UseAgentChatInput {
   readonly documentId: string;
@@ -67,6 +70,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const modelsQuery = useAgentModels();
   const sessionsQuery = useAgentSessions(input.documentId);
   const snapshot = useAgentTimeline(input.sessionId, input.documentId);
+  const replaying = useAgentTimelineReplaying(input.sessionId);
   const { activePageId } = usePages();
   const selectedIds = useSelectedIds();
   const graph = useSceneGraph();
@@ -223,6 +227,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       attachments,
       notices,
       title: session?.title ?? null,
+      loading: replaying,
     },
     actions: {
       setDraft,

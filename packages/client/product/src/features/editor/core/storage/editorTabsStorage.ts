@@ -10,6 +10,18 @@ const reference = z.unknown().transform((value, context) => {
     return z.NEVER;
   }
 });
+const canvas = z.object({
+  kind: z.literal('canvas'),
+  workspaceId: id,
+  pageId: id,
+  reference: reference.optional(),
+});
+const browser = z.object({
+  kind: z.literal('browser'),
+  contentViewId: id,
+  workspaceId: id.optional(),
+  reference: reference.optional(),
+});
 const schema = z
   .object({
     version: z.literal(1),
@@ -19,17 +31,13 @@ const schema = z
         title: z.string(),
         workspaceName: z.string().optional(),
         resource: z.discriminatedUnion('kind', [
+          canvas,
+          browser,
           z.object({
-            kind: z.literal('canvas'),
-            workspaceId: id,
-            pageId: id,
-            reference: reference.optional(),
-          }),
-          z.object({
-            kind: z.literal('browser'),
-            contentViewId: id,
-            workspaceId: id.optional(),
-            reference: reference.optional(),
+            kind: z.literal('split'),
+            splitId: id,
+            primary: z.discriminatedUnion('kind', [canvas, browser]),
+            mainSide: z.enum(['left', 'right']),
           }),
         ]),
       }),
@@ -41,10 +49,9 @@ const schema = z
   .superRefine((value, context) => {
     const ids = new Set(value.tabs.map((tab) => tab.id));
     for (const tab of value.tabs) {
-      if (
-        tab.resource.reference &&
-        tab.resource.reference.workspaceId !== tab.resource.workspaceId
-      )
+      const view =
+        tab.resource.kind === 'split' ? tab.resource.primary : tab.resource;
+      if (view.reference && view.reference.workspaceId !== view.workspaceId)
         context.addIssue({
           code: 'custom',
           message: 'Tab origin names another workspace',
@@ -70,7 +77,11 @@ export function createEditorTabsStorage(ownerId: string) {
         ...result.data,
         contextWorkspaceId:
           result.data.contextWorkspaceId ??
-          (active?.kind === 'canvas' ? active.workspaceId : null),
+          (active?.kind === 'canvas'
+            ? active.workspaceId
+            : active?.kind === 'split' && active.primary.kind === 'canvas'
+              ? active.primary.workspaceId
+              : null),
       };
     },
     write(snapshot: { tabs: readonly unknown[]; activeTabId: string | null }) {

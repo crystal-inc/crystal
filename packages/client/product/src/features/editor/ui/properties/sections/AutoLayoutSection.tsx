@@ -393,8 +393,10 @@ export function AutoLayoutDetails({
     </InputRow>
   );
 
+  // The alignment block ends with the same 12px the size row leaves above the
+  // mode selector (stack gap + its top padding).
   return (
-    <Properties.Stack gap='2'>
+    <Properties.Stack gap='3'>
       <Properties.Field className='!items-start'>
         <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'>
           <Properties.Stack gap='1' className='min-w-0 pr-2'>

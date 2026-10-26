@@ -66,6 +66,8 @@ export default defineConfig({
     // Keep the module beside its WASM, which it resolves using import.meta.url.
     exclude: ['harfbuzzjs'],
   },
+  // Module workers (the page preview worker's); they may split chunks.
+  worker: { format: 'es' },
   build: {
     rollupOptions: {
       output: {

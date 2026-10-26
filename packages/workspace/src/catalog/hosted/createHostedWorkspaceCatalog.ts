@@ -21,6 +21,7 @@ import type {
   TeamId,
 } from '../types';
 import type { WorkspacePreviewRepository } from '../../preview/types';
+import type { PagePreviewReader } from '../../preview/pagePreviewTypes';
 
 function workspace<T extends WorkspaceRecord>(value: T) {
   const location: WorkspaceLocation =
@@ -59,6 +60,8 @@ export async function createHostedWorkspaceCatalog(input: {
   api: Pick<ApiContractClient, 'catalog' | 'teams'>;
   session: HostedCatalogSession;
   previews: WorkspacePreviewRepository;
+  /** The server-rendered page pictures; a hosted client only reads them. */
+  pagePreviews: PagePreviewReader;
   signal?: AbortSignal;
   /** Release only this catalog subscription when the actor feed is shared. */
   subscribeEvents?: (
@@ -205,6 +208,7 @@ export async function createHostedWorkspaceCatalog(input: {
       ({ ...value, authority: 'hosted' }) as TeamSummary;
     return {
       previews: input.previews,
+      pagePreviews: input.pagePreviews,
       getLocalIdentity: () =>
         read(async () => ({ userId: identity.userId as UserId })),
       getWorkspace: (id) =>
@@ -361,3 +365,4 @@ export async function createHostedWorkspaceCatalog(input: {
     throw error;
   }
 }
+

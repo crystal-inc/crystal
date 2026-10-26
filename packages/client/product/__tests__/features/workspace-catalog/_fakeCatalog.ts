@@ -39,6 +39,11 @@ export function createFakeWorkspaceCatalog() {
       failGeneration: async () => null,
       subscribe: vi.fn(() => () => undefined),
     },
+    pagePreviews: {
+      list: async () => [],
+      readAsset: async () => null,
+      subscribe: () => () => undefined,
+    },
     listTeams: vi.fn(async () => []),
     setCurrentTeam: vi.fn(async () => undefined),
     getWorkspace: vi.fn(async (id) => {

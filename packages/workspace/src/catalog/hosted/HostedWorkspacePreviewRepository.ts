@@ -12,9 +12,11 @@ import type {
 } from '@repo/api-contracts';
 import { workspacePreviewAssetSchema } from '@repo/api-contracts';
 import {
+  decodeWorkspacePreviewAssetBytes,
   decodeWorkspacePreviewManifest,
   parseWorkspacePreviewLease,
 } from '../../preview/previewCodec';
+import { isTransportNotFound } from './transportErrors';
 import type {
   WorkspacePreviewRepository,
   WorkspacePreviewManifest,
@@ -95,22 +97,14 @@ export class HostedWorkspacePreviewRepository implements WorkspacePreviewReposit
     const raw = await this.options.client
       .readAsset({ reference })
       .catch((error: unknown) => {
-        if (
-          error !== null &&
-          typeof error === 'object' &&
-          'status' in error &&
-          error.status === 404
-        )
-          return null;
+        if (isTransportNotFound(error)) return null;
         throw error;
       });
     this.active();
     if (raw === null) return null;
     const asset = workspacePreviewAssetSchema.parse(raw);
     return {
-      bytes: Uint8Array.from(atob(asset.bytesBase64), (char) =>
-        char.charCodeAt(0),
-      ),
+      bytes: decodeWorkspacePreviewAssetBytes(asset.bytesBase64),
       mimeType: asset.mimeType,
     };
   }

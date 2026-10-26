@@ -2,6 +2,7 @@ import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
 } from '@repo/api-contracts';
+import { Cloud, Computer } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
   localModelsExpected,
@@ -62,6 +63,13 @@ export function AiModelSelect({
       : []),
   ];
   const selected = models.find((model) => model.id === value);
+  // Where the chosen model runs is shown as an icon, not as its group's name.
+  const LocationIcon =
+    selected?.executionLocation === 'device'
+      ? Computer
+      : selected?.executionLocation === 'crystal'
+        ? Cloud
+        : null;
   return (
     // A flex row, so the trigger is a shrinkable flex item: in a plain block it
     // keeps its content width and overflows its neighbours instead of truncating.
@@ -80,6 +88,23 @@ export function AiModelSelect({
             : (selected?.displayName ?? 'Model unavailable')
         }
         appearance='plain'
+        selectionLabel='option'
+        {...(LocationIcon
+          ? {
+              leadingIcon: (
+                <LocationIcon
+                  aria-label={
+                    selected?.executionLocation === 'device'
+                      ? 'On this device'
+                      : 'AI Crystal'
+                  }
+                  size={14}
+                  strokeWidth={1.6}
+                  className='mr-1'
+                />
+              ),
+            }
+          : {})}
         menuSurface='floating'
         menuMinWidth={280}
         className='min-w-0 max-w-56 focus-visible:outline-foreground'

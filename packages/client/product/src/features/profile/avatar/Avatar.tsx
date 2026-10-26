@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Profile } from '@repo/api-contracts';
 import { useImageSource } from '@/shared/images/useImageSource';
 import { useAvatarImage } from './queries/useAvatarImage';
+import { avatarColor } from './avatarColor';
 
 function Image({ url, fallback }: { url: string; fallback: string }) {
   const [failed, setFailed] = useState(false);
@@ -61,8 +62,14 @@ export function Avatar({
     <span
       role='img'
       aria-label={alt}
-      style={{ width: size, height: size }}
-      className={`flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full bg-app-control text-label font-medium uppercase text-foreground ${className}`}
+      style={{
+        width: size,
+        height: size,
+        backgroundColor: avatarColor(profile.email),
+        // Below the label size's comfortable circle, the initials shrink with it.
+        fontSize: size < 26 ? Math.round(size * 0.45) : undefined,
+      }}
+      className={`flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full text-label font-medium uppercase text-[var(--avatar-foreground)] ${className}`}
     >
       {profile.managedAvatarId ? (
         <ManagedImage

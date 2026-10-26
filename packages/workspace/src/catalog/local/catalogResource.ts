@@ -23,6 +23,7 @@ import {
 import { getCatalogRoots, type CatalogStorageRoots } from './catalogRoots';
 import { createCatalogSync, REMOTE_SYNC_ORIGIN } from './catalogSync';
 import { createVisitReconciler, readVisitRegister } from './catalogVisits';
+import { onlyPagePreviewInvalidations } from '../catalogKeys';
 import type { WorkspaceVisit } from '../types';
 
 const DEFAULT_DATABASE_NAME = 'designer-workspace-catalog-v1';
@@ -301,8 +302,13 @@ async function buildCatalogResource(
     const notify = () => {
       for (const listener of [...listeners]) listener();
     };
+    // A page-preview bump changes no listing; only its own repository reports it.
+    const observeRoot = (events: Y.YEvent<Y.AbstractType<unknown>>[]) => {
+      if (onlyPagePreviewInvalidations(events, roots.previews)) return;
+      notify();
+    };
     const observedRoots = Object.values(roots);
-    observedRoots.forEach((root) => root.observeDeep(notify));
+    observedRoots.forEach((root) => root.observeDeep(observeRoot));
     const reconcileVisits = createVisitReconciler(
       ydoc,
       roots.visits,
@@ -336,7 +342,7 @@ async function buildCatalogResource(
             detached = true;
             clearInterval(polling);
             ydoc.off('update', pushOnChange);
-            observedRoots.forEach((root) => root.unobserveDeep(notify));
+            observedRoots.forEach((root) => root.unobserveDeep(observeRoot));
             ydoc.off('afterTransaction', reconcileVisits);
             listeners.clear();
             sync?.destroy();

@@ -102,7 +102,14 @@ fn addressed_export_adapter_signatures_are_exact() {
         (
             "export_node",
             signature(
-                &["id", "scale", "format", "quality", "contents_only"],
+                &[
+                    "id",
+                    "scale",
+                    "format",
+                    "quality",
+                    "contents_only",
+                    "text_working_bytes",
+                ],
                 "number",
             ),
         ),
