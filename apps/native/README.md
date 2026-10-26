@@ -138,26 +138,23 @@ independent of any slot, while their WebView remains incognito. The single
 commands instead of invoking Cargo/Tauri directly. A `release` build bakes the
 `VITE_API_URL` it is given; without one it points at the local dev stack.
 
-Native session credentials use the Data Protection Keychain. Each developer
-needs an **Apple Development** signing identity and a Mac App Development
-provisioning profile authorizing their Mac and Crystal's dev bundle IDs.
-A profile for `com.crystal.design.dev.*` can cover dev slots and E2E worktrees.
-Keep certificates, private keys and profiles outside the repository.
+Each macOS developer sets up their **own** local signing identity once. In
+**Keychain Access**, select the **login** keychain, then open **Certificate
+Assistant → Create a Certificate**. Name it exactly **Crystal Local
+Development**, choose **Self Signed Root** for the identity type and **Code
+Signing** for the certificate type, and complete the assistant. Keep its private
+key in that Mac's login keychain; do not export or share it with teammates or
+commit a `.p12` file. Each developer can use the same certificate name because
+the underlying private keys remain separate.
 
-The launcher finds profiles in Xcode's standard user profile directories.
-If multiple profiles match, set `APPLE_PROVISIONING_PROFILE` to the desired
-profile's path. `APPLE_SIGNING_IDENTITY` can select a certificate when needed;
-otherwise the profile must match exactly one valid installed identity.
-Production packaging needs a **Developer ID Application** identity and a
-matching Developer ID provisioning profile for `com.crystal.design`.
-Ad-hoc signing cannot authorize persistent native credentials.
-
-Profiles are checked before building or replacing a working dev installation.
-Only the main app receives its private credential entitlement; bundled Node
-and the plugin host do not share it. Sessions remain local to this Mac and
-available when it is unlocked, without a user-presence requirement. Old
-file-based Keychain entries are neither read nor deleted; sign in again after
-switching storage. No plaintext fallback is used.
+Run `security find-identity -v -p codesigning` and check that **Crystal Local
+Development** appears among the valid identities. Then run `pnpm native:dev`
+from the repository root. The launcher stops before building if the identity
+is unavailable. A stable signing identity lets later debug builds keep the
+same Keychain access requirement. The existing ad hoc signed app may prompt
+once when switching identities; choose **Always Allow** only after confirming
+the request is for this app. Use a distribution identity for shipped builds,
+never this local certificate.
 
 ### Previewing a native dev app
 

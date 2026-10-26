@@ -23,8 +23,9 @@ pub use store::{
 
 struct CredentialsState(Arc<dyn RefreshTokenStore>);
 
-/// Keep Security.framework work off the main thread, including when the
-/// credential store is unavailable or the device is locked.
+/// Run a store call off the command thread. A Keychain call can block on a
+/// system prompt (locked keychain, access confirmation); a synchronous Tauri
+/// command runs on the main thread and would freeze the window behind it.
 async fn run_blocking<T: Send + 'static>(
     call: impl FnOnce() -> Result<T, CredentialError> + Send + 'static,
 ) -> Result<T, CredentialError> {
