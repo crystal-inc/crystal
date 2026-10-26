@@ -92,7 +92,7 @@ describe('textSchema marks', () => {
     ['fontFamily', 'Inter'],
     ['fontWeight', 400],
     ['fontStyle', 'normal'],
-    ['color', '#000000'],
+    ['fills', []],
     ['textDecoration', 'none'],
     ['textCase', 'none'],
     ['textDecorationStyle', null],
@@ -290,7 +290,7 @@ describe('textSchema marks', () => {
     it('visual-only marks → null (color, decoration variants, hyperlink)', () => {
       // These would either reveal glyphs underneath the transparent editable
       // (color) or add no metric (decoration) — kept out of the CSS path.
-      expect(buildMarkStyle('color', '#ff0000')).toBeNull();
+      expect(buildMarkStyle('fills', [])).toBeNull();
       expect(buildMarkStyle('textDecoration', 'underline')).toBeNull();
       expect(
         buildMarkStyle('hyperlink', {
@@ -375,8 +375,8 @@ describe('textSchema marks', () => {
       expect(out.attrs?.style).toBe('text-transform:uppercase');
     });
 
-    it("color mark stays bare so editable color: transparent isn't overridden", () => {
-      const out = callToDOM('color', '#ff0000');
+    it("fills mark stays bare so editable color: transparent isn't overridden", () => {
+      const out = callToDOM('fills', []);
       expect(out.attrs).toBeUndefined();
     });
 
@@ -458,7 +458,7 @@ describe('textSchema marks', () => {
       'fontFamily',
       'fontWeight',
       'fontStyle',
-      'color',
+      'fills',
       'lineHeight',
       'letterSpacing',
       'textDecoration',

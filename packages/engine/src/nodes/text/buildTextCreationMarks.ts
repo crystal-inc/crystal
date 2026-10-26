@@ -24,10 +24,6 @@ export function buildTextCreationMarks(
       value: runs.fontWeight,
       tokenRef: null,
     }),
-    textSchema.marks.color.create({
-      value: preset.runs.color,
-      tokenRef: null,
-    }),
     textSchema.marks.lineHeight.create({
       value: runs.lineHeight,
       tokenRef: null,

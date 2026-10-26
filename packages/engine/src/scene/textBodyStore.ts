@@ -6,9 +6,9 @@ import {
   type TextDocJson,
 } from '../nodes/text/textDocFragment';
 import {
-  captureTextColorRange,
-  resolvePinnedTextColorRange,
-} from '../nodes/text/textColorRange';
+  captureTextRange,
+  resolvePinnedTextRange,
+} from '../nodes/text/textRange';
 import {
   INSTANCE_OVERRIDES_RANGE_ANCHOR_PREFIX,
   TEXT_BODY,
@@ -161,14 +161,20 @@ function copy(ds: DeleteSet): DeleteSet {
 }
 
 /** Replace a body's content with `json` in place (observers keep firing). */
-export function replaceTextBodyContent(fragment: Y.XmlFragment, json: TextDocJson): void {
+export function replaceTextBodyContent(
+  fragment: Y.XmlFragment,
+  json: TextDocJson,
+): void {
   while (fragment.length > 0) fragment.delete(0, 1);
   hydrateTextFragment(fragment, json);
 }
 
 /** Encode a fresh body holding `json` as its first update (one carrier
  * entry; under the compact store, the node's first `text` op). */
-export function initialTextBodyUpdate(json: TextDocJson, clientID?: number): Uint8Array {
+export function initialTextBodyUpdate(
+  json: TextDocJson,
+  clientID?: number,
+): Uint8Array {
   return initialEntry(json, clientID);
 }
 
@@ -186,7 +192,7 @@ export function conversionClientId(nodeId: string): number {
   let hash = 2166136261;
   for (let index = 0; index < nodeId.length; index += 1)
     hash = Math.imul(hash ^ nodeId.charCodeAt(index), 16777619);
-  return (hash >>> 0) || 1;
+  return hash >>> 0 || 1;
 }
 
 /** A detached carrier holding a new body with `json` (attach it under
@@ -206,7 +212,9 @@ export function copyTextBodyCarrier(source: TextBodyCarrier): TextBodyCarrier {
   const carrier = new Y.Array<Uint8Array>();
   const entries = source.toArray();
   if (entries.length > 0)
-    carrier.push([entries.length === 1 ? entries[0]! : Y.mergeUpdates(entries)]);
+    carrier.push([
+      entries.length === 1 ? entries[0]! : Y.mergeUpdates(entries),
+    ]);
   return carrier;
 }
 
@@ -273,7 +281,6 @@ export interface ExternalTextBody {
   readonly [EXTERNAL_TEXT_BODY]: true;
   fragment(): Y.XmlFragment;
 }
-
 
 export function externalTextBody(
   fragment: () => Y.XmlFragment,
@@ -440,7 +447,8 @@ export class TextBodyStore {
     const handler = (event: Y.YArrayEvent<Uint8Array>) => {
       for (const item of event.changes.added) {
         for (const entry of item.content.getContent() as Uint8Array[]) {
-          if (!(entry instanceof Uint8Array) || body.applied.has(entry)) continue;
+          if (!(entry instanceof Uint8Array) || body.applied.has(entry))
+            continue;
           body.applied.add(entry);
           integrate(body.doc, entry);
         }
@@ -570,7 +578,7 @@ export function convertLegacyTextBody(
       )
     )
       continue;
-    const resolved = resolvePinnedTextColorRange(legacy, {
+    const resolved = resolvePinnedTextRange(legacy, {
       from: 0,
       to: 0,
       anchor: value,
@@ -584,7 +592,7 @@ export function convertLegacyTextBody(
   yNode.set(TEXT_BODY, carrier);
   const fragment = textBodyStoreFor(yNode.doc).fragment(carrier);
   for (const [key, range] of anchors) {
-    const anchor = captureTextColorRange(fragment, range).anchor;
+    const anchor = captureTextRange(fragment, range).anchor;
     if (anchor !== undefined) yNode.set(key, anchor);
   }
   yNode.delete(TEXT_DOC);

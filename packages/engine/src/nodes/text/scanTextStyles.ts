@@ -1,6 +1,8 @@
+import type { Fill } from '@repo/paint';
+import { resolveTextRunFills } from './textFills';
 /**
  * scanTextStyles — walks a scene for per-run typography samples
- * (family, weight, size, color, charCount) from every text node.
+ * (family, weight, size, fills, charCount) from every text node.
  *
  * Mirrors `scanDocFonts.ts`: same `SceneLike` shape, same
  * `yXmlFragmentToProsemirrorJSON` walk, same `resolveLeafFontTuple` reuse
@@ -10,7 +12,7 @@
  *
  * Default-mark handling: marks ABSENT on a text run produce the engine
  * schema defaults (`DEFAULT_FONT_FAMILY` / `DEFAULT_FONT_WEIGHT` /
- * `DEFAULT_ITALIC`) plus `size 16` and `color null`.
+ * `DEFAULT_ITALIC`) plus `size 16` and `node fills`.
  */
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
@@ -31,7 +33,7 @@ export interface TextStyleSample {
   family: string;
   weight: number;
   size: number;
-  color: string | null; // uppercase hex, or null when the run has no color mark
+  fills: readonly Fill[];
   charCount: number;
   /** Enclosing paragraph's horizontal alignment ('left' default). */
   textAlign: string;
@@ -67,7 +69,7 @@ type PMBlock = {
 /** Paragraph default alignment when the node carries no explicit textAlign attr. */
 const DEFAULT_TEXT_ALIGN = 'left';
 
-/** Walk every text node's PM doc → per-run (family, weight, size, color, charCount). */
+/** Walk every text node's PM doc → per-run (family, weight, size, fills, charCount). */
 export function scanTextStyles(scene: SceneLike): TextStyleSample[] {
   const out: TextStyleSample[] = [];
   for (const node of scene.getAllNodes().values()) {
@@ -83,7 +85,7 @@ export function scanTextStyles(scene: SceneLike): TextStyleSample[] {
       console.warn(`[scanTextStyles] failed to parse PM doc for node ${node.id}`, err);
       continue;
     }
-    walk(json, DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC, DEFAULT_FONT_SIZE, null, DEFAULT_TEXT_ALIGN, out);
+    walk(json, DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC, DEFAULT_FONT_SIZE, node.components.fills?.fills ?? [], DEFAULT_TEXT_ALIGN, out);
   }
   return out;
 }
@@ -94,21 +96,19 @@ function walk(
   weight: number,
   italic: boolean,
   size: number,
-  color: string | null,
+  defaultFills: readonly Fill[],
   textAlign: string,
   out: TextStyleSample[],
 ): void {
   if (block.type === 'text') {
     const tuple = resolveLeafFontTuple(block.marks, family, weight, italic);
     let s = size;
-    let c = color;
     let lineHeight: LineHeightValue | null = null;
     let letterSpacing: LetterSpacingValue | null = null;
     let textCase: TextCaseValue | null = null;
     for (const m of block.marks ?? []) {
       const v = m.attrs?.value;
       if (m.type === 'fontSize' && typeof v === 'number') s = v;
-      else if (m.type === 'color' && typeof v === 'string' && v.length > 0) c = v.toUpperCase();
       else if (m.type === 'lineHeight' && isLineHeightValue(v)) lineHeight = v;
       else if (m.type === 'letterSpacing' && isLetterSpacingValue(v)) letterSpacing = v;
       else if (m.type === 'textCase' && isTextCaseValue(v)) textCase = v;
@@ -117,7 +117,7 @@ function walk(
       family: tuple.family,
       weight: tuple.weight,
       size: s,
-      color: c,
+      fills: resolveTextRunFills(block.marks, defaultFills),
       charCount: block.text?.length ?? 0,
       textAlign,
       lineHeight,
@@ -131,7 +131,7 @@ function walk(
     block.type === 'paragraph' && typeof block.attrs?.textAlign === 'string'
       ? block.attrs.textAlign
       : textAlign;
-  for (const child of block.content ?? []) walk(child, family, weight, italic, size, color, align, out);
+  for (const child of block.content ?? []) walk(child, family, weight, italic, size, defaultFills, align, out);
 }
 
 function isLineHeightValue(v: unknown): v is LineHeightValue {

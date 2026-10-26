@@ -1,3 +1,4 @@
+import { textFills } from '@test/_textFills';
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { createStandaloneTextFragment } from '@repo/engine/nodes';
@@ -177,12 +178,22 @@ describe('collectSelectionColors', () => {
             {
               type: 'text',
               text: 'red',
-              marks: [{ type: 'color', attrs: { value: '#FF0000' } }],
+              marks: [
+                {
+                  type: 'fills',
+                  attrs: { value: textFills('#FF0000'), tokenRef: null },
+                },
+              ],
             },
             {
               type: 'text',
               text: 'blue',
-              marks: [{ type: 'color', attrs: { value: '#0000FF' } }],
+              marks: [
+                {
+                  type: 'fills',
+                  attrs: { value: textFills('#0000FF'), tokenRef: null },
+                },
+              ],
             },
           ],
         },
@@ -217,7 +228,11 @@ describe('collectSelectionColors', () => {
       ...input,
       targets: [nodeSceneTarget('text')],
     });
-    expect(overridden).toHaveLength(1);
-    expect(overridden[0]?.occurrences[0]?.kind).toBe('collection');
+    expect(overridden).toHaveLength(2);
+    expect(
+      overridden
+        .flatMap((entry) => entry.occurrences)
+        .every((occurrence) => occurrence.kind === 'text'),
+    ).toBe(true);
   });
 });

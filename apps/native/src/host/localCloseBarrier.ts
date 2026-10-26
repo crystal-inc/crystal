@@ -1,3 +1,5 @@
+import type { CloseBarrierHandlers } from '@repo/product/platform';
+
 interface Ports {
   invoke(command: string, input?: Record<string, unknown>): Promise<unknown>;
   listen(listener: (payload: unknown) => void): Promise<() => void>;
@@ -16,8 +18,7 @@ function request(value: unknown): { owner: string; ticket: string } | null {
 }
 export async function registerLocalCloseBarrier(
   ports: Ports,
-  drain: () => Promise<void>,
-  failed?: (error: unknown) => void,
+  { beforeClose, drain, failed }: CloseBarrierHandlers,
 ): Promise<() => void> {
   let owner: string | undefined,
     disposed = false,
@@ -26,7 +27,10 @@ export async function registerLocalCloseBarrier(
     const intent = request(value);
     if (!intent || intent.owner !== owner || disposed || running) return;
     running = Promise.resolve()
-      .then(drain)
+      .then(() => {
+        beforeClose();
+        return drain();
+      })
       .then(async () => {
         if (!disposed) await ports.invoke('local_close_complete', intent);
       })
@@ -57,6 +61,7 @@ export async function registerLocalCloseBarrier(
     throw error;
   }
   return () => {
+    if (disposed) return;
     disposed = true;
     stop();
     void Promise.resolve(running)

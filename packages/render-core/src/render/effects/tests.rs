@@ -10,7 +10,7 @@ use crate::render::paints::unpack_color4f;
 use crate::render::Viewport;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{
-    ArrowheadKind, BlendMode, Effect, EffectKind, Fill, FillRule, Paint as PaintData, PathData,
+    EndpointKind, BlendMode, Effect, EffectKind, Fill, FillRule, Paint as PaintData, PathData,
     PathVertex, PointsData, Stroke, StrokePosition, SubPath, VertexType,
 };
 use crate::scene::shape::{Kind, Shape};
@@ -698,8 +698,8 @@ use std::path::PathBuf;
         let mut s = filled_rect(0.0, 0.0, 100.0, 0.0, 0);
         s.kind = Kind::Arrow;
         s.points = Some(PointsData {
-            start_arrowhead: ArrowheadKind::None,
-            end_arrowhead: ArrowheadKind::Arrow,
+            start_endpoint: EndpointKind::None,
+            end_endpoint: EndpointKind::Arrow,
             points: vec![(0.0, 0.0), (100.0, 0.0)],
         });
         s.strokes = vec![solid_stroke(RED, 2.0, StrokePosition::Center)];
@@ -712,7 +712,7 @@ use std::path::PathBuf;
 
         // No heads → just the stroke band.
         let mut headless = s.clone();
-        headless.points.as_mut().unwrap().end_arrowhead = ArrowheadKind::None;
+        headless.points.as_mut().unwrap().end_endpoint = EndpointKind::None;
         assert_eq!(painted_outset(&headless), 1.0);
     }
 

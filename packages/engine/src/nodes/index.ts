@@ -84,15 +84,13 @@ export {
   textFragmentToPmJson,
 } from './text/textDocFragment';
 export {
-  captureTextColorRange,
-  resolveTextColorRange,
-  resolvePinnedTextColorRange,
-  readTextRangeColor,
-  readTextRangeOpacity,
-  textColorRangeId,
-  textColorRangeIdentity,
-} from './text/textColorRange';
-export type { TextColorRange } from './text/textColorRange';
+  captureTextRange,
+  resolveTextRange,
+  resolvePinnedTextRange,
+  textRangeId,
+  textRangeIdentity,
+} from './text/textRange';
+export type { TextRange } from './text/textRange';
 export type {
   TextAbsoluteRange,
   TextDocJson,
@@ -136,7 +134,6 @@ export {
   type UsedFontUsage,
 } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
-export { textGlyphColor } from './text/textGlyphColor';
 export { MAX_TEXT_LINES, normalizeTextMaxLines } from './text/maxLines';
 export {
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -165,4 +162,14 @@ export {
   DEFAULT_FONT_STYLE,
   DEFAULT_ITALIC,
 } from './text/fontDefaults';
-export { nodeImageKeys } from './imageKeys';
+export { nodeImageKeys, nodeImageSources } from './imageKeys';
+
+export {
+  identifyTextFills,
+  resolveTextRunFills,
+  readTextRangeFills,
+  readTextFillRuns,
+  replaceTextRangeFills,
+  mapTextRangeFills,
+} from './text/textFills';
+export type { TextFillRun } from './text/textFills';

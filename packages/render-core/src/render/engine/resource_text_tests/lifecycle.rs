@@ -560,3 +560,42 @@ fn effective_text_arrival_releases_pending_gesture_commands() {
     settle(&mut state);
     assert!(!state.scene_presentation.is_pending());
 }
+
+#[test]
+fn text_image_replacement_releases_cached_paints_and_repaints_instances() {
+    use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint};
+    use crate::render::text::text_paints_need_refresh;
+    let mut state = fixture(1);
+    let mut source = state.pool.get(11).unwrap().clone();
+    source.text.as_mut().unwrap().paragraphs[0].spans[0].fills = vec![Fill {
+        visible: true,
+        opacity: 1.0,
+        blend_mode: BlendMode::Normal,
+        paint: Paint::Image { image: ImageRef { asset_id: 707, ..Default::default() } },
+    }];
+    state.pool.upsert(source);
+    state.register_asset_rgba(707, vec![255, 0, 0, 255], 1, 1);
+    tiles::reindex_grid(&mut state);
+    settle(&mut state);
+    state.prepare_text_read(11);
+    assert!(!state.text_override_layout.is_empty());
+    let before = state.sample_pixels(0, 0, 128, 128);
+    let height = state.text_layout[&11].paragraphs[0].height();
+
+    state.register_asset_rgba(707, vec![0, 0, 255, 255], 1, 1);
+    let images = super::super::providers::DecodedAssets(&state.assets);
+    assert!(text_paints_need_refresh(&state.text_layout[&11], &images, 120.0, 30.0));
+    assert!(state.text_override_layout.iter().all(|((_, key), cached)|
+        text_paints_need_refresh(cached, &images, f32::from_bits(key.paint_box_w), f32::from_bits(key.paint_box_h))));
+    settle(&mut state);
+    let after = state.sample_pixels(0, 0, 128, 128);
+    assert_ne!(before, after, "replacement must refresh instance text without editing its content");
+    assert_eq!(state.text_layout[&11].paragraphs[0].height(), height);
+
+    let cached = state.text_layout.remove(&11).unwrap();
+    state.retained_text_layout.insert(11, cached, 1);
+    let retained = state.retained_text_layout.get(11).unwrap();
+    assert_eq!(retained.paragraphs[0].height(), height);
+    assert!(text_paints_need_refresh(retained, &super::super::providers::DecodedAssets(&state.assets), 120.0, 30.0),
+        "cold text must retain shaping without retaining image paint handles");
+}

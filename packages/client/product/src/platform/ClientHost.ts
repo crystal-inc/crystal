@@ -461,11 +461,14 @@ export interface ColorSamplerHost {
   sample(signal?: AbortSignal): Promise<RGBA | null>;
 }
 
+export interface CloseBarrierHandlers {
+  beforeClose(): void;
+  drain(): Promise<void>;
+  failed?(error: unknown): void;
+}
+
 export interface ClientHost {
-  registerCloseBarrier?(
-    drain: () => Promise<void>,
-    failed?: (error: unknown) => void,
-  ): Promise<() => void>;
+  registerCloseBarrier?(handlers: CloseBarrierHandlers): Promise<() => void>;
   /** Acquire full-only native integrations after product access is verified. */
   startFullServices?(signal: AbortSignal): Promise<() => void | Promise<void>>;
   /** Present only when the host owns a durable local file library. */

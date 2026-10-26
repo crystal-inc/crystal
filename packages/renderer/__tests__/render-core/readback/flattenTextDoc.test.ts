@@ -37,16 +37,15 @@ function interner(): (
 }
 
 describe('flattenTextDoc — the empty paragraph', () => {
-  it('combines independent run opacity with the alpha supplied by a bound base color', () => {
-    const doc = makeFragmentFromPlainText('alpha');
-    const paragraph = doc.get(0) as Y.XmlElement;
-    const text = paragraph.get(0) as Y.XmlText;
-    text.format(0, 5, {
-      color: { value: '#00ff0080', tokenRef: 'brand.green' },
-      colorOpacity: { value: 0.5, tokenRef: null },
-    });
-    const flat = flattenTextDoc({ ...CONTAINER, doc }, interner());
-    expect(flat.paragraphs[0]!.spans[0]!.color).toBe(0x00ff0040);
+  it('resolves unmarked defaults, rich range fills, and explicitly empty fills', () => {
+    const defaults = [{ referenceId: 'base', visible: true, opacity: 0.4, paint: { type: 'solid' as const, color: { r: 0, g: 1, b: 0, a: 0.5 } } }];
+    const range = [{ referenceId: 'range', visible: true, opacity: 0.8, paint: { type: 'linear' as const, angle: 0, stops: [] } }];
+    const doc = makeFragmentFromPlainText('ABC');
+    const text = (doc.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+    text.format(1, 1, { fills: { value: range } });
+    text.format(2, 1, { fills: { value: [] } });
+    const flat = flattenTextDoc({ ...CONTAINER, doc }, interner(), undefined, undefined, defaults);
+    expect(flat.paragraphs[0]!.spans.map((span) => span.fills)).toEqual([defaults, range, []]);
   });
   it('gives a caret-only document one styled run rather than none', () => {
     const flat = flattenTextDoc(

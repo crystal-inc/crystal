@@ -1,7 +1,8 @@
+import { textFills, textFillColor, textFillOpacity } from '../_textFills';
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
-  captureTextColorRange,
+  captureTextRange,
   createStandaloneTextFragment,
   textFragmentToPmJson,
 } from '@repo/engine/nodes';
@@ -37,12 +38,22 @@ describe('text range color source execution', () => {
               {
                 type: 'text',
                 text: 'red',
-                marks: [{ type: 'color', attrs: { value: '#ff0000' } }],
+                marks: [
+                  {
+                    type: 'fills',
+                    attrs: { value: textFills('#ff0000'), tokenRef: null },
+                  },
+                ],
               },
               {
                 type: 'text',
                 text: 'blue',
-                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
+                marks: [
+                  {
+                    type: 'fills',
+                    attrs: { value: textFills('#0000ff'), tokenRef: null },
+                  },
+                ],
               },
             ],
           },
@@ -80,9 +91,10 @@ describe('text range color source execution', () => {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: node.id },
           bindingTarget: {
-            kind: 'text',
-            field: 'color',
-            range: captureTextColorRange(
+            kind: 'fill',
+            fillKey: 'text-fill',
+            field: 'paint',
+            range: captureTextRange(
               graph.getNode(node.id)!.components.text!.doc,
               { from: 1, to: 4 },
             ),
@@ -155,14 +167,13 @@ describe('text range color source execution', () => {
               marks?: { type: string; attrs: { value?: unknown } }[];
             }) => ({
               text: run.text,
-              color: run.marks?.find((mark) => mark.type === 'color')?.attrs
-                .value,
+              color: textFillColor(run.marks),
             }),
           ),
         ).toEqual([
           { text: 'X', color: undefined },
           { text: 'red', color: '#ffff00ff' },
-          { text: 'blue', color: '#0000ff' },
+          { text: 'blue', color: '#0000ffff' },
         ]);
       } finally {
         await imported.dispose();
@@ -200,8 +211,8 @@ describe('text range color source execution', () => {
                 text: 'red',
                 marks: [
                   {
-                    type: 'color',
-                    attrs: { value: '#ff0000', tokenRef: 'brand.red' },
+                    type: 'fills',
+                    attrs: { value: textFills('#ff0000'), tokenRef: null },
                   },
                   { type: 'fontSize', attrs: { value: 20 } },
                 ],
@@ -209,7 +220,12 @@ describe('text range color source execution', () => {
               {
                 type: 'text',
                 text: 'blue',
-                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
+                marks: [
+                  {
+                    type: 'fills',
+                    attrs: { value: textFills('#0000ff'), tokenRef: null },
+                  },
+                ],
               },
             ],
           },
@@ -250,7 +266,7 @@ describe('text range color source execution', () => {
       const sourceBefore = textFragmentToPmJson(
         graph.getNode(label.id)!.components.text!.doc,
       );
-      const range = captureTextColorRange(
+      const range = captureTextRange(
         graph.getNode(label.id)!.components.text!.doc,
         { from: 1, to: 4 },
       );
@@ -280,16 +296,21 @@ describe('text range color source execution', () => {
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: target,
-          bindingTarget: { kind: 'text', field: 'color', range },
+          bindingTarget: {
+            kind: 'fill',
+            fillKey: 'text-fill',
+            field: 'paint',
+            range,
+          },
           authoredSource: '{brand.alias}',
         }),
       );
       expect(bound.ok && bound.value.ok).toBe(true);
       expect(
         read()[0]!.marks!.find(
-          (mark: { type: string }) => mark.type === 'color',
+          (mark: { type: string }) => mark.type === 'fills',
         )!.attrs,
-      ).toEqual({ value: '#00ff00ff', tokenRef: 'brand.alias' });
+      ).toEqual({ value: textFills('#00ff00ff'), tokenRef: null });
       expect(
         read()[0]!.marks!.find(
           (mark: { type: string }) => mark.type === 'fontSize',
@@ -303,7 +324,13 @@ describe('text range color source execution', () => {
             {
               kind: 'set-property',
               target,
-              property: { kind: 'text-field', field: 'colorOpacity', range },
+              property: {
+                kind: 'collection-item-field',
+                component: 'fills',
+                itemId: 'text-fill',
+                field: 'opacity',
+                range,
+              },
               value: 0.5,
             },
           ],
@@ -311,14 +338,10 @@ describe('text range color source execution', () => {
       );
       expect(
         read()[0]!.marks!.find(
-          (mark: { type: string }) => mark.type === 'color',
+          (mark: { type: string }) => mark.type === 'fills',
         )!.attrs,
-      ).toEqual({ value: '#00ff00ff', tokenRef: 'brand.alias' });
-      expect(
-        read()[0]!.marks!.find(
-          (mark: { type: string }) => mark.type === 'colorOpacity',
-        )!.attrs,
-      ).toEqual({ value: 0.5, tokenRef: null });
+      ).toEqual({ value: textFills('#00ff00ff', 0.5), tokenRef: null });
+      expect(textFillOpacity(read()[0]!.marks)).toBe(0.5);
       expect(
         doc.valueSourceIndex.getConsumersForToken('brand.alias'),
       ).toHaveLength(1);
@@ -328,32 +351,29 @@ describe('text range color source execution', () => {
       });
       expect(
         read()[0]!.marks!.find(
-          (mark: { type: string }) => mark.type === 'color',
+          (mark: { type: string }) => mark.type === 'fills',
         )!.attrs.value,
-      ).toBe('#ffff00ff');
-      expect(
-        read()[0]!.marks!.find(
-          (mark: { type: string }) => mark.type === 'colorOpacity',
-        )!.attrs.value,
-      ).toBe(0.5);
+      ).toEqual(textFills('#ffff00ff', 0.5));
+      expect(textFillOpacity(read()[0]!.marks)).toBe(0.5);
       await runner.run('Detach instance run', (mutation) =>
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: target,
-          bindingTarget: { kind: 'text', field: 'color', range },
+          bindingTarget: {
+            kind: 'fill',
+            fillKey: 'text-fill',
+            field: 'paint',
+            range,
+          },
           authoredSource: null,
         }),
       );
       expect(
         read()[0]!.marks!.find(
-          (mark: { type: string }) => mark.type === 'color',
+          (mark: { type: string }) => mark.type === 'fills',
         )!.attrs,
-      ).toEqual({ value: '#ffff00ff', tokenRef: null });
-      expect(
-        read()[0]!.marks!.find(
-          (mark: { type: string }) => mark.type === 'colorOpacity',
-        )!.attrs.value,
-      ).toBe(0.5);
+      ).toEqual({ value: textFills('#ffff00ff', 0.5), tokenRef: null });
+      expect(textFillOpacity(read()[0]!.marks)).toBe(0.5);
       expect(
         textFragmentToPmJson(graph.getNode(label.id)!.components.text!.doc),
       ).toEqual(sourceBefore);
@@ -384,8 +404,8 @@ describe('text range color source execution', () => {
                 text: 'red',
                 marks: [
                   {
-                    type: 'color',
-                    attrs: { value: '#ff0000', tokenRef: null },
+                    type: 'fills',
+                    attrs: { value: textFills('#ff0000'), tokenRef: null },
                   },
                 ],
               },
@@ -394,8 +414,8 @@ describe('text range color source execution', () => {
                 text: 'blue',
                 marks: [
                   {
-                    type: 'color',
-                    attrs: { value: '#0000ff', tokenRef: null },
+                    type: 'fills',
+                    attrs: { value: textFills('#0000ff'), tokenRef: null },
                   },
                 ],
               },
@@ -416,7 +436,7 @@ describe('text range color source execution', () => {
           value: { type: 'color', source },
         });
       setColor('#00ff00');
-      const range = captureTextColorRange(
+      const range = captureTextRange(
         graph.getNode(node.id)!.components.text!.doc,
         { from: 1, to: 4 },
       );
@@ -429,7 +449,12 @@ describe('text range color source execution', () => {
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: node.id },
-          bindingTarget: { kind: 'text', field: 'color', range },
+          bindingTarget: {
+            kind: 'fill',
+            fillKey: 'text-fill',
+            field: 'paint',
+            range,
+          },
           authoredSource: '{brand.color}',
         }),
       );
@@ -441,8 +466,8 @@ describe('text range color source execution', () => {
           text: 'red',
           marks: [
             {
-              type: 'color',
-              attrs: { value: '#00ff00ff', tokenRef: 'brand.color' },
+              type: 'fills',
+              attrs: { value: textFills('#00ff00ff'), tokenRef: null },
             },
           ],
         },
@@ -450,7 +475,10 @@ describe('text range color source execution', () => {
           type: 'text',
           text: 'blue',
           marks: [
-            { type: 'color', attrs: { value: '#0000ff', tokenRef: null } },
+            {
+              type: 'fills',
+              attrs: { value: textFills('#0000ff'), tokenRef: null },
+            },
           ],
         },
       ]);
@@ -459,7 +487,12 @@ describe('text range color source execution', () => {
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: node.id },
-          bindingTarget: { kind: 'text', field: 'color', range },
+          bindingTarget: {
+            kind: 'fill',
+            fillKey: 'text-fill',
+            field: 'paint',
+            range,
+          },
           authoredSource: '{brand.color}',
         }),
       );
@@ -469,19 +502,24 @@ describe('text range color source execution', () => {
         return propagateValueSources(doc, mutation, new Set(['brand.color']));
       });
       expect(readRuns()![0]!.marks![0]!.attrs).toEqual({
-        value: '#ffff00ff',
-        tokenRef: 'brand.color',
+        value: textFills('#ffff00ff'),
+        tokenRef: null,
       });
       await runner.run('Detach range color', (mutation) =>
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: node.id },
-          bindingTarget: { kind: 'text', field: 'color', range },
+          bindingTarget: {
+            kind: 'fill',
+            fillKey: 'text-fill',
+            field: 'paint',
+            range,
+          },
           authoredSource: null,
         }),
       );
       expect(readRuns()![0]!.marks![0]!.attrs).toEqual({
-        value: '#ffff00ff',
+        value: textFills('#ffff00ff'),
         tokenRef: null,
       });
       expect(

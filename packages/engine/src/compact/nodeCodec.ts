@@ -46,12 +46,16 @@ import {
 } from '../scene/textBodyStore';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import {
-  captureTextColorRange,
-  resolvePinnedTextColorRange,
-} from '../nodes/text/textColorRange';
+  captureTextRange,
+  resolvePinnedTextRange,
+} from '../nodes/text/textRange';
 
 /** Node collections stored as one property per row. */
-export const COMPACT_COLLECTIONS: ReadonlySet<string> = new Set([FILLS, STROKES, EFFECTS]);
+export const COMPACT_COLLECTIONS: ReadonlySet<string> = new Set([
+  FILLS,
+  STROKES,
+  EFFECTS,
+]);
 /** Node members stored as one property per map entry. */
 export const COMPACT_NESTED_MAPS: ReadonlySet<string> = new Set([
   VALUE_SOURCES,
@@ -82,8 +86,10 @@ export function nestedMemberOf(key: string): string | null {
     return null;
   const rest = key.slice(colon + 1);
   if (rest === 'present') return member;
-  if (COMPACT_COLLECTIONS.has(member) && rest.startsWith('item:')) return member;
-  if (COMPACT_NESTED_MAPS.has(member) && rest.startsWith('entry:')) return member;
+  if (COMPACT_COLLECTIONS.has(member) && rest.startsWith('item:'))
+    return member;
+  if (COMPACT_NESTED_MAPS.has(member) && rest.startsWith('entry:'))
+    return member;
   return null;
 }
 
@@ -109,7 +115,8 @@ function plain(value: unknown, where: string): JsonValue {
 /** The id the engine derives for a legacy row stored without one (`collectionItems.ts`). */
 function legacyRowId(row: Y.Map<unknown>): string {
   const item = row._item;
-  if (!item) throw new CompactNodeCodecError('a detached collection row has no id');
+  if (!item)
+    throw new CompactNodeCodecError('a detached collection row has no id');
   return `y${item.id.client.toString(36)}.${item.id.clock.toString(36)}`;
 }
 
@@ -119,23 +126,35 @@ function legacyRowId(row: Y.Map<unknown>): string {
  * into a body of its own exactly as `convertLegacyTextBody` would, colour
  * range anchors re-anchored onto it.
  */
-export function compactPropsOfYNode(yNode: Y.Map<unknown>, nodeId: string): CompactNodeProps {
+export function compactPropsOfYNode(
+  yNode: Y.Map<unknown>,
+  nodeId: string,
+): CompactNodeProps {
   const props: Record<string, JsonValue> = {};
   let text: Uint8Array[] = [];
   let legacyBody: Y.XmlFragment | null = null;
   for (const [key, value] of yNode) {
-    if (key === SYS_ID || key === SYS_PARENT_ID || key === SYS_INDEX || key === SYS_PLACEMENT)
+    if (
+      key === SYS_ID ||
+      key === SYS_PARENT_ID ||
+      key === SYS_INDEX ||
+      key === SYS_PLACEMENT
+    )
       continue;
     if (key === TEXT_BODY) {
       if (!isTextBodyCarrier(value))
-        throw new CompactNodeCodecError(`${nodeId} ${TEXT_BODY} is not a body carrier`);
+        throw new CompactNodeCodecError(
+          `${nodeId} ${TEXT_BODY} is not a body carrier`,
+        );
       props[TEXT_BODY] = true;
       text = value.toArray();
       continue;
     }
     if (key === TEXT_DOC) {
       if (!(value instanceof Y.XmlFragment))
-        throw new CompactNodeCodecError(`${nodeId} ${TEXT_DOC} is not a fragment`);
+        throw new CompactNodeCodecError(
+          `${nodeId} ${TEXT_DOC} is not a fragment`,
+        );
       legacyBody = value;
       continue;
     }
@@ -144,10 +163,12 @@ export function compactPropsOfYNode(yNode: Y.Map<unknown>, nodeId: string): Comp
       for (const row of value.toArray() as Y.Map<unknown>[]) {
         const fields: Record<string, JsonValue> = {};
         for (const [field, fieldValue] of row) {
-          if (field !== ROW_ID) fields[field] = plain(fieldValue, `${nodeId} ${key} row`);
+          if (field !== ROW_ID)
+            fields[field] = plain(fieldValue, `${nodeId} ${key} row`);
         }
         const own = row.get(ROW_ID);
-        const id = typeof own === 'string' && own.length > 0 ? own : legacyRowId(row);
+        const id =
+          typeof own === 'string' && own.length > 0 ? own : legacyRowId(row);
         props[itemKey(key, id)] = fields;
       }
       continue;
@@ -188,9 +209,13 @@ function reanchorLegacyRanges(
   for (const key of keys) {
     const value = props[key];
     if (typeof value !== 'string') continue;
-    const range = resolvePinnedTextColorRange(legacy, { from: 0, to: 0, anchor: value });
+    const range = resolvePinnedTextRange(legacy, {
+      from: 0,
+      to: 0,
+      anchor: value,
+    });
     if (!range) continue;
-    const anchor = captureTextColorRange(fragment, range).anchor;
+    const anchor = captureTextRange(fragment, range).anchor;
     if (anchor !== undefined) props[key] = anchor;
   }
   doc.destroy();

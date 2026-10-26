@@ -1,7 +1,7 @@
 import {
   cropTransformIsIdentity,
   normalizeTextMaxLines,
-  type ArrowheadComponent,
+  type EndpointComponent,
   type ImageComponent,
   type PathComponent,
   type PointsComponent,
@@ -24,7 +24,7 @@ import type {
   Stroke,
 } from '@repo/paint';
 import {
-  ARROWHEADS,
+  ENDPOINTS,
   AUTO_RESIZE_MODES,
   BLEND_MODES,
   EFFECT_TYPES,
@@ -54,7 +54,7 @@ import {
   RADIAL_OFFSETS,
   RADIAL_FLAG_HAS_INNER_RATIO,
 } from '../generated/deltaLayoutV2';
-import type { DeltaWireRegistry } from './deltaWireRegistry';
+import { DeltaWireRegistry } from './deltaWireRegistry';
 import { setWireF32 } from './wireF32';
 
 /**
@@ -65,7 +65,7 @@ import { setWireF32 } from './wireF32';
  * needs no alignment, so the layout adds no padding beyond what the wire
  * design declares.
  *
- * Every wire enum (stroke position, arrowheads, vertex types, fill rules,
+ * Every wire enum (stroke position, endpoints, vertex types, fill rules,
  * image fits, handle flags) comes from the generated `deltaLayoutV2` module —
  * one schema (`delta-v2.json`) feeds both this writer and the Rust reader, so
  * the two sides can't drift.
@@ -429,22 +429,22 @@ export function encodeEffect(
 }
 
 // ---------------------------------------------------------------------------
-// POINTS (line / arrow) — whole section incl. count + arrowheads
+// POINTS (line / arrow) — whole section incl. count + endpoints
 // ---------------------------------------------------------------------------
 
 export function measurePoints(points: PointsComponent): number {
-  return 4 + points.points.length * 8; // count u16 + arrowheads u8×2 + (x,y) f32 pairs
+  return 4 + points.points.length * 8; // count u16 + endpoints u8×2 + (x,y) f32 pairs
 }
 
 export function encodePoints(
   view: DataView,
   off: number,
   points: PointsComponent,
-  arrowheads: ArrowheadComponent | undefined,
+  endpoints: EndpointComponent | undefined,
 ): number {
   view.setUint16(off, assertU16Count(points.points.length, 'point'), true);
-  view.setUint8(off + 2, ARROWHEADS[arrowheads?.startArrowhead ?? 'none']);
-  view.setUint8(off + 3, ARROWHEADS[arrowheads?.endArrowhead ?? 'none']);
+  view.setUint8(off + 2, ENDPOINTS[endpoints?.start ?? 'none']);
+  view.setUint8(off + 3, ENDPOINTS[endpoints?.end ?? 'none']);
   off += 4;
   for (const [x, y] of points.points) {
     setWireF32(view, off, x, true);
@@ -658,8 +658,7 @@ export interface FlatTextSpan {
   text: string;
   fontSize: number;
   fontWeight: number;
-  /** 0xRRGGBBAA straight. */
-  color: number;
+  fills: readonly Fill[];
   letterSpacing: number;
   letterSpacingUnit: 'px' | 'percent';
   lineHeight: number;
@@ -714,7 +713,8 @@ export function measureText(doc: FlatTextDoc): number {
     size +=
       TEXT_PARAGRAPH_HEADER_SIZE +
       paragraph.spans.length * TEXT_SPAN_RECORD_SIZE;
-    for (const span of paragraph.spans) size += utf8ByteLength(span.text);
+    for (const span of paragraph.spans)
+      size += utf8ByteLength(span.text) + 2 + span.fills.reduce((n, fill) => n + measureFill(fill), 0);
   }
   return size;
 }
@@ -723,6 +723,7 @@ export function encodeText(
   view: DataView,
   off: number,
   doc: FlatTextDoc,
+  registry: DeltaWireRegistry = new DeltaWireRegistry(),
 ): number {
   const start = off;
 
@@ -761,7 +762,7 @@ export function encodeText(
     start +
     doc.paragraphs.reduce(
       (n, p) =>
-        n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.length * TEXT_SPAN_RECORD_SIZE,
+        n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.reduce((sum, span) => sum + TEXT_SPAN_RECORD_SIZE + 2 + span.fills.reduce((size, fill) => size + measureFill(fill), 0), 0),
       0,
     );
   blobOff += start; // back to absolute
@@ -815,7 +816,7 @@ export function encodeText(
       view.setUint32(off + TEXT_SPAN_OFFSETS.byteLen, bytes.length, true);
       setWireF32(view, off + TEXT_SPAN_OFFSETS.fontSize, span.fontSize, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.fontWeight, span.fontWeight, true);
-      view.setUint32(off + TEXT_SPAN_OFFSETS.color, span.color >>> 0, true);
+      view.setUint32(off + TEXT_SPAN_OFFSETS.fillsByteLength, 2 + span.fills.reduce((n, fill) => n + measureFill(fill), 0), true);
       setWireF32(
         view,
         off + TEXT_SPAN_OFFSETS.letterSpacing,
@@ -873,6 +874,9 @@ export function encodeText(
         true,
       );
       off += TEXT_SPAN_RECORD_SIZE;
+      view.setUint16(off, assertU16Count(span.fills.length, 'text fill'), true);
+      off += 2;
+      for (const fill of span.fills) off = encodeFill(view, off, fill, registry);
 
       // Append the span's UTF-8 bytes into the trailing blob region.
       for (let i = 0; i < bytes.length; i++)

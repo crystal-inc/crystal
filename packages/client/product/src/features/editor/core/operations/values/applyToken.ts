@@ -14,6 +14,11 @@ import {
   nodeAcceptsCompositePropertySource,
   narrowBindingTarget,
 } from '@repo/engine/tokens';
+import { readTextRangeFills } from '@repo/engine/nodes';
+import {
+  resolveSceneTarget,
+  textRangeReferenceForTarget,
+} from '@repo/engine/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
   executeOperationAction,
@@ -146,27 +151,75 @@ async function _applyToken(
         },
       };
     }
-    const targets = target
-      ? [target]
-      : defaultTargetsForToken(node, token.type);
     const pageId = resolveScenePageId(
       doc,
       graph,
       useActivePageStore.getState().activePageId,
     );
+    const resolved = pageId
+      ? resolveSceneTarget({
+          pageId,
+          graph,
+          components: doc.componentIndex,
+          target: { kind: 'node', nodeId: input.nodeId },
+        })
+      : undefined;
+    const effective = resolved?.node ?? node;
+    let targetNode = node;
+    if (
+      effective.components.text !== undefined &&
+      (token.type === 'color' || target?.kind === 'fill')
+    ) {
+      const fills = readTextRangeFills(
+        effective.components.text.doc,
+        effective.components.fills?.fills ?? [],
+        target?.kind === 'fill' ? target.range : undefined,
+        resolved && textRangeReferenceForTarget(resolved),
+      );
+      if (fills === undefined)
+        return {
+          ok: false,
+          error: {
+            code: 'incompatible-target-shape',
+            message: 'Text scope has mixed Fill lists',
+          },
+        };
+      targetNode = {
+        ...effective,
+        components: { ...effective.components, fills: { fills: [...fills] } },
+      };
+    }
+    const targets = target
+      ? [target]
+      : defaultTargetsForToken(targetNode, token.type);
     const sceneTarget = { kind: 'node', nodeId: input.nodeId } as const;
     if (pageId && targets.length > 0 && targets.every(isPropertySourceTarget)) {
-      const result = setPropertySources(
-        doc,
-        mutation,
-        {
-          pageId,
-          sceneTarget,
-          bindingTargets: targets,
-          authoredSource: `{${input.tokenPath}}`,
-        },
-        TOKEN_GEOMETRY_PROPAGATION,
-      );
+      const singleTarget = targets.length === 1 ? targets[0] : undefined;
+      const result =
+        effective.components.text !== undefined && singleTarget?.kind === 'fill'
+          ? setPropertySource(
+              doc,
+              mutation,
+              {
+                pageId,
+                sceneTarget,
+                bindingTarget: singleTarget,
+                authoredSource: `{${input.tokenPath}}`,
+                textFillScope: true,
+              },
+              TOKEN_GEOMETRY_PROPAGATION,
+            )
+          : setPropertySources(
+              doc,
+              mutation,
+              {
+                pageId,
+                sceneTarget,
+                bindingTargets: targets,
+                authoredSource: `{${input.tokenPath}}`,
+              },
+              TOKEN_GEOMETRY_PROPAGATION,
+            );
       return result.ok
         ? { ok: true }
         : {

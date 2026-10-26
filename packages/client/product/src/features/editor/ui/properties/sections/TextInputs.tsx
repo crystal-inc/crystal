@@ -2,13 +2,13 @@ import { useWorkspaceCommand } from '@/features/editor/core/hooks/useWorkspaceOp
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   Settings2,
+  Type,
   Minus,
   Underline as UnderlineIcon,
   Strikethrough,
   List,
   ListOrdered,
 } from '@repo/ui-kit/icons';
-import { rgbaToHex8 } from '@repo/paint';
 import { PanelToggleButton } from '../components/PanelToggleButton';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useText, type TextFieldValue } from '../hooks/useText';
@@ -51,13 +51,9 @@ import {
 } from '@/features/editor/core/values/binding';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
-import { TextColorRow, type TextColorChange } from './text/TextColorRow';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
-import {
-  createSetPropertyIntent,
-  type EditIntent,
-} from '@repo/engine/operations';
+import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import { StandaloneTokenSlot } from '@/features/editor/ui/values/binding/StandaloneTokenSlot';
@@ -213,11 +209,6 @@ const PARAGRAPH_SPACING_TARGET: BindingTarget = {
   field: 'paragraphSpacing',
 };
 const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
-const TEXT_COLOR_TARGET: BindingTarget = { kind: 'text', field: 'color' };
-const TEXT_COLOR_OPACITY_TARGET: BindingTarget = {
-  kind: 'text',
-  field: 'colorOpacity',
-};
 
 /** A select / toggle field's value as a Token value of the field's type. */
 function textTokenValue(
@@ -351,74 +342,6 @@ export function TextInputs({
     if (binding) detachThen(binding, write);
     else write();
   };
-  // Text colour is two run marks, `color` and `colorOpacity`. The whole text
-  // and a selected range both write semantic intents through the shared
-  // edit session, so a picker drag or an opacity scrub previews live and
-  // lands as one undo entry; a collapsed caret sets the stored marks the next
-  // typed character inherits, as every other mark does.
-  const textColor = (change: TextColorChange) => {
-    if (scope.kind === 'cursor') {
-      const write = (markName: 'color' | 'colorOpacity', value: unknown) =>
-        applyMarkAtScope(scope, ids, markName, value).catch((e) =>
-          console.error('Edit text color failed:', e),
-        );
-      if (change.color) void write('color', rgbaToHex8(change.color));
-      if (change.opacity !== undefined) {
-        void write('colorOpacity', change.opacity);
-      }
-      return;
-    }
-    const range =
-      scope.kind === 'range' ? { from: scope.from, to: scope.to } : undefined;
-    const label =
-      change.color === undefined ? EDIT_LABEL.colorOpacity : EDIT_LABEL.color;
-    edit(label, ({ target }) => {
-      if (
-        scope.kind === 'range' &&
-        !(target.kind === 'node' && target.nodeId === scope.nodeId)
-      ) {
-        return undefined;
-      }
-      const intents: EditIntent[] = [];
-      if (change.color) {
-        intents.push(
-          createSetPropertyIntent(
-            target,
-            { ...PROPERTY_TARGET.text.color, ...(range ? { range } : {}) },
-            change.color,
-          ),
-        );
-        // A typed colour replaces a whole-text Token, as every mark edit does.
-        if (!range) {
-          intents.push({
-            kind: 'clear-binding',
-            target,
-            binding: TEXT_COLOR_TARGET,
-          });
-        }
-      }
-      if (change.opacity !== undefined) {
-        intents.push(
-          createSetPropertyIntent(
-            target,
-            {
-              ...PROPERTY_TARGET.text.colorOpacity,
-              ...(range ? { range } : {}),
-            },
-            change.opacity,
-          ),
-        );
-        if (!range) {
-          intents.push({
-            kind: 'clear-binding',
-            target,
-            binding: TEXT_COLOR_OPACITY_TARGET,
-          });
-        }
-      }
-      return intents;
-    });
-  };
   const list = (kind: ListKind) => {
     if (scope.kind === 'whole') {
       edit(EDIT_LABEL.listStyle, ({ target }) =>
@@ -497,14 +420,7 @@ export function TextInputs({
     autoResize,
     maxLines,
     listStyle,
-    color,
-    colorOpacity,
   } = result;
-  // The colour binds as a whole-text Token only while the whole text is the
-  // edit scope; a range's colour has no single whole-text binding to show.
-  const colorBindingNodeId =
-    scope.kind === 'whole' ? (firstId ?? undefined) : undefined;
-
   const fontFamilyValue = isMixed(fontFamily)
     ? ''
     : ((fontFamily as string) ?? '');
@@ -598,7 +514,8 @@ export function TextInputs({
               <PropertyInput
                 nodeId={firstId}
                 target={FONT_SIZE_TARGET}
-                label='Size'
+                label={<Type size={12} aria-hidden='true' />}
+                ariaLabel='Size'
                 value={valueOrFallback<number>(fontSize, 16)}
                 onChange={(v) => {
                   mark('fontSize', v, FONT_SIZE_TARGET);
@@ -611,18 +528,6 @@ export function TextInputs({
               {overrideDot('fontSize', 'Size')}
             </div>
           </Properties.Grid>
-        </Properties.Field>
-        <Properties.Field>
-          <TextColorRow
-            color={color}
-            opacity={colorOpacity}
-            onChange={textColor}
-            nodeId={colorBindingNodeId}
-            colorTarget={colorBindingNodeId ? TEXT_COLOR_TARGET : undefined}
-            opacityTarget={
-              colorBindingNodeId ? TEXT_COLOR_OPACITY_TARGET : undefined
-            }
-          />
         </Properties.Field>
         <Properties.Field>
           <Properties.Grid className='gap-1.5'>

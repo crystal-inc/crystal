@@ -1,12 +1,17 @@
-import { hashCanonicalJsonValue } from '@repo/shared';
-import type { Paint, Fill, Stroke, RGBA } from '@repo/paint';
+import { canonicalJsonStringify, hashCanonicalJsonValue } from '@repo/shared';
+import {
+  equalRGBA,
+  type Paint,
+  type Fill,
+  type Stroke,
+  type RGBA,
+} from '@repo/paint';
 import type * as Y from 'yjs';
 import {
-  captureTextColorRange,
-  resolveTextColorRange,
-  subtractTextColorRange,
-  colorsEqual,
-} from '../nodes/text/textColorRange';
+  captureTextRange,
+  resolveTextRange,
+  subtractTextRange,
+} from '../nodes/text/textRange';
 import {
   materializePropertyOverrideOnNode,
   propertyTargetKey,
@@ -62,6 +67,14 @@ function compareOverrides(
   }
   const pathOrder = left.layerPath.length - right.layerPath.length;
   if (pathOrder !== 0) return pathOrder;
+  const textFillOrder =
+    Number(
+      right.property.kind === 'text-field' && right.property.field === 'fills',
+    ) -
+    Number(
+      left.property.kind === 'text-field' && left.property.field === 'fills',
+    );
+  if (textFillOrder !== 0) return textFillOrder;
   const stopOrder =
     Number('stopId' in left.property) - Number('stopId' in right.property);
   if (stopOrder !== 0) return stopOrder;
@@ -117,22 +130,24 @@ export function setInstancePropertyOverride(
   next: InstancePropertyOverride,
   textRangeReference?: Y.XmlFragment,
 ): readonly InstancePropertyOverride[] {
-  if (
-    next.property.kind !== 'text-field' ||
-    (next.property.field !== 'color' && next.property.field !== 'colorOpacity')
-  ) {
+  const incoming = next.property;
+  const aggregate =
+    incoming.kind === 'text-field' && incoming.field === 'fills';
+  const leaf =
+    incoming.kind === 'collection-item-field' &&
+    incoming.component === 'fills' &&
+    incoming.range !== undefined;
+  if (!aggregate && !leaf)
     return normalizeInstancePropertyOverrides([
       ...reconcileGradientStopOverrides(overrides, next),
       next,
     ]);
-  }
-  const incoming = next.property;
   const whole = {
     from: 0,
     to:
       textRangeReference === undefined
         ? Number.MAX_SAFE_INTEGER
-        : resolveTextColorRange(textRangeReference, {
+        : resolveTextRange(textRangeReference, {
             from: 0,
             to: Number.MAX_SAFE_INTEGER,
           }).to,
@@ -142,39 +157,86 @@ export function setInstancePropertyOverride(
       ? whole
       : textRangeReference === undefined
         ? incoming.range
-        : resolveTextColorRange(textRangeReference, incoming.range);
+        : resolveTextRange(textRangeReference, incoming.range);
   const retained: InstancePropertyOverride[] = [];
   for (const current of overrides) {
+    const property = current.property;
+    const oldAggregate =
+      property.kind === 'text-field' && property.field === 'fills';
+    const oldLeaf =
+      property.kind === 'collection-item-field' &&
+      property.component === 'fills';
+    const sameLeaf =
+      leaf &&
+      oldLeaf &&
+      property.itemId === incoming.itemId &&
+      property.field === incoming.field &&
+      ('stopId' in property ? property.stopId : undefined) ===
+        ('stopId' in incoming ? incoming.stopId : undefined);
     if (
       !componentLayerPathsEqual(current.layerPath, next.layerPath) ||
-      current.property.kind !== 'text-field' ||
-      current.property.field !== incoming.field
+      !((aggregate && (oldAggregate || oldLeaf)) || sameLeaf)
     ) {
       retained.push(current);
       continue;
     }
+    if (
+      aggregate &&
+      oldLeaf &&
+      current.value.kind === 'value' &&
+      next.value.kind === 'value'
+    ) {
+      const fill = (next.value.value as Fill[]).find(
+        (fill) => fill.referenceId === property.itemId,
+      );
+      const retainedValue =
+        fill === undefined
+          ? undefined
+          : 'stopId' in property
+            ? fill.paint.type === 'solid' || fill.paint.type === 'image'
+              ? undefined
+              : fill.paint.stops.find((stop) => stop.id === property.stopId)
+                  ?.color
+            : Reflect.get(fill, property.field);
+      if (
+        retainedValue !== undefined &&
+        canonicalJsonStringify(retainedValue) ===
+          canonicalJsonStringify(current.value.value)
+      ) {
+        retained.push(current);
+        continue;
+      }
+    }
     const previous =
-      current.property.range === undefined
+      property.range === undefined
         ? whole
         : textRangeReference === undefined
-          ? current.property.range
-          : resolveTextColorRange(textRangeReference, current.property.range);
+          ? property.range
+          : resolveTextRange(textRangeReference, property.range);
     if (previous.to <= edited.from || previous.from >= edited.to) {
       retained.push(current);
       continue;
     }
-    for (const remainder of subtractTextColorRange(previous, edited)) {
+    // Default fills remain the inheritance source outside a scoped override.
+    if (
+      oldLeaf &&
+      property.range === undefined &&
+      incoming.range !== undefined
+    ) {
+      retained.push(current);
+      continue;
+    }
+    for (const remainder of subtractTextRange(previous, edited))
       retained.push({
         ...current,
         property: {
-          ...current.property,
+          ...property,
           range:
             textRangeReference === undefined
               ? remainder
-              : captureTextColorRange(textRangeReference, remainder),
+              : captureTextRange(textRangeReference, remainder),
         },
       } as InstancePropertyOverride);
-    }
   }
   return normalizeInstancePropertyOverrides([...retained, next]);
 }
@@ -220,7 +282,7 @@ function reconcileGradientStopOverrides(
     const stop = paint.stops.find((stop) => stop.id === stopProperty.stopId);
     if (!stop) return [];
     return current.value.kind === 'value' &&
-      colorsEqual(current.value.value as RGBA, stop.color)
+      equalRGBA(current.value.value as RGBA, stop.color)
       ? [current]
       : [
           {

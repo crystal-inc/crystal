@@ -17,6 +17,7 @@ export type ContextualControlKind =
   | 'path-vertex'
   | 'path-handle'
   | 'connector-endpoint'
+  | 'segment-endpoint'
   | 'corner-radius-handle'
   | 'auto-layout-spacing-handle';
 

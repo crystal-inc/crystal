@@ -50,31 +50,55 @@ function seed(doc: WorkspaceDoc) {
 }
 
 const renderText = () =>
-  renderWithDoc(<PropertyPanelSelectionHarness ids={['text']} component={TextInputs} />, {
-    setup: seed,
-  });
+  renderWithDoc(
+    <PropertyPanelSelectionHarness ids={['text']} component={TextInputs} />,
+    {
+      setup: seed,
+    },
+  );
 type User = Awaited<ReturnType<typeof renderText>>['user'];
 
-const styleSlot = () => screen.getByRole('button', { name: 'Token binding: Text style' });
+const styleSlot = () =>
+  screen.getByRole('button', { name: 'Token binding: Text style' });
 
 async function bindHeading(user: User) {
   await user.click(styleSlot());
   const picker = await screen.findByRole('dialog', { name: 'Token picker' });
-  expect(within(picker).queryByRole('button', { name: 'size.body' })).toBeNull();
-  await user.click(within(picker).getByRole('button', { name: 'type.heading' }));
-  await waitFor(() => expect(styleSlot().getAttribute('value')).toBe('type.heading'));
+  expect(
+    within(picker).queryByRole('button', { name: 'size.body' }),
+  ).toBeNull();
+  await user.click(
+    within(picker).getByRole('button', { name: 'type.heading' }),
+  );
+  await waitFor(() =>
+    expect(styleSlot().getAttribute('value')).toBe('type.heading'),
+  );
 }
 
 async function openCreateFromValue(user: User) {
   await user.click(styleSlot());
   const picker = await screen.findByRole('dialog', { name: 'Token picker' });
-  await user.click(within(picker).getByRole('button', { name: 'Create token from this value' }));
+  await user.click(
+    within(picker).getByRole('button', {
+      name: 'Create token from this value',
+    }),
+  );
   const editor = await screen.findByRole('dialog', { name: 'New Token' });
-  await waitFor(() => expect(document.activeElement).toBe(within(editor).getByLabelText('Name')));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(within(editor).getByLabelText('Name')),
+  );
   return editor;
 }
 
 describe('TextInputs — Typography style', () => {
+  it('keeps glyph paint in Fill rather than exposing a second text color control', async () => {
+    await renderText();
+    expect(screen.queryByRole('button', { name: 'Text color' })).toBeNull();
+    expect(
+      screen.queryByRole('textbox', { name: 'Text color opacity' }),
+    ).toBeNull();
+  });
+
   it('the header Style slot binds a Typography Token; its fields show they come from it', async () => {
     const { user } = await renderText();
     expect(styleSlot().getAttribute('value')).toBe('unbound');
@@ -88,30 +112,41 @@ describe('TextInputs — Typography style', () => {
     expect(size.getAttribute('value')).toBe('type.heading');
     expect(size.getAttribute('title')).toBe('From style type.heading');
     await waitFor(() =>
-      expect((screen.getByRole('textbox', { name: 'Size' }) as HTMLInputElement).value).toBe('32'),
+      expect(
+        (screen.getByRole('textbox', { name: 'Size' }) as HTMLInputElement)
+          .value,
+      ).toBe('32'),
     );
     // A style part keeps showing its number; no per-field pill.
-    expect(screen.queryByRole('button', { name: 'Change token for Size' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Change token for Size' }),
+    ).toBeNull();
     expect(screen.queryAllByRole('button', { name: /to style$/ })).toEqual([]);
   });
 
   it('editing a field makes an override marked with a dot, and the dot resets it', async () => {
     const { user } = await renderText();
     await bindHeading(user);
-    const lineHeight = screen.getByRole('textbox', { name: 'Line height' }) as HTMLInputElement;
+    const lineHeight = screen.getByRole('textbox', {
+      name: 'Line height',
+    }) as HTMLInputElement;
 
     await user.click(lineHeight);
     await user.clear(lineHeight);
     await user.type(lineHeight, '48');
     await user.keyboard('{Enter}');
 
-    const dot = await screen.findByRole('button', { name: 'Reset Line height to style' });
+    const dot = await screen.findByRole('button', {
+      name: 'Reset Line height to style',
+    });
     await waitFor(() => expect(lineHeight.value).toBe('48'));
     expect(dot.getAttribute('title')).toContain('re-applies the whole style');
     await user.click(dot);
 
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Reset Line height to style' })).toBeNull(),
+      expect(
+        screen.queryByRole('button', { name: 'Reset Line height to style' }),
+      ).toBeNull(),
     );
     await waitFor(() => expect(lineHeight.value).toBe('40'));
   });
@@ -119,7 +154,9 @@ describe('TextInputs — Typography style', () => {
   it('an edit to a style-driven field is one undo entry: one undo follows the style again', async () => {
     const { doc, user } = await renderText();
     await bindHeading(user);
-    const lineHeight = screen.getByRole('textbox', { name: 'Line height' }) as HTMLInputElement;
+    const lineHeight = screen.getByRole('textbox', {
+      name: 'Line height',
+    }) as HTMLInputElement;
     await waitFor(() => expect(lineHeight.value).toBe('40'));
     doc.undo.stopCapturing();
     const depth = doc.undo.undoStackLength;
@@ -135,7 +172,9 @@ describe('TextInputs — Typography style', () => {
     act(() => doc.undo.undo());
 
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Reset Line height to style' })).toBeNull(),
+      expect(
+        screen.queryByRole('button', { name: 'Reset Line height to style' }),
+      ).toBeNull(),
     );
     await waitFor(() => expect(lineHeight.value).toBe('40'));
   });
@@ -146,11 +185,18 @@ describe('TextInputs — Typography style', () => {
 
     await user.click(screen.getByRole('button', { name: 'Detach Text style' }));
 
-    await waitFor(() => expect(styleSlot().getAttribute('value')).toBe('unbound'));
+    await waitFor(() =>
+      expect(styleSlot().getAttribute('value')).toBe('unbound'),
+    );
     const sources =
-      doc.getPages()[0]!.sceneGraph.getNode('text')?.components.valueSources?.sources ?? {};
-    expect(Object.values(sources).some((entry) => entry.subField !== undefined)).toBe(false);
-    expect((screen.getByRole('textbox', { name: 'Size' }) as HTMLInputElement).value).toBe('32');
+      doc.getPages()[0]!.sceneGraph.getNode('text')?.components.valueSources
+        ?.sources ?? {};
+    expect(
+      Object.values(sources).some((entry) => entry.subField !== undefined),
+    ).toBe(false);
+    expect(
+      (screen.getByRole('textbox', { name: 'Size' }) as HTMLInputElement).value,
+    ).toBe('32');
   });
 
   it('+ Create token from this value makes a Typography Token from the text and binds it', async () => {
@@ -159,23 +205,33 @@ describe('TextInputs — Typography style', () => {
     await user.keyboard('type.body');
     // The text's own line height is `auto`, which a Typography Token cannot
     // hold, so the prefilled style leaves it for the author.
-    const lineHeight = within(editor).getByLabelText('Line height') as HTMLInputElement;
+    const lineHeight = within(editor).getByLabelText(
+      'Line height',
+    ) as HTMLInputElement;
     await user.click(lineHeight);
     await user.keyboard('24');
     await user.click(within(editor).getByRole('button', { name: 'Create' }));
 
-    await waitFor(() => expect(styleSlot().getAttribute('value')).toBe('type.body'));
-    expect(getTestToken(doc.tokenStore, 'type', 'type.body')?.type).toBe('typography');
+    await waitFor(() =>
+      expect(styleSlot().getAttribute('value')).toBe('type.body'),
+    );
+    expect(getTestToken(doc.tokenStore, 'type', 'type.body')?.type).toBe(
+      'typography',
+    );
   });
 
   it('an `auto` line height leaves the required part for the author: Create writes nothing until it is filled', async () => {
     const { doc, user } = await renderText();
     const editor = await openCreateFromValue(user);
     await user.keyboard('type.auto');
-    const lineHeight = within(editor).getByLabelText('Line height') as HTMLInputElement;
+    const lineHeight = within(editor).getByLabelText(
+      'Line height',
+    ) as HTMLInputElement;
     expect(lineHeight.value).toBe('');
     // The prefilled parts come from the text itself.
-    expect((within(editor).getByLabelText('Font size') as HTMLInputElement).value).toBe('16');
+    expect(
+      (within(editor).getByLabelText('Font size') as HTMLInputElement).value,
+    ).toBe('16');
 
     const create = within(editor).getByRole('button', { name: 'Create' });
     expect((create as HTMLButtonElement).disabled).toBe(true);

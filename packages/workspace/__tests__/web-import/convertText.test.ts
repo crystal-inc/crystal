@@ -41,8 +41,8 @@ describe('convertText', () => {
     expect(
       readDoc(
         textNode({ characters: 'alpha', color: { r: 1, g: 0, b: 0, a: 0.25 } }),
-      ).marks.color,
-    ).toBe('#ff000040');
+      ).marks.fills,
+    ).toEqual([{ paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.25 } }, opacity: 1, visible: true }]);
   });
 
   it('emits lineHeight / letterSpacing / textDecoration / textCase marks + paragraph align', () => {
@@ -219,8 +219,8 @@ it('preserves mixed typography and explicit breaks within one reflowing paragrap
             text: '\nred',
             marks: expect.arrayContaining([
               expect.objectContaining({
-                type: 'color',
-                attrs: { value: '#ff0000', tokenRef: null },
+                type: 'fills',
+                attrs: { value: [{ paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true }], tokenRef: null },
               }),
             ]),
           },

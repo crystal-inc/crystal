@@ -1,3 +1,4 @@
+import { createDefaultEndpoints } from '../shapeDefaults';
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import type { FlexItemLayout } from '../../layout/types';
@@ -29,7 +30,7 @@ import type {
   TransformComponent,
   ValueSourcesComponent,
   TokenThemeOverridesComponent,
-  ArrowheadComponent,
+  EndpointComponent,
 } from '../types';
 import type { BehaviorComponent } from '../behavior';
 import type { InstanceOverridesComponent } from '../../scene/componentIdentity';
@@ -215,9 +216,9 @@ export const NODE_PROPERTY_SCHEMA = {
   points: fields<PointsComponent>()({
     points: structural(VECTOR_GEOMETRY),
   }),
-  arrowheads: fields<ArrowheadComponent>()({
-    startArrowhead: property(STYLE),
-    endArrowhead: property(STYLE),
+  endpoints: fields<EndpointComponent>({ create: createDefaultEndpoints })({
+    start: property(STYLE),
+    end: property(STYLE),
   }),
   image: fields<ImageComponent>()({
     src: property(CONTENT),

@@ -1,3 +1,4 @@
+import { textFills } from '@test/_textFills';
 /**
  * Integration tests for `selectionDecorationPlugin`.
  *
@@ -347,8 +348,8 @@ describe('selectionDecorationPlugin — caret', () => {
       value: 24,
       tokenRef: null,
     });
-    const colorMark = textSchema.marks.color.create({
-      value: '#ff0000',
+    const colorMark = textSchema.marks.fills.create({
+      value: textFills('#ff0000'),
       tokenRef: null,
     });
     const { view, cleanup } = makeStubView({

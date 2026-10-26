@@ -1,4 +1,5 @@
 import type { BaseNode } from '../../nodes/types';
+import { nodeImageKeys } from '../../nodes/imageKeys';
 import { canAcceptChild } from '../../nodes/typeConfig/accessors';
 import { MAX_FLEX_MAGNITUDE } from '../../layout';
 import type { SourceImportIR, SourceImportPage } from './types';
@@ -525,6 +526,15 @@ function validateAssets(
           via: 'fill',
         });
       }
+    }
+    const collectionKeys = new Set([
+      node.components.image?.src,
+      ...(node.components.fills?.fills ?? []).flatMap((fill) => fill.paint.type === 'image' ? [fill.paint.imageHash] : []),
+      ...(node.components.strokes?.strokes ?? []).flatMap((stroke) => stroke.paint.type === 'image' ? [stroke.paint.imageHash] : []),
+    ]);
+    for (const hash of nodeImageKeys(node)) {
+      if (!collectionKeys.has(hash) && !assets.has(hash))
+        problems.push({ kind: 'missing-asset', pageIndex, nodeId: node.id, hash, via: 'fill' });
     }
     for (const stroke of node.components.strokes?.strokes ?? []) {
       if (

@@ -28,6 +28,7 @@ export function EditorCanvas({ children }: { children?: ReactNode }) {
         <CanvasContextMenu.ConvertToFrameItem />
         <CanvasContextMenu.UngroupItem />
         <CanvasContextMenu.AutoLayoutItem />
+        <CanvasContextMenu.LayerOrderItems />
         <CanvasContextMenu.OpenInFocusItem />
         <CanvasContextMenu.OpenInBrowserItem />
         <CanvasContextMenu.ExportItem />

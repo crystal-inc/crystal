@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { convertArrowheads } from '@/features/figma-import/convertArrowheads';
+import { convertEndpoints } from '@/features/figma-import/convertEndpoints';
 import { convertImageCropTile } from '@/features/figma-import/convertPaint';
 import { convertFigmaTree } from '@/features/figma-import/convertNode';
 import { createWarningCollector } from '@/features/figma-import/importWarnings';
@@ -46,8 +46,8 @@ function warningsFor(nodes: FigmaTreeNode[], blobs = [], zip = new Map()) {
 describe('never-silent gap — unknown arrowhead variant (resolved: degrades + warns)', () => {
   it('degrades the unknown endpoint to a generic arrow (marker kept, not silently dropped)', () => {
     expect(
-      convertArrowheads({ startArrowhead: 'ARROW_LINES', endArrowhead: 'SOMETHING_NEW' } as never),
-    ).toEqual({ startArrowhead: 'arrow', endArrowhead: 'arrow' });
+      convertEndpoints({ startArrowhead: 'ARROW_LINES', endArrowhead: 'SOMETHING_NEW' } as never),
+    ).toEqual({ start: 'arrow', end: 'arrow' });
   });
 
   it('warns when a line drops an unrecognised endpoint style (was silent)', () => {

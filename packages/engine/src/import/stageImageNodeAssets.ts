@@ -56,25 +56,32 @@ export function stageImageNodeAssets(nodes: readonly BaseNode[]): StageImageResu
   for (const node of nodes) {
     const src = node.components.image?.src;
     if (!src) continue; // not an image node — skip silently
-    if (!src.startsWith('data:')) {
-      const scheme = src.slice(0, src.indexOf(':')) || 'unknown';
-      failures.push({ kind: 'non-data-url', nodeId: node.id, name: node.name, scheme });
-      continue;
-    }
-    const decoded = decodeDataUrl(src);
-    if (!decoded.ok) {
-      failures.push({
-        kind: 'decode-failed',
-        nodeId: node.id,
-        name: node.name,
-        reason: decoded.reason,
-      });
-      continue;
-    }
-    const hash = computeImageHash(decoded.bytes);
-    assets.set(hash, decoded.bytes); // identical bytes collapse to ONE entry (keyed on hash)
-    imageNodeAssets.set(node.id, hash);
+    const hash = stageImageSource(src, node, assets, failures);
+    if (hash !== null) imageNodeAssets.set(node.id, hash);
   }
 
   return { imageNodeAssets, assets, failures };
+}
+
+
+/** The single decoding/hash boundary for imported inline image sources. */
+export function stageImageSource(
+  src: string,
+  node: Pick<BaseNode, 'id' | 'name'>,
+  assets: Map<string, Uint8Array>,
+  failures: StageImageFailure[],
+): string | null {
+  if (!src.startsWith('data:')) {
+    const scheme = src.slice(0, src.indexOf(':')) || 'unknown';
+    failures.push({ kind: 'non-data-url', nodeId: node.id, name: node.name, scheme });
+    return null;
+  }
+  const decoded = decodeDataUrl(src);
+  if (!decoded.ok) {
+    failures.push({ kind: 'decode-failed', nodeId: node.id, name: node.name, reason: decoded.reason });
+    return null;
+  }
+  const hash = computeImageHash(decoded.bytes);
+  assets.set(hash, decoded.bytes);
+  return hash;
 }

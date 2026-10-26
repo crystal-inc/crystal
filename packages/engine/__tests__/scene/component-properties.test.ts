@@ -228,7 +228,7 @@ describe('componentPropertyDefs (independently mergeable entries on the componen
   });
 });
 
-// ── componentPropertyRefs — 3 prefixed scalars on a child (precedent: arrowheads) ──
+// ── componentPropertyRefs — 3 prefixed scalars on a child (precedent: endpoints) ──
 
 describe('componentPropertyRefs (scalars on a child node)', () => {
   it('round-trips; component present iff any scalar is set', () => {

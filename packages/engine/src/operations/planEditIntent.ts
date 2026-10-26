@@ -1,5 +1,12 @@
+import type * as Y from 'yjs';
+import {
+  hasScopedTextFillSource,
+  reconcileTextFillSources,
+  setScopedTextFillSource,
+} from '../tokens/binding/textFillSources';
+import { resolveTextRange } from '../nodes/text/textRange';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
-import { isRGBA, type Paint } from '@repo/paint';
+import { type Fill, type Paint } from '@repo/paint';
 import {
   getPropertyDefinition,
   cloneValueSource,
@@ -17,10 +24,10 @@ import type {
 import type { BaseNode, NodeComponents, ValueSource } from '../nodes/types';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import {
-  colorsEqual,
-  readTextRangeColor,
-  readTextRangeOpacity,
-} from '../nodes/text/textColorRange';
+  materializeTextFillScope,
+  readTextFillRuns,
+  readTextRangeFills,
+} from '../nodes/text/textFills';
 import type {
   InstancePropertyOverride,
   SerializedPropertyValue,
@@ -261,37 +268,6 @@ function planBindingIntent(
   effectiveNode: BaseNode,
 ): PlanEditIntentResult {
   const property = bindingTargetToPropertyTarget(intent.binding);
-  if (
-    property.kind === 'text-field' &&
-    (property.field === 'color' || property.field === 'colorOpacity')
-  ) {
-    const doc = effectiveNode.components.text?.doc;
-    const value =
-      doc === undefined
-        ? undefined
-        : property.field === 'color'
-          ? readTextRangeColor(
-              doc,
-              property.range,
-              textRangeReferenceForTarget(resolved),
-            )
-          : readTextRangeOpacity(
-              doc,
-              property.range,
-              textRangeReferenceForTarget(resolved),
-            );
-    if (value === undefined) return unsupported();
-    return planPropertyValue(
-      context,
-      intent,
-      property,
-      value,
-      resolved,
-      effectiveNode,
-      intent.kind === 'set-binding-source' ? intent.source : undefined,
-      false,
-    );
-  }
   const bindingKey = bindingTargetKey(intent.binding);
   const clearsOrphanNodeBinding =
     intent.kind === 'clear-binding' &&
@@ -325,22 +301,52 @@ function planBindingIntent(
     resolved.rootInstance !== undefined &&
     isInstanceRootOverrideProperty(property);
   if (intent.target.kind === 'node' && !writesInstanceOverride) {
-    const current = effectiveNode.components.valueSources?.sources ?? {};
     const nextSource =
-      intent.kind === 'clear-binding' ? undefined : intent.source;
-    const currentSource = current[bindingKey];
-    const unchanged =
-      nextSource === undefined
-        ? currentSource === undefined
-        : currentSource !== undefined &&
-          canonicalJsonStringify(currentSource) ===
-            canonicalJsonStringify(nextSource);
-    if (unchanged) {
+      intent.kind === 'clear-binding'
+        ? undefined
+        : cloneValueSource(intent.source);
+    const reference =
+      textRangeReferenceForTarget(resolved) ??
+      effectiveNode.components.text?.doc;
+    const ranged =
+      intent.binding.kind === 'fill' &&
+      intent.binding.range !== undefined &&
+      reference !== undefined &&
+      effectiveNode.components.text !== undefined;
+    const bindingNode = ranged
+      ? materializeTextFillScope(
+          effectiveNode,
+          intent.binding.range!,
+          reference,
+        )
+      : effectiveNode;
+    const current = ranged
+      ? reconcileTextFillSources(
+          effectiveNode,
+          bindingNode,
+          resolveTextRange(reference!, intent.binding.range!),
+          reference,
+        )
+      : (effectiveNode.components.valueSources?.sources ?? {});
+    let sources = { ...current };
+    if (ranged)
+      sources = setScopedTextFillSource(
+        sources,
+        intent.binding as Extract<typeof intent.binding, { kind: 'fill' }>,
+        nextSource,
+        reference!,
+      );
+    else if (nextSource === undefined) delete sources[bindingKey];
+    else sources[bindingKey] = nextSource;
+    if (
+      canonicalJsonStringify(sources) ===
+        canonicalJsonStringify(
+          effectiveNode.components.valueSources?.sources ?? {},
+        ) &&
+      (bindingNode === effectiveNode ||
+        textDocumentsEqual(bindingNode, effectiveNode))
+    )
       return { ok: true, decision, plan: null };
-    }
-    const sources = { ...current };
-    if (nextSource === undefined) delete sources[bindingKey];
-    else sources[bindingKey] = cloneValueSource(nextSource);
     return {
       ok: true,
       decision,
@@ -348,9 +354,9 @@ function planBindingIntent(
         intent,
         property,
         effectiveNode: {
-          ...effectiveNode,
+          ...bindingNode,
           components: {
-            ...effectiveNode.components,
+            ...bindingNode.components,
             valueSources: { sources },
           },
         },
@@ -372,8 +378,15 @@ function planBindingIntent(
     resolved.layerPath,
     property,
   );
+  const reference = textRangeReferenceForTarget(resolved);
   const inheritedBinding =
-    resolved.sourceNode.components.valueSources?.sources[bindingKey];
+    resolved.sourceNode.components.valueSources?.sources[bindingKey] ??
+    (intent.binding.kind === 'fill' &&
+    intent.binding.range !== undefined &&
+    reference !== undefined &&
+    hasScopedTextFillSource(effectiveNode, intent.binding, reference)
+      ? true
+      : undefined);
   if (
     intent.kind === 'clear-binding' &&
     inheritedBinding === undefined &&
@@ -390,7 +403,7 @@ function planBindingIntent(
   const value =
     existing?.value.kind === 'value'
       ? existing.value.value
-      : readPropertyValue(effectiveNode, property);
+      : readPropertyValue(effectiveNode, property, reference);
   return planPropertyValue(
     context,
     intent,
@@ -411,31 +424,34 @@ function planSetPropertyIntent(
 ): PlanEditIntentResult {
   if (
     intent.property.kind === 'text-field' &&
-    (intent.property.field === 'color' ||
-      intent.property.field === 'colorOpacity')
+    intent.property.field === 'fills' &&
+    effectiveNode.components.text !== undefined
   ) {
-    const doc = effectiveNode.components.text?.doc;
-    const current =
-      doc === undefined
-        ? undefined
-        : intent.property.field === 'color'
-          ? readTextRangeColor(
-              doc,
-              intent.property.range,
-              textRangeReferenceForTarget(resolved),
-            )
-          : readTextRangeOpacity(
-              doc,
-              intent.property.range,
-              textRangeReferenceForTarget(resolved),
-            );
-    const unchanged =
-      typeof current === 'number'
-        ? current === intent.value
-        : current !== undefined &&
-          isRGBA(intent.value) &&
-          colorsEqual(current, intent.value);
-    if (unchanged) {
+    const current = readTextRangeFills(
+      effectiveNode.components.text.doc,
+      effectiveNode.components.fills?.fills ?? [],
+      intent.property.range,
+      textRangeReferenceForTarget(resolved),
+    );
+    const next = intent.value as Fill[];
+    const runs = readTextFillRuns(
+      effectiveNode.components.text.doc,
+      effectiveNode.components.fills?.fills ?? [],
+      intent.property.range,
+      textRangeReferenceForTarget(resolved),
+    );
+    const canSkip =
+      intent.property.range !== undefined ||
+      !runs.some((run) => !run.inherited);
+    if (
+      canSkip &&
+      current !== undefined &&
+      canonicalJsonStringify(current) === canonicalJsonStringify(next) &&
+      runs.every(
+        (run) =>
+          canonicalJsonStringify(run.fills) === canonicalJsonStringify(next),
+      )
+    ) {
       const decision = resolveEditDecision({
         property: intent.property,
         targets: [
@@ -452,14 +468,6 @@ function planSetPropertyIntent(
         ? { ok: true, decision, plan: null }
         : { ok: false, decision };
     }
-  }
-  const definition = getPropertyDefinition(intent.property);
-  if (
-    definition.kind !== 'property' &&
-    definition.kind !== 'dynamic-record' &&
-    definition.kind !== 'text-document'
-  ) {
-    return unsupported();
   }
   return planPropertyValue(
     context,
@@ -567,7 +575,10 @@ function planPropertyValue(
   if (skipWhenValueMatches) {
     const unchanged =
       property.kind === 'text-field'
-        ? textDocumentsEqual(baseNode, materializedNode)
+        ? textDocumentsEqual(baseNode, materializedNode) &&
+          (property.field !== 'fills' ||
+            canonicalJsonStringify(baseNode.components.fills) ===
+              canonicalJsonStringify(materializedNode.components.fills))
         : propertyOverrideValuesEqual(
             property,
             serializePropertyOverrideValue(
@@ -592,10 +603,7 @@ function planPropertyValue(
   const effectiveNode =
     intent.target.kind === 'node' &&
     !writesInstanceOverride &&
-    !(
-      property.kind === 'text-field' &&
-      (property.field === 'color' || property.field === 'colorOpacity')
-    )
+    !(property.kind === 'text-field' && property.field === 'fills')
       ? withPreservedValueSources(materializedNode, baseNode)
       : materializedNode;
   if (intent.target.kind === 'node' && !writesInstanceOverride) {
@@ -776,7 +784,11 @@ function collectionItems<Key extends CollectionKey>(
   return Array.isArray(value) ? (value as readonly CollectionItem<Key>[]) : [];
 }
 
-function readPropertyValue(node: BaseNode, property: PropertyTarget): unknown {
+function readPropertyValue(
+  node: BaseNode,
+  property: PropertyTarget,
+  reference?: Y.XmlFragment,
+): unknown {
   switch (property.kind) {
     case 'node-field':
       return node.name;
@@ -790,6 +802,38 @@ function readPropertyValue(node: BaseNode, property: PropertyTarget): unknown {
       return value;
     }
     case 'collection-item-field': {
+      if (
+        property.component === 'fills' &&
+        property.range !== undefined &&
+        node.components.text !== undefined
+      ) {
+        const values = readTextFillRuns(
+          node.components.text.doc,
+          node.components.fills?.fills ?? [],
+          property.range,
+          reference,
+        ).flatMap<unknown>((run) => {
+          const fill = run.fills.find(
+            (fill) => fill.referenceId === property.itemId,
+          );
+          if (!fill) return [];
+          if ('stopId' in property)
+            return fill.paint.type === 'solid' || fill.paint.type === 'image'
+              ? []
+              : fill.paint.stops
+                  .filter((stop) => stop.id === property.stopId)
+                  .map((stop) => stop.color);
+          return [Reflect.get(fill, property.field)];
+        });
+        return values.length > 0 &&
+          values.every(
+            (value) =>
+              canonicalJsonStringify(value) ===
+              canonicalJsonStringify(values[0]),
+          )
+          ? values[0]
+          : undefined;
+      }
       const items = collectionItems(
         node.components[property.component],
         property.component,
@@ -810,7 +854,13 @@ function readPropertyValue(node: BaseNode, property: PropertyTarget): unknown {
         : value;
     }
     case 'text-field':
-      return undefined;
+      return property.field === 'fills' && node.components.text !== undefined
+        ? readTextRangeFills(
+            node.components.text.doc,
+            node.components.fills?.fills ?? [],
+            property.range,
+          )
+        : undefined;
   }
 }
 

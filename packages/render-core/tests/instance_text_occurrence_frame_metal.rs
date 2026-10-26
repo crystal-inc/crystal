@@ -5,14 +5,16 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
+#[path = "support/text_fixture.rs"]
+mod text_fixture;
+
 use render_core::delta::generated_layout_v2::{
-    AUTO_RESIZE_FIXED, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
-    HEADER_FLAG_BULK, INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
-    KIND_FRAME, KIND_INSTANCE, KIND_TEXT, LIST_STYLE_NONE, OFFSET_BLENDMODE, OFFSET_FLAGS,
-    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W,
-    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_INSTANCE_OVERRIDES,
-    SECTION_BIT_STROKES, SECTION_BIT_TEXT, STROKE_CAP_BUTT, STROKE_POSITION_CENTER,
-    TEXT_ALIGN_LEFT, TEXT_TRUNCATION_NONE, UPSERT_CORE_SIZE, VERTICAL_ALIGN_TOP,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+    INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, KIND_FRAME,
+    KIND_INSTANCE, KIND_TEXT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
+    OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_INSTANCE_OVERRIDES, SECTION_BIT_STROKES,
+    SECTION_BIT_TEXT, STROKE_CAP_BUTT, STROKE_POSITION_CENTER, UPSERT_CORE_SIZE,
 };
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
@@ -57,32 +59,7 @@ fn push(out: &mut Vec<u8>, core: &[u8], sections: &[u8]) {
 }
 
 fn text_section(text: &str) -> Vec<u8> {
-    let text = text.as_bytes();
-    let mut out = vec![
-        AUTO_RESIZE_FIXED,
-        VERTICAL_ALIGN_TOP,
-        TEXT_TRUNCATION_NONE,
-        0,
-    ];
-    out.extend_from_slice(&(-1i32).to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&[0; 2]);
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.push(TEXT_ALIGN_LEFT);
-    out.push(LIST_STYLE_NONE);
-    out.extend_from_slice(&0f32.to_le_bytes());
-    out.extend_from_slice(&0f32.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&[0; 2]);
-    let mut span = vec![0; 52];
-    span[0..4].copy_from_slice(&1u32.to_le_bytes());
-    span[8..12].copy_from_slice(&(text.len() as u32).to_le_bytes());
-    span[12..16].copy_from_slice(&18f32.to_le_bytes());
-    span[16..20].copy_from_slice(&400i32.to_le_bytes());
-    span[20..24].copy_from_slice(&0x101010ffu32.to_le_bytes());
-    out.extend_from_slice(&span);
-    out.extend_from_slice(text);
-    out
+    text_fixture::solid_text_section(text, 1, 18.0, 0x101010ff, 1)
 }
 
 fn stroke_section(width: f32, rgba: u32) -> Vec<u8> {
@@ -127,6 +104,7 @@ fn text_occurrence_override(
     out.extend_from_slice(&0f32.to_le_bytes());
     out.extend_from_slice(&width.to_le_bytes());
     out.extend_from_slice(&156f32.to_le_bytes());
+    out.extend_from_slice(&[0; 8]); // x/y: unchanged source position
     out.extend_from_slice(&stroke_section(stroke_width, stroke_rgba));
     out.extend_from_slice(&text_section(text));
     out

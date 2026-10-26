@@ -1,5 +1,6 @@
 import {
   getParentWorldOffset,
+  snapSegmentEndpoint,
   screenDistanceToWorld,
   screenToWorld,
 } from '@repo/engine/geometry';
@@ -12,6 +13,7 @@ import {
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
+import { LINE_ANGLE_SNAP_DEGREES } from '../../config';
 import {
   CONNECT_DIST,
   type PenPreviewState,
@@ -123,11 +125,13 @@ export class PenCreationHandler extends BaseInputHandler {
     let handleOutX = dx;
     let handleOutY = dy;
     if (event.shiftKey) {
-      const angle = Math.atan2(handleOutY, handleOutX);
-      const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
-      const length = Math.hypot(handleOutX, handleOutY);
-      handleOutX = Math.cos(snapped) * length;
-      handleOutY = Math.sin(snapped) * length;
+      const handle = snapSegmentEndpoint(
+        { x: 0, y: 0 },
+        { x: dx, y: dy },
+        LINE_ANGLE_SNAP_DEGREES,
+      );
+      handleOutX = handle.x;
+      handleOutY = handle.y;
     }
     last.handleOut = { x: handleOutX, y: handleOutY };
     if (event.altKey) {

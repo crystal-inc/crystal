@@ -1,3 +1,4 @@
+import type { EndpointComponent } from './types';
 import { solidFill, type Fill, type RGBA } from '@repo/paint';
 
 export const DEFAULT_SHAPE_FILL_COLOR = {
@@ -9,4 +10,8 @@ export const DEFAULT_SHAPE_FILL_COLOR = {
 
 export function createDefaultShapeFill(): Fill {
   return solidFill(DEFAULT_SHAPE_FILL_COLOR);
+}
+
+export function createDefaultEndpoints(): EndpointComponent {
+  return { start: 'none', end: 'none' };
 }

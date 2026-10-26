@@ -1,3 +1,5 @@
+import { reorderLayersFromSelection } from '@/features/editor/core/operations/interactive/reorderLayersFromSelection';
+import type { LayerOrderDirection } from '@/features/editor/core/operations/reorderLayers';
 import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import { createContext, use, type ReactNode } from 'react';
 import { useOpenBrowserBeside } from '@/features/editor/ui/editor/components/useOpenBrowserBeside';
@@ -36,6 +38,7 @@ interface State {
 }
 
 interface Actions {
+  reorderLayers: (direction: LayerOrderDirection) => void;
   wrapInContainer: () => void;
   wrapInGroup: () => void;
   convertToSection: () => void;
@@ -52,6 +55,7 @@ interface Actions {
 }
 
 interface Meta {
+  canReorderLayers: boolean;
   canWrap: boolean;
   /** True under the same predicate as `canWrap` (no `rootOnly` node in the
    *  selection). Gates "Wrap in group". */
@@ -181,7 +185,11 @@ export function CanvasContextMenuProvider({
     resolveFocusFrame(focusAnchorIds(selection.targets.values()), graph) !==
       null;
 
+  const canReorderLayers =
+    canEditSelection && hasSelection && eligibleIds !== null;
+
   const hasAnyAction =
+    canReorderLayers ||
     canWrap ||
     canGroup ||
     canUngroup ||
@@ -194,6 +202,7 @@ export function CanvasContextMenuProvider({
     canExport;
 
   const actions: Actions = {
+    reorderLayers: (direction) => void reorderLayersFromSelection(direction),
     wrapInContainer: () => wrapInContainerFromSelection('frame'),
     wrapInGroup: () => wrapInContainerFromSelection('group'),
     convertToSection: () => convertNodeTypeFromSelection('section'),
@@ -232,6 +241,7 @@ export function CanvasContextMenuProvider({
     state: { ids, nodes },
     actions,
     meta: {
+      canReorderLayers,
       canWrap,
       canGroup,
       canConvertToSection,

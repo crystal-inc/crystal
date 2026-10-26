@@ -130,8 +130,8 @@ render-core = { path = "../../../packages/render-core", features = ["metal", "te
 # same bounded serializer and image-stream fixes.
 [patch.crates-io]
 krilla = { path = "../../../packages/render-core/vendor/krilla" }
-# Report a file panel that AppKit fails to start as cancelled instead of
-# aborting the app on the uncaught NSInternalInconsistencyException.
+# Report nil panels and AppKit startup exceptions as cancelled for every
+# native file/folder/save dialog instead of aborting the app.
 rfd = { path = "vendor/rfd" }
 # Keep the macOS upload panel alive when AppKit returns nil from +[NSOpenPanel openPanel].
 # Based on https://github.com/tauri-apps/wry/pull/1716 until the fix ships upstream.

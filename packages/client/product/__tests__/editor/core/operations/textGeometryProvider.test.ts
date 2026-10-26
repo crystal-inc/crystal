@@ -1,8 +1,8 @@
+import { solidFill, hexToRgba } from '@repo/paint';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
-import { solidFill } from '@repo/paint';
 import type { LayoutResult } from '@repo/renderer/shapes/text/layout';
 import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
@@ -118,14 +118,14 @@ describe('createTextGeometryProvider canonical positions', () => {
             text: 'ABCD',
             marks: [
               { type: 'fontSize', attrs: { value: 24, tokenRef: null } },
-              { type: 'color', attrs: { value: 0xff0000ff, tokenRef: null } },
+              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#ff0000'))], tokenRef: null } },
             ],
           },
           {
             text: 'EF',
             marks: [
               { type: 'fontSize', attrs: { value: 12, tokenRef: null } },
-              { type: 'color', attrs: { value: 0x0000ffff, tokenRef: null } },
+              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#0000ff'))], tokenRef: null } },
             ],
           },
         ],
@@ -290,7 +290,7 @@ describe('createTextGeometryProvider canonical positions', () => {
     expect(positioned[0]!.runs[0]!.text).toBe('ASSB');
   });
 
-  it('uses the node fill color that render-core paints instead of the authored run color', () => {
+  it('uses authored run Fill overrides before the node default', () => {
     const { graph, nodeId, canonical } = fixture();
     const node = graph.getNode(nodeId)!;
     node.components.fills = {
@@ -307,7 +307,7 @@ describe('createTextGeometryProvider canonical positions', () => {
           {
             text: 'AV To fi',
             marks: [
-              { type: 'color', attrs: { value: 0x0000ffff, tokenRef: null } },
+              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#0000ff'))], tokenRef: null } },
             ],
           },
         ],
@@ -333,8 +333,6 @@ describe('createTextGeometryProvider canonical positions', () => {
       nodeId,
     );
 
-    expect(positioned?.[0]?.runs[0]?.fill).toBe(
-      'rgba(255, 0, 0, 0.5019607843137255)',
-    );
+    expect(positioned?.[0]?.runs[0]?.fills).toMatchObject([solidFill(hexToRgba('#0000ff'))]);
   });
 });

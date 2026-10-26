@@ -489,13 +489,13 @@ describe('createNode', () => {
     expect(hasComponent(node, 'fills')).toBe(false);
   });
 
-  it('creates an arrow with arrowheads', () => {
+  it('creates an arrow with endpoints', () => {
     const node = createNode('arrow', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    expect(hasComponent(node, 'arrowheads')).toBe(true);
-    if (hasComponent(node, 'arrowheads')) {
-      expect(node.components.arrowheads.endArrowhead).toBe('arrow');
+    expect(hasComponent(node, 'endpoints')).toBe(true);
+    if (hasComponent(node, 'endpoints')) {
+      expect(node.components.endpoints.end).toBe('arrow');
     }
   });
 

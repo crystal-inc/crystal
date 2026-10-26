@@ -12,7 +12,7 @@ import * as Y from 'yjs';
 import type { NodePlacement } from './nodePlacement';
 import type {
   AppearanceComponent,
-  ArrowheadComponent,
+  EndpointComponent,
   BaseNode,
   ComponentPropertyDef,
   ComponentPropertyDefsComponent,
@@ -40,8 +40,8 @@ import {
   APPEARANCE_LOCKED,
   APPEARANCE_OPACITY,
   APPEARANCE_VISIBLE,
-  ARROWHEADS_END,
-  ARROWHEADS_START,
+  ENDPOINTS_END,
+  ENDPOINTS_START,
   VALUE_SOURCES,
   CHILDREN_CLIP,
   CHILDREN_FLEX_LAYOUT,
@@ -317,15 +317,15 @@ const COMPONENT_READERS: ComponentReaders = {
     yNode.has(POINTS)
       ? { points: yNode.get(POINTS) as [number, number][] }
       : ABSENT,
-  arrowheads: (yNode) =>
-    yNode.has(ARROWHEADS_START) || yNode.has(ARROWHEADS_END)
+  endpoints: (yNode) =>
+    yNode.has(ENDPOINTS_START) || yNode.has(ENDPOINTS_END)
       ? {
-          startArrowhead:
+          start:
             (yNode.get(
-              ARROWHEADS_START,
-            ) as ArrowheadComponent['startArrowhead']) ?? 'none',
-          endArrowhead:
-            (yNode.get(ARROWHEADS_END) as ArrowheadComponent['endArrowhead']) ??
+              ENDPOINTS_START,
+            ) as EndpointComponent['start']) ?? 'none',
+          end:
+            (yNode.get(ENDPOINTS_END) as EndpointComponent['end']) ??
             'none',
         }
       : ABSENT,
@@ -700,7 +700,7 @@ function readModeOverrides(
   return count === 0 ? undefined : { overrides };
 }
 
-/** 3 prefixed scalars (like `arrowheads:*`) — the component is present iff any is set. */
+/** 3 prefixed scalars (like `endpoints:*`) — the component is present iff any is set. */
 function readComponentPropertyRefs(
   yNode: Y.Map<unknown>,
 ): ComponentPropertyRefsComponent | undefined {

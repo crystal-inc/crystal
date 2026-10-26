@@ -14,12 +14,12 @@ import { cornersFromTuple, perCornerValue, uniformValue } from '@repo/shared';
 import fc from 'fast-check';
 
 import type {
-  ArrowheadComponent,
+  EndpointComponent,
   BaseNode,
   ImageComponent,
   PathComponent,
 } from '@repo/engine/nodes';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, ENDPOINT_STYLES } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { BlendMode, Effect, Fill, ImageScaleMode, Paint, RGBA, Stroke } from '@repo/paint';
@@ -184,9 +184,9 @@ const effectArb: fc.Arbitrary<Effect> = fc.record(
 
 const pointArb = fc.tuple(finiteCoord, finiteCoord) as fc.Arbitrary<[number, number]>;
 
-const arrowheadsArb: fc.Arbitrary<ArrowheadComponent> = fc.record({
-  startArrowhead: fc.constantFrom('none' as const, 'arrow' as const, 'circle' as const),
-  endArrowhead: fc.constantFrom('none' as const, 'arrow' as const, 'circle' as const),
+const endpointsArb: fc.Arbitrary<EndpointComponent> = fc.record({
+  start: fc.constantFrom(...ENDPOINT_STYLES),
+  end: fc.constantFrom(...ENDPOINT_STYLES),
 });
 
 const vertexArb = fc.record({
@@ -284,7 +284,7 @@ export interface NodeSpecV2 {
   effects: Effect[];
   /** line / arrow kinds only. */
   points: [number, number][];
-  arrowheads: ArrowheadComponent;
+  endpoints: EndpointComponent;
   /** path kind only. */
   path: PathComponent;
   /** image kind only. */
@@ -331,7 +331,7 @@ function nodeSpecV2(depth: number): fc.Arbitrary<NodeSpecV2> {
     strokes: fc.array(strokeArb, { maxLength: 2 }),
     effects: fc.array(effectArb, { maxLength: 2 }),
     points: fc.array(pointArb, { maxLength: 3 }),
-    arrowheads: arrowheadsArb,
+    endpoints: endpointsArb,
     path: pathArb,
     image: imageArb,
     cornerRadius: fc.option(
@@ -375,7 +375,7 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
   init.effects = { effects: spec.effects };
   if (spec.kind === 'line' || spec.kind === 'arrow') {
     init.points = { points: spec.points };
-    init.arrowheads = spec.arrowheads;
+    init.endpoints = spec.endpoints;
   }
   if (spec.kind === 'path') {
     init.path = spec.path;

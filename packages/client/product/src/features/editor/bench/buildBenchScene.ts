@@ -186,7 +186,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
   );
 
   // Arrow with BOTH head kinds: arrow wings at the start, a circle dot at the
-  // end (circle arrowheads are NEW in v2 — matrix §11 re-baseline).
+  // end (circle endpoints are NEW in v2 — matrix §11 re-baseline).
   graph.addNode(
     createBenchNode('arrow', {
       transform: { x: 280, y: y + 25, width: 100, height: 0 },
@@ -196,7 +196,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
           [100, 0],
         ],
       },
-      arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' },
+      endpoints: { start: 'arrow', end: 'circle' },
       strokes: { strokes: [solidStroke({ r: 0.85, g: 0.2, b: 0.2, a: 1 }, 4)] },
     }),
     null,

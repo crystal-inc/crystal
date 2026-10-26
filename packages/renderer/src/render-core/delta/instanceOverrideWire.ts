@@ -146,7 +146,7 @@ function sectionDomain(
     case 'image':
     case 'text':
       return property.component;
-    case 'arrowheads':
+    case 'endpoints':
       return 'points';
     case 'componentProperties':
       return 'componentProps';
@@ -185,7 +185,7 @@ function overrideSections(
   }
   if (domains.has('points') && effective.components.points !== undefined) {
     sections.points = effective.components.points;
-    sections.arrowheads = effective.components.arrowheads;
+    sections.endpoints = effective.components.endpoints;
     sections.mask |= SECTION_BITS.points;
   }
   if (domains.has('image') && effective.components.image !== undefined) {

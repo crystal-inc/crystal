@@ -3,7 +3,7 @@
 //! truncation fit, and stacks them into the public `CachedText`.
 
 use skia_safe::{
-    textlayout::{Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle},
+    textlayout::{Paragraph, TextStyle},
     Paint,
 };
 
@@ -80,6 +80,10 @@ pub(crate) struct TextLayoutWorkingBytesCursor {
     paragraph_passes: usize,
     per_paragraph: usize,
     bytes: usize,
+    paragraph_input: usize,
+    fill_layers: usize,
+    complex_fills: bool,
+    decoration_masks: usize,
 }
 
 pub(crate) enum TextLayoutWorkingBytesStep {
@@ -110,6 +114,10 @@ impl TextLayoutWorkingBytesCursor {
             paragraph_passes,
             per_paragraph,
             bytes: 0,
+            paragraph_input: 0,
+            fill_layers: 0,
+            complex_fills: false,
+            decoration_masks: 0,
         })
     }
 
@@ -135,7 +143,17 @@ impl TextLayoutWorkingBytesCursor {
                 return Some(TextLayoutWorkingBytesStep::Inspected { font_id: None });
             }
             if let Some(span) = paragraph.spans.get(self.span) {
-                let input = span.text.len().checked_add(span.font_alias.len())?;
+                let mut input = span.text.len().checked_add(span.font_alias.len())?;
+                for fill in &span.fills {
+                    use crate::scene::paint_data::Paint;
+                    let stops = match &fill.paint {
+                        Paint::Linear { stops, .. } | Paint::Radial { stops, .. }
+                        | Paint::Angular { stops, .. } | Paint::Diamond { stops, .. } => stops.len(),
+                        _ => 0,
+                    };
+                    input = input.checked_add(std::mem::size_of::<crate::scene::paint_data::Fill>())?
+                        .checked_add(stops.checked_mul(std::mem::size_of::<crate::scene::paint_data::GradientStop>())?)?;
+                }
                 let fractional_candidate = paragraph
                     .spans
                     .first()
@@ -147,6 +165,13 @@ impl TextLayoutWorkingBytesCursor {
                     } else {
                         0
                     };
+                self.paragraph_input = self.paragraph_input.checked_add(input.checked_mul(per_byte)?)?;
+                self.fill_layers = self.fill_layers.max(span.fills.len());
+                self.complex_fills |= span.fills.len() > 1 || span.fills.iter().any(|fill| !matches!(fill.paint, crate::scene::paint_data::Paint::Solid { .. }));
+                use crate::scene::paint_data::TextDecoration as Deco;
+                let native_decoration = matches!(span.decoration, Deco::Strike | Deco::UnderlineStrike)
+                    || (span.decoration == Deco::Underline && span.decoration_offset == 0.);
+                if native_decoration && span.decoration_color == 0 { self.decoration_masks = self.decoration_masks.checked_add(1)?; }
                 self.bytes = self.bytes.checked_add(
                     input
                         .checked_mul(per_byte)?
@@ -157,6 +182,19 @@ impl TextLayoutWorkingBytesCursor {
                     font_id: Some(span.font_id),
                 });
             }
+            if self.complex_fills {
+                let extra_passes = self.fill_layers.checked_add(self.decoration_masks)?;
+                self.bytes = self.bytes.checked_add(self.per_paragraph.checked_add(self.paragraph_input)?.checked_mul(extra_passes)?)?;
+                if !matches!(paragraph.list_style, ListStyle::None) {
+                    let marker_input = text.paragraphs.len().checked_div(1000)?.checked_add(16)?;
+                    let marker_bytes = OPAQUE_PARAGRAPH_WORKING_BYTES.checked_add(marker_input.checked_mul(TEXT_INPUT_WORKING_BYTES_PER_BYTE)?)?;
+                    self.bytes = self.bytes.checked_add(marker_bytes.checked_mul(self.fill_layers)?)?;
+                }
+            }
+            self.paragraph_input = 0;
+            self.fill_layers = 0;
+            self.complex_fills = false;
+            self.decoration_masks = 0;
             self.paragraph += 1;
             self.span = 0;
             self.paragraph_admitted = false;
@@ -240,7 +278,6 @@ pub fn layout_text(
             cached.stroke_paragraphs = Some(build_stroke_paragraphs(
                 fonts,
                 text,
-                box_w,
                 &mut cached,
                 stroke,
             ));
@@ -248,6 +285,7 @@ pub fn layout_text(
         }
     }
 
+    cached.fill_paint_simple = !text.paragraphs.iter().any(super::fills::paragraph_has_complex_fills);
     cached
 }
 
@@ -261,7 +299,6 @@ pub fn layout_text(
 fn build_stroke_paragraphs(
     fonts: &FontStore,
     text: &TextData,
-    box_w: f32,
     cached: &mut CachedText,
     stroke: TextStroke,
 ) -> Vec<Paragraph> {
@@ -273,27 +310,20 @@ fn build_stroke_paragraphs(
     } else {
         stroke.width * 2.0
     };
-    let transform = move |base: &TextStyle| stroke_text_style(base, stroke.color, stroke_w);
+    let transform = move |base: &TextStyle, _: &crate::text::doc::TextSpan| stroke_text_style(base, stroke.color, stroke_w);
     let mut out = Vec::with_capacity(cached.paragraphs.len());
     for (slot, fill_para) in cached.paragraphs.iter().enumerate() {
         let Some(src) = text.paragraphs.get(slot) else {
             break; // fill cache never has more slots than source paragraphs
         };
         // Match the fill paragraph's (possibly truncated) line count.
-        let max_lines = match cached.box_h {
-            _ if matches!(text.truncation, TextTruncation::Ending) => {
-                Some(fill_para.get_line_metrics().len().max(1))
-            }
-            _ => None,
-        };
         // Stroke paint only consumes glyphs; do not prepare unused markers,
         // decorations or readback geometry for this parallel paragraph set.
-        let (_, available_width) = paragraph_inset(src, box_w);
-        let mut paragraph =
-            build_paragraph(fonts, src, available_width, max_lines, Some(&transform));
         // Replay the fill's final constraint so a truncation cap cannot bypass
         // its authored balance/pretty policy or run a second width search.
-        paragraph.layout(fill_para.max_width());
+        let mut paragraph = super::style::build_paint_paragraph(
+            fonts, src, fill_para, matches!(text.truncation, TextTruncation::Ending), &transform,
+        );
         let fractional = cached.fractional_paragraphs[slot]
             .as_ref()
             .and_then(|fill| {
@@ -416,8 +446,7 @@ fn lay_out_paragraph(
         super::wrapping::layout_paragraph(&mut paragraph, para, avail, max_lines);
 
     let fractional = authored_fractional_height(para).and_then(|height| {
-        let mut paint = Paint::default();
-        paint.set_color(rgba_color(para.spans[0].color));
+        let paint = super::fills::solid_foreground(&para.spans[0].fills);
         FractionalParagraph::build(&mut paragraph, height, paint)
     });
 
@@ -431,7 +460,7 @@ fn lay_out_paragraph(
     // Marker geometry: gutter inline x, body first-line baseline (0.7× size).
     let first_span = para.spans.first();
     let body_font_size = first_span.map(|s| s.font_size).unwrap_or(16.0);
-    let body_color = first_span.map(|s| s.color).unwrap_or(0x000000FF);
+    let body_color = first_span.map(|s| super::fills::decoration_rgba(&s.fills)).unwrap_or(0);
     let baseline_y = paragraph
         .get_line_metrics_at(0)
         .map(|m| m.baseline as f32)
@@ -440,24 +469,16 @@ fn lay_out_paragraph(
     let indent = x_origin - li;
     let prefix = list_prefix(para, item_index).map(|glyph| {
         let font_size = body_font_size * 0.7;
-        let mut pstyle = ParagraphStyle::new();
-        pstyle.set_text_align(skia_safe::textlayout::TextAlign::Left);
-        let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
-        let mut style = TextStyle::new();
-        style.set_font_size(font_size);
-        style.set_font_families(&["inter-400-normal"]);
-        style.set_color(rgba_color(body_color));
-        builder.push_style(&style);
-        builder.add_text(&glyph);
-        builder.pop();
-        let mut marker = builder.build();
-        marker.layout(f32::INFINITY);
+        let mut marker_paint = Paint::default();
+        marker_paint.set_color(rgba_color(body_color));
+        let marker = super::style::build_list_marker(fonts, &glyph, font_size, &marker_paint);
         let marker_baseline = marker
             .get_line_metrics_at(0)
             .map(|m| m.baseline as f32)
             .unwrap_or(font_size * 0.8);
         ListPrefix {
             paragraph: marker,
+            text: glyph,
             x: indent + li / 3.0,
             y: baseline_y - marker_baseline,
         }
@@ -646,6 +667,11 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         decoration_overlays,
         paint_ink,
         pm_ranges,
+        fill_layers: Vec::new(),
+        fill_paint_key: None,
+        fill_paint_simple: false,
+        fill_decorations: Vec::new(),
+        fill_prefixes: Vec::new(),
     }
 }
 

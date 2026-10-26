@@ -407,10 +407,10 @@ fn checkpoint_observation_exports_review_overlay_and_scoped_live_pixels() {
     }
     let blue = pixels(&review_bytes);
     assert_eq!(&blue[(5 * 100 + 5) * 4..][..4], &[0, 0, 255, 255]);
-    // Text uses the document default black; node fills do not override span color.
+    // Unmarked text inherits the fixture Text node's explicit white Fill.
     let text_pixels = blue
         .chunks_exact(4)
-        .filter(|p| p[0] < 10 && p[1] < 10 && p[2] < 200 && p[3] == 255)
+        .filter(|p| p[0] > 240 && p[1] > 240 && p[2] > 240 && p[3] == 255)
         .count();
     assert!(
         text_pixels > 20,

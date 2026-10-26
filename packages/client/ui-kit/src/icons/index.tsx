@@ -600,3 +600,25 @@ export function StrokeWidthIcon(): JSX.Element {
     </svg>
   );
 }
+
+/** Marks the controlled end of a stroke; the opposite direction shares the same glyph. */
+export function StrokeEndpointIcon({ end }: { end: 'start' | 'end' }): JSX.Element {
+  return (
+    <svg
+      width={14}
+      height={14}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={2}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      aria-hidden='true'
+    >
+      <g transform={end === 'end' ? 'translate(24 0) scale(-1 1)' : undefined}>
+        <rect x='3' y='9' width='6' height='6' rx='0.75' />
+        <path d='M9 12H21' strokeDasharray='3 3' opacity='0.6' />
+      </g>
+    </svg>
+  );
+}

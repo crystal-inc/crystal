@@ -27,7 +27,7 @@ describe('sceneKeys', () => {
       expect(componentPrefixOf('appearance:opacity')).toBe('appearance');
       expect(componentPrefixOf('text:fontSize')).toBe('text');
       expect(componentPrefixOf('image:src')).toBe('image');
-      expect(componentPrefixOf('arrowheads:startArrowhead')).toBe('arrowheads');
+      expect(componentPrefixOf('endpoints:start')).toBe('endpoints');
       expect(componentPrefixOf('cornerSmoothing:cornerSmoothing')).toBe('cornerSmoothing');
       expect(componentPrefixOf('children:clip')).toBe('children');
     });

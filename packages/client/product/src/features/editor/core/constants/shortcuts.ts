@@ -1,3 +1,4 @@
+import { reorderLayersFromSelection } from '../operations/interactive/reorderLayersFromSelection';
 import type { ToolId } from '@/features/editor/core/types/tools';
 import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
@@ -35,6 +36,13 @@ export const ADD_AUTO_LAYOUT_SHORTCUT_ID = 'add-auto-layout';
 export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
 export const FOCUS_SHORTCUT_ID = 'focus';
 
+export const LAYER_ORDER_SHORTCUT_IDS = {
+  front: 'bring-to-front',
+  forward: 'bring-forward',
+  backward: 'send-backward',
+  back: 'send-to-back',
+} as const;
+
 /**
  * Alt+F (Option+F on macOS) opens the selection's top-level frame in Focus.
  * Inside Focus the same key leaves it — `useFocusKeyboardGuard` reads this
@@ -52,6 +60,36 @@ export const FOCUS_SHORTCUT: Shortcut = {
 };
 
 export const SHORTCUTS: Shortcut[] = [
+  {
+    key: ']',
+    tool: 'move',
+    subTool: LAYER_ORDER_SHORTCUT_IDS.front,
+    onSelect: () => void reorderLayersFromSelection('front'),
+    action: true,
+  },
+  {
+    key: '[',
+    tool: 'move',
+    subTool: LAYER_ORDER_SHORTCUT_IDS.back,
+    onSelect: () => void reorderLayersFromSelection('back'),
+    action: true,
+  },
+  {
+    key: ']',
+    modifiers: ['ctrl'],
+    tool: 'move',
+    subTool: LAYER_ORDER_SHORTCUT_IDS.forward,
+    onSelect: () => void reorderLayersFromSelection('forward'),
+    action: true,
+  },
+  {
+    key: '[',
+    modifiers: ['ctrl'],
+    tool: 'move',
+    subTool: LAYER_ORDER_SHORTCUT_IDS.backward,
+    onSelect: () => void reorderLayersFromSelection('backward'),
+    action: true,
+  },
   { key: 'v', tool: 'move', subTool: 'move' },
   { key: 'h', tool: 'move', subTool: 'hand' },
   // `subTool` is REQUIRED here, not redundant: without it `useToolShortcuts`
@@ -69,6 +107,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'g', tool: 'shapes', subTool: 'polygon' },
   { key: 'a', tool: 'shapes', subTool: 'star' },
   { key: 'l', tool: 'shapes', subTool: 'line' },
+  { key: 'l', modifiers: ['shift'], tool: 'shapes', subTool: 'arrow' },
   { key: 't', tool: 'text' },
   { key: 'p', tool: 'pen', subTool: 'pen' },
   { key: 'p', modifiers: ['shift'], tool: 'pen', subTool: 'pencil' },

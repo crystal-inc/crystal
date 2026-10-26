@@ -251,3 +251,92 @@ describe('CursorManager image readiness', () => {
     }
   });
 });
+
+describe('CursorManager hover transitions', () => {
+  it('flushes a pending hover on press and cancels it on destruction', () => {
+    vi.useFakeTimers();
+    const { canvas, manager } = setup();
+    try {
+      manager.update();
+      const horizontal = resizeCursorValue(0);
+      manager.setHoverCursor(horizontal);
+      canvas.dispatchEvent(new PointerEvent('pointerdown'));
+      expect(canvas.style.cursor).toBe(horizontal);
+      manager.setHoverCursor(resizeCursorValue(Math.PI / 4));
+      manager.destroy();
+      vi.advanceTimersByTime(100);
+      expect(canvas.style.cursor).toBe(horizontal);
+    } finally {
+      manager.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores brief visits to another handle and settles a stable hover after 20ms', () => {
+    vi.useFakeTimers();
+    const { canvas, manager } = setup();
+    try {
+      manager.update();
+      const horizontal = resizeCursorValue(0);
+      const diagonal = resizeCursorValue(Math.PI / 4);
+      manager.setHoverCursor(horizontal);
+      vi.advanceTimersByTime(19);
+      expect(canvas.style.cursor).toBe(MAIN_CURSOR);
+      vi.advanceTimersByTime(1);
+      expect(canvas.style.cursor).toBe(horizontal);
+
+      manager.setHoverCursor(diagonal);
+      vi.advanceTimersByTime(10);
+      expect(canvas.style.cursor).toBe(horizontal);
+      manager.setHoverCursor(horizontal);
+      vi.advanceTimersByTime(20);
+      expect(canvas.style.cursor).toBe(horizontal);
+
+      manager.setHoverCursor(diagonal);
+      vi.advanceTimersByTime(10);
+      manager.setHoverCursor(diagonal);
+      vi.advanceTimersByTime(10);
+      expect(canvas.style.cursor).toBe(diagonal);
+    } finally {
+      manager.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('applies a gesture cursor immediately and cancels a pending hover', () => {
+    vi.useFakeTimers();
+    const { canvas, manager } = setup();
+    try {
+      manager.update();
+      manager.setHoverCursor(resizeCursorValue(Math.PI / 4));
+      const horizontal = resizeCursorValue(0);
+      manager.setTemporary(horizontal);
+      expect(canvas.style.cursor).toBe(horizontal);
+      vi.advanceTimersByTime(100);
+      expect(canvas.style.cursor).toBe(horizontal);
+    } finally {
+      manager.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels pending hover when changing tools or leaving the canvas', () => {
+    vi.useFakeTimers();
+    const { canvas, manager, selectTool } = setup();
+    try {
+      manager.update();
+      manager.setHoverCursor(resizeCursorValue(0));
+      selectTool('move', 'hand');
+      vi.advanceTimersByTime(100);
+      expect(canvas.style.cursor).toBe('grab');
+      selectTool('move', 'move');
+      manager.setHoverCursor(resizeCursorValue(0));
+      canvas.dispatchEvent(new PointerEvent('pointerleave'));
+      vi.advanceTimersByTime(100);
+      expect(canvas.style.cursor).toBe(MAIN_CURSOR);
+    } finally {
+      manager.destroy();
+      vi.useRealTimers();
+    }
+  });
+});

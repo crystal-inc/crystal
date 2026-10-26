@@ -79,6 +79,7 @@ pub(super) struct EffectiveTextNeeds {
     /// an offscreen cached tile can still consume its paragraph on reentry.
     retained_users: HashMap<u32, HashSet<ObservedText>>,
     pub(super) newly_observed_roots: HashSet<u32>,
+    pub(super) paint_pending: bool,
     published: bool,
 }
 
@@ -117,6 +118,7 @@ impl EffectiveTextNeeds {
         self.failed_keys.clear();
         self.published = false;
         self.newly_observed_roots.clear();
+        self.paint_pending = false;
     }
 
     pub(super) fn fail(&mut self, root: u32, reason: TextFailure) {
@@ -233,12 +235,12 @@ impl EffectiveTextNeeds {
         !self.failed_roots.contains_key(&root)
             && self.required.get(&root).is_none_or(|keys| {
                 keys.iter()
-                    .all(|key| !self.failed_keys.contains(key) && layouts.contains_key(key))
+                    .all(|key| !self.failed_keys.contains(key) && layouts.get(key).is_some_and(crate::render::text::text_paints_ready))
             })
     }
 
     pub(super) fn pending(&self) -> bool {
-        !self.jobs.is_empty()
+        !self.jobs.is_empty() || self.paint_pending
     }
 
     /// Publish/prune only a complete generation. Retain current-revision

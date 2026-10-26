@@ -6,7 +6,7 @@ import {
   type NativeSceneResourceBundleV2,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { solidFill } from '@repo/paint';
+import { hexToRgba, solidFill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import type { CanonicalMaterializationForRenderV1 } from '@repo/renderer';
 import interVariableUrl from '@/assets/fonts/InterVariable.ttf?url';
@@ -133,7 +133,10 @@ function addCapabilities(
                 },
                 { type: 'fontWeight', attrs: { value: 400 } },
                 { type: 'fontSize', attrs: { value: 28 } },
-                { type: 'color', attrs: { value: '#111827' } },
+                {
+                  type: 'fills',
+                  attrs: { value: [solidFill(hexToRgba('#111827'))] },
+                },
               ],
             },
             {
@@ -142,7 +145,10 @@ function addCapabilities(
                 { type: 'fontFamily', attrs: { value: 'Inter' } },
                 { type: 'fontWeight', attrs: { value: 700 } },
                 { type: 'fontSize', attrs: { value: 28 } },
-                { type: 'color', attrs: { value: '#f97316' } },
+                {
+                  type: 'fills',
+                  attrs: { value: [solidFill(hexToRgba('#f97316'))] },
+                },
               ],
             },
             {
@@ -152,7 +158,10 @@ function addCapabilities(
                 { type: 'fontWeight', attrs: { value: 400 } },
                 { type: 'fontStyle', attrs: { value: 'italic' } },
                 { type: 'fontSize', attrs: { value: 28 } },
-                { type: 'color', attrs: { value: '#2563eb' } },
+                {
+                  type: 'fills',
+                  attrs: { value: [solidFill(hexToRgba('#2563eb'))] },
+                },
               ],
             },
           ],

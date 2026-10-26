@@ -3,6 +3,7 @@ import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import { componentLayerId, type ComponentIndexReader } from '../../src/scene';
 import {
   buildTextDocFragment,
+  captureTextRange,
   textFragmentToPmJson,
   type SubPath,
 } from '../../src/nodes';
@@ -25,6 +26,36 @@ const emptyComponents: ComponentIndexReader = {
 };
 
 describe('semantic edit intent planning', () => {
+  it('writes visually equal range Fill lists when their authored item identities change', () => {
+    const graph = createStandaloneSceneGraph();
+    const paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } as const;
+    const fill = { referenceId: 'old', paint, opacity: 1, visible: true };
+    const node = createTestNode('text');
+    node.id = 'text';
+    node.components.text!.doc = buildTextDocFragment([
+      {
+        runs: [
+          { text: 'red', marks: [{ type: 'fills', attrs: { value: [fill] } }] },
+        ],
+      },
+    ]);
+    graph.addNode(node);
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: {
+          kind: 'text-field',
+          field: 'fills',
+          range: { from: 1, to: 4 },
+        },
+        value: [{ ...fill, referenceId: 'new' }],
+      },
+    );
+    expect(result.ok && result.plan !== null).toBe(true);
+  });
+
   it('plans one allowed property as the same effective value and node write', () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect', { appearance: { opacity: 1 } });
@@ -863,7 +894,9 @@ describe('semantic edit intent planning', () => {
   });
 });
 
-function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
+function instanceLayerFixture(
+  childType: 'rect' | 'path' | 'frame' | 'text' = 'rect',
+) {
   const graph = createStandaloneSceneGraph();
   const layerId = componentLayerId('label');
   const set = createTestNode('frame', {
@@ -891,10 +924,12 @@ function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
             },
             instanceOverrides: { properties: [] },
           })
-        : createTestNode('rect', {
-            componentLayer: { id: layerId },
-            appearance: { opacity: 1 },
-          });
+        : childType === 'text'
+          ? createTestNode('text', { componentLayer: { id: layerId } })
+          : createTestNode('rect', {
+              componentLayer: { id: layerId },
+              appearance: { opacity: 1 },
+            });
   child.id = 'child';
   graph.addNode(child, variant.id);
   const instance = createTestNode('frame', {
@@ -936,3 +971,54 @@ function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
     context: { pageId: PAGE_ID, graph, components },
   };
 }
+
+it('detaches an instance text binding recaptured after its persisted range acquired a stable identity', () => {
+  const fixture = instanceLayerFixture('text');
+  const graph = fixture.context.graph;
+  graph.editTextBody('child', (body) =>
+    body.materializeTextOverride('redblue'),
+  );
+  const child = graph.getNode('child')!;
+  const fillKey = child.components.fills!.fills[0]!.referenceId!;
+  const captured = captureTextRange(child.components.text!.doc, {
+    from: 1,
+    to: 4,
+  });
+  graph.updateComponent(fixture.instanceId, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: fixture.target.layerPath,
+        property: {
+          kind: 'collection-item-field',
+          component: 'fills',
+          itemId: fillKey,
+          field: 'paint',
+          range: { ...captured, id: 'persisted-range' },
+        },
+        value: {
+          kind: 'value',
+          value: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
+          valueSource: { source: '{brand.green}' },
+        },
+      },
+    ],
+  });
+  const result = planEditIntent(fixture.context, {
+    kind: 'clear-binding',
+    target: fixture.target,
+    binding: { kind: 'fill', fillKey, field: 'paint', range: captured },
+  });
+  if (!result.ok || result.plan === null)
+    throw new Error('Expected scoped instance binding detach');
+  expect(
+    Object.values(
+      result.plan.effectiveNode.components.valueSources?.sources ?? {},
+    ),
+  ).toEqual([]);
+  if (result.plan.write.kind !== 'instance-property-override')
+    throw new Error('Expected instance override');
+  expect(result.plan.write.properties).toHaveLength(1);
+  expect(result.plan.write.properties[0]!.value).not.toHaveProperty(
+    'valueSource',
+  );
+});

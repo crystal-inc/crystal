@@ -245,6 +245,21 @@ export function Select(props: SelectProps): JSX.Element {
   const menuItems =
     open && !disabled
       ? items.map((item) => {
+          if (item.kind === 'separator') {
+            return (
+              <div
+                key={item.key}
+                role='separator'
+                aria-orientation='horizontal'
+                className={cn(
+                  'my-1 border-t',
+                  menuSurface === 'floating'
+                    ? 'border-app-inverted-foreground/15'
+                    : 'border-[var(--panel-border)]',
+                )}
+              />
+            );
+          }
           if (item.kind === 'group') {
             return (
               <div
@@ -348,6 +363,7 @@ export function Select(props: SelectProps): JSX.Element {
         type='button'
         value={props.multiple ? undefined : props.value}
         role='combobox'
+        data-has-leading-icon={leadingIcon ? '' : undefined}
         aria-label={ariaLabel}
         aria-haspopup='listbox'
         aria-expanded={open}
@@ -375,7 +391,9 @@ export function Select(props: SelectProps): JSX.Element {
         {leadingIcon ? (
           <span className='mr-1 flex shrink-0 items-center'>{leadingIcon}</span>
         ) : null}
-        <span className='truncate'>{selectedLabel ?? placeholder}</span>
+        <span data-select-value='' className='truncate'>
+          {selectedLabel ?? placeholder}
+        </span>
         <ChevronDown
           size={10}
           className={cn(

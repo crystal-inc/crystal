@@ -42,8 +42,7 @@ export const PROPERTY_TARGET = {
   cornerSmoothing: componentFieldTarget('cornerSmoothing', ['cornerSmoothing']),
   text: {
     content: { kind: 'text-field', field: 'content' },
-    color: { kind: 'text-field', field: 'color' },
-    colorOpacity: { kind: 'text-field', field: 'colorOpacity' },
+    fills: { kind: 'text-field', field: 'fills' },
     fontSize: { kind: 'text-field', field: 'fontSize' },
     fontFamily: { kind: 'text-field', field: 'fontFamily' },
     fontWeight: { kind: 'text-field', field: 'fontWeight' },
@@ -66,9 +65,9 @@ export const PROPERTY_TARGET = {
     opacity: componentFieldTarget('appearance', ['opacity']),
     blendMode: componentFieldTarget('appearance', ['blendMode']),
   },
-  arrowheads: {
-    start: componentFieldTarget('arrowheads', ['startArrowhead']),
-    end: componentFieldTarget('arrowheads', ['endArrowhead']),
+  endpoints: {
+    start: componentFieldTarget('endpoints', ['start']),
+    end: componentFieldTarget('endpoints', ['end']),
   },
   image: {
     src: componentFieldTarget('image', ['src']),

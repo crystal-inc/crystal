@@ -1,3 +1,5 @@
+import { validateSourceIR } from '@repo/engine/import';
+import { textFragmentToPmJson } from '@repo/engine/nodes';
 import { describe, expect, it, vi } from 'vitest';
 import { compileSchema, encodeBinarySchema, parseSchema } from 'kiwi-schema';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -550,4 +552,21 @@ describe('figma import → finalizeSourceImport', () => {
     expect(doc.getPages()[0]!.sceneGraph.getNode(imgA.id)).toBeUndefined();
     expect(doc.getPages()[1]!.sceneGraph.getNode(imgB.id)).toBeUndefined();
   });
+});
+
+
+it('stages text image Fills as shared assets and preserves editable text', () => {
+  const text = treeNode('TEXT', 'Image text', {
+    size: { x: 100, y: 30 },
+    textData: { characters: 'Photo' },
+    fillPaints: [{ type: 'IMAGE', image: { hash: IMG_HASH_BYTES } }],
+  });
+  const ir = convertFigmaTreeToSourceIR([canvas('Paint', [text])], [], zipImages(), new Map());
+  const imported = ir.pages[0]!.nodes[0]!;
+  const hash = computeImageHash(PNG_BYTES);
+  expect(imported.type).toBe('text');
+  expect(imported.components.fills?.fills).toMatchObject([{ paint: { type: 'image', imageHash: hash } }]);
+  expect(ir.assets.get(hash)).toEqual(PNG_BYTES);
+  expect(validateSourceIR(ir)).toEqual({ ok: true });
+  expect(textFragmentToPmJson(imported.components.text!.doc).content[0]!.content![0]!.text).toBe('Photo');
 });
