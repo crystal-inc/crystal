@@ -99,8 +99,9 @@ describe('resizeScope', () => {
       handle: 'se', delta: { x: 400, y: 0 }, anchor: 'opposite', coupling: 'uniform',
       box: selectionBox(s, AXIS_ALIGNED),
     }));
-    expect(patches.get('a')!.width).toBeCloseTo(200, 6);
-    expect(patches.get('a')!.height).toBeCloseTo(200, 6);
+    // Closest point on the 4:1 diagonal: scale 33/17.
+    expect(patches.get('a')!.width).toBeCloseTo(100 * 33 / 17, 6);
+    expect(patches.get('a')!.height).toBeCloseTo(100 * 33 / 17, 6);
   });
 
   it('takes no keyboard state — anchor and coupling are the whole vocabulary', () => {
@@ -110,52 +111,48 @@ describe('resizeScope', () => {
   });
 });
 
-/**
- * A corner handle moves BOTH axes, so "the axis that moves drives the other" is
- * not yet an answer for it. The one above passes against a rule that always lets
- * X drive, and that rule makes a corner dragged straight DOWN under uniform
- * coupling do nothing at all — a dead gesture no case in the brief can see.
- */
-describe('resizeScope couples a corner to whichever axis the user pushed harder', () => {
-  it('grows both axes when a corner is dragged along Y alone', () => {
+describe('resizeScope projects a corner drag onto the aspect diagonal', () => {
+  it('responds to vertical travel alone, without a dead axis', () => {
     const s = scope();
-    const patches = applyScopeTransform(s, resizeScope({
-      handle: 'se', delta: { x: 0, y: 100 }, anchor: 'opposite', coupling: 'uniform',
-      box: selectionBox(s, AXIS_ALIGNED),
-    }));
-    // Height 100 -> 200 is the factor 2; X contributed nothing, so it follows.
-    expect(patches.get('a')!.width).toBeCloseTo(200, 6);
-    expect(patches.get('a')!.height).toBeCloseTo(200, 6);
-    expect(patches.get('b')!.x).toBeCloseTo(600, 6);
+    const patches = applyScopeTransform(
+      s,
+      resizeScope({
+        handle: 'se',
+        delta: { x: 0, y: 100 },
+        anchor: 'opposite',
+        coupling: 'uniform',
+        box: selectionBox(s, AXIS_ALIGNED),
+      }),
+    );
+    // Closest point to (400, 200) on the 4:1 diagonal: scale 18/17.
+    expect(patches.get('a')!.width).toBeCloseTo((100 * 18) / 17, 6);
+    expect(patches.get('a')!.height).toBeCloseTo((100 * 18) / 17, 6);
+    expect(patches.get('b')!.x).toBeCloseTo((300 * 18) / 17, 6);
   });
 
-  it('uses the largest proportional axis change for the measured asymmetric drag', () => {
-    const measured: Scope = {
-      parentId: null,
-      members: [{
-        id: 'subject',
-        transform: { x: 1500, y: 2250, width: 300, height: 80, rotation: 0 },
-      }],
-      carried: [],
-      parentWorld: IDENTITY_AFFINE,
-      bounds: { x: 1500, y: 2250, width: 300, height: 80 },
-      orientation: 0,
+  it('places an asymmetric corner at the closest point with the original ratio', () => {
+    const box = {
+      width: 300,
+      height: 80,
+      boxToParent: translateAffine(1500, 2250),
     };
-    const patches = applyScopeTransform(measured, resizeScope({
+    const matrix = resizeScope({
       handle: 'se',
       delta: { x: 60, y: 40 },
       anchor: 'opposite',
       coupling: 'uniform',
-      box: selectionBox(measured, AXIS_ALIGNED),
-    }));
-    const patch = patches.get('subject')!;
-
-    // The X-axis implies 1.2 while Y implies 1.5. The directly measured result
-    // uses 1.5 for both axes; the legacy weighted blend would instead produce
-    // 378.947368 × 101.052632 and cannot satisfy these literal outputs.
-    expect(patch).toMatchObject({ x: 1500, y: 2250, width: 450, height: 120 });
-    expect(patch.x! + patch.width! / 2).toBeCloseTo(1725, 9);
-    expect(patch.y! + patch.height! / 2).toBeCloseTo(2310, 9);
+      box,
+    });
+    const anchor = mapAffinePoint(matrix, { x: 1500, y: 2250 });
+    const corner = mapAffinePoint(matrix, { x: 1800, y: 2330 });
+    expect(anchor.x).toBeCloseTo(1500, 9);
+    expect(anchor.y).toBeCloseTo(2250, 9);
+    expect((corner.x - anchor.x) / (corner.y - anchor.y)).toBeCloseTo(
+      300 / 80,
+      9,
+    );
+    // The residual to the unconstrained pointer is perpendicular to the diagonal.
+    expect((1860 - corner.x) * 300 + (2370 - corner.y) * 80).toBeCloseTo(0, 8);
   });
 });
 

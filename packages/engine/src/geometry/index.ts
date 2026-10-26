@@ -128,3 +128,8 @@ export {
   type RadialShapeSpec,
   type RadialContourSpec,
 } from './radialShape';
+
+export {
+  resizeNodeGeometry,
+  type NodeGeometryResize,
+} from './resizeNodeGeometry';

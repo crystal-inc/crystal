@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   applyOps,
   CompactDocumentState,
@@ -45,6 +45,50 @@ function recordFacts(graph: CompactSceneGraph) {
 }
 
 describe('CompactDocument — transactions and the outbox', () => {
+  it.each([10, 100, 1000])('removes a canonical leaf without scanning %s unrelated roots', (count) => {
+    const { doc } = client(serverState());
+    const graph = new CompactSceneGraph(doc, 'p');
+    const parent = createTestNode('frame');
+    const leaf = createTestNode('rect');
+    graph.batchUpdate(() => {
+      for (let i = 0; i < count; i++) graph.addNode(createTestNode('rect'));
+      graph.addNode(parent);
+      graph.addNode(leaf, parent.id);
+    });
+    const parentBefore = graph.getNode(parent.id);
+    const reads = vi.spyOn(doc, 'get');
+    let readCount = 0;
+    try {
+      graph.removeNode(leaf.id);
+      readCount = reads.mock.calls.length;
+    } finally {
+      reads.mockRestore();
+    }
+    expect(graph.getNode(leaf.id)).toBeUndefined();
+    expect(graph.getNode(parent.id)).toBe(parentBefore);
+    expect(graph.getChildIds(parent.id)).toEqual([]);
+    expect(graph.getRootIds()).toHaveLength(count + 1);
+    expect(readCount).toBeLessThan(40);
+    graph.destroy();
+    doc.destroy();
+  });
+
+  it('keeps a new child rooted when its formerly empty parent leaves in the same batch', () => {
+    const { doc } = client(serverState());
+    const graph = new CompactSceneGraph(doc, 'p');
+    const parent = createTestNode('frame');
+    const child = createTestNode('rect');
+    graph.addNode(parent);
+    graph.batchUpdate(() => {
+      graph.addNode(child, parent.id);
+      graph.removeNodeOnly(parent.id);
+    });
+    expect(graph.getNode(child.id)?.parentId).toBeNull();
+    expect(graph.getRootIds()).toEqual([child.id]);
+    graph.destroy();
+    doc.destroy();
+  });
+
   it('sends one batch per outermost transaction, based at the committed head', () => {
     const { doc, sent } = client(serverState());
     const graph = new CompactSceneGraph(doc, 'p');

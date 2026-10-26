@@ -1,3 +1,4 @@
+import { resizeNodeGeometry } from '@repo/engine/geometry';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type {
   LocalSceneView,
@@ -13,6 +14,42 @@ import {
   markCurrentFlexFractionalTransform,
   type SceneGeometryPlan,
 } from './types';
+
+/** Keep a box plan's baked contour in the same local coordinates as its final size. */
+export function withResizedGeometry<Patch extends LocalSceneComponentPatch>(
+  node: BaseNode,
+  patch: Patch,
+): Patch {
+  if (
+    !patch.transform ||
+    patch.path?.subPaths !== undefined ||
+    patch.points?.points !== undefined
+  )
+    return patch;
+  const geometry = resizeNodeGeometry(node, patch.transform);
+  if (!geometry) return patch;
+  const result = {
+    ...patch,
+    ...(geometry.points && { points: { ...geometry.points, ...patch.points } }),
+    ...(geometry.path && { path: { ...geometry.path, ...patch.path } }),
+  };
+  return isCurrentFlexFractionalTransform(patch)
+    ? markCurrentFlexFractionalTransform(result)
+    : result;
+}
+
+/** Complete settled box outputs once, outside the layout fixpoint passes. */
+export function resizedGeometryPlan(
+  read: GeometryReadView,
+  plan: SceneGeometryPlan,
+): SceneGeometryPlan {
+  const result = new Map<string, NodeComponentOverride>();
+  for (const [id, patch] of plan) {
+    const node = read.getNode(id);
+    result.set(id, node ? withResizedGeometry(node, patch) : patch);
+  }
+  return result;
+}
 
 function mergeComponents(
   components: BaseNode['components'],
@@ -155,8 +192,10 @@ function writePlanEntries(
   graph: SceneGraphLike,
   plan: ReadonlyMap<string, LocalSceneComponentPatch>,
 ): void {
-  for (const [id, patch] of plan) {
-    if (!graph.getNode(id)) continue;
+  for (const [id, sourcePatch] of plan) {
+    const node = graph.getNode(id);
+    if (!node) continue;
+    const patch = withResizedGeometry(node, sourcePatch);
     for (const key of Object.keys(patch) as (keyof NodeComponents)[]) {
       const value = patch[key];
       if (value !== undefined)

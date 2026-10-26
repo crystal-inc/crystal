@@ -653,7 +653,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     expect(box).toMatchObject({ x: 100, y: 10, width: 200, height: 160 });
   });
 
-  it('uses the largest proportional axis change for a diagonal drag', async () => {
+  it('uses the closest proportional size for a diagonal drag', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
@@ -680,11 +680,11 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
 
     expect(commits).toEqual(['Scale']);
     const result = transformOf(graph, 'subject-group');
-    // The fixture measures the 1.2 X ratio against the 1.5 Y ratio. The larger
-    // proportional change drives both axes, matching the external measurement.
-    expect(result).toMatchObject({ x: 1500, y: 2250, width: 450, height: 120 });
-    expect(result.x + result.width / 2).toBeCloseTo(1725, 9);
-    expect(result.y + result.height / 2).toBeCloseTo(2310, 9);
+    // Projecting (360, 120) onto the 300:80 diagonal gives factor 294/241.
+    // The group's transform write policy rounds the resulting box to pixels.
+    expect(result).toMatchObject({ x: 1500, y: 2250, width: 366, height: 98 });
+    expect(result.x + result.width / 2).toBeCloseTo(1683, 9);
+    expect(result.y + result.height / 2).toBeCloseTo(2299, 9);
   });
 
   it('leaves the subtree alone on a plain resize', async () => {

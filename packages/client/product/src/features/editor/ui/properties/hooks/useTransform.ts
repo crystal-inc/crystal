@@ -4,7 +4,7 @@ import { commonOrMixed } from '@/features/editor/core/utils/mixed';
 import { useLiveSceneTargets } from '../../../core/hooks/useLiveSceneTargets';
 import { flipTransform, type FlipAxis } from '@repo/engine/geometry';
 import type { ResolvedSceneTarget, SceneTarget } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import { getGeometryConfig, type BaseNode } from '@repo/engine/nodes';
 import {
   createSetPropertyIntent,
   type EditIntent,
@@ -201,6 +201,7 @@ export function useTransform(
     { target, node }: ResolvedSceneTarget,
     field: 'width' | 'height',
     value: number,
+    follow: number | null = null,
   ): ReturnType<typeof createAutoLayoutResizeEditIntents> {
     const parent = node.parentId
       ? (getLocalScene()?.getEffectiveNode(node.parentId) ??
@@ -211,8 +212,12 @@ export function useTransform(
       target,
       node,
       parent ? (getNodeAutoLayout(parent) ?? null) : null,
-      field,
-      value,
+      {
+        [field]: value,
+        ...(follow === null
+          ? {}
+          : { [field === 'width' ? 'height' : 'width']: follow }),
+      },
     );
   }
 
@@ -242,14 +247,10 @@ export function useTransform(
       setOnEach(label, field, () => value);
       return;
     }
-    const other = field === 'width' ? 'height' : 'width';
     emit(label, () =>
       readTargets().flatMap((entry) => {
         const follow = proportionalValue(entry.node, field, value);
-        return [
-          ...sizeIntentsFor(entry, field, value),
-          ...(follow === null ? [] : sizeIntentsFor(entry, other, follow)),
-        ];
+        return sizeIntentsFor(entry, field, value, follow);
       }),
     );
   };
@@ -279,10 +280,7 @@ export function useTransform(
       const follow = lockAspectRatio
         ? proportionalValue(entry.node, field, value)
         : null;
-      return [
-        ...sizeIntentsFor(entry, field, value),
-        ...(follow === null ? [] : sizeIntentsFor(entry, other, follow)),
-      ];
+      return sizeIntentsFor(entry, field, value, follow);
     });
     const cleared: readonly ('width' | 'height')[] = lockAspectRatio
       ? [field, other]
@@ -316,8 +314,16 @@ export function useTransform(
     }
     // A locked ratio needs a binding on every size field: it is the one path a
     // bindable field's typed AND scrubbed values both take, so the other side
-    // follows inside the same edit.
-    if (lockAspectRatio) {
+    // follows inside the same edit. Baked contours need that writer as well,
+    // so numeric source fields cannot bypass their geometry resize.
+    if (
+      lockAspectRatio ||
+      targets.some(
+        ({ node }) =>
+          getGeometryConfig(node).primitive === 'path' ||
+          getGeometryConfig(node).primitive === 'polyline',
+      )
+    ) {
       return {
         begin: ownedSizeEdit.begin,
         write: (value) =>

@@ -1,10 +1,37 @@
 import { SYS_PARENT_ID, SYS_PLACEMENT } from './keys';
+import type { NodeOp } from './observerBatch';
 
 /** Wire keys whose changes can affect the effective hierarchy: the legacy
  * parent link and the composite placement that carries it (see
  * `./hierarchyPlacement`). The sibling index alone never moves a node. */
 export function affectsHierarchy(key: string): boolean {
   return key === SYS_PARENT_ID || key === SYS_PLACEMENT;
+}
+
+/** Adding below an existing parent or removing a leaf preserves a complete,
+ * canonical forest. Other changes must use the full parent projection. */
+export function preservesCanonicalForest(
+  changes: ReadonlyMap<string, { readonly op: NodeOp }>,
+  nodes: ReadonlyMap<string, unknown>,
+  readParent: (id: string) => unknown,
+  hasChildren: (id: string) => boolean,
+): boolean {
+  for (const [id, { op }] of changes) {
+    if (op === 'removed') {
+      if (hasChildren(id)) return false;
+      continue;
+    }
+    if (op !== 'added') return false;
+    const parentId = readParent(id);
+    if (parentId === null) continue;
+    if (
+      typeof parentId !== 'string' ||
+      parentId === id ||
+      !nodes.has(parentId) ||
+      changes.get(parentId)?.op === 'removed'
+    ) return false;
+  }
+  return true;
 }
 
 /**

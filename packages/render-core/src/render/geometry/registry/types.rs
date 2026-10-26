@@ -10,8 +10,6 @@ pub enum GeometryOwnership {
     /// The box owns the contour, whether it is built analytically or arrives as
     /// baked vertices that must be refitted to the effective box.
     BoxDerived,
-    /// Authored vertices own the contour independently of box overrides.
-    Authored,
     /// The kind has no generic body silhouette.
     NonGeometric,
     /// Geometry is painted by a dedicated path outside ordinary body dispatch.

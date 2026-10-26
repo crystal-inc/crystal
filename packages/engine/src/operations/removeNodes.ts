@@ -431,12 +431,16 @@ export function removeNodesPreservingComponentInstances(
   });
 
   repairSurvivingDefaults(graph, removal, plan.componentSetIds);
-  repairInstanceSwapReferences(
-    input.scenes,
-    input.components,
-    input.pageId,
-    removal,
-  );
+  // Only removed component sources can invalidate instance-swap references.
+  // The removal plan includes sources nested anywhere in the removed forest.
+  if (plan.componentSetIds.size > 0) {
+    repairInstanceSwapReferences(
+      input.scenes,
+      input.components,
+      input.pageId,
+      removal,
+    );
+  }
 
   const roots = [...removal].filter((id) => {
     const parentId = graph.getNode(id)?.parentId;
@@ -447,6 +451,10 @@ export function removeNodesPreservingComponentInstances(
   const parentIds = new Set(
     roots.map((id) => graph.getNode(id)?.parentId ?? null),
   );
-  for (const id of roots) graph.removeNode(id);
-  for (const parentId of parentIds) pruneEmptyAncestors(graph, parentId);
+  // The plan already includes every descendant. Remove each entry once and
+  // publish the forest as one change; pruning reads live, pending children.
+  graph.batchUpdate(() => {
+    for (const id of removal) graph.removeNodeOnly(id);
+    for (const parentId of parentIds) pruneEmptyAncestors(graph, parentId);
+  });
 }

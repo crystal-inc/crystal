@@ -6,7 +6,12 @@ import {
   resizeControlDistance,
   rotationControlScreenPoint,
 } from '../helpers/chromeHitTest';
-import { getParentWorldOffset, boundsFromPoints } from '@repo/engine/geometry';
+import {
+  getParentWorldOffset,
+  boundsFromPoints,
+  resizeNodeGeometry,
+  type NodeGeometryResize,
+} from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import {
   carrySubtrees,
@@ -21,12 +26,10 @@ import {
 } from '@repo/engine/snapping';
 import {
   componentFieldTarget,
-  getGeometryConfig,
   getParentingConfig,
   hasComponent,
   normalizeTransformForWrite,
   type BaseNode,
-  type PointsComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
 import {
@@ -215,8 +218,8 @@ interface TransformState {
    * rectangle and the reflection as nothing at all.
    */
   lastUpdates: Map<string, Partial<TransformComponent>>;
-  /** Point geometry synchronized with the final transform size. */
-  lastPointUpdates: Map<string, PointsComponent>;
+  /** Baked point/path geometry synchronized with the final transform size. */
+  lastGeometryUpdates: Map<string, NodeGeometryResize>;
   /**
    * Constraint-reflow snapshot for a single constraining, non-auto-layout
    * container (frame/section) resize. Keyed by frame id: the root PLUS every
@@ -287,31 +290,6 @@ function captureConstraintFrames(
 
   visit(rootFrameId);
   return frames;
-}
-
-function pointUpdateForTransform(
-  node: NonNullable<ReturnType<SceneGraphLike['getNode']>>,
-  partial: Partial<TransformComponent>,
-): PointsComponent | undefined {
-  if (
-    getGeometryConfig(node).primitive !== 'polyline' ||
-    !hasComponent(node, 'points')
-  ) {
-    return undefined;
-  }
-  const current = node.components.transform;
-  const nextWidth = partial.width ?? current.width;
-  const nextHeight = partial.height ?? current.height;
-  if (nextWidth === current.width && nextHeight === current.height) {
-    return undefined;
-  }
-  const scaleX = current.width === 0 ? 1 : nextWidth / current.width;
-  const scaleY = current.height === 0 ? 1 : nextHeight / current.height;
-  return {
-    points: node.components.points.points.map(
-      ([x, y]) => [x * scaleX, y * scaleY] as [number, number],
-    ),
-  };
 }
 
 function canonicalTransformPatch(
@@ -1001,7 +979,7 @@ export class TransformInteraction implements CanvasInteraction {
       ownsRotationSession,
       startAngle,
       lastUpdates: new Map(),
-      lastPointUpdates: new Map(),
+      lastGeometryUpdates: new Map(),
       constraintFrames,
       lastConstraintPatches: new Map(),
       lastConstraintSizes: new Map(),
@@ -1314,14 +1292,8 @@ export class TransformInteraction implements CanvasInteraction {
     for (const id of this.state.reflowIds) previewIds.add(id);
     this.state.reflowIds = reflowIds;
 
-    const pointUpdates = new Map<string, PointsComponent>();
-    for (const [id, partial] of presenceSource) {
-      const node = graph.getNode(id);
-      if (!node) continue;
-      const points = pointUpdateForTransform(node, partial);
-      if (points) pointUpdates.set(id, points);
-    }
-    this.state.lastPointUpdates = pointUpdates;
+    const geometryUpdates = new Map<string, NodeGeometryResize>();
+    this.state.lastGeometryUpdates = geometryUpdates;
 
     // Write presence overrides. A transform override carries the FULL transform
     // component (replace-semantics — see NodeComponentOverride). For these box
@@ -1363,6 +1335,9 @@ export class TransformInteraction implements CanvasInteraction {
           : constraintChildIds.has(id)
             ? normalizeTransformForWrite(node.type, rawPartial)
             : rawPartial;
+
+      const geometry = resizeNodeGeometry(node, partial);
+      if (geometry) geometryUpdates.set(id, geometry);
 
       const canonicalGraph = this.context.state.getGraph();
       const canonicalNode = canonicalGraph.getNode(id) ?? node;
@@ -1427,7 +1402,7 @@ export class TransformInteraction implements CanvasInteraction {
         id,
         patch: {
           transform,
-          ...(pointUpdates.has(id) && { points: pointUpdates.get(id)! }),
+          ...geometryUpdates.get(id),
         },
       });
     }
@@ -1528,7 +1503,7 @@ export class TransformInteraction implements CanvasInteraction {
       gesture,
       mode,
       lastUpdates,
-      lastPointUpdates,
+      lastGeometryUpdates,
       lastConstraintPatches,
       lastConstraintSizes,
       selectedIds,
@@ -1656,8 +1631,6 @@ export class TransformInteraction implements CanvasInteraction {
             graph.updateComponent(id, 'transform', localPartial);
             recordTransform(node);
             clearValueSourceEntries(graph, id, changedBindingKeys);
-            const points = lastPointUpdates.get(id);
-            if (points) graph.updateComponent(id, 'points', points);
             // The sizing ownership, text mode lock and rescaled lengths the
             // preview already projected, in this gesture's single atomic.
             if (writes.children) {
@@ -1678,8 +1651,11 @@ export class TransformInteraction implements CanvasInteraction {
             if (!node) continue;
             graph.updateComponent(id, 'transform', patch);
             recordTransform(node);
-            const points = lastPointUpdates.get(id);
-            if (points) graph.updateComponent(id, 'points', points);
+          }
+          for (const [id, geometry] of lastGeometryUpdates) {
+            if (geometry.points)
+              graph.updateComponent(id, 'points', geometry.points);
+            if (geometry.path) graph.updateComponent(id, 'path', geometry.path);
           }
           if (mode === 'resize') {
             // Only consequences of this admitted resize may join its atomic.

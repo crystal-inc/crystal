@@ -95,7 +95,7 @@ function setup(configure: (graph: SceneGraph) => void = () => {}) {
     return new Set(selectedIds);
   }
 
-  return { graph, marquee, drag, selectedIds };
+  return { graph, marquee, drag, selectedIds, spatialIndex };
 }
 
 function hierarchy(type: NodeType, rotation = 0) {
@@ -364,4 +364,149 @@ it('applies coincident entry after shared rotation, one parent level at a time',
     width: 20, height: 20,
   })).toEqual(new Set(['inner']));
   expect(drag({ x: bounds.x - 1, y: bounds.y - 1, width: bounds.width + 2, height: bounds.height + 2 })).toEqual(new Set(['outer']));
+});
+
+describe('MarqueeInteraction — consistent whole-frame selection', () => {
+  function frames(emptyAnchor = false, otherType: NodeType = 'frame') {
+    return setup((graph) => {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 800, y: 0, width: 100, height: 100, rotation: 0 },
+        }),
+        id: 'anchor',
+      });
+      if (!emptyAnchor)
+        graph.addNode(
+          {
+            ...createNode('rect', {
+              transform: { x: 20, y: 20, width: 30, height: 30, rotation: 0 },
+            }),
+            id: 'anchor-child',
+          },
+          'anchor',
+        );
+      graph.addNode({
+        ...createNode(otherType, {
+          transform: { x: 1000, y: 0, width: 200, height: 200, rotation: 0 },
+        }),
+        id: 'other',
+      });
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 50, y: 50, width: 40, height: 40, rotation: 0 },
+          }),
+          id: 'other-child',
+        },
+        'other',
+      );
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 1400, y: 0, width: 100, height: 100, rotation: 0 },
+        }),
+        id: 'outside',
+      });
+    });
+  }
+
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])(
+    'promotes touched frames with empty anchor=%s and reversed candidates=%s',
+    (empty, reverse) => {
+      const f = frames(empty);
+      if (reverse) {
+        const search = f.spatialIndex.search.bind(f.spatialIndex);
+        vi.spyOn(f.spatialIndex, 'search').mockImplementation((bounds) =>
+          search(bounds).reverse(),
+        );
+      }
+      expect(f.drag({ x: 790, y: -10, width: 300, height: 120 })).toEqual(
+        new Set(['anchor', 'other']),
+      );
+    },
+  );
+
+  it('promotes a touched frame even when its children are outside the marquee', () => {
+    const f = frames();
+    f.graph.updateComponent('other-child', 'transform', { y: 150 });
+    expect(f.drag({ x: 790, y: -10, width: 230, height: 120 })).toEqual(
+      new Set(['anchor', 'other']),
+    );
+  });
+
+  it('treats an overlapped empty frame as a whole-frame anchor', () => {
+    const f = frames(true);
+    expect(f.drag({ x: 850, y: 40, width: 240, height: 30 })).toEqual(
+      new Set(['anchor', 'other']),
+    );
+  });
+
+  it('retains child selection when neither populated frame is enclosed', () => {
+    const f = frames();
+    expect(f.drag({ x: 810, y: 10, width: 280, height: 80 })).toEqual(
+      new Set(['anchor-child', 'other-child']),
+    );
+  });
+
+  it.each(['group', 'section'] as const)(
+    'keeps the enclosure policy for %s containers',
+    (type) => {
+      const f = frames(false, type);
+      expect(f.drag({ x: 790, y: -10, width: 280, height: 120 })).toEqual(
+        new Set(['anchor', 'other-child']),
+      );
+    },
+  );
+
+  it('recomputes frame preference while the marquee grows and shrinks', () => {
+    const f = frames();
+    f.marquee.onPointerDown(
+      { shiftKey: false } as PointerEvent,
+      { x: 790, y: -10 },
+      {} as DOMRect,
+    );
+    for (const [point, expected] of [
+      [{ x: 1090, y: 110 }, ['anchor', 'other']],
+      [{ x: 1090, y: 60 }, ['anchor-child', 'other-child']],
+      [{ x: 1090, y: 110 }, ['anchor', 'other']],
+    ] as const) {
+      f.marquee.onPointerMove({} as PointerEvent, point, {} as DOMRect);
+      expect(f.selectedIds).toEqual(new Set(expected));
+    }
+    f.marquee.onPointerUp({} as PointerEvent);
+  });
+
+  it('uses a prior whole frame when extending selection with a marquee', () => {
+    const f = frames();
+    f.selectedIds.add('anchor');
+    expect(f.drag({ x: 1040, y: 40, width: 30, height: 30 }, true)).toEqual(
+      new Set(['anchor', 'other']),
+    );
+  });
+
+  it('keeps standalone shapes alongside preferred frames', () => {
+    const f = frames();
+    f.graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 920, y: 20, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'standalone',
+    });
+    reconcileSpatialIndex(f.graph, f.spatialIndex, new Set(['__all__']));
+    expect(f.drag({ x: 790, y: -10, width: 300, height: 120 })).toEqual(
+      new Set(['anchor', 'other', 'standalone']),
+    );
+  });
+
+  it('does not treat previously selected children as whole-frame anchors', () => {
+    const f = frames();
+    f.selectedIds.add('anchor-child');
+    expect(f.drag({ x: 1040, y: 40, width: 30, height: 30 }, true)).toEqual(
+      new Set(['anchor-child', 'other-child']),
+    );
+  });
 });
