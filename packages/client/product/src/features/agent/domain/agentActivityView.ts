@@ -3,10 +3,11 @@ import { isTerminalPhase } from './agentTimeline';
 
 export type AgentActivityHistoryItem =
   | Readonly<{ kind: 'status'; key: string; label: string }>
-  | Exclude<AgentChatItemView, { kind: 'text' | 'user-message' }>;
+  | AgentChatItemView;
 export interface AgentActivityView {
   readonly current: Readonly<{ key: string; label: string }> | null;
   readonly history: readonly AgentActivityHistoryItem[];
+  readonly messages: readonly AgentChatItemView[];
 }
 
 const STATUS_LABELS = { thinking: 'Thinking', writing: 'Writing' } as const;
@@ -74,9 +75,25 @@ export function buildAgentActivityView(
 ): AgentActivityView {
   const items = indexItems(turn.items);
   const current = currentActivity(turn, items);
+  const archiveMessages =
+    isTerminalPhase(turn.phase) &&
+    turn.items.some((item) => item.kind === 'user-message');
+  const lastMessage =
+    archiveMessages && turn.phase === 'completed'
+      ? turn.items.findLast((item) => item.kind === 'text')
+      : undefined;
+  const messages = turn.items.filter((item) =>
+    archiveMessages
+      ? item === lastMessage
+      : item.kind === 'text' || item.kind === 'user-message',
+  );
   const topLevel = new Map(
     turn.items
-      .filter((item) => item.kind !== 'text' && item.kind !== 'user-message')
+      .filter((item) =>
+        archiveMessages
+          ? item !== lastMessage
+          : item.kind !== 'text' && item.kind !== 'user-message',
+      )
       .map((item) => [item.key, item]),
   );
   const history: AgentActivityHistoryItem[] = [];
@@ -99,5 +116,5 @@ export function buildAgentActivityView(
   }
   for (const item of topLevel.values())
     if (!added.has(item.key)) history.push(item);
-  return { current, history };
+  return { current, history, messages };
 }

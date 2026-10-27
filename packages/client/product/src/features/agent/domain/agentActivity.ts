@@ -1,5 +1,6 @@
 import type { AgentSessionEventPayload } from '@repo/api-contracts';
 import type { AgentTimelineItem, AgentTimelineTurn } from './agentTimeline';
+import { agentTimelineItemKey } from './agentTimelineItemKey';
 
 export type AgentActivityEntry =
   | Readonly<{ kind: 'status'; key: string; status: 'thinking' | 'writing' }>
@@ -44,14 +45,6 @@ function activeChild(
     );
   }
   return null;
-}
-
-function itemKey(
-  item: Exclude<AgentTimelineItem, { kind: 'text' | 'user-message' }>,
-): string {
-  if (item.kind === 'tool') return `tool:${item.toolCallId}`;
-  if (item.kind === 'child') return `child:${item.childSessionId}`;
-  return `notice:${item.seq}`;
 }
 
 function scopeItems(
@@ -119,14 +112,18 @@ export function projectAgentActivity(
     current = null;
   }
   let entries = trace?.entries ?? [];
+  if (payload.kind === 'message.retracted' && sessionPath.length === 0) {
+    const retained = new Set(turn.items.map(agentTimelineItemKey));
+    entries = entries.filter(
+      (entry) => entry.kind === 'status' || retained.has(entry.key),
+    );
+  }
   const additions: AgentActivityEntry[] = [];
-  // The timeline appends non-text items; updates retain their index and only
-  // message retraction removes items. Existing activity entries therefore need
-  // no rescan when a text delta or a tool result changes an existing item.
+  // Record each new segment or card once. Deltas and tool updates keep their
+  // item identity; retracted messages disappear when these references project.
   const appended = trace ? turn.items.slice(previous.items.length) : turn.items;
   for (const item of appended) {
-    if (item.kind === 'text' || item.kind === 'user-message') continue;
-    const key = itemKey(item);
+    const key = agentTimelineItemKey(item);
     additions.push({ kind: 'item', key });
   }
   if (current?.kind === 'status' && current !== trace?.current)

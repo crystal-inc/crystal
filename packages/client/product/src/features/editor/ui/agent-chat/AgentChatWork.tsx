@@ -58,19 +58,16 @@ function WorkDuration({
 export function AgentChatWork({
   phase,
   timing,
-  open,
-  onOpenChange,
   children,
 }: Pick<AgentChatTurnView, 'phase' | 'timing'> & {
-  open: boolean;
-  onOpenChange(open: boolean): void;
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   return (
     <details
       aria-label='Agent activity'
       open={open}
-      onToggle={(event) => onOpenChange(event.currentTarget.open)}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
       className='group/agent-work min-w-0'
     >
       <summary
