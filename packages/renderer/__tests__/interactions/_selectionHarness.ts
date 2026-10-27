@@ -125,6 +125,7 @@ export function makeHarness(
       setLock: vi.fn(),
       clearLock: vi.fn(),
       tryReleaseLock: vi.fn(),
+      tryReleaseLocks: vi.fn(),
       setCursor: vi.fn(),
       commit: vi.fn(async () => undefined),
       commitEphemeral: (fn: () => void) => fn(),

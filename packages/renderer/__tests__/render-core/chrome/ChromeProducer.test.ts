@@ -1017,7 +1017,7 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
       ],
       completedSubPaths: [],
       cursorWorld: { x: 80, y: 30 },
-      parentOffset: { x: 0, y: 0 },
+      parentWorldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
     };
     const chrome = new ChromeProducer(makeContext({ pen })).build();
     // Two anchor squares for the two placed vertices.

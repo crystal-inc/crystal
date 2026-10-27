@@ -1,186 +1,277 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { WorkspaceTesting } from '@repo/workspace/testing'
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc'
-import { useFrameLockStore } from '@/features/editor/core/stores/frameLock'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
-
-type Bounds = { x: number; y: number; width: number; height: number }
-
-// Mutable position map — tests can change node positions mid-test
-const nodeBounds: Record<string, Bounds> = {}
-
-function resetBounds() {
-  nodeBounds['node1'] = { x: 50, y: 50, width: 100, height: 100 }        // inside frame
-  nodeBounds['nodeOutside'] = { x: 500, y: 500, width: 100, height: 100 } // outside frame
-  nodeBounds['frame1'] = { x: 0, y: 0, width: 300, height: 300 }
-}
-
-vi.mock('@repo/engine/geometry', () => ({
-  getNodeWorldBounds: vi.fn((_graph, nodeId: string) => {
-    return nodeBounds[nodeId] ?? { x: 0, y: 0, width: 0, height: 0 }
-  }),
-  overlapsFrame: vi.fn((itemBounds: Bounds, frameBounds: Bounds, _threshold: number) => {
-    const cx = itemBounds.x + itemBounds.width / 2
-    const cy = itemBounds.y + itemBounds.height / 2
-    return (
-      cx >= frameBounds.x &&
-      cx <= frameBounds.x + frameBounds.width &&
-      cy >= frameBounds.y &&
-      cy <= frameBounds.y + frameBounds.height
-    )
-  }),
-}))
-
-vi.mock('@repo/renderer/config', () => ({
-  DROP_OVERLAP_THRESHOLD: 0.5,
-}))
-
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { uniformValue } from '@repo/shared';
+import { createNode } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import {
   setEscapeLock,
   setEnterLock,
   tryReleaseFrameLock,
-  clearLocks,
-} from '@/features/editor/core/operations/locks'
+  tryReleaseFrameLocks,
+} from '@/features/editor/core/operations/locks';
 
-function mockGraph(nodes: string[]) {
-  const nodeMap = new Map(nodes.map((id) => [id, { id, type: id.startsWith('frame') ? 'frame' : 'rect' }]))
-  return {
-    getNode: (id: string) => nodeMap.get(id),
-    getVersion: () => 0,
-  }
+function setup(rotation = 0) {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation },
+    }),
+    id: 'frame',
+  });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 40, y: 40, width: 20, height: 20, rotation: 0 },
+    }),
+    id: 'inside',
+  });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 500, y: 500, width: 200, height: 200, rotation: 0 },
+    }),
+    id: 'outside',
+  });
+  return { graph, store: createFrameLockStore() };
 }
 
-describe('lock operations', () => {
-  beforeEach(async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` })
-    setCurrentDoc(doc)
-    useFrameLockStore.setState({ locks: new Map() })
-    useSceneStore.setState({ graph: mockGraph(['node1', 'nodeOutside', 'frame1']) as any })
-    resetBounds()
-  })
+let fixture: ReturnType<typeof setup>;
+beforeEach(() => {
+  fixture = setup();
+});
 
-  describe('setEscapeLock', () => {
-    it('sets escape lock when node overlaps frame', async () => {
-      await setEscapeLock({ nodeId: 'node1', parentId: 'frame1' })
-      expect(useFrameLockStore.getState().isEscapeLocked('node1', 'frame1')).toBe(true)
-    })
+describe('Layers parenting locks', () => {
+  it.each(['inside', 'outside'])(
+    'sets both lock directions regardless of %s node overlap',
+    async (nodeId) => {
+      const { graph, store } = fixture;
+      expect(
+        await setEscapeLock(
+          { nodeId, parentId: 'frame' },
+          graph,
+          store.getState(),
+        ),
+      ).toEqual({ ok: true });
+      expect(store.getState().isEscapeLocked(nodeId, 'frame')).toBe(true);
+      expect(
+        await setEnterLock(
+          { nodeId, parentId: 'frame' },
+          graph,
+          store.getState(),
+        ),
+      ).toEqual({ ok: true });
+      expect(store.getState().isEnterLocked(nodeId, 'frame')).toBe(true);
+    },
+  );
 
-    it('does not set escape lock when node does not overlap frame', async () => {
-      await setEscapeLock({ nodeId: 'nodeOutside', parentId: 'frame1' })
-      expect(useFrameLockStore.getState().locks.has('nodeOutside')).toBe(false)
-    })
-  })
+  it('keeps an escape lock while the cursor is inside, even for an outside node', async () => {
+    const { graph, store } = fixture;
+    await setEscapeLock(
+      { nodeId: 'outside', parentId: 'frame' },
+      graph,
+      store.getState(),
+    );
+    tryReleaseFrameLock('outside', store.getState(), graph, { x: 50, y: 50 });
+    expect(store.getState().isEscapeLocked('outside', 'frame')).toBe(true);
+    tryReleaseFrameLock('outside', store.getState(), graph, { x: 101, y: 50 });
+    expect(store.getState().isEscapeLocked('outside', 'frame')).toBe(false);
+  });
 
-  describe('setEnterLock', () => {
-    it('sets enter lock when node does NOT overlap frame', async () => {
-      await setEnterLock({ nodeId: 'nodeOutside', parentId: 'frame1' })
-      expect(useFrameLockStore.getState().isEnterLocked('nodeOutside', 'frame1')).toBe(true)
-    })
+  it('keeps an enter lock while the cursor is outside, even for an inside node', async () => {
+    const { graph, store } = fixture;
+    await setEnterLock(
+      { nodeId: 'inside', parentId: 'frame' },
+      graph,
+      store.getState(),
+    );
+    tryReleaseFrameLock('inside', store.getState(), graph, { x: -1, y: 50 });
+    expect(store.getState().isEnterLocked('inside', 'frame')).toBe(true);
+    tryReleaseFrameLock('inside', store.getState(), graph, { x: 50, y: 50 });
+    expect(store.getState().isEnterLocked('inside', 'frame')).toBe(false);
+  });
 
-    it('does not set enter lock when node already overlaps frame', async () => {
-      await setEnterLock({ nodeId: 'node1', parentId: 'frame1' })
-      expect(useFrameLockStore.getState().locks.has('node1')).toBe(false)
-    })
-  })
+  it.each(['escape', 'enter'] as const)(
+    'terminal cleanup preserves an existing %s lock without a cursor',
+    async (kind) => {
+      const { graph, store } = fixture;
+      const operation = kind === 'escape' ? setEscapeLock : setEnterLock;
+      const nodeId = kind === 'escape' ? 'outside' : 'inside';
+      await operation({ nodeId, parentId: 'frame' }, graph, store.getState());
+      tryReleaseFrameLock(nodeId, store.getState(), graph);
+      expect(store.getState().isLocked(nodeId, 'frame', kind)).toBe(true);
+    },
+  );
 
-  describe('tryReleaseFrameLock', () => {
-    it('releases escape lock when node no longer overlaps frame', () => {
-      useFrameLockStore.getState().setLock('nodeOutside', 'frame1', 'escape')
-      tryReleaseFrameLock('nodeOutside')
-      expect(useFrameLockStore.getState().locks.has('nodeOutside')).toBe(false)
-    })
+  it.each(['escape', 'enter'] as const)(
+    'treats the frame boundary as inside for an %s lock',
+    async (kind) => {
+      const { graph, store } = fixture;
+      const operation = kind === 'escape' ? setEscapeLock : setEnterLock;
+      await operation(
+        { nodeId: 'inside', parentId: 'frame' },
+        graph,
+        store.getState(),
+      );
+      tryReleaseFrameLock('inside', store.getState(), graph, { x: 100, y: 50 });
+      expect(store.getState().isLocked('inside', 'frame', kind)).toBe(
+        kind === 'escape',
+      );
+    },
+  );
 
-    it('keeps escape lock when node still overlaps frame', () => {
-      useFrameLockStore.getState().setLock('node1', 'frame1', 'escape')
-      tryReleaseFrameLock('node1')
-      expect(useFrameLockStore.getState().isEscapeLocked('node1', 'frame1')).toBe(true)
-    })
+  it('uses the rotated frame body instead of its world bounding box', async () => {
+    const { graph, store } = setup(45);
+    await setEscapeLock(
+      { nodeId: 'inside', parentId: 'frame' },
+      graph,
+      store.getState(),
+    );
+    tryReleaseFrameLock('inside', store.getState(), graph, { x: 50, y: -18 });
+    expect(store.getState().isEscapeLocked('inside', 'frame')).toBe(true);
+    tryReleaseFrameLock('inside', store.getState(), graph, { x: 5, y: 5 });
+    expect(store.getState().isEscapeLocked('inside', 'frame')).toBe(false);
+    await setEnterLock(
+      { nodeId: 'outside', parentId: 'frame' },
+      graph,
+      store.getState(),
+    );
+    tryReleaseFrameLock('outside', store.getState(), graph, { x: 5, y: 5 });
+    expect(store.getState().isEnterLocked('outside', 'frame')).toBe(true);
+    tryReleaseFrameLock('outside', store.getState(), graph, { x: 50, y: -18 });
+    expect(store.getState().isEnterLocked('outside', 'frame')).toBe(false);
+  });
 
-    it('releases enter lock when node now overlaps frame', () => {
-      useFrameLockStore.getState().setLock('node1', 'frame1', 'enter')
-      tryReleaseFrameLock('node1')
-      expect(useFrameLockStore.getState().locks.has('node1')).toBe(false)
-    })
+  it('uses rounded frame interiors and excludes their painted stroke and shadow', async () => {
+    const { graph, store } = fixture;
+    graph.updateComponent('frame', 'cornerRadius', {
+      cornerRadius: uniformValue(20),
+    });
+    graph.insertCollectionItem('frame', 'strokes', {
+      paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+      weight: uniformValue(20),
+      opacity: 1,
+      position: 'outside',
+      visible: true,
+    });
+    graph.insertCollectionItem('frame', 'effects', {
+      type: 'dropShadow',
+      visible: true,
+      color: { r: 0, g: 0, b: 0, a: 1 },
+      offset: { x: 20, y: 20 },
+      radius: 30,
+      spread: 10,
+    });
+    for (const pointer of [
+      { x: 1, y: 1 },
+      { x: 110, y: 50 },
+    ]) {
+      await setEscapeLock(
+        { nodeId: 'inside', parentId: 'frame' },
+        graph,
+        store.getState(),
+      );
+      tryReleaseFrameLock('inside', store.getState(), graph, pointer);
+      expect(store.getState().locks.size).toBe(0);
+      await setEnterLock(
+        { nodeId: 'inside', parentId: 'frame' },
+        graph,
+        store.getState(),
+      );
+      tryReleaseFrameLock('inside', store.getState(), graph, pointer);
+      expect(store.getState().isEnterLocked('inside', 'frame')).toBe(true);
+    }
+    tryReleaseFrameLock('inside', store.getState(), graph, { x: 50, y: 50 });
+    expect(store.getState().locks.size).toBe(0);
+  });
 
-    it('keeps enter lock when node does not yet overlap frame', () => {
-      useFrameLockStore.getState().setLock('nodeOutside', 'frame1', 'enter')
-      tryReleaseFrameLock('nodeOutside')
-      expect(useFrameLockStore.getState().isEnterLocked('nodeOutside', 'frame1')).toBe(true)
-    })
+  it.each(['inside', 'frame'])(
+    'cleans up a missing %s without a cursor',
+    async (removedId) => {
+      const { graph, store } = fixture;
+      await setEscapeLock(
+        { nodeId: 'inside', parentId: 'frame' },
+        graph,
+        store.getState(),
+      );
+      graph.removeNode(removedId);
+      tryReleaseFrameLock('inside', store.getState(), graph);
+      expect(store.getState().isEscapeLocked('inside', 'frame')).toBe(false);
+    },
+  );
 
-    it('does nothing when no lock exists', () => {
-      tryReleaseFrameLock('node1')
-      expect(useFrameLockStore.getState().locks.size).toBe(0)
-    })
+  it('does nothing without a lock', () => {
+    const { graph, store } = fixture;
+    tryReleaseFrameLock('inside', store.getState(), graph, { x: 50, y: 50 });
+    expect(store.getState().locks.size).toBe(0);
+  });
+});
 
-    it('clears lock when frame node no longer exists', () => {
-      useFrameLockStore.getState().setLock('node1', 'deletedFrame', 'escape')
-      tryReleaseFrameLock('node1')
-      expect(useFrameLockStore.getState().locks.has('node1')).toBe(false)
-    })
+describe('batch cursor lock release', () => {
+  it('releases a large shared-frame batch with one notification and bounded shared-frame reads', () => {
+    const { graph, store } = fixture;
+    const nodeIds = Array.from(
+      { length: 2048 },
+      (_, index) => `batch-${index}`,
+    );
+    for (const id of nodeIds) graph.addNode({ ...createNode('rect'), id });
+    store.setState({
+      locks: new Map(
+        nodeIds.map((id) => [
+          id,
+          { frameId: 'frame', kind: 'escape' as const },
+        ]),
+      ),
+    });
+    const getNode = vi.spyOn(graph, 'getNode');
+    const notifications = vi.fn();
+    const unsubscribe = store.subscribe(notifications);
+    try {
+      tryReleaseFrameLocks(nodeIds, store.getState(), graph, { x: 101, y: 50 });
+      expect(store.getState().locks.size).toBe(0);
+      expect(notifications).toHaveBeenCalledTimes(1);
+      // The single affine lookup also reads the frame; reads must stay bounded
+      // independently of the number of nodes sharing it.
+      expect(
+        getNode.mock.calls.filter(([id]) => id === 'frame').length,
+      ).toBeLessThan(5);
+    } finally {
+      unsubscribe();
+      getNode.mockRestore();
+    }
+  });
 
-    it('clears lock when node itself no longer exists', () => {
-      useFrameLockStore.getState().setLock('deletedNode', 'frame1', 'escape')
-      tryReleaseFrameLock('deletedNode')
-      expect(useFrameLockStore.getState().locks.has('deletedNode')).toBe(false)
-    })
-  })
+  it('releases only eligible locks across mixed frames and directions', () => {
+    const { graph, store } = fixture;
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'other-frame',
+    });
+    store.getState().setLock('inside', 'frame', 'enter');
+    store.getState().setLock('outside', 'other-frame', 'enter');
+    store.getState().setLock('deleted', 'frame', 'escape');
+    tryReleaseFrameLocks(
+      ['inside', 'outside', 'deleted', 'unlocked'],
+      store.getState(),
+      graph,
+      { x: 50, y: 50 },
+    );
+    expect([...store.getState().locks]).toEqual([
+      ['outside', { frameId: 'other-frame', kind: 'enter' }],
+    ]);
+  });
 
-  describe('clearLocks', () => {
-    it('clears any lock for a node', async () => {
-      useFrameLockStore.getState().setLock('node1', 'frame1', 'escape')
-      await clearLocks({ nodeId: 'node1' })
-      expect(useFrameLockStore.getState().locks.has('node1')).toBe(false)
-    })
-  })
-
-  // ─── Full flow scenarios ───────────────────────────────────────────────────
-
-  describe('flow: item inside frame → reparent out via hierarchy → canvas drag', () => {
-    it('lock stays while item still over frame, releases when dragged away', async () => {
-      // Setup: node1 is inside frame1 (x:50,y:50 inside 0,0,300,300)
-
-      // 1. User reparents node1 out of frame1 in layer tree → escape lock
-      await setEscapeLock({ nodeId: 'node1', parentId: 'frame1' })
-      expect(useFrameLockStore.getState().isEscapeLocked('node1', 'frame1')).toBe(true)
-
-      // 2. User starts dragging on canvas, node still overlaps frame → lock STAYS
-      tryReleaseFrameLock('node1')
-      expect(useFrameLockStore.getState().isEscapeLocked('node1', 'frame1')).toBe(true)
-
-      // 3. User drags node to edge of frame, still overlapping → lock STAYS
-      nodeBounds['node1'] = { x: 200, y: 200, width: 100, height: 100 } // center 250,250 — still inside
-      tryReleaseFrameLock('node1')
-      expect(useFrameLockStore.getState().isEscapeLocked('node1', 'frame1')).toBe(true)
-
-      // 4. User drags node fully outside frame → lock RELEASES
-      nodeBounds['node1'] = { x: 400, y: 400, width: 100, height: 100 } // center 450,450 — outside
-      tryReleaseFrameLock('node1')
-      expect(useFrameLockStore.getState().locks.has('node1')).toBe(false)
-    })
-  })
-
-  describe('flow: item outside frame → reparent into frame via hierarchy → canvas drag', () => {
-    it('lock stays while item still outside frame, releases when dragged inside', async () => {
-      // Setup: nodeOutside is outside frame1 (x:500,y:500 outside 0,0,300,300)
-
-      // 1. User reparents nodeOutside into frame1 in layer tree → enter lock
-      await setEnterLock({ nodeId: 'nodeOutside', parentId: 'frame1' })
-      expect(useFrameLockStore.getState().isEnterLocked('nodeOutside', 'frame1')).toBe(true)
-
-      // 2. User starts dragging on canvas, node still outside frame → lock STAYS
-      tryReleaseFrameLock('nodeOutside')
-      expect(useFrameLockStore.getState().isEnterLocked('nodeOutside', 'frame1')).toBe(true)
-
-      // 3. User drags node closer but still outside → lock STAYS
-      nodeBounds['nodeOutside'] = { x: 350, y: 350, width: 100, height: 100 } // center 400,400 — outside
-      tryReleaseFrameLock('nodeOutside')
-      expect(useFrameLockStore.getState().isEnterLocked('nodeOutside', 'frame1')).toBe(true)
-
-      // 4. User drags node inside the frame → lock RELEASES
-      nodeBounds['nodeOutside'] = { x: 50, y: 50, width: 100, height: 100 } // center 100,100 — inside
-      tryReleaseFrameLock('nodeOutside')
-      expect(useFrameLockStore.getState().locks.has('nodeOutside')).toBe(false)
-    })
-  })
-})
+  it('terminal batch cleanup removes missing IDs while preserving valid locks', () => {
+    const { graph, store } = fixture;
+    store.getState().setLock('inside', 'frame', 'enter');
+    store.getState().setLock('outside', 'deleted-frame', 'escape');
+    store.getState().setLock('deleted', 'frame', 'enter');
+    tryReleaseFrameLocks(
+      ['inside', 'outside', 'deleted'],
+      store.getState(),
+      graph,
+    );
+    expect([...store.getState().locks]).toEqual([
+      ['inside', { frameId: 'frame', kind: 'enter' }],
+    ]);
+  });
+});

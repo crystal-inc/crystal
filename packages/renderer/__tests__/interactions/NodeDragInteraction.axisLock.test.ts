@@ -66,6 +66,7 @@ function makeProvider(
     toggleSelect: vi.fn(),
     setDropTargetFrame: vi.fn(),
     tryReleaseLock: vi.fn(),
+    tryReleaseLocks: vi.fn(),
     getEditingState: () => ({
       nodeId: null,
       cursorPos: 0,

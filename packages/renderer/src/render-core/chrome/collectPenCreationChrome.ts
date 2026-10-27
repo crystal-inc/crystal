@@ -13,17 +13,20 @@
  *   the **connect cross** (an amber × when within `CONNECT_DIST`) → a `penGuides`
  *   record with `isHint` (+ `isConnect`).
  *
- * COORDINATE MODEL: the handler stores vertices in LOCAL space relative to
- * `parentOffset` (the path node is created at the parent's origin and never
- * rotated while drawing), and `cursorWorld` is already world-space. So a vertex's
- * world point is simply `(v.x + parentOffset.x, v.y + parentOffset.y)` with NO
- * rotation — unlike `collectPathEditChrome`, which must fold in the committed
- * node's effective world affine. Handle offsets resolve to absolute world
- * endpoints the same way.
+ * Vertices and handle vectors stay parent-local while drawing. The same
+ * parent affine used by creation projects their anchors into world chrome.
  */
 import type { PathVertex } from '@repo/engine/nodes';
-import { screenDistanceToWorld, type ViewportState } from '@repo/engine/geometry';
-import { CONNECT_DIST, HINT_DIST, type PenPreviewState } from './penChromeTypes';
+import {
+  mapAffinePoint,
+  screenDistanceToWorld,
+  type ViewportState,
+} from '@repo/engine/geometry';
+import {
+  CONNECT_DIST,
+  HINT_DIST,
+  type PenPreviewState,
+} from './penChromeTypes';
 import type { FlatPathVertex, FlatPenGuide } from './encodeChrome';
 
 export interface CollectPenCreationChromeInputs {
@@ -53,12 +56,9 @@ export function collectPenCreationChrome(
   const { pen, viewport } = inputs;
   if (!pen) return EMPTY;
 
-  const { vertices, completedSubPaths, cursorWorld, parentOffset } = pen;
-
-  // Local (parent-relative) → world: plain offset, no rotation (the path node is
-  // created at the parent origin and not rotated while drawing).
-  const toWorldX = (lx: number): number => lx + parentOffset.x;
-  const toWorldY = (ly: number): number => ly + parentOffset.y;
+  const { vertices, completedSubPaths, cursorWorld, parentWorldAffine } = pen;
+  const toWorld = (point: { x: number; y: number }) =>
+    mapAffinePoint(parentWorldAffine, point);
 
   // Collect every placed vertex across completed sub-paths + the current one.
   const allVertices: PathVertex[] = [];
@@ -71,9 +71,10 @@ export function collectPenCreationChrome(
   // Vertex squares for all placed vertices (anchors only — handles are emitted
   // for the last vertex below).
   for (const v of allVertices) {
+    const world = toWorld(v);
     pathVertices.push({
-      ax: toWorldX(v.x),
-      ay: toWorldY(v.y),
+      ax: world.x,
+      ay: world.y,
       inX: 0,
       inY: 0,
       outX: 0,
@@ -86,15 +87,27 @@ export function collectPenCreationChrome(
   // The last current vertex carries the live bezier handles (dragged to curve).
   // Encode handle stubs on a separate record at the same anchor so the existing
   // path-vertex draw (square + handle stubs) reproduces it exactly.
-  const lastVertex = vertices.length > 0 ? vertices[vertices.length - 1]! : null;
+  const lastVertex =
+    vertices.length > 0 ? vertices[vertices.length - 1]! : null;
   if (lastVertex && lastVertex.handleOut) {
+    const anchor = toWorld(lastVertex);
+    const handleOut = toWorld({
+      x: lastVertex.x + lastVertex.handleOut.x,
+      y: lastVertex.y + lastVertex.handleOut.y,
+    });
+    const handleIn = lastVertex.handleIn
+      ? toWorld({
+          x: lastVertex.x + lastVertex.handleIn.x,
+          y: lastVertex.y + lastVertex.handleIn.y,
+        })
+      : { x: 0, y: 0 };
     pathVertices.push({
-      ax: toWorldX(lastVertex.x),
-      ay: toWorldY(lastVertex.y),
-      inX: lastVertex.handleIn ? toWorldX(lastVertex.x + lastVertex.handleIn.x) : 0,
-      inY: lastVertex.handleIn ? toWorldY(lastVertex.y + lastVertex.handleIn.y) : 0,
-      outX: toWorldX(lastVertex.x + lastVertex.handleOut.x),
-      outY: toWorldY(lastVertex.y + lastVertex.handleOut.y),
+      ax: anchor.x,
+      ay: anchor.y,
+      inX: handleIn.x,
+      inY: handleIn.y,
+      outX: handleOut.x,
+      outY: handleOut.y,
       hasIn: lastVertex.handleIn !== null,
       hasOut: true,
     });
@@ -102,9 +115,10 @@ export function collectPenCreationChrome(
 
   // Rubber-band: last current vertex → live cursor.
   if (cursorWorld && lastVertex) {
+    const anchor = toWorld(lastVertex);
     penGuides.push({
-      x1: toWorldX(lastVertex.x),
-      y1: toWorldY(lastVertex.y),
+      x1: anchor.x,
+      y1: anchor.y,
       x2: cursorWorld.x,
       y2: cursorWorld.y,
       isRubberBand: true,
@@ -116,18 +130,17 @@ export function collectPenCreationChrome(
   // Vertex proximity hint (ring) + connect cross (×):
   // the first vertex within `HINT_DIST` of the cursor gets a ring; if also within
   // `CONNECT_DIST`, a connect cross. Distances compared in WORLD units (screen
-  // thresholds converted via the viewport), cursor in the SAME local frame.
+  // thresholds converted via the viewport), with anchors and cursor in world space.
   if (cursorWorld && allVertices.length > 0) {
-    const cursorLocalX = cursorWorld.x - parentOffset.x;
-    const cursorLocalY = cursorWorld.y - parentOffset.y;
     const hintDist = screenDistanceToWorld(HINT_DIST, viewport);
     const connectDist = screenDistanceToWorld(CONNECT_DIST, viewport);
     for (const v of allVertices) {
-      const dist = Math.hypot(cursorLocalX - v.x, cursorLocalY - v.y);
+      const world = toWorld(v);
+      const dist = Math.hypot(cursorWorld.x - world.x, cursorWorld.y - world.y);
       if (dist < hintDist) {
         penGuides.push({
-          x1: toWorldX(v.x),
-          y1: toWorldY(v.y),
+          x1: world.x,
+          y1: world.y,
           // Hint/connect affordances are point-anchored at (x1,y1); the ring +
           // cross sizes are constant SCREEN px applied render-side (like every
           // other chrome size), so x2/y2 are unused for this record.

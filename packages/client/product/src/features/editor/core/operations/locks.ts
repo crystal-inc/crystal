@@ -1,42 +1,26 @@
 /**
- * Editor Locks
- *
- * Centralises all interaction-blocking logic for the editor.
- * One generic store (useFrameLockStore) handles both lock directions:
- *
- * --- Escape Lock (kind='escape') ---
- * Node dragged OUT of a frame via layers panel → canvas drag must not re-absorb it.
- *   Set:     setEscapeLock({ nodeId, parentId }) — if node still overlaps frame
- *   Check:   findDropTargetContainer skips frames where isBlocked() is true
- *   Release: tryReleaseFrameLock(nodeId) on pointer-up — clears when node no longer overlaps
- *
- * --- Enter Lock (kind='enter') ---
- * Node dragged INTO a frame via layers panel → canvas drag must not pull it back out.
- *   Set:     setEnterLock({ nodeId, parentId }) — if node does not yet overlap frame
- *   Check:   NodeDragInteraction skips moveNode when isEnterLocked() is true
- *   Release: tryReleaseFrameLock(nodeId) on pointer-up — clears when node now overlaps
- *
- * Adding new locks: extend LockKind in store/frameLock.ts, add check sites as needed.
+ * Session locks preserve explicit Layers reparenting until the canvas cursor
+ * crosses the locked frame's body: outside releases escape, inside releases
+ * enter. Node overlap never controls their lifecycle.
  */
 
 import type {
   NodeLockInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { nodeClipContainsPoint, type SceneGraphLike } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { requireGraph } from '@/features/editor/core/stores/scene';
-import { getNodeWorldBounds, overlapsFrame } from '@repo/engine/geometry';
-import { DROP_OVERLAP_THRESHOLD } from '@repo/renderer/config';
+import { nodeWorldAffine, type Point } from '@repo/engine/geometry';
 
 export { useFrameLockStore };
 
 // ─── Escape Lock ──────────────────────────────────────────────────────────────
 
 /**
- * Sets an escape lock — only if the node currently overlaps the frame
- * (otherwise there's nothing for canvas drag to re-absorb it into).
+ * Sets an escape lock after explicit Layers reparenting. The next canvas
+ * cursor sample decides whether the lock is still needed.
  *
  * Frame locks are per-user SESSION state (`useFrameLockStore`), not document
  * state — like selection/hover, they never enter `WorkspaceDoc`, so they do
@@ -56,10 +40,7 @@ export async function setEscapeLock(
 ): Promise<OperationResult> {
   try {
     const graph = scene ?? requireGraph();
-    const itemBounds = getNodeWorldBounds(graph, input.nodeId);
-    const frameBounds = getNodeWorldBounds(graph, input.parentId);
-
-    if (overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
+    if (graph.getNode(input.nodeId) && graph.getNode(input.parentId)) {
       store.setLock(input.nodeId, input.parentId, 'escape');
     }
     return { ok: true };
@@ -77,9 +58,8 @@ export async function setEscapeLock(
 // ─── Enter Lock ───────────────────────────────────────────────────────────────
 
 /**
- * Sets an enter lock — only if the node does NOT yet overlap the frame
- * (if it already overlaps, canvas drag won't pull it out anyway). Session
- * state, not a document action (see `setEscapeLock`).
+ * Sets an enter lock after explicit Layers reparenting. Session state,
+ * not a document action (see `setEscapeLock`).
  *
  * Call after reparenting a node into a frame via the layers panel.
  */
@@ -92,10 +72,7 @@ export async function setEnterLock(
 ): Promise<OperationResult> {
   try {
     const graph = scene ?? requireGraph();
-    const itemBounds = getNodeWorldBounds(graph, input.nodeId);
-    const frameBounds = getNodeWorldBounds(graph, input.parentId);
-
-    if (!overlapsFrame(itemBounds, frameBounds, DROP_OVERLAP_THRESHOLD)) {
+    if (graph.getNode(input.nodeId) && graph.getNode(input.parentId)) {
       store.setLock(input.nodeId, input.parentId, 'enter');
     }
     return { ok: true };
@@ -113,36 +90,75 @@ export async function setEnterLock(
 // ─── Release (shared) ─────────────────────────────────────────────────────────
 
 /**
- * Releases any active lock for nodeId based on its kind:
- *   escape → clears when node no longer overlaps the locked frame
- *   enter  → clears when node now overlaps the locked frame
- *
- * Call on every canvas pointer-up.
+ * Releases locks when the actual canvas cursor crosses the frame body.
+ * Calls without a pointer only clean up missing nodes; terminal cleanup must
+ * never substitute node overlap for the cursor.
  */
+export function tryReleaseFrameLocks(
+  nodeIds: readonly string[],
+  lockStore: ReturnType<
+    typeof useFrameLockStore.getState
+  > = useFrameLockStore.getState(),
+  scene?: SceneGraphLike,
+  pointerWorld?: Point,
+): void {
+  if (lockStore.locks.size === 0) return;
+  const releaseIds: string[] = [];
+  // Call-local memoization: every lock in this sample shares one pointer and
+  // graph snapshot, so each shared frame body needs at most one affine hit test.
+  const frameSides = new Map<
+    string,
+    'missing' | 'inside' | 'outside' | 'unchecked'
+  >();
+  let graph = scene;
+  for (const nodeId of nodeIds) {
+    const lock = lockStore.locks.get(nodeId);
+    if (!lock) continue;
+    graph ??= requireGraph();
+    if (!graph.getNode(nodeId)) {
+      releaseIds.push(nodeId);
+      continue;
+    }
+
+    let side = frameSides.get(lock.frameId);
+    if (side === undefined) {
+      const frame = graph.getNode(lock.frameId);
+      if (!frame) {
+        side = 'missing';
+      } else if (!pointerWorld) {
+        side = 'unchecked';
+      } else {
+        side = nodeClipContainsPoint(
+          frame,
+          nodeWorldAffine(graph, frame.id),
+          pointerWorld,
+        )
+          ? 'inside'
+          : 'outside';
+      }
+      frameSides.set(lock.frameId, side);
+    }
+    if (
+      side === 'missing' ||
+      (lock.kind === 'escape' && side === 'outside') ||
+      (lock.kind === 'enter' && side === 'inside')
+    ) {
+      releaseIds.push(nodeId);
+    }
+  }
+  lockStore.clearLocks(releaseIds);
+}
+
+/** Single-node compatibility entry point; shares the batch release policy. */
 export function tryReleaseFrameLock(
   nodeId: string,
   lockStore: ReturnType<
     typeof useFrameLockStore.getState
   > = useFrameLockStore.getState(),
   scene?: SceneGraphLike,
+  pointerWorld?: Point,
 ): void {
-  const lock = lockStore.locks.get(nodeId);
-  if (!lock) return;
-
-  const graph = scene ?? requireGraph();
-  if (!graph.getNode(lock.frameId) || !graph.getNode(nodeId)) {
-    lockStore.clearLock(nodeId);
-    return;
-  }
-
-  const overlaps = overlapsFrame(
-    getNodeWorldBounds(graph, nodeId),
-    getNodeWorldBounds(graph, lock.frameId),
-    DROP_OVERLAP_THRESHOLD,
-  );
-
-  const shouldRelease = lock.kind === 'escape' ? !overlaps : overlaps;
-  if (shouldRelease) lockStore.clearLock(nodeId);
+  tryReleaseFrameLocks([nodeId], lockStore, scene, pointerWorld);
 }
 
 // ─── Cleanup ──────────────────────────────────────────────────────────────────

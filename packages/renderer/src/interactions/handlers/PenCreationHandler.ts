@@ -1,17 +1,19 @@
 import {
-  getParentWorldOffset,
+  IDENTITY_AFFINE,
+  invertAffine,
+  mapAffineVector,
   snapSegmentEndpoint,
   screenDistanceToWorld,
   screenToWorld,
 } from '@repo/engine/geometry';
 import {
+  canAcceptChildInGraph,
   cloneNode,
   createNode,
   type BaseNode,
   type PathVertex,
 } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
-import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
 import { LINE_ANGLE_SNAP_DEGREES } from '../../config';
 import {
@@ -27,6 +29,15 @@ import {
 } from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
 import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  autoLayoutWorldAffine,
+  findCanvasInsertionTarget,
+} from '../../render-core/chrome/AutoLayoutInsertionPreview';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import {
+  parentPlacement,
+  type ParentPlacement,
+} from '../helpers/parentPlacement';
 
 interface SubPath {
   readonly vertices: PathVertex[];
@@ -47,7 +58,8 @@ export class PenCreationHandler extends BaseInputHandler {
   private draftNode: BaseNode | null = null;
   private creation: StagedPathCreation | null = null;
   private parentFrameId: string | null = null;
-  private parentOffset = { x: 0, y: 0 };
+  private placement: ParentPlacement | null = null;
+  private parentWorldAffine = IDENTITY_AFFINE;
   private dragStartPoint: { x: number; y: number } | null = null;
   private isDragging = false;
   private cursorWorld: { x: number; y: number } | null = null;
@@ -59,7 +71,7 @@ export class PenCreationHandler extends BaseInputHandler {
       vertices: this.currentVertices,
       completedSubPaths: this.completedSubPaths,
       cursorWorld: this.cursorWorld,
-      parentOffset: this.parentOffset,
+      parentWorldAffine: this.parentWorldAffine,
     };
   }
 
@@ -88,8 +100,9 @@ export class PenCreationHandler extends BaseInputHandler {
     this.isDragging = false;
     this.cursorWorld = worldPoint;
 
-    const localX = worldPoint.x - this.parentOffset.x;
-    const localY = worldPoint.y - this.parentOffset.y;
+    const local = this.placement!.toLocal(worldPoint);
+    const localX = local.x;
+    const localY = local.y;
     if (this.shouldCloseAt(localX, localY)) {
       this.completedSubPaths.push({
         vertices: [...this.currentVertices],
@@ -133,12 +146,16 @@ export class PenCreationHandler extends BaseInputHandler {
       handleOutX = handle.x;
       handleOutY = handle.y;
     }
-    last.handleOut = { x: handleOutX, y: handleOutY };
+    const localHandle = mapAffineVector(invertAffine(this.parentWorldAffine), {
+      x: handleOutX,
+      y: handleOutY,
+    });
+    last.handleOut = localHandle;
     if (event.altKey) {
       last.handleIn = null;
       last.vertexType = 'disconnected';
     } else {
-      last.handleIn = { x: -handleOutX, y: -handleOutY };
+      last.handleIn = { x: -localHandle.x, y: -localHandle.y };
       last.vertexType = 'mirrored';
     }
     this.projectPath();
@@ -160,7 +177,14 @@ export class PenCreationHandler extends BaseInputHandler {
       CONNECT_DIST,
       this.context.state.getViewport(),
     );
-    return Math.hypot(x - first.x, y - first.y) < distance;
+    const firstWorld = this.placement!.toWorld(first);
+    const candidateWorld = this.placement!.toWorld({ x, y });
+    return (
+      Math.hypot(
+        candidateWorld.x - firstWorld.x,
+        candidateWorld.y - firstWorld.y,
+      ) < distance
+    );
   }
 
   private startDrawing(worldPoint: { x: number; y: number }): void {
@@ -168,15 +192,30 @@ export class PenCreationHandler extends BaseInputHandler {
     this.completedSubPaths = [];
     this.currentVertices = [];
     const graph = this.context.state.getGraph();
-    this.parentFrameId = findFrameAtPoint(graph, worldPoint.x, worldPoint.y);
-    this.parentOffset = this.parentFrameId
-      ? getParentWorldOffset(graph, this.parentFrameId)
-      : { x: 0, y: 0 };
     // TODO(pen-resume-open-path): hit-test committed open-path endpoints and append
     // to the existing path node instead of always allocating a fresh draft node.
-    this.draftNode = createNode('path', {
+    const draftNode = createNode('path', {
       transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
     });
+    this.draftNode = draftNode;
+    const insertionGraph = effectiveSceneGraph(graph, this.context.localScene);
+    this.parentFrameId = findCanvasInsertionTarget(
+      this.context,
+      insertionGraph,
+      worldPoint,
+      {
+        accepts: (parent, scene) =>
+          canAcceptChildInGraph(scene, parent, draftNode),
+      },
+    );
+    this.parentWorldAffine = this.parentFrameId
+      ? autoLayoutWorldAffine(this.context, insertionGraph, this.parentFrameId)
+      : IDENTITY_AFFINE;
+    this.placement = parentPlacement(
+      insertionGraph,
+      this.parentFrameId,
+      () => this.parentWorldAffine,
+    );
     this.creation = new StagedPathCreation({
       localScene: this.context.localScene,
       presence: this.context.presence,
@@ -298,7 +337,8 @@ export class PenCreationHandler extends BaseInputHandler {
     this.draftNode = null;
     this.creation = null;
     this.parentFrameId = null;
-    this.parentOffset = { x: 0, y: 0 };
+    this.placement = null;
+    this.parentWorldAffine = IDENTITY_AFFINE;
     this.dragStartPoint = null;
     this.isDragging = false;
     this.cursorWorld = null;

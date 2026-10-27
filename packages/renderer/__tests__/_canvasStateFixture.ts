@@ -63,6 +63,7 @@ export function canvasStateFixture(
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),
+    tryReleaseLocks: vi.fn(),
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
     getEditingState: () => ({

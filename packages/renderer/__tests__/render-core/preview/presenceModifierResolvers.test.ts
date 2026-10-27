@@ -93,6 +93,7 @@ function fixture(selected: readonly string[], wireGeometry = false): Fixture {
       isEnterLocked: () => false,
     }),
     tryReleaseLock: vi.fn(),
+    tryReleaseLocks: vi.fn(),
     select: vi.fn(),
     setDropTargetFrame: vi.fn(),
     moveNode: (id: string, parentId: string | null, index?: number) =>

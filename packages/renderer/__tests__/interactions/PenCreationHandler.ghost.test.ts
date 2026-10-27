@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import { WorldTransformCache, mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import type { EscapeContext } from '../../src/interactions/InteractionLayer';
@@ -25,6 +27,8 @@ function makeHarness() {
   const ctx = {
     state,
     localScene,
+    worldTransformCache: new WorldTransformCache(),
+    presence: { getLocalPresence: () => null },
     keyboard: {
       onKeydown: vi.fn((listener: (event: KeyboardEvent) => void) => {
         keydown = listener;
@@ -77,6 +81,131 @@ describe('PenCreationHandler — staged path creation', () => {
     handler.init(harness.ctx as any);
     canvas = canvasWithRect();
   });
+
+  it('keeps a dragged bezier handle under the world pointer inside a transformed parent', async () => {
+    const frame = createNode('frame', {
+      transform: {
+        x: 100,
+        y: 100,
+        width: 200,
+        height: 100,
+        rotation: 90,
+        skew: 20,
+      },
+    });
+    harness.graph.addNode(frame);
+    const anchor = mapAffinePoint(nodeWorldAffine(harness.graph, frame.id), {
+      x: 20,
+      y: 20,
+    });
+    const handle = { x: anchor.x + 40, y: anchor.y + 20 };
+    handler.onPointerDown(
+      new PointerEvent('pointerdown', { clientX: anchor.x, clientY: anchor.y }),
+      canvas,
+    );
+    handler.onPointerMove(
+      new PointerEvent('pointermove', { clientX: handle.x, clientY: handle.y }),
+      canvas,
+    );
+    const preview = handler.getPenPreviewState()!;
+    const previewVertex = preview.vertices[0]!;
+    const previewHandle = mapAffinePoint(preview.parentWorldAffine, {
+      x: previewVertex.x + previewVertex.handleOut!.x,
+      y: previewVertex.y + previewVertex.handleOut!.y,
+    });
+    expect(previewHandle.x).toBeCloseTo(handle.x, 8);
+    expect(previewHandle.y).toBeCloseTo(handle.y, 8);
+    handler.onPointerUp(new PointerEvent('pointerup'), canvas);
+    click(handler, canvas, anchor.x + 100, anchor.y + 50);
+    await handler.onEscape(escapeContext(canvas, anchor.x + 100, anchor.y + 50))
+      .task;
+    const path = [...harness.graph.getAllNodes().values()].find(
+      (node) => node.type === 'path',
+    )!;
+    const vertex = path.components.path!.subPaths[0]!.vertices[0]!;
+    const worldHandle = mapAffinePoint(
+      nodeWorldAffine(harness.graph, path.id),
+      { x: vertex.x + vertex.handleOut!.x, y: vertex.y + vertex.handleOut!.y },
+    );
+    const worldAnchor = mapAffinePoint(
+      nodeWorldAffine(harness.graph, path.id),
+      vertex,
+    );
+    expect(worldHandle.x - worldAnchor.x).toBeCloseTo(handle.x - anchor.x, 8);
+    expect(worldHandle.y - worldAnchor.y).toBeCloseTo(handle.y - anchor.y, 8);
+  });
+
+  it.each([90, 135])(
+    'preserves world samples inside a %s-degree parent after the pointer leaves it',
+    async (rotation) => {
+      const frame = createNode('frame', {
+        transform: { x: 100, y: 100, width: 200, height: 100, rotation },
+      });
+      harness.graph.addNode(frame);
+      const affine = nodeWorldAffine(harness.graph, frame.id);
+      const samples = [
+        { x: 20, y: 20 },
+        { x: 60, y: 50 },
+        { x: 300, y: 150 },
+      ].map((point) => mapAffinePoint(affine, point));
+      for (const point of samples) click(handler, canvas, point.x, point.y);
+      await handler.onEscape(
+        escapeContext(canvas, samples.at(-1)!.x, samples.at(-1)!.y),
+      ).task;
+      const path = [...harness.graph.getAllNodes().values()].find(
+        (node) => node.type === 'path',
+      )!;
+      expect(path.parentId).toBe(frame.id);
+      const vertices = path.components.path!.subPaths[0]!.vertices;
+      expect(vertices).toHaveLength(samples.length);
+      for (const [index, vertex] of vertices.entries()) {
+        const world = mapAffinePoint(
+          nodeWorldAffine(harness.graph, path.id),
+          vertex,
+        );
+        expect(world.x).toBeCloseTo(samples[index]!.x, 8);
+        expect(world.y).toBeCloseTo(samples[index]!.y, 8);
+      }
+    },
+  );
+
+  it.each(['locked', 'clipped'] as const)(
+    'does not create inside a %s target',
+    async (restriction) => {
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        ...(restriction === 'locked'
+          ? { appearance: { locked: true } }
+          : { children: { clipContent: true } }),
+      });
+      harness.graph.addNode(frame);
+      if (restriction === 'clipped')
+        harness.graph.addNode(
+          createNode('frame', {
+            transform: { x: 120, y: 0, width: 100, height: 100, rotation: 0 },
+          }),
+          frame.id,
+        );
+      const samples =
+        restriction === 'locked'
+          ? [
+              { x: 20, y: 20 },
+              { x: 40, y: 40 },
+            ]
+          : [
+              { x: 140, y: 20 },
+              { x: 160, y: 40 },
+            ];
+      for (const point of samples) click(handler, canvas, point.x, point.y);
+      await handler.onEscape(
+        escapeContext(canvas, samples.at(-1)!.x, samples.at(-1)!.y),
+      ).task;
+      const path = [...harness.graph.getAllNodes().values()].find(
+        (node) => node.type === 'path',
+      )!;
+      expect(path.parentId).toBeNull();
+    },
+  );
 
   it('keeps the existing Shift-constrained mirrored Pen handles after sharing angle geometry', async () => {
     handler.onPointerDown(new PointerEvent('pointerdown', {clientX: 100, clientY: 100}), canvas);
