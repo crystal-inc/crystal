@@ -63,27 +63,43 @@ export function animationPreviewTargetKey(): string {
 export function subscribeAnimationPreviewTarget(
   listener: () => void,
 ): () => void {
+  let boundSession: CanvasSession | null = null;
   let releaseView = () => {};
   let releaseSpace = () => {};
   const bindView = () => {
-    releaseView();
     const session = focusedSession();
+    if (session === boundSession) {
+      listener();
+      return;
+    }
+    releaseView();
+    boundSession = session;
     if (!session) {
       releaseView = () => {};
       listener();
       return;
     }
+    const scene = session.binding.state.scene;
+    let offGraph = () => {};
+    const bindGraph = () => {
+      offGraph();
+      offGraph = scene.getState().graph?.subscribeAll(listener) ?? (() => {});
+    };
     const offSelection = session.binding.state.selection.subscribe(listener);
-    const offScene = session.binding.state.scene.subscribe(bindView);
-    const offGraph = session.binding.state.scene
-      .getState()
-      .graph?.subscribeAll(listener);
+    // Keep the store subscription stable while it dispatches. Re-adding it
+    // during a notification makes Zustand visit it again indefinitely.
+    const offScene = scene.subscribe((next, previous) => {
+      if (next.graph !== previous.graph) bindGraph();
+      listener();
+    });
+    bindGraph();
     session.signal.addEventListener('abort', bindView, { once: true });
     releaseView = () => {
       offSelection();
       offScene();
-      offGraph?.();
+      offGraph();
       session.signal.removeEventListener('abort', bindView);
+      boundSession = null;
     };
     listener();
   };
