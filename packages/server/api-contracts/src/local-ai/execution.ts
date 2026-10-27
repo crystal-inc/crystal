@@ -120,6 +120,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
 ]);
 export type LocalAiCommand = z.infer<typeof LocalAiCommandSchema>;
 export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('input.ready'), mode: z.enum(['context', 'continuation']) }).strict(),
   z.object({ kind: z.literal('input.deferred'), messageIds: z.array(LocalAiIdSchema).min(1).max(64).readonly() }).strict(),
   z.object({ kind: z.literal('session.opened') }).strict(),
   z.object({ kind: z.literal('turn.started') }).strict(),
