@@ -87,7 +87,7 @@ export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;
 /** Screen travel (CSS px) before a press becomes a drag, at any zoom. */
 export const MIN_DRAG_SCREEN_PX = 5;
-export const FRAME_ENTER_DELAY = 40;
+export const FRAME_ENTER_DELAY = 30;
 export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
 // Snapping

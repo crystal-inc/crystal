@@ -1,3 +1,4 @@
+import type { Affine2D } from '@repo/engine/geometry';
 import type { PathVertex } from '@repo/engine/nodes';
 
 /**
@@ -24,5 +25,5 @@ export interface PenPreviewState {
   vertices: PathVertex[];
   completedSubPaths: PenPreviewSubPath[];
   cursorWorld: { x: number; y: number } | null;
-  parentOffset: { x: number; y: number };
+  parentWorldAffine: Affine2D;
 }

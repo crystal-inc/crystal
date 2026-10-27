@@ -34,8 +34,8 @@ export interface DragPlacementPlan {
    * writing. Empty for a plain Move, which writes through {@link worldTargets}.
    */
   readonly rootPlacements: ReadonlyMap<string, DuplicateRootPlacement>;
-  /** The primary's final parent — `null` for the page root. */
-  readonly primaryParentId: string | null;
+  /** Final parent per carried root; ineligible roots keep their own parent. */
+  readonly parentTargets: ReadonlyMap<string, string | null>;
   /** The auto-layout sibling order to write, or `null` when none was recorded. */
   readonly reorder: DragReorderPlacement | null;
   /**
@@ -52,17 +52,7 @@ export interface DragPlacementPlan {
   readonly selection: readonly SceneTarget[];
 }
 
-export interface DragPlacementPlanInput {
-  readonly mode: DragMode;
-  readonly worldTargets: ReadonlyMap<string, Point>;
-  readonly rootPlacements: ReadonlyMap<string, DuplicateRootPlacement>;
-  readonly primaryParentId: string | null;
-  readonly reorder: DragReorderPlacement | null;
-  readonly siblingReflow: ReadonlyMap<string, Point>;
-  readonly absorptions: readonly PreparedSiblingReparent[];
-  /** Stable selection for the carried roots, prepared once per gesture mode. */
-  readonly selection: readonly SceneTarget[];
-}
+export type DragPlacementPlanInput = DragPlacementPlan;
 
 /**
  * Freeze one sample's answer. The world targets and root placements are fresh
@@ -76,7 +66,7 @@ export function buildDragPlacementPlan(
     mode: input.mode,
     worldTargets: input.worldTargets,
     rootPlacements: input.rootPlacements,
-    primaryParentId: input.primaryParentId,
+    parentTargets: new Map(input.parentTargets),
     reorder: input.reorder
       ? Object.freeze({
           parentId: input.reorder.parentId,

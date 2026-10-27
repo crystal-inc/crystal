@@ -265,6 +265,7 @@ export function fixtureState(
     setActivePage: unexpectedTestCall,
     setLock: unexpectedTestCall,
     clearLock: unexpectedTestCall,
+    tryReleaseLocks: () => {},
     tryReleaseLock: unexpectedTestCall,
     setEditingPathId: unexpectedTestCall,
     createComponentFromSelection: unexpectedTestCall,

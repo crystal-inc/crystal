@@ -21,7 +21,10 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
 import { resolveWorkSurfaceColor } from '@/shared/work-surface';
-import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
+import {
+  tryReleaseFrameLock,
+  tryReleaseFrameLocks,
+} from '@/features/editor/core/operations/locks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { nudgeFromSelection } from '@/features/editor/core/operations/interactive/nudgeFromSelection';
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -528,9 +531,23 @@ export function createStateProvider(
       updateView(() => state.locks.getState().setLock(nodeId, frameId, kind)),
     clearLock: (nodeId) =>
       updateView(() => state.locks.getState().clearLock(nodeId)),
-    tryReleaseLock: (nodeId) =>
+    tryReleaseLock: (nodeId, pointerWorld) =>
       updateView(() =>
-        tryReleaseFrameLock(nodeId, state.locks.getState(), getGraph()),
+        tryReleaseFrameLock(
+          nodeId,
+          state.locks.getState(),
+          getGraph(),
+          pointerWorld,
+        ),
+      ),
+    tryReleaseLocks: (nodeIds, pointerWorld) =>
+      updateView(() =>
+        tryReleaseFrameLocks(
+          nodeIds,
+          state.locks.getState(),
+          getGraph(),
+          pointerWorld,
+        ),
       ),
     setEditingPathId: (id) =>
       updateView(() => state.selection.getState().setEditingPathId(id)),

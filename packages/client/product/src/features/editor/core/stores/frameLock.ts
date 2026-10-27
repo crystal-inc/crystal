@@ -6,11 +6,11 @@ import { create } from 'zustand';
  * One lock per node at a time (most recent operation wins).
  *
  * kind='escape' — node was dragged OUT of a frame via the layers panel.
- *   Canvas drag must not pull it back in until it moves far enough away.
+ *   Canvas drag must not pull it back in until the cursor leaves the frame body.
  *   Checked by findDropTargetContainer via isEscapeBlocked().
  *
  * kind='enter'  — node was dragged INTO a frame via the layers panel.
- *   Canvas drag must not pull it back out until it moves far enough inside.
+ *   Canvas drag must not pull it back out until the cursor enters the frame body.
  *   Checked by NodeDragInteraction via isEnterBlocked().
  */
 
@@ -25,6 +25,7 @@ interface FrameLockState {
   locks: Map<string, FrameLockEntry>;
   setLock: (nodeId: string, frameId: string, kind: LockKind) => void;
   clearLock: (nodeId: string) => void;
+  clearLocks: (nodeIds: readonly string[]) => void;
   /** Generic check — true when node has a lock of the given kind for frameId */
   isLocked: (nodeId: string, frameId: string, kind: LockKind) => boolean;
   /** Node has escaped frameId and is locked out of re-entering (used by findDropTargetContainer) */
@@ -40,11 +41,17 @@ export const createFrameLockStore = () =>
     setLock: (nodeId, frameId, kind) =>
       set((s) => ({ locks: new Map(s.locks).set(nodeId, { frameId, kind }) })),
 
-    clearLock: (nodeId) =>
+    clearLock: (nodeId) => get().clearLocks([nodeId]),
+
+    clearLocks: (nodeIds) =>
       set((s) => {
-        const next = new Map(s.locks);
-        next.delete(nodeId);
-        return { locks: next };
+        let next: Map<string, FrameLockEntry> | undefined;
+        for (const nodeId of nodeIds) {
+          if (!s.locks.has(nodeId)) continue;
+          next ??= new Map(s.locks);
+          next.delete(nodeId);
+        }
+        return next ? { locks: next } : s;
       }),
 
     isLocked: (nodeId, frameId, kind) => {

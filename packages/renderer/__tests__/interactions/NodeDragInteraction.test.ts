@@ -564,7 +564,7 @@ describe('NodeDragInteraction — translation via presence', () => {
       select: ['r1', 'r2'],
     });
 
-    press(drag, 'r1', 50, 50);
+    press(drag, 'r1', 50, 50, { rootIds: ['r1', 'r2'] });
     drag.onPointerMove(pmove(70, 70), { x: 70, y: 70 }, canvasRect);
 
     const ov = presence.current!.overrides;
@@ -1369,16 +1369,15 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     expect(childrenBefore).toEqual(['c1', 'c2', 'c3']);
 
     press(drag, 'c1', 50, 50, { rootIds: ['c1', 'c2'], altKey: true });
-    // Cross the duplication threshold, then move the primary copy beyond the
-    // secondary copy. The merged preview reverses their preparation order.
+    // The copies remain one ordered run while the pointer stays inside AL.
     drag.onPointerMove(
       pmove(60, 60, { altKey: true }),
       { x: 60, y: 60 },
       canvasRect,
     );
     drag.onPointerMove(
-      pmove(500, 60, { altKey: true }),
-      { x: 500, y: 60 },
+      pmove(350, 60, { altKey: true }),
+      { x: 350, y: 60 },
       canvasRect,
     );
 
@@ -1387,10 +1386,9 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     const previewOrder = localScene
       .getEffectiveChildEntries('al')
       .map(({ id }) => id);
-    expect(previewOrder.filter((id) => stagedIds.includes(id))).toEqual([
-      stagedIds[1],
-      stagedIds[0],
-    ]);
+    expect(previewOrder.filter((id) => stagedIds.includes(id))).toEqual(
+      stagedIds,
+    );
 
     await drag.onPointerUp(pup());
 
@@ -2701,33 +2699,31 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
     expect(s.graph.getRootIds()).toEqual(['inst', copyId]);
   });
 
-  /**
-   * …and the terminal guard itself. Non-primary roots land under their source's
-   * parent with no drop-target resolution, so `preflight` must refuse the whole
-   * all-or-nothing gesture.
-   */
-  it('refuses the whole multi-root Duplicate when one copy would land inside a read-only instance', async () => {
-    const s = setup({ insideInstance: true, select: ['r1', 'r2'] });
-    const before = snapshotGraph(s);
-    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
-
-    session.sample(inMode('Duplicate', 90, 90));
-    // The preview is allowed — a ghost is not a document node.
-    expect(ghostIdsOf(s)).toHaveLength(2);
-
-    const outcome = await session.finish();
-
-    expect(outcome).toMatchObject({
-      kind: 'failed',
-      reason: 'illegal-destination',
-    });
-    // Nothing written, nothing labeled, nothing half-done.
-    expect(s.rec.commits).toEqual([]);
-    expect(snapshotGraph(s)).toEqual(before);
-    expect(s.graph.getChildIds('inst')).toEqual(['r1', 'r2']);
-    // The overlay is released either way — a refused gesture leaves no ghost.
-    expect(s.localScene.isEmpty()).toBe(true);
-    expect(s.presence.current).toBeNull();
+  it('refuses the atomic duplicate if a destination becomes read-only before release', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ withFrame: true, second: true, select: ['r1', 'r2'] });
+      const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+      session.sample(inMode('Duplicate', 500, 150));
+      vi.advanceTimersByTime(50);
+      expect(ghostIdsOf(s)).toHaveLength(2);
+      s.graph.updateComponent('f1', 'instance', {
+        componentSetId: 'external',
+        variantId: 'variant',
+      });
+      const before = snapshotGraph(s);
+      const outcome = await session.finish();
+      expect(outcome).toMatchObject({
+        kind: 'failed',
+        reason: 'illegal-destination',
+      });
+      expect(s.rec.commits).toEqual([]);
+      expect(snapshotGraph(s)).toEqual(before);
+      expect(s.localScene.isEmpty()).toBe(true);
+      expect(s.presence.current).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -3208,4 +3204,367 @@ describe('Move readout while the spatial index is behind the canonical scene', (
       s.graph.destroy();
     }
   });
+});
+
+describe('cursor-driven drag parenting', () => {
+  it('enters by the grip cursor even when most of the box stays outside', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.updateComponent('r1', 'transform', { width: 1000 });
+    const session = startSession(s, 'r1', { x: 1000, y: 50 });
+    session.sample(at(410, 50));
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBe('f1');
+  });
+
+  it('does not enter just because the box overlaps a frame', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 15, y: 50 });
+    session.sample(at(390, 50));
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBeNull();
+  });
+
+  it('uses the physical cursor while Shift constrains the element to an axis', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.updateComponent('f1', 'transform', { y: 200, height: 100 });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample({
+      pointerWorld: { x: 500, y: 250 },
+      modifiers: AXIS_LOCK_MODIFIERS,
+    });
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBe('f1');
+  });
+
+  it('reparents all carried roots while preserving their relative positions', async () => {
+    const s = setup({ withFrame: true, second: true, select: ['r1', 'r2'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+    session.sample(at(500, 150));
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBe('f1');
+    expect(s.graph.getNode('r2')!.parentId).toBe('f1');
+    expect(
+      s.graph.getNode('r2')!.components.transform.x -
+        s.graph.getNode('r1')!.components.transform.x,
+    ).toBe(190);
+    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+  });
+
+  it('keeps an illegal root in place but lets the other selected roots enter', async () => {
+    const s = setup({
+      withFrame: true,
+      second: true,
+      nodeType: 'section',
+      select: ['r1', 'r2'],
+    });
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+    session.sample(at(500, 150));
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBeNull();
+    expect(s.graph.getNode('r2')!.parentId).toBe('f1');
+  });
+
+  it('keeps a protruding child until its entire box leaves its original frame', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.moveNode('r1', 'f1');
+    s.graph.updateComponent('r1', 'transform', { x: 10, y: 10, width: 600 });
+    const session = startSession(s, 'r1', { x: 900, y: 50 });
+    session.sample(at(850, 50));
+    expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
+    session.sample(at(1200, 50));
+    expect(s.localScene.getEffectiveParentId('r1')).toBeNull();
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBeNull();
+  });
+
+  it('lets an Alt duplicate leave Auto Layout without moving its source', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const session = startSession(s, 'c1', { x: 50, y: 50 });
+    session.sample({
+      pointerWorld: { x: 700, y: 400 },
+      modifiers: DUPLICATE_AND_BYPASS_MODIFIERS,
+    });
+    const outcome = await session.finish();
+    expect(outcome.kind).toBe('committed');
+    if (outcome.kind !== 'committed') return;
+    expect(s.graph.getNode(outcome.rootIds[0]!)!.parentId).toBeNull();
+    expect(s.graph.getNode('c1')!.parentId).toBe('al');
+  });
+});
+
+describe('cursor drag parenting edge cases', () => {
+  it.each([0, 100])(
+    'protects a protruding box with height %s while moving toward its frame',
+    async (height) => {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      s.graph.moveNode('r1', 'f1');
+      s.graph.updateComponent('r1', 'transform', {
+        x: 10,
+        y: 10,
+        width: 600,
+        height,
+      });
+      const session = startSession(s, 'r1', { x: 900, y: 10 });
+      session.sample(at(850, 10));
+      expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
+      await session.finish();
+      expect(s.graph.getNode('r1')!.parentId).toBe('f1');
+    },
+  );
+
+  it('exits by cursor when the gesture began inside, even if the box still overlaps', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.moveNode('r1', 'f1');
+    s.graph.updateComponent('r1', 'transform', { x: 10, y: 10, width: 600 });
+    const session = startSession(s, 'r1', { x: 450, y: 50 });
+    session.sample(at(750, 50));
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBeNull();
+  });
+
+  it('lets another frame take a protected box before it fully leaves the original', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.moveNode('r1', 'f1');
+    s.graph.updateComponent('r1', 'transform', { x: 10, y: 10, width: 600 });
+    s.graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 750, y: 0, width: 300, height: 300 },
+      }),
+      id: 'f2',
+    });
+    const session = startSession(s, 'r1', { x: 1100, y: 50 });
+    session.sample(at(900, 50));
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBe('f2');
+  });
+
+  it('does not fall back to the ancestor when the pointed nested frame refuses a child', async () => {
+    const s = setup({ withFrame: true, nodeType: 'section', select: ['r1'] });
+    s.graph.addNode({
+      ...createNode('section', {
+        transform: { x: 350, y: 0, width: 600, height: 500 },
+      }),
+      id: 'section',
+    });
+    s.graph.moveNode('f1', 'section');
+    s.graph.updateComponent('f1', 'transform', { x: 50 });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    session.sample(at(500, 150));
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBeNull();
+  });
+
+  it.each(['Move', 'Duplicate'] as const)(
+    'lands every eligible %s root in Auto Layout even if the primary is refused',
+    async (mode) => {
+      const s = setup({ autoLayout: true, select: ['section', 'rect'] });
+      s.graph.addNode({
+        ...createNode('section', {
+          transform: { x: 500, y: 0, width: 100, height: 100 },
+        }),
+        id: 'section',
+      });
+      s.graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 620, y: 0, width: 50, height: 50 },
+        }),
+        id: 'rect',
+      });
+      const session = startSession(s, 'section', { x: 550, y: 50 }, [
+        'section',
+        'rect',
+      ]);
+      session.sample(inMode(mode, 150, 50));
+      const outcome = await session.finish();
+      expect(outcome.kind).toBe('committed');
+      if (outcome.kind !== 'committed') return;
+      const roots = outcome.rootIds.map((id) => s.graph.getNode(id)!);
+      expect(
+        roots.find((node) => node.type === 'section')!.parentId,
+      ).toBeNull();
+      const rect = roots.find((node) => node.type === 'rect')!;
+      expect(rect.parentId).toBe('al');
+      expect(s.graph.getChildIds('al').indexOf(rect.id)).toBeGreaterThanOrEqual(
+        0,
+      );
+    },
+  );
+});
+
+describe('drag parenting keeps the selected forest intact', () => {
+  it('does not extract a selected descendant when its selected ancestor enters a frame', async () => {
+    const s = setup({
+      withFrame: true,
+      nodeType: 'frame',
+      select: ['r1', 'child'],
+    });
+    s.graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 5, y: 5, width: 20, height: 20 },
+        }),
+        id: 'child',
+      },
+      'r1',
+    );
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'child']);
+    session.sample(at(500, 150));
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBe('f1');
+    expect(s.graph.getNode('child')!.parentId).toBe('r1');
+    expect(s.graph.getNode('child')!.components.transform).toMatchObject({
+      x: 5,
+      y: 5,
+    });
+  });
+});
+
+describe('protrusion protection expires permanently', () => {
+  it('records full exit even while another frame is blocked by a Layers escape lock', async () => {
+    const s = setup({ withFrame: true, select: ['r1'] });
+    s.graph.moveNode('r1', 'f1');
+    s.graph.updateComponent('r1', 'transform', { x: 10, y: 10, width: 600 });
+    s.graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 1100, y: 0, width: 300, height: 300 },
+      }),
+      id: 'blocked',
+    });
+    s.state.getLocks = () => ({
+      isEscapeLocked: (_nodeId, frameId) => frameId === 'blocked',
+      isEnterLocked: () => false,
+    });
+    const session = startSession(s, 'r1', { x: 900, y: 50 });
+    session.sample(at(1250, 50));
+    expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
+    session.sample(at(950, 50));
+    expect(s.localScene.getEffectiveParentId('r1')).toBeNull();
+    await session.finish();
+    expect(s.graph.getNode('r1')!.parentId).toBeNull();
+  });
+});
+
+describe('changing drag mode preserves settled parents', () => {
+  it('keeps the whole selection in its entered frame when Alt is pressed and released', () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ withFrame: true, second: true, select: ['r1', 'r2'] });
+      const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+      session.sample(at(500, 150));
+      vi.advanceTimersByTime(50);
+      expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
+      expect(s.localScene.getEffectiveParentId('r2')).toBe('f1');
+      session.sample(inMode('Duplicate', 500, 150));
+      const copies = ghostIdsOf(s);
+      expect(copies).toHaveLength(2);
+      for (const id of copies)
+        expect(s.localScene.getEffectiveParentId(id)).toBe('f1');
+      session.sample(at(500, 150));
+      expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
+      expect(s.localScene.getEffectiveParentId('r2')).toBe('f1');
+      session.cancel('pointer-cancel');
+      expect(s.graph.getNode('r1')!.parentId).toBeNull();
+      expect(s.localScene.isEmpty()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('whole-selection hierarchy preview publication', () => {
+  it('publishes one coherent preview when many roots enter or leave a frame', () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      const ids = ['r1'];
+      for (let i = 1; i < 400; i++) {
+        const id = `carried-${i}`;
+        s.graph.addNode({
+          ...createNode('rect', {
+            transform: { x: i * 20, y: 10, width: 10, height: 10 },
+          }),
+          id,
+        });
+        ids.push(id);
+        s.selectedIds.add(id);
+      }
+      const publish = vi.fn();
+      s.presence.provider.publishLocalScenePreview = publish;
+      const session = startSession(s, 'r1', { x: 50, y: 50 }, ids);
+      session.sample({
+        pointerWorld: { x: 500, y: 150 },
+        modifiers: SNAP_BYPASS_MODIFIERS,
+      });
+      vi.advanceTimersByTime(50);
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(publish.mock.calls[0]![0].reparents).toHaveLength(400);
+      for (const id of ids)
+        expect(s.localScene.getEffectiveParentId(id)).toBe('f1');
+      session.sample({
+        pointerWorld: { x: 50, y: 50 },
+        modifiers: SNAP_BYPASS_MODIFIERS,
+      });
+      expect(publish).toHaveBeenCalledTimes(2);
+      expect(publish.mock.calls[1]![0]).toBeNull();
+      for (const id of ids)
+        expect(s.localScene.getEffectiveParentId(id)).toBeNull();
+      session.cancel('pointer-cancel');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a dragged copy can return to its original parent', () => {
+  it.each([null, 'f1'])(
+    'restores the copy to %s after entering another frame',
+    async (originalParent) => {
+      vi.useFakeTimers();
+      try {
+        const s = setup({ withFrame: true, select: ['r1'] });
+        if (originalParent) s.graph.moveNode('r1', originalParent);
+        s.graph.addNode({
+          ...createNode('frame', {
+            transform: { x: 800, y: 0, width: 300, height: 300 },
+          }),
+          id: 'other-frame',
+        });
+        const anchorX = originalParent ? 450 : 50;
+        const session = startSession(s, 'r1', { x: anchorX, y: 50 });
+        session.sample(inMode('Duplicate', 900, 150));
+        vi.advanceTimersByTime(50);
+        const copyId = ghostIdsOf(s)[0]!;
+        expect(s.localScene.getEffectiveParentId(copyId)).toBe('other-frame');
+        session.sample(inMode('Duplicate', originalParent ? 450 : 100, 150));
+        vi.advanceTimersByTime(50);
+        expect(s.localScene.getEffectiveParentId(copyId)).toBe(originalParent);
+        expect(s.graph.getNode('r1')!.parentId).toBe(originalParent);
+        expect(await session.finish()).toMatchObject({
+          kind: 'committed',
+          operation: 'Duplicate',
+        });
+        expect(s.graph.getNode(copyId)!.parentId).toBe(originalParent);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
+it('publishes a single coherent reorder for Auto Layout siblings', () => {
+  const s = setup({ autoLayout: true, select: ['c1'] });
+  const publish = vi.fn();
+  s.presence.provider.publishLocalScenePreview = publish;
+  const session = startSession(s, 'c1', { x: 50, y: 50 });
+  try {
+    session.sample({
+      pointerWorld: { x: 280, y: 50 },
+      modifiers: SNAP_BYPASS_MODIFIERS,
+    });
+    expect(s.localScene.getEffectiveChildIds('al')).toEqual(['c2', 'c3', 'c1']);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0]![0].reorders).toHaveLength(3);
+  } finally {
+    session.cancel('pointer-cancel');
+  }
 });
