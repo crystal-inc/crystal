@@ -18,6 +18,7 @@ export type AgentStreamConnection =
 export interface AgentPendingTurn {
   readonly turnId: string;
   readonly text: string;
+  readonly attachmentIds?: readonly string[];
 }
 export interface AgentTimelineSnapshot {
   readonly timeline: AgentTimeline;

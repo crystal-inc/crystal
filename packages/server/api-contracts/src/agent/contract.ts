@@ -188,6 +188,7 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
       attachmentIds: z.array(AgentAttachmentIdSchema).max(AGENT_MAX_ATTACHMENTS),
     })
     .strict(),
+  z.object({ kind: z.literal('message.received'), messageId: AgentTurnIdSchema, text: z.string().max(AGENT_MESSAGE_MAX_CHARS), attachmentIds: z.array(AgentAttachmentIdSchema).max(AGENT_MAX_ATTACHMENTS) }).strict(),
   z.object({ kind: z.literal('turn.started'), ordinal: z.number().int().min(1) }).strict(),
   z.object({ kind: z.literal('turn.completed') }).strict(),
   z.object({ kind: z.literal('turn.failed'), code: AgentTurnFailureCodeSchema }).strict(),

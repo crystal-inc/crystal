@@ -56,6 +56,94 @@ afterEach(() => {
 });
 
 describe('AgentChat compounds', () => {
+  it('renders a follow-up using the existing user bubble between assistant messages', () => {
+    const chat = value();
+    const turn: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 't1',
+      userText: 'Original',
+      attachmentCount: 0,
+      pending: false,
+      phase: 'running',
+      timing: null,
+      review: null,
+      outcome: null,
+      items: [
+        {
+          kind: 'text',
+          key: 'before',
+          text: 'Before steering',
+          streaming: false,
+        },
+        {
+          kind: 'user-message',
+          key: 'm1',
+          text: 'Follow-up request',
+          attachmentCount: 1,
+        },
+        { kind: 'text', key: 'after', text: 'After steering', streaming: true },
+      ],
+    };
+    render(
+      <AgentChat.Provider
+        value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
+      >
+        <AgentChat.Timeline />
+      </AgentChat.Provider>,
+    );
+    const original = screen.getByText('Original');
+    const followup = screen.getByText('Follow-up request');
+    expect(followup.parentElement?.className).toBe(
+      original.parentElement?.className,
+    );
+    expect(followup.closest('details')).toBeNull();
+    expect(screen.getByText('1 attachment').parentElement).toBe(
+      followup.parentElement,
+    );
+    expect(
+      screen.getByText('Before steering').compareDocumentPosition(followup) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      followup.compareDocumentPosition(screen.getByText('After steering')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
+  it('submits from the running composer and keeps stop available during acceptance', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    const state = {
+      ...chat.state,
+      running: true,
+      selectedModelId: 'model',
+      draft: 'Follow-up request',
+    };
+    const view = render(
+      <AgentChat.Provider value={{ ...chat, state }}>
+        <AgentChat.Composer />
+      </AgentChat.Provider>,
+    );
+    const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
+    await user.click(prompt);
+    await user.keyboard('{Enter}');
+    expect(actions.send).toHaveBeenCalledWith('Follow-up request');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(actions.send).toHaveBeenCalledTimes(2);
+    view.rerender(
+      <AgentChat.Provider
+        value={{ ...chat, state: { ...state, sending: true } }}
+      >
+        <AgentChat.Composer />
+      </AgentChat.Provider>,
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Stop generation' }));
+    expect(actions.stop).toHaveBeenCalledOnce();
+  });
+
   it('keeps main messages outside the dotted activity history and shows only the latest live action', async () => {
     const user = userEvent.setup();
     const chat = value();
@@ -258,7 +346,9 @@ describe('AgentChat compounds', () => {
       }) as HTMLDetailsElement;
       expect(activity.open).toBe(false);
       // No separate notice repeats the detail outside the collapsed history.
-      expect(screen.queryByRole('button', { name: 'View activity' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'View activity' }),
+      ).toBeNull();
       expect(
         screen
           .queryAllByRole(role)
@@ -781,7 +871,9 @@ describe('AgentChat compounds', () => {
           .queryAllByRole('alert')
           .filter((notice) => notice.closest('details') === null),
       ).toHaveLength(0);
-      expect(screen.queryByRole('button', { name: 'View activity' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'View activity' }),
+      ).toBeNull();
       await user.click(within(history).getByText('Worked', { exact: true }));
       expect(
         within(history).getByRole('group', { name: 'Calm (Failed)' }),
@@ -1239,7 +1331,7 @@ describe('AgentChat compounds', () => {
     expect(actions.retryTurn).toHaveBeenCalledWith('t1');
   });
 
-  it('writes the outcome as the agent\'s closing line, an alert only for an error', () => {
+  it("writes the outcome as the agent's closing line, an alert only for an error", () => {
     const chat = value();
     const turn = (
       severity: 'info' | 'error',

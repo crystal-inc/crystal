@@ -14,9 +14,17 @@ export type AgentSubagentStatus = 'running' | 'completed' | 'failed' | 'cancelle
 export interface AgentTextItem {
   readonly kind: 'text';
   readonly step: number;
+  /** A continued assistant message gets a new segment after a user message. */
+  readonly segmentSeq?: number;
   readonly attempt: number;
   readonly text: string;
   readonly final: boolean;
+}
+export interface AgentUserMessageItem {
+  readonly kind: 'user-message';
+  readonly messageId: string;
+  readonly text: string;
+  readonly attachmentIds: readonly string[];
 }
 export interface AgentToolItem {
   readonly kind: 'tool';
@@ -52,7 +60,7 @@ export interface AgentChildItem {
   readonly overall: number | null;
   readonly items: readonly AgentTimelineItem[];
 }
-export type AgentTimelineItem = AgentTextItem | AgentToolItem | AgentNoticeItem | AgentChildItem;
+export type AgentTimelineItem = AgentTextItem | AgentUserMessageItem | AgentToolItem | AgentNoticeItem | AgentChildItem;
 export interface AgentReview {
   readonly lint: readonly Readonly<{ round: number; errorCount: number; warningCount: number }>[];
   readonly critiques: readonly Readonly<{
@@ -112,18 +120,116 @@ function upsertTool(items: readonly AgentTimelineItem[], toolCallId: string, cre
 
 function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEventPayload, seq: number): readonly AgentTimelineItem[] {
   switch (payload.kind) {
+    case 'message.received':
+      return items.some(
+        (item) =>
+          item.kind === 'user-message' && item.messageId === payload.messageId,
+      )
+        ? items
+        : [
+            ...items,
+            {
+              kind: 'user-message',
+              messageId: payload.messageId,
+              text: payload.text,
+              attachmentIds: payload.attachmentIds,
+            },
+          ];
     case 'message.delta': {
-      const index = items.findIndex((item) => item.kind === 'text' && item.step === payload.step);
-      if (index < 0) return [...items, { kind: 'text', step: payload.step, attempt: payload.attempt, text: payload.delta, final: false }];
+      const index = items.findLastIndex(
+        (item) => item.kind === 'text' && item.step === payload.step,
+      );
+      if (index < 0)
+        return [
+          ...items,
+          {
+            kind: 'text',
+            step: payload.step,
+            attempt: payload.attempt,
+            text: payload.delta,
+            final: false,
+          },
+        ];
       const text = items[index] as AgentTextItem;
       if (text.final || payload.attempt < text.attempt) return items;
-      return replaceAt(items, index, payload.attempt > text.attempt ? { ...text, attempt: payload.attempt, text: payload.delta } : { ...text, text: text.text + payload.delta });
+      if (payload.attempt > text.attempt) {
+        // Retried steps replace only assistant output; accepted user messages survive.
+        const retried: AgentTextItem = { ...text, attempt: payload.attempt, text: payload.delta };
+        if (items.slice(index + 1).some((item) => item.kind === 'user-message'))
+          return [...items.filter((item) => item.kind !== 'text' || item.step !== payload.step), { ...retried, segmentSeq: seq }];
+        return items.flatMap((item, position) =>
+          item.kind === 'text' && item.step === payload.step
+            ? position === index ? [retried] : []
+            : [item],
+        );
+      }
+      if (items.slice(index + 1).some((item) => item.kind === 'user-message'))
+        return [
+          ...items,
+          {
+            kind: 'text',
+            step: payload.step,
+            segmentSeq: seq,
+            attempt: payload.attempt,
+            text: payload.delta,
+            final: false,
+          },
+        ];
+      return replaceAt(items, index, {
+        ...text,
+        text: text.text + payload.delta,
+      });
     }
     case 'message.completed': {
-      const index = items.findIndex((item) => item.kind === 'text' && item.step === payload.step);
-      if (index < 0) return [...items, { kind: 'text', step: payload.step, attempt: 1, text: payload.text, final: true }];
+      const index = items.findLastIndex(
+        (item) => item.kind === 'text' && item.step === payload.step,
+      );
+      if (index < 0)
+        return [
+          ...items,
+          {
+            kind: 'text',
+            step: payload.step,
+            attempt: 1,
+            text: payload.text,
+            final: true,
+          },
+        ];
       const text = items[index] as AgentTextItem;
-      return text.final ? items : replaceAt(items, index, { ...text, text: payload.text, final: true });
+      if (text.final) return items;
+      const userAfterLast = items
+        .slice(index + 1)
+        .some((item) => item.kind === 'user-message');
+      let offset = 0;
+      // Completion contains the full step, including text before steering. Reconcile
+      // it over the existing segment boundaries instead of repeating that prefix.
+      const completed = items.map((item, position) => {
+        if (item.kind !== 'text' || item.step !== payload.step) return item;
+        const end =
+          position === index && !userAfterLast
+            ? payload.text.length
+            : offset + item.text.length;
+        const updated = {
+          ...item,
+          text: payload.text.slice(offset, end),
+          final: true,
+        };
+        offset = end;
+        return updated;
+      });
+      return offset < payload.text.length
+        ? [
+            ...completed,
+            {
+              kind: 'text',
+              step: payload.step,
+              segmentSeq: seq,
+              attempt: text.attempt,
+              text: payload.text.slice(offset),
+              final: true,
+            },
+          ]
+        : completed;
     }
     case 'message.retracted':
       return items.filter((item) => item.kind !== 'text' || item.step !== payload.step);

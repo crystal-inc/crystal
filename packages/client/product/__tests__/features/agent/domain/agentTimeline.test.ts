@@ -7,6 +7,135 @@ const fold = (...events: AgentSessionEvent[]) => foldAgentEvents(EMPTY_AGENT_TIM
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent timeline', () => {
+  it('places completion-only continuation after the accepted steering message', () => {
+    const timeline = fold(
+      event(1, { kind: 'message.delta', step: 0, attempt: 1, delta: 'Before' }),
+      event(2, {
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Blue',
+        attachmentIds: [],
+      }),
+      event(3, { kind: 'message.completed', step: 0, text: 'BeforeAfter' }),
+    );
+    expect(timeline.turns[0]?.items).toMatchObject([
+      { kind: 'text', text: 'Before', final: true },
+      { kind: 'user-message', messageId: 'm1' },
+      { kind: 'text', text: 'After', final: true },
+    ]);
+  });
+
+  it('keeps repeated steering IDs idempotent and distinct identical requests intact', () => {
+    const timeline = fold(
+      event(1, {
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Blue',
+        attachmentIds: ['a'],
+      }),
+      event(2, {
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Blue',
+        attachmentIds: ['a'],
+      }),
+      event(3, {
+        kind: 'message.received',
+        messageId: 'm2',
+        text: 'Blue',
+        attachmentIds: ['a'],
+      }),
+    );
+    expect(timeline.turns[0]?.items).toMatchObject([
+      { kind: 'user-message', messageId: 'm1' },
+      { kind: 'user-message', messageId: 'm2' },
+    ]);
+  });
+
+  it('replays steering messages between assistant segments without resetting the active turn', () => {
+    const events = [
+      event(1, {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Build a card',
+        attachmentIds: ['original'],
+      }),
+      event(2, { kind: 'turn.started', ordinal: 1 }),
+      event(3, {
+        kind: 'message.delta',
+        step: 0,
+        attempt: 1,
+        delta: 'First. ',
+      }),
+      event(4, {
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Make it blue',
+        attachmentIds: ['blue'],
+      }),
+      event(5, { kind: 'message.delta', step: 0, attempt: 1, delta: 'Blue. ' }),
+      event(6, {
+        kind: 'message.received',
+        messageId: 'm2',
+        text: 'Make it blue',
+        attachmentIds: ['reference'],
+      }),
+      event(7, { kind: 'message.delta', step: 0, attempt: 1, delta: 'Done.' }),
+      event(8, {
+        kind: 'message.completed',
+        step: 0,
+        text: 'First. Blue. Done.',
+      }),
+    ];
+    const live = events.reduce(
+      (timeline, item) => foldAgentEvents(timeline, [item]),
+      EMPTY_AGENT_TIMELINE,
+    );
+    expect(live).toEqual(fold(...events));
+    expect(live.turns).toHaveLength(1);
+    expect(activeAgentTurn(live)).toMatchObject({
+      turnId: 't1',
+      userText: 'Build a card',
+      attachmentIds: ['original'],
+      phase: 'running',
+    });
+    expect(live.turns[0]?.items).toMatchObject([
+      { kind: 'text', text: 'First. ', final: true },
+      {
+        kind: 'user-message',
+        messageId: 'm1',
+        text: 'Make it blue',
+        attachmentIds: ['blue'],
+      },
+      { kind: 'text', text: 'Blue. ', final: true },
+      {
+        kind: 'user-message',
+        messageId: 'm2',
+        text: 'Make it blue',
+        attachmentIds: ['reference'],
+      },
+      { kind: 'text', text: 'Done.', final: true },
+    ]);
+    expect(foldAgentEvents(live, events)).toBe(live);
+  });
+
+  it('retracts assistant segments while retaining the accepted steering messages', () => {
+    const timeline = fold(
+      event(1, { kind: 'message.delta', step: 0, attempt: 1, delta: 'First' }),
+      event(2, {
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Blue',
+        attachmentIds: [],
+      }),
+      event(3, { kind: 'message.delta', step: 0, attempt: 1, delta: 'Second' }),
+      event(4, { kind: 'message.retracted', step: 0 }),
+    );
+    expect(timeline.turns[0]?.items).toMatchObject([
+      { kind: 'user-message', messageId: 'm1', text: 'Blue' },
+    ]);
+  });
+
   it('retains run start and terminal timestamps from the durable event log', () => {
     const startedAt = '2026-10-01T10:00:03.000Z';
     const endedAt = '2026-10-01T10:01:08.000Z';
@@ -51,6 +180,15 @@ describe('agent timeline', () => {
     ]);
     expect(activeAgentTurn(done)).toBeNull();
     expect(done.turns[0]).toMatchObject({ phase: 'completed', items: [{ kind: 'tool' }, { kind: 'text', final: true }, { kind: 'tool', status: 'completed', subject: 'Hero', count: 2, changedIds: ['hero'] }], review: { lint: [{ round: 1, errorCount: 0, warningCount: 1 }], critiques: [{ overall: 7.5 }] } });
+  });
+
+  it('keeps an ordinary text retry in its original position relative to tools', () => {
+    const timeline = fold(
+      event(1, { kind: 'message.delta', step: 0, attempt: 1, delta: 'Before' }),
+      event(2, { kind: 'tool.started', step: 1, toolCallId: 'read', name: 'read', subject: null, count: 0 }),
+      event(3, { kind: 'message.delta', step: 0, attempt: 2, delta: 'Retry' }),
+    );
+    expect(timeline.turns[0]?.items).toMatchObject([{ kind: 'text', text: 'Retry' }, { kind: 'tool', toolCallId: 'read' }]);
   });
 
   it('replaces a retried text step and freezes completed text', () => {

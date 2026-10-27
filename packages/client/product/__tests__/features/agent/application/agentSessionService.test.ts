@@ -11,6 +11,7 @@ import {
 } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { ORPCError } from '@orpc/client';
 import type {
+  AgentSessionEvent,
   AgentSessionModelOption,
   AgentSessionSummary,
 } from '@repo/api-contracts';
@@ -101,6 +102,145 @@ function setup(
 }
 
 describe('agent session service', () => {
+  it('retains the live stream when steering and terminal events overtake the RPC response', async () => {
+    const { agent, service } = setup();
+    let publish!: (events: AgentSessionEvent[]) => void;
+    const later = new Promise<AgentSessionEvent[]>((resolve) => {
+      publish = resolve;
+    });
+    const event = (
+      seq: number,
+      payload: AgentSessionEvent['payload'],
+    ): AgentSessionEvent => ({
+      seq,
+      turnId: 't1',
+      sessionPath: [],
+      createdAt: '2026-10-01T10:00:00Z',
+      payload,
+    });
+    agent.events.mockImplementation(
+      async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+        (async function* () {
+          yield event(1, {
+            kind: 'turn.queued',
+            ordinal: 1,
+            text: 'Original',
+            attachmentIds: ['original'],
+          });
+          yield event(2, { kind: 'turn.started', ordinal: 1 });
+          yield event(3, {
+            kind: 'message.delta',
+            step: 0,
+            attempt: 1,
+            delta: 'Before',
+          });
+          yield* await later;
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })(),
+    );
+    const stop = service.timelines.subscribe('s1', () => {});
+    try {
+      await vi.waitFor(() =>
+        expect(service.timelines.getSnapshot('s1').timeline.lastSeq).toBe(3),
+      );
+      const revision = service.timelines.getRevision('s1');
+      agent.sendMessage.mockImplementationOnce(async () => {
+        publish([
+          event(4, {
+            kind: 'message.received',
+            messageId: 'm1',
+            text: 'Blue',
+            attachmentIds: ['blue'],
+          }),
+          event(5, { kind: 'message.completed', step: 0, text: 'BeforeAfter' }),
+          event(6, { kind: 'turn.completed' }),
+        ]);
+        await vi.waitFor(() =>
+          expect(service.timelines.getSnapshot('s1').timeline.lastSeq).toBe(6),
+        );
+        return { turnId: 't1' };
+      });
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Blue',
+        attachmentIds: ['blue'],
+        editorContext,
+      });
+      const snapshot = service.timelines.getSnapshot('s1');
+      expect(snapshot.pending).toEqual([]);
+      expect(snapshot.timeline.turns).toHaveLength(1);
+      expect(snapshot.timeline.turns[0]).toMatchObject({
+        userText: 'Original',
+        attachmentIds: ['original'],
+        phase: 'completed',
+        items: [
+          { kind: 'text', text: 'Before' },
+          { kind: 'user-message', messageId: 'm1', attachmentIds: ['blue'] },
+          { kind: 'text', text: 'After' },
+        ],
+      });
+      expect(agent.events).toHaveBeenCalledOnce();
+      expect(service.timelines.getRevision('s1')).toBe(revision);
+    } finally {
+      stop();
+      service.dispose();
+    }
+  });
+
+  it('keeps a same-turn steering response from replacing pending text or active canvas targets', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'd1' });
+    setCurrentDoc(doc);
+    const { agent, service } = setup();
+    agent.events.mockImplementation(
+      async (_input: unknown, { signal }: { signal: AbortSignal }) =>
+        (async function* () {
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+          yield* [];
+        })(),
+    );
+    const canvas = service.canvas.acquire(doc);
+    try {
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Original',
+        editorContext,
+        attachmentIds: ['original-file'],
+      });
+      const before = canvas.store.getSnapshot();
+      expect(service.timelines.getSnapshot('s1').pending).toEqual([
+        { turnId: 't1', text: 'Original', attachmentIds: ['original-file'] },
+      ]);
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Steering',
+        editorContext: { pageId: 'p2', selectedIds: ['n2'] },
+        attachmentIds: ['steering-file'],
+      });
+      expect(canvas.store.getSnapshot()).toBe(before);
+      expect(service.timelines.getSnapshot('s1').pending).toEqual([
+        { turnId: 't1', text: 'Original', attachmentIds: ['original-file'] },
+      ]);
+      expect(agent.sendMessage).toHaveBeenLastCalledWith({
+        sessionId: 's1',
+        text: 'Steering',
+        attachmentIds: ['steering-file'],
+        editorContext: { pageId: 'p2', selectedIds: ['n2'] },
+      });
+    } finally {
+      canvas.release();
+      service.dispose();
+      setCurrentDoc(null);
+      await doc.destroy();
+    }
+  });
+
   it('attaches links before sending the message', async () => {
     const { agent, service } = setup();
     await service.sendMessage({
