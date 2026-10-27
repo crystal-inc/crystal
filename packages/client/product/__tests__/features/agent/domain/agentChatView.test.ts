@@ -28,6 +28,44 @@ const at = (
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent chat view', () => {
+  it('shows accepted attachment counts before the initial turn event arrives', () => {
+    expect(
+      buildAgentChatView({
+        timeline: EMPTY_AGENT_TIMELINE,
+        pending: [
+          { turnId: 't1', text: 'Original', attachmentIds: ['a', 'b'] },
+        ],
+      })[0]?.attachmentCount,
+    ).toBe(2);
+  });
+
+  it('keeps steering bubbles and assistant segments ordered with stable distinct keys', () => {
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      at({
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Original',
+        attachmentIds: [],
+      }),
+      at({ kind: 'message.delta', step: 0, attempt: 1, delta: 'Before' }),
+      at({
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Follow up',
+        attachmentIds: ['a'],
+      }),
+      at({ kind: 'message.delta', step: 0, attempt: 1, delta: 'After' }),
+    ]);
+    const view = buildAgentChatView({ timeline, pending: [] });
+    expect(view).toHaveLength(1);
+    expect(view[0]?.items).toMatchObject([
+      { kind: 'text', text: 'Before' },
+      { kind: 'user-message', text: 'Follow up', attachmentCount: 1 },
+      { kind: 'text', text: 'After' },
+    ]);
+    expect(new Set(view[0]?.items.map((item) => item.key)).size).toBe(3);
+  });
+
   it('retains unchanged turn views as another turn streams and invalidates changed facts', () => {
     const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
       at({ kind: 'turn.started', ordinal: 1 }),

@@ -110,6 +110,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
       turn: LocalAiTurnSchema,
     })
     .strict(),
+  z.object({ kind: z.literal('session.steer'), sessionHandle: LocalAiIdSchema, requestId: LocalAiIdSchema, messages: LocalAiTurnSchema.shape.messages }).strict(),
   z
     .object({
       kind: z.literal('session.close'),
@@ -119,6 +120,7 @@ export const LocalAiCommandSchema = z.discriminatedUnion('kind', [
 ]);
 export type LocalAiCommand = z.infer<typeof LocalAiCommandSchema>;
 export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('input.deferred'), messageIds: z.array(LocalAiIdSchema).min(1).max(64).readonly() }).strict(),
   z.object({ kind: z.literal('session.opened') }).strict(),
   z.object({ kind: z.literal('turn.started') }).strict(),
   z.object({ kind: z.literal('attempt.started') }).strict(),
@@ -171,6 +173,7 @@ export const LocalAiFailureCodeSchema = z.enum([
   'STALE_CONTROL_FENCE',
 ]);
 export const LocalAiEventSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('steering-result'), result: z.enum(['accepted', 'idle']) }).strict(),
   z.object({ kind: z.literal('browser-result'), result: BrowserExecutionWireSchema }).strict(),
   z.object({ kind: z.literal('browser-error'), message: z.string().max(2000) }).strict(),
   z.object({ kind: z.literal('project-result'), result: CodeProjectWireResultSchema }).strict(),

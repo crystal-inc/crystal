@@ -152,19 +152,16 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
   const activity = useMemo(() => buildAgentActivityView(turn), [turn]);
   const running = turn.phase === 'running' || turn.phase === 'queued';
   const tools = turn.items.filter((item) => item.kind === 'tool');
-  const messages = turn.items.filter((item) => item.kind === 'text');
+  const messages = turn.items.filter(
+    (item) => item.kind === 'text' || item.kind === 'user-message',
+  );
   return (
     <article data-agent-turn={turn.turnId} className='flex flex-col gap-[18px]'>
       {turn.userText !== null ? (
-        <div className='ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground'>
-          <p className='whitespace-pre-wrap break-words'>{turn.userText}</p>
-          {turn.attachmentCount > 0 ? (
-            <span className='text-label text-foreground-secondary'>
-              {turn.attachmentCount}{' '}
-              {turn.attachmentCount === 1 ? 'attachment' : 'attachments'}
-            </span>
-          ) : null}
-        </div>
+        <UserMessage
+          text={turn.userText}
+          attachmentCount={turn.attachmentCount}
+        />
       ) : null}
       <div className='flex min-w-0 flex-col gap-1.5'>
         <div className='flex flex-col gap-2'>
@@ -226,6 +223,26 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
   );
 }
 
+function UserMessage({
+  text,
+  attachmentCount,
+}: {
+  text: string;
+  attachmentCount: number;
+}) {
+  return (
+    <div className='ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground'>
+      <p className='whitespace-pre-wrap break-words'>{text}</p>
+      {attachmentCount > 0 ? (
+        <span className='text-label text-foreground-secondary'>
+          {attachmentCount}{' '}
+          {attachmentCount === 1 ? 'attachment' : 'attachments'}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function Marker({
   active = false,
   inset = false,
@@ -256,6 +273,10 @@ function Item({
   showResults?: boolean;
 }) {
   switch (item.kind) {
+    case 'user-message':
+      return (
+        <UserMessage text={item.text} attachmentCount={item.attachmentCount} />
+      );
     case 'text':
       return (
         <div className='min-w-0 text-title leading-6 text-foreground'>

@@ -46,7 +46,9 @@ function activeChild(
   return null;
 }
 
-function itemKey(item: Exclude<AgentTimelineItem, { kind: 'text' }>): string {
+function itemKey(
+  item: Exclude<AgentTimelineItem, { kind: 'text' | 'user-message' }>,
+): string {
   if (item.kind === 'tool') return `tool:${item.toolCallId}`;
   if (item.kind === 'child') return `child:${item.childSessionId}`;
   return `notice:${item.seq}`;
@@ -123,7 +125,7 @@ export function projectAgentActivity(
   // no rescan when a text delta or a tool result changes an existing item.
   const appended = trace ? turn.items.slice(previous.items.length) : turn.items;
   for (const item of appended) {
-    if (item.kind === 'text') continue;
+    if (item.kind === 'text' || item.kind === 'user-message') continue;
     const key = itemKey(item);
     additions.push({ kind: 'item', key });
   }

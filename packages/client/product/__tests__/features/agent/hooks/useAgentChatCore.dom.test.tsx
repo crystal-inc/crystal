@@ -104,6 +104,79 @@ function setup(
 }
 
 describe('useAgentChatCore', () => {
+  it('accepts steering during an active response and releases sending after the RPC while preserving newer draft edits', async () => {
+    const h = setup({ sessionId: 's-existing', initialDraft: 'Make it blue' }, [
+      session('s-existing'),
+    ]);
+    h.fake.emit(
+      's-existing',
+      'active',
+      {
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Original',
+        attachmentIds: ['original'],
+      },
+      { kind: 'turn.started', ordinal: 1 },
+      { kind: 'message.delta', step: 0, attempt: 1, delta: 'Working' },
+    );
+    await waitFor(() => expect(h.result.current.state.running).toBe(true));
+    act(() => h.result.current.actions.attachLink('https://blue.example/'));
+    let accept!: (value: { turnId: string }) => void;
+    vi.mocked(h.fake.service.sendMessage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+    );
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = h.result.current.actions.send('Make it blue');
+    });
+    expect(h.result.current.state.sending).toBe(true);
+    expect(await h.result.current.actions.send('duplicate')).toBe(false);
+    act(() => h.result.current.actions.setDraft('Next follow-up'));
+    h.fake.emit('s-existing', 'active', {
+      kind: 'message.received',
+      messageId: 'm1',
+      text: 'Make it blue',
+      attachmentIds: ['blue'],
+    });
+    await waitFor(() =>
+      expect(h.result.current.state.turns[0]?.items).toContainEqual(
+        expect.objectContaining({
+          kind: 'user-message',
+          text: 'Make it blue',
+          attachmentCount: 1,
+        }),
+      ),
+    );
+    await act(async () => {
+      accept({ turnId: 'active' });
+      expect(await sent).toBe(true);
+    });
+    expect(h.result.current.state).toMatchObject({
+      sending: false,
+      running: true,
+      draft: 'Next follow-up',
+      attachments: [],
+    });
+    expect(h.result.current.state.turns).toHaveLength(1);
+    expect(h.result.current.state.turns[0]?.items).toContainEqual(
+      expect.objectContaining({ kind: 'text', text: 'Working' }),
+    );
+    vi.mocked(h.fake.service.sendMessage).mockResolvedValueOnce({
+      turnId: 'active',
+    });
+    await act(async () => {
+      expect(await h.result.current.actions.send('Next follow-up')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledTimes(2);
+    act(() => h.result.current.actions.stop());
+    expect(h.fake.service.cancelTurn).toHaveBeenCalledWith('active');
+    h.fake.service.dispose();
+  });
+
   it('sends a draft link with the first message and clears it only after acceptance', async () => {
     const h = setup({ initialDraft: 'Like this page' });
     await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));

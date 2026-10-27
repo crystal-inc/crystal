@@ -3,7 +3,7 @@ import { isTerminalPhase } from './agentTimeline';
 
 export type AgentActivityHistoryItem =
   | Readonly<{ kind: 'status'; key: string; label: string }>
-  | Exclude<AgentChatItemView, { kind: 'text' }>;
+  | Exclude<AgentChatItemView, { kind: 'text' | 'user-message' }>;
 export interface AgentActivityView {
   readonly current: Readonly<{ key: string; label: string }> | null;
   readonly history: readonly AgentActivityHistoryItem[];
@@ -25,7 +25,10 @@ function indexItems(
 
 function activeItem(
   items: readonly AgentChatItemView[],
-): Exclude<AgentChatItemView, { kind: 'text' | 'notice' }> | null {
+): Exclude<
+  AgentChatItemView,
+  { kind: 'text' | 'user-message' | 'notice' }
+> | null {
   for (const item of [...items].reverse()) {
     if (item.kind === 'tool') {
       const child = activeItem(item.subagents);
@@ -73,7 +76,7 @@ export function buildAgentActivityView(
   const current = currentActivity(turn, items);
   const topLevel = new Map(
     turn.items
-      .filter((item) => item.kind !== 'text')
+      .filter((item) => item.kind !== 'text' && item.kind !== 'user-message')
       .map((item) => [item.key, item]),
   );
   const history: AgentActivityHistoryItem[] = [];

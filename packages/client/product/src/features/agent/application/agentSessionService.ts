@@ -21,6 +21,7 @@ import type { RequestAuthorization } from '@/features/auth/authSession';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
+import { activeAgentTurn } from '../domain/agentTimeline';
 import { uploadAgentAttachments } from './uploadAgentAttachments';
 import {
   createAgentCanvasActivityRegistry,
@@ -381,7 +382,14 @@ export function createAgentSessionService(
       if (!sessionRequests.has(sessionId))
         sessionRequests.set(sessionId, request);
       readerRequests.set(sessionId, request);
-      timelines.reset(sessionId);
+      const current = timelines.getSnapshot(sessionId);
+      // A live or locally accepted turn keeps its stream and accumulated deltas.
+      // Idle sends still renew the reader's captured origin for a new turn.
+      if (
+        current.connection === 'closed' ||
+        (activeAgentTurn(current.timeline) === null && current.pending.length === 0)
+      )
+        timelines.reset(sessionId);
       if (!sessionLocations.has(sessionId)) {
         for (const session of (
           await request.api.agent.listSessions({ documentId })
@@ -430,16 +438,29 @@ export function createAgentSessionService(
           selectedIds: [...editorContext.selectedIds],
         },
       });
+      const snapshot = timelines.getSnapshot(sessionId);
+      const knownTurn =
+        turnRequests.has(turnId) ||
+        snapshot.timeline.turns.some((turn) => turn.turnId === turnId) ||
+        snapshot.pending.some((turn) => turn.turnId === turnId);
       if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
       successful = true;
-      timelines.notePending(sessionId, { turnId, text });
-      canvas.notePending(
-        documentId,
-        sessionId,
-        turnId,
-        editorContext.selectedIds,
-        editorContext.pageId,
-      );
+      // Steering returns the active turn. Its ordered message event owns the new
+      // bubble; replaying optimistic turn setup would overwrite the active scope.
+      if (!knownTurn) {
+        timelines.notePending(sessionId, {
+          turnId,
+          text,
+          ...(attachmentIds.length ? { attachmentIds } : {}),
+        });
+        canvas.notePending(
+          documentId,
+          sessionId,
+          turnId,
+          editorContext.selectedIds,
+          editorContext.pageId,
+        );
+      }
       return { turnId };
     } finally {
       if (!successful && !request.signal?.aborted)

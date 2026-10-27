@@ -35,6 +35,12 @@ import type { AgentActivityTrace } from './agentActivity';
 export type AgentChatItemView =
   | Readonly<{ kind: 'text'; key: string; text: string; streaming: boolean }>
   | Readonly<{
+      kind: 'user-message';
+      key: string;
+      text: string;
+      attachmentCount: number;
+    }>
+  | Readonly<{
       kind: 'tool';
       key: string;
       label: string;
@@ -181,11 +187,20 @@ function itemViews(
   });
   return items.flatMap((item): AgentChatItemView[] => {
     switch (item.kind) {
+      case 'user-message':
+        return [
+          {
+            kind: 'user-message',
+            key: `${prefix}user:${item.messageId}`,
+            text: item.text,
+            attachmentCount: item.attachmentIds.length,
+          },
+        ];
       case 'text':
         return [
           {
             kind: 'text',
-            key: `${prefix}text:${item.step}`,
+            key: `${prefix}text:${item.step}${item.segmentSeq === undefined ? '' : `:${item.segmentSeq}`}`,
             text: item.text,
             streaming: !item.final,
           },
@@ -279,20 +294,33 @@ const turnViews = new WeakMap<AgentTimelineTurn, AgentChatTurnView>();
 export function buildAgentChatView(
   input: Readonly<{
     timeline: AgentTimeline;
-    pending: readonly Readonly<{ turnId: string; text: string }>[];
+    pending: readonly Readonly<{
+      turnId: string;
+      text: string;
+      attachmentIds?: readonly string[];
+    }>[];
   }>,
 ): readonly AgentChatTurnView[] {
-  const pendingText = new Map(
-    input.pending.map((turn) => [turn.turnId, turn.text]),
-  );
+  const pendingTurns = new Map(input.pending.map((turn) => [turn.turnId, turn]));
   const logged = input.timeline.turns.map((turn): AgentChatTurnView => {
-    const userText = turn.userText ?? pendingText.get(turn.turnId) ?? null;
+    const userText =
+      turn.userText ?? pendingTurns.get(turn.turnId)?.text ?? null;
     const cached = turnViews.get(turn);
-    if (cached && cached.userText === userText) return cached;
+    const attachmentCount =
+      turn.userText === null
+        ? (pendingTurns.get(turn.turnId)?.attachmentIds?.length ??
+          turn.attachmentIds.length)
+        : turn.attachmentIds.length;
+    if (
+      cached &&
+      cached.userText === userText &&
+      cached.attachmentCount === attachmentCount
+    )
+      return cached;
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
       userText,
-      attachmentCount: turn.attachmentIds.length,
+      attachmentCount,
       pending: false,
       phase: turn.phase,
       timing:
@@ -315,7 +343,7 @@ export function buildAgentChatView(
       (turn): AgentChatTurnView => ({
         turnId: turn.turnId,
         userText: turn.text,
-        attachmentCount: 0,
+        attachmentCount: turn.attachmentIds?.length ?? 0,
         pending: true,
         phase: 'queued',
         timing: null,
