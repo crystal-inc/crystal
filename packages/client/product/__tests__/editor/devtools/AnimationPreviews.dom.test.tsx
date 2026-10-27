@@ -31,6 +31,7 @@ import {
   SCRIPTED_MODEL,
 } from '../../features/agent/_fakeAgentSessionService';
 import { AnimationsTab } from '@/features/editor/devtools/tabs/animations/AnimationsTab';
+import { subscribeAnimationPreviewTarget } from '@/features/editor/devtools/tabs/animations/animationPreviewTarget';
 
 const canvasInstances = new Map<
   HTMLElement,
@@ -457,4 +458,60 @@ it('stopping a preview does not clear a concurrent real agent run', async () => 
     'real-session:real-turn',
   ]);
   expect(!loader(f.host)).toBe(false);
+});
+
+it.each(['create', 'edit', 'delete'] as const)(
+  'settles animation target notifications after a canonical %s',
+  async (change) => {
+    const f = await fixture();
+    releases.push(f.view.attach());
+    const changed = vi.fn(() => {
+      // Fail a notification loop without hanging the test worker.
+      if (changed.mock.calls.length > 20)
+        throw new Error('Animation target notification did not settle');
+    });
+    const unsubscribe = subscribeAnimationPreviewTarget(changed);
+    changed.mockClear();
+    try {
+      expect(() => {
+        switch (change) {
+          case 'create':
+            f.page.sceneGraph.addNode(createNode('rect'), f.frame.id);
+            break;
+          case 'edit':
+            f.page.sceneGraph.updateNode(f.frame.id, { name: 'Renamed frame' });
+            break;
+          case 'delete':
+            f.page.sceneGraph.removeNode(f.child.id);
+            break;
+        }
+      }).not.toThrow();
+      expect(changed.mock.calls.length).toBeGreaterThan(0);
+      expect(changed.mock.calls.length).toBeLessThan(5);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+it('keeps the animation target current after edits and releases its subscriptions', async () => {
+  const f = await fixture();
+  releases.push(f.view.attach());
+  const changed = vi.fn();
+  const unsubscribe = subscribeAnimationPreviewTarget(changed);
+  f.renderPanel();
+  act(() => {
+    f.page.sceneGraph.addNode(createNode('rect'), f.frame.id);
+    f.page.sceneGraph.updateNode(f.frame.id, { name: 'Renamed frame' });
+  });
+  expect(screen.getByText('Renamed frame')).toBeTruthy();
+  act(() => f.page.sceneGraph.removeNode(f.child.id));
+  expect(screen.getByText('No frame selected')).toBeTruthy();
+  unsubscribe();
+  changed.mockClear();
+  act(() => {
+    f.page.sceneGraph.updateNode(f.frame.id, { name: 'After unsubscribe' });
+    f.space.focus(f.view.session.descriptor.viewId);
+  });
+  expect(changed).not.toHaveBeenCalled();
 });
