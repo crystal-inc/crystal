@@ -32,7 +32,11 @@ const turnView = (events: readonly AgentSessionEvent[]) =>
   })[0]!;
 const labels = (turn: AgentChatTurnView) =>
   buildAgentActivityView(turn).history.map((item) =>
-    item.kind === 'notice' ? item.notice.message : item.label,
+    item.kind === 'notice'
+      ? item.notice.message
+      : item.kind === 'text' || item.kind === 'user-message'
+        ? item.text
+        : item.label,
   );
 const started = event(1, { kind: 'turn.started', ordinal: 1 });
 const editing = event(2, {
@@ -62,6 +66,129 @@ const written = event(5, { kind: 'message.completed', step: 1, text: 'Done.' });
 const completed = event(6, { kind: 'turn.completed' });
 
 describe('agent activity view', () => {
+  it('archives native commentary after steering and leaves only the last native message outside Worked', () => {
+    const events = [
+      started,
+      event(2, { kind: 'message.received', messageId: 'steer', text: 'Use green', attachmentIds: [] }),
+      event(3, { kind: 'message.delta', step: 0, attempt: 1, messageId: 'commentary', delta: 'Checking the canvas.' }),
+      event(4, { kind: 'message.delta', step: 0, attempt: 1, messageId: 'final', delta: '\n\nDone.' }),
+      event(5, { kind: 'message.completed', step: 0, text: 'Checking the canvas.\n\nDone.' }),
+      completed,
+    ];
+    const live = buildAgentActivityView(turnView(events.slice(0, 4)));
+    expect(live.messages.map(item => item.kind === 'text' || item.kind === 'user-message' ? item.text : '')).toEqual(['Use green', 'Checking the canvas.', '\n\nDone.']);
+    const done = buildAgentActivityView(turnView(events));
+    expect(done.messages).toMatchObject([{ kind: 'text', text: '\n\nDone.' }]);
+    expect(labels(turnView(events))).toEqual(expect.arrayContaining(['Use green', 'Checking the canvas.']));
+    expect(new Set([...done.messages, ...done.history].map(item => item.key)).size).toBe(done.messages.length + done.history.length);
+  });
+
+  it('archives steered input and earlier answers in work chronology, retaining the final distinct answer', () => {
+    const events = [
+      started,
+      event(2, {
+        kind: 'message.completed',
+        step: 0,
+        text: 'I will create red text.',
+      }),
+      event(3, {
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Actually green',
+        attachmentIds: ['reference'],
+      }),
+      event(4, {
+        kind: 'tool.started',
+        step: 1,
+        toolCallId: 'edit',
+        name: 'edit',
+        subject: null,
+        count: 1,
+      }),
+      event(5, {
+        kind: 'tool.completed',
+        toolCallId: 'edit',
+        name: 'edit',
+        subject: null,
+        count: 1,
+        changedIds: ['text'],
+        lint: null,
+      }),
+      event(6, {
+        kind: 'message.received',
+        messageId: 'm2',
+        text: 'And bold',
+        attachmentIds: [],
+      }),
+      event(7, {
+        kind: 'message.completed',
+        step: 2,
+        text: 'Created green, bold text. You can edit it on the canvas.',
+      }),
+    ];
+    const active = buildAgentActivityView(turnView(events));
+    expect(
+      active.messages.map((item) =>
+        item.kind === 'text' || item.kind === 'user-message'
+          ? item.text
+          : item.kind,
+      ),
+    ).toEqual([
+      'I will create red text.',
+      'Actually green',
+      'And bold',
+      'Created green, bold text. You can edit it on the canvas.',
+    ]);
+    expect(
+      active.history.some(
+        (item) => item.kind === 'text' || item.kind === 'user-message',
+      ),
+    ).toBe(false);
+    const finished = buildAgentActivityView(
+      turnView([...events, event(8, { kind: 'turn.completed' })]),
+    );
+    expect(finished.messages).toEqual([
+      {
+        kind: 'text',
+        key: 'text:2',
+        text: 'Created green, bold text. You can edit it on the canvas.',
+        streaming: false,
+      },
+    ]);
+    expect(
+      finished.history.filter((item) => item.kind !== 'status'),
+    ).toMatchObject([
+      { kind: 'text', text: 'I will create red text.' },
+      { kind: 'user-message', text: 'Actually green', attachmentCount: 1 },
+      { kind: 'tool', key: 'tool:edit' },
+      { kind: 'user-message', text: 'And bold' },
+    ]);
+  });
+
+  it('retains both distinct answers outside work for a turn without steering', () => {
+    const activity = buildAgentActivityView(
+      turnView([
+        started,
+        event(2, {
+          kind: 'message.completed',
+          step: 0,
+          text: 'Preparing the design.',
+        }),
+        event(3, {
+          kind: 'message.completed',
+          step: 1,
+          text: 'Created the design.',
+        }),
+        event(4, { kind: 'turn.completed' }),
+      ]),
+    );
+    expect(activity.messages).toMatchObject([
+      { kind: 'text', text: 'Preparing the design.' },
+      { kind: 'text', text: 'Created the design.' },
+    ]);
+    expect(activity.history.some((item) => item.kind === 'text')).toBe(false);
+  });
+
   it('retains the immutable activity trace while only the current message grows', () => {
     const previous = foldAgentEvents(EMPTY_AGENT_TIMELINE, [started, writing]);
     const next = foldAgentEvent(

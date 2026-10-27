@@ -1,3 +1,7 @@
+import type {
+  AgentSessionEvent,
+  AgentSessionEventPayload,
+} from '@repo/api-contracts';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -5,6 +9,12 @@ import {
   AgentChat,
   type AgentChatContextValue,
 } from '@/features/editor/ui/agent-chat';
+
+import { buildAgentChatView } from '@/features/agent/domain/agentChatView';
+import {
+  EMPTY_AGENT_TIMELINE,
+  foldAgentEvents,
+} from '@/features/agent/domain/agentTimeline';
 
 const actions: AgentChatContextValue['actions'] = {
   setDraft: vi.fn(),
@@ -56,7 +66,159 @@ afterEach(() => {
 });
 
 describe('AgentChat compounds', () => {
-  it('renders a follow-up using the existing user bubble between assistant messages', () => {
+  it.each<AgentSessionEventPayload>([
+    { kind: 'turn.completed' },
+    { kind: 'turn.failed', code: 'model-overloaded' },
+    { kind: 'turn.cancelled' },
+  ])(
+    'moves steering into collapsed work history after streaming, retries and $kind',
+    async (terminal) => {
+      const chat = value();
+      const user = userEvent.setup();
+      let timeline = EMPTY_AGENT_TIMELINE;
+      let seq = 0;
+      const append = (...payloads: AgentSessionEventPayload[]) => {
+        const events = payloads.map(
+          (payload): AgentSessionEvent => ({
+            seq: ++seq,
+            turnId: 't1',
+            sessionPath: [],
+            createdAt: '2026-10-27T10:00:00.000Z',
+            payload,
+          }),
+        );
+        timeline = foldAgentEvents(timeline, events);
+      };
+      const renderTimeline = () => (
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            state: {
+              ...chat.state,
+              turns: buildAgentChatView({ timeline, pending: [] }),
+            },
+            meta: { ...chat.meta, retryableTurnId: 't1' },
+          }}
+        >
+          <AgentChat.Timeline />
+        </AgentChat.Provider>
+      );
+      append(
+        {
+          kind: 'turn.queued',
+          ordinal: 1,
+          text: 'Create red text',
+          attachmentIds: [],
+        },
+        { kind: 'turn.started', ordinal: 1 },
+      );
+      const view = render(renderTimeline());
+      const work = screen.getByRole('group', { name: 'Agent activity' });
+      const assertLiveMessage = (text: string) => {
+        const message = screen.getByText(text);
+        expect(
+          work.compareDocumentPosition(message) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).not.toBe(0);
+        expect(screen.getAllByText(text)).toHaveLength(1);
+        expect(message.closest('details')).toBeNull();
+      };
+      expect(screen.getByText('Thinking…')).toBeTruthy();
+      append({
+        kind: 'message.completed',
+        step: 0,
+        text: 'I will create red text',
+      });
+      view.rerender(renderTimeline());
+      expect(
+        screen.getByText('I will create red text').closest('details'),
+      ).toBeNull();
+      append({
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Actually green',
+        attachmentIds: ['reference'],
+      });
+      view.rerender(renderTimeline());
+      assertLiveMessage('Actually green');
+      expect(screen.getByText('1 attachment').parentElement).toBe(
+        screen.getByText('Actually green').parentElement,
+      );
+
+      append(
+        { kind: 'message.delta', step: 1, attempt: 1, delta: 'Draft response' },
+        {
+          kind: 'message.received',
+          messageId: 'm2',
+          text: 'And make it bold',
+          attachmentIds: [],
+        },
+      );
+      view.rerender(renderTimeline());
+      assertLiveMessage('Actually green');
+      assertLiveMessage('And make it bold');
+      expect(
+        screen
+          .getByText('Actually green')
+          .compareDocumentPosition(screen.getByText('And make it bold')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).not.toBe(0);
+      expect(work).toBe(screen.getByRole('group', { name: 'Agent activity' }));
+      expect(screen.getByText('Writing…')).toBeTruthy();
+      await user.click(work.querySelector('summary')!);
+      expect((work as HTMLDetailsElement).open).toBe(true);
+
+      append(
+        { kind: 'message.retracted', step: 1 },
+        { kind: 'message.delta', step: 1, attempt: 2, delta: 'Green and bold' },
+        { kind: 'message.completed', step: 1, text: 'Green and bold' },
+        terminal,
+      );
+      view.rerender(renderTimeline());
+      const history = screen.getByRole('group', {
+        name: 'Agent activity',
+      }) as HTMLDetailsElement;
+      expect(history.open).toBe(false);
+      for (const text of ['Actually green', 'And make it bold']) {
+        expect(screen.getAllByText(text)).toHaveLength(1);
+        expect(screen.getByText(text).closest('details')).toBe(history);
+      }
+      expect(screen.getByText('Create red text').closest('details')).toBeNull();
+      expect(
+        screen.getByText('I will create red text').closest('details'),
+      ).toBe(history);
+      expect(screen.getByText('Green and bold').closest('details')).toBe(
+        terminal.kind === 'turn.completed' ? null : history,
+      );
+      await user.click(history.querySelector('summary')!);
+      expect(history.open).toBe(true);
+      expect(within(history).getByText('Actually green')).toBeTruthy();
+      expect(within(history).getByText('And make it bold')).toBeTruthy();
+      expect(within(history).getByText('1 attachment').parentElement).toBe(
+        within(history).getByText('Actually green').parentElement,
+      );
+      expect(screen.queryByText('Draft response')).toBeNull();
+      expect(screen.getByText('Green and bold')).toBeTruthy();
+      expect(
+        screen.queryByRole('status', { name: 'Current activity' }),
+      ).toBeNull();
+      expect(screen.getByRole('timer').textContent).toContain(
+        terminal.kind === 'turn.completed' ? 'Worked' : 'Stopped',
+      );
+      if (terminal.kind === 'turn.failed') {
+        expect(
+          screen
+            .getByText('And make it bold')
+            .compareDocumentPosition(screen.getByRole('alert')) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).not.toBe(0);
+        await user.click(screen.getByRole('button', { name: 'Try again' }));
+        expect(actions.retryTurn).toHaveBeenCalledWith('t1');
+      }
+    },
+  );
+
+  it('renders live steering with the existing user bubble between assistant messages', () => {
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {
       turnId: 't1',
@@ -104,7 +266,9 @@ describe('AgentChat compounds', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
     expect(
-      followup.compareDocumentPosition(screen.getByText('After steering')) &
+      screen
+        .getByText('Before steering')
+        .compareDocumentPosition(screen.getByText('After steering')) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
   });

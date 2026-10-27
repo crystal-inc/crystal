@@ -16,6 +16,7 @@ export interface AgentTextItem {
   readonly step: number;
   /** A continued assistant message gets a new segment after a user message. */
   readonly segmentSeq?: number;
+  readonly messageId?: string;
   readonly attempt: number;
   readonly text: string;
   readonly final: boolean;
@@ -136,6 +137,7 @@ function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEve
             },
           ];
     case 'message.delta': {
+      const identity = payload.messageId === undefined ? {} : { messageId: payload.messageId };
       const index = items.findLastIndex(
         (item) => item.kind === 'text' && item.step === payload.step,
       );
@@ -144,6 +146,7 @@ function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEve
           ...items,
           {
             kind: 'text',
+            ...identity,
             step: payload.step,
             attempt: payload.attempt,
             text: payload.delta,
@@ -154,8 +157,8 @@ function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEve
       if (text.final || payload.attempt < text.attempt) return items;
       if (payload.attempt > text.attempt) {
         // Retried steps replace only assistant output; accepted user messages survive.
-        const retried: AgentTextItem = { ...text, attempt: payload.attempt, text: payload.delta };
-        if (items.slice(index + 1).some((item) => item.kind === 'user-message'))
+        const retried: AgentTextItem = { kind: 'text', step: payload.step, ...identity, attempt: payload.attempt, text: payload.delta, final: false };
+        if (items.slice(index + 1).some((item) => item.kind === 'user-message') || (payload.messageId !== undefined && payload.messageId !== text.messageId))
           return [...items.filter((item) => item.kind !== 'text' || item.step !== payload.step), { ...retried, segmentSeq: seq }];
         return items.flatMap((item, position) =>
           item.kind === 'text' && item.step === payload.step
@@ -163,13 +166,14 @@ function applyItem(items: readonly AgentTimelineItem[], payload: AgentSessionEve
             : [item],
         );
       }
-      if (items.slice(index + 1).some((item) => item.kind === 'user-message'))
+      if (items.slice(index + 1).some((item) => item.kind === 'user-message') || (payload.messageId !== undefined && payload.messageId !== text.messageId))
         return [
           ...items,
           {
             kind: 'text',
             step: payload.step,
             segmentSeq: seq,
+            ...identity,
             attempt: payload.attempt,
             text: payload.delta,
             final: false,

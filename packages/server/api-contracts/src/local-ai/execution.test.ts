@@ -183,3 +183,14 @@ it('rejects canvas relay frames', () => {
     }).success,
   ).toBe(false);
 });
+
+it('carries neutral message ids without provider session or turn correlation', () => {
+  for (const event of [
+    { kind: 'message.delta', delta: 'Hello', messageId: 'message:0' },
+    { kind: 'object.delta', delta: '{', messageId: 'message:0' },
+    { kind: 'message.completed', content: { kind: 'text', text: 'Hello' }, messageId: 'message:0' },
+  ]) {
+    expect(LocalAiEventSchema.parse({ kind: 'bounded-event', event })).toEqual({ kind: 'bounded-event', event });
+    expect(LocalAiEventSchema.safeParse({ kind: 'bounded-event', event: { ...event, correlation: { session: 'private', turn: 'private' } } }).success).toBe(false);
+  }
+});

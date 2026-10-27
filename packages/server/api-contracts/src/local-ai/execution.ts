@@ -125,12 +125,13 @@ export const LocalAiBoundedEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session.opened') }).strict(),
   z.object({ kind: z.literal('turn.started') }).strict(),
   z.object({ kind: z.literal('attempt.started') }).strict(),
-  z.object({ kind: z.literal('message.delta'), delta: chunk }).strict(),
-  z.object({ kind: z.literal('object.delta'), delta: chunk }).strict(),
+  z.object({ kind: z.literal('message.delta'), delta: chunk, messageId: LocalAiIdSchema.optional() }).strict(),
+  z.object({ kind: z.literal('object.delta'), delta: chunk, messageId: LocalAiIdSchema.optional() }).strict(),
   z.object({ kind: z.literal('tool.requested'), callId: LocalAiIdSchema, name: LocalAiIdSchema, arguments: document }).strict(),
   z
     .object({
       kind: z.literal('message.completed'),
+      messageId: LocalAiIdSchema.optional(),
       content: z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('text'), text }).strict(),
         z

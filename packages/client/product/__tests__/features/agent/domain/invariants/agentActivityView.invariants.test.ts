@@ -27,7 +27,7 @@ describe('agent activity invariants', () => {
   );
 
   it.prop([logArbitrary])(
-    'history has unique keys and contains no main message or current generic row',
+    'history and live messages partition message items without duplicate keys or a current generic row',
     (log) => {
       const turns = buildAgentChatView({
         timeline: foldAgentEvents(EMPTY_AGENT_TIMELINE, log),
@@ -38,7 +38,17 @@ describe('agent activity invariants', () => {
         expect(new Set(activity.history.map((item) => item.key)).size).toBe(
           activity.history.length,
         );
-        expect(activity.history.every((item) => !('text' in item))).toBe(true);
+        const visible = new Set(activity.messages.map((item) => item.key));
+        expect(activity.history.every((item) => !visible.has(item.key))).toBe(
+          true,
+        );
+        for (const item of turn.items) {
+          if (item.kind !== 'text' && item.kind !== 'user-message') continue;
+          const archived = activity.history.filter(
+            (entry) => entry.key === item.key,
+          ).length;
+          expect(archived + Number(visible.has(item.key))).toBe(1);
+        }
         expect(
           activity.history.some(
             (item) =>

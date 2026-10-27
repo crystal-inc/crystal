@@ -31,6 +31,7 @@ import type {
   AgentSubagentStatus,
 } from './agentTimeline';
 import type { AgentActivityTrace } from './agentActivity';
+import { agentTimelineItemKey } from './agentTimelineItemKey';
 
 export type AgentChatItemView =
   | Readonly<{ kind: 'text'; key: string; text: string; streaming: boolean }>
@@ -169,7 +170,7 @@ function itemViews(
     item: Extract<AgentTimelineItem, { kind: 'child' }>,
   ): Extract<AgentChatItemView, { kind: 'child' }> => ({
     kind: 'child',
-    key: `${prefix}child:${item.childSessionId}`,
+    key: `${prefix}${agentTimelineItemKey(item)}`,
     label:
       item.name ??
       agentChildCardLabel(
@@ -191,7 +192,7 @@ function itemViews(
         return [
           {
             kind: 'user-message',
-            key: `${prefix}user:${item.messageId}`,
+            key: `${prefix}${agentTimelineItemKey(item)}`,
             text: item.text,
             attachmentCount: item.attachmentIds.length,
           },
@@ -200,7 +201,7 @@ function itemViews(
         return [
           {
             kind: 'text',
-            key: `${prefix}text:${item.step}${item.segmentSeq === undefined ? '' : `:${item.segmentSeq}`}`,
+            key: `${prefix}${agentTimelineItemKey(item)}`,
             text: item.text,
             streaming: !item.final,
           },
@@ -210,7 +211,7 @@ function itemViews(
         return [
           {
             kind: 'tool',
-            key: `${prefix}tool:${item.toolCallId}`,
+            key: `${prefix}${agentTimelineItemKey(item)}`,
             label: agentToolCardLabel(item),
             statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
             status: item.status,
@@ -233,7 +234,7 @@ function itemViews(
         return [
           {
             kind: 'notice',
-            key: `${prefix}notice:${item.seq}`,
+            key: `${prefix}${agentTimelineItemKey(item)}`,
             notice: agentSessionNotice(
               item.code,
               item.severity,
@@ -301,7 +302,9 @@ export function buildAgentChatView(
     }>[];
   }>,
 ): readonly AgentChatTurnView[] {
-  const pendingTurns = new Map(input.pending.map((turn) => [turn.turnId, turn]));
+  const pendingTurns = new Map(
+    input.pending.map((turn) => [turn.turnId, turn]),
+  );
   const logged = input.timeline.turns.map((turn): AgentChatTurnView => {
     const userText =
       turn.userText ?? pendingTurns.get(turn.turnId)?.text ?? null;

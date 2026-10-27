@@ -194,7 +194,7 @@ export const AgentSessionEventPayloadSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('turn.failed'), code: AgentTurnFailureCodeSchema }).strict(),
   z.object({ kind: z.literal('turn.cancelled') }).strict(),
   z.object({ kind: z.literal('turn.undone'), result: AgentUndoReceiptResultSchema, reverted: UndoCount, skipped: UndoCount }).strict(),
-  z.object({ kind: z.literal('message.delta'), step: Step, attempt: z.number().int().min(1), delta: z.string().max(65_536) }).strict(),
+  z.object({ kind: z.literal('message.delta'), step: Step, attempt: z.number().int().min(1), messageId: z.string().min(1).max(256).optional(), delta: z.string().max(65_536) }).strict(),
   z.object({ kind: z.literal('message.completed'), step: Step, text: z.string().max(200_000) }).strict(),
   z.object({ kind: z.literal('message.retracted'), step: Step }).strict(),
   z.object({ kind: z.literal('tool.started'), step: Step, toolCallId: ToolCallId, name: ToolName, subject: Subject, count: Count }).strict(),

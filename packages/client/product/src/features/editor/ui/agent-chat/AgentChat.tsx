@@ -148,13 +148,9 @@ function Timeline() {
 }
 
 function Turn({ turn }: { turn: AgentChatTurnView }) {
-  const [historyOpen, setHistoryOpen] = useState(false);
   const activity = useMemo(() => buildAgentActivityView(turn), [turn]);
   const running = turn.phase === 'running' || turn.phase === 'queued';
   const tools = turn.items.filter((item) => item.kind === 'tool');
-  const messages = turn.items.filter(
-    (item) => item.kind === 'text' || item.kind === 'user-message',
-  );
   return (
     <article data-agent-turn={turn.turnId} className='flex flex-col gap-[18px]'>
       {turn.userText !== null ? (
@@ -166,10 +162,13 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
       <div className='flex min-w-0 flex-col gap-1.5'>
         <div className='flex flex-col gap-2'>
           <AgentChatWork
+            key={
+              activity.history.some((item) => item.kind === 'user-message')
+                ? 'finished'
+                : 'active'
+            }
             phase={turn.phase}
             timing={turn.timing}
-            open={historyOpen}
-            onOpenChange={setHistoryOpen}
           >
             {activity.history.length === 0 && !turn.review ? (
               <p className='text-title leading-6 text-app-label-muted'>
@@ -214,7 +213,7 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
         {tools.map((item) => (
           <ToolResults key={item.key} item={item} />
         ))}
-        {messages.map((item) => (
+        {activity.messages.map((item) => (
           <Item key={item.key} item={item} showRunning={running} />
         ))}
         <TurnActions turn={turn} />
