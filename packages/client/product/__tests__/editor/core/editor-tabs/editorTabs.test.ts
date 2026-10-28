@@ -8,6 +8,7 @@ import {
   type EditorTabsSnapshot,
 } from '@/features/editor/core/editor-tabs/editorTabs';
 import { projectTabStrip } from '@/features/editor/core/editor-tabs/tabStripProjection';
+import { showsOnWorkspaceStrip } from '@/features/editor/core/editor-tabs/editorTabs';
 
 const EMPTY: EditorTabsSnapshot = {
   tabs: [],
@@ -31,7 +32,11 @@ function setup() {
 describe('splits as tabs', () => {
   it('opens a split of a view as a tab of its own and activates it', () => {
     const { controller, one } = setup();
-    const split = controller.openSplit(one.resource as never, 'right', 'Page 1');
+    const split = controller.openSplit(
+      one.resource as never,
+      'right',
+      'Page 1',
+    );
 
     expect(controller.getSnapshot().activeTabId).toBe(split.id);
     expect(split.resource).toMatchObject({
@@ -121,5 +126,86 @@ describe('projectTabStrip', () => {
       split.id,
     ]);
     expect(strip.shortcutNumbers.get(split.id)).toBe(4);
+  });
+});
+
+describe('spaces belong to the workspace they were opened in', () => {
+  const pageOf = (workspaceId: string, pageId: string) =>
+    ({ kind: 'canvas', workspaceId, pageId }) as const;
+  const browserOf = (workspaceId: string, contentViewId: string) =>
+    ({ kind: 'browser', workspaceId, contentViewId }) as const;
+
+  function twoWorkspaces() {
+    const controller = createEditorTabs(EMPTY, () => {});
+    const a1 = controller.open(pageOf('a', 'p1'), 'A page');
+    const aBrowser = controller.open(browserOf('a', 'va'), 'A docs');
+    // A page of B opened while working in A.
+    const bFromA = controller.open(pageOf('b', 'p2'), 'B page');
+    const bBrowser = controller.open(browserOf('b', 'vb'), 'B docs');
+    return { controller, a1, aBrowser, bFromA, bBrowser };
+  }
+
+  it('lists only the spaces opened in the open workspace', () => {
+    const { controller, aBrowser, bFromA, bBrowser } = twoWorkspaces();
+    const { tabs } = controller.getSnapshot();
+
+    expect(projectTabStrip(tabs, 'a').spaces.map((tab) => tab.id)).toEqual([
+      aBrowser.id,
+      bFromA.id,
+    ]);
+    expect(projectTabStrip(tabs, 'b').spaces.map((tab) => tab.id)).toEqual([
+      bBrowser.id,
+    ]);
+  });
+
+  it('keeps the active tab on the strip even when it was opened elsewhere', () => {
+    const { controller, aBrowser } = twoWorkspaces();
+    const { tabs } = controller.getSnapshot();
+
+    expect(
+      projectTabStrip(tabs, 'b', [], aBrowser.id).spaces.map((tab) => tab.id),
+    ).toContain(aBrowser.id);
+  });
+
+  it("never activates another workspace's space when the active space closes", () => {
+    const { controller, a1, bBrowser } = twoWorkspaces();
+    controller.activate(a1.id);
+    // Opened in A, but stored after B's browser.
+    const aLater = controller.open(browserOf('a', 'va2'), 'A later');
+    const next = controller.close([aLater.id]);
+
+    expect(next?.id).not.toBe(bBrowser.id);
+    expect(next && showsOnWorkspaceStrip(next, 'a')).toBe(true);
+  });
+});
+
+describe('captured intent', () => {
+  // Adding a page publishes its tab before the action that added it resumes;
+  // that must not read as the reader having moved on.
+  it('survives changes that only follow the document', () => {
+    const { controller, two } = setup();
+    const stillCurrent = controller.captureIntent();
+    controller.ensurePages('w', [
+      { id: 'p1', name: 'Page 1' },
+      { id: 'p2', name: 'Renamed' },
+      { id: 'p3', name: 'Page 3' },
+    ]);
+    controller.updateWorkspace('w', [
+      { id: 'p1', name: 'Page 1' },
+      { id: 'p2', name: 'Page 2' },
+      { id: 'p3', name: 'Page 3' },
+    ]);
+    controller.updateTitle('v1', 'Docs home');
+    expect(stillCurrent()).toBe(true);
+    controller.activate(two.id);
+    expect(stillCurrent()).toBe(false);
+  });
+
+  it('is retired when the page on screen disappears', () => {
+    const { controller, one } = setup();
+    controller.activate(one.id);
+    const stillCurrent = controller.captureIntent();
+    controller.updateWorkspace('w', [{ id: 'p2', name: 'Page 2' }]);
+    expect(stillCurrent()).toBe(false);
   });
 });

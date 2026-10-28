@@ -54,22 +54,20 @@ function OpenTabPalette({
   const actions = useEditorTabActions();
   const doc = useWorkspaceDoc();
   const layout = useWorkSurfaceLayout(WORK_SURFACE_PANE_INSET);
-  // Centred on the canvas it opens over — Main's pane, or the side pane —
-  // rather than on the window, which the panels beside the canvas skew.
-  const pane = layout
-    ? target === 'side'
-      ? layout.panes.side
-      : layout.panes.main
+  // Centred on the whole content container — every canvas and browser pane,
+  // split or not — never on the window, which the chat and tokens panels
+  // beside it would skew.
+  const bounds = layout
+    ? {
+        x: layout.workArea.x + WORK_SURFACE_PANE_INSET,
+        y: layout.workArea.y + WORK_SURFACE_PANE_INSET,
+        width: Math.max(0, layout.workArea.width - 2 * WORK_SURFACE_PANE_INSET),
+        height: Math.max(
+          0,
+          layout.workArea.height - 2 * WORK_SURFACE_PANE_INSET,
+        ),
+      }
     : null;
-  const bounds =
-    pane && layout
-      ? {
-          x: layout.workArea.x + pane.left,
-          y: layout.workArea.y + pane.top,
-          width: pane.width,
-          height: pane.height,
-        }
-      : null;
   const backdropStyle:
     | (CSSProperties & Record<`--tab-palette-${string}`, string>)
     | undefined = bounds

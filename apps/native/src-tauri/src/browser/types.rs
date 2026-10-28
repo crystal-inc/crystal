@@ -57,6 +57,7 @@ pub enum BrowserEvent {
     },
     FocusAddress,
     NewTab,
+    CloseTab,
     SelectTab {
         number: u8,
     },

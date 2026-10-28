@@ -1,7 +1,12 @@
 import { useProductCapability } from '@/features/product-access/useProductAccess';
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useCallback, useState, type ReactNode } from 'react';
-import { ChatAdd, ChevronDown, SelectPoint3d } from '@repo/ui-kit/icons';
+import {
+  ChatAdd,
+  ChevronDown,
+  Comment,
+  SelectPoint3d,
+} from '@repo/ui-kit/icons';
 import { TaskAgentWorkIndicator } from '@/features/agent/ui/TaskAgentWorkIndicator';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
@@ -152,14 +157,17 @@ import {
  */
 
 /**
- * The card's sections speak the inspector's section language — a 36px header
- * in the medium secondary label, hairlines between sections — so the two cards
- * either side of the canvas read as one system. The header's 12px plus the
- * card's 4px puts its text on the 16px column the rows' content starts on, as
- * the inspector's headers share their fields' column.
+ * The card's sections speak the inspector's section language — the medium
+ * secondary label, hairlines between sections — so the two cards either side
+ * of the canvas read as one system. The header hugs its label (a 16px line,
+ * 4px above, 6px to the first row) rather than taking the inspector's 36px
+ * row: the card closes 4px under its last row, and a 36px header left the top
+ * of the card visibly emptier than its bottom. The header's 12px plus the card's 4px puts
+ * its text on the 16px column the rows' content starts on, as the inspector's
+ * headers share their fields' column.
  */
 const SECTION_HEADING_CLASS =
-  'flex h-9 shrink-0 items-center px-3 text-section-label font-medium text-foreground-secondary';
+  'flex shrink-0 items-center px-3 pt-1 pb-1.5 text-section-label leading-4 font-medium text-foreground-secondary';
 const SECTION_SEPARATOR_STYLE = {
   borderTop: '0.5px solid var(--panel-separator)',
 } as const;
@@ -421,7 +429,11 @@ function SidebarHomeViewContent() {
     () => setColumnLayoutVersion((version) => version + 1),
     [],
   );
-  const hasLayers = rootLayerIds.length > 0 || sharedLayers.side !== null;
+  // The canvas the panel lists, Main or the side one, decides: an empty one
+  // has no panel, as an empty page has none.
+  const hasLayers = sharedLayers.showsSide
+    ? sharedLayers.sideHasLayers
+    : rootLayerIds.length > 0;
   const canvasTokensRequested = useCanvasTokensRequested();
   const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
@@ -681,9 +693,10 @@ function SidebarHomeViewContent() {
                 // then it scrolls inside its own share of the card.
                 <section
                   aria-labelledby='sidebar-tasks-heading'
-                  // 10px under the last row before the hairline, as the
-                  // inspector's sections end (`pb-2.5`).
-                  className={`flex shrink-0 flex-col${tasksOpen ? ' pb-2.5' : ''}`}
+                  // 8px under the last row before the hairline — the same
+                  // distance the next header's label sits below it (its 4px
+                  // padding plus the 16px line's leading above the glyphs).
+                  className={`flex shrink-0 flex-col${tasksOpen ? ' pb-2' : ''}`}
                 >
                   <CardSectionHeading
                     id='sidebar-tasks-heading'
@@ -706,7 +719,16 @@ function SidebarHomeViewContent() {
                             }
                             onClick={() => workSpace.selectSession(session.id)}
                           >
-                            <span className='truncate'>{session.title}</span>
+                            {/* A leading glyph like a layer row's type icon,
+                                so the two lists in the card read alike. */}
+                            <span className='flex min-w-0 flex-1 items-center gap-1.5'>
+                              <Comment
+                                aria-hidden='true'
+                                size={12}
+                                className='shrink-0 text-foreground-muted'
+                              />
+                              <span className='truncate'>{session.title}</span>
+                            </span>
                             <TaskAgentWorkIndicator
                               document={document}
                               sessionId={session.id}

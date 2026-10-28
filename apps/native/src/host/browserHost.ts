@@ -476,6 +476,7 @@ export function createNativeBrowserHost(
       onOpenUrl,
       onFocusAddress,
       onNewTab,
+      onCloseTab,
       onSelectTab,
       onCommandModifier,
     }) {
@@ -543,6 +544,7 @@ export function createNativeBrowserHost(
             onOpenUrl?.(normalizeBrowserUrl(event.url));
           else if (event.type === 'focus-address') onFocusAddress?.();
           else if (event.type === 'new-tab') onNewTab?.();
+          else if (event.type === 'close-tab') onCloseTab?.();
           else if (
             event.type === 'select-tab' &&
             typeof event.number === 'number' &&
