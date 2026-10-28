@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildMacosDmg } from './buildMacosDmg.ts';
 import { signUpdaterArchive } from './updaterSigning.ts';
+import { createMacosUpdaterArchive } from './createMacosUpdaterArchive.ts';
 import {
   runNativeLifecycle,
   runNativeProcess as run,
@@ -150,13 +151,11 @@ export async function distributeMacos(
     ]);
     if (updaterConfig) {
       // Archive only after the app's final signature and stapled ticket are ready.
-      await execute('/usr/bin/tar', [
-        '-czf',
-        join(output, updater),
-        '-C',
-        staging,
-        'Crystal.app',
-      ]);
+      await createMacosUpdaterArchive({
+        app,
+        archive: join(output, updater),
+        run,
+      });
       await signUpdaterArchive({
         archive: join(output, updater),
         publicKey: updaterConfig.pubkey,
