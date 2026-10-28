@@ -19,8 +19,9 @@ export interface PaneTrayGeometry {
   readonly width: number;
   readonly height: number;
   /**
-   * The panes, tray-local and left to right, sharing one top and one height:
-   * one while a canvas is alone, two while split.
+   * The panes, tray-local, sharing one top and one height: one while a canvas
+   * is alone, two while split. In any order — a split with Main on the right
+   * lists Main's pane first, and the bands are laid out left to right here.
    */
   readonly holes: readonly TrayRect[];
   /** Corner radius of each hole. */
@@ -59,10 +60,11 @@ export function paneTraySurfaceLayers({
     positions.push(position);
     sizes.push(size);
   };
-  const first = holes[0];
+  const ordered = [...holes].sort((a, b) => a.left - b.left);
+  const first = ordered[0];
   if (!first) return { backgroundImage: solid };
 
-  for (const hole of holes) {
+  for (const hole of ordered) {
     const right = hole.left + hole.width - radius;
     const lower = hole.top + hole.height - radius;
     const corner = (centre: string, x: number, y: number) =>
@@ -82,7 +84,7 @@ export function paneTraySurfaceLayers({
   layer(solid, '0 0', `100% ${top}px`);
   layer(solid, `0 ${bottom}px`, `100% ${Math.max(0, height - bottom)}px`);
   let edge = 0;
-  for (const hole of holes) {
+  for (const hole of ordered) {
     layer(solid, `${edge}px 0`, `${Math.max(0, hole.left - edge)}px 100%`);
     edge = hole.left + hole.width;
   }
