@@ -242,13 +242,13 @@ describe('MarqueeInteraction — effective Auto Layout geometry', () => {
     expect(await f.drag(partial)).toEqual(new Set([f.first.id]));
   });
 
-  it('reaches a descendant carried by a reflowed frame without its own override', async () => {
+  it('selects the reflowed frame instead of drilling into its carried descendant', async () => {
     const f = fixture({ nested: true });
     expect(f.h.ctx.localScene.overriddenIds()).not.toContain(f.leaf!.id);
     expect(
       getNodeRotatedVisualBounds(f.visibleScene().graph, f.leaf!.id),
     ).toMatchObject({ x: 140, y: 140 });
-    expect(await f.drag(partial)).toEqual(new Set([f.leaf!.id]));
+    expect(await f.drag(partial)).toEqual(new Set([f.first.id]));
   });
 
   it('still selects a fully enclosed fixed-size root after layout', async () => {

@@ -11,6 +11,7 @@ import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
 import { appUsageContract } from './app-usage/contract';
 
+export * from './auth/refresh';
 export * from './web-import/layer-tree';
 export * from './capture/diagnostics';
 export * from './capture/contract';
@@ -114,3 +115,8 @@ export * from './notifications/contract';
 
 /** Typed client of the shared root contract, usable by neutral adapters. */
 export type ApiContractClient = ContractRouterClient<typeof apiContract>;
+
+export * from './agent/artifacts';
+export * from './local-ai/files';
+
+export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';

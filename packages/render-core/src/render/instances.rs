@@ -37,7 +37,7 @@
 
 use std::collections::HashSet;
 
-use skia_safe::{Canvas, Image, Matrix, Paint, Rect, SamplingOptions};
+use skia_safe::{Canvas, Image, Paint, Rect, SamplingOptions};
 
 use crate::render::effects::painted_outset_per_side;
 use crate::render::snapshot_cache::MAX_SNAPSHOT_TEXTURE_PX;
@@ -227,17 +227,6 @@ pub fn snapshot_blit_rect(variant: &Shape, bake_bounds: Rect) -> Rect {
         bake_bounds.width(),
         bake_bounds.height(),
     )
-}
-
-/// The base matrix that renders a variant subtree into a snapshot surface so the
-/// variant's BODY lands at local `(0, 0, w, h)`. Cancels the variant's own
-/// stored `(x, y)` so its center-pivot `local_matrix` (see `render/transform.rs`)
-/// composes down to a center-pivot placement at `(w/2, h/2)` — i.e. the variant fills the
-/// surface's top-left box, and its descendants ride along in their relative
-/// positions. The snapshot is baked at device factor `factor` (capped scale,
-/// see `snapshot_factor`).
-pub fn snapshot_base_matrix(variant_x: f32, variant_y: f32, factor: f32) -> Matrix {
-    Matrix::scale((factor, factor)) * Matrix::translate((-variant_x, -variant_y))
 }
 
 /// The FLAT (factor-1.0, capped) device factor + surface size for a variant of
@@ -510,18 +499,6 @@ mod tests {
         // A below-1 step request floors at the flat factor 1.0 (no under-sampling).
         let (factor, _, _) = snapshot_factor_stepped(200.0, 150.0, 0.5).expect("factor");
         assert_eq!(factor, 1.0);
-    }
-
-    #[test]
-    fn snapshot_base_lands_the_variant_body_at_the_origin() {
-        // A variant stored at (300, 200) with factor 1 → base = scale(1)·T(-300,-200).
-        // Its local matrix center-pivot places its body at (w/2,h/2) in surface
-        // space, i.e. occupying (0,0,w,h). We probe the base by mapping the
-        // variant's stored top-left (300,200) → it must land at the surface
-        // origin (0,0).
-        let base = snapshot_base_matrix(300.0, 200.0, 1.0);
-        let mapped = base.map_point((300.0, 200.0));
-        assert!((mapped.x).abs() < 1e-3 && (mapped.y).abs() < 1e-3, "mapped {mapped:?}");
     }
 
     #[test]

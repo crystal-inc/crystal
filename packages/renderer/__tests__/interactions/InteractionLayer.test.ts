@@ -14,6 +14,7 @@ import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScop
 import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
+import { WorldTransformCache } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
@@ -307,6 +308,8 @@ function realPenCoordinator() {
     canvas,
     state,
     localScene: new LocalScene(graph),
+    presence: { getLocalPresence: () => null },
+    worldTransformCache: new WorldTransformCache(),
     interactionTasks: new InteractionTaskScope(),
     requestRender: () => {},
     keyboard: {

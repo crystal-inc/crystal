@@ -64,6 +64,59 @@ function fixture(node = createTestNode('rect')) {
   return { graph, local, node, baseline, candidate, changes };
 }
 describe('exact committed POSITION serialization', () => {
+  it.each(['unacknowledged', 'canonical edit', 'tokens', 'structure'] as const)(
+    'keeps full overlay updates after %s',
+    (boundary) => {
+      const f = fixture(createTestNode('frame'));
+      const owner = f.local.forOwner('live-fit');
+      owner.replaceOverride(f.node.id, { transform: { x: 10 } });
+      f.candidate.serializeIncremental(new Set(), f.changes());
+      owner.replaceOverride(f.node.id, { transform: { x: 20 } });
+      if (boundary === 'canonical edit')
+        f.graph.updateComponent(f.node.id, 'transform', { y: 30 });
+      if (boundary === 'structure') owner.setHidden(f.node.id, true);
+      const witness = f.changes();
+      const guardedWitness =
+        boundary === 'tokens' ? { ...witness, tokens: true } : witness;
+      const delta = f.candidate.serializeIncremental(
+        witness.nodes,
+        boundary === 'unacknowledged' ? undefined : guardedWitness,
+      );
+      expect(recordOps(delta)).not.toContain(OPS.POSITION);
+      expect(recordOps(delta).length).toBeGreaterThan(0);
+    },
+  );
+
+  it('sends only root positions for an acknowledged overlay with unchanged content and topology', () => {
+    const f = fixture(createTestNode('frame'));
+    const owner = f.local.forOwner('live-fit');
+    const reference = new DecodedPoolV2(),
+      optimized = new DecodedPoolV2();
+    applyDeltaV2ToPool(reference, f.baseline.serializeBulk());
+    applyDeltaV2ToPool(optimized, f.candidate.serializeBulk());
+    for (const x of [10, 20, -13.5]) {
+      owner.replaceOverride(f.node.id, { transform: { x } });
+      const witness = f.changes();
+      const full = f.baseline.serializeIncremental(witness.nodes);
+      const narrow = f.candidate.serializeIncremental(witness.nodes, witness);
+      applyDeltaV2ToPool(reference, full);
+      applyDeltaV2ToPool(optimized, narrow);
+      expect(dumpPoolJsonV2(optimized)).toEqual(dumpPoolJsonV2(reference));
+      expect(recordOps(narrow)).toEqual([x === 10 ? OPS.UPSERT : OPS.POSITION]);
+    }
+    owner.replaceOverride(f.node.id, {
+      transform: { x: 35, width: f.node.components.transform.width + 5 },
+    });
+    const witness = f.changes();
+    expect(
+      recordOps(f.candidate.serializeIncremental(witness.nodes, witness)),
+    ).toEqual([OPS.UPSERT]);
+    owner.clear();
+    expect(
+      recordOps(f.candidate.serializeIncremental(new Set(), f.changes())),
+    ).toContain(OPS.UPSERT);
+  });
+
   it.each([
     [1, false],
     [2, false],

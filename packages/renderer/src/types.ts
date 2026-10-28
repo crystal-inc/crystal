@@ -8,7 +8,7 @@ import {
   type OptionalComponentKey,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
-import type { ViewportState } from '@repo/engine/geometry';
+import type { Point, ViewportState } from '@repo/engine/geometry';
 import type { EditIntent } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
@@ -247,7 +247,8 @@ export interface CanvasStateProvider {
 
   setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
   clearLock(nodeId: string): void;
-  tryReleaseLock(nodeId: string): void;
+  tryReleaseLock(nodeId: string, pointerWorld?: Point): void;
+  tryReleaseLocks(nodeIds: readonly string[], pointerWorld?: Point): void;
   setEditingPathId(id: string | null): void;
 
   // Component operations

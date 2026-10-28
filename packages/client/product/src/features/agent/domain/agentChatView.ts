@@ -1,3 +1,4 @@
+import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
   AgentAvailabilityDiagnostic,
   AgentSessionModelOption,
@@ -5,13 +6,10 @@ import type {
 import type { PickedFile } from '@/platform';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import {
-  AGENT_CRITIC_CRITERION_LABELS,
   AGENT_TOOL_STATUS_LABELS,
   AGENT_SUBAGENT_STATUS_LABELS,
   AGENT_TURN_CANCELLED_NOTICE,
   agentChildCardLabel,
-  agentReviewLintLine,
-  agentReviewScoreLine,
   agentSessionNotice,
   agentToolCardDetail,
   agentToolCardDetailSeverity,
@@ -23,7 +21,6 @@ import {
   type AiNoticeSeverity,
 } from '@/features/ai-agent/domain/aiNotices';
 import type {
-  AgentReview,
   AgentTimeline,
   AgentTimelineItem,
   AgentTimelineTurn,
@@ -31,9 +28,25 @@ import type {
   AgentSubagentStatus,
 } from './agentTimeline';
 import type { AgentActivityTrace } from './agentActivity';
+import { agentTimelineItemKey } from './agentTimelineItemKey';
 
 export type AgentChatItemView =
-  | Readonly<{ kind: 'text'; key: string; text: string; streaming: boolean }>
+  | Readonly<{
+      kind: 'text';
+      key: string;
+      text: string;
+      streaming: boolean;
+      artifactSeq?: number;
+      fileDeviceId?: string;
+    }>
+  | Readonly<{
+      kind: 'user-message';
+      key: string;
+      text: string;
+      attachmentCount: number;
+      readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+      readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
+    }>
   | Readonly<{
       kind: 'tool';
       key: string;
@@ -63,20 +76,15 @@ export type AgentChatItemView =
       childSessionId: string;
       frameId: string | null;
       brief: string | null;
-      scoreLabel: string | null;
       items: readonly AgentChatItemView[];
     }>;
-
-export interface AgentReviewView {
-  readonly lines: readonly string[];
-  readonly scores: readonly Readonly<{ label: string; score: number }>[];
-  readonly fixes: readonly Readonly<{ target: string; fix: string }>[];
-}
 
 export interface AgentChatTurnView {
   readonly turnId: string;
   readonly userText: string | null;
   readonly attachmentCount: number;
+  readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+  readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
   readonly pending: boolean;
   readonly phase: AgentTurnPhase;
   readonly timing: Readonly<{
@@ -85,12 +93,12 @@ export interface AgentChatTurnView {
   }> | null;
   readonly items: readonly AgentChatItemView[];
   readonly activity?: AgentActivityTrace;
-  readonly review: AgentReviewView | null;
   readonly outcome: AiNotice | null;
 }
 
 export interface AgentChatState {
   readonly turns: readonly AgentChatTurnView[];
+  readonly artifacts?: readonly AgentArtifactEntry[];
   readonly models: readonly AgentSessionModelOption[];
   readonly diagnostics: readonly AgentAvailabilityDiagnostic[];
   readonly selectedModelId: string;
@@ -106,8 +114,11 @@ export interface AgentChatState {
 }
 export interface AgentChatActions {
   setDraft(text: string): void;
-  addAttachments(): Promise<void>;
-  addPickedFiles(files: readonly PickedFile[]): void;
+  addAttachments(
+    onAdded?: (attachments: readonly AiAttachmentRef[]) => void,
+  ): Promise<void>;
+  syncDraftAttachments(attachments: readonly AiAttachmentRef[]): void;
+  addPickedFiles(files: readonly PickedFile[]): readonly AiAttachmentRef[];
   attachLink(url: string): void;
   removeAttachment(attachmentId: string): void;
   send(text: string): Promise<boolean>;
@@ -135,6 +146,7 @@ function itemViews(
   items: readonly AgentTimelineItem[],
   turnId: string,
   prefix: string,
+  fileDeviceId?: string,
 ): readonly AgentChatItemView[] {
   const childPositions = new Map(
     items
@@ -163,7 +175,7 @@ function itemViews(
     item: Extract<AgentTimelineItem, { kind: 'child' }>,
   ): Extract<AgentChatItemView, { kind: 'child' }> => ({
     kind: 'child',
-    key: `${prefix}child:${item.childSessionId}`,
+    key: `${prefix}${agentTimelineItemKey(item)}`,
     label:
       item.name ??
       agentChildCardLabel(
@@ -175,19 +187,39 @@ function itemViews(
     childSessionId: item.childSessionId,
     frameId: item.frameId,
     brief: item.brief,
-    scoreLabel:
-      item.overall === null ? null : agentReviewScoreLine(item.overall),
-    items: itemViews(item.items, turnId, `${prefix}${item.childSessionId}/`),
+    items: itemViews(
+      item.items,
+      turnId,
+      `${prefix}${item.childSessionId}/`,
+      fileDeviceId,
+    ),
   });
   return items.flatMap((item): AgentChatItemView[] => {
     switch (item.kind) {
+      case 'user-message':
+        return [
+          {
+            kind: 'user-message',
+            key: `${prefix}${agentTimelineItemKey(item)}`,
+            text: item.text,
+            attachmentCount: item.attachmentIds.length,
+            ...(item.fileMentions?.length
+              ? { fileMentions: item.fileMentions }
+              : {}),
+            ...(item.localFiles?.length ? { localFiles: item.localFiles } : {}),
+          },
+        ];
       case 'text':
         return [
           {
             kind: 'text',
-            key: `${prefix}text:${item.step}`,
+            key: `${prefix}${agentTimelineItemKey(item)}`,
             text: item.text,
             streaming: !item.final,
+            ...(fileDeviceId ? { fileDeviceId } : {}),
+            ...(item.artifactSeq === undefined
+              ? {}
+              : { artifactSeq: item.artifactSeq }),
           },
         ];
       case 'tool': {
@@ -195,7 +227,7 @@ function itemViews(
         return [
           {
             kind: 'tool',
-            key: `${prefix}tool:${item.toolCallId}`,
+            key: `${prefix}${agentTimelineItemKey(item)}`,
             label: agentToolCardLabel(item),
             statusLabel: AGENT_TOOL_STATUS_LABELS[item.status],
             status: item.status,
@@ -215,10 +247,11 @@ function itemViews(
         ];
       }
       case 'notice':
+        if (item.code === 'lint-unavailable') return [];
         return [
           {
             kind: 'notice',
-            key: `${prefix}notice:${item.seq}`,
+            key: `${prefix}${agentTimelineItemKey(item)}`,
             notice: agentSessionNotice(
               item.code,
               item.severity,
@@ -234,32 +267,6 @@ function itemViews(
       }
     }
   });
-}
-
-function reviewView(review: AgentReview): AgentReviewView | null {
-  if (review.lint.length === 0 && review.critiques.length === 0) return null;
-  const last = review.critiques.at(-1);
-  return {
-    lines: [
-      ...review.lint.map(agentReviewLintLine),
-      ...review.critiques.map((critique) =>
-        agentReviewScoreLine(critique.overall),
-      ),
-    ],
-    scores: last
-      ? Object.keys(AGENT_CRITIC_CRITERION_LABELS).flatMap((criterion) =>
-          last.scores[criterion] === undefined
-            ? []
-            : [
-                {
-                  label: AGENT_CRITIC_CRITERION_LABELS[criterion]!,
-                  score: last.scores[criterion]!,
-                },
-              ],
-        )
-      : [],
-    fixes: last?.fixes ?? [],
-  };
 }
 
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
@@ -279,20 +286,45 @@ const turnViews = new WeakMap<AgentTimelineTurn, AgentChatTurnView>();
 export function buildAgentChatView(
   input: Readonly<{
     timeline: AgentTimeline;
-    pending: readonly Readonly<{ turnId: string; text: string }>[];
+    pending: readonly Readonly<{
+      turnId: string;
+      text: string;
+      attachmentIds?: readonly string[];
+      fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+      localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
+    }>[];
   }>,
 ): readonly AgentChatTurnView[] {
-  const pendingText = new Map(
-    input.pending.map((turn) => [turn.turnId, turn.text]),
+  const pendingTurns = new Map(
+    input.pending.map((turn) => [turn.turnId, turn]),
   );
   const logged = input.timeline.turns.map((turn): AgentChatTurnView => {
-    const userText = turn.userText ?? pendingText.get(turn.turnId) ?? null;
+    const userText =
+      turn.userText ?? pendingTurns.get(turn.turnId)?.text ?? null;
+    const pending =
+      turn.userText === null ? pendingTurns.get(turn.turnId) : undefined;
+    const fileMentions = pending?.fileMentions ?? turn.fileMentions;
+    const localFiles = pending?.localFiles ?? turn.localFiles;
     const cached = turnViews.get(turn);
-    if (cached && cached.userText === userText) return cached;
+    const attachmentCount =
+      turn.userText === null
+        ? (pendingTurns.get(turn.turnId)?.attachmentIds?.length ??
+          turn.attachmentIds.length)
+        : turn.attachmentIds.length;
+    if (
+      cached &&
+      cached.userText === userText &&
+      cached.attachmentCount === attachmentCount &&
+      cached.fileMentions === fileMentions &&
+      cached.localFiles === localFiles
+    )
+      return cached;
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
       userText,
-      attachmentCount: turn.attachmentIds.length,
+      attachmentCount,
+      ...(fileMentions?.length ? { fileMentions } : {}),
+      ...(localFiles?.length ? { localFiles } : {}),
       pending: false,
       phase: turn.phase,
       timing:
@@ -300,9 +332,8 @@ export function buildAgentChatView(
         (turn.phase === 'running' || turn.endedAtMs !== null)
           ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
           : null,
-      items: itemViews(turn.items, turn.turnId, ''),
+      items: itemViews(turn.items, turn.turnId, '', turn.fileDeviceId),
       ...(turn.activity ? { activity: turn.activity } : {}),
-      review: reviewView(turn.review),
       outcome: outcome(turn),
     };
     turnViews.set(turn, view);
@@ -315,12 +346,15 @@ export function buildAgentChatView(
       (turn): AgentChatTurnView => ({
         turnId: turn.turnId,
         userText: turn.text,
-        attachmentCount: 0,
+        attachmentCount: turn.attachmentIds?.length ?? 0,
+        ...(turn.fileMentions?.length
+          ? { fileMentions: turn.fileMentions }
+          : {}),
+        ...(turn.localFiles?.length ? { localFiles: turn.localFiles } : {}),
         pending: true,
         phase: 'queued',
         timing: null,
         items: [],
-        review: null,
         outcome: null,
       }),
     );

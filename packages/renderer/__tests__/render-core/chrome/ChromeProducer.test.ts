@@ -230,6 +230,96 @@ function makeContext(
   };
 }
 
+describe('ChromeProducer — live instance selection geometry', () => {
+  it.each([false, true])(
+    'tracks every rotation frame before release with a LocalScene mirror=%s',
+    (mirrorPreview) => {
+      const graph = createStandaloneSceneGraph();
+      const set = createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      });
+      const variant = createTestNode('frame', {
+        transform: { x: 0, y: 0, width: 220, height: 60, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      });
+      variant.id = 'variant';
+      const instance = createTestNode('frame', {
+        transform: { x: 10, y: 20, width: 100, height: 60, rotation: 10 },
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: { properties: [] },
+      });
+      const plain = createTestNode('frame', {
+        transform: { x: 10, y: 20, width: 220, height: 60, rotation: 10 },
+      });
+      graph.addNode(set);
+      graph.addNode(variant, set.id);
+      graph.addNode(instance);
+      graph.addNode(plain);
+      const componentIndex: ComponentIndexReader = {
+        resolveComponentSet: ({ pageId, nodeId }) =>
+          nodeId === set.id
+            ? { address: { pageId, nodeId }, node: set, scene: graph }
+            : undefined,
+        getComponentSet: () => set,
+        getVariant: () => variant,
+        getVariantLayer: () => undefined,
+        getInstances: () => [],
+      };
+      const opts: ContextOptions = {
+        graph,
+        componentIndex,
+        selectedIds: new Set([instance.id]),
+      };
+      const context = makeContext({}, opts);
+      const producer = new ChromeProducer(context);
+      const preview = context.localScene.forOwner('rotation-preview');
+      const primary = () =>
+        producer.build().selection.find((box) => box.isPrimary)!;
+      expect(primary().bbox.rotation).toBeCloseTo((10 * Math.PI) / 180);
+
+      for (const rotation of [40, 75]) {
+        const transform = { x: 10, y: 20, width: 220, height: 60, rotation };
+        opts.localPresence = boxGesturePresence(
+          'rotate',
+          instance.id,
+          transform,
+        );
+        if (mirrorPreview) preview.overrideNode(instance.id, { transform });
+        const live = primary();
+        const ordinaryProducer = new ChromeProducer(
+          makeContext(
+            {},
+            {
+              graph,
+              selectedIds: new Set([plain.id]),
+              localPresence: boxGesturePresence('rotate', plain.id, transform),
+            },
+          ),
+        );
+        const ordinary = ordinaryProducer
+          .build()
+          .selection.find((box) => box.isPrimary)!;
+        ordinaryProducer.dispose();
+        expect(live.bbox.rotation).toBeCloseTo((rotation * Math.PI) / 180);
+        for (const field of ['x', 'y', 'w', 'h', 'rotation', 'skew'] as const) {
+          expect(live.bbox[field]).toBeCloseTo(ordinary.bbox[field]);
+        }
+        expect(live.usesComponentAccent).toBe(true);
+        expect(graph.getNode(instance.id)!.components.transform.rotation).toBe(
+          10,
+        );
+      }
+
+      preview.clear();
+      opts.localPresence = null;
+      expect(primary().bbox.rotation).toBeCloseTo((10 * Math.PI) / 180);
+      graph.updateComponent(instance.id, 'transform', { rotation: 75 });
+      expect(primary().bbox.rotation).toBeCloseTo((75 * Math.PI) / 180);
+      producer.dispose();
+    },
+  );
+});
+
 describe('ChromeProducer — live corner-radius handles', () => {
   it.each(['cancel', 'commit'] as const)(
     'follows LocalScene transform and radius previews through revisions and %s',
@@ -1017,7 +1107,7 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
       ],
       completedSubPaths: [],
       cursorWorld: { x: 80, y: 30 },
-      parentOffset: { x: 0, y: 0 },
+      parentWorldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
     };
     const chrome = new ChromeProducer(makeContext({ pen })).build();
     // Two anchor squares for the two placed vertices.

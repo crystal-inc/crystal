@@ -15,6 +15,7 @@ pub fn activate(app: &tauri::AppHandle) {
     crate::local_ai::start_auth_discovery(app);
 }
 pub fn deactivate(app: &tauri::AppHandle) {
+    app.state::<crate::local_ai::file_previews::FilePreviewState>().bind(None);
     app.state::<FullStartupState>()
         .0
         .store(false, Ordering::Release);

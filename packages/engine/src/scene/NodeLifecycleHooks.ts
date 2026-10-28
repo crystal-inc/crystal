@@ -18,7 +18,13 @@ export interface NodeLifecycleHooks {
   onNodeMetadataChanged?(nodeId: string): void;
   onNodeAdded?(node: BaseNode): void;
   onNodeRemoved?(nodeId: string, node: BaseNode): void;
-  onComponentChanged?(nodeId: string, componentKey: keyof NodeComponents): void;
+  /** positionOnly is present only for observed direct X/Y writes. Unknown or
+   * mixed changes retain the conservative full-component notification. */
+  onComponentChanged?(
+    nodeId: string,
+    componentKey: keyof NodeComponents,
+    facts?: { readonly positionOnly: true },
+  ): void;
   onNodeReparented?(
     nodeId: string,
     previousParentId: string | null,

@@ -176,6 +176,7 @@ export function RenderCoreEngineSpikeScreen() {
       setLock: () => {},
       clearLock: () => {},
       tryReleaseLock: () => {},
+      tryReleaseLocks: () => {},
       setEditingPathId: () => {},
       getEditingState: () => ({
         nodeId: null,

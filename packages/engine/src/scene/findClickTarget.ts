@@ -5,7 +5,7 @@ import {
   getSelectionScopeParentId,
   isInertContainer,
 } from '../nodes/typeConfig';
-import { hasComponent } from '../nodes/guards';
+import { isRootSelectionContainer } from './selectionScope';
 import type { BaseNode } from '../nodes/types';
 import type { SceneGraphLike } from './SceneGraphLike';
 
@@ -69,18 +69,14 @@ export function resolveClickTarget(
     // containers retain their entry scope. Sections and inert wrappers pass through.
     const parentParenting = getParentingConfig(parent);
     const parentSelected = selectedIds.has(parentId);
-    const parentIsRoot = getSelectionScopeParentId(graph, parent) === null;
+    const parentIsRootContainer = isRootSelectionContainer(graph, parent);
     const parentIsWorkspace =
-      parentIsRoot &&
+      parentIsRootContainer &&
       parentParenting.hoverBehavior === 'body-when-empty' &&
       !isInertContainer(parent) &&
       getHoverBehavior(graph, parent) === 'label-only';
     const parentIsTopLevelContainer =
-      parentIsRoot &&
-      !hasComponent(parent, 'componentVariant') &&
-      !hasComponent(parent, 'instance') &&
-      parentParenting.acceptsChildren &&
-      !parentParenting.selectsAsUnit &&
+      parentIsRootContainer &&
       (parentIsWorkspace ||
         selectedIds.size === 0 ||
         hasSelectedOrganizationalAncestor(graph, parent, selectedIds) ||

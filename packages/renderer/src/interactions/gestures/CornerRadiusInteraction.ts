@@ -191,7 +191,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const gesture = new SceneLiveEditSession({
       state: this.context.state,
       preview:
-        target.kind === 'node'
+        target.kind === 'node' && resolved.rootInstance === undefined
           ? {
               kind: 'presence',
               presence: this.context.presence,

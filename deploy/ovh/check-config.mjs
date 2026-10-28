@@ -39,7 +39,6 @@ const retired = [...api.keys()].filter(
     [
       'ANTHROPIC_API_KEY',
       'OPENAI_API_KEY',
-      'CRYSTAL_CRITIC_MAX_ROUNDS',
     ].includes(name),
 );
 if (retired.length)

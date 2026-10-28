@@ -25,6 +25,12 @@ export function createMemorySessionCarrier(initial: string | null = null) {
       saved.push(token);
       stored = token;
     },
+    async compareExchangeRefreshToken(expected, replacement) {
+      if (stored !== expected) return false;
+      stored = replacement;
+      if (replacement !== null) saved.push(replacement);
+      return true;
+    },
     async clearRefreshToken() {
       stored = null;
     },

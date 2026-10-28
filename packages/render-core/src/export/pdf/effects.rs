@@ -16,12 +16,11 @@ use crate::render::effects::{
     body_painted_outset_per_side, degrades_in_pdf, requires_pdf_raster,
     subtree_effect_outset_per_side,
 };
-use crate::render::instances::snapshot_base_matrix;
 use crate::render::text::{
     effective_layout_box, override_text_data, text_paint_extent, text_stroke, CachedText,
     OccurrenceTextLayoutKey, OccurrenceTextSource, TextLayoutProvider,
 };
-use crate::render::transform::local_matrix;
+use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::resource_accounting::{
     prop_values_payload_bytes, PayloadMeasureCursor, PayloadMeasureStep,
@@ -1094,6 +1093,7 @@ impl<'a> EffectSubtreeProjection<'a> {
             variant_root.parent = id;
             variant_root.x = 0.0;
             variant_root.y = 0.0;
+            variant_root.rotation = 0.0;
         }
         Ok(())
     }
@@ -1475,8 +1475,9 @@ impl EffectSubtreeBoundsPlan {
                     if let (Some(Some(variant_bounds)), Some(variant)) =
                         (bounds.get(&variant_id).copied(), pool.get(variant_id))
                     {
-                        let variant_matrix = snapshot_base_matrix(variant.x, variant.y, 1.0)
-                            * local_matrix(&modifiers.effective_local(variant));
+                        let local = modifiers.effective_local(variant);
+                        let variant_matrix =
+                            instance_source_pose_base_matrix(&local) * local_matrix(&local);
                         union = union_aabb(union, map_matrix_aabb(&variant_matrix, variant_bounds));
                     }
                 }
@@ -1646,6 +1647,119 @@ mod bounded_walk_tests {
     use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
     use crate::scene::shape::{Kind, PropValue};
     use crate::scene::shapes_pool::ShapesPool;
+
+    #[test]
+    fn source_root_pose_does_not_expand_pdf_instance_islands() {
+        for live in [false, true] {
+            let mut pool = ShapesPool::new();
+            pool.upsert(Shape {
+                id: 10,
+                kind: Kind::Frame,
+                x: 31.0,
+                y: 27.0,
+                w: 100.0,
+                h: 80.0,
+                rotation: 37.0,
+                clip_content: true,
+                ..Shape::default()
+            });
+            pool.upsert(Shape {
+                id: 11,
+                parent: 10,
+                kind: Kind::Rect,
+                x: 20.0,
+                y: 10.0,
+                w: 30.0,
+                h: 10.0,
+                rotation: 90.0,
+                ..Shape::default()
+            });
+            pool.upsert(Shape {
+                id: 20,
+                kind: Kind::Instance,
+                x: 200.0,
+                y: 200.0,
+                w: 100.0,
+                h: 80.0,
+                rotation: 90.0,
+                instance_variant: Some(10),
+                ..Shape::default()
+            });
+            let mut modifiers = Modifiers::new();
+            if live {
+                modifiers.set_box(10, 131.0, 97.0, 100.0, 80.0, 90.0, 0.0, false);
+            }
+            let geometry =
+                effect_subtree_island_geometry(&pool, &modifiers, 20, &EmptyTextLayoutProvider, 1.0)
+                    .unwrap();
+            let (x, y, w, h) = geometry.local_rect;
+            assert!(
+                x.abs() < 0.001
+                    && y.abs() < 0.001
+                    && (w - 100.0).abs() < 0.001
+                    && (h - 80.0).abs() < 0.001,
+                "source root pose must not expand instance islands: {:?}",
+                geometry.local_rect
+            );
+        }
+    }
+
+    #[test]
+    fn source_root_pose_is_removed_when_pdf_materializes_vector_instances() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 10,
+            kind: Kind::Frame,
+            x: 31.0,
+            y: 27.0,
+            w: 100.0,
+            h: 80.0,
+            rotation: 37.0,
+            skew: 23.0,
+            flip_horizontal: true,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 11,
+            parent: 10,
+            kind: Kind::Rect,
+            w: 30.0,
+            h: 10.0,
+            rotation: 45.0,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 20,
+            kind: Kind::Instance,
+            x: 200.0,
+            y: 200.0,
+            w: 100.0,
+            h: 80.0,
+            rotation: 90.0,
+            instance_variant: Some(10),
+            ..Shape::default()
+        });
+        let mut modifiers = Modifiers::new();
+        modifiers.set_box(10, 131.0, 97.0, 100.0, 80.0, 73.0, 23.0, true);
+        let mut projection =
+            EffectSubtreeProjection::build(&pool, &modifiers, &[20], &EmptyTextLayoutProvider).unwrap();
+        projection.prepare_vector_pdf().unwrap();
+        let instance = projection
+            .get(projection.projected_id(20).unwrap())
+            .unwrap();
+        let variant = projection.get(instance.instance_variant.unwrap()).unwrap();
+        assert_eq!((variant.x, variant.y, variant.rotation), (0.0, 0.0, 0.0));
+        assert_eq!(
+            (variant.w, variant.h, variant.skew, variant.flip_horizontal),
+            (100.0, 80.0, 23.0, true)
+        );
+        assert_eq!(instance.rotation, 90.0);
+        let child = projection
+            .get(projection.children_of(variant.id)[0])
+            .unwrap();
+        assert_eq!(child.rotation, 45.0);
+        assert_eq!(pool.get(10).unwrap().rotation, 37.0);
+    }
 
     struct WideSource {
         root: Shape,

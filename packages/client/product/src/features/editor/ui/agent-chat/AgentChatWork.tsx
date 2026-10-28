@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { ChevronDown } from '@repo/ui-kit/icons';
+import { AgentChatDisclosure } from './AgentChatActivity';
 import type { AgentChatTurnView } from '@/features/agent/domain/agentChatView';
 
 const WORK_LABELS = {
@@ -54,57 +54,36 @@ function WorkDuration({
   );
 }
 
-/** A single entry point to the complete work log, live or finished. */
+/** The work starts once: live content cannot be collapsed until the turn ends. */
 export function AgentChatWork({
   phase,
   timing,
-  open,
-  onOpenChange,
   children,
 }: Pick<AgentChatTurnView, 'phase' | 'timing'> & {
-  open: boolean;
-  onOpenChange(open: boolean): void;
   children: ReactNode;
 }) {
-  return (
-    <details
-      aria-label='Agent activity'
-      open={open}
-      onToggle={(event) => onOpenChange(event.currentTarget.open)}
-      className='group/agent-work min-w-0'
-    >
-      <summary
-        aria-expanded={open}
-        className='flex w-fit cursor-pointer list-none items-center gap-2 rounded-[8px] pr-2 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'
-      >
-        <WorkDuration
-          key={`${phase}:${timing?.startedAtMs ?? ''}`}
-          phase={phase}
-          timing={timing}
-        />
-        <ChevronDown
-          aria-hidden='true'
-          size={12}
-          className='shrink-0 transition-transform group-open/agent-work:rotate-180 motion-reduce:transition-none'
-        />
-      </summary>
-      <div className='agent-chat-activity-items mt-1 flex flex-col gap-1'>
-        {children}
-      </div>
-    </details>
+  const running = phase === 'running' || phase === 'queued';
+  const label = (
+    <WorkDuration
+      key={`${phase}:${timing?.startedAtMs ?? ''}`}
+      phase={phase}
+      timing={timing}
+    />
   );
-}
-
-/** Quiet live progress; the shimmer stops with the turn and respects reduced motion. */
-export function AgentChatCurrentActivity({ label }: { label: string }) {
+  if (running)
+    return (
+      <div
+        role='group'
+        aria-label='Agent activity'
+        className='flex min-w-0 flex-col gap-2'
+      >
+        {label}
+        <div className='flex min-w-0 flex-col gap-1.5'>{children}</div>
+      </div>
+    );
   return (
-    <div
-      role='status'
-      aria-label='Current activity'
-      aria-atomic='true'
-      className='min-w-0 py-1 text-title leading-6 text-app-label-muted'
-    >
-      <span className='agent-chat-current-label'>{label}</span>
-    </div>
+    <AgentChatDisclosure label={label} name='Agent activity'>
+      {children}
+    </AgentChatDisclosure>
   );
 }

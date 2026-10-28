@@ -1,3 +1,11 @@
+import {
+  concatAffine,
+  getWorldTransform,
+  invertAffine,
+  nodeWorldAffine,
+  transformAffine,
+  transformComponentFromAffine,
+} from '@repo/engine/geometry';
 import type {
   CreateInstanceInput,
   OperationResult,
@@ -73,14 +81,15 @@ export function createInstanceSync(
 
     const { width, height } = variant.components.transform;
 
+    const initialWorldPose = {
+      x: input.position.x,
+      y: input.position.y,
+      width,
+      height,
+      rotation: getWorldTransform(graph, variantId).rotation,
+    };
     const instance = createInstanceNode({
-      transform: {
-        x: input.position.x,
-        y: input.position.y,
-        width,
-        height,
-        rotation: 0,
-      },
+      transform: initialWorldPose,
       componentSetId: input.componentSetId,
       variantId,
     });
@@ -105,6 +114,24 @@ export function createInstanceSync(
       parentPredicate: (parent) =>
         isValidInstanceParent(parent, (id) => graph.getNode(id)),
     });
+
+    // Rotation is copied only at creation. Map the initial world pose into
+    // the chosen parent's coordinates; later source/variant switches never
+    // write an occurrence's placement.
+    const parentId = graph.getNode(instance.id)?.parentId;
+    if (parentId) {
+      const localPose = transformComponentFromAffine(
+        initialWorldPose,
+        concatAffine(
+          invertAffine(nodeWorldAffine(graph, parentId)),
+          transformAffine(initialWorldPose),
+        ),
+      );
+      if (!localPose) throw new Error('Invalid instance placement');
+      graph.updateComponent(instance.id, 'transform', localPose, {
+        preserveFractionalTransform: true,
+      });
+    }
 
     selection.setSelection([nodeSceneTarget(instance.id)]);
 

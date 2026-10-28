@@ -14,7 +14,7 @@ describe('agent activity notices', () => {
       childSessionId: 'c',
       frameId: null,
       brief: null,
-      scoreLabel: null,
+
       items: [],
     };
     expect(collectAgentActivityNotices([child])).toEqual([

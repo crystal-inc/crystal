@@ -28,26 +28,26 @@
     {
       "provider": "claude",
       "format": "executable",
-      "version": "2.1.289",
+      "version": "2.1.299",
       "architecture": "aarch64",
-      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.289/darwin-arm64/claude",
-      "download_sha256": "03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69",
-      "download_bytes": 229616464,
+      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.299/darwin-arm64/claude",
+      "download_sha256": "ba5ab7b8c195fa03ab8d5bf3915c76153b576a2c40e79a5c46e265e7ed9744b3",
+      "download_bytes": 247931696,
       "executable_name": "claude",
-      "executable_sha256": "03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69",
-      "installed_bytes": 229616464
+      "executable_sha256": "ba5ab7b8c195fa03ab8d5bf3915c76153b576a2c40e79a5c46e265e7ed9744b3",
+      "installed_bytes": 247931696
     },
     {
       "provider": "claude",
       "format": "executable",
-      "version": "2.1.289",
+      "version": "2.1.299",
       "architecture": "x86_64",
-      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.289/darwin-x64/claude",
-      "download_sha256": "358aa0e31666c48b2340ad9fa4003436105086ca12e1ecd4c5266d18598c2f7f",
-      "download_bytes": 238082176,
+      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.299/darwin-x64/claude",
+      "download_sha256": "099dcc53dabbbefabed8926dab25b0318775c175a7c87bb6ba6c54fde9f8ece2",
+      "download_bytes": 257765072,
       "executable_name": "claude",
-      "executable_sha256": "358aa0e31666c48b2340ad9fa4003436105086ca12e1ecd4c5266d18598c2f7f",
-      "installed_bytes": 238082176
+      "executable_sha256": "099dcc53dabbbefabed8926dab25b0318775c175a7c87bb6ba6c54fde9f8ece2",
+      "installed_bytes": 257765072
     }
   ]
 }

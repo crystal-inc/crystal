@@ -1,7 +1,7 @@
 import {
+  boundsFromPoints,
   invertAffine,
   mapAffinePoint,
-  overlapsFrame,
   type Bounds,
   type Point,
 } from '@repo/engine/geometry';
@@ -19,7 +19,7 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import { getSnapTarget } from '@repo/engine/snapping';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { nodeClipContainsPoint, type SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import {
   createEffectiveTransformFrame,
@@ -38,7 +38,6 @@ import {
   type AutoLayoutCanvasInput,
   type AutoLayoutCanvasSegment,
 } from './autoLayoutCanvasGeometry';
-import { insertionIndexBounds } from '../../rendering/helpers/insertionTargetBounds';
 
 export interface AutoLayoutInsertionPreview {
   readonly parentId: string;
@@ -103,8 +102,6 @@ export function autoLayoutWorldAffine(
 interface CanvasInsertionTargetOptions {
   readonly pointTolerance?: number;
   readonly excluded?: ReadonlySet<string>;
-  readonly draggedBounds?: Bounds;
-  readonly overlapThreshold?: number;
   readonly accepts?: (node: BaseNode, graph: SceneGraphLike) => boolean;
   readonly blocked?: (id: string) => boolean;
 }
@@ -128,21 +125,19 @@ export function findCanvasInsertionTarget(
     width: 2 * (options.pointTolerance ?? 0),
     height: 2 * (options.pointTolerance ?? 0),
   };
-  // Both questions matter: ordinary containers use overlap with the dragged
-  // box, whereas Auto Layout uses the pointer even during a multi-node drag.
-  const candidates = index
-    ? new Set([
-        ...index.search(pointWindow),
-        ...(options.draggedBounds ? index.search(options.draggedBounds) : []),
-      ])
-    : null;
+  const candidates = index ? new Set(index.search(pointWindow)) : null;
+  // Call-local derived transforms share one presence snapshot and resolve each
+  // ancestor once across every candidate and clipping check in this query.
+  const presence = context.presence.getLocalPresence();
+  const frame = createEffectiveTransformFrame(presence);
+  const worldAffine = (id: string) =>
+    resolveEffectiveWorldAffine(graph, context.worldTransformCache, id, frame);
   if (candidates) {
     const overlaps = (bounds: Bounds, query: Bounds): boolean =>
       bounds.x <= query.x + query.width &&
       bounds.x + bounds.width >= query.x &&
       bounds.y <= query.y + query.height &&
       bounds.y + bounds.height >= query.y;
-    const presence = context.presence.getLocalPresence();
     const seen = new Set<string>();
     const visitLive = (id: string): void => {
       if (seen.has(id) || options.excluded?.has(id)) return;
@@ -150,13 +145,22 @@ export function findCanvasInsertionTarget(
       const node = graph.getNode(id);
       if (!node) return;
       if (getParentingConfig(node).acceptsChildren) {
-        const bounds = insertionIndexBounds(graph, id);
-        if (
-          overlaps(bounds, pointWindow) ||
-          (options.draggedBounds && overlaps(bounds, options.draggedBounds)) ||
-          presence?.overrides.has(id)
-        )
-          candidates.add(id);
+        const effective = projectAuthoredEditNode(
+          graph,
+          context.worldTransformCache,
+          node,
+          presence,
+          frame,
+        );
+        const { width, height } = effective.components.transform;
+        const affine = worldAffine(id);
+        const bounds = boundsFromPoints([
+          mapAffinePoint(affine, { x: 0, y: 0 }),
+          mapAffinePoint(affine, { x: width, y: 0 }),
+          mapAffinePoint(affine, { x: width, y: height }),
+          mapAffinePoint(affine, { x: 0, y: height }),
+        ]);
+        if (overlaps(bounds, pointWindow)) candidates.add(id);
       }
       for (const child of graph.getChildIds(id)) visitLive(child);
     };
@@ -185,13 +189,18 @@ export function findCanvasInsertionTarget(
     }
   }
   if (path?.size === 0) return null;
-  const visit = (
-    id: string,
-    parentX: number,
-    parentY: number,
-  ): string | null => {
+  const visit = (id: string): string | null => {
     if (path && !path.has(id)) return null;
-    const node = graph.getNode(id);
+    const authored = graph.getNode(id);
+    const node =
+      authored &&
+      projectAuthoredEditNode(
+        graph,
+        context.worldTransformCache,
+        authored,
+        presence,
+        frame,
+      );
     if (
       !node ||
       options.excluded?.has(id) ||
@@ -201,45 +210,37 @@ export function findCanvasInsertionTarget(
       node.components.instance
     )
       return null;
-    const { x, y, width, height } = node.components.transform;
-    const worldX = parentX + x;
-    const worldY = parentY + y;
-    for (const child of [...graph.getChildIds(id)].reverse()) {
-      const found = visit(child, worldX, worldY);
-      if (found) return found;
+    const { width, height } = node.components.transform;
+    if (
+      node.components.children?.clipContent !== true ||
+      nodeClipContainsPoint(node, worldAffine(id), point)
+    ) {
+      for (const child of [...graph.getChildIds(id)].reverse()) {
+        const found = visit(child);
+        if (found) return found;
+      }
     }
     if (
       !getParentingConfig(node).acceptsChildren ||
       options.accepts?.(node, graph) === false
     )
       return null;
-    if (!options.draggedBounds && isInertContainer(node)) return null;
-    if (!node.components.children?.flexLayout) {
-      const tolerance =
-        getSnapTarget(graph, id)?.kind === 'frame'
-          ? (options.pointTolerance ?? 0)
-          : 0;
-      const hit = options.draggedBounds
-        ? overlapsFrame(
-            options.draggedBounds,
-            { x: worldX, y: worldY, width, height },
-            options.overlapThreshold ?? 0,
-          )
-        : point.x >= worldX - tolerance &&
-          point.y >= worldY - tolerance &&
-          point.x <= worldX + width + tolerance &&
-          point.y <= worldY + height + tolerance;
-      return hit ? id : null;
+    if (isInertContainer(node)) return null;
+    const tolerance =
+      options.pointTolerance &&
+      !node.components.children?.flexLayout &&
+      getSnapTarget(graph, id)?.kind === 'frame'
+        ? options.pointTolerance
+        : 0;
+    if (tolerance === 0) {
+      return nodeClipContainsPoint(node, worldAffine(id), point) ? id : null;
     }
     try {
-      const local = mapAffinePoint(
-        invertAffine(autoLayoutWorldAffine(context, graph, id)),
-        point,
-      );
-      return local.x >= 0 &&
-        local.y >= 0 &&
-        local.x <= width &&
-        local.y <= height
+      const local = mapAffinePoint(invertAffine(worldAffine(id)), point);
+      return local.x >= -tolerance &&
+        local.y >= -tolerance &&
+        local.x <= width + tolerance &&
+        local.y <= height + tolerance
         ? id
         : null;
     } catch {
@@ -248,7 +249,7 @@ export function findCanvasInsertionTarget(
   };
   const roots = graph.getRootIds();
   for (const root of [...roots].reverse()) {
-    const found = visit(root, 0, 0);
+    const found = visit(root);
     if (found) return found;
   }
   return null;

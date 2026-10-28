@@ -4,6 +4,8 @@ import {
   ProviderConnectionResultSchema,
 } from '@repo/api-contracts/local-ai/helper';
 import {
+  LocalFilePreviewSchema,
+  LocalFileRequestSchema,
   AgentModelDiscoverySchema,
   BrowserExecutionSchema,
   type BrowserExecute,
@@ -22,6 +24,7 @@ import type {
   ProviderPreparationProgress,
 } from '@repo/product/platform';
 
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { isProviderAuthUrl } from './connectors/browser/isProviderAuthUrl';
 
 type NativeInvoke = (
@@ -133,6 +136,28 @@ export function createNativeLocalAiHost(
   };
 
   return {
+    async localFile(input) {
+      available();
+      const identitySignal = identityLifetime.signal;
+      const preview = LocalFilePreviewSchema.nullable().parse(
+        await invoke('local_ai_file', {
+          request: LocalFileRequestSchema.parse(input),
+        }),
+      );
+      identitySignal.throwIfAborted();
+      return preview
+        ? {
+            ...preview.file,
+            canOpenExternally: preview.canOpenExternally,
+            previewUrl: `${convertFileSrc(preview.token, 'crystal-file')}?mtime=${preview.file.modifiedAt}`,
+            ...(preview.file.mediaType.startsWith('video/')
+              ? {
+                  posterUrl: `${convertFileSrc(preview.token, 'crystal-file')}/poster?mtime=${preview.file.modifiedAt}`,
+                }
+              : {}),
+          }
+        : null;
+    },
     registerCodeProjectWorkspace(workspaceId, principalId, open) {
       available();
       LocalAiIdSchema.parse(workspaceId);
