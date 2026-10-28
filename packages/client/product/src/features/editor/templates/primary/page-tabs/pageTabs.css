@@ -87,7 +87,7 @@
 .page-tab-close:is(:hover, :focus-visible) {
   background-color: color-mix(
     in srgb,
-    var(--foreground) 12%,
+    var(--foreground) var(--page-tab-control-hover-ink),
     var(--page-tab-close-surface)
   );
 }

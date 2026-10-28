@@ -30,6 +30,7 @@ const schema = z
         id,
         title: z.string(),
         workspaceName: z.string().optional(),
+        openedIn: id.optional(),
         resource: z.discriminatedUnion('kind', [
           canvas,
           browser,

@@ -13,6 +13,9 @@ import {
 } from '@/shared/app-shell/metrics';
 import { paneTraySurfaceLayers } from '@/shared/app-shell/components/work-surface-frame/paneTray';
 import { SpacePicker } from './SpacePicker';
+import { SplitPaneTile } from './SplitPaneTile';
+import { createPortal } from 'react-dom';
+import { useSplitPaneTileSlots } from '@/features/editor/core/hooks/useSplitPaneControl';
 
 /**
  * The window-pinned surface behind the Main opening, offset back by the
@@ -45,6 +48,7 @@ function canvasSurfaceStyle(
  */
 export function EditorCanvases({ main }: { main: ReactNode }) {
   const editor = useEditorSpace();
+  const tileSlots = useSplitPaneTileSlots();
   const visible = useCanvasSplitGeometry();
   const side = editor?.side;
   const mainContent = editor?.mainContent;
@@ -88,6 +92,14 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
   // pane out of it and casts no pane shadow.
   const pickerShown =
     !side || side.adapter.descriptor.resource.kind === 'tools';
+  const mainIsCanvas = panes.mainVisible && !mainContent;
+  const sideIsCanvas = !!side?.adapter.canvasSession;
+  const leftCanvas =
+    presentation === 'split' && mainIsCanvas && sideIsCanvas && panes.side
+      ? editor?.mainSide === 'right'
+        ? { id: 'side', pane: panes.side }
+        : { id: 'main', pane: panes.main }
+      : null;
   const holes = [
     ...(panes.mainVisible ? [panes.main] : []),
     ...(panes.side && !pickerShown ? [panes.side] : []),
@@ -189,6 +201,24 @@ export function EditorCanvases({ main }: { main: ReactNode }) {
           }}
         />
       ))}
+      {[...tileSlots].map(([paneId, slot]) =>
+        createPortal(<SplitPaneTile paneId={paneId} />, slot, paneId),
+      )}
+      {leftCanvas ? (
+        // Both halves are canvases: the canvas controls, and the tile above
+        // them, stand over the right one; the left one gets its own tile at
+        // the same place in its pane.
+        <div
+          className='pointer-events-none absolute z-[2] flex justify-end'
+          style={{
+            left: place(leftCanvas.pane).left,
+            top: place(leftCanvas.pane).top + WORK_SURFACE_PANE_INSET,
+            width: leftCanvas.pane.width - WORK_SURFACE_PANE_INSET,
+          }}
+        >
+          <SplitPaneTile paneId={leftCanvas.id} />
+        </div>
+      ) : null}
       {panes.gap ? (
         // After the tray, so the handle's hover line shows over it; centred
         // in the gap the user sees between the two panes.

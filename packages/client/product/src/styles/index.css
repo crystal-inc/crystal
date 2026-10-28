@@ -443,6 +443,10 @@
   --page-tab-active-bg: var(--app-split-tray-bg);
   --page-tab-active-edge: var(--panel-border);
   --page-tab-resource-icon: #848488;
+  /* How much ink a trailing tab control (⋯, ×) takes on hover. Dark ink over
+     a light tab reads far heavier than light ink over a dark one, so light
+     theme takes half. */
+  --page-tab-control-hover-ink: 6%;
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   /* Stored page-group palette for document/menu choices. The page strip stays
@@ -682,6 +686,7 @@
   --page-tab-active-bg: var(--app-split-tray-bg);
   --page-tab-active-edge: var(--panel-border);
   --page-tab-resource-icon: #797979;
+  --page-tab-control-hover-ink: 12%;
   --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
   --page-group-gray: #a1a1a6;

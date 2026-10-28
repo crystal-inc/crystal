@@ -46,11 +46,8 @@ describe('Command tab hints', () => {
     expect(hints.getSnapshot()).toBe(false);
   });
 
-  it('appears after a 500ms hold and disappears when Command is released', () => {
+  it('appears the moment Command is pressed and disappears when it is released', () => {
     pressCommand();
-    vi.advanceTimersByTime(499);
-    expect(hints.getSnapshot()).toBe(false);
-    vi.advanceTimersByTime(1);
     expect(hints.getSnapshot()).toBe(true);
     window.dispatchEvent(new KeyboardEvent('keyup', { metaKey: false }));
     expect(hints.getSnapshot()).toBe(false);

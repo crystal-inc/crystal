@@ -2,6 +2,7 @@ import { createCacheScope } from '@repo/shared';
 import { requestTabPalette } from '../editor-tabs/tabPalette';
 import {
   requestTabShortcut,
+  requestCloseTab,
   reportCommandModifier,
 } from '../editor-tabs/tabShortcuts';
 import { z } from 'zod';
@@ -159,6 +160,7 @@ function ownBrowserContent(
       },
       onNewTab: () => requestTabPalette(),
       onSelectTab: requestTabShortcut,
+      onCloseTab: requestCloseTab,
       onCommandModifier: reportCommandModifier,
       onFocusAddress: () => {
         for (const listener of addressListeners) listener();
