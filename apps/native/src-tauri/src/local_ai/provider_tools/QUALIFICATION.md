@@ -182,3 +182,14 @@ The affected native frontend/Rust build checks are internal verification, not a
 signed installed-app or release qualification. Controlled installed-app update,
 live credentials/inference/refresh/Keychain, and release publication/promotion
 remain deferred to the user's later checkpoint.
+
+## Claude Code 2.1.299 baseline (2026-10-28)
+
+The bundled catalog and required minimum are 2.1.299. Anthropic's [versioned manifest](https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.299/manifest.json) passed detached GPG verification in an isolated temporary keyring with fingerprint `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`. Both official executables were downloaded and matched the manifest's full SHA-256 digests and sizes below. Strict Apple signature verification passed with Anthropic's team requirement `Q6L2SF6YDW`. Each returned `2.1.299 (Claude Code)` in an isolated temporary HOME and Claude configuration directory with updates disabled, without credentials or inference. x86_64 ran through Rosetta; its initial 60-second version probe timed out, and a repeat with a 90-second bound passed. The installation owner independently verifies bytes, signature and version before activation.
+
+| macOS target | Download and executable bytes | SHA-256 |
+| --- | ---: | --- |
+| aarch64 | 247,931,696 | `ba5ab7b8c195fa03ab8d5bf3915c76153b576a2c40e79a5c46e265e7ed9744b3` |
+| x86_64 | 257,765,072 | `099dcc53dabbbefabed8926dab25b0318775c175a7c87bb6ba6c54fde9f8ece2` |
+
+This baseline includes Anthropic's [image resizing fix](https://code.claude.com/docs/en/errors#image-was-too-large) for images attached while an agent is working.

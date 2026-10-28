@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { getWorldTransform } from '@repo/engine/geometry';
 import { createTestNode } from '@repo/engine/testing';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import {
@@ -52,6 +53,64 @@ async function componentWithInstance(containerName?: string) {
 }
 
 describe('createInstance', () => {
+  it.each([false, true])(
+    'copies the initial source rotation once, rotated target parent=%s',
+    async (nested) => {
+      const {
+        doc,
+        graph,
+        setId,
+        instanceId: existingId,
+      } = await componentWithInstance('Rotated source');
+      const variantId =
+        graph.getNode(setId)!.components.componentSet!.defaultVariantId;
+      graph.updateComponent(setId, 'transform', { rotation: 25 });
+      graph.updateComponent(variantId, 'transform', { rotation: 37 });
+      if (nested) {
+        const parent = createTestNode('frame', {
+          transform: {
+            x: 1000,
+            y: 1000,
+            width: 400,
+            height: 400,
+            rotation: 30,
+          },
+        });
+        graph.addNode(parent);
+      }
+      const result = await createInstance({
+        componentSetId: setId,
+        position: { x: 1200, y: 1200 },
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok || !result.data)
+        throw new Error('Expected a created instance');
+      const createdId = result.data.instanceId;
+      expect(getWorldTransform(graph, createdId).rotation).toBeCloseTo(62, 8);
+      expect(getWorldTransform(graph, createdId).x).toBeCloseTo(1200, 8);
+      expect(getWorldTransform(graph, createdId).y).toBeCloseTo(1200, 8);
+      expect(graph.getNode(existingId)!.components.transform.rotation).toBe(0);
+      const ownPose = { ...graph.getNode(createdId)!.components.transform };
+      graph.updateComponent(variantId, 'transform', {
+        rotation: -80,
+        x: 40,
+        y: 80,
+      });
+      const resolved = resolveSceneTarget({
+        pageId: doc.getPages()[0]!.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: createdId },
+      });
+      expect(resolved!.node.components.transform).toMatchObject({
+        x: ownPose.x,
+        y: ownPose.y,
+        rotation: ownPose.rotation,
+      });
+      expect(graph.getNode(createdId)!.components.transform).toEqual(ownPose);
+    },
+  );
+
   it('duplicates the authored instance label after a semantic rename without changing its raw name', async () => {
     const { doc, graph, instanceId } = await componentWithInstance('Card');
     const rawName = graph.getNode(instanceId)!.name;

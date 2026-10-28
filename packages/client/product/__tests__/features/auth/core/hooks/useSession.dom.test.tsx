@@ -51,7 +51,7 @@ describe('useSession', () => {
 
     expect(hook.result.current.session).toEqual({
       status: 'unavailable',
-      error: 'AUTH_SESSION_HTTP_503',
+      error: 'AUTH_REFRESH_TEMPORARILY_UNAVAILABLE',
     });
   });
 

@@ -72,7 +72,28 @@ export function boundsOverlapQuad(
   bounds: Bounds,
   corners: readonly [Point, Point, Point, Point],
 ): boolean {
-  if (bounds.width <= 0 || bounds.height <= 0) return false;
+  return testBoundsQuad(bounds, corners, false);
+}
+
+/** Closed box intersection, including an edge, segment, or point box. */
+export function boundsIntersectQuad(
+  bounds: Bounds,
+  corners: readonly [Point, Point, Point, Point],
+): boolean {
+  return testBoundsQuad(bounds, corners, true);
+}
+
+function testBoundsQuad(
+  bounds: Bounds,
+  corners: readonly [Point, Point, Point, Point],
+  includeBoundary: boolean,
+): boolean {
+  if (
+    bounds.width < 0 ||
+    bounds.height < 0 ||
+    (!includeBoundary && (bounds.width === 0 || bounds.height === 0))
+  )
+    return false;
   const centerX = bounds.x + bounds.width / 2;
   const centerY = bounds.y + bounds.height / 2;
   const separated = (axisX: number, axisY: number): boolean => {
@@ -87,7 +108,9 @@ export function boundsOverlapQuad(
       min = Math.min(min, projection);
       max = Math.max(max, projection);
     }
-    return min >= max || min >= radius || max <= -radius;
+    return includeBoundary
+      ? min > radius || max < -radius
+      : min >= max || min >= radius || max <= -radius;
   };
   if (separated(1, 0) || separated(0, 1)) return false;
   for (let i = 0; i < corners.length; i++) {

@@ -28,6 +28,7 @@ import {
   componentFieldTarget,
   getParentingConfig,
   hasComponent,
+  isAutoFittingContainer,
   normalizeTransformForWrite,
   type BaseNode,
   type TransformComponent,
@@ -62,6 +63,7 @@ import {
   type SceneGraphLike,
   type SceneChangeFact,
   type SceneTarget,
+  type OwnedLocalScene,
 } from '@repo/engine/scene';
 import {
   createSetPropertyIntent,
@@ -105,6 +107,7 @@ import {
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import { projectedSceneGraph } from '../../rendering/helpers/projectedSceneGraph';
 import { DOUBLE_CLICK_THRESHOLD, SELECTION_HANDLE_SIZE } from '../../config';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
@@ -162,6 +165,7 @@ interface ConstraintFrameSnapshot {
 interface TransformState {
   /** The live-edit session owns presence previews and the single atomic commit. */
   gesture: NodeLiveEditSession;
+  previewScene: OwnedLocalScene;
   /** Capture bound to the product document/page/graph active at pointer-down. */
   creationPropertyCapture: ((targets: readonly SceneTarget[]) => void) | null;
   mode: TransformMode;
@@ -783,12 +787,7 @@ export class TransformInteraction implements CanvasInteraction {
       return started;
     }
 
-    // This gesture publishes through presence, outside LocalScene. Reading the
-    // effective scene therefore includes private layout but excludes our preview.
-    const graph = effectiveSceneGraph(
-      this.context.state.getGraph(),
-      this.context.localScene,
-    );
+    const graph = this.readTransformSource();
     const sizingHandleClickKey =
       hit.type === 'handle' && selectedIds.size === 1
         ? `${[...selectedIds][0]!}:${hit.position}`
@@ -952,10 +951,11 @@ export class TransformInteraction implements CanvasInteraction {
       mode === 'rotate'
         ? null
         : (this.context.state.createCreationPropertyCapture?.() ?? null);
+    const previewScene = this.context.localScene.forOwner(Symbol('transform'));
     const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
-      localScene: this.context.localScene.forOwner(Symbol('transform')),
+      localScene: previewScene,
       overlay: 'presence',
       kind: mode,
     });
@@ -963,6 +963,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     this.state = {
       gesture,
+      previewScene,
       creationPropertyCapture,
       mode,
       handle,
@@ -1059,12 +1060,7 @@ export class TransformInteraction implements CanvasInteraction {
       y: worldPoint.y - startWorldCursor.y,
     };
 
-    // This gesture publishes through presence, outside LocalScene. Reading the
-    // effective scene therefore includes private layout but excludes our preview.
-    const graph = effectiveSceneGraph(
-      this.context.state.getGraph(),
-      this.context.localScene,
-    );
+    const graph = this.readTransformSource();
     let updates: Map<string, Partial<TransformComponent>>;
     let snapFeedback: SnapLine[] = [];
 
@@ -1272,16 +1268,42 @@ export class TransformInteraction implements CanvasInteraction {
     // --- Layout reflow ---
     // Preview what `SceneGeometrySystem` writes after the commit; a derived box
     // supersedes the gesture patch here as it does in the document.
-    const reflow =
-      mode === 'rotate'
-        ? null
-        : this.projectLayoutReflow(
-            graph,
-            mode,
-            normalizedUpdates,
-            constraintPatches,
-            constraintSizes,
-          );
+    const ownership = new Map<string, NodeComponentOverride>();
+    for (const [id, partial] of mode === 'rotate' ? [] : normalizedUpdates) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const { clearedBindingKeys: _cleared, ...writes } =
+        gestureOwnershipWrites(
+          graph,
+          node,
+          partial,
+          mode,
+          this.state.fillExtents,
+        );
+      if (Object.keys(writes).length)
+        ownership.set(id, {
+          ...(writes.children && {
+            children: { ...node.components.children!, ...writes.children },
+          }),
+          ...(writes.layoutChild && {
+            layoutChild: {
+              ...(node.components.layoutChild ?? DEFAULT_FLEX_ITEM_LAYOUT),
+              ...writes.layoutChild,
+            },
+          }),
+          ...(writes.text && {
+            text: { ...node.components.text!, ...writes.text },
+          }),
+        });
+    }
+    const reflow = this.projectLayoutReflow(
+      graph,
+      mode,
+      normalizedUpdates,
+      constraintPatches,
+      constraintSizes,
+      ownership,
+    );
     const previewIds = new Set<string>(presenceSource.keys());
     const reflowIds = new Set<string>();
     for (const id of reflow?.keys() ?? []) {
@@ -1398,7 +1420,11 @@ export class TransformInteraction implements CanvasInteraction {
       // the same atomic (see onPointerUp); `markConstraintSizesCommitted` then
       // advances SceneGeometrySystem's baseline so its next poll does not reflow
       // them a second time.
-      overrides.set(id, { transform, ...geometryUpdates.get(id) });
+      overrides.set(id, {
+        ...ownership.get(id),
+        transform,
+        ...geometryUpdates.get(id),
+      });
     }
     // A pointer sample replaces the complete frame: components no longer
     // overridden (including a contour back at its baseline) must disappear.
@@ -1406,6 +1432,7 @@ export class TransformInteraction implements CanvasInteraction {
       nodeIds: [...overrides.keys()],
       overrides,
       transformSpace: 'world',
+      semanticOverrides: ownership,
     });
     const store = this.context.getPlugin<SnapGuideStore>('snap');
     const guides = feedbackPoints.length
@@ -1413,6 +1440,27 @@ export class TransformInteraction implements CanvasInteraction {
       : [];
     if (guides.length) store?.setGuides(guides);
     else store?.clearGuides();
+  }
+
+  /** Other owners remain visible, but a sample must never read its own semantic result. */
+  private readTransformSource(): SceneGraphLike {
+    const { localScene, state } = this.context;
+    const graph = effectiveSceneGraph(state.getGraph(), localScene);
+    const preview = this.state?.previewScene;
+    if (!preview || preview.isEmpty()) return graph;
+    // One immutable source view per sample; memoization ends with that view.
+    const nodes = new Map<string, BaseNode | undefined>();
+    return projectedSceneGraph(graph, (id) => {
+      if (nodes.has(id)) return nodes.get(id);
+      const node = localScene.getEffectiveNodeExcluding(id, preview.owner);
+      const parentId = localScene.getEffectiveParent(id);
+      const source =
+        !node || parentId === undefined || parentId === node.parentId
+          ? node
+          : { ...node, parentId };
+      nodes.set(id, source);
+      return source;
+    });
   }
 
   /**
@@ -1425,7 +1473,24 @@ export class TransformInteraction implements CanvasInteraction {
     updates: ReadonlyMap<string, Partial<TransformComponent>>,
     constraintPatches: ReadonlyMap<string, ConstraintPatch>,
     constraintSizes: ReadonlyMap<string, GeometrySize>,
+    ownership: ReadonlyMap<string, NodeComponentOverride>,
   ): SceneGeometryPlan | null {
+    // Rotation changes the space reserved by its parent, not its own children's
+    // local layout. Free/root rotations need no layout walk, even at large selections.
+    if (mode === 'rotate') {
+      let affectsLayout = false;
+      for (const id of updates.keys()) {
+        const parent = graph.getParent(id);
+        if (
+          parent &&
+          (hasAutoLayout(parent) || isAutoFittingContainer(parent))
+        ) {
+          affectsLayout = true;
+          break;
+        }
+      }
+      if (!affectsLayout) return null;
+    }
     const source = new Map<string, NodeComponentOverride>();
     // The system reflows constraint children from the pre-commit size, unless
     // the commit already wrote that reflow.
@@ -1433,12 +1498,12 @@ export class TransformInteraction implements CanvasInteraction {
     const add = (
       node: BaseNode,
       partial: Partial<TransformComponent>,
-      writes: Omit<GestureOwnershipWrites, 'clearedBindingKeys'> = {},
+      writes: NodeComponentOverride = {},
     ): void => {
       const committed = node.components.transform;
       // Partial components; geometry reads merge them like `updateComponent`.
       source.set(node.id, {
-        ...(writes as NodeComponentOverride),
+        ...writes,
         transform: { ...committed, ...partial },
       });
       if (getParentingConfig(node).acceptsChildren) {
@@ -1454,15 +1519,7 @@ export class TransformInteraction implements CanvasInteraction {
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
       if (!node) continue;
-      const { clearedBindingKeys: _cleared, ...writes } =
-        gestureOwnershipWrites(
-          graph,
-          node,
-          partial,
-          mode,
-          this.state?.fillExtents ?? null,
-        );
-      add(node, partial, writes);
+      add(node, partial, ownership.get(id));
     }
     for (const [id, patch] of constraintPatches) {
       const node = graph.getNode(id);
@@ -1527,10 +1584,7 @@ export class TransformInteraction implements CanvasInteraction {
     const committedConstraintSizes = new Map(lastConstraintSizes);
     try {
       const committedGraph = this.context.state.getGraph();
-      const baselineGraph = effectiveSceneGraph(
-        committedGraph,
-        this.context.localScene,
-      );
+      const baselineGraph = this.readTransformSource();
       const completedSizingHandleClick =
         mode === 'resize' &&
         sizingHandleClickKey !== null &&

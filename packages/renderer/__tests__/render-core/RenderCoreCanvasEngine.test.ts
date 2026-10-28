@@ -260,6 +260,7 @@ function makeStateProvider(initial: SceneGraph): {
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),
+    tryReleaseLocks: vi.fn(),
     setEditingPathId: vi.fn(),
     getEditingState: () => ({
       nodeId: null,

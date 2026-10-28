@@ -11,6 +11,16 @@ export const payloadArbitrary: fc.Arbitrary<AgentSessionEventPayload> =
   fc.oneof(
     fc.constant({ kind: 'stream.ready' as const }),
     fc.record({
+      kind: fc.constant('message.received' as const),
+      messageId: fc.constantFrom('m0', 'm1', 'm2'),
+      text: fc.constantFrom('Make it green', 'And bold'),
+      attachmentIds: fc.subarray(['reference-a', 'reference-b']),
+    }),
+    fc.record({
+      kind: fc.constant('message.retracted' as const),
+      step: fc.integer({ min: 0, max: 2 }),
+    }),
+    fc.record({
       kind: fc.constant('tool.canvas-targets' as const),
       toolCallId,
       targets: fc.array(
@@ -72,9 +82,14 @@ export const payloadArbitrary: fc.Arbitrary<AgentSessionEventPayload> =
       code: fc.constant('document-moved'),
     }),
     fc.record({
-      kind: fc.constant('look.image' as const),
+      kind: fc.constant('artifact.available' as const),
       toolCallId,
-      assetRef: fc.constant(asset),
+      artifact: fc.constant({
+        kind: 'image' as const,
+        id: asset,
+        assetRef: asset,
+        references: [],
+      }),
     }),
     fc.record({
       kind: fc.constant('notice' as const),

@@ -680,9 +680,9 @@ fn paint_viewport_impl<const CANONICAL: bool>(
 /// in `wasm_api`, a raster surface in tests), so this never touches the GPU
 /// context — the snapshot cache + surface allocation live in `wasm_api`.
 ///
-/// The variant's body is rendered at the surface ORIGIN: `snapshot_base_matrix`
-/// cancels the variant's stored `(x, y)` and applies the bake `factor`, so the
-/// variant occupies `(0, 0, w·factor, h·factor)` in surface space and its
+/// The variant's body starts at its effect-padding offset in the surface.
+/// Source root X/Y/rotation are canvas placement and cancel; bake padding and
+/// `factor` remain, along with source skew/reflection and dimensions. Its
 /// descendants ride along. The walk reuses the SAME `paint_subtree` as a tile
 /// paint, so nested fills/strokes/effects/clips/images all render correctly.
 ///
@@ -750,7 +750,15 @@ pub fn snapshot_variant(
         // variant subtree so the baked snapshot honors this group's hidden children.
         overrides,
     };
-    let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
+    let Some(variant) = pool.get(variant_id) else {
+        return;
+    };
+    let effective = modifiers.effective_local(variant);
+    // variant_x/y are the padded bake left/top, not the source root position.
+    // Preserve that padding and scale while removing the effective source pose.
+    let base = Matrix::scale((factor, factor))
+        * Matrix::translate((variant.x - variant_x, variant.y - variant_y))
+        * crate::render::transform::instance_source_pose_base_matrix(&effective);
     canvas.save();
     canvas.concat(&base);
     let mut active = ActivePath::default();

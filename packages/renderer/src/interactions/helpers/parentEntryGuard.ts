@@ -7,6 +7,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   getInlineEditMode,
+  getParentingConfig,
   createsSelectionScope,
   hasComponent,
   isInertContainer,
@@ -114,6 +115,7 @@ export function resolveGuardedBodyTarget(
   hit: SceneTarget,
   read: GuardedBodySceneRead,
   selectedKeys: Pick<ReadonlySet<SceneTargetKey>, 'has'>,
+  interaction: 'pointing' | 'marquee' = 'pointing',
 ): GuardedBodyTarget {
   const unguarded: GuardedBodyTarget = { target: hit, guardedChild: null };
 
@@ -127,6 +129,7 @@ export function resolveGuardedBodyTarget(
     if (!parent) return unguarded;
     const parentTarget = { kind: 'node' as const, nodeId: parent.id };
     if (
+      interaction === 'pointing' &&
       isInertContainer(parent) &&
       !selectedKeys.has(sceneTargetKey(parentTarget))
     )
@@ -163,15 +166,13 @@ export function resolveGuardedBodyTarget(
     target: child.parentTarget,
   });
   if (parent === undefined) return unguarded;
-  if (!createsSelectionScope(parent.node)) return unguarded;
-  // Inert containers stay pass-through until selected by their label, layers
-  // or marquee. Once selected, their box is a grab surface like any parent's;
-  // coincident children must then use the same completed-second-click entry.
-  if (
-    isInertContainer(parent.node) &&
-    !selectedKeys.has(sceneTargetKey(child.parentTarget))
-  )
-    return unguarded;
+  // Marquee includes organizational containers in coincident parent entry.
+  // Pointing retains its effective scope, where inert containers pass through.
+  const parentIsScope =
+    interaction === 'marquee'
+      ? getParentingConfig(parent.node).createsSelectionScope
+      : createsSelectionScope(parent.node);
+  if (!parentIsScope) return unguarded;
 
   if (!transformBoxesCoincide(transformBoxOf(child), transformBoxOf(parent))) {
     return unguarded;

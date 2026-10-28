@@ -176,13 +176,13 @@ describe('variant switch planning', () => {
     source.addNode(small, set.id);
     const large = createTestNode('frame', {
       componentVariant: { coordinates: {} },
-      transform: { x: 0, y: 0, width: 240, height: 120, rotation: 0 },
+      transform: { x: 0, y: 0, width: 240, height: 120, rotation: 73 },
     });
     large.id = 'large';
     source.addNode(large, set.id);
     const instance = createTestNode('frame', {
       instance: { componentSetId: set.id, variantId: small.id },
-      transform: { x: 50, y: 80, width: 100, height: 60, rotation: 0 },
+      transform: { x: 50, y: 80, width: 100, height: 60, rotation: 15 },
       instanceOverrides: { properties: [] },
     });
     instance.id = 'instance';
@@ -221,6 +221,11 @@ describe('variant switch planning', () => {
       kind: 'instance-source-switch',
       rootVariantId: large.id,
       rootSize: { width: 240, height: 120 },
+    });
+    expect(result.plan.effectiveNode.components.transform).toMatchObject({
+      x: 50,
+      y: 80,
+      rotation: 15,
     });
   });
 

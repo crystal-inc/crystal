@@ -1,5 +1,6 @@
 import { WorkspaceDoc } from '@repo/workspace';
 import type { ViewportState } from '@repo/engine/geometry';
+import type { SceneTarget } from '@repo/engine/scene';
 import {
   attachSceneGraph,
   createMainCanvasSession,
@@ -26,6 +27,8 @@ export interface BootedEditor {
   pending(): number;
   /** The exact number of selected targets after a scripted action settles. */
   selectionCount(): number;
+  /** Select through the same state-provider seam as the Layers panel. */
+  select(targets: readonly SceneTarget[]): void;
   /** Moves the camera directly through the `CanvasStateProvider`, rather than synthesizing
    *  the wheel deltas needed to land on an EXACT `x`/`y`/`scale`. */
   setViewport(viewport: Partial<ViewportState>): void;
@@ -133,6 +136,7 @@ export async function bootEditor(opts: {
     flushFrames: (n = 1) => frameQueue.flushFrames(n),
     pending: () => frameQueue.pending(),
     selectionCount: () => state.getSelection().targets.size,
+    select: (targets) => state.select(targets),
     setViewport: (viewport) => state.setViewport(viewport),
     setTool: (tool, subTool) => {
       state.setActiveTool(tool);

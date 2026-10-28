@@ -28,6 +28,44 @@ const at = (
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent chat view', () => {
+  it('shows accepted attachment counts before the initial turn event arrives', () => {
+    expect(
+      buildAgentChatView({
+        timeline: EMPTY_AGENT_TIMELINE,
+        pending: [
+          { turnId: 't1', text: 'Original', attachmentIds: ['a', 'b'] },
+        ],
+      })[0]?.attachmentCount,
+    ).toBe(2);
+  });
+
+  it('keeps steering bubbles and assistant segments ordered with stable distinct keys', () => {
+    const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
+      at({
+        kind: 'turn.queued',
+        ordinal: 1,
+        text: 'Original',
+        attachmentIds: [],
+      }),
+      at({ kind: 'message.delta', step: 0, attempt: 1, delta: 'Before' }),
+      at({
+        kind: 'message.received',
+        messageId: 'm1',
+        text: 'Follow up',
+        attachmentIds: ['a'],
+      }),
+      at({ kind: 'message.delta', step: 0, attempt: 1, delta: 'After' }),
+    ]);
+    const view = buildAgentChatView({ timeline, pending: [] });
+    expect(view).toHaveLength(1);
+    expect(view[0]?.items).toMatchObject([
+      { kind: 'text', text: 'Before' },
+      { kind: 'user-message', text: 'Follow up', attachmentCount: 1 },
+      { kind: 'text', text: 'After' },
+    ]);
+    expect(new Set(view[0]?.items.map((item) => item.key)).size).toBe(3);
+  });
+
   it('retains unchanged turn views as another turn streams and invalidates changed facts', () => {
     const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, [
       at({ kind: 'turn.started', ordinal: 1 }),
@@ -121,7 +159,6 @@ describe('agent chat view', () => {
         frameId: 'f1',
         status: 'completed',
         code: null,
-        overall: 8.5,
       }),
       at({
         kind: 'agent.completed',
@@ -130,7 +167,6 @@ describe('agent chat view', () => {
         frameId: 'f2',
         status: 'failed',
         code: 'step-limit',
-        overall: null,
       }),
     ]);
     const [tool] = buildAgentChatView({ timeline, pending: [] })[0]!.items;
@@ -142,7 +178,7 @@ describe('agent chat view', () => {
           childSessionId: 'c1',
           label: 'Subagent 1',
           statusLabel: 'Done',
-          scoreLabel: 'Design score: 8.5/10',
+
           frameId: 'f1',
           brief: 'Zrób pierwszy wariant',
           items: [{ kind: 'text', text: 'Gotowe' }],
@@ -151,7 +187,7 @@ describe('agent chat view', () => {
           childSessionId: 'c2',
           label: 'Wariant B',
           statusLabel: 'Failed',
-          scoreLabel: null,
+
           frameId: 'f2',
         },
       ],
@@ -211,9 +247,13 @@ describe('agent chat view', () => {
         changedIds: ['a', 'b'],
         lint: { errorCount: 0, warningCount: 1 },
       }),
-      at({ kind: 'look.image', toolCallId: 'l', assetRef: asset }),
+      at({
+        kind: 'artifact.available',
+        toolCallId: 'l',
+        artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
+      }),
       at({ kind: 'message.completed', step: 3, text: 'Gotowe.' }),
-      at({ kind: 'notice', code: 'critic-unavailable', severity: 'warning' }),
+      at({ kind: 'notice', code: 'lint-unavailable', severity: 'warning' }),
       at({
         kind: 'agent.spawned',
         childSessionId: 'c1',
@@ -226,13 +266,7 @@ describe('agent chat view', () => {
         modelId: 'crystal:test',
       }),
       at({ kind: 'review.lint', round: 1, errorCount: 0, warningCount: 1 }),
-      at({
-        kind: 'review.critique',
-        round: 1,
-        overall: 7.5,
-        scores: { spacing: 7, hierarchy: 8, unknown: 3 },
-        fixes: [{ target: 'Hero', fix: 'More air.' }],
-      }),
+
       at({ kind: 'turn.completed' }),
     ]);
     const [turn] = buildAgentChatView({ timeline, pending: [] });
@@ -250,7 +284,7 @@ describe('agent chat view', () => {
         name: 'read',
         photoAttribution: null,
         label: 'Reading page',
-        statusLabel: 'Done',
+        statusLabel: null,
         status: 'completed',
         detail: null,
         changedIds: [],
@@ -262,11 +296,10 @@ describe('agent chat view', () => {
         key: 'tool:e',
         name: 'edit',
         photoAttribution: null,
-        label: 'Editing: Hero · 2 layers',
-        statusLabel: 'Done',
+        label: 'Editing',
+        statusLabel: null,
         status: 'completed',
-        detail: 'Check: 1 warning',
-        detailSeverity: 'warning',
+        detail: null,
         changedIds: ['a', 'b'],
         lookAssetRefs: [],
         subagents: [],
@@ -276,22 +309,20 @@ describe('agent chat view', () => {
         key: 'tool:l',
         name: 'look',
         photoAttribution: null,
-        label: 'Preview',
-        statusLabel: 'Done',
+        label: 'Viewed an image',
+        statusLabel: null,
         status: 'completed',
         detail: null,
         changedIds: [],
         lookAssetRefs: [asset],
         subagents: [],
       },
-      { kind: 'text', key: 'text:3', text: 'Gotowe.', streaming: false },
       {
-        kind: 'notice',
-        key: 'notice:7',
-        notice: expect.objectContaining({
-          id: 'agent-notice:t1:7',
-          severity: 'warning',
-        }),
+        kind: 'text',
+        key: 'text:3',
+        text: 'Gotowe.',
+        streaming: false,
+        artifactSeq: 6,
       },
       {
         kind: 'child',
@@ -303,18 +334,11 @@ describe('agent chat view', () => {
         childSessionId: 'c1',
         frameId: 'f1',
         brief: 'Build the card',
-        scoreLabel: null,
+
         items: [],
       },
     ]);
-    expect(turn!.review).toEqual({
-      lines: ['Lint: 1 warning', 'Design score: 7.5/10'],
-      scores: [
-        { label: 'Hierarchy', score: 8 },
-        { label: 'Spacing', score: 7 },
-      ],
-      fixes: [{ target: 'Hero', fix: 'More air.' }],
-    });
+    expect(turn).not.toHaveProperty('review');
   });
 
   it('shows a failure or a stop as the turn outcome', () => {
@@ -340,7 +364,7 @@ describe('agent chat view', () => {
       id: 'agent-turn:cancelled',
       severity: 'info',
     });
-    expect(failed!.review).toBeNull();
+    expect(failed).not.toHaveProperty('review');
   });
 
   it('shows a sent message before its turn reaches the log', () => {
@@ -357,7 +381,7 @@ describe('agent chat view', () => {
         phase: 'queued',
         timing: null,
         items: [],
-        review: null,
+
         outcome: null,
       },
     ]);

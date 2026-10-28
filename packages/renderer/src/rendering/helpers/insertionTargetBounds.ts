@@ -1,12 +1,9 @@
-import {
-  getNodeRotatedVisualBounds,
-  type Bounds,
-} from '@repo/engine/geometry';
+import { getNodeRotatedVisualBounds, type Bounds } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
-/** Conservative broad-phase box for both exact insertion policies. Ordinary
- * containers still use the legacy sum of local x/y under rotated parents;
- * Auto Layout uses the full affine, enclosed by the visual AABB. */
+/** Conservative broad-phase envelope for cursor insertion. The visual AABB
+ * encloses the exact affine box; the translation envelope keeps existing index
+ * entries conservative. The insertion query decides the exact affine hit. */
 export function insertionIndexBounds(
   graph: SceneGraphLike,
   id: string,

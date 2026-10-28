@@ -147,6 +147,11 @@ function createSessionCarrier(
       invoke<string | null>(`${CREDENTIALS_PLUGIN}|load_refresh_token`),
     saveRefreshToken: (token) =>
       invoke<void>(`${CREDENTIALS_PLUGIN}|save_refresh_token`, { token }),
+    compareExchangeRefreshToken: (expected, replacement) =>
+      invoke<boolean>(`${CREDENTIALS_PLUGIN}|compare_exchange_refresh_token`, {
+        expected,
+        replacement,
+      }),
     clearRefreshToken: () =>
       invoke<void>(`${CREDENTIALS_PLUGIN}|clear_refresh_token`),
     // The provider's pages run in the system browser, not in this webview, and come back through

@@ -1,3 +1,8 @@
+import {
+  documentPreviewAssets,
+  documentPreviewDependencies,
+  documentPreviewPrebundle,
+} from '../../packages/client/product/scripts/document-preview-assets.ts';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
@@ -108,6 +113,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    documentPreviewAssets(),
     benchWorkspaceFilesPlugin(),
     browserPreviewEnvPlugin(),
     {
@@ -131,12 +137,15 @@ export default defineConfig({
   // Module workers. The capture font and page preview workers are inlined as single Blob
   // bundles, which cannot load a chunk relative to a `blob:` URL, so no worker bundle splits:
   // a dependency's dynamic import (a Node-only branch, an on-demand module) is inlined.
-  worker: { format: 'es', rolldownOptions: { output: { codeSplitting: false } } },
+  worker: {
+    format: 'es',
+    rolldownOptions: { output: { codeSplitting: false } },
+  },
   optimizeDeps: {
-    include: ['kiwi-schema', 'pako', 'jszip'],
+    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle],
     // HarfBuzz resolves its WASM beside import.meta.url. Prebundling moves the
     // module into Vite's cache without moving that binary.
-    exclude: ['harfbuzzjs'],
+    exclude: ['harfbuzzjs', ...documentPreviewDependencies],
   },
   build: {
     rollupOptions: {

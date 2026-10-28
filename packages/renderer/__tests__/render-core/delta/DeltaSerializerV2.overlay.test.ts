@@ -196,6 +196,70 @@ function assertStreamEqualsBulk(
 }
 
 describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () => {
+  it('does not re-emit instances for source placement, but preserves source-content and concurrent edits', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createTestNode('frame', { componentVariant: { coordinates: {} } }),
+      id: 'variant',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    const child = {
+      ...createTestNode('rect', {
+        componentLayer: { id: componentLayerId('content') },
+      }),
+      id: 'content',
+    };
+    graph.addNode(child, variant.id);
+    const instance = createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: { x: 400, y: 200, width: 100, height: 100, rotation: 0 },
+    });
+    graph.addNode(instance);
+    const overlay = new LocalScene(graph);
+    const serializer = new DeltaSerializerV2(graph, overlay, {
+      pageId: 'page',
+      components: createTestComponentIndex(graph),
+    });
+    const pool = new DecodedPoolV2();
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+    const owner = overlay.forOwner('source-drag');
+    const hasInstance = (buffer: ArrayBuffer) =>
+      coreFloat(buffer, serializer.internedId(instance.id)!, CORE_OFFSETS.x) !==
+      undefined;
+    try {
+      for (const [id, transform] of [
+        [set.id, { x: 150, y: 200 }],
+        [variant.id, { x: 20, y: 30, rotation: 37 }],
+      ] as const) {
+        owner.overrideNode(id, { transform });
+        const delta = serializer.serializeIncremental();
+        expect(hasInstance(delta)).toBe(false);
+        applyDeltaV2ToPool(pool, delta);
+      }
+      graph.updateComponent(variant.id, 'appearance', { opacity: 0.7 });
+      expect(hasInstance(serializer.serializeIncremental())).toBe(true);
+      owner.overrideNode(variant.id, {
+        transform: { width: variant.components.transform.width + 20 },
+      });
+      expect(hasInstance(serializer.serializeIncremental())).toBe(true);
+      owner.overrideNode(child.id, { appearance: { opacity: 0.4 } });
+      expect(hasInstance(serializer.serializeIncremental())).toBe(true);
+      graph.updateComponent(child.id, 'appearance', { opacity: 0.7 });
+      expect(hasInstance(serializer.serializeIncremental())).toBe(true);
+    } finally {
+      serializer.dispose();
+      graph.destroy();
+    }
+  });
+
   it('preserves an effective instance transform while projecting its occurrence', () => {
     const graph = createStandaloneSceneGraph();
     const set = createTestNode('frame', {

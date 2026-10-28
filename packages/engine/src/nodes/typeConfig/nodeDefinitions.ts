@@ -121,6 +121,7 @@ export const NODE_TYPE_DEFINITIONS = {
       wrapping: {
         removesDefaultFillsWhenWrappingExistingNodes: true,
       },
+      selection: { prefersWholeMarqueeSelection: true },
       display: { hidesChildContainerLabels: true },
     },
   ),

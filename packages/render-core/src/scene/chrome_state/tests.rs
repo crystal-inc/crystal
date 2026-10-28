@@ -870,8 +870,8 @@ fn selection_contour_uses_hover_vertex_layout_without_shifting_later_records() {
 
 #[test]
 fn auto_layout_marks_decode_all_kinds_and_reject_truncation() {
-    let mut bytes = vec![0; 40];
-    bytes[36..38].copy_from_slice(&5u16.to_le_bytes());
+    let mut bytes = vec![0; CHROME_HEADER_SIZE];
+    bytes[CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT..CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT + 2].copy_from_slice(&5u16.to_le_bytes());
     for kind in 0..5u8 {
         for value in [-10.5f32, 20.0, 5.0, -7.25, 9.0, 11.0, -3.0, 8.0] {
             bytes.extend_from_slice(&value.to_le_bytes());
@@ -905,8 +905,8 @@ fn auto_layout_marks_decode_all_kinds_and_reject_truncation() {
 
 #[test]
 fn auto_layout_discards_unknown_and_nonfinite_marks_without_losing_later_marks() {
-    let mut bytes = vec![0; 40];
-    bytes[36..38].copy_from_slice(&3u16.to_le_bytes());
+    let mut bytes = vec![0; CHROME_HEADER_SIZE];
+    bytes[CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT..CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT + 2].copy_from_slice(&3u16.to_le_bytes());
     for kind in [255u8, 0, 4] {
         for value in [
             if kind == 0 { f32::NAN } else { 1.0 },

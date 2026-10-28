@@ -1,0 +1,28 @@
+.ai-prompt-editor .ProseMirror {
+  min-height: 100%;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-prompt-editor .ProseMirror p { margin: 0; }
+.ai-prompt-editor .ProseMirror:has(> p:only-child > br:only-child)::before {
+  content: attr(data-placeholder);
+  color: color-mix(in srgb, var(--foreground) 40%, transparent);
+  position: absolute;
+  pointer-events: none;
+}
+.ai-prompt-editor [contenteditable=false] { user-select: all; }
+.ai-prompt-editor .ProseMirror-selectednode { outline: 1px solid var(--app-label-faint); }
+
+.ai-prompt-editor .ProseMirror::selection,
+.ai-prompt-editor .ProseMirror *::selection {
+  background: var(--selection);
+}
+
+.ai-prompt-editor img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+}

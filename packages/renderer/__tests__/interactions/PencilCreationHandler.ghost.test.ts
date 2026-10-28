@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import { WorldTransformCache, mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import { PencilCreationHandler } from '../../src/interactions/handlers/PencilCreationHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
@@ -27,6 +29,8 @@ function makeHarness() {
   const ctx = {
     state,
     localScene,
+    worldTransformCache: new WorldTransformCache(),
+    presence: { getLocalPresence: () => null },
     keyboard: { onKeydown: vi.fn(() => vi.fn()) },
     getPlugin: vi.fn(() => undefined),
     interactionTasks: new InteractionTaskScope(),
@@ -64,6 +68,102 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     handler.init(harness.ctx as any);
     canvas = canvasWithRect();
   });
+
+  it.each([90, 135])(
+    'preserves world samples inside a %s-degree parent after the pointer leaves it',
+    async (rotation) => {
+      const frame = createNode('frame', {
+        transform: { x: 100, y: 100, width: 200, height: 100, rotation },
+      });
+      harness.graph.addNode(frame);
+      const affine = nodeWorldAffine(harness.graph, frame.id);
+      const samples = [
+        { x: 20, y: 20 },
+        { x: 60, y: 50 },
+        { x: 300, y: 150 },
+      ].map((point) => mapAffinePoint(affine, point));
+      handler.onPointerDown(
+        new PointerEvent('pointerdown', {
+          clientX: samples[0]!.x,
+          clientY: samples[0]!.y,
+        }),
+        canvas,
+      );
+      for (const point of samples.slice(1))
+        handler.onPointerMove(
+          new PointerEvent('pointermove', {
+            clientX: point.x,
+            clientY: point.y,
+          }),
+          canvas,
+        );
+      await handler.onPointerUp(new PointerEvent('pointerup'), canvas);
+      const path = [...harness.graph.getAllNodes().values()].find(
+        (node) => node.type === 'path',
+      )!;
+      expect(path.parentId).toBe(frame.id);
+      const vertices = path.components.path!.subPaths[0]!.vertices;
+      expect(vertices).toHaveLength(samples.length);
+      for (const [index, vertex] of vertices.entries()) {
+        const world = mapAffinePoint(
+          nodeWorldAffine(harness.graph, path.id),
+          vertex,
+        );
+        expect(world.x).toBeCloseTo(samples[index]!.x, 8);
+        expect(world.y).toBeCloseTo(samples[index]!.y, 8);
+      }
+    },
+  );
+
+  it.each(['locked', 'clipped'] as const)(
+    'does not create inside a %s target',
+    async (restriction) => {
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        ...(restriction === 'locked'
+          ? { appearance: { locked: true } }
+          : { children: { clipContent: true } }),
+      });
+      harness.graph.addNode(frame);
+      if (restriction === 'clipped')
+        harness.graph.addNode(
+          createNode('frame', {
+            transform: { x: 120, y: 0, width: 100, height: 100, rotation: 0 },
+          }),
+          frame.id,
+        );
+      const samples =
+        restriction === 'locked'
+          ? [
+              { x: 20, y: 20 },
+              { x: 40, y: 40 },
+            ]
+          : [
+              { x: 140, y: 20 },
+              { x: 160, y: 40 },
+            ];
+      handler.onPointerDown(
+        new PointerEvent('pointerdown', {
+          clientX: samples[0]!.x,
+          clientY: samples[0]!.y,
+        }),
+        canvas,
+      );
+      for (const point of samples.slice(1))
+        handler.onPointerMove(
+          new PointerEvent('pointermove', {
+            clientX: point.x,
+            clientY: point.y,
+          }),
+          canvas,
+        );
+      await handler.onPointerUp(new PointerEvent('pointerup'), canvas);
+      const path = [...harness.graph.getAllNodes().values()].find(
+        (node) => node.type === 'path',
+      )!;
+      expect(path.parentId).toBeNull();
+    },
+  );
 
   it('writes a path ghost into LocalScene as the stroke accumulates', () => {
     handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);

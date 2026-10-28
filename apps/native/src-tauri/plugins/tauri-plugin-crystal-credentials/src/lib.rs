@@ -6,6 +6,7 @@
 //! webview memory only.
 
 mod keychain;
+mod locked_store;
 mod store;
 
 use std::sync::Arc;
@@ -21,7 +22,9 @@ pub use store::{
     RefreshTokenStore,
 };
 
-struct CredentialsState(Arc<dyn RefreshTokenStore>);
+use locked_store::LockedRefreshTokenStore;
+
+struct CredentialsState(Arc<LockedRefreshTokenStore>);
 
 /// Keep Security.framework work off the main thread, including when the
 /// credential store is unavailable or the device is locked.
@@ -56,6 +59,16 @@ async fn clear_refresh_token(state: State<'_, CredentialsState>) -> Result<(), C
     run_blocking(move || store.clear()).await
 }
 
+#[tauri::command]
+async fn compare_exchange_refresh_token(
+    state: State<'_, CredentialsState>,
+    expected: Option<RefreshToken>,
+    replacement: Option<RefreshToken>,
+) -> Result<bool, CredentialError> {
+    let store = Arc::clone(&state.0);
+    run_blocking(move || store.compare_exchange(expected.as_ref(), replacement.as_ref())).await
+}
+
 #[must_use]
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("crystal-credentials")
@@ -63,7 +76,12 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             // Read at RUN time from the running bundle's own config, so each
             // build (release, per-slot dev, per-worktree E2E) gets its own Keychain item.
             let service = app.config().identifier.clone();
-            app.manage(CredentialsState(Arc::new(KeychainStore::new(service))));
+            let directory = app.path().app_local_data_dir()?;
+            std::fs::create_dir_all(&directory)?;
+            app.manage(CredentialsState(Arc::new(LockedRefreshTokenStore::new(
+                Arc::new(KeychainStore::new(service)),
+                directory.join("credentials.lock"),
+            ))));
             // Granted here rather than in the app's capability files because
             // the E2E config replaces the app capability list wholesale; the
             // session must survive in every build that signs in.
@@ -73,7 +91,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .invoke_handler(tauri::generate_handler![
             load_refresh_token,
             save_refresh_token,
-            clear_refresh_token
+            clear_refresh_token,
+            compare_exchange_refresh_token
         ])
         .build()
 }
@@ -85,7 +104,7 @@ mod tests {
     /// The capability is added at run time, so nothing at build time checks
     /// it; a typo would only surface as a denied command in the running app.
     #[test]
-    fn the_capability_grants_exactly_the_three_commands() {
+    fn the_capability_grants_exactly_the_credential_commands() {
         let capability: Capability =
             serde_json::from_str(include_str!("../capabilities/credentials.json"))
                 .expect("capability parses");
@@ -99,6 +118,7 @@ mod tests {
             granted,
             [
                 "crystal-credentials:allow-clear-refresh-token",
+                "crystal-credentials:allow-compare-exchange-refresh-token",
                 "crystal-credentials:allow-load-refresh-token",
                 "crystal-credentials:allow-save-refresh-token",
             ]

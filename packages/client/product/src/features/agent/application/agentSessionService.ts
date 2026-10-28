@@ -1,3 +1,11 @@
+import {
+  createAgentComposerDrafts,
+  type AgentComposerDrafts,
+} from './agentComposerDrafts';
+import {
+  resolveLocalAgentFile,
+  type AgentFileReference,
+} from './resolveLocalAgentFile';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
   assertWorkspaceCanEdit,
@@ -21,6 +29,7 @@ import type { RequestAuthorization } from '@/features/auth/authSession';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
 import { orpcErrorCode } from '@/shared/api/orpcError';
+import { activeAgentTurn } from '../domain/agentTimeline';
 import { uploadAgentAttachments } from './uploadAgentAttachments';
 import {
   createAgentCanvasActivityRegistry,
@@ -59,14 +68,26 @@ export interface AgentSessionService {
       editorContext: AgentEditorContext;
       attachments?: readonly AiAttachmentRef[];
       attachmentIds?: readonly string[];
+      localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
+      fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
     }>,
   ): Promise<Readonly<{ turnId: string }>>;
+  readLocalFile(
+    input: Readonly<{ documentId: string; reference: AgentFileReference }>,
+  ): ReturnType<typeof resolveLocalAgentFile>;
+  openLocalFile(
+    input: Readonly<{ documentId: string; reference: AgentFileReference }>,
+  ): Promise<void>;
   cancelTurn(turnId: string): Promise<'requested' | 'already-ended'>;
   listUndoableTurns(sessionId: string): Promise<readonly string[]>;
   undoTurn(turnId: string): Promise<AgentUndoTurnResult>;
+  readAttachment(
+    input: Readonly<{ sessionId: string; attachmentId: string }>,
+  ): Promise<import('@repo/api-contracts').AgentAttachmentContent>;
   readLookImage(
     input: Readonly<{ sessionId: string; assetRef: string }>,
   ): Promise<AgentLookImage>;
+  readonly drafts: AgentComposerDrafts;
   readonly timelines: AgentTimelineRegistry;
   readonly canvas: AgentCanvasActivityRegistry;
   dispose(): void;
@@ -90,6 +111,7 @@ export interface AgentSessionServiceDependencies {
   readonly uploadBaseUrl: string;
   getAuthorization(): Promise<RequestAuthorization>;
   readonly upload?: typeof uploadStagedBytes;
+  localFiles?(): import('@/platform').LocalAiHost['localFile'];
   readonly graceMs?: number;
   readonly reconnectDelaysMs?: readonly number[];
   readonly rebindRetryDelayMs?: number;
@@ -102,6 +124,7 @@ export interface AgentSessionServiceDependencies {
 export function createAgentSessionService(
   deps: AgentSessionServiceDependencies,
 ): AgentSessionService {
+  const drafts = createAgentComposerDrafts();
   const mutationGuards = new WeakMap<AgentRequestCapture, () => void>();
   const assertMutation = (request: AgentRequestCapture) => {
     request.signal?.throwIfAborted();
@@ -130,6 +153,10 @@ export function createAgentSessionService(
     rebindTimers.clear();
     timelines.dispose();
   };
+  const retireOwner = () => {
+    drafts.clear();
+    clearCaptured();
+  };
   const capture = (documentId?: string): AgentRequestCapture => {
     const source = deps.captureRequest?.(documentId) ?? deps;
     const request: AgentRequestCapture = {
@@ -142,10 +169,11 @@ export function createAgentSessionService(
     if (authority) mutationGuards.set(request, authority.assertCanEdit);
     request.signal?.throwIfAborted();
     if (request.signal !== activeSignal) {
-      activeSignal?.removeEventListener('abort', clearCaptured);
+      activeSignal?.removeEventListener('abort', retireOwner);
+      if (activeSignal) drafts.clear();
       clearCaptured();
       activeSignal = request.signal;
-      activeSignal?.addEventListener('abort', clearCaptured, { once: true });
+      activeSignal?.addEventListener('abort', retireOwner, { once: true });
     }
     return request;
   };
@@ -365,6 +393,8 @@ export function createAgentSessionService(
       editorContext,
       attachments = [],
       attachmentIds: existingAttachmentIds = [],
+      localFiles: existingLocalFiles = [],
+      fileMentions: existingFileMentions = [],
     }: Parameters<AgentSessionService['sendMessage']>[0],
     request = capture(documentId),
   ) => {
@@ -381,7 +411,15 @@ export function createAgentSessionService(
       if (!sessionRequests.has(sessionId))
         sessionRequests.set(sessionId, request);
       readerRequests.set(sessionId, request);
-      timelines.reset(sessionId);
+      const current = timelines.getSnapshot(sessionId);
+      // A live or locally accepted turn keeps its stream and accumulated deltas.
+      // Idle sends still renew the reader's captured origin for a new turn.
+      if (
+        current.connection === 'closed' ||
+        (activeAgentTurn(current.timeline) === null &&
+          current.pending.length === 0)
+      )
+        timelines.reset(sessionId);
       if (!sessionLocations.has(sessionId)) {
         for (const session of (
           await request.api.agent.listSessions({ documentId })
@@ -391,6 +429,7 @@ export function createAgentSessionService(
             session.model.executionLocation,
           );
       }
+      let deviceId: string | undefined;
       if (sessionLocations.get(sessionId) === 'device') {
         const device = await deps.connectDevice();
         if (device.kind === 'unavailable')
@@ -403,43 +442,108 @@ export function createAgentSessionService(
           },
         });
         reboundConnection.set(sessionId, device.connectionId);
+        deviceId = device.deviceId;
       }
       if (attachments.length > 0 && existingAttachmentIds.length > 0)
         throw new Error('AGENT_ATTACHMENTS_AMBIGUOUS');
       assertMutation(request);
+      const localFiles: import('@repo/api-contracts').AgentLocalFile[] = [
+        ...existingLocalFiles,
+      ];
+      const remote: AiAttachmentRef[] = [];
+      const register = deviceId ? deps.localFiles?.() : undefined;
+      const localPaths = new Map<string, string>();
+      for (const attachment of attachments) {
+        if (!register || !attachment.path || attachment.kind === 'link') {
+          remote.push(attachment);
+          continue;
+        }
+        const file = await register({
+          action: 'register',
+          path: attachment.path,
+        });
+        if (!file || file.deviceId !== deviceId)
+          throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
+        localPaths.set(attachment.id, file.path);
+        localFiles.push({
+          deviceId: file.deviceId,
+          path: file.path,
+          name: file.name,
+          mediaType: file.mediaType,
+          byteLength: file.byteLength,
+          modifiedAt: file.modifiedAt,
+        });
+      }
+      // TODO(desktop): persist clipboard files locally and use the local-file flow for device agents.
+      // TODO(web): verify File transfer, object-URL lifetime and history after reload when enabling web agents.
       const attachmentIds =
         existingAttachmentIds.length > 0
           ? [...existingAttachmentIds]
-          : attachments.length === 0
+          : remote.length === 0
             ? []
             : await uploadAgentAttachments({
                 sessionId,
-                attachments,
+                attachments: remote,
                 gateway: request.api.agent,
                 baseUrl: deps.uploadBaseUrl,
                 getAuthorization: request.getAuthorization,
                 ...(deps.upload ? { upload: deps.upload } : {}),
               });
+      const fileMentions: import('@repo/api-contracts').AgentFileMention[] =
+        attachments.length
+          ? attachments.map((attachment, index) => {
+              const path = localPaths.get(attachment.id);
+              const attachmentId = attachmentIds[remote.indexOf(attachment)];
+              let source: import('@repo/api-contracts').AgentFileMention['source'];
+              if (path) source = { kind: 'local-file', path };
+              else if (attachmentId)
+                source = { kind: 'attachment', attachmentId };
+              else throw new Error('ATTACHMENT_UPLOAD_UNREADABLE');
+              return {
+                id: `F${index + 1}`,
+                name: attachment.name,
+                kind: attachment.kind,
+                source,
+              };
+            })
+          : [...existingFileMentions];
       assertMutation(request);
       const { turnId } = await request.api.agent.sendMessage({
         sessionId,
         text,
         attachmentIds: [...attachmentIds],
+        ...(fileMentions.length ? { fileMentions } : {}),
+        ...(localFiles.length ? { localFiles } : {}),
         editorContext: {
           pageId: editorContext.pageId,
           selectedIds: [...editorContext.selectedIds],
         },
       });
+      const snapshot = timelines.getSnapshot(sessionId);
+      const knownTurn =
+        turnRequests.has(turnId) ||
+        snapshot.timeline.turns.some((turn) => turn.turnId === turnId) ||
+        snapshot.pending.some((turn) => turn.turnId === turnId);
       if (!turnRequests.has(turnId)) turnRequests.set(turnId, request);
       successful = true;
-      timelines.notePending(sessionId, { turnId, text });
-      canvas.notePending(
-        documentId,
-        sessionId,
-        turnId,
-        editorContext.selectedIds,
-        editorContext.pageId,
-      );
+      // Steering returns the active turn. Its ordered message event owns the new
+      // bubble; replaying optimistic turn setup would overwrite the active scope.
+      if (!knownTurn) {
+        timelines.notePending(sessionId, {
+          turnId,
+          text,
+          ...(fileMentions.length ? { fileMentions } : {}),
+          ...(localFiles.length ? { localFiles } : {}),
+          ...(attachmentIds.length ? { attachmentIds } : {}),
+        });
+        canvas.notePending(
+          documentId,
+          sessionId,
+          turnId,
+          editorContext.selectedIds,
+          editorContext.pageId,
+        );
+      }
       return { turnId };
     } finally {
       if (!successful && !request.signal?.aborted)
@@ -449,6 +553,27 @@ export function createAgentSessionService(
         pendingSends.delete(sessionId);
       complete(successful);
     }
+  };
+
+  const accessLocalFile = async (
+    {
+      documentId,
+      reference,
+    }: { documentId: string; reference: AgentFileReference },
+    action: 'resolve' | 'open',
+  ) => {
+    const request = capture(documentId);
+    const device = await deps.connectDevice();
+    request.signal?.throwIfAborted();
+    if (device.kind !== 'connected') return null;
+    const file = await resolveLocalAgentFile(
+      { deviceId: async () => device.deviceId, localFile: deps.localFiles?.() },
+      documentId,
+      reference,
+      action,
+    );
+    request.signal?.throwIfAborted();
+    return file;
   };
 
   const listSessions = async (documentId: string) => {
@@ -533,6 +658,10 @@ export function createAgentSessionService(
     listSessions,
     createSession: (input) => createSession(input),
     sendMessage: (input) => sendMessage(input),
+    readLocalFile: (input) => accessLocalFile(input, 'resolve'),
+    openLocalFile: async (input) => {
+      await accessLocalFile(input, 'open');
+    },
     cancelTurn: async (turnId) =>
       (await (await forTurn(turnId)).api.agent.cancelTurn({ turnId })).result,
     listUndoableTurns: async (sessionId) => {
@@ -555,6 +684,18 @@ export function createAgentSessionService(
       assertMutation(request);
       return request.api.agent.undoTurn({ turnId });
     },
+    readAttachment: async ({ sessionId, attachmentId }) => {
+      const request = readerRequests.get(sessionId) ?? forSession(sessionId);
+      const revision = timelines.getRevision(sessionId);
+      const content = await request.api.agent.readAttachment({
+        sessionId,
+        attachmentId,
+      });
+      request.signal?.throwIfAborted();
+      if (timelines.getRevision(sessionId) !== revision)
+        throw new Error('Agent file reader retired.');
+      return content;
+    },
     readLookImage: async ({ sessionId, assetRef }) => {
       const request = readerRequests.get(sessionId) ?? forSession(sessionId);
       const revision = timelines.getRevision(sessionId);
@@ -567,12 +708,13 @@ export function createAgentSessionService(
         throw new Error('Agent image reader retired.');
       return image;
     },
+    drafts,
     timelines,
     canvas,
     dispose: () => {
       disposed = true;
-      activeSignal?.removeEventListener('abort', clearCaptured);
-      clearCaptured();
+      activeSignal?.removeEventListener('abort', retireOwner);
+      retireOwner();
       unsubscribeDevice?.();
       for (const timer of rebindTimers.values()) clearTimeout(timer);
       rebindTimers.clear();

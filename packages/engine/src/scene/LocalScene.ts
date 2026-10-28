@@ -843,8 +843,10 @@ export class LocalScene implements LocalSceneView {
     return ids.values();
   }
 
-  isEmpty(): boolean {
-    return [...this.owners.values()].every(stateIsEmpty);
+  isEmpty(excludedOwner?: OverlayOwner): boolean {
+    for (const [owner, state] of this.owners)
+      if (owner !== excludedOwner && !stateIsEmpty(state)) return false;
+    return true;
   }
 
   getEffectiveChildIds(parentId: NodeId | null): readonly NodeId[] {

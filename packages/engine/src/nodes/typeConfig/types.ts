@@ -253,6 +253,11 @@ export type SelectionCapabilityVisibility = Partial<
 
 export interface SelectionConfig {
   /**
+   * A whole selected container makes other intersected, accessible containers
+   * with this capability select as a whole during marquee selection.
+   */
+  prefersWholeMarqueeSelection: boolean;
+  /**
    * Presentation-only visibility overrides keyed by domain capability. The
    * renderer maps controls to capabilities and intersects this profile with
    * domain editability; this callback never grants or revokes an operation.

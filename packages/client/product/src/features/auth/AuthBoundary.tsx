@@ -92,13 +92,35 @@ export function AuthBoundary({
     const show = (event: PageTransitionEvent) => {
       if (event.persisted && owner.departed) void resume();
     };
+    const catchUp = () => {
+      // The deadline timer runs in the background. These are only recovery
+      // hints after suspension/network loss; BFCache keeps its fresh-proof flow.
+      if (!owner.alive || owner.departed) return;
+      const current = session.getSnapshot();
+      if (current.status === 'authenticated') {
+        // Online/visible are recovery hints, not authority. One explicit retry may
+        // bypass the ordinary I/O backoff; its outcome still belongs to the owner.
+        const check =
+          Date.now() >= current.refreshAfter
+            ? session.refresh()
+            : session.getRequestAuthorization();
+        void check.catch(() => undefined);
+      }
+    };
+    const visibilityChanged = () => {
+      if (document.visibilityState === 'visible') catchUp();
+    };
     retryReturn.current = () => void resume();
+    window.addEventListener('online', catchUp);
+    document.addEventListener('visibilitychange', visibilityChanged);
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);
     return () => {
       owner.alive = false;
       owner.epoch++;
       retryReturn.current = null;
+      window.removeEventListener('online', catchUp);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       window.removeEventListener('pagehide', hide);
       window.removeEventListener('pageshow', show);
     };

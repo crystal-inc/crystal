@@ -1,0 +1,13 @@
+.file-viewer {
+  width: calc(100vw - 32px);
+  height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+
+@media (min-width: 1280px) and (min-height: 720px) {
+  .file-viewer--document {
+    --document-preview-width: min(80vw, calc((100dvh - 104px) * 16 / 9));
+    width: calc(var(--document-preview-width) + 32px);
+    height: calc(var(--document-preview-width) * 9 / 16 + 72px);
+  }
+}

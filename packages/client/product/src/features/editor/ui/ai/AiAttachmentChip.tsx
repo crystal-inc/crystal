@@ -1,39 +1,40 @@
-import { useState } from 'react';
-import { File, ImageIcon, X } from '@repo/ui-kit/icons';
+import { X } from '@repo/ui-kit/icons';
+import {
+  AiAttachmentTrigger,
+  AiAttachmentIcon,
+  type ResolveAttachmentPreview,
+} from './AiAttachmentTrigger';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 export interface AiAttachmentChipProps {
   readonly attachment: AiAttachmentRef;
+  readonly resolvePreview?: ResolveAttachmentPreview;
   readonly onRemove?: (attachmentId: string) => void;
 }
 
-/** One attachment as a single-line chip: a small thumbnail or icon, its name,
- *  and a remove control that shows on hover. */
+/** A file icon and name with a remove control that appears on hover. */
 export function AiAttachmentChip({
   attachment,
   onRemove,
+  resolvePreview,
 }: AiAttachmentChipProps) {
-  const [imageFailed, setImageFailed] = useState(false);
-  const thumbnail =
-    attachment.kind === 'image' && attachment.previewUrl && !imageFailed;
-  const Icon = attachment.kind === 'image' ? ImageIcon : File;
-
   return (
     <li
       title={attachment.path ?? attachment.url ?? attachment.name}
       className='group flex h-6 min-w-0 max-w-[132px] shrink-0 items-center gap-1.5 rounded-[7px] pl-1 pr-0.5 text-label font-[420] text-app-label-faint transition-colors hover:bg-app-control-hover'
     >
-      {thumbnail ? (
-        <img
-          src={attachment.previewUrl}
-          alt=''
-          onError={() => setImageFailed(true)}
-          className='size-4 shrink-0 rounded-[4px] object-cover shadow-[var(--app-split-pane-shadow)]'
+      <AiAttachmentTrigger
+        attachment={attachment}
+        resolvePreview={resolvePreview}
+        className='flex min-w-0 cursor-pointer items-center gap-1.5 text-inherit'
+      >
+        <AiAttachmentIcon
+          attachment={attachment}
+          size={12}
+          className='ml-0.5 shrink-0'
         />
-      ) : (
-        <Icon aria-hidden='true' size={12} className='ml-0.5 shrink-0' />
-      )}
-      <span className='truncate'>{attachment.name}</span>
+        <span className='truncate'>{attachment.name}</span>
+      </AiAttachmentTrigger>
       {onRemove ? (
         <button
           type='button'

@@ -2444,7 +2444,7 @@ interface LayoutCommitPlan {
   readonly sourcePlanCount: number;
 }
 
-function projectLayoutGeometry(
+export function projectEditGeometry(
   projection: SceneGeometryProjection,
   read: LayoutEditRead,
   sourcePatches: SceneGeometryPlan,
@@ -2555,7 +2555,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
       this.applyPreview(this.source!, this.sourceIds, source.patches);
       // Authored geometry depends on canonical data plus this edit's source.
       // Private AI/plugin owners must not influence the exported derived frame.
-      const derived = projectLayoutGeometry(
+      const derived = projectEditGeometry(
         this.geometry,
         latest,
         source.patches,
@@ -2577,7 +2577,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     latest: LayoutEditRead,
   ): LayoutCommitPlan {
     const source = this.buildSourcePlan(latest);
-    const geometry = projectLayoutGeometry(
+    const geometry = projectEditGeometry(
       this.geometry,
       latest,
       source.patches,

@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { MultiSelectDrag } from '../../src/interactions/gestures/NodeDragInteraction/MultiSelectDrag';
-import type { CanvasStateProvider } from '../../src/types';
-import { nodeSelection } from '../_sceneSelection';
 
 describe('MultiSelectDrag', () => {
   it('translates the bounds captured at gesture start without rereading every node', () => {
@@ -21,12 +19,8 @@ describe('MultiSelectDrag', () => {
       }),
       id: 'secondary',
     });
-    const state = {
-      getGraph: () => graph,
-      getSelection: () => nodeSelection(['primary', 'secondary']),
-    } as unknown as CanvasStateProvider;
     const drag = new MultiSelectDrag();
-    drag.init('primary', { x: 5, y: 10 }, state, graph);
+    drag.init('primary', { x: 5, y: 10 }, ['primary', 'secondary'], graph);
     const getNode = vi.spyOn(graph, 'getNode');
 
     expect(drag.computeCombinedBounds({ x: 15, y: 30 })).toEqual({
@@ -44,23 +38,20 @@ describe('MultiSelectDrag', () => {
       graph.addNode({ ...createNode('frame'), id });
       graph.addNode({ ...createNode('rect'), id: `${id}-child` }, id);
     }
-    const state = {
-      getGraph: () => graph,
-      getSelection: () => nodeSelection(['left', 'right']),
-    } as unknown as CanvasStateProvider;
     const drag = new MultiSelectDrag();
 
-    drag.init('left', { x: 0, y: 0 }, state, graph);
+    drag.init('left', { x: 0, y: 0 }, ['left', 'right'], graph);
 
     expect(drag.getExcludedIds()).toEqual(
       new Set(['left', 'left-child', 'right', 'right-child']),
     );
 
-    const childState = {
-      getGraph: () => graph,
-      getSelection: () => nodeSelection(['left-child', 'right-child']),
-    } as unknown as CanvasStateProvider;
-    drag.init('left-child', { x: 0, y: 0 }, childState, graph);
+    drag.init(
+      'left-child',
+      { x: 0, y: 0 },
+      ['left-child', 'right-child'],
+      graph,
+    );
     expect(drag.getExcludedIds()).toEqual(
       new Set(['left-child', 'right-child']),
     );

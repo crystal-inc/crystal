@@ -18,7 +18,7 @@ export function AgentCanvasRegion({
   const points = geometry.points
     .map((point) => `${point.x - geometry.left},${point.y - geometry.top}`)
     .join(' ');
-  const outline = (className: string, extra?: { pathLength?: string; vectorEffect?: 'non-scaling-stroke' }) => geometry.path
+  const outline = (className: string, extra?: { vectorEffect?: 'non-scaling-stroke' }) => geometry.path
     ? <path className={className} d={geometry.path} transform={`translate(${-geometry.left},${-geometry.top})`} {...extra} />
     : <polygon className={className} points={points} {...extra} />;
   const style = {
@@ -58,7 +58,6 @@ export function AgentCanvasRegion({
           />
         </g>
         {outline('agent-canvas-rim', { vectorEffect: 'non-scaling-stroke' })}
-        {outline('agent-canvas-trace', { pathLength: '100', vectorEffect: 'non-scaling-stroke' })}
       </svg>
     </div>
   );

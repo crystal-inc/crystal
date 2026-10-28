@@ -1,4 +1,4 @@
-import type { BenchSceneId } from '../buildBenchScene';
+import type { BenchSceneId } from '../benchSceneId';
 import type { ModernBenchSceneId } from '../modern/catalog';
 
 /**

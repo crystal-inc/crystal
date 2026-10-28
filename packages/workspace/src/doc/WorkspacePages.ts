@@ -57,7 +57,10 @@ export interface WorkspacePageRegistry {
   getPages(): readonly WorkspacePage[];
   getPage(id: string): WorkspacePage | undefined;
   addPage(name: string, index?: string, id?: string): string;
-  setPageCanvasBackground(id: string, background: PageCanvasBackground | null): void;
+  setPageCanvasBackground(
+    id: string,
+    background: PageCanvasBackground | null,
+  ): void;
   renamePage(id: string, name: string): void;
   reorderPages(newOrder: readonly string[]): void;
   duplicatePage(
@@ -82,7 +85,10 @@ export interface WorkspacePageRegistry {
 export function bindPageIndexes(
   host: Pick<
     WorkspacePagesHost,
-    'valueSourceIndex' | 'componentRegistry' | 'pluginData' | 'classifyChangeSource'
+    | 'valueSourceIndex'
+    | 'componentRegistry'
+    | 'pluginData'
+    | 'classifyChangeSource'
   >,
   page: WorkspacePage,
   rebuildComponentRegistry: boolean,
@@ -335,8 +341,11 @@ export class WorkspacePages implements WorkspacePageRegistry {
     yPage: Y.Map<unknown>,
     rebuildComponentRegistry = true,
   ): void {
-    const page = WorkspacePage.fromYjs(this.ydoc, yPage, this.host, (callback) =>
-      this.host.registerAtomicRollback(callback),
+    const page = WorkspacePage.fromYjs(
+      this.ydoc,
+      yPage,
+      this.host,
+      (callback) => this.host.registerAtomicRollback(callback),
     );
     this.pages.set(id, page);
     // Shallow observer: sys:name / sys:index changes on this yPage trigger a
@@ -412,9 +421,9 @@ export function mergeHooks(
         b.onNodeMetadataChanged?.(id);
       }
     },
-    onComponentChanged: (id, key) => {
-      a.onComponentChanged?.(id, key);
-      b.onComponentChanged?.(id, key);
+    onComponentChanged: (...args) => {
+      a.onComponentChanged?.(...args);
+      b.onComponentChanged?.(...args);
     },
     onNodeReparented: (id, previousParentId, parentId) => {
       a.onNodeReparented?.(id, previousParentId, parentId);

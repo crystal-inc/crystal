@@ -117,3 +117,69 @@ it('serves auth, original assets and RPC through one origin without trusting for
     origin: publicOrigin,
   });
 });
+
+it.each(['/rpc/probe', '/mcp/probe', '/auth/probe', '/design-assets/probe'])(
+  'closes an interrupted upstream response on %s so consumers can reconnect',
+  async (path) => {
+    let interrupt: (() => void) | undefined;
+    let calls = 0;
+    const backend = createHttpServer((_request, response) => {
+      if (++calls > 1) {
+        response.end('reconnected');
+        return;
+      }
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      response.write('data: connected\n\n');
+      interrupt = () => response.destroy();
+    });
+    const apiOrigin = await listen(backend);
+    const frontend = createHttpServer();
+    const publicOrigin = await listen(frontend);
+    const vite = await createViteServer({
+      configFile: false,
+      envDir: false,
+      appType: 'custom',
+      optimizeDeps: { noDiscovery: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        proxy: devApiProxy(apiOrigin, publicOrigin),
+      },
+    });
+    cleanups.push(() => vite.close());
+    frontend.on('request', (request, response) =>
+      vite.middlewares(request, response),
+    );
+    const controller = new AbortController();
+    try {
+      const response = await fetch(`${publicOrigin}${path}`, {
+        signal: controller.signal,
+      });
+      const reader = response.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe(
+        'data: connected\n\n',
+      );
+      interrupt!();
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const result = await Promise.race([
+          reader.read().then(
+            (chunk) => (chunk.done ? 'closed' : 'data'),
+            () => 'rejected',
+          ),
+          new Promise<string>((resolve) => {
+            timeout = setTimeout(() => resolve('stalled'), 500);
+          }),
+        ]);
+        expect(['closed', 'rejected']).toContain(result);
+      } finally {
+        clearTimeout(timeout);
+      }
+      expect(await (await fetch(`${publicOrigin}${path}`)).text()).toBe(
+        'reconnected',
+      );
+    } finally {
+      controller.abort();
+    }
+  },
+);

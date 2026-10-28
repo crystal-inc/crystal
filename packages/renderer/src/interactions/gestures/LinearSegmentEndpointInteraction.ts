@@ -20,6 +20,7 @@ import { LINE_ANGLE_SNAP_DEGREES } from '../../config';
 import type { CursorManager } from '../../systems/CursorManager';
 import { ENDPOINT_CURSOR } from '../cursors';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
+import { SceneGeometryProjection } from '../../systems/SceneGeometryProjection';
 import { selectedNodeIds } from '../../selection/projectSceneSelection';
 import { drawnSceneRead } from '../helpers/drawnSceneRead';
 
@@ -63,6 +64,7 @@ export class LinearSegmentEndpointInteraction {
     if (!node || !isLinearSegmentNode(node)) return false;
     const gesture = new SceneLiveEditSession({
       state: this.context.state,
+      geometry: new SceneGeometryProjection(),
       preview: {
         kind: 'presence',
         presence: this.context.presence,

@@ -1183,7 +1183,7 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 40);
+        assert_eq!(CHROME_HEADER_SIZE, 44);
         assert_eq!(CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, 36);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR, 32);

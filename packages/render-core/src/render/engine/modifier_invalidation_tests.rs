@@ -1124,3 +1124,90 @@ fn late_resource_arrival_compositor_font_without_update() {
 fn late_resource_arrival_compositor_font_with_scalar_update() {
     late_compositor_control(true, true);
 }
+
+fn box_preview_fixture(scale: f32, changed: Option<bool>) -> RenderState {
+    use crate::scene::paint_data::{BlendMode, Fill, Paint};
+    let (ctx, surface) = crate::platform::metal::offscreen_pair(256, 256)
+        .expect("live box preview requires real Metal");
+    let mut state = RenderState::new(ctx, surface, Viewport::default());
+    state.set_background(0x00ffffff, 0, 1);
+    state.set_viewport(0., 0., scale, 256., 256., 1.);
+    state.set_fast_mode(false);
+    for (id, parent, x, y, w, h, color) in [
+        (1, ROOT_PARENT, 20., 20., 120., 100., 0xe04040ff),
+        (2, 1, 20., 20., 70., 40., 0x3050e0ff),
+        (3, 2, 10., 5., 20., 15., 0x30e050ff),
+    ] {
+        state.pool.upsert(Shape {
+            id,
+            parent,
+            kind: Kind::Frame,
+            x: x / scale,
+            y: y / scale,
+            w: if id == 1 && changed == Some(false) {
+                200. / scale
+            } else {
+                w / scale
+            },
+            h: h / scale,
+            rotation: if id == 2 && changed == Some(true) {
+                37.
+            } else {
+                0.
+            },
+            fills: vec![Fill {
+                visible: true,
+                opacity: 1.,
+                blend_mode: BlendMode::Normal,
+                paint: Paint::Solid { rgba: color },
+            }],
+            ..Default::default()
+        });
+    }
+    tiles::reindex_grid(&mut state);
+    state
+}
+
+#[test]
+fn live_box_gestures_match_committed_pixels_at_every_bake_scale() {
+    for scale in [0.125, 0.5, 1., 2.] {
+        for rotate_child in [false, true] {
+            let mut actual = box_preview_fixture(scale, None);
+            drag_rest(&mut actual);
+            let initial = actual.read_screen_rgba_for_test();
+            let id = if rotate_child { 2 } else { 1 };
+            let shape = actual.pool.get(id).unwrap().clone();
+            assert!(actual.set_modifier_box(
+                id,
+                shape.x,
+                shape.y,
+                if rotate_child { shape.w } else { 200. / scale },
+                shape.h,
+                if rotate_child { 37. } else { 0. },
+                0.,
+                false
+            ));
+            drag_frame(&mut actual);
+            let first_preview = actual.read_screen_rgba_for_test();
+            drag_rest(&mut actual);
+            let settled_preview = actual.read_screen_rgba_for_test();
+            let mut reference = box_preview_fixture(scale, Some(rotate_child));
+            drag_rest(&mut reference);
+            let expected = reference.read_screen_rgba_for_test();
+            assert!(
+                differences(&initial, &expected) > 16,
+                "positive witness scale={scale}, rotate_child={rotate_child}"
+            );
+            assert_eq!(
+                differences(&settled_preview, &expected),
+                0,
+                "settled preview scale={scale}, rotate_child={rotate_child}"
+            );
+            assert_eq!(
+                differences(&first_preview, &expected),
+                0,
+                "first preview scale={scale}, rotate_child={rotate_child}"
+            );
+        }
+    }
+}
