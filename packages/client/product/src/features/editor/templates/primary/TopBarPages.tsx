@@ -21,7 +21,8 @@ import {
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 import { TOP_BAR_SEPARATOR_CLASS_NAME } from './topBarStyles';
 import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
-import { PageAgentWorkIndicator } from '@/features/agent/ui/PageAgentWorkIndicator';
+import { useAgentCanvasRuns } from '@/features/agent/hooks/useAgentCanvasRuns';
+import { AgentWorkIndicator } from '@/features/agent/ui/AgentWorkIndicator';
 import { AddSpaceButton } from './page-tabs/AddSpaceButton';
 import { PageTab, type PageTabMenuItem } from './page-tabs/PageTab';
 import { SplitDropPreview } from './page-tabs/SplitDropPreview';
@@ -44,6 +45,8 @@ export function TopBarPages() {
   const editor = useEditorSpace();
   const doc = useWorkspaceDoc();
   const identity = useWorkspaceViewIdentity();
+  const agentRuns = useAgentCanvasRuns(doc);
+  const workingPageIds = new Set(agentRuns.flatMap((run) => run.pageIds));
   const { stripRef, zone, onDragStart, onDragEnd, consumedByDrag } =
     useEditorTabDrag();
   const [editing, setEditing] = useState<string | null>(null);
@@ -175,14 +178,12 @@ export function TopBarPages() {
             workSurfaceCandidate={active}
             editing={editing === tab.id}
             workIndicator={
-              <>
-                {editable && resource.kind === 'canvas' ? (
-                  <PageAgentWorkIndicator
-                    document={doc}
-                    pageId={resource.pageId}
-                  />
-                ) : null}
-              </>
+              ownPage && workingPageIds.has(ownPage.pageId) ? (
+                <AgentWorkIndicator
+                  className='agent-page-loader'
+                  data-agent-page={ownPage.pageId}
+                />
+              ) : null
             }
             onActivate={() => {
               if (!consumedByDrag()) actions.activate(tab);
