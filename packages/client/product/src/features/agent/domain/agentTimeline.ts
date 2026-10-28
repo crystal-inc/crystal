@@ -1,3 +1,4 @@
+import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
   AgentSessionEvent,
   AgentSessionEventPayload,
@@ -22,6 +23,7 @@ export type AgentSubagentStatus =
 
 export interface AgentTextItem {
   readonly kind: 'text';
+  readonly artifactSeq?: number;
   readonly step: number;
   /** A continued assistant message gets a new segment after a user message. */
   readonly segmentSeq?: number;
@@ -35,6 +37,8 @@ export interface AgentUserMessageItem {
   readonly messageId: string;
   readonly text: string;
   readonly attachmentIds: readonly string[];
+  readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+  readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
 }
 export interface AgentToolItem {
   readonly kind: 'tool';
@@ -85,7 +89,10 @@ export interface AgentTimelineTurn {
   readonly turnId: string;
   readonly ordinal: number | null;
   readonly userText: string | null;
+  readonly fileDeviceId?: string;
   readonly attachmentIds: readonly string[];
+  readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+  readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
   readonly phase: AgentTurnPhase;
   readonly startedAtMs: number | null;
   readonly endedAtMs: number | null;
@@ -101,6 +108,7 @@ export interface AgentTimelineTurn {
 }
 export interface AgentTimeline {
   readonly lastSeq: number;
+  readonly artifacts?: readonly AgentArtifactEntry[];
   readonly turns: readonly AgentTimelineTurn[];
 }
 
@@ -177,6 +185,7 @@ function applyItem(
   items: readonly AgentTimelineItem[],
   payload: AgentSessionEventPayload,
   seq: number,
+  artifactSeq?: number,
 ): readonly AgentTimelineItem[] {
   switch (payload.kind) {
     case 'message.received':
@@ -192,9 +201,16 @@ function applyItem(
               messageId: payload.messageId,
               text: payload.text,
               attachmentIds: payload.attachmentIds,
+              ...(payload.fileMentions?.length
+                ? { fileMentions: payload.fileMentions }
+                : {}),
+              ...(payload.localFiles?.length
+                ? { localFiles: payload.localFiles }
+                : {}),
             },
           ];
     case 'message.delta': {
+      const imageContext = artifactSeq === undefined ? {} : { artifactSeq };
       const identity =
         payload.messageId === undefined ? {} : { messageId: payload.messageId };
       const index = items.findLastIndex(
@@ -205,6 +221,7 @@ function applyItem(
           ...items,
           {
             kind: 'text',
+            ...imageContext,
             ...identity,
             step: payload.step,
             attempt: payload.attempt,
@@ -218,6 +235,7 @@ function applyItem(
         // Retried steps replace only assistant output; accepted user messages survive.
         const retried: AgentTextItem = {
           kind: 'text',
+          ...imageContext,
           step: payload.step,
           ...identity,
           attempt: payload.attempt,
@@ -252,6 +270,7 @@ function applyItem(
           ...items,
           {
             kind: 'text',
+            ...imageContext,
             step: payload.step,
             segmentSeq: seq,
             ...identity,
@@ -262,10 +281,12 @@ function applyItem(
         ];
       return replaceAt(items, index, {
         ...text,
+        ...imageContext,
         text: text.text + payload.delta,
       });
     }
     case 'message.completed': {
+      const imageContext = artifactSeq === undefined ? {} : { artifactSeq };
       const index = items.findLastIndex(
         (item) => item.kind === 'text' && item.step === payload.step,
       );
@@ -274,6 +295,7 @@ function applyItem(
           ...items,
           {
             kind: 'text',
+            ...imageContext,
             step: payload.step,
             attempt: 1,
             text: payload.text,
@@ -296,6 +318,7 @@ function applyItem(
             : offset + item.text.length;
         const updated = {
           ...item,
+          ...(position === index && !userAfterLast ? imageContext : {}),
           text: payload.text.slice(offset, end),
           final: true,
         };
@@ -307,6 +330,7 @@ function applyItem(
             ...completed,
             {
               kind: 'text',
+              ...imageContext,
               step: payload.step,
               segmentSeq: seq,
               attempt: text.attempt,
@@ -358,17 +382,26 @@ function applyItem(
         () => newTool(payload.toolCallId, payload.name),
         (tool) => ({ ...tool, status: 'failed' }),
       );
-    case 'look.image':
+    case 'artifact.available':
       return upsertTool(
         items,
         payload.toolCallId,
         () => ({ ...newTool(payload.toolCallId, 'look'), status: 'completed' }),
         (tool) =>
-          tool.lookAssetRefs.includes(payload.assetRef)
+          tool.lookAssetRefs.includes(
+            payload.artifact.kind === 'image'
+              ? payload.artifact.assetRef
+              : `artifact:${payload.artifact.id}`,
+          )
             ? tool
             : {
                 ...tool,
-                lookAssetRefs: [...tool.lookAssetRefs, payload.assetRef],
+                lookAssetRefs: [
+                  ...tool.lookAssetRefs,
+                  payload.artifact.kind === 'image'
+                    ? payload.artifact.assetRef
+                    : `artifact:${payload.artifact.id}`,
+                ],
               },
       );
     case 'notice':
@@ -419,6 +452,7 @@ function applyToChild(
   path: readonly string[],
   payload: AgentSessionEventPayload,
   seq: number,
+  artifactSeq?: number,
 ): readonly AgentTimelineItem[] {
   const childSessionId = path[0];
   if (childSessionId === undefined) return items;
@@ -441,7 +475,13 @@ function applyToChild(
     path.length > 1
       ? {
           ...child,
-          items: applyToChild(child.items, path.slice(1), payload, seq),
+          items: applyToChild(
+            child.items,
+            path.slice(1),
+            payload,
+            seq,
+            artifactSeq,
+          ),
         }
       : terminal
         ? {
@@ -458,7 +498,10 @@ function applyToChild(
             code: payload.kind === 'turn.failed' ? payload.code : child.code,
             items: freezeText(child.items),
           }
-        : { ...child, items: applyItem(child.items, payload, seq) };
+        : {
+            ...child,
+            items: applyItem(child.items, payload, seq, artifactSeq),
+          };
   return index < 0 ? [...items, next] : replaceAt(items, index, next);
 }
 
@@ -472,6 +515,7 @@ function applyToTurn(
   payload: AgentSessionEventPayload,
   seq: number,
   createdAt: string,
+  artifactSeq?: number,
 ): AgentTimelineTurn {
   if (
     isTerminalPhase(turn.phase) &&
@@ -485,10 +529,17 @@ function applyToTurn(
         ordinal: payload.ordinal,
         userText: payload.text,
         attachmentIds: payload.attachmentIds,
+        ...(payload.fileMentions?.length
+          ? { fileMentions: payload.fileMentions }
+          : {}),
+        ...(payload.localFiles?.length
+          ? { localFiles: payload.localFiles }
+          : {}),
       };
     case 'turn.started':
       return {
         ...turn,
+        ...(payload.fileDeviceId ? { fileDeviceId: payload.fileDeviceId } : {}),
         ordinal: payload.ordinal,
         phase: isTerminalPhase(turn.phase) ? turn.phase : 'running',
         startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt),
@@ -528,7 +579,10 @@ function applyToTurn(
     case 'review.lint':
       return turn;
     default:
-      return { ...turn, items: applyItem(turn.items, payload, seq) };
+      return {
+        ...turn,
+        items: applyItem(turn.items, payload, seq, artifactSeq),
+      };
   }
 }
 
@@ -553,6 +607,13 @@ export function foldAgentEvent(
 ): AgentTimeline {
   if (event.seq <= timeline.lastSeq) return timeline;
   if (event.turnId === null) return { ...timeline, lastSeq: event.seq };
+  const artifacts =
+    event.payload.kind === 'artifact.available'
+      ? [
+          ...(timeline.artifacts ?? []),
+          { seq: event.seq, artifact: event.payload.artifact },
+        ]
+      : timeline.artifacts;
   // Child events retain their own turn id in the journal. The root's earlier
   // agent.spawned event identifies the parent card in this shared event log.
   const childSessionId = event.sessionPath[0];
@@ -568,7 +629,13 @@ export function foldAgentEvent(
   const current = index < 0 ? newTurn(event.turnId) : timeline.turns[index];
   const projected =
     event.sessionPath.length === 0
-      ? applyToTurn(current, event.payload, event.seq, event.createdAt)
+      ? applyToTurn(
+          current,
+          event.payload,
+          event.seq,
+          event.createdAt,
+          artifacts?.length ? event.seq : undefined,
+        )
       : {
           ...current,
           items: applyToChild(
@@ -576,6 +643,7 @@ export function foldAgentEvent(
             event.sessionPath,
             event.payload,
             event.seq,
+            artifacts?.length ? event.seq : undefined,
           ),
         };
   const activity = projectAgentActivity(
@@ -588,6 +656,7 @@ export function foldAgentEvent(
   const updated = activity ? { ...projected, activity } : projected;
   return {
     lastSeq: event.seq,
+    ...(artifacts ? { artifacts } : {}),
     turns:
       index < 0
         ? [...timeline.turns, updated]

@@ -1,15 +1,20 @@
+import { AGENT_IMAGE_TOOLS } from '@/features/ai-agent/domain/aiNotices';
 import type { AgentChatItemView } from './agentChatView';
 
 type Message = Extract<AgentChatItemView, { kind: 'text' | 'user-message' }>;
 type ActivityItem = Exclude<AgentChatItemView, Message>;
+type Tool = Extract<AgentChatItemView, { kind: 'tool' }>;
+
+/** Tools that keep their own visible row instead of joining a work group. */
+export const STANDALONE_AGENT_TOOLS: readonly string[] = [...AGENT_IMAGE_TOOLS];
 export type AgentChatActivityBlock = Readonly<{
   kind: 'activity-group';
   key: string;
   items: readonly ActivityItem[];
 }>;
-export type AgentChatBlock = Message | AgentChatActivityBlock;
+export type AgentChatBlock = Message | Tool | AgentChatActivityBlock;
 
-/** Consecutive work belongs to the gap between messages; updates retain its key. */
+/** Messages and standalone tools delimit consecutive work; updates retain its key. */
 export function buildAgentChatBlocks(
   items: readonly AgentChatItemView[],
 ): readonly AgentChatBlock[] {
@@ -18,7 +23,11 @@ export function buildAgentChatBlocks(
     | { kind: 'activity-group'; key: string; items: ActivityItem[] }
     | undefined;
   for (const item of items) {
-    if (item.kind === 'text' || item.kind === 'user-message') {
+    if (
+      item.kind === 'text' ||
+      item.kind === 'user-message' ||
+      (item.kind === 'tool' && STANDALONE_AGENT_TOOLS.includes(item.name))
+    ) {
       blocks.push(item);
       group = undefined;
     } else {

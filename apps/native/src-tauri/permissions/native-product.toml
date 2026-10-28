@@ -69,6 +69,7 @@ commands.allow = [
   "local_ai_browser_response",
   "local_project_create",
   "local_code_project",
+  "local_ai_file",
   "local_ai_cancel",
   "local_ai_acknowledge",
   "local_ai_status",

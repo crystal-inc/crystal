@@ -1,10 +1,19 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import type {
   AgentSessionEvent,
   AgentSessionEventPayload,
 } from '@repo/api-contracts';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AgentChat,
   type AgentChatContextValue,
@@ -25,6 +34,7 @@ const actions: AgentChatContextValue['actions'] = {
   stop: vi.fn(),
   addAttachments: vi.fn(async () => {}),
   addPickedFiles: vi.fn(),
+      syncDraftAttachments: vi.fn(),
   attachLink: vi.fn(),
   removeAttachment: vi.fn(),
   undoTurn: vi.fn(async () => {}),
@@ -66,6 +76,12 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.useRealTimers();
+});
+
+beforeAll(() => {
+  if (!document.elementFromPoint) document.elementFromPoint = () => null;
+  Range.prototype.getClientRects ??= () => Object.assign([], { item: () => null });
+  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 });
 
 describe('AgentChat compounds', () => {
@@ -807,7 +823,7 @@ describe('AgentChat compounds', () => {
       screen.getByRole('log', { name: 'Agent conversation' }).children,
     ).toHaveLength(0);
     const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
-    expect(prompt.getAttribute('placeholder')).toBe(
+    expect(prompt.getAttribute('aria-placeholder')).toBe(
       'What do you want to create?',
     );
     expect(document.activeElement).toBe(prompt);
@@ -1779,7 +1795,272 @@ describe('AgentChat compounds', () => {
     ).toBe('Editing: Card');
   });
 
-  it('renders a turn with a tool and nested child, without look screenshots', async () => {
+  it('keeps image inspection separate and only mounts its images after the user expands it', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    const renderLookImage = vi.fn((assetRef: string) => (
+      <AgentChat.LookThumbnail src={`https://example.test/${assetRef}.png`} />
+    ));
+    const tool: Extract<AgentChatItemView, { kind: 'tool' }> = {
+      kind: 'tool',
+      key: 'read',
+      name: 'read',
+      label: 'Reading page',
+      status: 'completed',
+      statusLabel: null,
+      detail: null,
+      changedIds: [],
+      lookAssetRefs: [],
+      photoAttribution: null,
+      subagents: [],
+    };
+    const turn: AgentChatContextValue['state']['turns'][number] = {
+      turnId: 'preview-turn',
+      userText: null,
+      attachmentCount: 0,
+      pending: false,
+      phase: 'running',
+      timing: null,
+      outcome: null,
+      items: [
+        tool,
+        {
+          ...tool,
+          key: 'preview',
+          name: 'look',
+          label: 'Viewed an image',
+          lookAssetRefs: ['first', 'second'],
+        },
+        { ...tool, key: 'guide', name: 'guide', label: 'Guidance' },
+      ],
+    };
+    render(
+      <AgentChat.Provider
+        value={{ ...chat, meta: { ...chat.meta, renderLookImage } }}
+      >
+        <AgentChat.Turn turn={turn} />
+      </AgentChat.Provider>,
+    );
+    const preview = screen.getByRole('group', { name: 'Viewed an image' });
+    expect(preview.closest('[aria-label="Work between messages"]')).toBeNull();
+    expect(
+      screen.getAllByRole('group', { name: 'Work between messages' }),
+    ).toHaveLength(2);
+    expect(renderLookImage).not.toHaveBeenCalled();
+    expect(screen.queryByRole('img', { name: 'Design preview' })).toBeNull();
+    await user.click(
+      within(preview).getByText('Viewed an image', { exact: true }),
+    );
+    expect(
+      screen
+        .getAllByRole('img', { name: 'Design preview' })
+        .map((image) => image.getAttribute('src')),
+    ).toEqual([
+      'https://example.test/first.png',
+      'https://example.test/second.png',
+    ]);
+    await user.click(
+      within(preview).getByText('Viewed an image', { exact: true }),
+    );
+    expect(screen.queryByRole('img', { name: 'Design preview' })).toBeNull();
+  });
+
+  it('removes the image disclosure when originals disappear and omits broken images', async () => {
+    const user = userEvent.setup();
+    const chat = value();
+    const client = new QueryClient();
+    let exists = true;
+    const read = vi.fn(async (source: { kind: string; assetRef?: string }) =>
+      source.assetRef === 'missing'
+        ? null
+        : source.assetRef === 'broken'
+          ? 'asset://broken'
+          : exists
+            ? 'asset://valid'
+            : null,
+    );
+    const descriptor = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      'src',
+    )!;
+    const setter = vi
+      .spyOn(HTMLImageElement.prototype, 'src', 'set')
+      .mockImplementation(function (this: HTMLImageElement, src: string) {
+        descriptor.set!.call(this, src);
+        if (src)
+          queueMicrotask(() =>
+            this.dispatchEvent(
+              new Event(src === 'asset://broken' ? 'error' : 'load'),
+            ),
+          );
+      });
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AgentChat.Provider
+            value={{
+              ...chat,
+              meta: {
+                ...chat.meta,
+                renderImageInspection: (sources, render) => (
+                  <AgentChatImageInspection
+                    scope='s1'
+                    sources={sources}
+                    read={read}
+                  >
+                    {render}
+                  </AgentChatImageInspection>
+                ),
+              },
+            }}
+          >
+            <AgentChat.ToolCard
+              item={{
+                kind: 'tool',
+                key: 'inspection',
+                name: 'look',
+                label: 'Viewed an image',
+                status: 'completed',
+                statusLabel: null,
+                detail: null,
+                changedIds: [],
+                lookAssetRefs: ['valid', 'missing', 'broken'],
+                photoAttribution: null,
+                subagents: [],
+              }}
+            />
+          </AgentChat.Provider>
+        </QueryClientProvider>,
+      );
+      const row = screen.getByRole('group', { name: 'Viewed an image' });
+      expect(row.querySelector('summary')).toBeNull();
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole('group', { name: 'Viewed an image' })
+            .querySelector('summary'),
+        ).not.toBeNull(),
+      );
+      await user.click(screen.getByText('Viewed an image', { exact: true }));
+      expect(
+        screen.getAllByRole('img', { name: 'Design preview' }),
+      ).toHaveLength(1);
+      expect(screen.getByRole('img').getAttribute('src')).toBe('asset://valid');
+      exists = false;
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await waitFor(() =>
+        expect(
+          screen.getByRole('group', { name: 'Viewed an image' }).tagName,
+        ).toBe('DIV'),
+      );
+      expect(screen.queryByRole('img')).toBeNull();
+      expect(screen.queryByText('Preview')).toBeNull();
+    } finally {
+      setter.mockRestore();
+      client.clear();
+    }
+  });
+
+  it.each([null, 'Failed.'])(
+    'does not offer an image disclosure when its preview is unavailable, with detail %s',
+    (detail) => {
+      const chat = value();
+      render(
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            meta: {
+              ...chat.meta,
+              renderImageInspection: (_sources, render) => render(null),
+            },
+          }}
+        >
+          <AgentChat.ToolCard
+            item={{
+              kind: 'tool',
+              key: 'missing',
+              name: 'look',
+              label: 'Viewed an image',
+              status: 'completed',
+              statusLabel: null,
+              detail,
+              changedIds: [],
+              lookAssetRefs: ['missing-image'],
+              photoAttribution: null,
+              subagents: [],
+            }}
+          />
+        </AgentChat.Provider>,
+      );
+      const row = screen.getByRole('group', { name: 'Viewed an image' });
+      expect(row.tagName).toBe('DIV');
+      expect(row.querySelector('summary')).toBeNull();
+      expect(row.querySelector('svg')).toBeNull();
+      expect(screen.queryByText('Preview')).toBeNull();
+    },
+  );
+
+  it.each(['native:codex:view_image', 'native:claude:view_image'])(
+    'shows a native image when its %s inspection tool is expanded',
+    async (name) => {
+      const user = userEvent.setup();
+      const chat = value();
+      const renderFile = vi.fn((file: { path: string }, alt?: string) => (
+        <img src={`asset://localhost${file.path}`} alt={alt} />
+      ));
+      render(
+        <AgentChat.Provider
+          value={{
+            ...chat,
+            state: {
+              ...chat.state,
+              artifacts: [
+                {
+                  seq: 7,
+                  artifact: {
+                    kind: 'file',
+                    id: 'native-preview',
+                    references: ['/workspace/preview.png'],
+                    file: { deviceId: 'mac', path: '/workspace/preview.png' },
+                  },
+                },
+              ],
+            },
+            meta: { ...chat.meta, renderFile },
+          }}
+        >
+          <AgentChat.ToolCard
+            item={{
+              kind: 'tool',
+              key: 'view-image',
+              name,
+              label: 'Viewed an image',
+              status: 'completed',
+              statusLabel: null,
+              detail: null,
+              changedIds: [],
+              lookAssetRefs: ['artifact:native-preview'],
+              photoAttribution: null,
+              subagents: [],
+            }}
+          />
+        </AgentChat.Provider>,
+      );
+      expect(renderFile).not.toHaveBeenCalled();
+      await user.click(screen.getByText('Viewed an image', { exact: true }));
+      expect(
+        screen.getByRole('img', { name: 'Preview' }).getAttribute('src'),
+      ).toBe('asset://localhost/workspace/preview.png');
+      expect(renderFile).toHaveBeenCalledWith(
+        { deviceId: 'mac', path: '/workspace/preview.png' },
+        'Preview',
+      );
+    },
+  );
+
+  it('renders a turn with a tool and nested child', async () => {
     const user = userEvent.setup();
     const chat = value();
     const turn: AgentChatContextValue['state']['turns'][number] = {

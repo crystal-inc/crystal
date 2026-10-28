@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { createContext, memo, use, useMemo, useState } from 'react';
 import { defaultUrlTransform } from 'react-markdown';
 import {
@@ -8,7 +9,7 @@ import {
   type BlockProps,
   type Components,
 } from 'streamdown';
-import './AiChatMessageContent.css';
+import './MarkdownContent.css';
 
 const REVEAL: AnimateOptions = {
   animation: 'ai-chat-reveal',
@@ -50,6 +51,7 @@ const COMPONENTS: Components = {
 
 type MarkdownNode = {
   type: string;
+  value?: string;
   tagName?: string;
   properties?: Record<string, unknown>;
   children?: MarkdownNode[];
@@ -80,8 +82,79 @@ function rehypeRevealTail() {
   };
 }
 
+function imageParagraphs(paragraph: MarkdownNode): MarkdownNode[] {
+  if (
+    paragraph.tagName !== 'p' ||
+    !paragraph.children?.some((part) => part.tagName === 'img')
+  )
+    return [paragraph];
+  const parts: MarkdownNode[] = [];
+  let run: MarkdownNode[] = [];
+  let images = false;
+  const flush = () => {
+    if (run.length) parts.push({ ...paragraph, children: run });
+    run = [];
+  };
+  for (const child of paragraph.children) {
+    if (
+      child.tagName === 'br' ||
+      (child.type === 'text' && /^\s*$/.test(child.value ?? ''))
+    ) {
+      run.push(child);
+      continue;
+    }
+    const nextImages = child.tagName === 'img';
+    if (run.length && images !== nextImages) flush();
+    images = nextImages;
+    run.push(child);
+  }
+  flush();
+  return parts;
+}
+
+function rehypeImageResults() {
+  return function groupImages(node: MarkdownNode) {
+    if (!node.children) return;
+    node.children.forEach(groupImages);
+    const grouped: MarkdownNode[] = [];
+    let gallery: MarkdownNode | undefined;
+    for (const child of node.children.flatMap(imageParagraphs)) {
+      const images =
+        child.tagName === 'p' &&
+        child.children?.length &&
+        child.children.every(
+          (part) =>
+            part.tagName === 'img' ||
+            part.tagName === 'br' ||
+            (part.type === 'text' && /^\s*$/.test(part.value ?? '')),
+        )
+          ? child.children.filter((part) => part.tagName === 'img')
+          : undefined;
+      if (images?.length) {
+        if (!gallery) {
+          gallery = {
+            type: 'element',
+            tagName: 'div',
+            properties: { className: ['ai-chat-image-results'] },
+            children: [],
+          };
+          grouped.push(gallery);
+        }
+        gallery.children!.push(...images);
+      } else {
+        // Whitespace between Markdown paragraphs does not split an image row.
+        if (child.type !== 'text' || !/^\s*$/.test(child.value ?? ''))
+          gallery = undefined;
+        grouped.push(child);
+      }
+    }
+    node.children = grouped;
+  };
+}
+
 const REMARK_PLUGINS = [remarkSkipHtml];
 const REHYPE_PLUGINS: [] = [];
+const ARTIFACT_REHYPE_PLUGINS = [rehypeImageResults];
 const MessageStreaming = createContext(false);
 
 // A message is one CommonMark document. Streamdown's GFM block splitter can
@@ -116,19 +189,44 @@ function MessageBlock(props: BlockProps) {
   );
 }
 
-/** Readable assistant prose; user messages keep their original formatting. */
-export const AiChatMessageContent = memo(function AiChatMessageContent({
+/** Shared Markdown rendering for chat prose and read-only file previews. */
+export const MarkdownContent = memo(function MarkdownContent({
   content,
   streaming = false,
-}: Readonly<{ content: string; streaming?: boolean }>) {
+  renderArtifact,
+  className,
+}: Readonly<{
+  content: string;
+  className?: string;
+  streaming?: boolean;
+  renderArtifact?: (reference: string, alt: string) => ReactNode;
+}>) {
+  const components = useMemo<Components>(
+    () =>
+      renderArtifact
+        ? {
+            ...COMPONENTS,
+            img: ({ src, alt }) =>
+              src ? renderArtifact(src, alt ?? '') : <span>{alt}</span>,
+          }
+        : COMPONENTS,
+    [renderArtifact],
+  );
+  const transform = useMemo(
+    () => (url: string, key: string) =>
+      key === 'src' && renderArtifact ? url : defaultUrlTransform(url),
+    [renderArtifact],
+  );
   return (
     <MessageStreaming value={streaming}>
       <Streamdown
-        className='ai-chat-message-content space-y-0'
-        components={COMPONENTS}
+        className={`markdown-content space-y-0 ${className ?? ''}`}
+        components={components}
         remarkPlugins={REMARK_PLUGINS}
-        rehypePlugins={REHYPE_PLUGINS}
-        urlTransform={defaultUrlTransform}
+        rehypePlugins={
+          renderArtifact ? ARTIFACT_REHYPE_PLUGINS : REHYPE_PLUGINS
+        }
+        urlTransform={transform}
         skipHtml
         controls={false}
         parseIncompleteMarkdown={false}

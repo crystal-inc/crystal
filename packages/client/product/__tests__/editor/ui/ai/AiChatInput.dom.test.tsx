@@ -117,10 +117,10 @@ describe('AiChatInput', () => {
     });
     expect(image.src).toBe('asset://hero');
     expect(image.classList.contains('size-[84px]')).toBe(true);
-    expect(image.parentElement?.classList.contains('border')).toBe(true);
-    expect(image.parentElement?.classList.contains('border-border/60')).toBe(
-      true,
-    );
+    expect(image.closest('[title]')?.classList.contains('border')).toBe(true);
+    expect(
+      image.closest('[title]')?.classList.contains('border-border/60'),
+    ).toBe(true);
     expect(screen.getByText('brief.md')).toBeTruthy();
     expect(
       screen.getByLabelText('Attached files').classList.contains('h-[84px]'),
@@ -130,6 +130,18 @@ describe('AiChatInput', () => {
         .getByRole('region', { name: 'AI prompt' })
         .classList.contains('h-[192px]'),
     ).toBe(true);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open image: hero.png' }),
+    );
+    expect(
+      within(screen.getByRole('dialog', { name: 'hero.png' }))
+        .getByRole('img')
+        .getAttribute('src'),
+    ).toBe('asset://hero');
+    await user.click(
+      screen.getByRole('button', { name: 'Close image preview' }),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Remove hero.png' }));
     expect(onRemoveAttachment).toHaveBeenCalledWith('attachment-image');

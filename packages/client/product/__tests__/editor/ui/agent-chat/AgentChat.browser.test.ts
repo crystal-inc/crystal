@@ -46,6 +46,7 @@ function conversationValue(
       stop: vi.fn(),
       addAttachments: vi.fn(async () => {}),
       addPickedFiles: vi.fn(),
+      syncDraftAttachments: vi.fn(),
       attachLink: vi.fn(),
       removeAttachment: vi.fn(),
       undoTurn: vi.fn(async () => {}),
@@ -243,6 +244,63 @@ it('keeps connectors out of chat messages and bounds tool histories without coll
     expect(getComputedStyle(list).maskImage).toBe('none');
     expect(list.hasAttribute('data-overflowing')).toBe(false);
     expect(list.scrollHeight).toBe(list.clientHeight);
+    timeline = EMPTY_AGENT_TIMELINE;
+    append(
+      { kind: 'turn.started', ordinal: 1 },
+      {
+        kind: 'tool.started',
+        step: 0,
+        toolCallId: 'preview',
+        name: 'look',
+        subject: null,
+        count: 0,
+      },
+      {
+        kind: 'artifact.available',
+        toolCallId: 'preview',
+        artifact: {
+          kind: 'image',
+          id: 'preview',
+          assetRef: `sha256:${'a'.repeat(64)}`,
+          references: [],
+        },
+      },
+      {
+        kind: 'tool.completed',
+        toolCallId: 'preview',
+        name: 'look',
+        subject: null,
+        count: 0,
+        changedIds: [],
+        lint: null,
+      },
+    );
+    render();
+    const imageRow = host.querySelector<HTMLDetailsElement>(
+      '[aria-label="Viewed an image"]',
+    )!;
+    const summary = imageRow.querySelector('summary')!;
+    const imageLabel = [...summary.querySelectorAll('span')].find(
+      (span) => span.textContent === 'Viewed an image',
+    )!;
+    const thinking = host.querySelector<HTMLElement>(
+      '[aria-label="Current activity"]',
+    )!;
+    expect(imageLabel.getBoundingClientRect().left).toBe(
+      thinking.getBoundingClientRect().left,
+    );
+    expect(getComputedStyle(summary).lineHeight).toBe(
+      getComputedStyle(thinking).lineHeight,
+    );
+    const chevron = summary.querySelector('svg')!;
+    expect(
+      chevron.getBoundingClientRect().left -
+        imageLabel.getBoundingClientRect().right,
+    ).toBeLessThanOrEqual(8);
+    expect(summary.querySelector('[class*="absolute"]')).toBeNull();
+    await page.getByText('Viewed an image', { exact: true }).click();
+    expect(imageRow.open).toBe(true);
+    expect(imageRow.textContent).toContain(`sha256:${'a'.repeat(64)}`);
   } finally {
     root.unmount();
     host.remove();
@@ -295,7 +353,7 @@ it('shares Thinking shimmer with only the current tool and stops it in history a
   };
   try {
     append({ kind: 'turn.started', ordinal: 1 });
-    const thinking = animation(current().querySelector('span')!);
+    const thinking = animation(current());
     expect(thinking).toEqual(['agent-chat-current-shine', '2.6s', 'infinite']);
     append({
       kind: 'tool.started',
@@ -342,7 +400,7 @@ it('shares Thinking shimmer with only the current tool and stops it in history a
       delta: 'The command finished.',
     });
     expect(current().textContent).toBe('Thinking…');
-    expect(animation(current().querySelector('span')!)).toEqual(thinking);
+    expect(animation(current())).toEqual(thinking);
     expect(host.textContent).toContain('The command finished.');
     append({ kind: 'turn.completed' });
     expect(host.querySelector('.agent-chat-current-label')).toBeNull();

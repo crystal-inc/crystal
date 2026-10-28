@@ -1,3 +1,4 @@
+import { createAgentComposerDrafts } from '@/features/agent/application/agentComposerDrafts';
 import type {
   AgentSessionEvent,
   AgentSessionEventPayload,
@@ -69,7 +70,9 @@ export function createFakeAgentSessionService(
     listSessions: async (documentId) =>
       sessions.filter((s) => s.documentId === documentId),
   });
+  const drafts = createAgentComposerDrafts();
   const service: AgentSessionService = {
+    drafts,
     captureLaunch: () => ({
       createSession: (input) => service.createSession(input),
       sendMessage: (input) => service.sendMessage(input),
@@ -100,12 +103,19 @@ export function createFakeAgentSessionService(
       timelines.notePending(sessionId, { turnId, text });
       return { turnId };
     }),
+    readLocalFile: async () => null,
+    openLocalFile: async () => undefined,
     cancelTurn: vi.fn(async () => 'requested' as const),
     listUndoableTurns: vi.fn(async () => [] as readonly string[]),
     undoTurn: vi.fn(async () => ({
       result: 'undone' as const,
       reverted: 1,
       skipped: 0 as const,
+    })),
+    readAttachment: vi.fn(async () => ({
+      name: 'file.txt',
+      mediaType: 'text/plain',
+      base64: 'eA==',
     })),
     readLookImage: vi.fn(async () => ({
       mediaType: 'image/png' as const,
@@ -114,6 +124,7 @@ export function createFakeAgentSessionService(
     timelines,
     canvas,
     dispose: () => {
+      drafts.clear();
       canvas.dispose();
       timelines.dispose();
     },
@@ -127,7 +138,13 @@ export function createFakeAgentSessionService(
     const log = logs.get(sessionId) ?? [];
     for (const payload of payloads) {
       const cursor = log.at(-1)?.seq ?? 0;
-      log.push({ seq: cursor + (payload.kind === 'stream.ready' ? 0 : 1), turnId, sessionPath: [...sessionPath], payload, createdAt: new Date(0).toISOString() });
+      log.push({
+        seq: cursor + (payload.kind === 'stream.ready' ? 0 : 1),
+        turnId,
+        sessionPath: [...sessionPath],
+        payload,
+        createdAt: new Date(0).toISOString(),
+      });
     }
     logs.set(sessionId, log);
     const set = wakers.get(sessionId);

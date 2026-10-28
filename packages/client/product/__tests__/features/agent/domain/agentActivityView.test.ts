@@ -143,6 +143,49 @@ describe('agent activity view', () => {
     ]);
   });
 
+  it('ends the prior live tool group at a standalone image inspection and resumes grouping after it', () => {
+    const events = [
+      started,
+      editing,
+      edited,
+      event(4, {
+        kind: 'tool.started',
+        step: 1,
+        toolCallId: 'preview',
+        name: 'look',
+        subject: null,
+        count: 0,
+      }),
+    ];
+    const preview = view(events);
+    expect(preview.work.map((block) => block.kind)).toEqual([
+      'activity-group',
+      'tool',
+    ]);
+    expect(preview.work[1]).toMatchObject({
+      name: 'look',
+      label: 'Viewed an image',
+    });
+    expect(preview.liveWorkKey).toBeNull();
+    const next = view([
+      ...events,
+      event(5, {
+        kind: 'tool.started',
+        step: 2,
+        toolCallId: 'guide',
+        name: 'guide',
+        subject: null,
+        count: 0,
+      }),
+    ]);
+    expect(next.work.map((block) => block.kind)).toEqual([
+      'activity-group',
+      'tool',
+      'activity-group',
+    ]);
+    expect(next.liveWorkKey).toBe('work:tool:guide');
+  });
+
   it('advances current work from thinking to tools to writing without inventing persisted status rows', () => {
     expect(view([started])).toMatchObject({
       current: { label: 'Thinking…' },

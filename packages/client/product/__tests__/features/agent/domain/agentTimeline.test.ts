@@ -21,6 +21,99 @@ const fold = (...events: AgentSessionEvent[]) =>
 const asset = `sha256:${'a'.repeat(64)}`;
 
 describe('agent timeline', () => {
+  it('keeps the pre-steering image version when completion appends a continuation', () => {
+    const first = {
+      kind: 'image' as const,
+      id: asset,
+      assetRef: asset,
+      references: ['/tmp/same.png'],
+    };
+    const second = {
+      ...first,
+      id: `sha256:${'b'.repeat(64)}`,
+      assetRef: `sha256:${'b'.repeat(64)}`,
+    };
+    const before = '![Before](/tmp/same.png)';
+    const after = '![After](/tmp/same.png)';
+    const timeline = fold(
+      event(1, {
+        kind: 'artifact.available',
+        toolCallId: 'one',
+        artifact: first,
+      }),
+      event(2, { kind: 'message.delta', step: 1, attempt: 1, delta: before }),
+      event(3, {
+        kind: 'message.received',
+        messageId: 'steer',
+        text: 'Change it',
+        attachmentIds: [],
+      }),
+      event(4, {
+        kind: 'artifact.available',
+        toolCallId: 'two',
+        artifact: second,
+      }),
+      event(5, { kind: 'message.completed', step: 1, text: before + after }),
+    );
+    expect(
+      timeline.turns[0]?.items
+        .filter((item) => item.kind === 'text')
+        .map((item) => ({ text: item.text, artifactSeq: item.artifactSeq })),
+    ).toEqual([
+      { text: before, artifactSeq: 2 },
+      { text: after, artifactSeq: 5 },
+    ]);
+  });
+
+  it('retains the observed file snapshot for each message across later overwrites and replay', () => {
+    const first = {
+      kind: 'image' as const,
+      id: asset,
+      assetRef: asset,
+      references: ['/tmp/same.png'],
+    };
+    const second = {
+      ...first,
+      id: `sha256:${'b'.repeat(64)}`,
+      assetRef: `sha256:${'b'.repeat(64)}`,
+    };
+    const events = [
+      event(1, {
+        kind: 'artifact.available',
+        toolCallId: 'one',
+        artifact: first,
+      }),
+      event(2, {
+        kind: 'message.delta',
+        step: 1,
+        attempt: 1,
+        delta: '![First](/tmp/same.png)',
+      }),
+      event(3, {
+        kind: 'message.completed',
+        step: 1,
+        text: '![First](/tmp/same.png)',
+      }),
+      event(4, {
+        kind: 'artifact.available',
+        toolCallId: 'two',
+        artifact: second,
+      }),
+      event(5, {
+        kind: 'message.completed',
+        step: 2,
+        text: '![Second](/tmp/same.png)',
+      }),
+    ];
+    const timeline = fold(...events);
+    expect(
+      timeline.turns[0]?.items
+        .filter((item) => item.kind === 'text')
+        .map((item) => item.artifactSeq),
+    ).toEqual([3, 5]);
+    expect(foldAgentEvents(timeline, events)).toBe(timeline);
+  });
+
   it('places completion-only continuation after the accepted steering message', () => {
     const timeline = fold(
       event(1, { kind: 'message.delta', step: 0, attempt: 1, delta: 'Before' }),
@@ -469,9 +562,21 @@ describe('agent timeline', () => {
         subject: null,
         count: 0,
       }),
-      event(2, { kind: 'look.image', toolCallId: 'l', assetRef: asset }),
-      event(3, { kind: 'look.image', toolCallId: 'l', assetRef: asset }),
-      event(4, { kind: 'look.image', toolCallId: 'orphan', assetRef: asset }),
+      event(2, {
+        kind: 'artifact.available',
+        toolCallId: 'l',
+        artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
+      }),
+      event(3, {
+        kind: 'artifact.available',
+        toolCallId: 'l',
+        artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
+      }),
+      event(4, {
+        kind: 'artifact.available',
+        toolCallId: 'orphan',
+        artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
+      }),
     );
     expect(timeline.turns[0]?.items).toEqual([
       expect.objectContaining({ toolCallId: 'l', lookAssetRefs: [asset] }),

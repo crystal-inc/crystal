@@ -46,6 +46,8 @@ interface DialogProps {
   children: ReactNode;
   /** Optional acquired trigger; the existing focus manager owns restoration and retirement. */
   returnFocus?: MutableRefObject<HTMLElement | null>;
+  /** Preferred initial focus target inside the dialog. */
+  initialFocus?: MutableRefObject<HTMLElement | null>;
 }
 
 const DRAG_HANDLE = '[data-dialog-header]';
@@ -70,6 +72,7 @@ export function Dialog({
   ariaLabel,
   children,
   returnFocus,
+  initialFocus,
 }: DialogProps): JSX.Element | null {
   const { setFloating, context, getFloatingProps } = useOverlay({
     open,
@@ -110,6 +113,7 @@ export function Dialog({
         context={context}
         modal={!isAnchored}
         returnFocus={returnFocus}
+        initialFocus={initialFocus}
       >
         {isAnchored ? (
           <DraggableContent

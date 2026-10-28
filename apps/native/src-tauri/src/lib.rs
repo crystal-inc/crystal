@@ -345,6 +345,8 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = local_ai::file_previews::register(builder);
     // macOS window movement belongs to the shell, including before the product
     // mounts and when loading/auth/failure screens replace the editor chrome.
     #[cfg(target_os = "macos")]
@@ -750,6 +752,8 @@ pub fn run() {
             local_ai::local_project_create,
             #[cfg(target_os = "macos")]
             local_ai::local_code_project,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_file,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_dispose,
             #[cfg(target_os = "macos")]

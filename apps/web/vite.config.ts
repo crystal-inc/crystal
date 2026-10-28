@@ -1,3 +1,8 @@
+import {
+  documentPreviewAssets,
+  documentPreviewDependencies,
+  documentPreviewPrebundle,
+} from '../../packages/client/product/scripts/document-preview-assets.ts';
 import { devApiProxy } from '../../scripts/dev-api-proxy.ts';
 import { benchWorkspaceFilesPlugin } from '../../scripts/bench-workspace-files.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
@@ -54,6 +59,7 @@ export default defineConfig({
     extensions: viteExtensions({ host: 'web' }),
   },
   plugins: [
+    documentPreviewAssets(),
     benchWorkspaceFilesPlugin(),
     devClientCatalogEnvPlugin(),
     e2eBuildFlagPlugin(),
@@ -62,9 +68,10 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
   ],
   optimizeDeps: {
-    include: ['kiwi-schema', 'pako', 'jszip'],
+    include: documentPreviewPrebundle,
+    include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle],
     // Keep the module beside its WASM, which it resolves using import.meta.url.
-    exclude: ['harfbuzzjs'],
+    exclude: ['harfbuzzjs', ...documentPreviewDependencies],
   },
   // Module workers (the page preview worker's); they may split chunks.
   worker: { format: 'es' },

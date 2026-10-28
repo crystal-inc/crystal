@@ -12,7 +12,7 @@ type ResolveRelease = for<'a> fn(
 ) -> BoxFuture<'a, Result<Option<Artifact>, String>>;
 
 const CODEX_MINIMUM_VERSION: &str = "0.161.0";
-const CLAUDE_MINIMUM_VERSION: &str = "2.1.289";
+const CLAUDE_MINIMUM_VERSION: &str = "2.1.299";
 
 pub(super) struct Policy {
     pub provider: Provider,

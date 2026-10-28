@@ -1,3 +1,8 @@
+import {
+  documentPreviewAssets,
+  documentPreviewDependencies,
+  documentPreviewPrebundle,
+} from './scripts/document-preview-assets.ts';
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
@@ -12,6 +17,7 @@ const includeProfilerBenchmarks =
 // their suites run here, under this package's setup files.
 const excludeVendor = ['**/node_modules/**', '**/dist/**'];
 const aliasResolve = {
+  dedupe: ['react', 'react-dom'],
   alias: {
     '@': resolve(__dirname, 'src'),
     '@test': resolve(__dirname, '__tests__'),
@@ -100,7 +106,8 @@ export default defineConfig({
       },
       {
         resolve: aliasResolve,
-        plugins: [react()],
+        plugins: [react(), documentPreviewAssets()],
+        worker: { format: 'es' },
         test: {
           name: 'accessibility-browser',
           include: ['__tests__/**/*.browser.test.ts'],
@@ -114,10 +121,10 @@ export default defineConfig({
         },
         // Exercise the same WASM asset loading as the apps' Vite dev servers.
         optimizeDeps: {
-          exclude: ['harfbuzzjs'],
+          exclude: ['harfbuzzjs', ...documentPreviewDependencies],
           // Pre-bundle the direct mount entry before test modules load,
           // avoiding late dependency discovery and mid-test page reloads.
-          include: ['react-dom/client'],
+          include: ['react-dom/client', 'jszip', ...documentPreviewPrebundle],
         },
       },
     ],

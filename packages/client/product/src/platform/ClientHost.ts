@@ -31,6 +31,18 @@ export type ProviderPreparationProgress =
   | { phase: 'ready' };
 
 export interface LocalAiHost {
+  /** Platform file access; web must transfer selected Files rather than expose native paths. */
+  localFile?(
+    request: import('@repo/api-contracts').LocalFileRequest,
+  ): Promise<
+    | (import('@repo/api-contracts').AgentLocalFile & {
+        previewUrl: string;
+        /** Desktop association lookup; absent on platforms without native file opening. */
+        canOpenExternally?: boolean;
+        posterUrl?: string;
+      })
+    | null
+  >;
   registerCodeProjectWorkspace?(
     workspaceId: string,
     principalId: string,

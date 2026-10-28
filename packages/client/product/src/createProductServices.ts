@@ -370,6 +370,7 @@ export function createProductServices(options: {
   });
   const agent = createAgentSessionService({
     captureRequest: captureAgentRequest,
+    localFiles: () => options.localHost?.()?.localFile,
     api,
     connectDevice: () => {
       assertFull();

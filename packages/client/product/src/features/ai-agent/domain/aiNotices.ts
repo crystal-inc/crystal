@@ -345,6 +345,14 @@ export const AGENT_FRAME_GONE_NOTICE: AiNotice = {
   message: 'This frame is no longer in the document.',
 };
 
+/** Canvas and native image inspection share one label and presentation family. */
+export const AGENT_IMAGE_TOOLS: readonly string[] = [
+  'look',
+  'native:codex:view_image',
+  'native:claude:view_image',
+];
+const AGENT_IMAGE_TOOL_LABEL = 'Viewed an image';
+
 /** Native tools share the normal cards, with fixed copy that never includes CLI input. */
 const NATIVE_TOOL_LABELS: Readonly<Record<string, string>> = {
   'native:claude:Bash': 'Running command',
@@ -361,7 +369,6 @@ const NATIVE_TOOL_LABELS: Readonly<Record<string, string>> = {
   'native:codex:apply_patch': 'Editing files',
   'native:codex:web_search': 'Searching web',
   'native:codex:web.run': 'Searching web',
-  'native:codex:view_image': 'Viewing image',
 };
 
 /** A tool card's one-line title, from the event's structured facts. */
@@ -374,6 +381,7 @@ export function agentToolCardLabel({
   count: number;
   status: AgentToolCardStatus;
 }>): string {
+  if (AGENT_IMAGE_TOOLS.includes(name)) return AGENT_IMAGE_TOOL_LABEL;
   if (name.startsWith('native:'))
     return NATIVE_TOOL_LABELS[name] ?? 'Using tool';
   switch (name) {
@@ -381,8 +389,6 @@ export function agentToolCardLabel({
       return subject ? `Reading: ${subject}` : 'Reading page';
     case 'edit':
       return 'Editing';
-    case 'look':
-      return subject ? `Preview: ${subject}` : 'Preview';
     case 'guide':
       return subject ? `Guidance: ${subject}` : 'Guidance';
     case 'search_icons':

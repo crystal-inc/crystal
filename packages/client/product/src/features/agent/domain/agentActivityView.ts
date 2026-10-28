@@ -99,9 +99,11 @@ export function buildAgentActivityView(
   const work = buildAgentChatBlocks(
     turn.items.filter((item) => item !== finalMessage),
   );
-  // A tool finishing, or a user steering, does not close the gap between assistant messages.
-  const lastText = work.findLastIndex(
-    (block) => block.kind === 'text' && block.text.trim().length > 0,
+  // Standalone tools seal prior groups; tool completion and steering do not.
+  const lastBoundary = work.findLastIndex(
+    (block) =>
+      block.kind === 'tool' ||
+      (block.kind === 'text' && block.text.trim().length > 0),
   );
   const lastWork = work.findLastIndex(
     (block) =>
@@ -109,7 +111,7 @@ export function buildAgentActivityView(
       block.items.some((item) => item.kind === 'tool' || item.kind === 'child'),
   );
   const liveWorkKey =
-    !isTerminalPhase(turn.phase) && lastWork > lastText
+    !isTerminalPhase(turn.phase) && lastWork > lastBoundary
       ? work[lastWork]!.key
       : null;
   return { current: currentActivity(turn), work, liveWorkKey, finalMessage };

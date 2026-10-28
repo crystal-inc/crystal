@@ -68,7 +68,7 @@ describe('agent copy', () => {
         count: 0,
         status: 'completed',
       }),
-    ).toBe('Preview');
+    ).toBe('Viewed an image');
     expect(
       agentToolCardLabel({
         name: 'guide',
@@ -115,7 +115,8 @@ describe('agent copy', () => {
     ['native:codex:apply_patch', 'Editing files'],
     ['native:codex:web_search', 'Searching web'],
     ['native:codex:web.run', 'Searching web'],
-    ['native:codex:view_image', 'Viewing image'],
+    ['look', 'Viewed an image'],
+    ['native:codex:view_image', 'Viewed an image'],
     ['native:other:unrecognized_private_tool', 'Using tool'],
   ])('labels %s without exposing native tool details', (name, label) => {
     for (const status of ['running', 'completed', 'failed'] as const) {
