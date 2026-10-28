@@ -95,15 +95,9 @@ export function PageTab({
   // beside a half-typed name is an easy mis-click.
   const shortcutHint = !!shortcut?.showHint && !editing;
   const [menuOpen, setMenuOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const hasMenu = menu !== undefined && menu.length > 0;
   const closable =
     (hasMenu || onClose !== undefined) && !editing && !shortcutHint;
-
-  const revealControl = hovered || focused || menuOpen;
-  const showControl =
-    closable && (revealControl || (hasMenu && active && !workIndicator));
 
   const nameInput = editing ? (
     <PageTabNameInput
@@ -126,17 +120,14 @@ export function PageTab({
         <span className='text-[11px]'>⌘</span>
         <span>{shortcut.number}</span>
       </span>
-    ) : workIndicator && !editing && !showControl ? (
+    ) : workIndicator && !editing ? (
       <span
-        className={cn(
-          TRAILING_CONTROL_CLASS_NAME,
-          'page-tab-work-indicator flex',
-        )}
+        className={cn(TRAILING_CONTROL_CLASS_NAME, 'page-tab-work-indicator')}
       >
         {workIndicator}
       </span>
     ) : null;
-  const closeButton = !showControl ? null : hasMenu ? (
+  const closeButton = !closable ? null : hasMenu ? (
     <PageTabMenu
       name={name}
       items={menu}
@@ -155,9 +146,7 @@ export function PageTab({
       }}
       className={cn(
         TRAILING_CONTROL_CLASS_NAME,
-        // Mounting a single trailing control keeps its slot stable when work
-        // gives way to the menu. Pointer events stay separate from activation.
-        'page-tab-close pointer-events-auto z-30 flex rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
+        'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
         PAGE_STRIP_FOCUS_RING_CLASS_NAME,
       )}
     >
@@ -213,13 +202,10 @@ export function PageTab({
   return (
     <span
       ref={candidateRef}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
-      onFocusCapture={() => setFocused(true)}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget))
-          setFocused(false);
-      }}
+      data-working={!!workIndicator}
+      data-idle-menu={hasMenu && active}
+      data-has-control={closable}
+      data-menu-open={menuOpen}
       className={cn(
         'page-tab group relative flex h-full w-full min-w-0 items-center',
         connected && 'z-10',
@@ -301,7 +287,7 @@ function PageTabMenu({
         }}
         className={cn(
           TRAILING_CONTROL_CLASS_NAME,
-          'page-tab-close pointer-events-auto z-30 flex rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
+          'page-tab-close pointer-events-auto z-30 rounded-md text-[var(--page-tab-resource-icon)] transition-[color,background-color]',
           PAGE_STRIP_FOCUS_RING_CLASS_NAME,
         )}
       >
