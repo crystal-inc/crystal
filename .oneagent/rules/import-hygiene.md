@@ -1,6 +1,6 @@
 ---
 name: "Import & re-export hygiene"
-description: "Two common mistakes to avoid when writing imports"
+description: "Import ownership, value/type imports, and module boundaries"
 globs: "**/*.{ts,tsx}"
 applyTo: "**/*.{ts,tsx}"
 ---
@@ -20,9 +20,9 @@ import { foo, type Foo } from './m';
 
 Same rule for `export` statements.
 
-## 2. Never re-export symbols from another workspace
+## 2. Import directly from the owning module
 
-This applies to **every** workspace (apps and packages). A workspace must not create a file whose job is to forward a symbol from a different `@repo/*` package just to shorten imports or act as a local alias. Import directly from the owning package at the callsite.
+Within a workspace, import from the module that defines the symbol. Do not introduce local barrels, compatibility barrels, or forwarding files solely to shorten import paths. Across workspaces (apps and packages), use the owning package's supported public API rather than a local re-export.
 
 ```ts
 // BAD — any file in workspace A that just forwards a symbol from workspace B
@@ -38,7 +38,7 @@ import { SceneGraph } from '@/shared/engine';
 import { SceneGraph } from '@repo/engine/scene';
 ```
 
-Only exception: a package's own public API barrel (its top-level `index.ts` re-exporting its own internal modules). That's the package defining its surface, not bridging another workspace.
+A package's declared public entry points may export its own modules to define its supported API. Consumers use those entry points or documented subpath exports; imports within the package go directly to the defining module. Public entry points must not forward another workspace's symbols.
 
 ## 3. Placement — reuse down, never generalize up
 
