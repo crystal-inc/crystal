@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the clear_refresh_token command without any pre-configured scope."
         },
         {
+          "description": "Enables the compare_exchange_refresh_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-compare-exchange-refresh-token",
+          "markdownDescription": "Enables the compare_exchange_refresh_token command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the compare_exchange_refresh_token command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-compare-exchange-refresh-token",
+          "markdownDescription": "Denies the compare_exchange_refresh_token command without any pre-configured scope."
+        },
+        {
           "description": "Enables the load_refresh_token command without any pre-configured scope.",
           "type": "string",
           "const": "allow-load-refresh-token",

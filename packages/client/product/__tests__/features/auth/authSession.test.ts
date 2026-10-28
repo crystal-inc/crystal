@@ -492,6 +492,42 @@ describe('bearer auth session', () => {
     return { ...host, session };
   }
 
+  it('keeps a shared native credential valid when two session owners bootstrap concurrently', async () => {
+    const host = await signedIn();
+    host.session.invalidate();
+    let requests: Promise<unknown> = Promise.resolve();
+    const attempts: string[] = [];
+    // The real server serializes rotations on its session row. Model the same
+    // transaction boundary while both client owners reach host storage together.
+    const fetch: typeof globalThis.fetch = (url, init) => {
+      if (!String(url).endsWith('/auth/native/refresh'))
+        return host.server.fetch(url, init);
+      attempts.push(JSON.parse(String(init?.body)).attemptId);
+      const result = requests.then(() => host.server.fetch(url, init));
+      requests = result.catch(() => undefined);
+      return result;
+    };
+    const launch = () =>
+      createBrowserAuthSession({
+        baseUrl: BASE_URL,
+        fetch,
+        sessionCarrier: () => host.keychain.carrier,
+      });
+    const a = launch(),
+      b = launch();
+    try {
+      await Promise.all([a.bootstrap(), b.bootstrap()]);
+      expect(a.getSnapshot().status).toBe('authenticated');
+      expect(b.getSnapshot().status).toBe('authenticated');
+      expect(attempts).toHaveLength(2);
+      expect(new Set(attempts).size).toBe(2);
+      expect(host.keychain.stored()).toMatch(/^refresh-/);
+    } finally {
+      a.invalidate();
+      b.invalidate();
+    }
+  });
+
   it('signs in with the tokens from the body: access in memory, refresh in the host keychain', async () => {
     const { session, keychain } = await signedIn();
 
@@ -722,9 +758,16 @@ describe('bearer auth session', () => {
     });
     const carrier = {
       ...host.keychain.carrier,
-      async saveRefreshToken(token: string) {
-        await host.keychain.carrier.saveRefreshToken(token);
-        if (token === recoveredToken) pauseNextLoad = true;
+      async compareExchangeRefreshToken(
+        expected: string | null,
+        replacement: string | null,
+      ) {
+        const changed = await host.keychain.carrier.compareExchangeRefreshToken(
+          expected,
+          replacement,
+        );
+        if (changed && replacement === recoveredToken) pauseNextLoad = true;
+        return changed;
       },
       async loadRefreshToken() {
         if (pauseNextLoad) {

@@ -11,6 +11,7 @@ import {
   createCookieRefreshRecovery,
   keepRefreshAttempt,
   newRefreshAttempt,
+  runBearerRefresh,
   readKeptRefresh,
 } from './refreshRecovery';
 import type { SessionCarrier } from '@/platform';
@@ -480,11 +481,27 @@ export function createBrowserAuthSession(
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
     issued: unknown,
     mayPersist: () => boolean | Promise<boolean>,
+    expected?: string,
   ): Promise<string | null> => {
     const tokens = parseIssuedTokens(issued);
     const write = bearerWriteInFlight.then(async () => {
       if (!(await mayPersist())) return null;
-      await bearer.saveRefreshToken(tokens.refreshToken);
+      if (expected === undefined)
+        await bearer.saveRefreshToken(tokens.refreshToken);
+      else if (
+        !(await bearer.compareExchangeRefreshToken(
+          expected,
+          tokens.refreshToken,
+        ))
+      ) {
+        // Another owner can have kept the same idempotent rotation response.
+        const current = await bearer.loadRefreshToken();
+        if (
+          current === null ||
+          readKeptRefresh(current).token !== tokens.refreshToken
+        )
+          return null;
+      }
       return tokens.accessToken;
     });
     // A failed previous host write cannot poison a later owned establishment.
@@ -503,65 +520,60 @@ export function createBrowserAuthSession(
   const exchangeKeptToken = async (
     bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
   ): Promise<string | null> => {
-    // A recovered result may contain an expired ACCESS credential. Keep its REFRESH
-    // first, then start a new operation rather than extend the original response's lifetime.
     const generation = authorityGeneration;
-    let expectedReplacement: string | null = null;
-    for (let round = 0; round < 2; round++) {
-      const kept = await bearer.loadRefreshToken();
-      if (
-        generation !== authorityGeneration ||
-        kept === null ||
-        (round > 0 && kept !== expectedReplacement)
-      )
-        return null;
-      const previous = readKeptRefresh(kept);
-      const attemptId = previous.attemptId ?? newRefreshAttempt();
-      const pendingValue = keepRefreshAttempt(previous.token, attemptId);
-      const prepare = bearerWriteInFlight.then(async () => {
-        if ((await bearer.loadRefreshToken()) !== kept) return false;
-        if (kept !== pendingValue) await bearer.saveRefreshToken(pendingValue);
-        return true;
-      });
-      bearerWriteInFlight = prepare.then(
-        () => undefined,
-        () => undefined,
-      );
-      if (!(await prepare)) return null;
-      const response = await authRequests.fetch(
-        `${input.baseUrl}/auth/native/refresh`,
-        {
-          method: 'POST',
-          credentials: 'omit',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ refreshToken: previous.token, attemptId }),
-        },
-      );
-      if (response.status === 401) {
-        const clear = bearerWriteInFlight.then(async () => {
-          if ((await bearer.loadRefreshToken()) === pendingValue)
-            await bearer.clearRefreshToken();
-        });
-        bearerWriteInFlight = clear.then(
-          () => undefined,
-          () => undefined,
+    return runBearerRefresh(input.baseUrl, bearer, async () => {
+      // A recovered result may contain an expired ACCESS credential. Keep its REFRESH
+      // first, then start a new operation rather than extend the original response's lifetime.
+      let expectedReplacement: string | null = null;
+      for (let round = 0; round < 2; round++) {
+        let pendingValue: string;
+        let previous: ReturnType<typeof readKeptRefresh>;
+        let attemptId: string;
+        // Claim the operation at the durable host owner. A losing owner rereads
+        // the winner's nonce instead of spending the token with a different one.
+        while (true) {
+          const kept = await bearer.loadRefreshToken();
+          if (generation !== authorityGeneration || kept === null) return null;
+          previous = readKeptRefresh(kept);
+          if (round > 0 && previous.token !== expectedReplacement) return null;
+          attemptId = previous.attemptId ?? newRefreshAttempt();
+          pendingValue = keepRefreshAttempt(previous.token, attemptId);
+          if (
+            kept === pendingValue ||
+            (await bearer.compareExchangeRefreshToken(kept, pendingValue))
+          )
+            break;
+        }
+        if (generation !== authorityGeneration) return null;
+        const response = await authRequests.fetch(
+          `${input.baseUrl}/auth/native/refresh`,
+          {
+            method: 'POST',
+            credentials: 'omit',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ refreshToken: previous.token, attemptId }),
+          },
         );
-        await clear;
-        return null;
+        if (response.status === 401) {
+          await bearer.compareExchangeRefreshToken(pendingValue, null);
+          return null;
+        }
+        if (!response.ok)
+          throw new Error(`AUTH_SESSION_HTTP_${response.status}`);
+        const issued = await authRequests.json(response);
+        const accessToken = await keepIssued(
+          bearer,
+          issued,
+          () => generation === authorityGeneration,
+          pendingValue,
+        );
+        const tokens = parseIssuedTokens(issued);
+        if (accessToken === null || tokens.accessTokenExpiresAt > Date.now())
+          return accessToken;
+        expectedReplacement = tokens.refreshToken;
       }
-      if (!response.ok) throw new Error(`AUTH_SESSION_HTTP_${response.status}`);
-      const issued = await authRequests.json(response);
-      const accessToken = await keepIssued(
-        bearer,
-        issued,
-        async () => (await bearer.loadRefreshToken()) === pendingValue,
-      );
-      const tokens = parseIssuedTokens(issued);
-      if (accessToken === null || tokens.accessTokenExpiresAt > Date.now())
-        return accessToken;
-      expectedReplacement = tokens.refreshToken;
-    }
-    throw new Error('AUTH_REFRESH_ACCESS_EXPIRY_INVALID');
+      throw new Error('AUTH_REFRESH_ACCESS_EXPIRY_INVALID');
+    });
   };
 
   /** A cold start: resume from the cookie jar, or from the token the host kept. */

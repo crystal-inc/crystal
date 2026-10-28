@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemorySessionCarrier } from './_memorySessionCarrier';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
 import {
   createCookieRefreshRecovery,
+  runBearerRefresh,
   newRefreshAttempt,
 } from '@/features/auth/refreshRecovery';
 
@@ -202,4 +204,35 @@ it('publishes unavailable instead of hanging bootstrap when cookie coordination 
     session.invalidate();
     Object.defineProperty(navigator, 'locks', original);
   }
+});
+
+it('serializes native rotations across independent carrier wrappers for the same browser origin', async () => {
+  const host = createMemorySessionCarrier('kept');
+  const a = { ...host.carrier },
+    b = { ...host.carrier };
+  const entered = deferred(),
+    release = deferred();
+  const second = vi.fn(async () => 'second');
+  const first = runBearerRefresh(api, a, async () => {
+    entered.resolve();
+    await release.promise;
+    throw new Error('retired');
+  });
+  const rejected = expect(first).rejects.toThrow('retired');
+  await entered.promise;
+  const waiting = runBearerRefresh(api, b, second);
+  try {
+    await runBearerRefresh(
+      'https://other.example.test',
+      b,
+      async () => undefined,
+    );
+    expect(second).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+  }
+  await rejected;
+  await expect(waiting).resolves.toBe('second');
+  expect(second).toHaveBeenCalledOnce();
+  expect(localStorage.length).toBe(0);
 });

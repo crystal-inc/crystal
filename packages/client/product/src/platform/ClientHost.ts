@@ -437,6 +437,11 @@ export type SessionCarrier =
       loadRefreshToken(): Promise<string | null>;
       /** Replaces whatever token was kept before: only the newest one is ever valid. */
       saveRefreshToken(token: string): Promise<void>;
+      /** Atomic across all host owners, including separate native processes. */
+      compareExchangeRefreshToken(
+        expected: string | null,
+        replacement: string | null,
+      ): Promise<boolean>;
       clearRefreshToken(): Promise<void>;
       /**
        * Runs a provider sign-in outside the app: opens `startUrl` in the system browser — where
