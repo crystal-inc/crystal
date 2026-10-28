@@ -371,6 +371,7 @@ pub(super) fn allowed_url(value: &str, denied: &[url::Origin]) -> bool {
 enum GuestShortcut {
     FocusAddress,
     NewTab,
+    CloseTab,
     SelectTab(u8),
     Reload,
     Back,
@@ -383,6 +384,9 @@ enum GuestShortcut {
 fn guest_shortcut(key: &str, shift: bool) -> Option<GuestShortcut> {
     match key.to_ascii_lowercase().as_str() {
         "t" if !shift => Some(GuestShortcut::NewTab),
+        // The editor's tab, not the window: the window menu would otherwise
+        // take ⌘W while the page holds focus.
+        "w" if !shift => Some(GuestShortcut::CloseTab),
         value if !shift && value.len() == 1 && matches!(value.as_bytes()[0], b'1'..=b'9') => {
             Some(GuestShortcut::SelectTab(value.as_bytes()[0] - b'0'))
         }
@@ -429,6 +433,7 @@ define_class!(
                 if let Some(shortcut) = guest_shortcut(&key, flags.contains(NSEventModifierFlags::Shift)) {
                     unsafe { match shortcut {
                         GuestShortcut::NewTab => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_chrome(BrowserEvent::NewTab); } },
+                        GuestShortcut::CloseTab => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_chrome(BrowserEvent::CloseTab); } },
                         GuestShortcut::SelectTab(number) => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_chrome(BrowserEvent::SelectTab { number }); } },
                         GuestShortcut::FocusAddress => { if let Some(delegate) = self.ivars().get().as_ref() { delegate.focus_address(); } },
                         GuestShortcut::Reload => { if let Some(delegate) = self.ivars().get().as_ref() { reload_view(self, delegate); } },
@@ -1114,6 +1119,8 @@ mod tests {
             guest_shortcut("l", false),
             Some(GuestShortcut::FocusAddress)
         );
+        assert_eq!(guest_shortcut("w", false), Some(GuestShortcut::CloseTab));
+        assert_eq!(guest_shortcut("W", true), None);
         assert_eq!(guest_shortcut("r", false), Some(GuestShortcut::Reload));
         assert_eq!(guest_shortcut("[", false), Some(GuestShortcut::Back));
         assert_eq!(guest_shortcut("]", false), Some(GuestShortcut::Forward));

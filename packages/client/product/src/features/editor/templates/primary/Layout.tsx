@@ -9,7 +9,6 @@ import { Panel } from '@/shared/panel';
 import {
   AppShell,
   CONTROL_HEIGHT,
-  CONTROL_ROW_INSET,
   RIGHT_PANEL_TOP,
   WORK_SURFACE_GUTTER,
   TRAFFIC_LIGHT_RESERVE,
@@ -98,6 +97,8 @@ import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerB
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { EditorLoadingSurface } from './EditorLoadingSurface';
 import { MainCanvasLoadingPlaceholder } from './MainCanvasLoadingPlaceholder';
+import { SplitPaneTile } from '@/features/editor/ui/editor/components/SplitPaneTile';
+import { useSplitPaneHalf } from '@/features/editor/core/hooks/useSplitPaneControl';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import {
@@ -279,6 +280,15 @@ function PrimaryEditorBody({
     !mainIsBrowser && editorSpace?.layout.maximizedPaneId !== 'side';
   const sideCanvasShown = !!editorSpace?.side?.adapter.canvasSession;
   const canvasChromeHidden = !mainCanvasShown && !sideCanvasShown;
+  // The canvas controls sit over the right-hand canvas, so in a split the
+  // tile switching or closing a half belongs to that canvas's half.
+  const controlsPaneId =
+    sideCanvasShown && (!mainCanvasShown || editorSpace?.mainSide === 'left')
+      ? 'side'
+      : 'main';
+  const splitTileShown = !!useSplitPaneHalf(controlsPaneId);
+  // Below the tile when there is one, so it never covers the zoom row.
+  const controlsShift = splitTileShown ? CONTROL_HEIGHT + 6 : 0;
   const nonCanvasPaneShown =
     mainIsBrowser || (!!surfaceLayout?.panes.side && !sideCanvasShown);
   // Keep chrome mounted, but confined to the visible canvas. Insets alone do
@@ -287,9 +297,6 @@ function PrimaryEditorBody({
     overflow: nonCanvasPaneShown ? 'clip' : undefined,
     visibility: canvasChromeHidden ? 'hidden' : undefined,
   };
-  const fullscreenViewNavigationShown =
-    editorSpace?.sidePaneVisible && editorSpace.layout.maximizedPaneId !== null;
-  const navigationClearance = CONTROL_HEIGHT + CONTROL_ROW_INSET;
 
   // The empty-page mark is Main's CANVAS, not shared chrome: it centres in
   // Main's own pane even where the chrome spans both canvases.
@@ -598,15 +605,11 @@ function PrimaryEditorBody({
                             <EmptyCanvasIntro />
                           </div>
                         ) : null}
-                        {!mainIsBrowser ? (
-                          <div
-                            className='pointer-events-none absolute inset-0'
-                            style={{
-                              top: fullscreenViewNavigationShown
-                                ? navigationClearance
-                                : 0,
-                            }}
-                          >
+                        {/* The column belongs to whichever canvas is on
+                            screen: Main's, or the side canvas beside a browser
+                            in Main, whose pane the chrome box then holds. */}
+                        {!mainIsBrowser || sideCanvasShown ? (
+                          <div className='pointer-events-none absolute inset-0'>
                             <SidebarHomeView />
                           </div>
                         ) : null}
@@ -685,11 +688,7 @@ function PrimaryEditorBody({
               right: canvasChromeRightInset,
               // Split, the column also starts and ends with the panes, so the
               // inspector and its controls keep their margins from them.
-              top:
-                canvasChrome.top +
-                (sideCanvasShown || fullscreenViewNavigationShown
-                  ? navigationClearance
-                  : 0),
+              top: canvasChrome.top,
               bottom: canvasChrome?.bottom ?? 0,
             }}
           >
@@ -697,9 +696,10 @@ function PrimaryEditorBody({
               {...inspectorPanel}
               state={{
                 ...inspectorPanel.state,
-                topOffset: inspectorDisclosure.showCanvasTrigger
-                  ? CANVAS_INSPECTOR_PANEL_TOP
-                  : inspectorPanel.state.topOffset,
+                topOffset:
+                  (inspectorDisclosure.showCanvasTrigger
+                    ? CANVAS_INSPECTOR_PANEL_TOP
+                    : inspectorPanel.state.topOffset) + controlsShift,
               }}
             >
               <AppShell.RightPanel.Overlay
@@ -715,6 +715,7 @@ function PrimaryEditorBody({
             </Panel.Provider>
 
             <AppShell.RightPanel.Controls className='flex-col items-stretch gap-y-1.5'>
+              <SplitPaneTile paneId={controlsPaneId} className='w-full' />
               <div className='flex items-center gap-1.5'>
                 <EditorZoomControl />
                 <AppShell.PanelToggle

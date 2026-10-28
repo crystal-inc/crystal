@@ -22,7 +22,7 @@ import { TOP_BAR_SEPARATOR_CLASS_NAME } from './topBarStyles';
 import { requestDocumentPages } from '@/features/editor/core/editor-tabs/tabPalette';
 import { PageAgentWorkIndicator } from '@/features/agent/ui/PageAgentWorkIndicator';
 import { AddSpaceButton } from './page-tabs/AddSpaceButton';
-import { PageTab } from './page-tabs/PageTab';
+import { PageTab, type PageTabMenuItem } from './page-tabs/PageTab';
 import { SplitDropPreview } from './page-tabs/SplitDropPreview';
 import {
   PAGE_TAB_INACTIVE_WIDTH_CLASS_NAME,
@@ -47,13 +47,22 @@ export function TopBarPages() {
     tabs,
     identity.key,
     doc.getPages().map((page) => page.id),
+    activeTabId,
   );
-  const showShortcuts = useEditorTabShortcuts((number) => {
-    const tab = orderedTabs[number - 1];
-    if (!tab) return false;
-    actions.activate(tab);
-    return true;
-  });
+  const showShortcuts = useEditorTabShortcuts(
+    (number) => {
+      const tab = orderedTabs[number - 1];
+      if (!tab) return false;
+      actions.activate(tab);
+      return true;
+    },
+    // ⌘W closes a space — a browser or a split. A page stays: its tab is
+    // the page itself, removed only by deleting it.
+    () => {
+      const active = spaces.find((tab) => tab.id === activeTabId);
+      if (active) actions.close([active.id]);
+    },
+  );
   /** A split's two views, in the order they sit on screen. */
   const splitSegments = (tab: EditorTab): [string, string] | undefined => {
     if (tab.resource.kind !== 'split') return undefined;
@@ -85,6 +94,35 @@ export function TopBarPages() {
       ? `${tab.title} · ${second}`
       : `${second} · ${tab.title}`;
   };
+  /**
+   * A split's own menu: each half, named by the side it sits on, can be
+   * replaced with another view or closed, leaving the other alone.
+   */
+  const splitMenuItems = (tab: EditorTab): PageTabMenuItem[] => {
+    if (tab.resource.kind !== 'split') return [];
+    const mainSide = tab.resource.mainSide;
+    const hasSecond = actions.splitHasSecondView(tab);
+    const halves = (['left', 'right'] as const).map((side) => ({
+      side,
+      half: side === mainSide ? ('main' as const) : ('second' as const),
+    }));
+    return [
+      ...halves.map(({ side, half }) => ({
+        label: `Replace ${side} view`,
+        onSelect: () => actions.replaceSplitView(tab, half),
+        // An empty half is already choosing; Main is replaced by handing it
+        // to the second view, so that needs one.
+        disabled: !hasSecond,
+      })),
+      ...halves.map(({ side, half }) => ({
+        label: `Close ${side} view`,
+        onSelect: () => actions.closeSplitView(tab, half),
+        // Closing Main keeps the second view, so there must be one.
+        disabled: half === 'main' && !hasSecond,
+      })),
+      { label: 'Close split', onSelect: () => actions.close([tab.id]) },
+    ];
+  };
   const renderTab = (tab: EditorTab) => {
     const resource = tab.resource;
     const active = tab.id === activeTabId;
@@ -112,6 +150,7 @@ export function TopBarPages() {
           actions.close([tab.id]);
         }
       : null;
+    const splitMenu = resource.kind === 'split' ? splitMenuItems(tab) : null;
     return (
       <ContextMenu key={tab.id}>
         <ContextMenu.Trigger
@@ -201,7 +240,17 @@ export function TopBarPages() {
               <ContextMenu.Separator />
             </>
           ) : null}
-          {deletePage ? (
+          {splitMenu ? (
+            splitMenu.map((item) => (
+              <ContextMenu.Item
+                key={item.label}
+                onSelect={item.onSelect}
+                disabled={item.disabled}
+              >
+                {item.label}
+              </ContextMenu.Item>
+            ))
+          ) : deletePage ? (
             <ContextMenu.Item
               onSelect={deletePage}
               disabled={doc.getPages().length <= 1}
@@ -210,7 +259,7 @@ export function TopBarPages() {
             </ContextMenu.Item>
           ) : (
             <ContextMenu.Item onSelect={() => actions.close([tab.id])}>
-              {resource.kind === 'split' ? 'Close split' : 'Close tab'}
+              Close tab
             </ContextMenu.Item>
           )}
         </ContextMenu.Content>

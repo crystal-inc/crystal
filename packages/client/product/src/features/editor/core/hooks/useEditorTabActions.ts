@@ -19,6 +19,7 @@ import {
   type EditorTab,
   type SplitSide,
 } from '../editor-tabs/editorTabs';
+import type { CanvasResourceDescriptor } from '../editor-space/editorSpace';
 import { getClientHost } from '@/platform';
 import {
   persistWorkspaceRef,
@@ -33,6 +34,16 @@ import {
 import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
 import { workspaceRoute } from '@/navigation/workspaceRoutes';
 import { notify } from '@repo/ui-kit/feedback/notify';
+
+/** Where a new page goes when it is made for Main's half of a split. */
+export interface SplitHalfTarget {
+  readonly split: EditorTab;
+}
+/** What one half of a split can be switched to. */
+export type SplitHalfChoice =
+  | { readonly kind: 'tab'; readonly tab: EditorTab }
+  | { readonly kind: 'new-page' }
+  | { readonly kind: 'new-browser' };
 
 export function useEditorTabActions() {
   const owner = useEditorTabsOwner();
@@ -179,6 +190,64 @@ export function useEditorTabActions() {
       close([tab.id]);
     }
   };
+  /** What a split shows beside Main; nothing while its picker is up. */
+  const secondContent = (split: EditorTab) => {
+    const pane = editor?.getPaneForAnchor(editorTabAnchor(split));
+    const shown = pane?.tabs.filter(
+      (content) => content.adapter.descriptor.resource.kind !== 'tools',
+    );
+    return (
+      shown?.find(
+        (content) => content.adapter.descriptor.viewId === pane?.activeViewId,
+      ) ??
+      shown?.[0] ??
+      null
+    );
+  };
+  /**
+   * Gives a split's second view a tab of its own, so it can fill Main: a page
+   * opens its page's tab, a browser reopens its address in a Main browser.
+   */
+  const ownTabForSecond = (split: EditorTab): EditorTab | null => {
+    const content = secondContent(split);
+    if (!content) return null;
+    const resource = content.adapter.descriptor.resource;
+    const title = content.adapter.getMetadata?.().title || content.title;
+    if (resource.kind === 'canvas') {
+      const canvas = resource as CanvasResourceDescriptor;
+      if (!canvas.pageId) return null;
+      return controller.open(
+        {
+          kind: 'canvas',
+          workspaceId: canvas.workspaceId,
+          pageId: canvas.pageId,
+          reference: referenceFor(canvas.workspaceId, canvas.reference),
+        },
+        title || 'Page',
+      );
+    }
+    const browser = content.adapter.browser;
+    if (!browser || !getClientHost().browser) return null;
+    const workspaceId = browser.workspaceId ?? doc.id;
+    const moved = owner.createBrowser(
+      'main',
+      browserUrl(content.adapter.descriptor.viewId),
+      workspaceId,
+      browser.codeProject,
+    );
+    if (!moved) return null;
+    const tab = controller.open(
+      {
+        kind: 'browser',
+        contentViewId: moved.adapter.descriptor.viewId,
+        workspaceId,
+        reference: referenceFor(workspaceId),
+      },
+      browser.codeProject?.name ?? 'Browser',
+    );
+    editor?.open(moved);
+    return tab;
+  };
   /** Opens a split of `primary` with nothing chosen yet beside it. */
   const openSplit = (primary: EditorTab, mainSide: SplitSide) => {
     const split = controller.openSplit(
@@ -188,6 +257,70 @@ export function useEditorTabActions() {
     );
     activate(split);
     return split;
+  };
+  const createPage = async (
+    target: 'main' | 'side' | SplitHalfTarget = 'main',
+    name?: string,
+  ) => {
+    const stillCurrent = controller.captureIntent();
+    const intent = navigation.captureNavigation();
+    const activePageId = ports.page.getState().activePageId;
+    const pageId = await runWorkspaceAction(doc, 'Add page', () => {
+      const id = doc.addPage(name ?? nextPageName(doc.getPages()));
+      const active = activePageId ? doc.getPage(activePageId) : undefined;
+      if (active)
+        doc.movePagesToGroup([id], active.groupId, { after: active.id });
+      return id;
+    });
+    if (!stillCurrent() || !intent.isCurrent() || surface.signal.aborted)
+      return;
+    const page = doc.getPage(pageId);
+    if (!page) return;
+    if (target === 'side') {
+      const content = owner.createCanvas(
+        doc.id,
+        page.id,
+        page.name,
+        referenceFor(doc.id),
+      );
+      if (content) editor?.open(content);
+      return;
+    }
+    const resource = {
+      kind: 'canvas' as const,
+      workspaceId: doc.id,
+      pageId,
+      reference: referenceFor(doc.id),
+    };
+    if (target === 'main') activate(controller.open(resource, page.name));
+    else {
+      const updated = controller.updateSplit(target.split.id, {
+        primary: resource,
+        title: page.name,
+      });
+      if (updated) activate(updated);
+    }
+  };
+  const openBrowser = (
+    target: 'main' | 'side' = 'main',
+    url: string | null = null,
+  ) => {
+    if (!getClientHost().browser || !editor) return false;
+    const content = owner.createBrowser(target, url, doc.id);
+    if (!content) return false;
+    if (target === 'main')
+      controller.open(
+        {
+          kind: 'browser',
+          contentViewId: content.adapter.descriptor.viewId,
+          workspaceId: doc.id,
+          reference: referenceFor(doc.id),
+        },
+        'Browser',
+      );
+    editor.open(content);
+    if (target === 'main') editor.mainFocus();
+    return true;
   };
   return {
     activate,
@@ -218,63 +351,8 @@ export function useEditorTabActions() {
         ),
       );
     },
-    createPage: async (target: 'main' | 'side' = 'main', name?: string) => {
-      const stillCurrent = controller.captureIntent();
-      const intent = navigation.captureNavigation();
-      const activePageId = ports.page.getState().activePageId;
-      const pageId = await runWorkspaceAction(doc, 'Add page', () => {
-        const id = doc.addPage(name ?? nextPageName(doc.getPages()));
-        const active = activePageId ? doc.getPage(activePageId) : undefined;
-        if (active)
-          doc.movePagesToGroup([id], active.groupId, { after: active.id });
-        return id;
-      });
-      if (!stillCurrent() || !intent.isCurrent() || surface.signal.aborted)
-        return;
-      const page = doc.getPage(pageId);
-      if (!page) return;
-      if (target === 'side') {
-        const content = owner.createCanvas(
-          doc.id,
-          page.id,
-          page.name,
-          referenceFor(doc.id),
-        );
-        if (content) editor?.open(content);
-      } else
-        activate(
-          controller.open(
-            {
-              kind: 'canvas',
-              workspaceId: doc.id,
-              pageId,
-              reference: referenceFor(doc.id),
-            },
-            page.name,
-          ),
-        );
-    },
-    openBrowser: (
-      target: 'main' | 'side' = 'main',
-      url: string | null = null,
-    ) => {
-      if (!getClientHost().browser || !editor) return false;
-      const content = owner.createBrowser(target, url, doc.id);
-      if (!content) return false;
-      if (target === 'main')
-        controller.open(
-          {
-            kind: 'browser',
-            contentViewId: content.adapter.descriptor.viewId,
-            workspaceId: doc.id,
-            reference: referenceFor(doc.id),
-          },
-          'Browser',
-        );
-      editor.open(content);
-      if (target === 'main') editor.mainFocus();
-      return true;
-    },
+    createPage,
+    openBrowser,
     openCodeProject: (
       project: { id: string; name: string; workspaceId: string },
       target: 'main' | 'side' = 'main',
@@ -340,6 +418,85 @@ export function useEditorTabActions() {
     close,
     placeBeside,
     openSplit,
+    /** Whether this host can open a browser at all. */
+    browserAvailable: !!getClientHost().browser,
+    /** Whether a split shows anything beside Main yet. */
+    splitHasSecondView: (split: EditorTab) => !!secondContent(split),
+    /**
+     * Empties one half of a split, so its picker offers what goes there.
+     * Replacing Main's view hands Main to the second view, where it already
+     * sits, and the half Main leaves is chosen anew.
+     */
+    replaceSplitView: (split: EditorTab, half: 'main' | 'second') => {
+      if (split.resource.kind !== 'split') return;
+      const mainSide = split.resource.mainSide;
+      if (half === 'main') {
+        const own = ownTabForSecond(split);
+        if (!own) return;
+        controller.updateSplit(split.id, {
+          primary: mainViewResource(own),
+          mainSide: oppositeSide(mainSide),
+          title: own.title,
+        });
+      }
+      editor?.closeOwned(editorTabAnchor(split));
+      const updated = controller
+        .getSnapshot()
+        .tabs.find((tab) => tab.id === split.id);
+      if (updated) activate(updated);
+    },
+    /**
+     * Shows `choice` in one half of a split, in place of what is there. Main's
+     * half keeps the chosen view's own tab; the other half takes it the way
+     * anything is put beside Main (a browser moves).
+     */
+    showInSplitHalf: (
+      split: EditorTab,
+      half: 'main' | 'second',
+      choice: SplitHalfChoice,
+    ) => {
+      if (split.resource.kind !== 'split') return;
+      if (half === 'second') {
+        editor?.closeOwned(editorTabAnchor(split));
+        if (choice.kind === 'tab') placeBeside(choice.tab);
+        else if (choice.kind === 'new-page') void createPage('side');
+        else openBrowser('side');
+        return;
+      }
+      if (choice.kind === 'new-page') {
+        void createPage({ split });
+        return;
+      }
+      let tab = choice.kind === 'tab' ? choice.tab : null;
+      if (choice.kind === 'new-browser') {
+        if (!getClientHost().browser || !editor) return;
+        const content = owner.createBrowser('main', null, doc.id);
+        if (!content) return;
+        tab = controller.open(
+          {
+            kind: 'browser',
+            contentViewId: content.adapter.descriptor.viewId,
+            workspaceId: doc.id,
+            reference: referenceFor(doc.id),
+          },
+          'Browser',
+        );
+        editor.open(content);
+      }
+      if (!tab || tab.resource.kind === 'split') return;
+      const updated = controller.updateSplit(split.id, {
+        primary: tab.resource,
+        title: tab.title,
+      });
+      if (updated) activate(updated);
+    },
+    /** Closes one half of a split; the other fills Main on its own. */
+    closeSplitView: (split: EditorTab, half: 'main' | 'second') => {
+      if (split.resource.kind !== 'split') return;
+      const own = half === 'main' ? ownTabForSecond(split) : null;
+      close([split.id]);
+      if (own) activate(own);
+    },
     /**
      * A tab dropped on one half of the work area. The view on screen becomes
      * one half of a split and the dropped view the other. Dropping the view

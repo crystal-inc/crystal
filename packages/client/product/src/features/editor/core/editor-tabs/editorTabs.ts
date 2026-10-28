@@ -35,6 +35,12 @@ export interface EditorTab {
   readonly resource: EditorTabResource;
   readonly title: string;
   readonly workspaceName?: string;
+  /**
+   * The workspace (by key) that was open when the tab was opened: a space
+   * belongs to it and shows on its strip alone. Tabs saved before this field
+   * belong to the workspace their own view names.
+   */
+  readonly openedIn?: string;
 }
 export interface EditorTabsSnapshot {
   readonly tabs: readonly EditorTab[];
@@ -61,6 +67,30 @@ function resourceAnchor(resource: EditorTabResource) {
     : resource.kind === 'browser'
       ? `browser:${resource.contentViewId}`
       : `split:${resource.splitId}`;
+}
+/** The workspace whose strip lists this tab among its spaces. */
+export function tabOwnerWorkspaceKey(tab: EditorTab): string | undefined {
+  return tab.openedIn ?? editorTabWorkspaceKey(tab.resource);
+}
+/**
+ * Whether a tab is a page of the open document. Without a document key every
+ * page tab counts. A page is the open document's only when its origin matches
+ * too: the same workspace id in another library is another file.
+ */
+export function isWorkspacePage(tab: EditorTab, workspaceKey?: string) {
+  return (
+    tab.resource.kind === 'canvas' &&
+    (workspaceKey === undefined ||
+      editorTabWorkspaceKey(tab.resource) === workspaceKey)
+  );
+}
+/** Whether a tab is on the strip of the open workspace: its page, or its space. */
+export function showsOnWorkspaceStrip(tab: EditorTab, workspaceKey?: string) {
+  if (isWorkspacePage(tab, workspaceKey)) return true;
+  const owner = tabOwnerWorkspaceKey(tab);
+  return (
+    workspaceKey === undefined || owner === undefined || owner === workspaceKey
+  );
 }
 export function editorTabAnchor(tab: EditorTab) {
   return resourceAnchor(tab.resource);
@@ -130,13 +160,21 @@ export function createEditorTabs(
   let revision = 0;
   let alive = true;
   const listeners = new Set<() => void>();
-  const publish = (next: EditorTabsSnapshot) => {
+  /**
+   * `sync` marks a change that only follows the document — a new page's tab,
+   * a title, a file's name — rather than the reader moving somewhere, so it
+   * leaves a captured intent current.
+   */
+  const publish = (next: EditorTabsSnapshot, sync = false) => {
     if (!alive) return;
-    revision += 1;
+    if (!sync) revision += 1;
     snapshot = next;
     save(snapshot);
     for (const listener of listeners) listener();
   };
+  /** The workspace open right now, which a newly opened tab belongs to. */
+  const currentWorkspaceKey = () =>
+    snapshot.contextWorkspaceKey ?? snapshot.contextWorkspaceId ?? undefined;
   return {
     getSnapshot: () => snapshot,
     attach: () => {
@@ -167,7 +205,13 @@ export function createEditorTabs(
             title,
             workspaceName: workspaceName ?? existing.workspaceName,
           }
-        : { id: crypto.randomUUID(), resource, title, workspaceName };
+        : {
+            id: crypto.randomUUID(),
+            resource,
+            title,
+            workspaceName,
+            openedIn: currentWorkspaceKey(),
+          };
       const main = mainViewResource(tab);
       publish({
         ...snapshot,
@@ -204,25 +248,28 @@ export function createEditorTabs(
           ),
       );
       if (missing.length === 0) return;
-      publish({
-        ...snapshot,
-        tabs: [
-          ...snapshot.tabs,
-          ...missing.map(
-            (page): EditorTab => ({
-              id: crypto.randomUUID(),
-              resource: {
-                kind: 'canvas',
-                workspaceId,
-                pageId: page.id,
-                reference,
-              },
-              title: page.name,
-            }),
-          ),
-        ],
-        activeTabId: snapshot.activeTabId ?? null,
-      });
+      publish(
+        {
+          ...snapshot,
+          tabs: [
+            ...snapshot.tabs,
+            ...missing.map(
+              (page): EditorTab => ({
+                id: crypto.randomUUID(),
+                resource: {
+                  kind: 'canvas',
+                  workspaceId,
+                  pageId: page.id,
+                  reference,
+                },
+                title: page.name,
+              }),
+            ),
+          ],
+          activeTabId: snapshot.activeTabId ?? null,
+        },
+        true,
+      );
     },
     updateTitle(contentViewId: string, title: string) {
       if (!title) return;
@@ -238,7 +285,7 @@ export function createEditorTabs(
         changed = true;
         return { ...tab, title };
       });
-      if (changed) publish({ ...snapshot, tabs });
+      if (changed) publish({ ...snapshot, tabs }, true);
     },
     activate(id: string) {
       revision += 1;
@@ -276,6 +323,7 @@ export function createEditorTabs(
           mainSide,
         },
         title,
+        openedIn: currentWorkspaceKey(),
       };
       const index = snapshot.tabs.findIndex(
         (value) => value.id === snapshot.activeTabId,
@@ -349,12 +397,22 @@ export function createEditorTabs(
               ),
             )
           : undefined;
+      // The neighbour comes from the strip the reader is looking at, never
+      // from a space another workspace keeps.
+      const workspaceKey = currentWorkspaceKey();
+      const before = snapshot.tabs
+        .slice(0, Math.max(index, 0))
+        .filter((tab) => !leaving.has(tab.id));
+      const shown = (tab: EditorTab) =>
+        showsOnWorkspaceStrip(tab, workspaceKey);
+      const neighbour =
+        tabs.slice(before.length).find(shown) ??
+        before.reverse().find(shown) ??
+        tabs[Math.min(Math.max(index, 0), tabs.length - 1)];
       const activeTabId =
         snapshot.activeTabId && !leaving.has(snapshot.activeTabId)
           ? snapshot.activeTabId
-          : (returnTo?.id ??
-            tabs[Math.min(Math.max(index, 0), tabs.length - 1)]?.id ??
-            null);
+          : (returnTo?.id ?? neighbour?.id ?? null);
       publish({ ...snapshot, tabs, activeTabId });
       return tabs.find((tab) => tab.id === activeTabId) ?? null;
     },
@@ -393,14 +451,20 @@ export function createEditorTabs(
           },
         ];
       });
-      if (changed)
-        publish({
-          ...snapshot,
-          tabs,
-          activeTabId: tabs.some((tab) => tab.id === snapshot.activeTabId)
-            ? snapshot.activeTabId
-            : (tabs[0]?.id ?? null),
-        });
+      if (changed) {
+        const activeKept = tabs.some((tab) => tab.id === snapshot.activeTabId);
+        // Losing the page on screen moves the reader; a rename does not.
+        publish(
+          {
+            ...snapshot,
+            tabs,
+            activeTabId: activeKept
+              ? snapshot.activeTabId
+              : (tabs[0]?.id ?? null),
+          },
+          activeKept,
+        );
+      }
     },
     /** Only an already-opened hosted file can adopt the previous Full-only tab format. */
     adoptLegacyWorkspace(workspaceId: string, reference: StoredWorkspaceRef) {
@@ -424,14 +488,17 @@ export function createEditorTabs(
         };
       });
       if (changed)
-        publish({
-          ...snapshot,
-          tabs,
-          contextWorkspaceKey:
-            snapshot.contextWorkspaceId === workspaceId
-              ? storedWorkspaceRefKey(reference)
-              : snapshot.contextWorkspaceKey,
-        });
+        publish(
+          {
+            ...snapshot,
+            tabs,
+            contextWorkspaceKey:
+              snapshot.contextWorkspaceId === workspaceId
+                ? storedWorkspaceRefKey(reference)
+                : snapshot.contextWorkspaceKey,
+          },
+          true,
+        );
     },
     move(id: string, beforeId: string) {
       if (id === beforeId) return;

@@ -112,7 +112,8 @@ export function PageTab({
         aria-hidden='true'
         className={cn(
           TRAILING_CONTROL_CLASS_NAME,
-          'flex overflow-hidden text-[9px] font-medium leading-none text-foreground-secondary',
+          // The same gray as the ⋯ and × this badge stands in for.
+          'flex overflow-hidden text-[9px] font-medium leading-none text-[var(--page-tab-resource-icon)]',
         )}
       >
         <span className='text-[11px]'>⌘</span>
