@@ -197,6 +197,8 @@ export interface BrowserHost {
     readonly onFocusAddress?: () => void;
     /** Trusted application shortcut from the native guest first responder. */
     readonly onNewTab?: () => void;
+    /** ⌘W from the guest: close the editor's tab, never the window. */
+    readonly onCloseTab?: () => void;
     readonly onSelectTab?: (number: number) => void;
     readonly onCommandModifier?: (pressed: boolean) => void;
   }): BrowserSession;

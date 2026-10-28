@@ -78,6 +78,24 @@ describe('pane tray surface, split', () => {
   });
 });
 
+describe('pane tray surface, Main on the right', () => {
+  // A mirrored split lists Main's pane first though it sits on the right; the
+  // tray must still cut both holes, not paint over the left pane.
+  it('paints the same margins whichever order the panes arrive in', () => {
+    const mirrored = paneTraySurfaceLayers({
+      ...GEOMETRY,
+      holes: [...GEOMETRY.holes].reverse(),
+    });
+    const ordered = paneTraySurfaceLayers(GEOMETRY);
+    expect(layers(mirrored.backgroundPosition)).toEqual(
+      layers(ordered.backgroundPosition),
+    );
+    expect(layers(mirrored.backgroundSize)).toEqual(
+      layers(ordered.backgroundSize),
+    );
+  });
+});
+
 describe('pane tray surface, one canvas', () => {
   it('rounds one pane and paints the margin around it', () => {
     const style = paneTraySurfaceLayers({
