@@ -1,3 +1,4 @@
+import type { AgentArtifactEntry } from './agentArtifacts';
 import type {
   AgentAvailabilityDiagnostic,
   AgentSessionModelOption,
@@ -30,12 +31,21 @@ import type { AgentActivityTrace } from './agentActivity';
 import { agentTimelineItemKey } from './agentTimelineItemKey';
 
 export type AgentChatItemView =
-  | Readonly<{ kind: 'text'; key: string; text: string; streaming: boolean }>
+  | Readonly<{
+      kind: 'text';
+      key: string;
+      text: string;
+      streaming: boolean;
+      artifactSeq?: number;
+      fileDeviceId?: string;
+    }>
   | Readonly<{
       kind: 'user-message';
       key: string;
       text: string;
       attachmentCount: number;
+      readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+      readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
     }>
   | Readonly<{
       kind: 'tool';
@@ -73,6 +83,8 @@ export interface AgentChatTurnView {
   readonly turnId: string;
   readonly userText: string | null;
   readonly attachmentCount: number;
+  readonly fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+  readonly localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
   readonly pending: boolean;
   readonly phase: AgentTurnPhase;
   readonly timing: Readonly<{
@@ -86,6 +98,7 @@ export interface AgentChatTurnView {
 
 export interface AgentChatState {
   readonly turns: readonly AgentChatTurnView[];
+  readonly artifacts?: readonly AgentArtifactEntry[];
   readonly models: readonly AgentSessionModelOption[];
   readonly diagnostics: readonly AgentAvailabilityDiagnostic[];
   readonly selectedModelId: string;
@@ -101,8 +114,11 @@ export interface AgentChatState {
 }
 export interface AgentChatActions {
   setDraft(text: string): void;
-  addAttachments(): Promise<void>;
-  addPickedFiles(files: readonly PickedFile[]): void;
+  addAttachments(
+    onAdded?: (attachments: readonly AiAttachmentRef[]) => void,
+  ): Promise<void>;
+  syncDraftAttachments(attachments: readonly AiAttachmentRef[]): void;
+  addPickedFiles(files: readonly PickedFile[]): readonly AiAttachmentRef[];
   attachLink(url: string): void;
   removeAttachment(attachmentId: string): void;
   send(text: string): Promise<boolean>;
@@ -130,6 +146,7 @@ function itemViews(
   items: readonly AgentTimelineItem[],
   turnId: string,
   prefix: string,
+  fileDeviceId?: string,
 ): readonly AgentChatItemView[] {
   const childPositions = new Map(
     items
@@ -170,7 +187,12 @@ function itemViews(
     childSessionId: item.childSessionId,
     frameId: item.frameId,
     brief: item.brief,
-    items: itemViews(item.items, turnId, `${prefix}${item.childSessionId}/`),
+    items: itemViews(
+      item.items,
+      turnId,
+      `${prefix}${item.childSessionId}/`,
+      fileDeviceId,
+    ),
   });
   return items.flatMap((item): AgentChatItemView[] => {
     switch (item.kind) {
@@ -181,6 +203,10 @@ function itemViews(
             key: `${prefix}${agentTimelineItemKey(item)}`,
             text: item.text,
             attachmentCount: item.attachmentIds.length,
+            ...(item.fileMentions?.length
+              ? { fileMentions: item.fileMentions }
+              : {}),
+            ...(item.localFiles?.length ? { localFiles: item.localFiles } : {}),
           },
         ];
       case 'text':
@@ -190,6 +216,10 @@ function itemViews(
             key: `${prefix}${agentTimelineItemKey(item)}`,
             text: item.text,
             streaming: !item.final,
+            ...(fileDeviceId ? { fileDeviceId } : {}),
+            ...(item.artifactSeq === undefined
+              ? {}
+              : { artifactSeq: item.artifactSeq }),
           },
         ];
       case 'tool': {
@@ -260,6 +290,8 @@ export function buildAgentChatView(
       turnId: string;
       text: string;
       attachmentIds?: readonly string[];
+      fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
+      localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
     }>[];
   }>,
 ): readonly AgentChatTurnView[] {
@@ -269,6 +301,10 @@ export function buildAgentChatView(
   const logged = input.timeline.turns.map((turn): AgentChatTurnView => {
     const userText =
       turn.userText ?? pendingTurns.get(turn.turnId)?.text ?? null;
+    const pending =
+      turn.userText === null ? pendingTurns.get(turn.turnId) : undefined;
+    const fileMentions = pending?.fileMentions ?? turn.fileMentions;
+    const localFiles = pending?.localFiles ?? turn.localFiles;
     const cached = turnViews.get(turn);
     const attachmentCount =
       turn.userText === null
@@ -278,13 +314,17 @@ export function buildAgentChatView(
     if (
       cached &&
       cached.userText === userText &&
-      cached.attachmentCount === attachmentCount
+      cached.attachmentCount === attachmentCount &&
+      cached.fileMentions === fileMentions &&
+      cached.localFiles === localFiles
     )
       return cached;
     const view: AgentChatTurnView = {
       turnId: turn.turnId,
       userText,
       attachmentCount,
+      ...(fileMentions?.length ? { fileMentions } : {}),
+      ...(localFiles?.length ? { localFiles } : {}),
       pending: false,
       phase: turn.phase,
       timing:
@@ -292,7 +332,7 @@ export function buildAgentChatView(
         (turn.phase === 'running' || turn.endedAtMs !== null)
           ? { startedAtMs: turn.startedAtMs, endedAtMs: turn.endedAtMs }
           : null,
-      items: itemViews(turn.items, turn.turnId, ''),
+      items: itemViews(turn.items, turn.turnId, '', turn.fileDeviceId),
       ...(turn.activity ? { activity: turn.activity } : {}),
       outcome: outcome(turn),
     };
@@ -307,6 +347,10 @@ export function buildAgentChatView(
         turnId: turn.turnId,
         userText: turn.text,
         attachmentCount: turn.attachmentIds?.length ?? 0,
+        ...(turn.fileMentions?.length
+          ? { fileMentions: turn.fileMentions }
+          : {}),
+        ...(turn.localFiles?.length ? { localFiles: turn.localFiles } : {}),
         pending: true,
         phase: 'queued',
         timing: null,

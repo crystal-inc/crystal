@@ -1,3 +1,4 @@
+import { FilePreview } from '@/shared/file-preview/FilePreview';
 import { useState } from 'react';
 import { ImageIcon, X } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -15,17 +16,19 @@ export function AiAttachmentPreview({
   onRemove,
 }: AiAttachmentPreviewProps) {
   const [imageFailed, setImageFailed] = useState(false);
-  const isImagePreview =
-    attachment.kind === 'image' && attachment.previewUrl && !imageFailed;
+  const previewUrl =
+    attachment.kind === 'image' && !imageFailed
+      ? attachment.previewUrl
+      : undefined;
 
   return (
     <div
       title={attachment.path ?? attachment.url ?? attachment.name}
       className='relative flex size-[84px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-app-control-hover'
     >
-      {isImagePreview ? (
-        <img
-          src={attachment.previewUrl}
+      {previewUrl ? (
+        <FilePreview
+          src={previewUrl}
           alt={attachment.name}
           onError={() => setImageFailed(true)}
           className='size-[84px] object-cover'

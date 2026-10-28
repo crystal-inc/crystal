@@ -1,6 +1,8 @@
 import { AGENT_MAX_SELECTED_IDS } from '@repo/api-contracts';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useRef, useState } from 'react';
+import { useStore } from 'zustand';
+import { agentMessageText, removeDraftAttachment } from '../domain/agentDraft';
 import {
   AGENT_STREAM_CLOSED_NOTICE,
   AGENT_STREAM_RECONNECTING_NOTICE,
@@ -17,7 +19,7 @@ import {
   useSelectionActions,
 } from '@/features/editor/core/hooks';
 import { useDocumentSync } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
-import type { PickedFile } from '@/platform';
+import { getClientHost, type PickedFile } from '@/platform';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import {
   captureAgentChatLaunch,
@@ -75,10 +77,15 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const selectedIds = useSelectedIds();
   const graph = useSceneGraph();
   const { setSelection } = useSelectionActions();
-  const [draft, setDraft] = useState(input.initialDraft ?? '');
-  const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>(
-    [],
+  const composer = service.drafts.get(
+    input.documentId,
+    input.sessionId,
+    input.initialDraft,
   );
+  const { text: draft, attachments } = useStore(composer.store);
+  const setDraft = composer.setText;
+  const replaceAttachments = composer.setAttachments;
+  const readAttachments = () => composer.store.getState().attachments;
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [submissionError, setSubmissionError] = useState<string | null>(
@@ -129,9 +136,20 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const refreshSessions = () =>
     void queryCache.refreshSessions(input.documentId);
 
-  const addPickedFiles = (files: readonly PickedFile[]): void => {
-    setAttachments((current) =>
-      mergeAttachments(current, files.map(attachmentFromPickedFile)),
+  const loadPreview = composer.loadPreview;
+  const addPickedFiles = (
+    files: readonly PickedFile[],
+  ): readonly AiAttachmentRef[] => {
+    const selected = files.map(attachmentFromPickedFile);
+    const next = mergeAttachments(readAttachments(), selected);
+    replaceAttachments(next);
+    selected.forEach(loadPreview);
+    return selected.map(
+      (file) =>
+        next.find(
+          (item) =>
+            item.id === file.id || (file.path && item.path === file.path),
+        ) ?? file,
     );
   };
 
@@ -139,6 +157,8 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
     text: string,
     selectedAttachments: readonly AiAttachmentRef[] = attachments,
     existingAttachmentIds: readonly string[] = [],
+    existingLocalFiles: readonly import('@repo/api-contracts').AgentLocalFile[] = [],
+    fileMentions: readonly import('@repo/api-contracts').AgentFileMention[] = [],
   ): Promise<boolean> => {
     const trimmed = text.trim();
     if (trimmed.length === 0 || sendingRef.current) return false;
@@ -178,6 +198,10 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           documentId: input.documentId,
           sessionId: input.sessionId,
           text: trimmed,
+          ...(fileMentions.length ? { fileMentions } : {}),
+          ...(existingLocalFiles.length
+            ? { localFiles: existingLocalFiles }
+            : {}),
           editorContext: editorContext(),
           ...(selectedAttachments.length
             ? { attachments: selectedAttachments }
@@ -217,6 +241,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   return {
     state: {
       turns,
+      artifacts: snapshot.timeline.artifacts,
       models,
       diagnostics,
       selectedModelId,
@@ -233,55 +258,90 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
       setDraft,
       async send(text) {
         const sentAttachments = attachments;
-        const accepted = await deliver(text, sentAttachments);
+        const accepted = await deliver(
+          agentMessageText(text, sentAttachments),
+          sentAttachments,
+        );
         if (accepted) {
           setDraft((current) =>
             current.trim() === text.trim() ? '' : current,
           );
-          setAttachments((current) =>
-            current === sentAttachments ? [] : current,
-          );
+          const current = readAttachments();
+          if (
+            current.length === sentAttachments.length &&
+            current.every(
+              (file, index) => file.id === sentAttachments[index]?.id,
+            )
+          ) {
+            replaceAttachments([]);
+          }
         }
         return accepted;
       },
-      async addAttachments() {
+      syncDraftAttachments(references) {
+        const current = readAttachments();
+        const byId = new Map(current.map((file) => [file.id, file]));
+        const referencedIds = new Set(references.map((file) => file.id));
+        const next = [
+          ...references.map((file) => byId.get(file.id) ?? file),
+          ...current.filter(
+            (file) => file.kind === 'link' && !referencedIds.has(file.id),
+          ),
+        ];
+        if (
+          next.length === current.length &&
+          next.every((file, index) => file === current[index])
+        )
+          return;
+        replaceAttachments(next);
+        references.filter((file) => !byId.has(file.id)).forEach(loadPreview);
+      },
+      async addAttachments(onAdded) {
         try {
           const files = await pickFilesWithFeedback({
             selection: 'multiple',
-            filters: [
-              {
-                label: 'Images and text files',
-                extensions: [
-                  'png',
-                  'jpg',
-                  'jpeg',
-                  'svg',
-                  'txt',
-                  'md',
-                  'markdown',
-                  'csv',
-                  'html',
-                  'htm',
-                  'json',
-                ],
-              },
-            ],
+            ...(getClientHost().files.exposesLocalFileReferences
+              ? {}
+              : {
+                  filters: [
+                    {
+                      label: 'Images and text files',
+                      extensions: [
+                        'png',
+                        'jpg',
+                        'jpeg',
+                        'svg',
+                        'txt',
+                        'md',
+                        'markdown',
+                        'csv',
+                        'html',
+                        'htm',
+                        'json',
+                      ],
+                    },
+                  ],
+                }),
           });
-          if (files) addPickedFiles(files);
+          if (files) {
+            const added = addPickedFiles(files);
+            onAdded?.(added);
+          }
         } catch (error) {
           console.error('Could not select attachments', error);
         }
       },
       addPickedFiles,
       attachLink(url) {
-        setAttachments((current) =>
-          mergeAttachments(current, [attachmentFromLink(url)]),
+        replaceAttachments(
+          mergeAttachments(readAttachments(), [attachmentFromLink(url)]),
         );
       },
       removeAttachment(attachmentId) {
-        setAttachments((current) =>
-          current.filter((item) => item.id !== attachmentId),
+        replaceAttachments(
+          readAttachments().filter((item) => item.id !== attachmentId),
         );
+        setDraft((current) => removeDraftAttachment(current, attachmentId));
       },
       stop() {
         const turn = activeAgentTurn(snapshot.timeline);
@@ -299,7 +359,15 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
             (candidate) => candidate.turnId === turnId,
           )?.attachmentIds ?? [];
         return turn?.userText
-          ? deliver(turn.userText, [], attachmentIds)
+          ? deliver(
+              turn.userText,
+              [],
+              attachmentIds,
+              snapshot.timeline.turns.find(
+                (candidate) => candidate.turnId === turnId,
+              )?.localFiles ?? [],
+              turn.fileMentions ?? [],
+            )
           : Promise.resolve(false);
       },
       selectModel(modelId) {

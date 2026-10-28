@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentLocalFileSchema, LocalFileRequestSchema } from './files';
 import { BrowserCallSchema, BrowserExecutionWireSchema } from './browser-wire';
 import { LocalAiAssignmentFenceSchema } from './execution';
 import { CodeProjectWireResultSchema } from './code-project-wire';
@@ -31,6 +32,18 @@ const ProviderControlEnvelopeSchema = z
     requestId: LocalAiIdSchema,
     sequence: z.number().int().nonnegative().safe(),
     payload: z.discriminatedUnion('kind', [
+      z
+        .object({
+          kind: z.literal('local-file'),
+          request: LocalFileRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('local-file-result'),
+          file: AgentLocalFileSchema.nullable(),
+        })
+        .strict(),
       BrowserCallSchema.extend({
         kind: z.literal('browser-request'),
         requestToken: LocalAiIdSchema,

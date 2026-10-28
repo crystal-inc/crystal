@@ -247,7 +247,11 @@ describe('agent chat view', () => {
         changedIds: ['a', 'b'],
         lint: { errorCount: 0, warningCount: 1 },
       }),
-      at({ kind: 'look.image', toolCallId: 'l', assetRef: asset }),
+      at({
+        kind: 'artifact.available',
+        toolCallId: 'l',
+        artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
+      }),
       at({ kind: 'message.completed', step: 3, text: 'Gotowe.' }),
       at({ kind: 'notice', code: 'lint-unavailable', severity: 'warning' }),
       at({
@@ -305,7 +309,7 @@ describe('agent chat view', () => {
         key: 'tool:l',
         name: 'look',
         photoAttribution: null,
-        label: 'Preview',
+        label: 'Viewed an image',
         statusLabel: null,
         status: 'completed',
         detail: null,
@@ -313,7 +317,13 @@ describe('agent chat view', () => {
         lookAssetRefs: [asset],
         subagents: [],
       },
-      { kind: 'text', key: 'text:3', text: 'Gotowe.', streaming: false },
+      {
+        kind: 'text',
+        key: 'text:3',
+        text: 'Gotowe.',
+        streaming: false,
+        artifactSeq: 6,
+      },
       {
         kind: 'child',
         key: 'child:c1',

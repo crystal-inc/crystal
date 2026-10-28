@@ -89,7 +89,15 @@ export type AgentAttachmentUploadGrant = z.infer<typeof AgentAttachmentUploadGra
 export type CompleteAgentAttachmentUploadInput = z.infer<typeof CompleteAgentAttachmentUploadInputSchema>
 export type AttachAgentUrlInput = z.infer<typeof AttachAgentUrlInputSchema>
 
+export const AgentAttachmentContentSchema = z.object({
+  name: Name,
+  mediaType: z.string().min(1).max(128),
+  base64: z.string().min(1).max(14 * 1024 * 1024),
+}).strict();
+export type AgentAttachmentContent = z.infer<typeof AgentAttachmentContentSchema>;
+
 export const agentAttachmentProcedures = {
+  readAttachment: oc.input(z.object({ sessionId: SessionId, attachmentId: SessionId }).strict()).output(AgentAttachmentContentSchema),
   prepareAttachmentUpload: oc.input(PrepareAgentAttachmentUploadInputSchema).output(AgentAttachmentUploadGrantSchema),
   completeAttachmentUpload: oc.input(CompleteAgentAttachmentUploadInputSchema).output(AgentAttachmentSummarySchema),
   attachUrl: oc.input(AttachAgentUrlInputSchema).output(AgentAttachmentSummarySchema),

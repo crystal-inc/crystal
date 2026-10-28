@@ -115,3 +115,8 @@ export * from './notifications/contract';
 
 /** Typed client of the shared root contract, usable by neutral adapters. */
 export type ApiContractClient = ContractRouterClient<typeof apiContract>;
+
+export * from './agent/artifacts';
+export * from './local-ai/files';
+
+export { AgentFileMentionSchema, type AgentFileMention } from './agent/fileMentions';

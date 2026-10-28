@@ -1,3 +1,13 @@
+import { AgentUserMessageText } from './AgentUserMessageText';
+import type { ResolveAttachmentPreview } from '../ai/AiAttachmentTrigger';
+import type { AiPromptEditorHandle } from '../ai/composer/AiPromptEditor';
+import { FilePreview } from '@/shared/file-preview/FilePreview';
+import {
+  createAgentArtifactResolver,
+  resolveInspectionImages,
+  type AgentArtifactResolver,
+  type AgentInspectionImage,
+} from '@/features/agent/domain/agentArtifacts';
 import {
   createContext,
   use,
@@ -12,6 +22,7 @@ import { ChevronDown, Replace, Undo } from '@repo/ui-kit/icons';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
   AGENT_LOOK_IMAGE_ALT,
+  AGENT_IMAGE_TOOLS,
   AGENT_SUBAGENTS_LIST_LABEL,
   AGENT_TURN_ACTION_LABELS,
   AGENT_ZOOM_FRAME_LABEL,
@@ -25,13 +36,10 @@ import type {
   AgentChatValue,
 } from '@/features/agent/domain/agentChatView';
 import { AiChatInput, AiNotices, aiNoticeDomId } from '@/features/editor/ui/ai';
-import { AiChatMessageContent } from '@/features/editor/ui/ai/AiChatMessageContent';
+import { AgentChatMessage } from './AgentChatArtifacts';
 import { ActivityDot } from '@/shared/components/ActivityDot';
-import {
-  AgentChatWork,
-  AgentChatCurrentActivity,
-  AgentChatActivityGroup,
-} from './AgentChatWork';
+import { AgentChatWork } from './AgentChatWork';
+import { AgentChatActivity } from './AgentChatActivity';
 import { buildAgentActivityView } from '@/features/agent/domain/agentActivityView';
 import {
   findAgentChatItem,
@@ -42,12 +50,26 @@ import './AgentChat.css';
 /** Layout for an agent session; data and behavior come through the provider. */
 export interface AgentChatContextValue extends Omit<AgentChatValue, 'meta'> {
   readonly meta: AgentChatMeta & {
-    renderLookImage(assetRef: string): ReactNode;
+    resolveAttachmentPreview?: ResolveAttachmentPreview;
+    renderFileMention?(
+      mention: import('@repo/api-contracts').AgentFileMention,
+      localFiles: readonly import('@repo/api-contracts').AgentLocalFile[],
+    ): ReactNode;
+    renderFile?(
+      reference: Readonly<{ path: string; deviceId?: string }>,
+      alt?: string,
+    ): ReactNode;
+    renderLookImage(assetRef: string, alt?: string): ReactNode;
+    renderImageInspection?(
+      sources: readonly AgentInspectionImage[],
+      render: (preview: ReactNode) => ReactNode,
+    ): ReactNode;
   };
 }
 
 interface AgentChatPresentation extends AgentChatContextValue {
-  readonly composerRef: RefObject<HTMLTextAreaElement | null>;
+  readonly resolveArtifact: AgentArtifactResolver;
+  readonly composerRef: RefObject<AiPromptEditorHandle | null>;
 }
 
 const AgentChatContext = createContext<AgentChatPresentation | null>(null);
@@ -62,13 +84,20 @@ function useAgentChatContext(): AgentChatPresentation {
 function Provider({
   value,
   children,
+  composerRef: externalComposerRef,
 }: {
   value: AgentChatContextValue;
   children: ReactNode;
+  composerRef?: RefObject<AiPromptEditorHandle | null>;
 }) {
-  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const localComposerRef = useRef<AiPromptEditorHandle>(null);
+  const composerRef = externalComposerRef ?? localComposerRef;
+  const resolveArtifact = useMemo(
+    () => createAgentArtifactResolver(value.state.artifacts ?? []),
+    [value.state.artifacts],
+  );
   return (
-    <AgentChatContext value={{ ...value, composerRef }}>
+    <AgentChatContext value={{ ...value, composerRef, resolveArtifact }}>
       {children}
     </AgentChatContext>
   );
@@ -162,6 +191,8 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
         <UserMessage
           text={turn.userText}
           attachmentCount={turn.attachmentCount}
+          localFiles={turn.localFiles}
+          fileMentions={turn.fileMentions}
         />
       ) : null}
       <div className='flex min-w-0 flex-col gap-1.5'>
@@ -180,11 +211,16 @@ function Turn({ turn }: { turn: AgentChatTurnView }) {
                 }
               />
             ) : (
-              <Item key={block.key} item={block} showRunning={running} />
+              <Item
+                key={block.key}
+                item={block}
+                showRunning={running}
+                currentKey={activity.current?.key}
+              />
             ),
           )}
           {activity.current && !currentInBlock ? (
-            <AgentChatCurrentActivity label={activity.current.label} />
+            <AgentChatActivity label={activity.current.label} active />
           ) : null}
         </AgentChatWork>
         {turn.outcome ? (
@@ -233,7 +269,8 @@ function WorkBlock({
       : 'Thinking…';
   return (
     <div className='min-w-0'>
-      <AgentChatActivityGroup
+      <AgentChatActivity
+        name='Work between messages'
         label={current ? liveLabel : label}
         active={current !== null}
       >
@@ -246,7 +283,7 @@ function WorkBlock({
             currentKey={currentKey}
           />
         ))}
-      </AgentChatActivityGroup>
+      </AgentChatActivity>
       {running
         ? block.items.map((item) =>
             item.kind === 'tool' ? (
@@ -261,14 +298,28 @@ function WorkBlock({
 function UserMessage({
   text,
   attachmentCount,
+  localFiles = [],
+  fileMentions,
 }: {
   text: string;
   attachmentCount: number;
+  localFiles?: readonly import('@repo/api-contracts').AgentLocalFile[];
+  fileMentions?: readonly import('@repo/api-contracts').AgentFileMention[];
 }) {
+  const { meta } = useAgentChatContext();
+  const renderFileMention = meta.renderFileMention;
   return (
     <div className='ml-auto flex min-w-0 max-w-[86%] flex-col gap-1.5 rounded-[12px] bg-[var(--app-prompt-tray-bg)] px-4 py-2.5 text-title leading-6 text-foreground'>
-      <p className='whitespace-pre-wrap break-words'>{text}</p>
-      {attachmentCount > 0 ? (
+      <AgentUserMessageText
+        text={text}
+        mentions={fileMentions}
+        renderMention={
+          renderFileMention
+            ? (mention) => renderFileMention(mention, localFiles)
+            : undefined
+        }
+      />
+      {attachmentCount > 0 && !fileMentions?.length ? (
         <span className='text-label text-foreground-secondary'>
           {attachmentCount}{' '}
           {attachmentCount === 1 ? 'attachment' : 'attachments'}
@@ -309,17 +360,28 @@ function Item({
   showRunning?: boolean;
   showResults?: boolean;
 }) {
+  const { meta, resolveArtifact } = useAgentChatContext();
   switch (item.kind) {
     case 'user-message':
       return (
-        <UserMessage text={item.text} attachmentCount={item.attachmentCount} />
+        <UserMessage
+          text={item.text}
+          attachmentCount={item.attachmentCount}
+          localFiles={item.localFiles}
+          fileMentions={item.fileMentions}
+        />
       );
     case 'text':
       return (
         <div className='min-w-0 text-title leading-6 text-foreground'>
-          <AiChatMessageContent
+          <AgentChatMessage
             content={item.text}
             streaming={item.streaming}
+            artifactSeq={item.artifactSeq}
+            fileDeviceId={item.fileDeviceId}
+            resolveArtifact={resolveArtifact}
+            renderImage={meta.renderLookImage}
+            renderFile={meta.renderFile}
           />
         </div>
       );
@@ -368,9 +430,9 @@ function ChildCard({
   return (
     <details
       aria-label={label}
-      className='relative min-w-0 pl-7 text-title leading-6 text-app-label-muted'
+      className='relative min-w-0 pl-7 text-title leading-5 text-app-label-muted'
     >
-      <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-1 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
+      <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-0.5 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
         <Marker active={showRunning && !item.done} inset />
         <span
           className={`min-w-0 truncate ${showRunning && !item.done && item.key === currentKey ? 'agent-chat-current-label' : ''}`}
@@ -425,6 +487,24 @@ function pexelsPhotoUrl(raw: string): string | null {
   }
 }
 
+function InspectionImages({
+  sources,
+}: {
+  sources: readonly AgentInspectionImage[];
+}) {
+  const { meta } = useAgentChatContext();
+  return sources.map((source) => (
+    <div
+      key={source.kind === 'file' ? source.file.path : source.assetRef}
+      className='min-w-0'
+    >
+      {source.kind === 'file'
+        ? meta.renderFile?.(source.file, 'Preview')
+        : meta.renderLookImage(source.assetRef)}
+    </div>
+  ));
+}
+
 function ToolCard({
   item,
   showRunning = true,
@@ -436,87 +516,111 @@ function ToolCard({
   showRunning?: boolean;
   showResults?: boolean;
 }) {
-  const { actions } = useAgentChatContext();
+  const { actions, meta, resolveArtifact } = useAgentChatContext();
   const [open, setOpen] = useState(item.detailSeverity !== undefined);
   const label = activityLabel(item.label, item.statusLabel);
   const hasDetail = Boolean(item.detail?.trim());
-  const expandable = hasDetail || item.changedIds.length > 0;
-  const header = (
-    <>
-      <Marker active={showRunning && item.status === 'running'} inset />
-      <span
-        className={`min-w-0 truncate ${showRunning && item.status === 'running' && item.key === currentKey ? 'agent-chat-current-label' : ''}`}
-      >
-        {label}
-      </span>
-    </>
-  );
-  return (
-    <div className='relative min-w-0 pl-7'>
-      {expandable ? (
-        <details
-          aria-label={label}
-          open={open}
-          onToggle={(event) => setOpen(event.currentTarget.open)}
-          className='text-title leading-6 text-app-label-muted'
+  const sources = resolveInspectionImages(item.lookAssetRefs, resolveArtifact);
+  const render = (preview: ReactNode) => {
+    const imageInspection =
+      AGENT_IMAGE_TOOLS.includes(item.name) || item.lookAssetRefs.length > 0;
+    if (AGENT_IMAGE_TOOLS.includes(item.name))
+      return (
+        <AgentChatActivity
+          name={label}
+          label={label}
+          active={
+            showRunning && item.status === 'running' && item.key === currentKey
+          }
+          content='preview'
         >
-          <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-1 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
-            {header}
-            <ChevronDown
-              aria-hidden='true'
-              size={12}
-              className='ml-auto shrink-0'
-            />
-          </summary>
-          <div className='mt-2 flex flex-col gap-2 text-label leading-5 text-foreground-secondary'>
-            {hasDetail ? (
-              <InlineNotice
-                severity={item.detailSeverity ?? 'info'}
-                appearance={item.detailSeverity ? 'surface' : 'plain'}
-              >
-                {item.detail}
-              </InlineNotice>
-            ) : null}
-            {item.changedIds.length > 0 ? (
-              <button
-                type='button'
-                aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`}
-                className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
-                onClick={() => actions.selectLayers(item.changedIds)}
-              >
-                {AGENT_TURN_ACTION_LABELS.selectLayers}
-              </button>
-            ) : null}
-          </div>
-        </details>
-      ) : (
-        <div
-          role='group'
-          aria-label={label}
-          className='relative flex min-w-0 items-center gap-2 py-1 pr-2 text-title leading-6 text-app-label-muted'
+          {preview}
+        </AgentChatActivity>
+      );
+    const expandable =
+      Boolean(preview) ||
+      (!imageInspection && (hasDetail || item.changedIds.length > 0));
+    const header = (
+      <>
+        <Marker active={showRunning && item.status === 'running'} inset />
+        <span
+          className={`min-w-0 truncate ${showRunning && item.status === 'running' && item.key === currentKey ? 'agent-chat-current-label' : ''}`}
         >
-          {header}
-        </div>
-      )}
-      {item.subagents.length > 0 ? (
-        <ul
-          aria-label={AGENT_SUBAGENTS_LIST_LABEL}
-          className='mt-2 flex flex-col gap-2'
-        >
-          {item.subagents.map((child) => (
-            <li key={child.key}>
-              <Item
-                item={child}
-                showRunning={showRunning}
-                currentKey={currentKey}
+          {label}
+        </span>
+      </>
+    );
+    return (
+      <div className='relative min-w-0 pl-7'>
+        {expandable ? (
+          <details
+            aria-label={label}
+            open={open}
+            onToggle={(event) => setOpen(event.currentTarget.open)}
+            className='text-title leading-5 text-app-label-muted'
+          >
+            <summary className='relative flex cursor-pointer list-none items-center gap-2 rounded-[8px] py-0.5 pr-2 hover:bg-app-control-hover focus-visible:outline-2 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
+              {header}
+              <ChevronDown
+                aria-hidden='true'
+                size={12}
+                className='ml-auto shrink-0'
               />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {showResults ? <ToolResults item={item} /> : null}
-    </div>
-  );
+            </summary>
+            <div className='mt-2 flex flex-col gap-2 text-label leading-5 text-foreground-secondary'>
+              {open ? preview : null}
+              {hasDetail ? (
+                <InlineNotice
+                  severity={item.detailSeverity ?? 'info'}
+                  appearance={item.detailSeverity ? 'surface' : 'plain'}
+                >
+                  {item.detail}
+                </InlineNotice>
+              ) : null}
+              {item.changedIds.length > 0 ? (
+                <button
+                  type='button'
+                  aria-label={`${AGENT_TURN_ACTION_LABELS.selectLayers}: ${item.label}`}
+                  className='text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-foreground'
+                  onClick={() => actions.selectLayers(item.changedIds)}
+                >
+                  {AGENT_TURN_ACTION_LABELS.selectLayers}
+                </button>
+              ) : null}
+            </div>
+          </details>
+        ) : (
+          <div
+            role='group'
+            aria-label={label}
+            className='relative flex min-w-0 items-center gap-2 py-0.5 pr-2 text-title leading-5 text-app-label-muted'
+          >
+            {header}
+          </div>
+        )}
+        {item.subagents.length > 0 ? (
+          <ul
+            aria-label={AGENT_SUBAGENTS_LIST_LABEL}
+            className='mt-2 flex flex-col gap-2'
+          >
+            {item.subagents.map((child) => (
+              <li key={child.key}>
+                <Item
+                  item={child}
+                  showRunning={showRunning}
+                  currentKey={currentKey}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {showResults ? <ToolResults item={item} /> : null}
+      </div>
+    );
+  };
+  if (meta.renderImageInspection && sources.length)
+    return meta.renderImageInspection(sources, render);
+  return render(sources.length ? <InspectionImages sources={sources} /> : null);
 }
 
 function ToolResults({
@@ -564,19 +668,25 @@ function ToolResults({
   );
 }
 
-function LookThumbnail({ src }: { src: string | null }) {
+function LookThumbnail({
+  src,
+  alt = AGENT_LOOK_IMAGE_ALT,
+}: {
+  src: string | null;
+  alt?: string;
+}) {
   return src ? (
-    <img
+    <FilePreview
       src={src}
-      alt={AGENT_LOOK_IMAGE_ALT}
+      alt={alt}
       className='h-24 w-auto rounded-[8px] border border-[var(--panel-separator)]'
     />
   ) : (
-    <div
+    <span
       role='img'
-      aria-label={AGENT_LOOK_IMAGE_ALT}
+      aria-label={alt}
       aria-busy='true'
-      className='h-24 w-32 animate-pulse rounded-[8px] bg-app-control-hover'
+      className='inline-block h-24 w-32 animate-pulse rounded-[8px] bg-app-control-hover'
     />
   );
 }
@@ -618,7 +728,7 @@ function TurnActions({ turn }: { turn: AgentChatTurnView }) {
 }
 
 function Composer() {
-  const { state, actions, composerRef } = useAgentChatContext();
+  const { state, actions, meta, composerRef } = useAgentChatContext();
   return (
     <>
       <AiNotices
@@ -632,7 +742,10 @@ function Composer() {
       />
       <AiChatInput
         id='editor-ai-chat-composer'
-        inputRef={composerRef}
+        resolveAttachmentPreview={meta.resolveAttachmentPreview}
+        editorRef={composerRef}
+        onAttachFiles={actions.addPickedFiles}
+        onDraftAttachmentsChange={actions.syncDraftAttachments}
         value={state.draft}
         onValueChange={actions.setDraft}
         descriptionId={
@@ -648,7 +761,11 @@ function Composer() {
         cancelOnDoubleEscape={state.running}
         submitDisabled={state.sending || state.selectedModelId === ''}
         attachments={state.attachments}
-        onAddAttachments={() => void actions.addAttachments()}
+        onAddAttachments={() =>
+          void actions.addAttachments((files) =>
+            composerRef.current?.insertAttachments(files),
+          )
+        }
         onRemoveAttachment={actions.removeAttachment}
         actionLeading={
           <div className='flex min-w-0 items-center gap-1'>

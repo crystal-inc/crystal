@@ -194,3 +194,13 @@ it('carries neutral message ids without provider session or turn correlation', (
     expect(LocalAiEventSchema.safeParse({ kind: 'bounded-event', event: { ...event, correlation: { session: 'private', turn: 'private' } } }).success).toBe(false);
   }
 });
+
+it.each(['session.run-turn', 'session.steer'] as const)('accepts native WebP but rejects GIF in %s', (kind) => {
+  for (const [mediaType, accepted] of [['image/webp', true], ['image/gif', false]] as const) {
+    const messages = [{ role: 'user', content: 'Look', images: [{ mediaType, base64: 'AA==' }] }];
+    const command = kind === 'session.run-turn'
+      ? { kind, sessionHandle: 'h', turn: { requestId: 'r', messages, params: { maxTokens: 42 }, executionProfile: { timeoutMs: 1000 }, output: { kind: 'text' } } }
+      : { kind, sessionHandle: 'h', requestId: 'r', messages };
+    expect(LocalAiCommandSchema.safeParse(command).success).toBe(accepted);
+  }
+});

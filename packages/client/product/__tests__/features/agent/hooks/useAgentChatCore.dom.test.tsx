@@ -104,6 +104,62 @@ function setup(
 }
 
 describe('useAgentChatCore', () => {
+  it('restores text and inline files after leaving and reopening a chat, isolated by document and session', () => {
+    const h = setup({ sessionId: 's-existing' });
+    act(() => {
+      const [file] = h.result.current.actions.addPickedFiles([
+        { name: 'brief.pdf', toFile: async () => new File([], 'brief.pdf') },
+      ]);
+      h.result.current.actions.setDraft(`Use [[attachment:${file.id}]] later`);
+    });
+    const saved = h.result.current.state;
+    h.unmount();
+    const reopen = (input: UseAgentChatInput) =>
+      renderHook(() => useAgentChatCore(input), { wrapper: h.wrapper });
+    const otherSession = reopen({ ...h.input, sessionId: 's-other' });
+    expect(otherSession.result.current.state.draft).toBe('');
+    expect(otherSession.result.current.state.attachments).toEqual([]);
+    otherSession.unmount();
+    const otherDocument = reopen({ ...h.input, documentId: 'doc-other' });
+    expect(otherDocument.result.current.state.draft).toBe('');
+    otherDocument.unmount();
+    const restored = reopen(h.input);
+    expect(restored.result.current.state.draft).toBe(saved.draft);
+    expect(restored.result.current.state.attachments).toEqual(
+      saved.attachments,
+    );
+    restored.unmount();
+    h.fake.service.dispose();
+  });
+
+  it('keeps an explicitly emptied new-chat draft empty on return instead of restoring its initial text', () => {
+    const h = setup({ initialDraft: 'Initial prompt' });
+    act(() => h.result.current.actions.setDraft(''));
+    h.unmount();
+    const restored = renderHook(() => useAgentChatCore(h.input), {
+      wrapper: h.wrapper,
+    });
+    expect(restored.result.current.state.draft).toBe('');
+    restored.unmount();
+    h.fake.service.dispose();
+  });
+
+  it('does not restore a successfully sent draft when returning to the chat', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    act(() => h.result.current.actions.setDraft('Send this'));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Send this')).toBe(true);
+    });
+    h.unmount();
+    const restored = renderHook(() => useAgentChatCore(h.input), {
+      wrapper: h.wrapper,
+    });
+    expect(restored.result.current.state.draft).toBe('');
+    expect(restored.result.current.state.attachments).toEqual([]);
+    restored.unmount();
+    h.fake.service.dispose();
+  });
+
   it('accepts steering during an active response and releases sending after the RPC while preserving newer draft edits', async () => {
     const h = setup({ sessionId: 's-existing', initialDraft: 'Make it blue' }, [
       session('s-existing'),
@@ -204,6 +260,100 @@ describe('useAgentChatCore', () => {
     expect(h.result.current.state.attachments).toEqual([]);
     h.fake.service.dispose();
   });
+  it('deduplicates pasted local files and delivers readable inline references with the original file', async () => {
+    const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
+    await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
+    const file = {
+      name: 'reference.png',
+      localReference: {
+        name: 'reference.png',
+        path: '/Users/test/reference.png',
+      },
+      toFile: vi.fn(async () => new File([], 'reference.png')),
+    };
+    let id = '';
+    act(() => {
+      const first = h.result.current.actions.addPickedFiles([file]);
+      const second = h.result.current.actions.addPickedFiles([file]);
+      id = first[0].id;
+      expect(second[0].id).toBe(id);
+      h.result.current.actions.setDraft(`Use [[attachment:${id}]] here`);
+    });
+    expect(h.result.current.state.attachments).toHaveLength(1);
+    await act(async () => {
+      expect(
+        await h.result.current.actions.send(h.result.current.state.draft),
+      ).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: 'Use [F1] here',
+        attachments: [
+          expect.objectContaining({ path: '/Users/test/reference.png' }),
+        ],
+      }),
+    );
+    expect(file.toFile).not.toHaveBeenCalled();
+    expect(h.result.current.state.attachments).toEqual([]);
+    expect(h.result.current.state.draft).toBe('');
+    h.fake.service.dispose();
+  });
+  it('reconciles removal and undo from the editor without changing attachment identity', () => {
+    const h = setup();
+    let reference!: ReturnType<
+      typeof h.result.current.actions.addPickedFiles
+    >[number];
+    act(() => {
+      [reference] = h.result.current.actions.addPickedFiles([
+        {
+          name: 'photo.png',
+          localReference: { path: '/Users/test/photo.png', name: 'photo.png' },
+          toFile: async () => new File([], 'photo.png'),
+        },
+      ]);
+    });
+    act(() => h.result.current.actions.syncDraftAttachments([]));
+    expect(h.result.current.state.attachments).toEqual([]);
+    act(() => h.result.current.actions.syncDraftAttachments([reference]));
+    expect(h.result.current.state.attachments).toEqual([reference]);
+    h.fake.service.dispose();
+  });
+
+  it('restores attachment numbering order when undo brings back an earlier file', () => {
+    const h = setup();
+    let files: ReturnType<typeof h.result.current.actions.addPickedFiles> = [];
+    act(() => {
+      files = h.result.current.actions.addPickedFiles(
+        ['first.pdf', 'second.pdf'].map((name) => ({
+          name,
+          toFile: async () => new File([], name),
+        })),
+      );
+    });
+    act(() => h.result.current.actions.syncDraftAttachments([files[1]]));
+    act(() => h.result.current.actions.syncDraftAttachments(files));
+    expect(h.result.current.state.attachments.map((file) => file.name)).toEqual(
+      ['first.pdf', 'second.pdf'],
+    );
+    h.fake.service.dispose();
+  });
+
+  it('removes every inline reference when its attachment is removed', async () => {
+    const h = setup();
+    act(() => {
+      const [file] = h.result.current.actions.addPickedFiles([
+        { name: 'brief.pdf', toFile: async () => new File([], 'brief.pdf') },
+      ]);
+      h.result.current.actions.setDraft(
+        `Use [[attachment:${file.id}]] and [[attachment:${file.id}]]`,
+      );
+      h.result.current.actions.removeAttachment(file.id);
+    });
+    expect(h.result.current.state.draft).toBe('Use  and ');
+    expect(h.result.current.state.attachments).toEqual([]);
+    h.fake.service.dispose();
+  });
+
   it('creates a session with the draft model and editor context on first send', async () => {
     const h = setup({ initialDraft: 'Make a card' });
     await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));

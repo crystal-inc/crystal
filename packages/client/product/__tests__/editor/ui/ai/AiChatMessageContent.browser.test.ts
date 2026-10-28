@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { cdp } from '@vitest/browser/context';
 import '@vitest/browser/providers/playwright';
 import { expect, it } from 'vitest';
-import { AiChatMessageContent } from '@/features/editor/ui/ai/AiChatMessageContent';
+import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 
 it('reveals arriving words once without delaying text or moving it, and honors reduced motion', async () => {
   const session = cdp();
@@ -19,7 +19,7 @@ it('reveals arriving words once without delaying text or moving it, and honors r
   const show = (content: string, streaming: boolean) => {
     flushSync(() =>
       root.render(
-        createElement(AiChatMessageContent, {
+        createElement(MarkdownContent, {
           content: `Previous paragraph.\n\n${content}`,
           streaming,
         }),
@@ -108,5 +108,44 @@ it('reveals arriving words once without delaying text or moving it, and honors r
     root.unmount();
     host.remove();
     await session.send('Emulation.setEmulatedMedia', { features: [] });
+  }
+});
+
+it('lays image results side by side and wraps them to the available chat width', () => {
+  const host = document.createElement('div');
+  host.style.width = '250px';
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    flushSync(() =>
+      root.render(
+        createElement(MarkdownContent, {
+          content:
+            '![One](artifact:one)\n![Two](artifact:two)\n\n![Three](artifact:three)',
+          renderArtifact: (_reference: string, alt: string) =>
+            createElement('img', {
+              src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQ1cAAAAASUVORK5CYII=',
+              alt,
+              width: 110,
+              height: 60,
+            }),
+        }),
+      ),
+    );
+    const gallery = host.querySelector('.ai-chat-image-results')!;
+    expect(getComputedStyle(gallery).display).toBe('flex');
+    expect(getComputedStyle(gallery).flexWrap).toBe('wrap');
+    const images = [...gallery.querySelectorAll('img')];
+    const boxes = images.map((image) => image.getBoundingClientRect());
+    expect(boxes[0]!.top).toBe(boxes[1]!.top);
+    expect(boxes[1]!.left).toBeGreaterThan(boxes[0]!.right);
+    expect(boxes[2]!.top).toBeGreaterThan(boxes[0]!.bottom);
+    host.style.width = '140px';
+    expect(images[1]!.getBoundingClientRect().top).toBeGreaterThan(
+      images[0]!.getBoundingClientRect().bottom,
+    );
+  } finally {
+    root.unmount();
+    host.remove();
   }
 });

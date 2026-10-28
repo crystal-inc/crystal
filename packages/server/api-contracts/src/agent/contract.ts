@@ -1,11 +1,14 @@
+import { AgentFileMentionSchema } from './fileMentions';
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
+import { AgentLocalFileSchema } from '../local-ai/files';
 import { LocalAiIdSchema } from '../local-ai/id';
 import {
   AiAvailabilityDiagnosticCodeSchema,
   AiExecutionLocationSchema,
   AiOfferingIdSchema,
 } from '../local-ai/offering';
+import { AgentArtifactSchema, AgentImageAssetRefSchema } from './artifacts';
 import { agentAttachmentProcedures } from './attachments';
 
 /**
@@ -21,9 +24,6 @@ export const AgentSessionIdSchema = z.string().regex(AGENT_ID_PATTERN);
 export const AgentTurnIdSchema = z.string().regex(AGENT_ID_PATTERN);
 /** An attachment of this session, created by completing an upload or attaching a URL. */
 export const AgentAttachmentIdSchema = z.string().regex(AGENT_ID_PATTERN);
-export const AgentLookAssetRefSchema = z
-  .string()
-  .regex(/^sha256:[0-9a-f]{64}$/);
 
 export const AGENT_MESSAGE_MAX_CHARS = 20_000;
 export const AGENT_MAX_ATTACHMENTS = 8;
@@ -219,6 +219,11 @@ export const AgentSendMessageInputSchema = z
       .array(AgentAttachmentIdSchema)
       .max(AGENT_MAX_ATTACHMENTS)
       .default([]),
+    fileMentions: z.array(AgentFileMentionSchema).max(8).readonly().optional(),
+    localFiles: z
+      .array(AgentLocalFileSchema)
+      .max(AGENT_MAX_ATTACHMENTS)
+      .optional(),
     editorContext: AgentEditorContextSchema,
   })
   .strict();
@@ -293,6 +298,11 @@ export const AgentSessionEventPayloadSchema = z
         kind: z.literal('turn.queued'),
         ordinal: z.number().int().min(1),
         text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
+        fileMentions: z.array(AgentFileMentionSchema).max(8).readonly().optional(),
+        localFiles: z
+          .array(AgentLocalFileSchema)
+          .max(AGENT_MAX_ATTACHMENTS)
+          .optional(),
         attachmentIds: z
           .array(AgentAttachmentIdSchema)
           .max(AGENT_MAX_ATTACHMENTS),
@@ -303,6 +313,11 @@ export const AgentSessionEventPayloadSchema = z
         kind: z.literal('message.received'),
         messageId: AgentTurnIdSchema,
         text: z.string().max(AGENT_MESSAGE_MAX_CHARS),
+        fileMentions: z.array(AgentFileMentionSchema).max(8).readonly().optional(),
+        localFiles: z
+          .array(AgentLocalFileSchema)
+          .max(AGENT_MAX_ATTACHMENTS)
+          .optional(),
         attachmentIds: z
           .array(AgentAttachmentIdSchema)
           .max(AGENT_MAX_ATTACHMENTS),
@@ -311,6 +326,7 @@ export const AgentSessionEventPayloadSchema = z
     z
       .object({
         kind: z.literal('turn.started'),
+        fileDeviceId: LocalAiIdSchema.optional(),
         ordinal: z.number().int().min(1),
       })
       .strict(),
@@ -429,9 +445,9 @@ export const AgentSessionEventPayloadSchema = z
       .strict(),
     z
       .object({
-        kind: z.literal('look.image'),
+        kind: z.literal('artifact.available'),
         toolCallId: ToolCallId,
-        assetRef: AgentLookAssetRefSchema,
+        artifact: AgentArtifactSchema,
       })
       .strict(),
     z
@@ -608,7 +624,7 @@ export const agentContract = {
       z
         .object({
           sessionId: AgentSessionIdSchema,
-          assetRef: AgentLookAssetRefSchema,
+          assetRef: AgentImageAssetRefSchema,
         })
         .strict(),
     )

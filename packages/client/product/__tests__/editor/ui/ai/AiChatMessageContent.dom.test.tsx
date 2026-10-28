@@ -1,14 +1,86 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import Markdown from 'react-markdown';
-import { AiChatMessageContent } from '@/features/editor/ui/ai/AiChatMessageContent';
+import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 
 afterEach(cleanup);
 
 describe('assistant message content', () => {
+  it.each([
+    'Here are options: ![A](artifact:a) ![B](artifact:b)',
+    '![A](artifact:a)  \n![B](artifact:b)',
+  ])('groups images with prose and hard breaks: %s', (content) => {
+    const renderArtifact = (_reference: string, alt: string) => (
+      <img src='data:image/png;base64,YQ==' alt={alt} />
+    );
+    const view = render(
+      <MarkdownContent
+        content={content}
+        renderArtifact={renderArtifact}
+      />,
+    );
+    expect(
+      view.container.querySelectorAll('.ai-chat-image-results'),
+    ).toHaveLength(1);
+    expect(
+      view.container
+        .querySelector('.ai-chat-image-results')
+        ?.querySelectorAll('img'),
+    ).toHaveLength(2);
+    if (content.startsWith('Here'))
+      expect(screen.getByText(/Here are options/).tagName).toBe('P');
+  });
+
+  it('groups consecutive Markdown images into a wrapping gallery while prose separates groups', () => {
+    const renderArtifact = (_reference: string, alt: string) => (
+      <img src='data:image/png;base64,YQ==' alt={alt} />
+    );
+    const view = render(
+      <MarkdownContent
+        content={
+          '![One](artifact:one)\n![Two](artifact:two)\n\n![Three](artifact:three)\n\nDescription.\n\n![Four](artifact:four)'
+        }
+        renderArtifact={renderArtifact}
+      />,
+    );
+    const galleries = view.container.querySelectorAll('.ai-chat-image-results');
+    expect(galleries).toHaveLength(2);
+    expect(galleries[0]?.querySelectorAll('img')).toHaveLength(3);
+    expect(galleries[1]?.querySelectorAll('img')).toHaveLength(1);
+    expect(screen.getByText('Description.').tagName).toBe('P');
+  });
+
+  it('renders only explicitly referenced artifacts, including during streaming', () => {
+    const renderArtifact = (reference: string, alt: string) =>
+      reference === 'artifact:chosen' ? (
+        <img src='data:image/png;base64,YQ==' alt={alt} />
+      ) : (
+        <span>{alt}</span>
+      );
+    const view = render(
+      <MarkdownContent
+        content='Selected: ![Final](artifact:chosen)'
+        streaming
+        renderArtifact={renderArtifact}
+      />,
+    );
+    expect(screen.getByRole('img', { name: 'Final' }).getAttribute('src')).toBe(
+      'data:image/png;base64,YQ==',
+    );
+    view.rerender(
+      <MarkdownContent
+        content='Selected: ![Final](artifact:chosen) ![Unknown](https://example.com/x.png)'
+        renderArtifact={renderArtifact}
+      />,
+    );
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByText('Unknown')).toBeTruthy();
+    expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
+  });
+
   it('shows the first snapshot immediately, reveals appended words together, and settles on completion', () => {
     const view = render(
-      <AiChatMessageContent content='Hello there' streaming />,
+      <MarkdownContent content='Hello there' streaming />,
     );
     const paragraph = view.container.querySelector('p');
     expect(paragraph?.textContent).toBe('Hello there');
@@ -16,7 +88,7 @@ describe('assistant message content', () => {
 
     const firstWord = paragraph?.querySelector('[data-sd-animate]');
     view.rerender(
-      <AiChatMessageContent content='Hello there friend' streaming />,
+      <MarkdownContent content='Hello there friend' streaming />,
     );
     expect(view.container.querySelector('p')?.textContent).toBe(
       'Hello there friend',
@@ -29,7 +101,7 @@ describe('assistant message content', () => {
     expect(lastWord?.getAttribute('style')).not.toContain('--sd-delay:');
 
     view.rerender(
-      <AiChatMessageContent content='Hello there friend' streaming={false} />,
+      <MarkdownContent content='Hello there friend' streaming={false} />,
     );
     expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
     expect(screen.getByText('Hello there friend')).toBeTruthy();
@@ -37,14 +109,14 @@ describe('assistant message content', () => {
 
   it('does not replay earlier paragraphs when an active history snapshot receives more text', () => {
     const view = render(
-      <AiChatMessageContent
+      <MarkdownContent
         content={'Earlier paragraph.\n\nCurrent'}
         streaming
       />,
     );
     const earlierWord = view.container.querySelector('[data-sd-animate]');
     view.rerender(
-      <AiChatMessageContent
+      <MarkdownContent
         content={'Earlier paragraph.\n\nCurrent addition'}
         streaming
       />,
@@ -54,17 +126,17 @@ describe('assistant message content', () => {
   });
 
   it('renders settled history immediately and does not animate unrelated updates', () => {
-    const view = render(<AiChatMessageContent content='A finished answer' />);
+    const view = render(<MarkdownContent content='A finished answer' />);
     const paragraph = screen.getByText('A finished answer');
     expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
-    view.rerender(<AiChatMessageContent content='A finished answer' />);
+    view.rerender(<MarkdownContent content='A finished answer' />);
     expect(screen.getByText('A finished answer')).toBe(paragraph);
     expect(view.container.querySelector('[data-sd-animate]')).toBeNull();
   });
 
   it('keeps native CommonMark structure without adding controls or richer formats', () => {
     const view = render(
-      <AiChatMessageContent
+      <MarkdownContent
         content={[
           '# Heading',
           '',
@@ -132,7 +204,7 @@ describe('assistant message content', () => {
       expect(
         Array.from(reference.container.children, (child) => child.tagName),
       ).toEqual(tags);
-      const view = render(<AiChatMessageContent content={content} />);
+      const view = render(<MarkdownContent content={content} />);
       const actual = document.createElement('div');
       actual.innerHTML = view.container.firstElementChild!.innerHTML;
       // External-link attributes are the existing product adapter, tested above.
@@ -146,7 +218,7 @@ describe('assistant message content', () => {
 
   it('preserves CommonMark reference links, setext headings and escaped markup', () => {
     const view = render(
-      <AiChatMessageContent
+      <MarkdownContent
         content={[
           'Setext heading',
           '---',
@@ -173,7 +245,7 @@ describe('assistant message content', () => {
     'preserves safe links, drops raw HTML and never fetches generated images (streaming=%s)',
     (streaming) => {
       const view = render(
-        <AiChatMessageContent
+        <MarkdownContent
           streaming={streaming}
           content={[
             '<script>alert("raw block")</script>',

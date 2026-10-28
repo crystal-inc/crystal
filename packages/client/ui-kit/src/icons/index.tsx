@@ -60,6 +60,7 @@ import {
   Lock as IconoirLock,
   LogOut as IconoirLogOut,
   MediaImage as IconoirMediaImage,
+  MediaVideo as IconoirMediaVideo,
   Message as IconoirMessage,
   Minus as IconoirMinus,
   MoreHoriz as IconoirMoreHoriz,
@@ -73,6 +74,9 @@ import {
   Pentagon as IconoirPentagon,
   Pin as IconoirPin,
   Play as IconoirPlay,
+  Pause as IconoirPause,
+  SoundHigh as IconoirSoundHigh,
+  SoundOff as IconoirSoundOff,
   Plus as IconoirPlus,
   PlusSquare as IconoirPlusSquare,
   PlusCircle as IconoirPlusCircle,
@@ -283,6 +287,7 @@ export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
 export const Info = createIcon(IconoirInfoCircle, 'Info');
 export const InsertPage = createIcon(IconoirImport, 'InsertPage');
 export const ImageIcon = createIcon(IconoirMediaImage, 'ImageIcon');
+export const VideoIcon = createIcon(IconoirMediaVideo, 'VideoIcon');
 export const LayoutGrid = createIcon(IconoirViewGrid, 'LayoutGrid');
 export const Link = createIcon(IconoirLink, 'Link');
 export const List = createIcon(IconoirList, 'List');
@@ -328,6 +333,9 @@ export const PickElement = createIcon(IconoirSelectWindow, 'PickElement');
 export const Pin = createIcon(IconoirPin, 'Pin');
 export const Pipette = createIcon(IconoirColorPicker, 'Pipette');
 export const Play = createIcon(IconoirPlay, 'Play');
+export const Pause = createIcon(IconoirPause, 'Pause');
+export const Volume = createIcon(IconoirSoundHigh, 'Volume');
+export const VolumeOff = createIcon(IconoirSoundOff, 'VolumeOff');
 export const Plus = createIcon(IconoirPlus, 'Plus');
 export const PlusSquare = createIcon(IconoirPlusSquare, 'PlusSquare');
 export const Puzzle = createIcon(IconoirPuzzle, 'Puzzle');

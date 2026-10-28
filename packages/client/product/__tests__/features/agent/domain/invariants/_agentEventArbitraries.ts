@@ -82,9 +82,14 @@ export const payloadArbitrary: fc.Arbitrary<AgentSessionEventPayload> =
       code: fc.constant('document-moved'),
     }),
     fc.record({
-      kind: fc.constant('look.image' as const),
+      kind: fc.constant('artifact.available' as const),
       toolCallId,
-      assetRef: fc.constant(asset),
+      artifact: fc.constant({
+        kind: 'image' as const,
+        id: asset,
+        assetRef: asset,
+        references: [],
+      }),
     }),
     fc.record({
       kind: fc.constant('notice' as const),

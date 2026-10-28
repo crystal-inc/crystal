@@ -62,6 +62,35 @@ describe('agent chat work blocks', () => {
     expect(blocks[2]).toBe(items[3]);
   });
 
+  it.each(['look', 'native:codex:view_image'])(
+    'keeps %s outside tool groups and starts a new group after it',
+    (name) => {
+      const preview = { ...tool('preview'), name, label: 'Viewed an image' };
+      const secondPreview = { ...preview, key: 'preview-2' };
+      const items = [
+        tool('read'),
+        tool('edit'),
+        preview,
+        secondPreview,
+        tool('guide'),
+        text('answer'),
+      ];
+      const blocks = buildAgentChatBlocks(items);
+      expect(blocks.map((block) => block.key)).toEqual([
+        'work:read',
+        'preview',
+        'preview-2',
+        'work:guide',
+        'answer',
+      ]);
+      expect(blocks[0]).toMatchObject({ items: [items[0], items[1]] });
+      expect(blocks[1]).toBe(preview);
+      expect(blocks[2]).toBe(secondPreview);
+      expect(blocks[3]).toMatchObject({ items: [items[4]] });
+      expect(blocks[4]).toBe(items[5]);
+    },
+  );
+
   it('keeps the disclosure identity when a tool completes or another tool is appended', () => {
     const first = buildAgentChatBlocks([tool('a')])[0]!;
     const updated = buildAgentChatBlocks([

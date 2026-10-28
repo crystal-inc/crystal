@@ -77,7 +77,11 @@ describe('agent event vocabulary', () => {
       name: 'edit',
       code: 'document-moved',
     },
-    { kind: 'look.image', toolCallId: 'c2', assetRef: asset },
+    {
+      kind: 'artifact.available',
+      toolCallId: 'c2',
+      artifact: { kind: 'image', id: asset, assetRef: asset, references: [] },
+    },
     { kind: 'review.lint', round: 1, errorCount: 2, warningCount: 0 },
 
     {
@@ -468,6 +472,7 @@ describe('agent procedures', () => {
       'listSessions',
       'listUndoableTurns',
       'prepareAttachmentUpload',
+      'readAttachment',
       'readLookImage',
       'rebindSession',
       'sendMessage',

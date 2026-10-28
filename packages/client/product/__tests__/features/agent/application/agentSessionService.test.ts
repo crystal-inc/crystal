@@ -53,6 +53,7 @@ const editorContext = { pageId: 'p1', selectedIds: ['n1'] };
 function setup(
   connection: AiDeviceConnection = connected,
   discoverDeviceModels?: () => Promise<readonly []>,
+  localFile?: import('@/platform').LocalAiHost['localFile'],
 ) {
   const agent = {
     listModels: vi.fn(
@@ -90,6 +91,7 @@ function setup(
   const service = createAgentSessionService({
     api: { agent } as unknown as Pick<ApiClient, 'agent'>,
     connectDevice: async () => connection,
+    localFiles: () => localFile,
     ...(discoverDeviceModels ? { discoverDeviceModels } : {}),
     uploadBaseUrl: 'https://api.crystal.design',
     getAuthorization: async () => ({
@@ -102,6 +104,166 @@ function setup(
 }
 
 describe('agent session service', () => {
+  it('keeps drafts through initial request acquisition and retires them with the authenticated owner', async () => {
+    const h = setup();
+    let owner = new AbortController();
+    const service = createAgentSessionService({
+      api: { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>,
+      captureRequest: () => ({
+        api: { agent: h.agent } as unknown as Pick<ApiClient, 'agent'>,
+        signal: owner.signal,
+        getAuthorization: async () => ({
+          credential: 'c',
+          credentials: 'include',
+          headers: {},
+        }),
+      }),
+      connectDevice: async () => connected,
+      uploadBaseUrl: 'https://api.crystal.design',
+      getAuthorization: async () => ({
+        credential: 'c',
+        credentials: 'include',
+        headers: {},
+      }),
+    });
+    const draft = service.drafts.get('doc', null, 'Unsent message');
+    await service.listModels();
+    expect(service.drafts.get('doc', null)).toBe(draft);
+    expect(draft.store.getState().text).toBe('Unsent message');
+    owner.abort();
+    expect(draft.store.getState().text).toBe('');
+    owner = new AbortController();
+    await service.listModels();
+    expect(service.drafts.get('doc', null).store.getState().text).toBe('');
+    service.dispose();
+    h.service.dispose();
+  });
+
+  it('sends a native movie by original reference without reading or uploading it', async () => {
+    const file = {
+      deviceId: 'mac',
+      path: '/Users/test/Film ć.mp4',
+      name: 'Film ć.mp4',
+      mediaType: 'video/mp4',
+      modifiedAt: 1000,
+      byteLength: 500_000_000,
+    };
+    const localFile = vi.fn(async () => ({
+      ...file,
+      previewUrl: 'asset://movie',
+    }));
+    const { agent, service } = setup(connected, undefined, localFile);
+    agent.createSession.mockResolvedValueOnce({
+      ...summary,
+      model: { id: device.id, executionLocation: 'device' },
+    });
+    await service.createSession({ documentId: 'd1', model: device });
+    const toFile = vi.fn(async (): Promise<File> => {
+      throw new Error('must not read file');
+    });
+    await service.sendMessage({
+      documentId: 'd1',
+      sessionId: 's1',
+      text: 'Analyze',
+      editorContext,
+      attachments: [
+        {
+          id: 'local',
+          name: file.name,
+          path: file.path,
+          kind: 'file',
+          file: { name: file.name, toFile },
+        },
+      ],
+    });
+    expect(localFile).toHaveBeenCalledWith({
+      action: 'register',
+      path: file.path,
+    });
+    expect(toFile).not.toHaveBeenCalled();
+    expect(agent.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attachmentIds: [],
+        localFiles: [file],
+        fileMentions: [
+          {
+            id: 'F1',
+            name: file.name,
+            kind: 'file',
+            source: { kind: 'local-file', path: file.path },
+          },
+        ],
+      }),
+    );
+    service.dispose();
+  });
+
+  it('preserves composer aliases when uploaded links and local files are interleaved', async () => {
+    const file = {
+      deviceId: 'mac',
+      path: '/Users/test/brief.txt',
+      name: 'brief.txt',
+      mediaType: 'text/plain',
+      modifiedAt: 1,
+      byteLength: 5,
+    };
+    const { agent, service } = setup(
+      connected,
+      undefined,
+      vi.fn(async () => ({ ...file, previewUrl: 'asset://brief' })),
+    );
+    agent.createSession.mockResolvedValueOnce({
+      ...summary,
+      model: { id: device.id, executionLocation: 'device' },
+    });
+    try {
+      await service.createSession({ documentId: 'd1', model: device });
+      await service.sendMessage({
+        documentId: 'd1',
+        sessionId: 's1',
+        text: 'Compare [F2] with [F1]',
+        editorContext,
+        attachments: [
+          {
+            id: 'link',
+            name: 'example.com',
+            kind: 'link',
+            url: 'https://example.com',
+          },
+          { id: 'local', name: file.name, kind: 'file', path: file.path },
+        ],
+      });
+      const fileMentions = [
+        {
+          id: 'F1',
+          name: 'example.com',
+          kind: 'link',
+          source: { kind: 'attachment', attachmentId: 'att-1' },
+        },
+        {
+          id: 'F2',
+          name: file.name,
+          kind: 'file',
+          source: { kind: 'local-file', path: file.path },
+        },
+      ];
+      expect(agent.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'Compare [F2] with [F1]',
+          localFiles: [file],
+          attachmentIds: ['att-1'],
+          fileMentions,
+        }),
+      );
+      expect(service.timelines.getSnapshot('s1').pending[0]).toMatchObject({
+        fileMentions,
+        localFiles: [file],
+      });
+    } finally {
+      service.dispose();
+    }
+  });
+
   it('retains the live stream when steering and terminal events overtake the RPC response', async () => {
     const { agent, service } = setup();
     let publish!: (events: AgentSessionEvent[]) => void;
@@ -265,6 +427,14 @@ describe('agent session service', () => {
       sessionId: 's1',
       text: 'Like this',
       attachmentIds: ['att-1'],
+      fileMentions: [
+        {
+          id: 'F1',
+          name: 'stripe.com/pricing',
+          kind: 'link',
+          source: { kind: 'attachment', attachmentId: 'att-1' },
+        },
+      ],
       editorContext,
     });
     service.dispose();
