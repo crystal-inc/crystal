@@ -68,7 +68,6 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
   ],
   optimizeDeps: {
-    include: documentPreviewPrebundle,
     include: ['kiwi-schema', 'pako', 'jszip', ...documentPreviewPrebundle],
     // Keep the module beside its WASM, which it resolves using import.meta.url.
     exclude: ['harfbuzzjs', ...documentPreviewDependencies],
