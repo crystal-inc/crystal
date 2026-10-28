@@ -490,6 +490,10 @@ describe('createNativeHost', () => {
 
     await expect(carrier.loadRefreshToken()).resolves.toBe('refresh-kept');
     await carrier.saveRefreshToken('refresh-next');
+    vi.mocked(invoke).mockResolvedValueOnce(true);
+    await expect(
+      carrier.compareExchangeRefreshToken('refresh-next', 'pending'),
+    ).resolves.toBe(true);
     await carrier.clearRefreshToken();
 
     expect(vi.mocked(invoke).mock.calls).toEqual([
@@ -497,6 +501,10 @@ describe('createNativeHost', () => {
       [
         'plugin:crystal-credentials|save_refresh_token',
         { token: 'refresh-next' },
+      ],
+      [
+        'plugin:crystal-credentials|compare_exchange_refresh_token',
+        { expected: 'refresh-next', replacement: 'pending' },
       ],
       ['plugin:crystal-credentials|clear_refresh_token'],
     ]);

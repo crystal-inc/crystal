@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-compare-exchange-refresh-token"
+description = "Enables the compare_exchange_refresh_token command without any pre-configured scope."
+commands.allow = ["compare_exchange_refresh_token"]
+
+[[permission]]
+identifier = "deny-compare-exchange-refresh-token"
+description = "Denies the compare_exchange_refresh_token command without any pre-configured scope."
+commands.deny = ["compare_exchange_refresh_token"]

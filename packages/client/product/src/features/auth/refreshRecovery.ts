@@ -1,3 +1,4 @@
+import type { SessionCarrier } from '@/platform';
 import { isAuthRefreshAttempt } from '@repo/api-contracts';
 import { base64Url } from './pkce';
 
@@ -129,4 +130,36 @@ export function createCookieRefreshRecovery(
       if (pending() === attemptId) write(null);
     },
   };
+}
+
+// In-flight ownership for non-browser hosts. Entries leave on settlement; the
+// carrier itself identifies their shared credential scope and is weakly held.
+const activeBearerRefreshes = new WeakMap<object, Promise<unknown>>();
+
+/** Serialize the entire rotation, including HTTP and durable replacement.
+ * Browser locks coordinate every window/realm using the native app's origin;
+ * host CAS additionally protects the shared credential against stale writes. */
+export async function runBearerRefresh<T>(
+  baseUrl: string,
+  carrier: Extract<SessionCarrier, { kind: 'bearer' }>,
+  operation: () => Promise<T>,
+): Promise<T> {
+  if (typeof window !== 'undefined') {
+    const locks = window.navigator.locks;
+    if (!locks || typeof locks.request !== 'function')
+      throw new Error('AUTH_REFRESH_COORDINATION_UNAVAILABLE');
+    return locks.request(
+      `crystal:auth-refresh:${new URL(baseUrl).origin}:bearer`,
+      operation,
+    );
+  }
+  const previous = activeBearerRefreshes.get(carrier) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+  activeBearerRefreshes.set(carrier, next);
+  try {
+    return await next;
+  } finally {
+    if (activeBearerRefreshes.get(carrier) === next)
+      activeBearerRefreshes.delete(carrier);
+  }
 }
