@@ -1,0 +1,15 @@
+export type BenchSceneId =
+  | 'mixed-1k'
+  | 'mixed-10k'
+  | 'rects-50k'
+  | 'text-5k'
+  | 'effects-2k'
+  | 'effects-layered-1k'
+  | 'effects-backdrop-500'
+  | 'instances-1k'
+  | 'flat-100k'
+  | 'real-file'
+  | 'heavy-mixed'
+  | 'gradients-2k'
+  | 'flat-2k'
+  | 'parity-surface';

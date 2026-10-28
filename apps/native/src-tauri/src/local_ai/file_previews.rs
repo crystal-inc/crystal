@@ -407,6 +407,37 @@ mod tests {
     }
 
     #[test]
+    fn rejects_oversized_full_responses_but_serves_bounded_ranges() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("large.png");
+        File::create(&path)
+            .unwrap()
+            .set_len(MAX_RESPONSE_BYTES + 1)
+            .unwrap();
+        let state = FilePreviewState::default();
+        state.bind(Some("alice"));
+        let token = state
+            .grant(
+                state.epoch().unwrap(),
+                path.canonicalize().unwrap(),
+                "image/png".into(),
+            )
+            .unwrap();
+        let uri = format!("crystal-file://localhost/{token}");
+        let full = state.respond(Request::builder().uri(&uri).body(Vec::new()).unwrap());
+        assert_eq!(full.status(), 413);
+        let range = state.respond(
+            Request::builder()
+                .uri(&uri)
+                .header("Range", "bytes=0-3")
+                .body(Vec::new())
+                .unwrap(),
+        );
+        assert_eq!(range.status(), 206);
+        assert_eq!(range.body(), &[0, 0, 0, 0]);
+    }
+
+    #[test]
     fn serves_ranges_from_the_original_and_revokes_on_account_change() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("movie.mp4");

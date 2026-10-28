@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   filePreviewKind,
-  MAX_DOCUMENT_PREVIEW_BYTES,
+  MAX_FILE_PREVIEW_BYTES,
 } from '@/shared/file-preview/filePreviewKind';
 
 describe('file preview support', () => {
@@ -35,20 +35,21 @@ describe('file preview support', () => {
     expect(filePreviewKind('asset.svg', 'image/svg+xml')).toBe('text');
     expect(filePreviewKind('notes', 'text/markdown')).toBe('markdown');
     expect(filePreviewKind('source.ts', 'video/mp2t')).toBe('text');
-    expect(filePreviewKind('large.unknown', 'image/png', 500_000_000)).toBe(
-      'image',
-    );
+    expect(filePreviewKind('large.unknown', 'image/png', 500_000_000)).toBeNull();
     expect(
-      filePreviewKind('large.cpp', '', MAX_DOCUMENT_PREVIEW_BYTES + 1),
+      filePreviewKind('large.cpp', '', MAX_FILE_PREVIEW_BYTES + 1),
     ).toBeNull();
   });
-  it('does not advertise unsupported formats or oversized documents', () => {
+  it('does not advertise unsupported formats or oversized full-response previews', () => {
+    expect(filePreviewKind('photo.png', '', MAX_FILE_PREVIEW_BYTES)).toBe('image');
+    expect(filePreviewKind('large.png', '', MAX_FILE_PREVIEW_BYTES + 1)).toBeNull();
+    expect(filePreviewKind('large.jpg', '', MAX_FILE_PREVIEW_BYTES + 1)).toBeNull();
     expect(
       filePreviewKind('unknown.bin', 'application/octet-stream'),
     ).toBeNull();
     expect(filePreviewKind('legacy.ppt')).toBeNull();
     expect(
-      filePreviewKind('large.xlsx', '', MAX_DOCUMENT_PREVIEW_BYTES + 1),
+      filePreviewKind('large.xlsx', '', MAX_FILE_PREVIEW_BYTES + 1),
     ).toBeNull();
     expect(filePreviewKind('movie.mp4', '', 500_000_000)).toBe('video');
   });

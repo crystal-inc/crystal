@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { MAX_DOCUMENT_PREVIEW_BYTES } from './filePreviewKind';
+import { MAX_FILE_PREVIEW_BYTES } from './filePreviewKind';
 
 /** Preview data lives only while opened; native grants and browser Files use the same URL seam. */
 export function usePreviewBytes(src: string) {
@@ -9,9 +9,9 @@ export function usePreviewBytes(src: string) {
       const response = await fetch(src, { signal });
       if (!response.ok) throw new Error('File unavailable');
       const size = Number(response.headers.get('Content-Length'));
-      if (size > MAX_DOCUMENT_PREVIEW_BYTES) throw new Error('File too large');
+      if (size > MAX_FILE_PREVIEW_BYTES) throw new Error('File too large');
       const bytes = await response.arrayBuffer();
-      if (bytes.byteLength > MAX_DOCUMENT_PREVIEW_BYTES)
+      if (bytes.byteLength > MAX_FILE_PREVIEW_BYTES)
         throw new Error('File too large');
       return bytes;
     },

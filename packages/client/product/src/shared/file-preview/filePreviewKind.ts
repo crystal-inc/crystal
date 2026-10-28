@@ -9,7 +9,7 @@ export type FilePreviewKind =
   | 'docx'
   | 'xlsx'
   | 'pptx';
-export const MAX_DOCUMENT_PREVIEW_BYTES = 16 * 1024 * 1024;
+export const MAX_FILE_PREVIEW_BYTES = 16 * 1024 * 1024;
 const TEXT_EXTENSIONS = new Set([
   ...textExtensions,
   'toml',
@@ -71,8 +71,9 @@ export function filePreviewKind(
     else if (mediaType === 'text/markdown') kind = 'markdown';
     else if (mediaType.startsWith('text/')) kind = 'text';
   }
-  if (kind === 'image' || kind === 'video') return kind;
-  if (byteLength !== undefined && byteLength > MAX_DOCUMENT_PREVIEW_BYTES)
+  // Video reads bounded ranges; all other previews must fit one native response.
+  if (kind === 'video') return kind;
+  if (byteLength !== undefined && byteLength > MAX_FILE_PREVIEW_BYTES)
     return null;
   return kind ?? null;
 }
