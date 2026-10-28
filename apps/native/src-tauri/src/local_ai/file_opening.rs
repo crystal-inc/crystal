@@ -6,16 +6,22 @@ use std::path::Path;
 pub fn can_open(path: &Path) -> bool {
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSString, NSURL};
-    let Some(path) = path.to_str() else { return false; };
+    let Some(path) = path.to_str() else {
+        return false;
+    };
     objc2::rc::autoreleasepool(|_| {
         let url = NSURL::fileURLWithPath(&NSString::from_str(path));
-        NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&url).is_some()
+        NSWorkspace::sharedWorkspace()
+            .URLForApplicationToOpenURL(&url)
+            .is_some()
     })
 }
 
 // A new desktop target must provide a real association lookup before advertising the action.
 #[cfg(not(target_os = "macos"))]
-pub fn can_open(_path: &Path) -> bool { false }
+pub fn can_open(_path: &Path) -> bool {
+    false
+}
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
